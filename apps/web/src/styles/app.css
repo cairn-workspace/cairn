@@ -409,7 +409,7 @@ html.light
 [data-slot="alert-dialog-overlay"],
 [data-slot="dialog-content"],
 [data-slot="alert-dialog-content"] {
-  transition-property: opacity, transform, translate, scale, visibility;
+  transition-property: opacity, visibility;
 }
 
 [data-slot="empty-title"] {

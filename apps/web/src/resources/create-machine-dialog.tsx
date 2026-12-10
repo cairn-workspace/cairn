@@ -17,7 +17,7 @@ import { Separator } from '../components/ui/separator.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
-import { TailnetRunnerWizard } from './tailnet-runner-wizard.js';
+import { useTailnetRunnerWizardView } from './tailnet-runner-wizard.js';
 
 const CMD_CLS =
   'flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 dark:bg-input/30';
@@ -307,21 +307,22 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
   const enable = useEnableTailscaleAccess();
   const { serverUrl, usingFallbackOrigin } = resolveRunnerServerUrl(access, failed);
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
+  const wizard = useTailnetRunnerWizardView({
+    discovery: discovery.data,
+    loading: access === undefined || discovery.isLoading,
+    onClose,
+    onManual: () => setManualMode(true),
+  });
   const discoveryState = discovery.data?.state;
   const discoveryAvailable =
     discoveryState === 'ready' ||
     (discoveryState === undefined && access !== undefined && access.state !== 'not-installed');
-  if (live && !manualMode && !discovery.isError && discoveryAvailable) {
-    return (
-      <TailnetRunnerWizard
-        open={open}
-        discovery={discovery.data}
-        loading={discovery.isLoading}
-        onClose={onClose}
-        onManual={() => setManualMode(true)}
-      />
-    );
-  }
+  const showWizard =
+    live &&
+    !manualMode &&
+    !failed &&
+    !discovery.isError &&
+    (access === undefined || discoveryAvailable);
   const state = failed ? 'failed' : access?.state;
   const tailscaleAction = (() => {
     if (state !== undefined && ENABLE_STATES.has(state)) {
@@ -362,134 +363,140 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
   );
   return (
     <DialogShell
-      title={t('添加执行机')}
-      info={t('让另一台电脑帮你运行任务')}
+      title={showWizard ? wizard.title : t('添加执行机')}
+      info={showWizard ? undefined : t('让另一台电脑帮你运行任务')}
       open={open}
       onClose={onClose}
       size="l"
       hint={
-        <Link className="text-meta" to={{ pathname: '/app/machines/authorize', search }}>
-          {t('浏览器授权注册 →')}
-        </Link>
+        showWizard ? undefined : (
+          <Link className="text-meta" to={{ pathname: '/app/machines/authorize', search }}>
+            {t('浏览器授权注册 →')}
+          </Link>
+        )
       }
-      footer={footer}
+      footer={showWizard ? wizard.footer : footer}
     >
-      <div className="flex flex-col gap-4">
-        {!usingFallbackOrigin && (
-          <p className="m-0 text-ui text-content-secondary">
-            {t('两台电脑通过 Tailscale 连接，这台电脑要保持开机联网。')}
-          </p>
-        )}
-        {!usingFallbackOrigin && (
-          <ol className="m-0 flex list-none flex-col gap-3 p-0">
-            <li className={STEP_CLS}>
-              <span className={STEP_NUM_CLS}>1</span>
-              <div className={STEP_BODY_CLS}>
-                <span className={STEP_TITLE_CLS}>{t('用 Tailscale 连通两台电脑')}</span>
-                <TailscaleStatus access={access} failed={failed} />
-              </div>
-            </li>
-          </ol>
-        )}
-        {startCmd !== null && serverUrl !== null && (
-          <div data-testid="add-machine-mode-tabs" className="flex flex-col gap-3">
-            <SegmentedTabs
-              value={mode}
-              onChange={setMode}
-              label={t('添加方式')}
-              className="grid w-full grid-cols-2"
-              optionHandle="flex-1"
-              options={[
-                { value: 'desktop', label: t('安装桌面端') },
-                { value: 'cli', label: t('仅装命令行') },
-              ]}
-            />
-            {mode === 'desktop' ? (
-              <ol className="m-0 flex list-none flex-col gap-3 p-0">
-                <li className={STEP_CLS}>
-                  <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 1 : 2}</span>
-                  <div className={STEP_BODY_CLS}>
-                    <span className={STEP_TITLE_CLS}>
-                      {t('在另一台电脑安装并打开 Cairn 桌面端')}
-                    </span>
-                    <p className={STEP_NOTE_CLS}>{t('支持 macOS、Windows 和 Linux。')}</p>
-                    <a
-                      className={INLINE_ACTION_CLS}
-                      href={DESKTOP_RELEASES_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t('下载 Cairn 桌面端 →')}
-                    </a>
-                  </div>
-                </li>
-                <li className={STEP_CLS}>
-                  <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 2 : 3}</span>
-                  <div className={STEP_BODY_CLS}>
-                    <span className={STEP_TITLE_CLS}>{t('复制这台主机的地址')}</span>
-                    <CopyCommand command={serverUrl} />
-                  </div>
-                </li>
-                <li className={STEP_CLS}>
-                  <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 3 : 4}</span>
-                  <div className={STEP_BODY_CLS}>
-                    <span className={STEP_TITLE_CLS}>{t('在另一台电脑连接并登录')}</span>
-                    <p className={STEP_NOTE_CLS} data-testid="desktop-connect-hint">
-                      {t(
-                        '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机接入。',
-                      )}
-                    </p>
-                  </div>
-                </li>
-              </ol>
-            ) : (
-              <div className="flex flex-col gap-3">
+      {showWizard ? (
+        wizard.body
+      ) : (
+        <div className="flex min-h-[min(424px,calc(100dvh-220px))] flex-col gap-4">
+          {!usingFallbackOrigin && (
+            <p className="m-0 text-ui text-content-secondary">
+              {t('两台电脑通过 Tailscale 连接，这台电脑要保持开机联网。')}
+            </p>
+          )}
+          {!usingFallbackOrigin && (
+            <ol className="m-0 flex list-none flex-col gap-3 p-0">
+              <li className={STEP_CLS}>
+                <span className={STEP_NUM_CLS}>1</span>
+                <div className={STEP_BODY_CLS}>
+                  <span className={STEP_TITLE_CLS}>{t('用 Tailscale 连通两台电脑')}</span>
+                  <TailscaleStatus access={access} failed={failed} />
+                </div>
+              </li>
+            </ol>
+          )}
+          {startCmd !== null && serverUrl !== null && (
+            <div data-testid="add-machine-mode-tabs" className="flex flex-col gap-3">
+              <SegmentedTabs
+                value={mode}
+                onChange={setMode}
+                label={t('添加方式')}
+                className="grid w-full grid-cols-2"
+                optionHandle="flex-1"
+                options={[
+                  { value: 'desktop', label: t('安装桌面端') },
+                  { value: 'cli', label: t('仅装命令行') },
+                ]}
+              />
+              {mode === 'desktop' ? (
                 <ol className="m-0 flex list-none flex-col gap-3 p-0">
                   <li className={STEP_CLS}>
                     <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 1 : 2}</span>
                     <div className={STEP_BODY_CLS}>
-                      <span className={STEP_TITLE_CLS}>{t('在另一台电脑上安装 CLI')}</span>
-                      <CopyCommand command={INSTALL_COMMAND} />
+                      <span className={STEP_TITLE_CLS}>
+                        {t('在另一台电脑安装并打开 Cairn 桌面端')}
+                      </span>
+                      <p className={STEP_NOTE_CLS}>{t('支持 macOS、Windows 和 Linux。')}</p>
+                      <a
+                        className={INLINE_ACTION_CLS}
+                        href={DESKTOP_RELEASES_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {t('下载 Cairn 桌面端 →')}
+                      </a>
                     </div>
                   </li>
                   <li className={STEP_CLS}>
                     <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 2 : 3}</span>
                     <div className={STEP_BODY_CLS}>
-                      <span className={STEP_TITLE_CLS}>{t('在另一台电脑上启动执行机')}</span>
-                      <CopyCommand command={startCmd} />
-                      <p className="m-0 text-meta text-content-tertiary">
-                        {t('之后它在后台运行，可以关掉终端。')}
-                      </p>
+                      <span className={STEP_TITLE_CLS}>{t('复制这台主机的地址')}</span>
+                      <CopyCommand command={serverUrl} />
                     </div>
                   </li>
                   <li className={STEP_CLS}>
                     <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 3 : 4}</span>
                     <div className={STEP_BODY_CLS}>
-                      <span className={STEP_TITLE_CLS}>{t('在这里批准')}</span>
-                      <p className={STEP_NOTE_CLS} data-testid="enrollment-code-hint">
+                      <span className={STEP_TITLE_CLS}>{t('在另一台电脑连接并登录')}</span>
+                      <p className={STEP_NOTE_CLS} data-testid="desktop-connect-hint">
                         {t(
-                          '终端会显示一个批准码。把它填在下面，确认把那台电脑接入当前 Cairn 主机。',
+                          '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机接入。',
                         )}
                       </p>
-                      <ApproveByCode teamId={teamId} />
                     </div>
                   </li>
                 </ol>
-              </div>
-            )}
-          </div>
-        )}
-        {usingFallbackOrigin && (
-          <div className="flex flex-col gap-3">
-            <Separator />
-            <div className="flex flex-col gap-2">
-              <span className={STEP_TITLE_CLS}>{t('可选：用 Tailscale 跨网络访问')}</span>
-              <TailscaleStatus access={access} failed={failed} />
-              {tailscaleAction}
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <ol className="m-0 flex list-none flex-col gap-3 p-0">
+                    <li className={STEP_CLS}>
+                      <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 1 : 2}</span>
+                      <div className={STEP_BODY_CLS}>
+                        <span className={STEP_TITLE_CLS}>{t('在另一台电脑上安装 CLI')}</span>
+                        <CopyCommand command={INSTALL_COMMAND} />
+                      </div>
+                    </li>
+                    <li className={STEP_CLS}>
+                      <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 2 : 3}</span>
+                      <div className={STEP_BODY_CLS}>
+                        <span className={STEP_TITLE_CLS}>{t('在另一台电脑上启动执行机')}</span>
+                        <CopyCommand command={startCmd} />
+                        <p className="m-0 text-meta text-content-tertiary">
+                          {t('之后它在后台运行，可以关掉终端。')}
+                        </p>
+                      </div>
+                    </li>
+                    <li className={STEP_CLS}>
+                      <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 3 : 4}</span>
+                      <div className={STEP_BODY_CLS}>
+                        <span className={STEP_TITLE_CLS}>{t('在这里批准')}</span>
+                        <p className={STEP_NOTE_CLS} data-testid="enrollment-code-hint">
+                          {t(
+                            '终端会显示一个批准码。把它填在下面，确认把那台电脑接入当前 Cairn 主机。',
+                          )}
+                        </p>
+                        <ApproveByCode teamId={teamId} />
+                      </div>
+                    </li>
+                  </ol>
+                </div>
+              )}
             </div>
-          </div>
-        )}
-      </div>
+          )}
+          {usingFallbackOrigin && (
+            <div className="flex flex-col gap-3">
+              <Separator />
+              <div className="flex flex-col gap-2">
+                <span className={STEP_TITLE_CLS}>{t('可选：用 Tailscale 跨网络访问')}</span>
+                <TailscaleStatus access={access} failed={failed} />
+                {tailscaleAction}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </DialogShell>
   );
 }

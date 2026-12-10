@@ -518,14 +518,12 @@ function BootstrapDone({ job }: { job: RunnerBootstrapJob }) {
   );
 }
 
-export function TailnetRunnerWizard({
-  open,
+export function useTailnetRunnerWizardView({
   discovery,
   loading,
   onClose,
   onManual,
 }: {
-  open: boolean | undefined;
   discovery: TailnetDiscovery | undefined;
   loading: boolean;
   onClose: () => void;
@@ -691,47 +689,74 @@ export function TailnetRunnerWizard({
     );
   })();
 
+  const body = (
+    <div className="flex min-h-[min(424px,calc(100dvh-220px))] min-w-0 flex-col gap-3">
+      {activeJob !== null ? (
+        done ? (
+          <BootstrapDone job={activeJob} />
+        ) : (
+          <BootstrapProgress
+            job={activeJob}
+            loginUser={loginUser}
+            onLoginUser={setLoginUser}
+            continuePending={bootstrap.retry.isPending}
+            onContinue={() =>
+              bootstrap.retry.mutate(
+                { id: activeJob.id, body: {} },
+                {
+                  onSuccess: setActiveJob,
+                  onError: (error) => {
+                    markErrorSurfaced(error);
+                    setActionError(t('操作失败，请重试。'));
+                  },
+                },
+              )
+            }
+          />
+        )
+      ) : loading ? (
+        <div aria-busy="true" className={showSkeleton ? 'opacity-100' : 'opacity-0'}>
+          <PeerChooserSkeleton />
+        </div>
+      ) : (
+        <PeerChooser peers={peers} selectedPeerId={selectedPeerId} onSelect={setSelectedPeerId} />
+      )}
+      <div className="min-h-5">
+        {actionError !== null && (
+          <p role="alert" className="m-0 text-meta text-destructive">
+            {actionError}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+
+  return { title, footer, body };
+}
+
+export function TailnetRunnerWizard({
+  open,
+  discovery,
+  loading,
+  onClose,
+  onManual,
+}: {
+  open: boolean | undefined;
+  discovery: TailnetDiscovery | undefined;
+  loading: boolean;
+  onClose: () => void;
+  onManual: () => void;
+}) {
+  const { title, footer, body } = useTailnetRunnerWizardView({
+    discovery,
+    loading,
+    onClose,
+    onManual,
+  });
+
   return (
     <DialogShell title={title} open={open} onClose={onClose} size="l" footer={footer}>
-      <div className="flex min-w-0 flex-col gap-3">
-        {activeJob !== null ? (
-          done ? (
-            <BootstrapDone job={activeJob} />
-          ) : (
-            <BootstrapProgress
-              job={activeJob}
-              loginUser={loginUser}
-              onLoginUser={setLoginUser}
-              continuePending={bootstrap.retry.isPending}
-              onContinue={() =>
-                bootstrap.retry.mutate(
-                  { id: activeJob.id, body: {} },
-                  {
-                    onSuccess: setActiveJob,
-                    onError: (error) => {
-                      markErrorSurfaced(error);
-                      setActionError(t('操作失败，请重试。'));
-                    },
-                  },
-                )
-              }
-            />
-          )
-        ) : loading ? (
-          <div aria-busy="true" className={showSkeleton ? 'opacity-100' : 'opacity-0'}>
-            <PeerChooserSkeleton />
-          </div>
-        ) : (
-          <PeerChooser peers={peers} selectedPeerId={selectedPeerId} onSelect={setSelectedPeerId} />
-        )}
-        <div className="min-h-5">
-          {actionError !== null && (
-            <p role="alert" className="m-0 text-meta text-destructive">
-              {actionError}
-            </p>
-          )}
-        </div>
-      </div>
+      {body}
     </DialogShell>
   );
 }
