@@ -158,7 +158,15 @@ async function relayLiveOarSteer(
         // The previous run's stop or failure is settled history; the resumed run starts clean.
         fencedDeps.db
           .update(build)
-          .set({ errorMessage: null, failureCode: null, failureDetail: null, stop: null })
+          .set({
+            errorMessage: null,
+            failureCode: null,
+            failureDetail: null,
+            stop: null,
+            retryClass: null,
+            retryNextAt: null,
+            retryParkReason: null,
+          })
           .where(eq(build.id, conversationId))
           .run();
         const resumedBuild = fencedDeps.db

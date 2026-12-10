@@ -330,6 +330,17 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         withBuild,
       });
       try {
+        if (withBuild) {
+          s.db
+            .update(buildTable)
+            .set({
+              retryClass: 'transient',
+              retryNextAt: nowMs() + 60_000,
+              retryParkReason: 'retries_exhausted',
+            })
+            .where(eq(buildTable.id, buildId))
+            .run();
+        }
         expect(cancelBuild(s.svc, buildId, { actor: 'person', reason: 'pause here' })).toBe(
           'stopped',
         );
@@ -356,7 +367,15 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'queued' });
         // The resumed run is no longer stopped, so the trace must not keep reporting it as stopped.
         expect(s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()).toEqual(
-          withBuild ? expect.objectContaining({ errorMessage: null, stop: null }) : undefined,
+          withBuild
+            ? expect.objectContaining({
+                errorMessage: null,
+                stop: null,
+                retryClass: null,
+                retryNextAt: null,
+                retryParkReason: null,
+              })
+            : undefined,
         );
 
         const replay = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, body);
