@@ -38,10 +38,10 @@ const USAGE = `agent-passage: node scripts/ops/agent-passage.mjs <command> [opti
 Commands:
   health            Check server reachability, deploy SHA, runner SHA, Coordinator tools, ownComputer
   coordinator-task  Verify creating a task from Coordinator (--live runs real Coordinator turn)
-  computer-run      Verify target machine online+hubConnected, build/step execution, and traceId
+  computer-run      Verify target machine online+hubConnected, an OAR worker session run on it, and traceId
   chat-result       Verify completion/report message back in Coordinator chat and transcript
   top-journeys      Run health -> coordinator-task -> computer-run -> chat-result; diagnose on fail
-  diagnose          Inspect failed todo/step/build rows, OTel traceId, Langfuse hint, and logs
+  diagnose          Inspect failed todo/worker session rows, OTel traceId, Langfuse hint, and logs
   api               Call the target API with the owner credential injected on the server host
   browser-session   Open an authenticated target page in headless Chromium and screenshot it
                     (--script <file> runs a self-contained Playwright journey on that authenticated page)
@@ -54,8 +54,7 @@ Options:
                           --timeout-ms passes (default 45 min); exit code is the final verdict
   --machine <name|id>     Target runner machine name or id
   --todo <id>             Todo id to inspect or drive
-  --build <id>            Build id to inspect or drive
-  --step <id>             Step id to diagnose
+  --session <id>          OAR worker session id (a task's latestBuildId) to inspect or drive
   --thread <id>           Chief thread id to inspect
   --project <id>          Project id for task creation
   --out <dir>             Output directory for result.json and the browser screenshot
@@ -76,8 +75,7 @@ const VALUE_FLAGS = new Set([
   '--expect-sha',
   '--machine',
   '--todo',
-  '--step',
-  '--build',
+  '--session',
   '--thread',
   '--project',
   '--out',
@@ -105,8 +103,7 @@ export function parseArgs(argv) {
     expectSha: undefined,
     machine: undefined,
     todoId: undefined,
-    stepId: undefined,
-    buildId: undefined,
+    sessionId: undefined,
     threadId: undefined,
     projectId: undefined,
     outDir: undefined,
@@ -197,11 +194,8 @@ export function parseArgs(argv) {
       case '--todo':
         opts.todoId = value;
         break;
-      case '--step':
-        opts.stepId = value;
-        break;
-      case '--build':
-        opts.buildId = value;
+      case '--session':
+        opts.sessionId = value;
         break;
       case '--thread':
         opts.threadId = value;
@@ -303,14 +297,6 @@ function deriveOtelId(bytes, ...parts) {
 
 export function otlpTraceIdOfBuild(buildId) {
   return deriveOtelId(16, 'trace', buildId);
-}
-
-export function otlpTraceIdOfTurn(stepId) {
-  return deriveOtelId(16, 'trace', 'turn', stepId);
-}
-
-export function otlpTraceIdOfStep(step) {
-  return step.kind === 'chief' ? otlpTraceIdOfTurn(step.stepId) : otlpTraceIdOfBuild(step.buildId);
 }
 
 export function langfuseObservationsPath(traceId) {
@@ -1496,6 +1482,21 @@ async function cleanupProbeArtifacts(client, { createdTodoId, createdProjectId, 
   }
 }
 
+/** Worker session statuses after which the worker's turn is over. */
+const WORKER_FINISHED = new Set(['completed', 'warm_idle', 'disposed', 'failed']);
+const WORKER_SESSION_COLUMNS =
+  'id, kind, status, machineId, runtime, createdAt, updatedAt, closedAt';
+/** The probe only replies, so it needs a directory that exists on every macOS and Linux runner. */
+const PROBE_CWD = '/tmp';
+
+async function readWorkerSession(client, sessionId) {
+  const res = await client.requestJson('GET', `/api/oar/sessions/${sessionId}`);
+  if (res.status !== 200 || !res.data?.session) {
+    throw new Error(`GET /api/oar/sessions/${sessionId} failed (${res.status})`);
+  }
+  return res.data.session;
+}
+
 export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) {
   const teamsRes = await client.requestJson('GET', '/api/teams');
   const teamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
@@ -1553,12 +1554,13 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
       while (Date.now() < deadline) {
         const todosRes = await client.requestJson('GET', `/api/todos?teamId=${teamId}`);
         if (todosRes.status === 200 && Array.isArray(todosRes.data)) {
-          foundTodo = todosRes.data.find(
-            (t) =>
-              (typeof t.title === 'string' && t.title.includes(marker)) ||
-              (typeof t.spec === 'string' && t.spec.includes(marker)),
-          );
-          if (foundTodo) break;
+          foundTodo =
+            todosRes.data.find(
+              (t) =>
+                (typeof t.title === 'string' && t.title.includes(marker)) ||
+                (typeof t.spec === 'string' && t.spec.includes(marker)),
+            ) ?? null;
+          if (foundTodo?.oarSessionId) break;
         }
         await sleep(POLL_INTERVAL_MS);
       }
@@ -1566,6 +1568,11 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
         throw new Error(`Timed out waiting for Coordinator to create probe todo ${marker}`);
       }
       createdTodoId = foundTodo.id;
+      if (!foundTodo.oarSessionId) {
+        throw new Error(
+          `Coordinator created probe todo ${createdTodoId} but dispatched no worker session`,
+        );
+      }
 
       const todoDb = client.queryDb('SELECT id, title, phase, seqNum FROM todo WHERE id = ?', [
         createdTodoId,
@@ -1573,12 +1580,7 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
       if (!todoDb.ok || todoDb.rows.length === 0) {
         throw new Error(`SQLite todo row missing for ${createdTodoId}`);
       }
-
-      const chiefSteps = client.queryDb(
-        "SELECT id, buildId, kind, status, createdAt FROM step WHERE buildId = ? AND kind = 'chief' ORDER BY createdAt DESC LIMIT 1",
-        [threadId],
-      );
-      const chiefStepId = chiefSteps.rows?.[0]?.id ?? null;
+      const workerSession = await readWorkerSession(client, foundTodo.oarSessionId);
 
       return {
         command: 'coordinator-task',
@@ -1591,8 +1593,12 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
         todoId: createdTodoId,
         projectId: foundTodo.projectId ?? projectInfo.projectId,
         createdProjectId,
-        buildId: foundTodo.latestBuildId ?? null,
-        traceId: chiefStepId ? otlpTraceIdOfTurn(chiefStepId) : null,
+        sessionId: workerSession.id,
+        workerSession: {
+          id: workerSession.id,
+          status: workerSession.status,
+          machineId: workerSession.machineId,
+        },
         todo: foundTodo,
         dbTodo: todoDb.rows[0],
         cleanedUp: cleanup,
@@ -1639,7 +1645,7 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
         todoId: createdTodoId,
         projectId: projectInfo.projectId,
         createdProjectId,
-        buildId: null,
+        sessionId: null,
         todo: listed,
         dbTodo: todoDb.rows[0],
         cleanedUp: cleanup,
@@ -1667,7 +1673,7 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
   }
 }
 
-export async function runComputerRun(client, opts, { cleanup = true } = {}) {
+export async function runComputerRun(client, opts) {
   const teamsRes = await client.requestJson('GET', '/api/teams');
   const teamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
   if (!teamId) throw new Error('No team found via /api/teams');
@@ -1686,7 +1692,7 @@ export async function runComputerRun(client, opts, { cleanup = true } = {}) {
 
   const targetMachine = resolveMachine(mergedMachines, opts.machine);
 
-  if (opts.live || opts.todoId || opts.buildId || opts.machine) {
+  if (opts.live || opts.todoId || opts.sessionId || opts.machine) {
     if (!targetMachine) {
       throw new Error(
         opts.machine
@@ -1701,14 +1707,14 @@ export async function runComputerRun(client, opts, { cleanup = true } = {}) {
     }
   }
 
-  if (!opts.live && !opts.todoId && !opts.buildId) {
-    const recentSteps = client.queryDb(
-      `SELECT s.id, s.buildId, s.kind, s.status, s.machineId, b.todoId, b.failureCode, b.errorMessage
-       FROM step s LEFT JOIN build b ON b.id = s.buildId
-       WHERE s.machineId IS NOT NULL
-       ORDER BY COALESCE(s.finishedAt, s.createdAt) DESC LIMIT 3`,
+  if (!opts.live && !opts.todoId && !opts.sessionId) {
+    const recentSessions = client.queryDb(
+      `SELECT ${WORKER_SESSION_COLUMNS} FROM session
+       WHERE kind = 'worker' AND machineId IS NOT NULL
+       ORDER BY updatedAt DESC LIMIT 3`,
     );
-    const latestStep = recentSteps.rows?.[0] ?? null;
+    if (!recentSessions.ok) throw new Error(`SQLite session read failed: ${recentSessions.error}`);
+    const latestSession = recentSessions.rows[0] ?? null;
     return {
       command: 'computer-run',
       ok: true,
@@ -1722,133 +1728,83 @@ export async function runComputerRun(client, opts, { cleanup = true } = {}) {
             hubConnected: targetMachine.hubConnected,
           }
         : null,
-      latestStep,
-      traceId: latestStep
-        ? otlpTraceIdOfStep({
-            kind: latestStep.kind,
-            buildId: latestStep.buildId,
-            stepId: latestStep.id,
-          })
-        : null,
-      cleanedUp: true,
+      latestSession,
+      traceId: latestSession ? otlpTraceIdOfBuild(latestSession.id) : null,
     };
   }
 
-  let createdTodoId = null;
-  let createdProjectId = null;
-  let todoId = opts.todoId ?? null;
-  let buildId = opts.buildId ?? null;
-
-  try {
-    if (!buildId && !todoId) {
-      const projectInfo = await resolveProjectForProbe(client, teamId, opts, true);
-      createdProjectId = projectInfo.createdProjectId;
-      const marker = `passage-run-${Date.now() % 1_000_000}`;
-      const createRes = await client.requestJson(
-        'POST',
-        `/api/projects/${projectInfo.projectId}/todos`,
-        {
-          title: `[passage-probe] ${marker}`,
-          spec: `Read-only computer-run probe ${marker}; reply with PASSAGE_RUN_OK and make no edits.`,
-          machineId: targetMachine.id,
-        },
-      );
-      if (createRes.status !== 201 || !createRes.data?.id) {
-        throw new Error(
-          `POST /api/projects/:id/todos failed (${createRes.status}): ${createRes.text}`,
-        );
-      }
-      createdTodoId = createRes.data.id;
-      todoId = createdTodoId;
+  const todoId = opts.todoId ?? null;
+  let sessionId = opts.sessionId ?? null;
+  if (!sessionId && todoId) {
+    const todoRes = await client.requestJson('GET', `/api/todos/${todoId}`);
+    if (todoRes.status !== 200 || !todoRes.data) {
+      throw new Error(`GET /api/todos/${todoId} failed (${todoRes.status})`);
     }
-
-    if (!buildId && todoId) {
-      const todoRes = await client.requestJson('GET', `/api/todos/${todoId}`);
-      if (todoRes.status !== 200 || !todoRes.data) {
-        throw new Error(`GET /api/todos/${todoId} failed (${todoRes.status})`);
-      }
-      if (todoRes.data.latestBuildId) {
-        buildId = todoRes.data.latestBuildId;
-      } else {
-        const startRes = await client.requestJson(
-          'POST',
-          `/api/projects/${todoRes.data.projectId}/builds`,
-          {
-            todoIds: [todoId],
-            routeOverride: { machineId: targetMachine.id },
-          },
-        );
-        if (startRes.status !== 201 || !startRes.data?.builds?.[0]?.id) {
-          throw new Error(
-            `POST /api/projects/:id/builds failed (${startRes.status}): ${startRes.text}`,
-          );
-        }
-        buildId = startRes.data.builds[0].id;
-      }
+    sessionId = todoRes.data.oarSessionId ?? null;
+    if (!sessionId) {
+      throw new Error(`Todo ${todoId} has no OAR worker session; dispatch it from the Coordinator`);
     }
-
-    const deadline = Date.now() + opts.timeoutMs;
-    let finishedStep = null;
-    while (Date.now() < deadline) {
-      const stepsRes = await client.requestJson('GET', `/api/builds/${buildId}/steps`);
-      if (stepsRes.status === 200 && Array.isArray(stepsRes.data)) {
-        const runnerSteps = stepsRes.data.filter((s) => s.kind !== 'chief');
-        const settled = runnerSteps.find((s) => s.status === 'done' || s.status === 'failed');
-        if (settled) {
-          finishedStep = settled;
-          break;
-        }
-      }
-      await sleep(POLL_INTERVAL_MS);
-    }
-
-    if (!finishedStep) {
-      throw new Error(`Timed out waiting for build ${buildId} step to finish`);
-    }
-
-    const buildDb = client.queryDb(
-      'SELECT id, todoId, failureCode, errorMessage, createdAt FROM build WHERE id = ?',
-      [buildId],
-    );
-    const stepDb = client.queryDb(
-      'SELECT id, buildId, kind, machineId, status, failureCode, createdAt, finishedAt FROM step WHERE id = ?',
-      [finishedStep.id],
-    );
-    const traceId = otlpTraceIdOfBuild(buildId);
-
-    if (finishedStep.status !== 'done') {
-      throw new Error(
-        `Build ${buildId} step ${finishedStep.id} failed (${finishedStep.failureCode ?? buildDb.rows?.[0]?.failureCode ?? 'unknown'}) traceId=${traceId}`,
-      );
-    }
-    if (opts.machine && targetMachine && finishedStep.machineId !== targetMachine.id) {
-      throw new Error(
-        `Expected step.machineId=${targetMachine.id}, got ${finishedStep.machineId ?? 'null'}`,
-      );
-    }
-    if (!buildDb.ok || buildDb.rows.length === 0 || !stepDb.ok || stepDb.rows.length === 0) {
-      throw new Error(`SQLite build/step row missing for build=${buildId} step=${finishedStep.id}`);
-    }
-
-    return {
-      command: 'computer-run',
-      ok: true,
-      mode: 'live',
-      teamId,
-      todoId,
-      buildId,
-      stepId: finishedStep.id,
-      machineId: finishedStep.machineId,
-      stepFinishedAt: finishedStep.finishedAt ?? Date.now(),
-      traceId,
-      langfusePath: langfuseObservationsPath(traceId),
-      dbBuild: buildDb.rows[0],
-      dbStep: stepDb.rows[0],
-      cleanedUp: cleanup,
-    };
-  } finally {
-    await cleanupProbeArtifacts(client, { createdTodoId, createdProjectId, cleanup });
   }
+  if (!sessionId) {
+    const marker = `passage-run-${Date.now() % 1_000_000}`;
+    const dispatchRes = await client.requestJson('POST', '/api/oar/worker-sessions', {
+      machineId: targetMachine.id,
+      prompt: `Read-only computer-run probe ${marker}; reply with PASSAGE_RUN_OK and make no edits.`,
+      cwd: PROBE_CWD,
+      clientMessageId: marker,
+    });
+    if (dispatchRes.status !== 200 || !dispatchRes.data?.workerSessionId) {
+      throw new Error(
+        `POST /api/oar/worker-sessions failed (${dispatchRes.status}): ${dispatchRes.text}`,
+      );
+    }
+    sessionId = dispatchRes.data.workerSessionId;
+  }
+
+  const deadline = Date.now() + opts.timeoutMs;
+  let session = await readWorkerSession(client, sessionId);
+  while (!WORKER_FINISHED.has(session.status) && Date.now() < deadline) {
+    await sleep(POLL_INTERVAL_MS);
+    session = await readWorkerSession(client, sessionId);
+  }
+  if (!WORKER_FINISHED.has(session.status)) {
+    throw new Error(
+      `Timed out waiting for worker session ${sessionId} to finish (status ${session.status})`,
+    );
+  }
+
+  const traceId = otlpTraceIdOfBuild(sessionId);
+  if (session.status === 'failed') {
+    const runRes = await client.requestJson('GET', `/api/teams/${teamId}/runs/${sessionId}`);
+    const reason = runRes.data?.failure?.text ?? 'no failure text';
+    throw new Error(`Worker session ${sessionId} failed: ${reason} traceId=${traceId}`);
+  }
+  if (opts.machine && session.machineId !== targetMachine.id) {
+    throw new Error(
+      `Expected session.machineId=${targetMachine.id}, got ${session.machineId ?? 'null'}`,
+    );
+  }
+  const sessionDb = client.queryDb(`SELECT ${WORKER_SESSION_COLUMNS} FROM session WHERE id = ?`, [
+    sessionId,
+  ]);
+  if (!sessionDb.ok || sessionDb.rows.length === 0) {
+    throw new Error(`SQLite session row missing for ${sessionId}`);
+  }
+
+  return {
+    command: 'computer-run',
+    ok: true,
+    mode: 'live',
+    teamId,
+    todoId,
+    sessionId,
+    sessionStatus: session.status,
+    machineId: session.machineId,
+    workerFinishedAt: session.closedAt ?? session.updatedAt,
+    traceId,
+    langfusePath: langfuseObservationsPath(traceId),
+    dbSession: sessionDb.rows[0],
+  };
 }
 
 export async function runChatResult(client, opts) {
@@ -1878,11 +1834,10 @@ export async function runChatResult(client, opts) {
       teamId,
       threadId: null,
       messageCount: 0,
-      traceId: null,
     };
   }
 
-  if (opts.live && (opts.todoId || opts.buildId || opts.chiefMessageId)) {
+  if (opts.live && (opts.todoId || opts.sessionId || opts.chiefMessageId)) {
     const deadline = Date.now() + opts.timeoutMs;
     let matchedMessage = null;
     while (Date.now() < deadline) {
@@ -1894,10 +1849,10 @@ export async function runChatResult(client, opts) {
             const raw = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
             return (
               (opts.todoId && raw.includes(opts.todoId)) ||
-              (opts.buildId && raw.includes(opts.buildId)) ||
-              (opts.stepFinishedAt && m.createdAt >= opts.stepFinishedAt) ||
+              (opts.sessionId && raw.includes(opts.sessionId)) ||
+              (opts.workerFinishedAt && m.createdAt >= opts.workerFinishedAt) ||
               (!opts.todoId &&
-                !opts.buildId &&
+                !opts.sessionId &&
                 opts.chiefMessageId &&
                 m.createdAt >= (opts.sinceCreatedAt ?? 0))
             );
@@ -1920,12 +1875,6 @@ export async function runChatResult(client, opts) {
     'SELECT id, threadId, role, createdAt FROM chief_message WHERE threadId = ? ORDER BY createdAt DESC LIMIT 5',
     [threadId],
   );
-  const dbSteps = client.queryDb(
-    "SELECT id, buildId, kind, status, createdAt, finishedAt FROM step WHERE buildId = ? AND kind = 'chief' ORDER BY createdAt DESC LIMIT 1",
-    [threadId],
-  );
-  const latestChiefStep = dbSteps.rows?.[0] ?? null;
-  const traceId = latestChiefStep ? otlpTraceIdOfTurn(latestChiefStep.id) : null;
 
   return {
     command: 'chat-result',
@@ -1937,8 +1886,6 @@ export async function runChatResult(client, opts) {
       ? transcriptRes.data.messages.length
       : 0,
     dbRecentMessages: dbMessages.rows ?? [],
-    traceId,
-    langfusePath: traceId ? langfuseObservationsPath(traceId) : null,
   };
 }
 
@@ -1953,72 +1900,34 @@ export async function runDiagnose(client, opts) {
         .catch(() => ({ status: 0, data: null }))
     : { status: 0, data: null };
 
-  let failedSteps = [];
-  let failedBuilds = [];
   let todoRow = null;
-
-  if (opts.stepId) {
-    failedSteps = client.queryDb(
-      `SELECT s.id AS stepId, s.buildId, s.kind, s.status, s.machineId, s.failureCode, s.createdAt, s.finishedAt,
-              b.todoId, b.failureCode AS buildFailureCode, b.errorMessage
-       FROM step s LEFT JOIN build b ON b.id = s.buildId WHERE s.id = ?`,
-      [opts.stepId],
-    ).rows;
-  } else if (opts.buildId) {
-    failedBuilds = client.queryDb(
-      'SELECT id, todoId, failureCode, errorMessage, createdAt FROM build WHERE id = ?',
-      [opts.buildId],
-    ).rows;
-    failedSteps = client.queryDb(
-      'SELECT id AS stepId, buildId, kind, status, machineId, failureCode, createdAt, finishedAt FROM step WHERE buildId = ? ORDER BY createdAt DESC LIMIT 5',
-      [opts.buildId],
-    ).rows;
-  } else if (opts.todoId) {
+  let sessionId = opts.sessionId ?? null;
+  if (!sessionId && opts.todoId) {
     todoRow =
       client.queryDb('SELECT id, title, phase, latestBuildId FROM todo WHERE id = ?', [opts.todoId])
         .rows?.[0] ?? null;
-    failedBuilds = client.queryDb(
-      'SELECT id, todoId, failureCode, errorMessage, createdAt FROM build WHERE todoId = ? ORDER BY createdAt DESC LIMIT 5',
-      [opts.todoId],
-    ).rows;
-    failedSteps = client.queryDb(
-      `SELECT s.id AS stepId, s.buildId, s.kind, s.status, s.machineId, s.failureCode, s.createdAt, s.finishedAt
-       FROM step s INNER JOIN build b ON b.id = s.buildId WHERE b.todoId = ? ORDER BY s.createdAt DESC LIMIT 5`,
-      [opts.todoId],
-    ).rows;
-  } else {
-    failedSteps = client.queryDb(
-      `SELECT s.id AS stepId, s.buildId, s.kind, s.status, s.machineId, s.failureCode, s.createdAt, s.finishedAt,
-              b.todoId, b.failureCode AS buildFailureCode, b.errorMessage
-       FROM step s LEFT JOIN build b ON b.id = s.buildId
-       WHERE s.status = 'failed'
-       ORDER BY COALESCE(s.finishedAt, s.createdAt) DESC LIMIT 5`,
-    ).rows;
-    failedBuilds = client.queryDb(
-      `SELECT id, todoId, failureCode, errorMessage, createdAt
-       FROM build WHERE failureCode IS NOT NULL OR errorMessage IS NOT NULL
-       ORDER BY createdAt DESC LIMIT 5`,
-    ).rows;
+    sessionId = todoRow?.latestBuildId ?? null;
   }
-
-  const annotatedSteps = (failedSteps ?? []).map((row) => {
-    const traceId = otlpTraceIdOfStep({
-      kind: row.kind ?? 'build',
-      buildId: row.buildId ?? '',
-      stepId: row.stepId,
-    });
-    return {
-      ...row,
-      traceId,
-      langfusePath: langfuseObservationsPath(traceId),
-    };
+  const workerSessions = () => {
+    if (sessionId !== null) {
+      return client.queryDb(`SELECT ${WORKER_SESSION_COLUMNS} FROM session WHERE id = ?`, [
+        sessionId,
+      ]).rows;
+    }
+    if (opts.todoId) return [];
+    return client.queryDb(
+      `SELECT ${WORKER_SESSION_COLUMNS} FROM session
+       WHERE kind = 'worker' AND status = 'failed'
+       ORDER BY updatedAt DESC LIMIT 5`,
+    ).rows;
+  };
+  const annotatedSessions = (workerSessions() ?? []).map((row) => {
+    const traceId = otlpTraceIdOfBuild(row.id);
+    return { ...row, traceId, langfusePath: langfuseObservationsPath(traceId) };
   });
 
   const primaryTraceId =
-    annotatedSteps[0]?.traceId ??
-    (failedBuilds[0]?.id ? otlpTraceIdOfBuild(failedBuilds[0].id) : null) ??
-    diagRes.data?.recentFailures?.[0]?.traceId ??
-    null;
+    annotatedSessions[0]?.traceId ?? diagRes.data?.recentFailures?.[0]?.traceId ?? null;
 
   const logs = client.tailLogs(40);
 
@@ -2032,8 +1941,7 @@ export async function runDiagnose(client, opts) {
     missingCoreTools: diagRes.data?.coordinator?.missingCoreTools ?? [],
     recentFailures: diagRes.data?.recentFailures ?? [],
     todo: todoRow,
-    failedBuilds: failedBuilds ?? [],
-    failedSteps: annotatedSteps,
+    workerSessions: annotatedSessions,
     traceId: primaryTraceId,
     langfusePath: primaryTraceId ? langfuseObservationsPath(primaryTraceId) : null,
     logs,
@@ -2160,7 +2068,7 @@ export async function runTopJourneys(client, opts) {
     todoId: opts.todoId ?? null,
     projectId: opts.projectId ?? null,
     createdProjectId: null,
-    buildId: opts.buildId ?? null,
+    sessionId: opts.sessionId ?? null,
     threadId: opts.threadId ?? null,
     chiefMessageId: null,
     sinceCreatedAt: 0,
@@ -2182,32 +2090,28 @@ export async function runTopJourneys(client, opts) {
     context.todoId = coord.todoId ?? context.todoId;
     context.projectId = coord.projectId ?? context.projectId;
     context.createdProjectId = coord.createdProjectId ?? context.createdProjectId;
-    context.buildId = coord.buildId ?? context.buildId;
+    context.sessionId = coord.sessionId ?? context.sessionId;
     context.threadId = coord.threadId ?? context.threadId;
     context.chiefMessageId = coord.chiefMessageId ?? context.chiefMessageId;
     context.sinceCreatedAt = coord.chiefMessageCreatedAt ?? context.sinceCreatedAt;
 
-    const comp = await runComputerRun(
-      client,
-      {
-        ...opts,
-        todoId: opts.live ? context.todoId : null,
-        buildId: opts.live ? context.buildId : null,
-      },
-      { cleanup: false },
-    );
+    const comp = await runComputerRun(client, {
+      ...opts,
+      todoId: opts.live ? context.todoId : null,
+      sessionId: opts.live ? context.sessionId : null,
+    });
     stages.push({ stage: 'computer-run', ok: comp.ok, result: comp });
-    context.buildId = comp.buildId ?? context.buildId;
-    context.stepFinishedAt = comp.stepFinishedAt ?? null;
+    context.sessionId = comp.sessionId ?? context.sessionId;
+    context.workerFinishedAt = comp.workerFinishedAt ?? null;
 
     const chat = await runChatResult(client, {
       ...opts,
       todoId: context.todoId,
-      buildId: context.buildId,
+      sessionId: context.sessionId,
       threadId: context.threadId,
       chiefMessageId: context.chiefMessageId,
       sinceCreatedAt: context.sinceCreatedAt,
-      stepFinishedAt: context.stepFinishedAt,
+      workerFinishedAt: context.workerFinishedAt,
     });
     stages.push({ stage: 'chat-result', ok: chat.ok, result: chat });
   } catch (err) {
@@ -2216,7 +2120,7 @@ export async function runTopJourneys(client, opts) {
     diagnosis = await runDiagnose(client, {
       ...opts,
       todoId: context.todoId,
-      buildId: context.buildId,
+      sessionId: context.sessionId,
     }).catch((diagErr) => ({ error: String(diagErr?.message ?? diagErr) }));
   } finally {
     await cleanupProbeArtifacts(client, {
