@@ -437,6 +437,21 @@ function pushTarget(f, message = 'target', files = {}, date = undefined) {
   return sha;
 }
 
+function integrationLocalTarget(f, message = 'local target', files = {}) {
+  if (git(f.work, 'branch', '--list', 'integration/local') === 'integration/local') {
+    git(f.work, 'checkout', '-q', 'integration/local');
+  } else {
+    git(f.work, 'checkout', '-q', '-b', 'integration/local');
+  }
+  const sha = commit(f.work, message, files);
+  git(f.work, 'checkout', '-q', 'main');
+  return sha;
+}
+
+function runLocal(f, args, extra = {}) {
+  return f.run(DEPLOY, args, { CAIRN_DEPLOY_LOCAL_REPO: f.work, ...extra });
+}
+
 function serviceLog(f) {
   return f.log('service.log');
 }
@@ -526,6 +541,150 @@ test('deploys a green target into an immutable release and records it', async ()
     assert.equal(record.result, 'deployed');
     assert.ok(readdirSync(f.backups).some((name) => name.endsWith('.db')));
     assert.ok(f.evidenceRequests.some((line) => line.includes(`head_sha=${target}`)));
+  } finally {
+    f.close();
+  }
+});
+
+test('local mode deploys an integration/local commit without CI evidence or a prebuilt fetch', async () => {
+  const f = await fixture();
+  try {
+    const target = integrationLocalTarget(f, 'local-target');
+    const result = await runLocal(f, ['--local', target]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+    assert.equal(JSON.parse(readFileSync(join(f.state, 'deployed.json'), 'utf8')).sha, target);
+    assert.equal(JSON.parse(readFileSync(join(f.data, 'deploy.json'), 'utf8')).sha, target);
+    assert.deepEqual(f.evidenceRequests, []);
+    assert.equal(
+      readFileSync(join(f.state, 'hold'), 'utf8').split('\n')[0],
+      `local-deploy ${target}`,
+    );
+
+    rmSync(join(f.state, 'hold'), { force: true });
+    const again = await runLocal(f, ['--local', target, '--now']);
+    assert.equal(again.status, 0, again.stderr + again.stdout);
+    assert.match(again.stdout, /already deployed/);
+    assert.equal(
+      readFileSync(join(f.state, 'hold'), 'utf8').split('\n')[0],
+      `local-deploy ${target}`,
+    );
+    assert.deepEqual(f.evidenceRequests, []);
+  } finally {
+    f.close();
+  }
+});
+
+test('local mode refuses commits outside integration/local before touching the service', async () => {
+  const f = await fixture();
+  try {
+    integrationLocalTarget(f, 'integration-base');
+    git(f.work, 'checkout', '-q', '-b', 'side');
+    const side = commit(f.work, 'side-only');
+    const sideResult = await runLocal(f, ['--local', side]);
+    assert.equal(sideResult.status, 2, sideResult.stderr + sideResult.stdout);
+    assert.match(sideResult.stderr, /not on integration\/local/);
+
+    git(f.work, 'checkout', '-q', 'main');
+    const mainOnly = pushTarget(f, 'main-only');
+    const mainResult = await runLocal(f, ['--local', mainOnly]);
+    assert.equal(mainResult.status, 2, mainResult.stderr + mainResult.stdout);
+    assert.match(mainResult.stderr, /not on integration\/local/);
+    assert.equal(serviceLog(f), '');
+    assert.equal(readlinkSync(f.root), f.previousRelease);
+  } finally {
+    f.close();
+  }
+});
+
+test('local mode writes its hold on the without-a-restart path', async () => {
+  const f = await fixture();
+  try {
+    const first = integrationLocalTarget(f, 'unchanged-local');
+    const fresh = await runLocal(f, ['--local', first]);
+    assert.equal(fresh.status, 0, fresh.stderr + fresh.stdout);
+    const restarts = serviceLog(f).split('\n').filter(Boolean).length;
+    assert.ok(restarts > 0, 'the first local deploy restarts the service');
+
+    const second = integrationLocalTarget(f, 'unchanged-local', {
+      'docs/note-about-the-same-build.md': 'doc\n',
+    });
+    const skipped = await runLocal(f, ['--local', second, '--now']);
+    assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
+    assert.equal(serviceLog(f).split('\n').filter(Boolean).length, restarts);
+    assert.match(skipped.stdout, /without a restart/);
+    assert.equal(
+      readFileSync(join(f.state, 'hold'), 'utf8').split('\n')[0],
+      `local-deploy ${second}`,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test('watcher keeps a local deploy hold until the sha reaches origin/main', async () => {
+  const f = await fixture();
+  try {
+    const local = integrationLocalTarget(f, 'watched-local');
+    const deployed = await runLocal(f, ['--local', local]);
+    assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
+    pushTarget(f, 'newer-main');
+
+    const held = await f.run(WATCH);
+    assert.equal(held.status, 0, held.stderr + held.stdout);
+    assert.ok(held.stdout.includes(`holding: local-deploy ${local}`), held.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), local);
+
+    sqlite(f.db, "insert into step values ('active-after-hold', 'chief', 'claimed', null, null)");
+    git(f.work, 'merge', '-q', '-s', 'ours', '--no-ff', '-m', 'merge local', 'integration/local');
+    git(f.work, 'push', '-q', 'origin', 'main');
+    const cleared = await f.run(WATCH);
+    assert.equal(cleared.status, 0, cleared.stderr + cleared.stdout);
+    assert.match(cleared.stdout, /cleared local deploy hold/);
+    assert.ok(!existsSync(join(f.state, 'hold')));
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), local);
+  } finally {
+    f.close();
+  }
+});
+
+test('local deploy defers before deployment work while Coordinator work is active', async () => {
+  const f = await fixture({ claimedCoordinator: 1 });
+  try {
+    const target = integrationLocalTarget(f, 'blocked-local');
+    const result = await runLocal(f, ['--local', target]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.match(
+      result.stdout,
+      /skipping auto deploy while active work is running \(active=1\): step:c0/,
+    );
+    assert.equal(serviceLog(f), '');
+    assert.equal(readdirSync(f.backups).length, 0);
+    assert.equal(readlinkSync(f.root), f.previousRelease);
+    assert.deepEqual(f.evidenceRequests, []);
+  } finally {
+    f.close();
+  }
+});
+
+test('local deploy observes the min-interval and --now bypasses it', async () => {
+  const f = await fixture();
+  try {
+    const first = integrationLocalTarget(f, 'interval-first');
+    const second = integrationLocalTarget(f, 'interval-second');
+    const initial = await runLocal(f, ['--local', first]);
+    assert.equal(initial.status, 0, initial.stderr + initial.stdout);
+    const serviceLines = serviceLog(f).split('\n').filter(Boolean).length;
+
+    const skipped = await runLocal(f, ['--local', second]);
+    assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
+    assert.match(skipped.stdout, /min-interval \(\d+s < 900s\)/);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), first);
+    assert.equal(serviceLog(f).split('\n').filter(Boolean).length, serviceLines);
+
+    const forced = await runLocal(f, ['--local', second, '--now']);
+    assert.equal(forced.status, 0, forced.stderr + forced.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), second);
   } finally {
     f.close();
   }
