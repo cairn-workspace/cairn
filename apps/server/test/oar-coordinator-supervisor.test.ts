@@ -32,8 +32,9 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { latestAutomationRun } from '../src/services/automation-pipeline.js';
-import { extractText, sendChiefMessage } from '../src/services/chief.js';
+import { extractText, scheduleChiefThreadTurn, sendChiefMessage } from '../src/services/chief.js';
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
+import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
@@ -1814,6 +1815,149 @@ describe('OAR Coordinator Supervisor', () => {
         .where(eq(chiefMessage.id, `chief-msg-${userStepId}`))
         .get(),
     ).toBeDefined();
+  });
+
+  test('a recurring schedule starts the next wake after the prior coordinator turn finishes', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'chief-recurring-automation-wake');
+    seedInServerCoordinatorProvider(s, 'recurring-automation-wake');
+    const prompts: string[] = [];
+    const fake = createFakeOarRuntime({
+      onPrompt: (input, emit, { sessionId, seq }) => {
+        prompts.push(input);
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: '<noop/>' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const created = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'daily',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt: 'Check the bulletin every day.',
+      createdBy: s.user.id,
+    });
+    const firstDueAt = Date.now() - 1;
+    s.db
+      .update(scheduleTable)
+      .set({ nextRunAt: firstDueAt })
+      .where(eq(scheduleTable.id, created.id))
+      .run();
+    const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+    await scheduler.tick(firstDueAt + 1);
+
+    setCoordinatorInServer(true);
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+      setCoordinatorInServer(false);
+    });
+    await coordinator.idle();
+
+    const afterFirst = s.db
+      .select()
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, created.id))
+      .get();
+    const firstStepId = afterFirst?.lastRunStepId ?? null;
+    const secondNextRunAt = afterFirst?.nextRunAt ?? null;
+    expect(firstStepId).not.toBeNull();
+    expect(secondNextRunAt).not.toBeNull();
+    expect(prompts).toHaveLength(1);
+    expect(
+      s.db
+        .select({ activeRun: chiefThread.activeRun })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, threadId))
+        .get()?.activeRun,
+    ).toBeNull();
+    if (secondNextRunAt === null) throw new Error('recurring schedule did not advance');
+
+    await scheduler.tick(secondNextRunAt + 1);
+    coordinator.tick();
+    await coordinator.idle();
+
+    const afterSecond = s.db
+      .select()
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, created.id))
+      .get();
+    expect(latestAutomationRun(s.db, { scheduleId: created.id })?.error).toBeNull();
+    expect(afterSecond?.lastRunStepId).not.toBe(firstStepId);
+    expect(prompts).toHaveLength(2);
+  });
+
+  test('a schedule stays busy while pending or actively consumed coordinator work is live', () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'chief-schedule-live-work');
+    const created = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'daily',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt: 'Check the bulletin every day.',
+      createdBy: s.user.id,
+    });
+    const firstNextRunAt = created.nextRunAt;
+    if (firstNextRunAt === null) throw new Error('daily schedule has no first occurrence');
+    const dayMs = 24 * 60 * 60 * 1000;
+    const fire = (expectedNextRunAt: number) =>
+      scheduleChiefThreadTurn(s.svc, {
+        scheduleId: created.id,
+        teamId: s.team.id,
+        threadId,
+        prompt: 'Check the bulletin every day.',
+        createdBy: s.user.id,
+        now: expectedNextRunAt,
+        expectedNextRunAt,
+        nextRunAt: expectedNextRunAt + dayMs,
+        recurring: true,
+      });
+
+    expect(fire(firstNextRunAt)).toBe('fired');
+    const firstStepId = s.db
+      .select({ lastRunStepId: scheduleTable.lastRunStepId })
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, created.id))
+      .get()?.lastRunStepId;
+    expect(firstStepId).not.toBeNull();
+
+    expect(fire(firstNextRunAt + dayMs)).toBe('busy-advanced');
+
+    if (firstStepId === null || firstStepId === undefined)
+      throw new Error('first schedule fire did not record its step');
+    s.db
+      .update(chiefThread)
+      .set({ activeRun: { phase: 'chief', stepId: firstStepId, claimedAt: nowMs() } })
+      .where(eq(chiefThread.id, threadId))
+      .run();
+    consumeCoordinatorInput(s.db, firstStepId);
+
+    expect(fire(firstNextRunAt + 2 * dayMs)).toBe('busy-advanced');
+    expect(
+      s.db
+        .select({ lastRunStepId: scheduleTable.lastRunStepId })
+        .from(scheduleTable)
+        .where(eq(scheduleTable.id, created.id))
+        .get()?.lastRunStepId,
+    ).toBe(firstStepId);
   });
 
   test('a completed in-server Coordinator turn emits exactly one Langfuse turn_completed score', async () => {

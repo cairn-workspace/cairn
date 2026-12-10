@@ -10,14 +10,13 @@ import {
   THREAD_REPORT_LINE_MAX,
 } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   build,
   chief,
   chiefMessage,
   chiefThread,
-  coordinatorInput,
   message,
   project,
   schedule,
@@ -38,6 +37,7 @@ import {
   watchProvenance,
 } from '../chief-store.js';
 import { wakeCoordinator } from '../coordinator-context.js';
+import { liveCoordinatorInputs } from '../coordinator-inputs.js';
 import { rescheduleOwnershipHandoff } from '../owner-state.js';
 import { researchProjectId } from '../projects.js';
 import {
@@ -562,17 +562,7 @@ export function scheduleChiefThreadTurn(
           return { kind: 'skip' as const };
         }
       }
-      const activeStep = tx
-        .select({ id: coordinatorInput.id })
-        .from(coordinatorInput)
-        .where(
-          and(
-            eq(coordinatorInput.threadId, threadRow.id),
-            inArray(coordinatorInput.state, ['pending', 'consumed']),
-          ),
-        )
-        .get();
-      if (activeStep !== undefined) {
+      if (liveCoordinatorInputs(tx, threadRow.id).length > 0) {
         tx.update(schedule)
           .set({ nextRunAt: input.recurring ? input.nextRunAt : input.now })
           .where(
