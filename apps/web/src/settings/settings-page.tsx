@@ -35,6 +35,7 @@ import {
 } from '../components/settings/settings-nav.js';
 import { SettingsSearch } from '../components/settings/settings-search.js';
 import { SettingsMatchProvider } from '../components/settings-list.js';
+import { SHEET } from '../components/sheet.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
@@ -532,8 +533,8 @@ export function SettingsDialog({
       backdropClassName="settings-sheet-backdrop"
       className={
         tabs
-          ? 'settings-sheet-panel desktop-titlebar-overlay inset-0! top-0! left-0! max-h-none! translate-x-0! translate-y-0! rounded-none! pb-[env(safe-area-inset-bottom)] text-foreground shadow-none!'
-          : 'settings-sheet-panel rounded-(--radius-sheet)! text-foreground shadow-(--e3)!'
+          ? 'settings-sheet-panel desktop-titlebar-overlay inset-0! top-0! left-0! max-h-none! translate-x-0! translate-y-0! rounded-none! bg-background! pb-[env(safe-area-inset-bottom)] text-foreground shadow-none!'
+          : 'settings-sheet-panel rounded-(--radius-window)! bg-canvas! text-foreground'
       }
       onBackdropClick={onClose}
       onClose={(details) => {
@@ -583,7 +584,7 @@ export function SettingsDialog({
               setMatchLabel(null);
               storePickedSection(event.target);
             }}
-            className="w-(--settings-nav-w) flex-none border-r border-border"
+            className="w-(--settings-nav-w) flex-none"
           >
             <SettingsNav
               groups={groups}
@@ -597,8 +598,13 @@ export function SettingsDialog({
         )}
         <div
           data-testid="settings-content"
+          data-slot={tabs ? undefined : 'sheet'}
           onPointerDownCapture={() => setMatchLabel(null)}
-          className="flex min-h-0 min-w-0 flex-auto flex-col"
+          className={
+            tabs
+              ? 'flex min-h-0 min-w-0 flex-auto flex-col'
+              : `${SHEET} my-(--sheet-inset) mr-(--sheet-inset) flex-auto flex-col`
+          }
         >
           {tabs ? (
             <>
@@ -637,7 +643,7 @@ export function SettingsDialog({
           ) : (
             <header
               data-testid="settings-title"
-              className="flex h-12 flex-none items-center gap-2 border-b border-border pr-3 pl-4"
+              className="flex h-12 flex-none items-center gap-2 pr-3 pl-4"
             >
               <nav aria-label={t('设置路径')} className="flex min-w-0 items-center gap-1.5 text-ui">
                 <Link

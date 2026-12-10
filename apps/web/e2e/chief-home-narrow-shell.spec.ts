@@ -4,7 +4,8 @@ const HOME = '/app?scenario=home-c';
 
 const tabs = (page: Page) => page.getByRole('navigation', { name: '对话、任务和成果' });
 const tab = (page: Page, name: RegExp) => tabs(page).getByRole('link', { name });
-const BADGE_BLUE = 'rgb(55, 109, 214)';
+// Rex's dark accent (`--primary` #1c63c7): the badge follows the accent token.
+const BADGE_BLUE = 'rgb(28, 99, 199)';
 const top = (page: Page) => page.locator('[data-slot="narrow-top"]');
 const box = async (page: Page, testId: string) => {
   const found = await page.getByTestId(testId).first().boundingBox();

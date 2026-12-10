@@ -10,10 +10,10 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn-theme', 'light'));
 });
 
-test('L9: top row, Coordinator, projects and footer stack top to bottom in a 280px sidebar', async ({ page }) => {
+test('L9: top row, Coordinator, projects and footer stack top to bottom in a --sidebar-w (240px) sidebar', async ({ page }) => {
   await page.goto('/app?scenario=01');
   const aside = sidebar(page);
-  expect(await aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(280);
+  expect(await aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(240);
 
   const team = page.getByTestId('team-row');
   await expect(team.getByTestId('brand-mark')).toHaveCount(0);
@@ -148,5 +148,5 @@ test('collapsed folds to the 84px rail; its Coordinator tile opens home and the 
   await expect(aside).toHaveAttribute('data-collapsed', 'true');
 
   await unfoldSidebar(page);
-  await expect.poll(() => aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(280);
+  await expect.poll(() => aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(240);
 });

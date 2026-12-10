@@ -149,6 +149,7 @@
   --cds-radius-md: 6px;
   --radius-card: 12px;
   --radius-sheet: 10px;
+  --radius-window: calc(var(--radius-sheet) + var(--sheet-inset));
   --settings-w: min(1040px, calc(100vw - 2rem));
   --settings-h: 88dvh;
   --settings-nav-w: 215px;
@@ -370,8 +371,13 @@
   --field-fill: var(--card);
   --field-hover: #25282b;
   --select-edge: inset 0 1px 0 #74797d, inset 0 -1px 0 #74797d;
-  --sheet-edge:
-    0 0 0 1px #1a1d20, 0 4px 4px rgb(0 0 0 / 0.3), inset 0 1px 0 #353b44, inset 0 0 0 1px #252930;
+  /* The drop paints over the outline so the outline darkens under the shadow, as Rex's does; the rim is the bright
+     line top and bottom with a short glow under it, and a faint line down the sides (tuned on Rex captures, N3). */
+  --sheet-drop: 0 4px 4px rgb(0 0 0 / 0.3), 0 0 0 1px #1a1d20;
+  --sheet-rim:
+    inset 0 1px 0 #353b44, inset 0 -1px 0 #353b44, inset 1px 0 0 #1d2127, inset -1px 0 0 #1d2127,
+    inset 0 7px 6px -6px rgb(53 59 68 / 0.8), inset 0 -7px 6px -6px rgb(53 59 68 / 0.8);
+  --sheet-edge: var(--sheet-drop), var(--sheet-rim);
   --popover-edge:
     0 0 0 0.5px #050607, inset 0 -0.5px 0 #70757b, inset 0 0 0 0.5px #54585c,
     0 12px 32px rgb(0 0 0 / 0.5);
@@ -534,9 +540,11 @@
   --select-edge:
     0 0 0 1px rgb(0 0 0 / 0.1), 0 1px 3.5px rgb(105 109 113 / 0.15), inset 0 1px 0 #ffffff,
     inset 0 -1px 0 #ffffff;
-  --sheet-edge:
-    0 0 0 1px rgb(0 0 0 / 0.05), 0 4px 12px rgb(0 0 0 / 0.1), inset 0 1px 0 #ffffff,
-    inset 0 -1px 0 #ffffff;
+  --sheet-drop: 0 4px 12px rgb(0 0 0 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.05);
+  --sheet-rim:
+    inset 0 1px 0 #ffffff, inset 0 -1px 0 #ffffff, inset 0 6px 3px -4px #ffffff,
+    inset 0 -6px 3px -4px #ffffff;
+  --sheet-edge: var(--sheet-drop), var(--sheet-rim);
   --popover-edge:
     0 0 0 0.5px rgb(0 0 0 / 0.34), inset 0 0 0 0.5px #ffffff, 0 10px 30px rgb(0 0 0 / 0.14);
   --pebble-waiting: var(--badge-attention);

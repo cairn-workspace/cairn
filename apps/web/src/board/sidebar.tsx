@@ -834,9 +834,16 @@ export function BoardSidebar({
 
   const SIDEBAR_W_KEY = 'cairn.sidebar-width';
   const SIDEBAR_RAIL_W = 84;
-  const SIDEBAR_DEFAULT_W = 280;
-  const SIDEBAR_MIN_W = 240;
+  const SIDEBAR_MIN_W = 200;
   const SIDEBAR_MAX_W = 400;
+  // The default width is the `--sidebar-w` token (styles/shadcn.css); a dragged width overrides it in this browser.
+  const tokenSidebarWidth = () => {
+    if (typeof document === 'undefined') return SIDEBAR_MIN_W;
+    const token = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--sidebar-w'),
+    );
+    return Number.isFinite(token) ? token : SIDEBAR_MIN_W;
+  };
   const AVATARS_BELOW = 160;
 
   interface EdgeDrag {
@@ -860,7 +867,7 @@ export function BoardSidebar({
     const raw = Number(safeLocalStorage()?.getItem(SIDEBAR_W_KEY) ?? Number.NaN);
     return Number.isFinite(raw)
       ? Math.min(SIDEBAR_MAX_W, Math.max(SIDEBAR_MIN_W, Math.round(raw)))
-      : SIDEBAR_DEFAULT_W;
+      : tokenSidebarWidth();
   });
   const sidebarWidthRef = useRef(sidebarWidth);
   sidebarWidthRef.current = sidebarWidth;
@@ -999,8 +1006,10 @@ export function BoardSidebar({
           '--sidebar-w': `${collapsed ? SIDEBAR_RAIL_W : sidebarWidth}px`,
         } as CSSProperties
       }
+      // No surface of its own: the sidebar is the window (L0) the board shell paints, so the first sheet's outside
+      // hairline and shadow show beside it, as in Rex.
       className={cn(
-        'board-sidebar relative z-(--z-docked) flex w-(--sidebar-w) flex-none flex-col border-0 bg-(--sidebar-surface)',
+        'board-sidebar relative z-(--z-docked) flex w-(--sidebar-w) flex-none flex-col border-0 bg-transparent',
         resizing && !snapping
           ? 'transition-none'
           : 'transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
@@ -1012,7 +1021,9 @@ export function BoardSidebar({
           data-testid="team-row"
           className={cn(
             'sidebar-team-row flex flex-none items-center text-foreground',
-            collapsed ? 'h-9.5 justify-center px-0' : 'h-13.5 justify-end gap-1.5 pr-3 pl-3.5',
+            collapsed
+              ? 'h-9.5 justify-center px-0'
+              : 'h-[calc(var(--corner-line)*2)] justify-end gap-1.5 pr-3 pl-3.5',
           )}
         >
           <span className="sr-only sidebar-team-name voice-title text-title leading-none">
@@ -1396,9 +1407,10 @@ export function BoardSidebar({
             return;
           }
           triggerSnapTransition();
-          sidebarWidthRef.current = SIDEBAR_DEFAULT_W;
-          setSidebarWidth(SIDEBAR_DEFAULT_W);
-          safeSetItem(SIDEBAR_W_KEY, String(SIDEBAR_DEFAULT_W));
+          const fallback = tokenSidebarWidth();
+          sidebarWidthRef.current = fallback;
+          setSidebarWidth(fallback);
+          safeLocalStorage()?.removeItem(SIDEBAR_W_KEY);
         }}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;

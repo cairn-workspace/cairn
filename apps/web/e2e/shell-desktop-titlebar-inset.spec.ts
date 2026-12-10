@@ -19,6 +19,18 @@ async function expectClearsTrafficLights(page: Page, locator: ReturnType<Page['l
   expect(overlapsTrafficLights(box!), `${label} (${JSON.stringify(box)}) overlaps traffic lights`).toBe(false);
 }
 
+// On a wide window the Settings header is the top of the content sheet, which sits `--sheet-inset` (8px) inside the
+// Settings window: no titlebar inset is added on top of that.
+async function headerOffsets(page: Page) {
+  const [dialog, sheet, header] = await Promise.all([
+    page.getByRole('dialog', { name: '设置' }).boundingBox(),
+    page.getByTestId('settings-content').boundingBox(),
+    page.getByTestId('settings-title').boundingBox(),
+  ]);
+  if (!dialog || !sheet || !header) return { inSheet: 999, sheetInset: 999 };
+  return { inSheet: Math.abs(header.y - sheet.y), sheetInset: sheet.y - dialog.y };
+}
+
 test.describe('mac-desktop titlebar inset', () => {
   test.describe('windowed desktop shell', () => {
     test.use({ userAgent: DESKTOP_UA });
@@ -67,10 +79,9 @@ test.describe('mac-desktop titlebar inset', () => {
       const dialog = page.getByRole('dialog', { name: '设置' });
       const header = page.getByTestId('settings-title');
       await expect(header).toBeVisible();
-      const [dialogBox, headerBox] = await Promise.all([dialog.boundingBox(), header.boundingBox()]);
-      expect(dialogBox).not.toBeNull();
-      expect(headerBox).not.toBeNull();
-      expect(Math.abs(headerBox!.y - dialogBox!.y)).toBeLessThanOrEqual(2);
+      const offsets = await headerOffsets(page);
+      expect(offsets.inSheet).toBeLessThanOrEqual(2);
+      expect(Math.abs(offsets.sheetInset - 8)).toBeLessThanOrEqual(0.5);
 
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
@@ -137,13 +148,10 @@ test.describe('mac-desktop titlebar inset', () => {
     }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto('/app/settings/routing?scenario=providers-fleet');
-      const dialog = page.getByRole('dialog', { name: '设置' });
       const header = page.getByTestId('settings-title');
       await expect(header).toBeVisible();
 
-      const wideDialog = await dialog.boundingBox();
-      const wideHeader = await header.boundingBox();
-      expect(Math.abs(wideHeader!.y - wideDialog!.y)).toBeLessThanOrEqual(2);
+      expect((await headerOffsets(page)).inSheet).toBeLessThanOrEqual(2);
 
       await page.setViewportSize({ width: 760, height: 850 });
       await expect(page.getByTestId('settings-tabs')).toBeVisible();
@@ -157,12 +165,7 @@ test.describe('mac-desktop titlebar inset', () => {
 
       await page.setViewportSize({ width: 1280, height: 800 });
       await expect(page.getByTestId('settings-tabs')).toHaveCount(0);
-      await expect
-        .poll(async () => {
-          const [d, h] = await Promise.all([dialog.boundingBox(), header.boundingBox()]);
-          return d && h ? Math.abs(h.y - d.y) : 999;
-        })
-        .toBeLessThanOrEqual(2);
+      await expect.poll(async () => (await headerOffsets(page)).inSheet).toBeLessThanOrEqual(2);
     });
 
     test('390x844 narrow viewport: Settings, RouteDialog, and NarrowTopControls clear traffic lights with no horizontal overflow', async ({

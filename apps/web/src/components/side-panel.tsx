@@ -228,7 +228,7 @@ function ResizeHandle({
           onPointerCancel={onPointerCancel}
           onDoubleClick={(event) => commitEndingDrag(event.currentTarget, PANEL_WIDTH_DEFAULT)}
           onKeyDown={onKeyDown}
-          className="absolute inset-0 m-0 h-auto w-full border-0 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-[19px] after:w-0.5 after:bg-transparent after:transition-colors after:duration-(--dur-fast) after:ease-(--ease-standard) hover:after:bg-(--border) focus-visible:after:bg-(--focus-ring) active:after:bg-(--focus-ring)"
+          className="absolute inset-0 m-0 h-auto w-full border-0 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-[15px] after:w-0.5 after:bg-transparent after:transition-colors after:duration-(--dur-fast) after:ease-(--ease-standard) hover:after:bg-(--border) focus-visible:after:bg-(--focus-ring) active:after:bg-(--focus-ring)"
         />
       </TooltipTrigger>
       <TooltipContent
@@ -344,9 +344,9 @@ export function SidePanel({
           } as CSSProperties
         }
         className={cn(
-          'side-panel relative flex w-(--side-panel-w) min-w-0 flex-none flex-col border-l border-border bg-background',
+          'side-panel sheet relative flex w-(--side-panel-w) min-w-0 flex-none flex-col',
           layout?.floating === true &&
-            'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) shadow-(--floating-shadow)',
+            'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) shadow-(--popover-edge) after:hidden',
           hidden && 'hidden',
         )}
       >
@@ -361,7 +361,7 @@ export function SidePanel({
         <div
           data-testid={scrimTestId}
           aria-hidden
-          className="side-panel-scrim absolute inset-0 z-(--z-backdrop-low) hidden bg-(--dialog-backdrop) max-[1100px]:block"
+          className="side-panel-scrim absolute inset-0 z-(--z-backdrop-low) hidden bg-(--dialog-backdrop) max-[1100px]:block min-[641px]:rounded-(--radius-sheet)"
           onClick={onDismiss}
         />
       )}
@@ -374,10 +374,10 @@ export function SidePanel({
         hidden={hidden}
         style={expanded ? undefined : ({ '--side-panel-w': `${width}px` } as CSSProperties)}
         className={cn(
-          'side-panel flex min-h-0 min-w-0 flex-col bg-background',
+          'side-panel sheet flex min-h-0 min-w-0 flex-col',
           expanded
-            ? 'absolute inset-0 z-20 border-l-0'
-            : 'relative w-(--side-panel-w) flex-none border-l border-border max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:border-l-0 max-[1100px]:shadow-(--floating-shadow) max-[640px]:w-full',
+            ? 'absolute inset-0 z-20'
+            : 'relative w-(--side-panel-w) flex-none min-[1101px]:ml-(--sheet-gap) min-[1101px]:w-[calc(var(--side-panel-w)-var(--sheet-gap))] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:shadow-(--popover-edge) max-[1100px]:after:hidden max-[640px]:w-full max-[640px]:shadow-none',
           hidden && 'hidden',
         )}
       >

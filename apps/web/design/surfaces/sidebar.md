@@ -1,6 +1,6 @@
 # Sidebar and shell
 
-The sidebar is the bottom layer of the window: `--sidebar-surface` (the canvas), no hairline to the main area, which sits beside it as its own sheet. Width 280px by default, dragged between 240 and 400px at its resize edge (C29), folding to an 84px icon rail. Reference shots: t3code, Amp, Linear and Rex. A list is any group of three or more rows that stand for entities (threads, projects, tasks); measure inside the list container (`aside`, the Tasks panel, a `ListCard`).
+The sidebar is part of the window (L0): it paints no surface of its own, so the window's `--canvas` shows and the first sheet's hairline and shadow fall beside it; the main area sits beside it as its own sheet. Width `--sidebar-w` (240px) by default, dragged between 200 and 400px at its resize edge (C29), folding to an 84px icon rail. Reference shots: t3code, Amp, Linear and Rex. A list is any group of three or more rows that stand for entities (threads, projects, tasks); measure inside the list container (`aside`, the Tasks panel, a `ListCard`).
 
 ## Rules
 
@@ -12,12 +12,12 @@ Scope: `apps/web/src/board/sidebar`, `apps/web/src/board/app-sidebar`, `apps/web
 | L3 | No colored letter or tinted tile for a project or type in a list row; a person or agent may carry its `SeededAvatar`. | M `e2e/paper-sidebar.spec.ts` |
 | L5 | The sidebar is a tree under the Coordinator row: ungrouped projects, then group folders; archived projects sit in one folded `已归档` section at the end of the list. | G `test/sidebar-projects.test.ts`, `e2e/sidebar-archived.spec.ts` |
 | L7 | The open row carries one subtle emphasis step, never a color change or a hue border. | M `e2e/paper-sidebar.spec.ts` |
-| L9 | Geometry: a 280px sidebar whose top row holds the icon buttons, 14px labels, 22px hover actions, a 52px footer, and an 84px icon rail when folded. | M `e2e/paper-sidebar.spec.ts` |
+| L9 | Geometry: a `--sidebar-w` (240px) sidebar whose top row holds the icon buttons centred on the 25px corner line, 14px labels, 22px hover actions, a 52px footer, and an 84px icon rail when folded. | M `e2e/paper-sidebar.spec.ts` |
 
 ## Rows and geometry (L9)
 
-- Width: 280px default; the resize edge drags it between 240 and 400px, Arrow keys on the edge step 16px, and double-click resets it. Dragging or pressing Arrow Left past 240px folds it to the rail; Arrow Right or a double-click on the edge unfolds it.
-- Top row (`team-row`, 54px): the traffic-light reservation on the left, then three icon buttons on the right: `切换执行机` (runner menu), `搜索` (⌘K) and `新建项目`. The product name is `sr-only`.
+- Width: `--sidebar-w` (240px) by default; the resize edge drags it between 200 and 400px, Arrow keys on the edge step 16px, and double-click resets it to the token and forgets the dragged width. Dragging below 160px or pressing Arrow Left at 200px folds it to the rail; Arrow Right or a double-click on the edge unfolds it.
+- Top row (`team-row`, 50px = twice `--corner-line`, so its buttons centre on the 25px line the mac traffic lights sit on): the traffic-light reservation on the left, then three icon buttons on the right: `切换执行机` (runner menu), `搜索` (⌘K) and `新建项目`. The product name is `sr-only`.
 - Coordinator row: pinned first, a 40px tile with the spiral, its latest line underneath.
 - Project rows: a 40px neutral tile with the project glyph, the name over one line of its latest message or status, 58px rows with 2px gaps; the waiting state lives in that status line and in the row's `aria-description`. Archived rows are 34px one-line rows.
 - Footer (52px): `SidebarAccount` on the left; `WebDeployRefreshButton` (页面已有新版本 · 刷新页面, ⌘R), `DesktopUpdateButton` (checking / available / downloading / ready / error) and `设置` on the right. No usage or computers button.

@@ -53,6 +53,7 @@ import { ListCard } from '../components/list-card.js';
 import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
+import { SHEET } from '../components/sheet.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import {
   SidePanel,
@@ -2047,7 +2048,8 @@ export function HomeC({
             data-testid="home-c"
             inert={layout.chatInert}
             aria-hidden={layout.chatInert || undefined}
-            className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
+            data-slot="sheet"
+            className={`chat-interactions ${SHEET} flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
           >
             {artifactChatBar}
             {paneButtons}
@@ -2109,7 +2111,8 @@ export function HomeC({
           inert={layout.chatInert}
           aria-hidden={layout.chatInert || undefined}
           aria-label={t('与 Coordinator 的对话')}
-          className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
+          data-slot="sheet"
+          className={`chat-interactions ${SHEET} flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
         >
           {artifactChatBar}
           {paneButtons}

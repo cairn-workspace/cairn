@@ -20,7 +20,7 @@ typography:
 fonts:
   serif: var(--font-source-serif); display: var(--font-display); sans: var(--font-sans); mono: var(--font-mono); reply: var(--font-songti-serif)
 rounded:
-  compact: 6px; tile: 6px; field: 8px; control: 8px; plate: 8px; menu-item: 8px; sheet: 10px; card: 12px; dialog: 12px; menu: 14px; composer: 14px; bubble: 18px; button: 9999px; full: 9999px
+  compact: 6px; tile: 6px; field: 8px; control: 8px; plate: 8px; menu-item: 8px; sheet: 10px; window: 18px; card: 12px; dialog: 12px; menu: 14px; composer: 14px; bubble: 18px; button: 9999px; full: 9999px
 spacing:
   grid: 4px; card-padding: 12px 14px; column-gap: 16px; board-padding: 18px 24px; header-height: 56px; sidebar-width: 240px; sheet-inset: 8px; sheet-gap: 8px; corner-line: 25px; row-height: 32px; row-pitch: 34px; menu-row-height: 32px; dialog-s: 400px; dialog-m: 480px; dialog-l: 640px
 ---

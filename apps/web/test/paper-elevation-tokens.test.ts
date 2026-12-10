@@ -21,12 +21,17 @@ describe('elevation, Rex edge and crisp hairline tokens', () => {
     const light = css.slice(css.indexOf('\n.light {'));
     const value = (block: string, name: string) =>
       new RegExp(`${name}:\\s*([^;]+);`).exec(block)?.[1]?.replace(/\s+/g, ' ').trim();
-    expect(value(light, '--sheet-edge')).toBe(
-      '0 0 0 1px rgb(0 0 0 / 0.05), 0 4px 12px rgb(0 0 0 / 0.1), inset 0 1px 0 #ffffff, inset 0 -1px 0 #ffffff',
+    expect(value(light, '--sheet-drop')).toBe('0 4px 12px rgb(0 0 0 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.05)');
+    expect(value(light, '--sheet-rim')).toBe(
+      'inset 0 1px 0 #ffffff, inset 0 -1px 0 #ffffff, inset 0 6px 3px -4px #ffffff, inset 0 -6px 3px -4px #ffffff',
     );
-    expect(value(dark, '--sheet-edge')).toBe(
-      '0 0 0 1px #1a1d20, 0 4px 4px rgb(0 0 0 / 0.3), inset 0 1px 0 #353b44, inset 0 0 0 1px #252930',
+    expect(value(dark, '--sheet-drop')).toBe('0 4px 4px rgb(0 0 0 / 0.3), 0 0 0 1px #1a1d20');
+    expect(value(dark, '--sheet-rim')).toBe(
+      'inset 0 1px 0 #353b44, inset 0 -1px 0 #353b44, inset 1px 0 0 #1d2127, inset -1px 0 0 #1d2127, inset 0 7px 6px -6px rgb(53 59 68 / 0.8), inset 0 -7px 6px -6px rgb(53 59 68 / 0.8)',
     );
+    for (const block of [light, dark]) {
+      expect(value(block, '--sheet-edge')).toBe('var(--sheet-drop), var(--sheet-rim)');
+    }
     expect(value(light, '--select-edge')).toMatch(/^0 0 0 1px rgb\(0 0 0 \/ 0\.1\), 0 1px 3\.5px /);
     expect(value(dark, '--select-edge')).toBe('inset 0 1px 0 #74797d, inset 0 -1px 0 #74797d');
     expect(value(light, '--popover-edge')).toMatch(/^0 0 0 0\.5px rgb\(0 0 0 \/ 0\.34\)/);

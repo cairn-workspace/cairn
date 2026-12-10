@@ -41,6 +41,7 @@ import { type SuggestableProject, suggestProjects } from '../board/project-sugge
 import { QuotaNotice, quotaNoticeInfo } from '../board/quota-notice.js';
 import { useTasksView } from '../board/use-tasks-view.js';
 import { useChiefRoot } from '../chief/chief-root.js';
+import { SHEET, SHEET_ROW } from '../components/sheet.js';
 import { toastError } from '../components/ui/toaster.js';
 import { withoutClosed } from '../fixtures/deletions.js';
 import {
@@ -51,7 +52,6 @@ import {
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
-import { SHEET_PANEL } from '../pages/shell.js';
 
 export function BoardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -284,15 +284,15 @@ export function BoardPage() {
         onSearch={() => search.setOpen(true)}
         menuTrigger={!homeShown}
       />
-      <div className={`board-sheet flex-col ${SHEET_PANEL}`}>
+      <div className={`board-sheet flex-col ${SHEET_ROW}`}>
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <div className="relative flex min-h-0 min-w-0 flex-1">
             {projectLookup === 'loading' ? (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div data-slot="sheet" className={`${SHEET} flex-col`}>
                 <ProjectsLoading />
               </div>
             ) : projectLookup === 'failed' ? (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div data-slot="sheet" className={`${SHEET} flex-col`}>
                 <ProjectsFailed
                   retrying={teamsQ.isFetching || projectsQ.isFetching}
                   onRetry={() => {
@@ -305,7 +305,7 @@ export function BoardPage() {
                 />
               </div>
             ) : projectLookup === 'unknown' && homeProjectId !== null ? (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div data-slot="sheet" className={`${SHEET} flex-col`}>
                 <ProjectNotFound
                   unknownId={homeProjectId}
                   suggestions={suggestProjects(homeProjectId, knownProjects)}

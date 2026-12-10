@@ -4,13 +4,9 @@ import { AppSidebar } from '../board/app-sidebar.js';
 import type { SidebarSelected } from '../board/sidebar.js';
 import { InfoTip } from '../components/info-tip.js';
 import { SegmentedTabs } from '../components/segmented.js';
+import { SHEET, SHEET_ROW } from '../components/sheet.js';
 import type { FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-
-// A content sheet (L1) on the window (L0): Rex's edge (5% outside hairline, 0 4 12 shadow, white rim) from 640px up;
-// a phone sheet is the whole screen and draws no edge.
-export const SHEET_PANEL =
-  'relative isolate flex min-w-0 flex-1 overflow-hidden border-0 bg-background sm:shadow-(--sheet-edge)';
 
 export interface SettingsBreadcrumbTail {
   label: string;
@@ -74,7 +70,7 @@ export function PageTopbar({
   return (
     <header
       data-testid="page-topbar"
-      className="flex h-14 flex-none items-center gap-3 border-b border-border px-6 whitespace-nowrap"
+      className="flex h-14 flex-none items-center gap-3 px-6 whitespace-nowrap"
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <h1 className="min-w-0 truncate voice-title text-title text-foreground">{title}</h1>
@@ -125,37 +121,40 @@ export function PageShell({
       data-route={route}
     >
       {!embedded && <AppSidebar fixture={fixture} selected={selected} />}
-      <div
-        className={embedded ? 'relative flex min-w-0 flex-1' : `page-main flex-col ${SHEET_PANEL}`}
-      >
-        <div className="page-main-col flex min-h-0 min-w-0 flex-1 flex-col">
-          {embedded ? (
-            info !== undefined &&
-            shell.titleMetaSlot !== null &&
-            createPortal(pageInfoTip(info), shell.titleMetaSlot)
-          ) : (
-            <PageTopbar
-              title={title}
-              info={info}
-              tabs={tabs}
-              tab={tab}
-              onTab={onTab}
-              actions={actions}
-            />
-          )}
-          <div
-            className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto${bleed ? '' : ' px-4'}`}
-          >
-            {bleed ? (
-              children
+      <div className={embedded ? 'relative flex min-w-0 flex-1' : `page-main ${SHEET_ROW}`}>
+        <div
+          data-slot={embedded ? undefined : 'sheet'}
+          className={embedded ? 'contents' : `${SHEET} flex-col`}
+        >
+          <div className="page-main-col flex min-h-0 min-w-0 flex-1 flex-col">
+            {embedded ? (
+              info !== undefined &&
+              shell.titleMetaSlot !== null &&
+              createPortal(pageInfoTip(info), shell.titleMetaSlot)
             ) : (
-              <div
-                data-testid="page-col"
-                className={embedded ? 'w-full pt-1 pb-6' : 'mx-auto w-192 max-w-full pt-4'}
-              >
-                {children}
-              </div>
+              <PageTopbar
+                title={title}
+                info={info}
+                tabs={tabs}
+                tab={tab}
+                onTab={onTab}
+                actions={actions}
+              />
             )}
+            <div
+              className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto${bleed ? '' : ' px-4'}`}
+            >
+              {bleed ? (
+                children
+              ) : (
+                <div
+                  data-testid="page-col"
+                  className={embedded ? 'w-full pt-1 pb-6' : 'mx-auto w-192 max-w-full pt-4'}
+                >
+                  {children}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -1355,9 +1355,38 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-.board-shell:not(:has(> .board-sidebar)) > .board-sheet,
-.page-shell:not(:has(> .board-sidebar)) > .page-main {
-  border-left-width: 0;
+/* Window (L0) and sheets (L1), Rex's pane geometry (components/sheet.ts). From 641px a `.sheet-row` insets its sheets
+   `--sheet-inset` from the window's top, right and bottom, the first one flush with the sidebar edge, and a `.sheet` takes
+   `--radius-sheet` and `--sheet-edge`: the drop (outside hairline and shadow) on the sheet, the inner rim on a layer above
+   its content, so a header, sticky bar or composer fill never cuts the rim. The drawer sheet keeps `--sheet-gap` from the
+   chat sheet (components/side-panel.tsx). A phone sheet is the whole screen and draws no edge. In the components layer so
+   a utility (the floating drawer's `--popover-edge`) can restyle one sheet. */
+@layer components {
+  .sheet {
+    background-color: var(--background);
+  }
+
+  @media (min-width: 641px) {
+    .sheet-row {
+      padding: var(--sheet-inset) var(--sheet-inset) var(--sheet-inset) 0;
+    }
+
+    .sheet {
+      isolation: isolate;
+      border-radius: var(--radius-sheet);
+      box-shadow: var(--sheet-drop);
+    }
+
+    .sheet::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: var(--z-gate);
+      border-radius: inherit;
+      box-shadow: var(--sheet-rim);
+      pointer-events: none;
+    }
+  }
 }
 
 .board-shell:not(:has(> .board-sidebar)) [data-testid="home-c-pane-buttons"],

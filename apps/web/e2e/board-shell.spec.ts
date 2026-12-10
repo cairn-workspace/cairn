@@ -36,8 +36,10 @@ for (const viewport of [{ width: 1440, height: 732 }, { width: 390, height: 844 
         await expect(composer).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         const gap = await composer.evaluate((element) => {
-          const sheet = element.closest('.board-sheet, .group\\/detail-main');
-          const tabs = element.closest('.side-panel') ? null : sheet?.querySelector('[data-slot="phone-tabs"]');
+          const sheet = element.closest('[data-slot="sheet"], .group\\/detail-main');
+          const tabs = element.closest('.side-panel')
+            ? null
+            : element.closest('.board-sheet')?.querySelector('[data-slot="phone-tabs"]');
           const floor = tabs
             ? tabs.getBoundingClientRect().top
             : sheet
