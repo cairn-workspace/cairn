@@ -155,6 +155,18 @@ async function relayLiveOarSteer(
             latestBuildId: sessionRow.id,
           });
         }
+        // The previous run's stop or failure is settled history; the resumed run starts clean.
+        fencedDeps.db
+          .update(build)
+          .set({ errorMessage: null, failureCode: null, failureDetail: null, stop: null })
+          .where(eq(build.id, conversationId))
+          .run();
+        const resumedBuild = fencedDeps.db
+          .select()
+          .from(build)
+          .where(eq(build.id, conversationId))
+          .get();
+        if (resumedBuild !== undefined) publishBuild(fencedDeps, resumedBuild);
       }
       const result = {
         conversationId,

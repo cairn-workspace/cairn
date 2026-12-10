@@ -12,6 +12,8 @@ import {
   memoryCorrection,
   notification,
   project,
+  session as sessionTable,
+  todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
@@ -43,7 +45,7 @@ import type {
 import { upsertChiefRow } from '../src/services/machine-deps.js';
 import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
 import { notifyChiefMessage } from '../src/services/notifications.js';
-import { bootServer, seedRoute, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;
 let service: ImService;
@@ -501,6 +503,78 @@ describe('inbound turns and origin scoping', () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sessions[0]?.sent).toHaveLength(0);
+  });
+});
+
+describe('direct /to #N follow-ups', () => {
+  test('a /to #N follow-up to a stopped task resumes its OAR worker instead of relaying a retired-queue error', async () => {
+    await connectAndPair('55');
+    const machineId = insertMachine(s, { name: 'im-followup-runner' });
+    const runnerEvents: unknown[] = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      runnerEvents.push(event);
+    });
+    const now = nowMs();
+    s.db
+      .insert(project)
+      .values({
+        id: 'project-im-followup',
+        name: 'im-followup',
+        teamId: s.team.id,
+        repoKind: 'local',
+        localPath: '/tmp/im-followup',
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-im-followup',
+        teamId: s.team.id,
+        projectId: 'project-im-followup',
+        title: 'Stopped from the chat app',
+        spec: 'Tidy the release notes',
+        phase: 'stopped',
+        phaseAt: now,
+        seqNum: 4,
+        latestBuildId: 'session-im-followup',
+      })
+      .run();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: 'session-im-followup',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+        status: 'failed',
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    try {
+      sessions[0]?.handlers.onMessage(inbound('55', '/to #4 继续'));
+      await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
+
+      const reply = sessions[0]?.sent[0]?.text ?? '';
+      expect(reply).not.toContain('legacy step');
+      expect(reply).toBe('✓ #4 (new-turn)');
+      expect(runnerEvents).toEqual([
+        expect.objectContaining({
+          type: 'oar.worker',
+          sessionId: 'session-im-followup',
+          runEpoch: 2,
+          prompt: '继续',
+        }),
+      ]);
+      expect(allChiefTurns()).toHaveLength(0);
+    } finally {
+      release();
+    }
   });
 });
 

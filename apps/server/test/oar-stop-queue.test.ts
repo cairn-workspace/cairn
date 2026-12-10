@@ -10,11 +10,11 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { restartFailedBuild } from '../src/services/build-restart.js';
 import { sendBuildSteer } from '../src/services/build-steer.js';
-import { requestStop, stopActiveStepsForArchive } from '../src/services/build-stop.js';
+import { cancelBuild, requestStop, stopActiveStepsForArchive } from '../src/services/build-stop.js';
 import { automaticRetryOwed } from '../src/services/retry-policy.js';
 import { queueTaskMessage } from '../src/services/task-message-queue.js';
 import { getTodo } from '../src/services/todos.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 function insertOarTask(
   s: TestServer,
@@ -309,6 +309,93 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           clientMessageId: 'queue-client-1',
         }),
       ]);
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test.each([
+    ['a Coordinator-dispatched task', false],
+    ['a task with a build row', true],
+  ] as const)(
+    'a follow-up to %s the owner stopped resumes its OAR worker session',
+    async (_label, withBuild) => {
+      const s = bootServer();
+      const buildId = `build-stopped-followup-${withBuild ? 'row' : 'session'}`;
+      const task = insertOarTask(s, {
+        buildId,
+        phase: 'building',
+        sessionStatus: 'active',
+        withBuild,
+      });
+      try {
+        expect(cancelBuild(s.svc, buildId, { actor: 'person', reason: 'pause here' })).toBe(
+          'stopped',
+        );
+        expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+        task.events.length = 0;
+
+        const body = { content: '继续', clientMessageId: 'followup-stopped-1' };
+        const res = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, body);
+
+        expect({ status: res.status, body: await res.json() }).toEqual({
+          status: 201,
+          body: { todoId: task.todoId, conversationId: buildId, delivered: 'new-turn' },
+        });
+        expect(task.events).toEqual([
+          expect.objectContaining({
+            type: 'oar.worker',
+            sessionId: buildId,
+            runEpoch: 2,
+            prompt: '继续',
+            cwd: '/tmp/project',
+          }),
+        ]);
+        expect(sessionRow(s, buildId)).toMatchObject({ status: 'opening', runEpoch: 2 });
+        expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'queued' });
+        // The resumed run is no longer stopped, so the trace must not keep reporting it as stopped.
+        expect(s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()).toEqual(
+          withBuild ? expect.objectContaining({ errorMessage: null, stop: null }) : undefined,
+        );
+
+        const replay = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, body);
+        expect(replay.status).toBe(201);
+        expect(await replay.json()).toMatchObject({
+          conversationId: buildId,
+          delivered: 'new-turn',
+        });
+        expect(task.events).toHaveLength(1);
+      } finally {
+        task.release();
+        s.dispose();
+      }
+    },
+  );
+
+  test('a follow-up to a task waiting at confirm resumes its OAR worker session', async () => {
+    const s = bootServer();
+    const buildId = 'build-confirm-followup';
+    const task = insertOarTask(s, { buildId, phase: 'confirm', sessionStatus: 'completed' });
+    try {
+      const res = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, {
+        content: 'Split the migration into its own commit',
+        clientMessageId: 'followup-confirm-1',
+      });
+
+      expect({ status: res.status, body: await res.json() }).toEqual({
+        status: 201,
+        body: { todoId: task.todoId, conversationId: buildId, delivered: 'new-turn' },
+      });
+      expect(task.events).toEqual([
+        expect.objectContaining({
+          type: 'oar.worker',
+          sessionId: buildId,
+          runEpoch: 2,
+          prompt: 'Split the migration into its own commit',
+        }),
+      ]);
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'queued' });
     } finally {
       task.release();
       s.dispose();
