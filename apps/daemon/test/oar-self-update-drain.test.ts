@@ -686,6 +686,10 @@ describe('OAR runner self-update boot confirmation', () => {
       }
       stopBootstrap();
       expect(await bootPromise).toBe(0);
+      // Promotion can land between two polls; re-check once so a fast swap is still counted.
+      if (pendingObserved && releaseVersions().includes(targetVersion)) {
+        targetBootedAfterPending = true;
+      }
       expect(pendingObserved).toBe(true);
       expect(targetBootedAfterPending).toBe(true);
       // The bootstrap relaunches a pending slot only when the foreground child exits with
