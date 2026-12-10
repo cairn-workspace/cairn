@@ -265,7 +265,6 @@ function ModelsBody({
         onViewChange={setAddView}
         connectError={connectError}
         onConnectError={setConnectError}
-        claudeCodeFound={setup.claudeCodeFound}
         lead={<LocalProviderImportCard teamId={setup.teamId} live={live} onImported={onImported} />}
       />
     </>

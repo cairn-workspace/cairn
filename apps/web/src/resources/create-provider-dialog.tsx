@@ -1,6 +1,5 @@
 import {
   OAUTH_FAMILIES,
-  PRESET_GROUPS,
   PROVIDER_CODEX_PRESET,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_DEFAULTS,
@@ -8,7 +7,6 @@ import {
   PROVIDER_PRESET_IDS,
   PROVIDER_PRESET_LABELS,
   PROVIDER_XAI_PRESET,
-  type PresetGroup,
   type ProbeProviderModelsRequest,
   type ProbeProviderModelsResult,
   type ProviderApi,
@@ -41,7 +39,11 @@ import { PlusSmall } from '../icons/index.js';
 import type { SignInParts } from './device-sign-in.js';
 import { ProviderConnectionDisclosure } from './provider-connection-disclosure.js';
 import { ProviderModelChips, pickedModels } from './provider-model-list.js';
-import { partitionQuickStartRows, showClaudeSubscriptionPrereq } from './provider-picker-tiers.js';
+import {
+  PROVIDER_PICKER_SECTIONS,
+  type ProviderPickerSection,
+  pickerSectionForGroup,
+} from './provider-picker-tiers.js';
 import { ProviderPresetIcon, presetMarkOf } from './provider-preset-icon.js';
 import { autoSelectedModelIds, mergeProbeModels } from './provider-probe.js';
 
@@ -57,22 +59,16 @@ const PICKER_GROUP_CLS = 'm-0 flex min-w-0 flex-col border-0 p-0';
 
 const PICKER_GROUP_HEAD_CLS = 'px-2.5 pt-3 pb-1 text-caption font-medium text-content-tertiary';
 
-const GROUP_LABEL: Record<PresetGroup | '其他', string> = {
+const GROUP_LABEL: Record<ProviderPickerSection | 'custom', string> = {
   subscription: '订阅',
   vendor: '模型厂商',
-  cloud: '云平台',
-  inference: '推理平台',
-  gateway: '网关与聚合',
-  其他: '其他',
+  custom: '自定义',
 };
 
-const GROUP_HINTS: Record<PresetGroup | '其他', string> = {
+const GROUP_HINTS: Record<ProviderPickerSection | 'custom', string> = {
   subscription: '包月套餐：用登录或套餐密钥连接',
-  vendor: '厂商直连的 API',
-  cloud: '云厂商托管的模型',
-  inference: '按量计费的第三方推理',
-  gateway: '一个密钥访问多家模型',
-  其他: '自己的 OpenAI 兼容端点',
+  vendor: '模型厂商直连或第三方平台 API',
+  custom: '自己的 OpenAI 兼容端点',
 };
 
 const API_OPTIONS: readonly { value: ProviderApi; label: string }[] = [
@@ -170,7 +166,13 @@ function FoundMark({ providerId, label }: { providerId: string; label: string })
   return Mark === undefined ? label.slice(0, 1).toUpperCase() : <Mark width={16} height={16} />;
 }
 
-function GroupLegend({ group, inline }: { group: PresetGroup | '其他'; inline: boolean }) {
+function GroupLegend({
+  group,
+  inline,
+}: {
+  group: ProviderPickerSection | 'custom';
+  inline: boolean;
+}) {
   const { t } = useI18n();
   return (
     <legend className={PICKER_GROUP_HEAD_CLS}>
@@ -192,7 +194,6 @@ interface CreateProviderDialogProps {
   testId?: string;
   lead?: ReactNode;
   found?: FoundProviderImport;
-  claudeCodeFound?: boolean;
   onClose: () => void;
   pending?: boolean;
   onCreate?: (body: {
@@ -223,7 +224,6 @@ export function CreateProviderDialog({
   testId,
   lead,
   found,
-  claudeCodeFound,
   onClose,
   pending,
   onCreate,
@@ -304,12 +304,7 @@ export function CreateProviderDialog({
         row.label.toLowerCase().includes(q) ||
         row.id.includes(q)),
   );
-  const { quickStart: quickStartRows, rest: regularRows } = partitionQuickStartRows(
-    rows,
-    inline,
-    query,
-  );
-  const renderPresetRow = (row: (typeof PRESET_ROWS)[number], recommended = false) => (
+  const renderPresetRow = (row: (typeof PRESET_ROWS)[number]) => (
     <Button
       key={row.id}
       variant="ghost"
@@ -327,11 +322,6 @@ export function CreateProviderDialog({
         <ProviderPresetIcon id={row.id} />
       </span>
       <span className="min-w-0 truncate">{shownLabel(row)}</span>
-      {recommended && (
-        <span className="ml-auto flex-none text-caption text-content-tertiary">
-          {t('Coordinator 可直接用')}
-        </span>
-      )}
     </Button>
   );
 
@@ -537,30 +527,24 @@ export function CreateProviderDialog({
               ))}
             </fieldset>
           )}
-          {quickStartRows.length > 0 && (
-            <fieldset data-testid="first-run-quick-start" className={PICKER_GROUP_CLS}>
-              <legend className={PICKER_GROUP_HEAD_CLS}>{t('推荐快速开始')}</legend>
-              {quickStartRows.map((row) => renderPresetRow(row, true))}
-            </fieldset>
-          )}
-          {PRESET_GROUPS.map((group) => {
-            const groupRows = regularRows.filter((row) => row.group === group);
+          {PROVIDER_PICKER_SECTIONS.map((section) => {
+            const sectionRows = rows.filter((row) => pickerSectionForGroup(row.group) === section);
             const claudeRow =
-              group === 'subscription' &&
+              section === 'subscription' &&
               onPickClaudeSubscription !== undefined &&
               matchesQuery(t('Claude 订阅').toLowerCase(), query);
             const devinRow =
-              group === 'subscription' &&
+              section === 'subscription' &&
               onPickDevinSubscription !== undefined &&
               matchesQuery(t('Devin 订阅').toLowerCase(), query);
             const antigravityRow =
-              group === 'subscription' &&
+              section === 'subscription' &&
               onPickAntigravitySubscription !== undefined &&
               matchesQuery(t('Antigravity 订阅').toLowerCase(), query);
-            if (groupRows.length === 0 && !claudeRow && !devinRow && !antigravityRow) return null;
+            if (sectionRows.length === 0 && !claudeRow && !devinRow && !antigravityRow) return null;
             return (
-              <fieldset key={group} className={PICKER_GROUP_CLS}>
-                <GroupLegend group={group} inline={inline} />
+              <fieldset key={section} className={PICKER_GROUP_CLS}>
+                <GroupLegend group={section} inline={inline} />
                 {claudeRow && (
                   <Button
                     variant="ghost"
@@ -572,14 +556,6 @@ export function CreateProviderDialog({
                       <ClaudeMark width={16} height={16} />
                     </span>
                     <span className="min-w-0 truncate">{t('Claude 订阅')}</span>
-                    {showClaudeSubscriptionPrereq(claudeCodeFound) && (
-                      <span
-                        data-testid="claude-subscription-prereq"
-                        className="ml-auto flex-none text-caption text-content-tertiary"
-                      >
-                        {t('需先装 Claude Code CLI')}
-                      </span>
-                    )}
                   </Button>
                 )}
                 {devinRow && (
@@ -608,12 +584,12 @@ export function CreateProviderDialog({
                     <span className="min-w-0 truncate">{t('Antigravity 订阅')}</span>
                   </Button>
                 )}
-                {groupRows.map((row) => renderPresetRow(row))}
+                {sectionRows.map((row) => renderPresetRow(row))}
               </fieldset>
             );
           })}
           <fieldset className={PICKER_GROUP_CLS}>
-            <GroupLegend group="其他" inline={inline} />
+            <GroupLegend group="custom" inline={inline} />
             <Button variant="ghost" className={PICKER_ROW_CLS} onClick={() => enterForm(null)}>
               <span aria-hidden className={PICKER_TILE_CLS}>
                 <PlusSmall />

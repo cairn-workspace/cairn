@@ -62,10 +62,17 @@ test('search filters by display name and id, case-insensitive; empty query resto
   await expect(dialog.locator('[data-preset-id]')).toHaveCount(38);
 });
 
-test('categories put every plan under 订阅 and say what each group is in a tooltip', async ({
+test('categories put every plan under 订阅, render 3 groups, and say what each group is in a tooltip', async ({
   page,
 }) => {
   const dialog = await openPicker(page);
+  const groups = dialog.locator('fieldset');
+  await expect(groups).toHaveCount(3);
+  await expect(dialog.getByRole('group', { name: '订阅' })).toBeVisible();
+  await expect(dialog.getByRole('group', { name: '模型厂商' })).toBeVisible();
+  await expect(dialog.getByRole('group', { name: '自定义' })).toBeVisible();
+  await expect(dialog.getByTestId('claude-subscription-prereq')).toHaveCount(0);
+
   const subscriptions = dialog.getByRole('group', { name: '订阅' });
   for (const id of [
     'opencode-go',
@@ -84,7 +91,7 @@ test('categories put every plan under 订阅 and say what each group is in a too
   await expect(dialog.locator('[data-preset-id="opencode-go"]')).toContainText('OpenCode Go');
   await expect(dialog.locator('[data-preset-id="opencode"]')).toContainText('OpenCode Zen');
   await expect(
-    dialog.getByRole('group', { name: '网关与聚合' }).locator('[data-preset-id^="opencode"]'),
+    dialog.getByRole('group', { name: '模型厂商' }).locator('[data-preset-id^="opencode"]'),
   ).toHaveCount(0);
 
   const hint = subscriptions.getByRole('button', { name: /包月套餐/ });

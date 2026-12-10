@@ -1,24 +1,8 @@
-export const QUICK_START_PRESET_IDS = ['anthropic', 'openai-codex', 'openrouter'] as const;
+import type { PresetGroup } from '@cairn/shared';
 
-export function partitionQuickStartRows<T extends { id: string }>(
-  rows: readonly T[],
-  inline: boolean,
-  query: string,
-): { quickStart: T[]; rest: T[] } {
-  if (!inline || query.trim() !== '') {
-    return { quickStart: [], rest: [...rows] };
-  }
-  const quickStart = QUICK_START_PRESET_IDS.flatMap((id) => {
-    const found = rows.find((row) => row.id === id);
-    return found === undefined ? [] : [found];
-  });
-  const quickStartIds = new Set<string>(quickStart.map((row) => row.id));
-  return {
-    quickStart,
-    rest: rows.filter((row) => !quickStartIds.has(row.id)),
-  };
-}
+export const PROVIDER_PICKER_SECTIONS = ['subscription', 'vendor'] as const;
+export type ProviderPickerSection = (typeof PROVIDER_PICKER_SECTIONS)[number];
 
-export function showClaudeSubscriptionPrereq(claudeCodeFound: boolean | undefined): boolean {
-  return claudeCodeFound === false;
+export function pickerSectionForGroup(group: PresetGroup): ProviderPickerSection {
+  return group === 'subscription' ? 'subscription' : 'vendor';
 }
