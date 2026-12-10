@@ -459,6 +459,21 @@ describe('the stack and its runner', () => {
     }
   });
 
+  it('propagates a HarnessRefusal thrown before enrollment instead of wrapping it as a timeout', async () => {
+    const ownerHome = homedir();
+    const toolsHome = temp('self-use-tools-');
+    managedInstall(join(toolsHome, 'tools', 'agent-browser'), 'agent-browser');
+    managedInstall(join(toolsHome, 'tools', 'chrome-for-testing'), 'chrome');
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    try {
+      await expect(attachDaemon({ ...stack, homeDir: ownerHome }, { toolsHome })).rejects.toThrow(
+        HarnessRefusal,
+      );
+    } finally {
+      await stack.close();
+    }
+  });
+
   it("gives the stack's processes a throwaway home, never the owner's", async () => {
     const ownerHome = homedir();
     const stack = await openStack({ apiKey: 'sk-ant-never-sent' });

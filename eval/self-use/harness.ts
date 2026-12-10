@@ -893,12 +893,13 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       },
     };
   } catch (error) {
+    const timedOut = stop.signal.aborted;
     clearTimeout(giveUp);
     stop.abort();
     await runner?.dispose();
     await stopServer();
     restoreBrowserEnv();
-    if (runner === undefined && stop.signal.aborted)
+    if (runner === undefined && timedOut)
       throw new Error(`the runner did not enroll within ${waitMs} ms`, { cause: error });
     throw error;
   }
