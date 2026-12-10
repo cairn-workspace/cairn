@@ -49,12 +49,12 @@ export function ThinkingLevelSelect({
       <SelectTrigger
         aria-label={label}
         className={cn(
-          'w-auto flex-none border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:text-meta',
+          'w-auto flex-none border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:text-ui',
           className,
         )}
       >
         <SelectValue>
-          <span className="text-content-tertiary">{t('思考')}</span>
+          <span className="text-content-secondary">{t('思考')}</span>
           {nameOf(shown)}
         </SelectValue>
       </SelectTrigger>

@@ -23,6 +23,38 @@ const DISTINCT_ROLES_SHARING_A_VALUE = [
   ['--page-preview', '--qr-light', '--text-on-veil'],
 ].map((group) => group.join(' '));
 
+const RETIRED_NAMES: [string, RegExp][] = [
+  ['content-tertiary', /content-tertiary(?![\w-])/g],
+  ['content-dim', /content-dim(?![\w-])/g],
+  ['--text-tertiary', /--text-tertiary(?![\w-])/g],
+  ['--text-dim', /--text-dim(?![\w-])/g],
+  ['text-meta', /(?<![\w-])(?:--)?text-meta(?![\w-])/g],
+  ['--type-meta', /--type-meta(?![\w-])/g],
+  ['text-page', /(?<![\w-])(?:--)?text-page(?![\w-])/g],
+  ['text-heading', /(?<![\w-])(?:--)?text-heading(?![\w-])/g],
+  ['text-brand', /(?<![\w-])(?:--)?text-brand(?![\w-])/g],
+  ['text-card-title', /(?<![\w-])(?:--)?text-card-title(?![\w-])/g],
+  ['border-input', /(?<![\w-])(?:border|bg|ring|divide|outline)-input(?![\w-])/g],
+  ['--input', /--input(?![\w-])/g],
+  ['variant="outline"', /variant="outline"/g],
+  ['variant="default"', /variant="default"/g],
+  ['DIALOG_TEXT_BUTTON', /\bDIALOG_(?:TEXT|PRIMARY)_BUTTON\b/g],
+];
+
+/** Badge keeps its own `outline` look; only a Button-family tag may not. */
+function openingTag(source: string, index: number): string {
+  const tags = [...source.slice(0, index).matchAll(/<([A-Za-z][\w.]*)/g)];
+  return tags.at(-1)?.[1] ?? '';
+}
+
+function findRetiredNames(relPath: string, source: string): string[] {
+  return RETIRED_NAMES.flatMap(([name, re]) =>
+    [...source.matchAll(re)]
+      .filter((m) => !(name === 'variant="outline"' && openingTag(source, m.index ?? 0) === 'Badge'))
+      .map((m) => `${relPath}:${source.slice(0, m.index).split('\n').length}: ${name}`),
+  );
+}
+
 const COLOR_UTILITY =
   '(?:text|bg|border|border-[trblxyse]|ring|ring-offset|fill|stroke|from|to|via|outline|divide|decoration|shadow|accent|caret|placeholder)';
 const PALETTE_COLOR =
@@ -117,16 +149,21 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     const card = cssVar(lightBlock, 'card');
     const composerFill = cssVar(lightBlock, 'composer-fill');
     const border = cssVar(lightBlock, 'border');
+    const borderSubtle = cssVar(lightBlock, 'border-subtle');
+    const borderStrong = cssVar(lightBlock, 'border-strong');
 
     expect(bg).toBe('#ecebe6');
     expect(card).toBe('#f5f4f0');
     expect(relativeLuminance(card!)).toBeGreaterThan(relativeLuminance(bg!));
     expect(composerFill).toBe('var(--popover)');
     expect(border).toBe('rgb(0 0 0 / 0.12)');
+    expect(borderSubtle).toBe('rgb(0 0 0 / 0.07)');
+    expect(borderStrong).toBe('#b8b7b3');
     expect(designDoc.colors?.card).toBe(card);
     expect(designDoc.colors?.line).toBe(border);
-    expect(designDoc.colors?.rule).toBe(border);
-    expect(designDoc.colors?.divider).toBe(border);
+    expect(designDoc.colors?.divider).toBe(borderSubtle);
+    expect(designDoc.colors?.field).toBe(borderStrong);
+    expect(designDoc.colors?.rule).toBeUndefined();
   });
 
   test('uses lifted carrying surfaces on form controls and markdown code blocks', () => {
@@ -164,6 +201,26 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
       if (!rel.endsWith('.css') && COLOR_SCAN_EXEMPT.some((re) => re.test(rel))) return [];
       return findHardcodedColors(rel, readFileSync(file, 'utf8'));
     });
+    expect(hits).toEqual([]);
+  });
+
+  test('V38 retired ink, type, border and button names never come back in src', () => {
+    expect(
+      findRetiredNames(
+        'src/sample.tsx',
+        '<span className="text-meta text-content-tertiary border-input" /><Button variant="outline" />',
+      ),
+    ).toEqual([
+      'src/sample.tsx:1: content-tertiary',
+      'src/sample.tsx:1: text-meta',
+      'src/sample.tsx:1: border-input',
+      'src/sample.tsx:1: variant="outline"',
+    ]);
+    expect(findRetiredNames('src/sample.tsx', '<Badge\n  variant="outline"\n/>')).toEqual([]);
+
+    const hits = walkFiles(join(WEB_ROOT, 'src'), /\.(?:css|tsx?)$/).flatMap((file) =>
+      findRetiredNames(relative(WEB_ROOT, file).replaceAll('\\', '/'), readFileSync(file, 'utf8')),
+    );
     expect(hits).toEqual([]);
   });
 

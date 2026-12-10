@@ -9,7 +9,7 @@ import type { TFunc } from '../i18n/translate.js';
 export const MOCK_CONTEXT_PERCENT = 5;
 
 export const METER_BTN_CLS =
-  'h-7 w-auto gap-1.5 px-1.5 pointer-coarse:h-11 cursor-default rounded-(--radius-control) text-caption font-normal tabular-nums text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) dark:hover:text-(--text-secondary)';
+  'h-7 w-auto gap-1.5 px-1.5 pointer-coarse:h-11 cursor-default rounded-(--radius-control) text-caption font-normal tabular-nums text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) dark:hover:text-(--text-secondary)';
 
 const VIEW = 24;
 const STROKE = 3;
@@ -170,7 +170,7 @@ export function ContextMeterPanel({
         <div
           className={cn(
             'absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-enter) ease-(--ease-out-strong) motion-reduce:transition-none',
-            near ? 'bg-foreground' : 'bg-content-tertiary',
+            near ? 'bg-foreground' : 'bg-content-secondary',
           )}
           style={{ transform: `scaleX(${fill / 100})` }}
         />
@@ -288,7 +288,7 @@ export function ContextMeterLine({ context = null, loading = false }: ContextMet
       aria-busy={loading}
       data-mock={context == null ? '' : undefined}
       data-percent={filled}
-      className="flex h-8 items-center gap-2 px-2.5 text-meta tabular-nums text-content-tertiary"
+      className="flex h-8 items-center gap-2 px-2.5 text-ui tabular-nums text-content-secondary"
     >
       <ContextMeterGlyph filled={loading ? 0 : filled} />
       {lines.join(' · ')}

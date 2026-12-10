@@ -36,7 +36,7 @@ export function ScheduledTaskRow({ name, trigger, next, state, onOpen }: Schedul
       />
       <span className="min-w-0 flex-1">
         <b className="block truncate font-semibold text-foreground">{name}</b>
-        <small className="block truncate text-meta text-content-tertiary">{detail}</small>
+        <small className="block truncate text-ui text-content-secondary">{detail}</small>
       </span>
       <StatusChip tone={tag.tone} className="text-caption">
         {tag.label}

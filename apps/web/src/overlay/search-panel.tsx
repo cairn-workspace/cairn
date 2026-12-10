@@ -68,7 +68,7 @@ const NAV_ROWS = [
 ];
 
 export const ROW_BASE =
-  'flex h-8 pointer-coarse:h-11 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-menu-item) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground hover:text-foreground [&>svg]:flex-none [&>svg:not([data-glyph])]:text-content-tertiary';
+  'flex h-8 pointer-coarse:h-11 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-menu-item) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground hover:text-foreground [&>svg]:flex-none [&>svg:not([data-glyph])]:text-content-secondary';
 
 export const ROW_LIT = 'bg-(--menu-hover) hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
 
@@ -78,9 +78,9 @@ function rowLitClasses(selected: boolean, kbd: boolean): string {
   return 'hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
 }
 
-export const GROUP_LABEL = 'px-2.5 pt-2 pb-1 text-caption font-medium text-content-tertiary';
+export const GROUP_LABEL = 'px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary';
 export const ROW_END =
-  'ml-auto flex flex-none items-center gap-1.5 pl-3 text-meta text-content-tertiary';
+  'ml-auto flex flex-none items-center gap-1.5 pl-3 text-ui text-content-secondary';
 
 export interface SearchCommand {
   id: string;
@@ -452,7 +452,7 @@ export function SearchPanel({
       >
         {activeContext != null && (
           <div className="flex flex-none px-3.5 pt-3" data-testid="search-context">
-            <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-(--cds-radius-md) bg-secondary pr-1 pl-2 text-meta text-content-secondary">
+            <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-(--cds-radius-md) bg-secondary pr-1 pl-2 text-ui text-content-secondary">
               <span className="truncate">{activeContext.title}</span>
               <IconTooltip
                 label={t('移除上下文')}
@@ -460,7 +460,7 @@ export function SearchPanel({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="size-4.5 flex-none rounded-sm text-content-tertiary hover:text-foreground"
+                    className="size-4.5 flex-none rounded-sm text-content-secondary hover:text-foreground"
                     onClick={dropContext}
                   />
                 }
@@ -470,7 +470,7 @@ export function SearchPanel({
             </span>
           </div>
         )}
-        <div className="flex min-h-12 flex-none flex-wrap items-center gap-1.5 border-b border-border px-4 py-2 text-content-tertiary">
+        <div className="flex min-h-12 flex-none flex-wrap items-center gap-1.5 border-b border-border px-4 py-2 text-content-secondary">
           <Search className="size-5 flex-none" />
           {chips.map((chip, index) => (
             <QueryChip
@@ -485,7 +485,7 @@ export function SearchPanel({
           ))}
           <Input
             ref={attachInput}
-            className="flex-1 min-w-24 h-auto border-none shadow-none ring-0 -ml-0.5 py-0 pr-0 pl-0.5 text-card-title md:text-card-title leading-5 rounded-none bg-transparent dark:bg-transparent text-foreground placeholder:text-content-tertiary focus-visible:border-transparent focus-visible:!ring-0 focus-visible:outline-none"
+            className="flex-1 min-w-24 h-auto border-none shadow-none ring-0 -ml-0.5 py-0 pr-0 pl-0.5 text-body md:text-body leading-5 rounded-none bg-transparent dark:bg-transparent text-foreground placeholder:text-content-secondary focus-visible:border-transparent focus-visible:!ring-0 focus-visible:outline-none"
             value={text}
             aria-label={t('搜索')}
             placeholder={t(
@@ -563,7 +563,7 @@ export function SearchPanel({
           </div>
         )}
         {q !== '' && hitCount === 0 && !searchFailed ? (
-          <div className="flex flex-col gap-2 px-4 py-6 text-ui text-content-tertiary">
+          <div className="flex flex-col gap-2 px-4 py-6 text-ui text-content-secondary">
             <span>
               {chips.length > 0
                 ? t('没有同时满足这些筛选的任务')
@@ -757,7 +757,7 @@ export function SearchPanel({
             className="mx-1.5 mb-1.5 max-h-64 min-h-24 shrink overflow-y-auto shadow-none ring-1 ring-border"
           />
         )}
-        <div className="flex h-9 flex-none items-center gap-4 border-t border-border px-3.5 text-caption text-content-tertiary pointer-coarse:h-12">
+        <div className="flex h-9 flex-none items-center gap-4 border-t border-border px-3.5 text-caption text-content-secondary pointer-coarse:h-12">
           <span className="flex items-center gap-1.5 pointer-coarse:hidden">
             <ShortcutHint keys={['up', 'down']} />
             {t('移动')}
@@ -778,7 +778,7 @@ export function SearchPanel({
             <Button
               variant="ghost"
               size="xs"
-              className="text-content-tertiary pointer-coarse:h-11"
+              className="text-content-secondary pointer-coarse:h-11"
               aria-expanded={helpOpen}
               onClick={() => setHelpOpen((value) => !value)}
             >

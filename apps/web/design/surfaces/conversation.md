@@ -1,6 +1,6 @@
 # Coordinator conversation and home
 
-The `/app` home: the Coordinator's conversation, its composer, status mark, channels and the right-hand panels' shared rules. Reference shots: Claude.ai and Claude Duet (Claude.ai for replies and the composer, Claude Duet for the shell, floating mark, task references and panels). Everything the Coordinator says sits in its grey bubble in the sans (C31), its one-line handoffs included: `已转给任务 …` reads like any reply. Turn-end markers (`未完成`, `已停止，没有建任务。`, `已停止。停之前已经建了任务 …`) and system notes (who started a merge, which machine a turn ran on) stay status markers in `text-meta` `--text-tertiary`.
+The `/app` home: the Coordinator's conversation, its composer, status mark, channels and the right-hand panels' shared rules. Reference shots: Claude.ai and Claude Duet (Claude.ai for replies and the composer, Claude Duet for the shell, floating mark, task references and panels). Everything the Coordinator says sits in its grey bubble in the sans (C31), its one-line handoffs included: `已转给任务 …` reads like any reply. Turn-end markers (`未完成`, `已停止，没有建任务。`, `已停止。停之前已经建了任务 …`) and system notes (who started a merge, which machine a turn ran on) stay status markers in `text-ui` `--text-secondary`.
 
 There is no floating Coordinator launcher or window: the Coordinator lives only on the home route `/app`. The sidebar's `Coordinator` row is the entry; Cmd/Ctrl+J, notification links and question links navigate to the home, and pending questions raise the row's needs-you count. `apps/web/test/no-floating-coordinator.test.ts` fails if a floating Coordinator returns.
 
@@ -10,7 +10,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 | Id | Rule | Check |
 |---|---|---|
-| C11 | A pending choice question or approval is one non-collapsible card where it was asked: the question in the sans (`text-card-title`), numbered rows with descriptions, the first tagged `推荐` and never preselected, an Other input and Skip. Without options it is a plain bubble, unless forwarded from a task: then always the card, source task above, no Skip. | G `e2e/chief-home-questions.spec.ts` |
+| C11 | A pending choice question or approval is one non-collapsible card where it was asked: the question in the sans (`text-body`), numbered rows with descriptions, the first tagged `推荐` and never preselected, an Other input and Skip. Without options it is a plain bubble, unless forwarded from a task: then always the card, source task above, no Skip. | G `e2e/chief-home-questions.spec.ts` |
 | C33 | A question card means the Coordinator stopped and waits; suggested replies are only its guess at your next line, faint pills under the last reply that stay while you type, send their full text on click and go once a message is sent. Never both: while a question is pending, the suggested replies are hidden. | G `e2e/chief-quick-replies.spec.ts` |
 | C13 | Below 640px the Coordinator home floats two controls at the top (menu and the status mark, plus the channel name when inside a project), while `任务` and its count badge live once in the bottom tab bar. | G `e2e/chief-home-narrow-shell.spec.ts` |
 | C14 | The task thread panel is the conversation, not a dashboard: head, transcript, composer; no stepper, dashboard card or extra footer between them. | H |
@@ -40,7 +40,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 - User bubbles (UserMessageBubble, data-slot="user-bubble"): right-aligned, flat sand --bubble-fill, --radius-bubble, padding 8px 16px, min(85%, 42rem).
 - Assistant bubbles (MessageBubble, components/chat/message-bubble.tsx): --reply-bubble-fill, text-ui, CHAT_BODY_CLS, max-w-chat, grouped via chief/bubble-runs.ts (--radius-sm inside run, --radius-bubble outer corners). No avatar column, no dedicated agent label/dot (C16).
 - One text line: reply text, typing dots, and contenteditable="plaintext-only" composer (overlay/plain-editor.tsx) align their first text column 16px inside their container. Markdown renders via lib/markdown.ts (marked); copy action (.chat-copy in app.css) reveals on hover/focus (always visible on touch).
-- Markers & dividers: time separators (TimeDivider, chief/time-dividers.ts, components/chat/message-time.tsx, 今天 15:42) use hairline --border; turn boundaries and failed turns (没完成：<title>, turnErrorCopy / turnErrorKind) render centered hairline rules in --text-tertiary with CircleAlert.
+- Markers & dividers: time separators (TimeDivider, chief/time-dividers.ts, components/chat/message-time.tsx, 今天 15:42) use hairline --border; turn boundaries and failed turns (没完成：<title>, turnErrorCopy / turnErrorKind) render centered hairline rules in --text-secondary with CircleAlert.
 - Files & Artifact panel: sent file chips render as 122px composer-attachment-tile.tsx cards (board/file-tile.tsx, components/file-type-icon.tsx); clicking opens ArtifactHost / board/artifact/artifact-panel.tsx (clamp(440px,46%,760px), single-row head apps/web/design/surfaces/chrome.md, vendor-open-design/viewers/).
 - Reply blocks: show_diff (diff glance card <=10 lines, file glyph, open-in-panel link, one-sentence note) and show_chart (bar/line chart in prose width, pill readout, fallback table) render inline in the reply and degrade to plain text on IM.
 
@@ -53,7 +53,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 - Raised one-row composer (--composer-fill, --composer-ring, --composer-drop) with + tools menu and model chip (chief/composer-model-chip.tsx: 跟随项目默认, 常用模型, 只改这个对话，下一轮起生效). Stop and Send share button weight and bottom baseline alignment.
 - Sending shows the user bubble immediately at reduced opacity with retry/withdraw (未发送 · 重试, 撤回) on failure.
-- Quick-reply chips sit above the composer when present and vanish behind active questions (C33). Toasts stack bottom-right 16px from edge using popover + text-ui / text-meta.
+- Quick-reply chips sit above the composer when present and vanish behind active questions (C33). Toasts stack bottom-right 16px from edge using popover + text-ui.
 
 ## Trace & Live run
 
@@ -72,8 +72,8 @@ Settling messages never unmount/remount or shift offsets above them (e2e/chief-l
 
 ## Stream and stone-language components
 
-- ToneGlyph (components/tone-glyph.tsx): status glyphs (waiting, review, destructive, running, idle ink-3, resolved ink-4; spiral never encodes state).
-- Prototypes & helpers (design/prototypes/): StoneGroup, ThreadCard, ThreadRow (flush aligns without glyph gutter, C3), BulkBar, PermissionCard, PlanApproval, PrBar, Greeting (voice-greeting text-greeting), TitleMenuTrigger (voice-title text-page / pane 28px text-ui 600 + KeyedMenuContent).
+- ToneGlyph (components/tone-glyph.tsx): status glyphs (waiting, review, destructive, running, idle ink-2, resolved ink-3; spiral never encodes state).
+- Prototypes & helpers (design/prototypes/): StoneGroup, ThreadCard, ThreadRow (flush aligns without glyph gutter, C3), BulkBar, PermissionCard, PlanApproval, PrBar, Greeting (voice-greeting text-greeting), TitleMenuTrigger (voice-title text-title / pane 28px text-ui 600 + KeyedMenuContent).
 
 ## Narrow, phone, and archived layouts
 

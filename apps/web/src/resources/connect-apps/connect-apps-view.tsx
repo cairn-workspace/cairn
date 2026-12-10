@@ -35,7 +35,7 @@ const PAGE_SIZE = 40;
 const SCROLL_BATCH_SIZE = 60;
 
 const TACTILE_PILL_CLS =
-  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-meta font-medium text-foreground select-none hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
+  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-ui font-medium text-foreground select-none hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
 
 const TACTILE_CHIP_CLS =
   'inline-flex h-7 items-center justify-center gap-1 rounded-full px-3 text-caption font-medium select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
@@ -129,14 +129,14 @@ export function ConnectAppsView({
   return (
     <div className="mt-2 flex flex-col gap-4" data-testid="connect-apps-view">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="m-0 font-heading text-heading font-semibold text-foreground">
+        <h2 className="m-0 font-heading text-title font-semibold text-foreground">
           {t('连接应用')}
         </h2>
         <button
           type="button"
           data-testid="connect-apps-view-plugins"
           onClick={onOpenPlugins}
-          className="inline-flex h-7 items-center gap-1 rounded-(--radius-control) px-2 text-meta font-medium text-content-secondary tabular-nums select-none hover:bg-menu-hover hover:text-foreground active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+          className="inline-flex h-7 items-center gap-1 rounded-(--radius-control) px-2 text-ui font-medium text-content-secondary tabular-nums select-none hover:bg-menu-hover hover:text-foreground active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
         >
           <span>{t('{count} 个已连接', { count: String(connectors.length) })}</span>
           <ChevronRight aria-hidden className="size-3.5" />
@@ -146,7 +146,7 @@ export function ConnectAppsView({
       <div className="relative flex h-9 items-center rounded-full bg-secondary px-3.5">
         <Search
           aria-hidden
-          className="pointer-events-none mr-2 size-4 flex-none text-content-tertiary"
+          className="pointer-events-none mr-2 size-4 flex-none text-content-secondary"
         />
         <Input
           type="search"
@@ -250,7 +250,7 @@ export function ConnectAppsView({
           data-testid="mcp-connected"
           className="flex flex-col gap-2"
         >
-          <h3 className="m-0 text-meta font-medium text-content-secondary">{t('已接入')}</h3>
+          <h3 className="m-0 text-ui font-medium text-content-secondary">{t('已接入')}</h3>
           <div className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
             {connectors.map((record) => {
               const matched = items.find(
@@ -283,7 +283,7 @@ export function ConnectAppsView({
                         </Badge>
                       )}
                     </div>
-                    <p className="m-0 truncate text-meta text-content-secondary">
+                    <p className="m-0 truncate text-ui text-content-secondary">
                       {matched !== undefined
                         ? matched.source === 'native'
                           ? t(matched.description)
@@ -327,7 +327,7 @@ export function ConnectAppsView({
                 />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-ui font-medium text-foreground">{item.name}</div>
-                  <p className="m-0 truncate text-meta text-content-secondary">
+                  <p className="m-0 truncate text-ui text-content-secondary">
                     {item.source === 'native' ? t(item.description) : item.description}
                   </p>
                 </div>
@@ -392,7 +392,7 @@ export function ConnectAppsView({
 
       {local.length > 0 && (
         <section aria-label={t('本机配置')} data-testid="mcp-local" className="flex flex-col gap-2">
-          <h3 className="m-0 text-meta font-medium text-content-secondary">{t('本机配置')}</h3>
+          <h3 className="m-0 text-ui font-medium text-content-secondary">{t('本机配置')}</h3>
           <ResourceList className="mt-0">
             {local.map((server) => (
               <ResourceRow mcp key={server.name}>

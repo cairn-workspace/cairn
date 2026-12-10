@@ -8,12 +8,11 @@ import { IconTooltip } from '../icon-tooltip.js';
 import { Button } from './button.js';
 import {
   DIALOG_BODY_CLS,
+  DIALOG_BUTTON,
   DIALOG_CLOSE_CLS,
   DIALOG_HEAD_CLS,
   DIALOG_PANEL_CLS,
-  DIALOG_PRIMARY_BUTTON,
   DIALOG_SUBTITLE_CLS,
-  DIALOG_TEXT_BUTTON,
   DIALOG_TITLE_CLS,
   DialogFootRow,
   type DialogSize,
@@ -131,8 +130,8 @@ export function AlertDialogActions({
   return (
     <>
       <Button
-        variant="ghost"
-        className={`delete-confirm-cancel ${DIALOG_TEXT_BUTTON}`}
+        variant="secondary"
+        className={`delete-confirm-cancel ${DIALOG_BUTTON}`}
         onClick={onCancel}
       >
         {cancelLabel}
@@ -140,7 +139,7 @@ export function AlertDialogActions({
       <Button
         variant="destructive"
         size="default"
-        className={`${confirmClassName ?? 'delete-confirm-delete'} ${DIALOG_PRIMARY_BUTTON} bg-destructive text-(--text-on-veil) hover:bg-destructive/90 dark:bg-destructive dark:text-(--text-on-accent) dark:hover:bg-destructive/90`}
+        className={`${confirmClassName ?? 'delete-confirm-delete'} ${DIALOG_BUTTON} bg-destructive text-(--text-on-veil) hover:bg-destructive/90 dark:bg-destructive dark:text-(--text-on-accent) dark:hover:bg-destructive/90`}
         disabled={confirmDisabled}
         onClick={onConfirm}
       >

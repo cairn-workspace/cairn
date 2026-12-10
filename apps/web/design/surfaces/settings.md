@@ -15,13 +15,13 @@ Scope: `apps/web/src/settings/`, `apps/web/src/components/settings/`, `apps/web/
 
 ## Settings list
 
-- Pieces live in src/components/settings-list.tsx and src/components/profile-card.tsx (ProfileHeader, SettingsHeader: 56px white avatar + text-page 600 + subtitle).
+- Pieces live in src/components/settings-list.tsx and src/components/profile-card.tsx (ProfileHeader, SettingsHeader: 56px white avatar + text-title 600 + subtitle).
 - Card & rows: SettingsCard (white bg, 1px line ring, --radius-card) with divide-y only between mounted SettingsRow items (min 52px tall, 16px x-padding, SETTINGS_ROW_CLS, optional InfoTip ?).
 - Controls: 32px line-ringed inputs/selects (SETTINGS_SELECT_TRIGGER_CLS, FORM_CONTROL_CLS), SettingsSegmented, and ToggleSwitch (--switch-on/--switch-off). Account/project delete uses SettingsDangerZone (variant="destructive") at page bottom; sub-object detail pages (设置 / 技能 / <name>) use quiet 删除 (text-destructive) header action and show imported source (owner/repo).
 
 ## Forms, Segmented Controls & Pickers
 
-- Forms (src/components/form-layout.tsx): FormStack (vertical, 16px gap, max-w 520px), FormField (500 text-ui label + control + text-meta help), FormActions (right-aligned 取消 + DIALOG_PRIMARY_BUTTON, disabled uses secondary + --text-dim + --border instead of opacity fade).
+- Forms (src/components/form-layout.tsx): FormStack (vertical, 16px gap, max-w 520px), FormField (500 text-ui label + control + text-ui ink-2 help), FormActions (right-aligned secondary 取消 + `variant="primary"` commit, both `DIALOG_BUTTON`; a disabled primary uses secondary at 50% + --text-faint + --border instead of opacity fade).
 - Segmented (src/components/segmented.tsx): SegmentedTabs (tablist/tab) vs SegmentedRadio (radiogroup/radio). Track 32px tall in canvas (2px inset, 8px radius); active option white card + line ring; keyboard :focus-visible draws inset 2px --focus-ring (outline-offset: -2px on [data-segmented="option"]); falls back to dropdown when labels overflow..
-- Pickers & Grouping (C19, C20): pickers with >10 options render filter-as-you-type (components/filter-picker.tsx, 输入可筛选, skipped on pointer: coarse). Model pickers always show provider · model. Provider selectors group 40px rows under text-caption 500 ink-3 headings.
+- Pickers & Grouping (C19, C20): pickers with >10 options render filter-as-you-type (components/filter-picker.tsx, 输入可筛选, skipped on pointer: coarse). Model pickers always show provider · model. Provider selectors group 40px rows under text-caption 500 ink-2 headings.
 - Routing, Diagnostics & Completeness (C22, C25, V30): QuotaRow / RoutingGraph two-column routing view; verify/test actions open CheckResultPopover showing 未验证 / 可用 / 验证失败 / 登录失效; hide single-choice inert selectors (resources/thinking-level-select.tsx); controls span their row width.

@@ -133,11 +133,11 @@ function FileRow({
       <Icon aria-hidden="true" className="size-5 flex-none text-content-secondary" />
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-ui text-foreground">{item.name}</p>
-        <p className="m-0 truncate text-meta text-content-tertiary">{meta}</p>
+        <p className="m-0 truncate text-ui text-content-secondary">{meta}</p>
       </div>
       {onOpen !== undefined && (
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           data-testid="made-file-open"
           aria-label={`${t('打开')} ${item.name}`}
@@ -148,7 +148,7 @@ function FileRow({
         </Button>
       )}
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         nativeButton={false}
         render={<a href={deliverableHref(item.attachmentId)} download={item.name} />}
@@ -191,7 +191,7 @@ export function MadeFiles({
         </div>
       )}
       {skipped.length > 0 && (
-        <p data-testid="made-skipped" className="m-0 mt-2.5 text-meta text-content-tertiary">
+        <p data-testid="made-skipped" className="m-0 mt-2.5 text-ui text-content-secondary">
           {t('未收录 {n} 个文件：', { n: skipped.length })}
           {skipped.map((s) => `${s.name}（${t(SKIP_REASON[s.reason] ?? '未能读取')}）`).join('、')}
         </p>

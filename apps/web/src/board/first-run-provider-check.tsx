@@ -69,10 +69,10 @@ function ProviderRow({
     >
       <div className="flex min-h-6 items-center gap-2">
         <span className="font-title text-foreground">{record.label}</span>
-        <span className="text-meta text-content-tertiary">{t('{n} 个模型', { n: total })}</span>
+        <span className="text-ui text-content-secondary">{t('{n} 个模型', { n: total })}</span>
         {verdict.kind === 'broken' && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="ml-auto px-3"
             disabled={removing}
@@ -82,7 +82,7 @@ function ProviderRow({
           </Button>
         )}
       </div>
-      <div className="text-pretty break-keep text-meta text-content-secondary">
+      <div className="text-pretty break-keep text-ui text-content-secondary">
         {verdict.kind === 'checking' ? (
           <span className="inline-flex items-center gap-1.5">
             <RingSpinner className="size-4" />
@@ -111,7 +111,7 @@ function ProviderRow({
             <ul className="m-0 mt-1 flex list-none flex-col gap-0.5 p-0">
               {verdict.failed.map(({ id, check }) => (
                 <li key={id} className="flex flex-wrap gap-x-3" title={check.reason ?? undefined}>
-                  <span className="font-mono text-content-tertiary">{id}</span>
+                  <span className="font-mono text-content-secondary">{id}</span>
                   <span>
                     {failureCopy(check.failure, t)}
                     {check.failure === 'rate-limit' ||
@@ -154,7 +154,7 @@ export function ProviderCheckList({
   );
   return (
     <div data-testid="first-run-provider-check">
-      <h3 className="m-0 font-title text-card-title text-foreground">
+      <h3 className="m-0 font-title text-body text-foreground">
         {t('导入了 {n} 个服务商', { n: records.length })}
       </h3>
       <Separator className="mt-3" />
@@ -171,6 +171,7 @@ export function ProviderCheckList({
       </ul>
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button
+          variant="primary"
           size="lg"
           className="px-4 pointer-coarse:h-11 max-lg:h-11"
           disabled={pending || !usable}
@@ -179,13 +180,13 @@ export function ProviderCheckList({
           {t('下一步：确认模型')}
         </Button>
         {anyBroken && !pending && (
-          <span className="text-meta text-content-secondary">
+          <span className="text-ui text-content-secondary">
             {t('不能用的模型不会出现在下一步')}
           </span>
         )}
         <Button
           variant="link"
-          className="ml-auto h-auto min-h-6 p-0 text-meta font-normal text-content-secondary underline decoration-content-tertiary underline-offset-4 hover:text-foreground"
+          className="ml-auto h-auto min-h-6 p-0 text-ui font-normal text-content-secondary underline decoration-content-secondary underline-offset-4 hover:text-foreground"
           disabled={removing}
           onClick={onUndo}
         >

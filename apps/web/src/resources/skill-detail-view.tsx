@@ -61,7 +61,7 @@ export function skillSourceMarks(
 
 function SkillSourceLine({ source }: { source: SkillSourceStatus }) {
   const { t } = useI18n();
-  const cls = 'flex min-w-0 items-center gap-1 text-meta text-content-tertiary';
+  const cls = 'flex min-w-0 items-center gap-1 text-ui text-content-secondary';
   if (source.kind === 'localPath') {
     return (
       <span className={cls}>
@@ -350,7 +350,7 @@ export function SkillDetailView({
               {error.headline}
             </FieldError>
             <div>
-              <Button variant="outline" size="sm" onClick={onBack}>
+              <Button variant="secondary" size="sm" onClick={onBack}>
                 {t('返回技能列表')}
               </Button>
             </div>
@@ -361,7 +361,7 @@ export function SkillDetailView({
     if (fields === null || (live && activeFile !== SKILL_ENTRY_FILE && fileQ.isPending)) {
       return (
         <SettingsCard className="p-4">
-          <p className="m-0 text-meta text-content-tertiary">{t('正在读取 SKILL.md…')}</p>
+          <p className="m-0 text-ui text-content-secondary">{t('正在读取 SKILL.md…')}</p>
         </SettingsCard>
       );
     }
@@ -430,7 +430,7 @@ export function SkillDetailView({
       <div className="flex flex-col-reverse gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="m-0 truncate text-heading font-title text-foreground">{displayName}</h2>
+            <h2 className="m-0 truncate text-title font-title text-foreground">{displayName}</h2>
             {isComputer && (
               <Badge variant="secondary">{t('来自 {name}', { name: computerName })}</Badge>
             )}
@@ -447,7 +447,7 @@ export function SkillDetailView({
             )}
           </div>
           {!editing && (fields?.description ?? skill?.description ?? '') !== '' && (
-            <p className="m-0 text-meta text-content-secondary">
+            <p className="m-0 text-ui text-content-secondary">
               {fields?.description ?? skill?.description}
             </p>
           )}
@@ -456,6 +456,7 @@ export function SkillDetailView({
           <div className="flex flex-none items-center justify-end gap-2">
             {isComputer ? (
               <Button
+                variant="primary"
                 size="sm"
                 data-testid="skill-copy-to-cairn"
                 disabled={mutations.importSkill.isPending}
@@ -468,7 +469,7 @@ export function SkillDetailView({
                 <Button variant="ghost" size="sm" onClick={cancelEdit}>
                   {t('取消')}
                 </Button>
-                <Button size="sm" disabled={!submittable} onClick={saveEdit}>
+                <Button variant="primary" size="sm" disabled={!submittable} onClick={saveEdit}>
                   {t('保存')}
                 </Button>
               </>
@@ -485,7 +486,7 @@ export function SkillDetailView({
                 </Button>
                 {source?.updateAvailable === true && (
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     data-testid="skill-detail-update"
                     disabled={mutations.refreshSkill.isPending}
@@ -495,7 +496,7 @@ export function SkillDetailView({
                   </Button>
                 )}
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   data-testid="skill-detail-edit"
                   onClick={startEdit}

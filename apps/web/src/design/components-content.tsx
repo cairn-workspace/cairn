@@ -109,7 +109,7 @@ export function EmptySection() {
         <div className="flex w-full flex-col gap-3">
           <div className="mb-1">
             <Button
-              variant="outline"
+              variant="secondary"
               onClick={() => {
                 setLoading(true);
                 window.setTimeout(() => setLoading(false), 1600);
@@ -134,8 +134,8 @@ export function EmptySection() {
                     key={t}
                     className="flex h-21 flex-col gap-1 rounded-(--radius-card) bg-card px-3.5 py-3 shadow-(--e1)"
                   >
-                    <span className="text-card-title font-medium text-foreground">{t}</span>
-                    <span className="text-meta text-content-tertiary">cairn · 2h</span>
+                    <span className="text-body font-medium text-foreground">{t}</span>
+                    <span className="text-ui text-content-secondary">cairn · 2h</span>
                   </div>
                 ))}
           </div>
@@ -208,7 +208,7 @@ export function SettingsSection() {
             title="ian"
             sub="Owner · signed in with GitHub"
             action={
-              <Button variant="outline" className="h-8 gap-1.5 px-3 text-ui">
+              <Button variant="secondary" className="h-8 gap-1.5 px-3 text-ui">
                 <SquarePen className="size-5" />
                 Edit name
               </Button>
@@ -356,7 +356,7 @@ export function ConversationSection() {
                 ]}
               />
               <Bubble variant="ghost">
-                <BubbleContent className="text-card-title">
+                <BubbleContent className="text-body">
                   A reply from a bound agent keeps a small identity line above it instead of an
                   avatar column; tool activity folds into the grey line.
                 </BubbleContent>
@@ -394,9 +394,7 @@ export function ConversationSection() {
             </AttachmentActions>
           </Attachment>
         ))}
-        {files.length === 0 && (
-          <span className="text-meta text-content-tertiary">All removed.</span>
-        )}
+        {files.length === 0 && <span className="text-ui text-content-secondary">All removed.</span>}
       </Specimen>
     </Section>
   );

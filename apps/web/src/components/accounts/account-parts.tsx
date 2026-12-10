@@ -80,7 +80,7 @@ export function ProviderRow({ provider }: { provider: MachineProvider }) {
       <StatusChip tone={chip.tone} className="flex-none">
         {t(chip.label)}
       </StatusChip>
-      <span className="flex min-w-0 flex-auto items-center gap-3 text-meta text-content-tertiary">
+      <span className="flex min-w-0 flex-auto items-center gap-3 text-ui text-content-secondary">
         {meta.length > 0 && <span className="truncate font-mono">{meta.join(' · ')}</span>}
         {provider.login === 'logged-out' && provider.loginCommand !== null && (
           <span className="truncate">
@@ -118,7 +118,7 @@ export function MachineProvidersCard({
       </header>
       <SettingsCard>
         {providers.length === 0 ? (
-          <div className={cn(SETTINGS_ROW_CLS, 'text-meta text-content-tertiary')}>
+          <div className={cn(SETTINGS_ROW_CLS, 'text-ui text-content-secondary')}>
             {t('这台执行机尚未上报服务商状态')}
           </div>
         ) : (

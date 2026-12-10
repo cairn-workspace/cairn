@@ -43,7 +43,7 @@ export function MarkdownViewer({
       {lines.length > shown.length && (
         <p
           data-testid="file-preview-truncated"
-          className="m-0 px-1 pt-2 text-meta text-content-tertiary"
+          className="m-0 px-1 pt-2 text-ui text-content-secondary"
         >
           {t('只显示前 {n} 行，下载查看完整文件', { n: CODE_VIEWER_MAX_LINES })}
         </p>

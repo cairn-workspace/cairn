@@ -69,7 +69,7 @@ function DropdownMenuLabel({
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        'px-2.5 pt-2 pb-1 text-caption font-medium text-content-tertiary data-inset:pl-8.75',
+        'px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary data-inset:pl-8.75',
         className,
       )}
       {...props}
@@ -232,7 +232,7 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<'spa
   return (
     <span
       data-slot="dropdown-menu-shortcut"
-      className={cn('ml-auto text-caption text-content-tertiary', className)}
+      className={cn('ml-auto text-caption text-content-secondary', className)}
       {...props}
     />
   );

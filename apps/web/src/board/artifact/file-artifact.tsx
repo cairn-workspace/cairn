@@ -128,7 +128,7 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
     <header className="mb-7 border-b border-border pb-6">
       <p
         data-testid="research-report-meta"
-        className="m-0 flex items-center gap-1.5 text-meta text-content-tertiary"
+        className="m-0 flex items-center gap-1.5 text-ui text-content-secondary"
       >
         <FileText aria-hidden="true" className="size-4 flex-none" />
         <span>{meta.label ?? t('调研报告')}</span>
@@ -145,7 +145,7 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
           </>
         )}
       </p>
-      <h2 className="mt-3 m-0 voice-title text-page text-foreground">{meta.title}</h2>
+      <h2 className="mt-3 m-0 voice-title text-title text-foreground">{meta.title}</h2>
       <MadeFiles
         deliverables={meta.deliverables}
         {...(openFile === undefined
@@ -365,7 +365,7 @@ function FileView({
       {kind === 'pdf' && pdfPosition !== null && (
         <span
           data-testid="artifact-pdf-position"
-          className="px-1 text-meta whitespace-nowrap text-content-secondary tabular-nums @max-[360px]:hidden"
+          className="px-1 text-ui whitespace-nowrap text-content-secondary tabular-nums @max-[360px]:hidden"
         >
           {pdfPosition.current} / {pdfPosition.count}
         </span>

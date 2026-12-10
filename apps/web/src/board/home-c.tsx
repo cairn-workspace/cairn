@@ -67,11 +67,7 @@ import {
 import { resolveSidePanelLayout } from '../components/side-panel-width.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1204,12 +1200,12 @@ export function HomeC({
         <Link
           to={settingsHref('routing')}
           data-testid="panel-model-row"
-          className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-meta text-foreground no-underline hover:bg-(--menu-hover)"
+          className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-ui text-foreground no-underline hover:bg-(--menu-hover)"
         >
           <span>{t('模型')}</span>
           <span className="flex items-center gap-1 text-content-secondary">
             <span>{t('未设置')}</span>
-            <ChevronRight className="size-3.5 text-content-tertiary" />
+            <ChevronRight className="size-3.5 text-content-secondary" />
           </span>
         </Link>
       ) : (
@@ -1217,7 +1213,7 @@ export function HomeC({
           data-testid="panel-model-row"
           className="flex min-h-10 items-center justify-between gap-2 px-3 py-1.5"
         >
-          <span className="text-meta text-foreground">{t('模型')}</span>
+          <span className="text-ui text-foreground">{t('模型')}</span>
           <div className="flex min-w-0 items-center">{drawerModelParts.chip}</div>
         </div>
       )}
@@ -1450,12 +1446,12 @@ export function HomeC({
               type="button"
               data-testid="advanced-back"
               onClick={popToAdvancedOverview}
-              className="dusk-press flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-(--hover-1) px-2.5 text-meta text-foreground hover:bg-(--menu-hover)"
+              className="dusk-press flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-(--hover-1) px-2.5 text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <ChevronLeft className="size-3.5" />
               <span>{t('高级')}</span>
             </button>
-            <span className="truncate text-meta font-medium text-foreground">
+            <span className="truncate text-ui font-medium text-foreground">
               {advancedSubPane === 'memory-detail'
                 ? t('记忆')
                 : advancedSubPane === 'made'
@@ -1527,12 +1523,12 @@ export function HomeC({
                 setAdvancedNavMotion('push');
                 setAdvancedExtraPage('memory-detail');
               }}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{t('记忆')}</span>
               <span className="flex items-center gap-1 text-content-secondary tabular-nums">
                 {scopedMemoryCount > 0 && <span>{scopedMemoryCount}</span>}
-                <ChevronRight className="size-3.5 text-content-tertiary" />
+                <ChevronRight className="size-3.5 text-content-secondary" />
               </span>
             </button>
             <button
@@ -1542,11 +1538,11 @@ export function HomeC({
                 setAdvancedNavMotion('push');
                 setAdvancedExtraPage('schedules');
               }}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{t('定时')}</span>
               <span className="flex items-center gap-1 text-content-secondary">
-                <ChevronRight className="size-3.5 text-content-tertiary" />
+                <ChevronRight className="size-3.5 text-content-secondary" />
               </span>
             </button>
             <button
@@ -1557,12 +1553,12 @@ export function HomeC({
                 setAdvancedExtraPage(null);
                 openSidePane('made');
               }}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{t('成果')}</span>
               <span className="flex items-center gap-1 text-content-secondary tabular-nums">
                 <span>{doneScopedCount}</span>
-                <ChevronRight className="size-3.5 text-content-tertiary" />
+                <ChevronRight className="size-3.5 text-content-secondary" />
               </span>
             </button>
             <button
@@ -1575,12 +1571,12 @@ export function HomeC({
                 setAdvancedExtraPage(null);
                 openSidePane('trace');
               }}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{t('运行记录')}</span>
               <span className="flex items-center gap-1 text-content-secondary">
                 <span>{traceProblems > 0 ? t('{n} 条异常', { n: traceProblems }) : t('查看')}</span>
-                <ChevronRight className="size-3.5 text-content-tertiary" />
+                <ChevronRight className="size-3.5 text-content-secondary" />
               </span>
             </button>
           </ListCard>
@@ -1598,10 +1594,10 @@ export function HomeC({
                 else prefetchSettingsShell();
               }}
               onClick={openSupervisorSettings}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{projectId !== null ? t('项目设置') : t('设置')}</span>
-              <ChevronRight className="size-3.5 text-content-tertiary" />
+              <ChevronRight className="size-3.5 text-content-secondary" />
             </button>
             {projectId !== null && (
               <>
@@ -1611,7 +1607,7 @@ export function HomeC({
                       <button
                         type="button"
                         data-testid="advanced-row-group"
-                        className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+                        className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
                       />
                     }
                   >
@@ -1620,7 +1616,7 @@ export function HomeC({
                       {currentProjectGroup !== null && (
                         <span className="max-w-32 truncate">{currentProjectGroup}</span>
                       )}
-                      <ChevronRight className="size-3.5 flex-none text-content-tertiary" />
+                      <ChevronRight className="size-3.5 flex-none text-content-secondary" />
                     </span>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
@@ -1634,7 +1630,7 @@ export function HomeC({
                         key={groupName}
                         data-testid={`advanced-group-option-${groupName}`}
                         onClick={() => moveCurrentProjectToGroup(groupName)}
-                        className="cursor-pointer justify-between gap-2 rounded-lg px-2.5 py-1.5 text-meta"
+                        className="cursor-pointer justify-between gap-2 rounded-lg px-2.5 py-1.5 text-ui"
                       >
                         <span className="min-w-0 flex-1 truncate">{groupName}</span>
                         {currentProjectGroup === groupName && (
@@ -1646,7 +1642,7 @@ export function HomeC({
                       <DropdownMenuItem
                         data-testid="advanced-group-remove"
                         onClick={() => moveCurrentProjectToGroup(null)}
-                        className="cursor-pointer rounded-lg px-2.5 py-1.5 text-meta"
+                        className="cursor-pointer rounded-lg px-2.5 py-1.5 text-ui"
                       >
                         {t('移出分组')}
                       </DropdownMenuItem>
@@ -1660,7 +1656,7 @@ export function HomeC({
                         setNewGroupName('');
                         setNewGroupDialogOpen(true);
                       }}
-                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-meta"
+                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-ui"
                     >
                       {t('新建分组')}
                     </DropdownMenuItem>
@@ -1670,7 +1666,7 @@ export function HomeC({
                   type="button"
                   data-testid="advanced-row-archive"
                   onClick={toggleArchiveCurrentProject}
-                  className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+                  className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
                 >
                   <span>{archived !== null ? t('取消归档') : t('归档')}</span>
                 </button>
@@ -1688,16 +1684,17 @@ export function HomeC({
           footer={
             <>
               <Button
-                variant="ghost"
-                className={DIALOG_TEXT_BUTTON}
+                variant="secondary"
+                className={DIALOG_BUTTON}
                 onClick={() => setNewGroupDialogOpen(false)}
               >
                 {t('取消')}
               </Button>
               <Button
+                variant="primary"
                 type="button"
                 data-testid="advanced-group-new-submit"
-                className={DIALOG_PRIMARY_BUTTON}
+                className={DIALOG_BUTTON}
                 disabled={newGroupName.trim() === ''}
                 onClick={() => {
                   const trimmed = newGroupName.trim();
@@ -1901,7 +1898,7 @@ export function HomeC({
                     />
                   </div>
 
-                  <h2 className="m-0 mt-2.5 flex max-w-full justify-center text-card-title font-medium text-foreground">
+                  <h2 className="m-0 mt-2.5 flex max-w-full justify-center text-body font-medium text-foreground">
                     {projectId !== null && renamingHero !== null ? (
                       <input
                         ref={(node) => {
@@ -1938,7 +1935,7 @@ export function HomeC({
                             setRenamingHero(null);
                           }
                         }}
-                        className="max-w-56 rounded-lg border border-ring bg-transparent px-2.5 py-0.5 text-center text-card-title font-medium text-foreground outline-none"
+                        className="max-w-56 rounded-lg border border-ring bg-transparent px-2.5 py-0.5 text-center text-body font-medium text-foreground outline-none"
                       />
                     ) : projectId !== null ? (
                       <button
@@ -1951,7 +1948,7 @@ export function HomeC({
                           };
                           setRenamingHero(activeIdentityName);
                         }}
-                        className="max-w-full cursor-text truncate rounded-lg border border-transparent bg-transparent px-2.5 py-0.5 text-card-title font-medium text-foreground transition-colors duration-120 hover:bg-(--hover-1) focus-visible:border-ring focus-visible:outline-none"
+                        className="max-w-full cursor-text truncate rounded-lg border border-transparent bg-transparent px-2.5 py-0.5 text-body font-medium text-foreground transition-colors duration-120 hover:bg-(--hover-1) focus-visible:border-ring focus-visible:outline-none"
                       >
                         {activeIdentityName}
                       </button>
@@ -1987,7 +1984,7 @@ export function HomeC({
                         data-testid={item.testId}
                         onClick={() => selectDrawerSection(item.value)}
                         className={cn(
-                          'h-7 cursor-pointer rounded-full border-0 px-3 text-meta transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none',
+                          'h-7 cursor-pointer rounded-full border-0 px-3 text-ui transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none',
                           selected
                             ? 'bg-(--hover-1) font-medium text-foreground'
                             : 'bg-transparent text-content-secondary hover:bg-(--hover-1)/70 hover:text-foreground',
@@ -2135,7 +2132,7 @@ export function HomeC({
             >
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 className="pointer-events-auto min-h-11 gap-2 rounded-full bg-popover px-4 text-ui text-foreground shadow-(--e1)"
                 onClick={() => navigate(mobileNewProjectHref(location.search))}
               >

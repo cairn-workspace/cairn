@@ -47,12 +47,12 @@ export const DIALOG_PANEL_CLS = `grid max-h-[calc(100vh-64px)] max-w-none gap-0 
 export const DIALOG_HEAD_CLS = 'flex items-start gap-3 pt-6 pr-14 pb-1 pl-6';
 
 export const DIALOG_TITLE_CLS =
-  'font-heading text-heading leading-[1.4] font-semibold text-foreground';
+  'font-heading text-title leading-[1.4] font-semibold text-foreground';
 
-export const DIALOG_SUBTITLE_CLS = 'mt-1 text-meta text-content-tertiary';
+export const DIALOG_SUBTITLE_CLS = 'mt-1 text-ui text-content-secondary';
 
 export const DIALOG_CLOSE_CLS =
-  'absolute top-5 right-5 text-content-tertiary hover:text-foreground pointer-coarse:top-2 pointer-coarse:right-2 pointer-coarse:size-11';
+  'absolute top-5 right-5 text-content-secondary hover:text-foreground pointer-coarse:top-2 pointer-coarse:right-2 pointer-coarse:size-11';
 
 export const DIALOG_BODY_CLS =
   'min-h-0 overflow-y-auto [overflow-anchor:none] scrollbar-gutter-stable px-6 pt-5 pb-6';
@@ -60,7 +60,7 @@ export const DIALOG_BODY_CLS =
 export const DIALOG_FOOT_CLS = 'flex items-center gap-3 px-6 pt-3 pb-6';
 
 export const DIALOG_HINT_CLS =
-  'flex min-w-0 items-center gap-1.5 text-meta text-content-tertiary [&_svg]:size-3 [&_svg]:flex-none';
+  'flex min-w-0 items-center gap-1.5 text-ui text-content-secondary [&_svg]:size-3 [&_svg]:flex-none';
 
 export function DialogFootRow({ hint, children }: { hint?: ReactNode; children?: ReactNode }) {
   return (
@@ -71,10 +71,7 @@ export function DialogFootRow({ hint, children }: { hint?: ReactNode; children?:
   );
 }
 
-export const DIALOG_PRIMARY_BUTTON = 'rounded-md text-ui pointer-coarse:h-11';
-
-export const DIALOG_TEXT_BUTTON =
-  'gap-1.5 rounded-md bg-secondary px-3 text-ui font-normal text-foreground pointer-coarse:h-11 hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_5%)] disabled:text-content-tertiary disabled:opacity-100 dark:hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_5%)]';
+export const DIALOG_BUTTON = 'rounded-md text-ui pointer-coarse:h-11';
 
 export const PICKER_ROW_SELECTED =
   'bg-card shadow-xs ring-1 ring-border hover:bg-card dark:hover:bg-card';

@@ -43,7 +43,7 @@ async function readFocus(locator: Locator): Promise<FocusInfo> {
       boxShadow: cs.boxShadow,
       borderTopColor: cs.borderTopColor,
       focusRing: root.getPropertyValue('--focus-ring').trim(),
-      inputColor: root.getPropertyValue('--input').trim(),
+      inputColor: root.getPropertyValue('--border-strong').trim(),
       primaryColor: root.getPropertyValue('--primary').trim(),
       ringColor: root.getPropertyValue('--ring').trim(),
     };

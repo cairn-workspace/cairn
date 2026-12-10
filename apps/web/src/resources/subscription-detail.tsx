@@ -134,7 +134,7 @@ const NOT_RUN_COPY: Record<VerifyNotRun, string> = {
   error: '服务器未能运行本次验证，订阅状态未改变。请重试。',
 };
 
-const STATUS_CLS = 'flex items-center gap-1.5 text-meta text-content-secondary';
+const STATUS_CLS = 'flex items-center gap-1.5 text-ui text-content-secondary';
 const STATUS_DOT_CLS = 'size-1.5 flex-none rounded-full';
 
 export interface SubscriptionStatusView {
@@ -644,7 +644,7 @@ function costTierBadge(model: SubscriptionModel, t: TFunc) {
     <span
       data-testid="subscription-model-free"
       title={model.costSummary}
-      className="flex-none rounded border border-border px-1 text-caption text-content-tertiary"
+      className="flex-none rounded border border-border px-1 text-caption text-content-secondary"
     >
       {t('免费')}
     </span>
@@ -671,7 +671,7 @@ function tierMeta(model: SubscriptionModel, t: TFunc, labelShown: boolean) {
   return (
     <span
       title={model.costSummary}
-      className="flex-none text-caption text-content-tertiary tabular-nums"
+      className="flex-none text-caption text-content-secondary tabular-nums"
     >
       {parts.join(' · ')}
     </span>
@@ -764,7 +764,7 @@ export function SubscriptionDetail({
             )}
             {showRuntimeUpdate && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 data-testid="runtime-update"
                 disabled={runtimeUpdating}
@@ -781,7 +781,7 @@ export function SubscriptionDetail({
             {actions.onVerify !== undefined && (
               <Button
                 ref={setVerifyEl}
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 data-testid="subscription-verify"
                 disabled={verifying}
@@ -802,8 +802,8 @@ export function SubscriptionDetail({
         <p
           data-testid="runtime-update-status"
           className={cn(
-            '-mt-3 m-0 text-meta tabular-nums',
-            runtimeUpdate.phase === 'failed' ? 'text-destructive' : 'text-content-tertiary',
+            '-mt-3 m-0 text-ui tabular-nums',
+            runtimeUpdate.phase === 'failed' ? 'text-destructive' : 'text-content-secondary',
           )}
         >
           {runtimeUpdating
@@ -822,7 +822,7 @@ export function SubscriptionDetail({
             </span>
           )}
           {view.reason !== null && (
-            <p data-testid="subscription-reason" className="m-0 text-meta text-content-tertiary">
+            <p data-testid="subscription-reason" className="m-0 text-ui text-content-secondary">
               {withCodeSpans(view.reason)}
             </p>
           )}
@@ -843,17 +843,17 @@ export function SubscriptionDetail({
       />
       <section data-testid="subscription-models" className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-          <h3 className="m-0 text-heading font-title text-foreground">{t('模型')}</h3>
+          <h3 className="m-0 text-title font-title text-foreground">{t('模型')}</h3>
           <span
             data-testid="subscription-models-summary"
-            className="text-meta text-content-tertiary"
+            className="text-ui text-content-secondary"
           >
             {summary}
           </span>
           <span className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-end">
             {actions.onPickUpstream !== undefined && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 data-testid="subscription-pick-upstream"
                 onClick={(event) => actions.onPickUpstream?.(event.currentTarget)}
@@ -867,7 +867,7 @@ export function SubscriptionDetail({
                 <TooltipTrigger
                   render={
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       ref={testAllRef}
                       data-testid="subscription-test-all"
@@ -888,7 +888,7 @@ export function SubscriptionDetail({
           </span>
         </div>
         {updateModels.length > 0 && (
-          <p className="m-0 wrap-anywhere text-meta text-content-tertiary tabular-nums">
+          <p className="m-0 wrap-anywhere text-ui text-content-secondary tabular-nums">
             {t('{n} 个模型需要新版 Cairn', { n: updateModels.length })}
             {' · '}
             {updateModels.map((model) => model.id).join(', ')}
@@ -901,7 +901,7 @@ export function SubscriptionDetail({
               : t('尚未勾选模型。从上游获取模型清单后勾选。')}
           </p>
         ) : (
-          <div className="divide-y divide-border border-t border-border">
+          <div className="divide-y divide-border-subtle border-t border-border">
             {models.map((model) => (
               <ModelChip
                 key={model.id}

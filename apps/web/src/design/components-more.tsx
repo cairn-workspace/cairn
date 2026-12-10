@@ -57,7 +57,7 @@ export function StructureSection() {
           </Label>
           <Input id={nameId} className={FORM_CONTROL_CLS} defaultValue="ian" />
         </div>
-        <div className="flex w-72 flex-col gap-3 text-meta text-content-tertiary">
+        <div className="flex w-72 flex-col gap-3 text-ui text-content-secondary">
           <span>Above the line</span>
           <Separator />
           <span>Below the line</span>
@@ -78,8 +78,8 @@ export function StructureSection() {
       >
         <Card className="w-96 rounded-(--radius-card) ring-border">
           <CardHeader>
-            <CardTitle className="text-card-title font-medium">Weekly eval report</CardTitle>
-            <CardDescription className="text-meta text-content-tertiary">
+            <CardTitle className="text-body font-medium">Weekly eval report</CardTitle>
+            <CardDescription className="text-ui text-content-secondary">
               Runs every Monday at 09:00
             </CardDescription>
             <CardAction>
@@ -94,7 +94,7 @@ export function StructureSection() {
           </CardContent>
           <CardFooter className="justify-end gap-2 border-t border-border pt-3">
             <Button variant="ghost">Pause</Button>
-            <Button>Run now</Button>
+            <Button variant="primary">Run now</Button>
           </CardFooter>
         </Card>
       </Specimen>
@@ -190,7 +190,7 @@ export function IdentitySection() {
         <IconTooltip
           label="Settings"
           side="bottom"
-          trigger={<Button variant="outline" size="icon" />}
+          trigger={<Button variant="secondary" size="icon" />}
         >
           <Settings />
         </IconTooltip>
@@ -293,7 +293,7 @@ export function StreamSection() {
       >
         <div className="mb-3 flex gap-2">
           <Button
-            variant="outline"
+            variant="secondary"
             onClick={() =>
               setSteps((all) => {
                 const step = SEED_TRANSCRIPT[all.length % SEED_TRANSCRIPT.length];

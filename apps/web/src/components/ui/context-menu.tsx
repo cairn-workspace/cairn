@@ -46,7 +46,7 @@ function ContextMenuLabel({ className, ...props }: ContextMenuPrimitive.GroupLab
   return (
     <ContextMenuPrimitive.GroupLabel
       data-slot="context-menu-label"
-      className={cn('px-2 py-1.5 text-caption text-content-tertiary', className)}
+      className={cn('px-2 py-1.5 text-caption text-content-secondary', className)}
       {...props}
     />
   );

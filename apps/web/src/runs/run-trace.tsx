@@ -320,7 +320,7 @@ function ScopePickerList({
                 title={task}
                 className="m-0 flex h-6.5 min-w-0 items-center gap-1.5 pr-2 text-caption text-content-secondary"
               >
-                <span className="flex-none rounded-(--cds-radius-sm) bg-(--hover-1) px-1 py-0.5 text-caption leading-none font-medium text-content-tertiary">
+                <span className="flex-none rounded-(--cds-radius-sm) bg-(--hover-1) px-1 py-0.5 text-caption leading-none font-medium text-content-secondary">
                   {t('任务')}
                 </span>
                 <span className="min-w-0 truncate">{task}</span>
@@ -340,14 +340,14 @@ function ScopePickerList({
         'flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain',
       )}
     >
-      <h3 className="m-0 px-2.5 pt-1.5 pb-1 text-caption font-medium text-content-tertiary">
+      <h3 className="m-0 px-2.5 pt-1.5 pb-1 text-caption font-medium text-content-secondary">
         {t('通用')}
       </h3>
       {renderEntry(general)}
       {projects.length > 0 && (
         <>
           <Separator className="mx-2 my-1.5" />
-          <h3 className="m-0 px-2.5 pt-1 pb-1 text-caption font-medium text-content-tertiary">
+          <h3 className="m-0 px-2.5 pt-1 pb-1 text-caption font-medium text-content-secondary">
             {t('项目')}
           </h3>
           {projects.map(renderEntry)}
@@ -376,7 +376,7 @@ function CoordinatorScopePicker({
       <PopoverTrigger
         render={
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             data-testid="run-trace-scope"
             aria-label={t('切换对话范围')}
@@ -396,7 +396,7 @@ function CoordinatorScopePicker({
         )}
         <ChevronDown
           aria-hidden="true"
-          className="size-4 flex-none text-content-tertiary transition-transform duration-150 group-aria-expanded/button:rotate-180 motion-reduce:transition-none"
+          className="size-4 flex-none text-content-secondary transition-transform duration-150 group-aria-expanded/button:rotate-180 motion-reduce:transition-none"
         />
       </PopoverTrigger>
       <PopoverContent
@@ -502,7 +502,7 @@ function DurationStrip({
                   ? 'bg-destructive hover:bg-destructive'
                   : item.kind === 'tool'
                     ? 'bg-content-secondary hover:bg-content-secondary'
-                    : 'bg-content-tertiary/70 hover:bg-content-tertiary/70',
+                    : 'bg-content-secondary/70 hover:bg-content-secondary/70',
                 !matches(item, needle, t) && 'opacity-25',
               )}
             />
@@ -567,8 +567,8 @@ function Block({
     <div className="flex min-w-0 flex-col gap-1">
       <h3
         className={cn(
-          'm-0 text-meta font-normal',
-          tone === 'error' ? 'text-destructive' : 'text-content-tertiary',
+          'm-0 text-ui font-normal',
+          tone === 'error' ? 'text-destructive' : 'text-content-secondary',
         )}
       >
         {label}
@@ -593,7 +593,7 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
     <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-ui">
       {rows.map(([label, value]) => (
         <Fragment key={label}>
-          <dt className="text-content-tertiary">{label}</dt>
+          <dt className="text-content-secondary">{label}</dt>
           <dd className="m-0 min-w-0 break-words text-foreground tabular-nums">{value}</dd>
         </Fragment>
       ))}
@@ -680,7 +680,7 @@ function Inspector({
       )}
       {tab === 'summary' && (
         <>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-content-tertiary tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ui text-content-secondary tabular-nums">
             <span className={cn(problem ? 'font-medium text-destructive' : 'text-foreground')}>
               {state}
             </span>
@@ -707,7 +707,7 @@ function Inspector({
             <Block label={t('结果')} value={fullText(item.result) || t('没有输出')} />
           )}
           {item.kind === 'tool' && item.truncated && (
-            <p className="m-0 text-meta text-content-tertiary">
+            <p className="m-0 text-ui text-content-secondary">
               {t('内容过大，已省略，导出 JSON 查看完整记录')}
             </p>
           )}
@@ -763,30 +763,30 @@ function TurnFacts({ trace, items }: { trace: RunTrace; items: readonly RunTrace
   );
   return (
     <div
-      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-content-secondary tabular-nums"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-content-secondary tabular-nums"
       data-testid="run-trace-stats"
     >
       {modelsText !== '' && <span className="min-w-0 break-all">{modelsText}</span>}
-      {modelsText !== '' && <span className="text-content-tertiary">·</span>}
+      {modelsText !== '' && <span className="text-content-secondary">·</span>}
       <span>
         {t('本轮 {steps} 步 · {tools} 次工具', { steps: stats.steps, tools: stats.tools })}
       </span>
       {trace.finishedAt !== null && trace.finishedAt > trace.startedAt && (
         <>
-          <span className="text-content-tertiary">·</span>
+          <span className="text-content-secondary">·</span>
           <span>{durationText(trace.finishedAt - trace.startedAt)}</span>
         </>
       )}
       {stats.tokens > 0 && (
         <>
-          <span className="text-content-tertiary">·</span>
+          <span className="text-content-secondary">·</span>
           <Popover>
             <PopoverTrigger
               render={
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="-mx-1.5 h-6 px-1.5 text-meta font-normal text-content-secondary tabular-nums"
+                  className="-mx-1.5 h-6 px-1.5 text-ui font-normal text-content-secondary tabular-nums"
                 />
               }
             >
@@ -846,7 +846,7 @@ function PromptMeta({ trace }: { trace: RunTrace }) {
         aria-expanded={open}
         aria-controls={detailsId}
         data-testid="run-trace-prompt-meta"
-        className="h-7 min-h-7 w-full justify-start gap-1.5 rounded-md px-2 text-meta font-normal text-content-tertiary hover:bg-(--hover-1) hover:text-foreground"
+        className="h-7 min-h-7 w-full justify-start gap-1.5 rounded-md px-2 text-ui font-normal text-content-secondary hover:bg-(--hover-1) hover:text-foreground"
         onClick={() => setOpen((prev) => !prev)}
       >
         <ChevronRight
@@ -878,7 +878,7 @@ export function RunTraceExportButton({ trace }: { trace: RunTrace | null }) {
           size="icon-sm"
           aria-label={t('导出 JSON')}
           data-testid="run-trace-export"
-          className="text-content-tertiary hover:text-foreground"
+          className="text-content-secondary hover:text-foreground"
           onClick={() =>
             void downloadRunTrace(live ? teamId : undefined, trace).catch((error) =>
               toastError(t('下载失败，请重试。'), error),
@@ -1049,19 +1049,19 @@ export function RunTraceView({
         >
           <div className="flex min-w-0 items-center gap-2">
             {turnNumber !== null && (
-              <span className="flex-none text-meta text-content-tertiary tabular-nums">
+              <span className="flex-none text-ui text-content-secondary tabular-nums">
                 {t('第 {n} 轮', { n: turnNumber })}
               </span>
             )}
             {row.status === 'running' ? (
-              <span className="size-4 flex-none rounded-full border border-content-tertiary" />
+              <span className="size-4 flex-none rounded-full border border-content-secondary" />
             ) : isProblem ? (
               <X
                 aria-label={t(STATUS_WORDS[row.status] ?? '')}
                 className="size-4 flex-none text-destructive"
               />
             ) : (
-              <Check aria-hidden="true" className="size-4 flex-none text-content-tertiary" />
+              <Check aria-hidden="true" className="size-4 flex-none text-content-secondary" />
             )}
             <span
               className={cn(
@@ -1078,7 +1078,7 @@ export function RunTraceView({
               </Badge>
             )}
           </div>
-          <div className="pl-5 text-meta text-content-tertiary tabular-nums">
+          <div className="pl-5 text-ui text-content-secondary tabular-nums">
             {metaParts.join(' · ')}
           </div>
         </Button>
@@ -1202,7 +1202,7 @@ export function RunTraceView({
                           variant="ghost"
                           data-testid="wake-fold-row"
                           aria-expanded={expanded}
-                          className="h-9 min-h-9 w-full justify-start gap-2 rounded-md px-2.5 text-meta font-normal text-content-tertiary hover:bg-(--hover-1) hover:text-foreground"
+                          className="h-9 min-h-9 w-full justify-start gap-2 rounded-md px-2.5 text-ui font-normal text-content-secondary hover:bg-(--hover-1) hover:text-foreground"
                           onClick={toggle}
                         >
                           <ChevronRight
@@ -1309,7 +1309,7 @@ export function RunTraceView({
                   >
                     {t(STATUS_WORDS[trace.status] ?? '完成')}
                   </Badge>
-                  <span className="flex-none text-meta text-content-tertiary tabular-nums">
+                  <span className="flex-none text-ui text-content-secondary tabular-nums">
                     {formatRunHeader(trace.startedAt, locale)}
                   </span>
                 </div>

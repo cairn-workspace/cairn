@@ -482,7 +482,7 @@ function PdfPages({
         />
       ))}
       {opened.doc.numPages > MAX_PAGES && (
-        <p className="m-0 text-meta text-content-tertiary">
+        <p className="m-0 text-ui text-content-secondary">
           {t('只显示前 {n} 页，下载查看全部', { n: MAX_PAGES })}
         </p>
       )}
@@ -786,7 +786,7 @@ function PdfDeck({
             aria-current={index === current ? 'true' : undefined}
             aria-label={t('第 {n} 页', { n: index + 1 })}
             onClick={() => go(index)}
-            className={`h-auto flex-none items-start justify-start gap-1.5 p-1 text-meta text-content-tertiary tabular-nums ${index === current ? 'bg-(--hover-1) text-foreground' : ''}`}
+            className={`h-auto flex-none items-start justify-start gap-1.5 p-1 text-ui text-content-secondary tabular-nums ${index === current ? 'bg-(--hover-1) text-foreground' : ''}`}
           >
             <span className="w-3 flex-none text-right">{index + 1}</span>
             <PdfPage

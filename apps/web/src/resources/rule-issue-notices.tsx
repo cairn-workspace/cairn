@@ -95,16 +95,16 @@ export function RuleIssueNotices({
                 className="size-5 flex-none self-start text-(--waiting-ink) max-sm:size-4 max-sm:mt-0.5"
               />
               <div className="min-w-0 flex-1">
-                <div className="text-ui font-medium text-pretty break-keep text-foreground max-sm:text-meta">
+                <div className="text-ui font-medium text-pretty break-keep text-foreground max-sm:text-ui">
                   {t('{use}：{problem}', { use, problem: problem(issue) })}
                 </div>
-                <div className="mt-0.5 text-meta text-pretty break-keep text-content-secondary">
+                <div className="mt-0.5 text-ui text-pretty break-keep text-content-secondary">
                   {remedy(issue)}
                 </div>
               </div>
               {fix !== null && (
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   data-testid={`routing-rule-fix-${issue.use}`}
                   aria-label={t('修复 {use}', { use })}

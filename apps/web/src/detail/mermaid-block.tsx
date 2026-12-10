@@ -112,7 +112,7 @@ export function MermaidBlock({ text, source }: { text: string; source: ReactNode
       />
       {!drawn && source}
       {failure !== null && (
-        <p className="m-0 text-meta text-(--text-tertiary)" data-testid="md-mermaid-notice">
+        <p className="m-0 text-ui text-(--text-secondary)" data-testid="md-mermaid-notice">
           {t(FAILURE_NOTICE[failure])}
         </p>
       )}

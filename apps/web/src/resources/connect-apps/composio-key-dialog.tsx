@@ -5,11 +5,7 @@ import { ApiError } from '../../api/client.js';
 import { useApiMutations } from '../../api/hooks.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../../components/form-layout.js';
 import { Button } from '../../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../../components/ui/dialog-shell.js';
 import { Input } from '../../components/ui/input.js';
 import { toast } from '../../components/ui/toaster.js';
 import { useI18n } from '../../i18n/provider.js';
@@ -92,11 +88,12 @@ export function ComposioKeyDialog({
       onClose={onClose}
       footer={
         <div className="flex w-full items-center justify-end gap-2">
-          <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={onClose}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={onClose}>
             {t('取消')}
           </Button>
           <Button
-            className={DIALOG_PRIMARY_BUTTON}
+            variant="primary"
+            className={DIALOG_BUTTON}
             disabled={!valid || busy}
             onClick={() => void submit()}
             data-testid="composio-key-submit"
@@ -139,7 +136,7 @@ export function ComposioKeyDialog({
             />
           </FormField>
           {error !== null && (
-            <p role="alert" className="m-0 text-meta text-destructive">
+            <p role="alert" className="m-0 text-ui text-destructive">
               {error}
             </p>
           )}

@@ -465,15 +465,15 @@ const BADGE_TONE_CLS: Record<string, { variant: 'secondary' | 'destructive'; cla
 
 const BUTTON_VARIANT_MAP: Record<
   string,
-  'default' | 'secondary' | 'ghost' | 'destructive' | 'link' | 'outline'
+  'primary' | 'secondary' | 'ghost' | 'destructive' | 'link'
 > = {
-  primary: 'default',
-  default: 'default',
+  primary: 'primary',
+  default: 'primary',
   secondary: 'secondary',
   ghost: 'ghost',
   destructive: 'destructive',
   link: 'link',
-  outline: 'outline',
+  outline: 'secondary',
 };
 
 const BUTTON_SIZE_MAP: Record<string, 'xs' | 'sm' | 'default' | 'lg'> = {
@@ -640,9 +640,11 @@ export const GENUI_CATALOG: Record<string, GenuiRenderer> = {
           ? 'text-(--running-text)'
           : tone === 'warning'
             ? 'text-(--waiting-ink)'
-            : tone === 'accent' || tone === 'running'
-              ? 'text-(--accent)'
-              : 'text-muted-foreground';
+            : tone === 'accent'
+              ? 'text-(--accent-text)'
+              : tone === 'running'
+                ? 'text-running'
+                : 'text-muted-foreground';
     return Icon ? (
       <span className={cn('inline-flex shrink-0 align-[-0.125em]', toneCls)}>
         <Icon size={px} aria-hidden />

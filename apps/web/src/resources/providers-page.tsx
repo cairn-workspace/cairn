@@ -976,7 +976,7 @@ export function ProvidersSection() {
           <p
             data-testid="providers-partial-error"
             role="alert"
-            className="m-0 flex items-center gap-2 px-1 text-meta text-content-tertiary"
+            className="m-0 flex items-center gap-2 px-1 text-ui text-content-secondary"
           >
             {partialFailure === 'subscriptions' ? t('订阅账户未能加载') : t('服务商未能加载')}
             <Button

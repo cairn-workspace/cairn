@@ -7,13 +7,10 @@ export const cn = createCn({
         {
           text: [
             'greeting',
-            'page',
-            'brand',
-            'heading',
-            'card-title',
+            'title',
+            'body',
             'reply',
             'ui',
-            'meta',
             'code',
             'caption',
             'code-block',

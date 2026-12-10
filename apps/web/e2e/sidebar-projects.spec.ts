@@ -189,13 +189,13 @@ for (const theme of ['light', 'dark'] as const) {
         secondary: token('--secondary'),
         foreground: token('--foreground'),
         paleSecondary: token('--secondary', '50%'),
-        dimInk: token('--text-dim'),
+        faintInk: token('--text-faint'),
       };
     });
     expect(look.cancelFill).toBe(look.secondary);
     expect(look.cancelInk).toBe(look.foreground);
     expect(look.saveFill).toBe(look.paleSecondary);
-    expect(look.saveInk).toBe(look.dimInk);
+    expect(look.saveInk).toBe(look.faintInk);
     expect(look.saveOpacity).toBe('1');
     expect(look.saveFill).not.toBe(look.cancelFill);
     expect(look.saveInk).not.toBe(look.cancelInk);

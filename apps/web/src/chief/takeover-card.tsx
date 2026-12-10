@@ -133,20 +133,20 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
           )}
           {title}
         </p>
-        {meta !== '' && <p className="m-0 text-meta text-content-secondary">{meta}</p>}
+        {meta !== '' && <p className="m-0 text-ui text-content-secondary">{meta}</p>}
         {timeLeft !== null && (
-          <p className="m-0 text-meta text-content-tertiary" data-testid="chief-takeover-time-left">
+          <p className="m-0 text-ui text-content-secondary" data-testid="chief-takeover-time-left">
             {timeLeft}
           </p>
         )}
         {waiting && push.off && (
-          <p className="m-0 text-meta text-content-tertiary">
+          <p className="m-0 text-ui text-content-secondary">
             {t('这台设备未开启推送，可能无法收到下次提醒。')}{' '}
             <Button
               type="button"
               variant="link"
               size="sm"
-              className="h-auto p-0 text-meta"
+              className="h-auto p-0 text-ui"
               data-testid="chief-takeover-push-on"
               onClick={push.turnOn}
             >
@@ -174,16 +174,16 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
               {t('接管')}
             </Button>
             {!online ? (
-              <span className="text-meta text-content-tertiary">
+              <span className="text-ui text-content-secondary">
                 {computer === null ? t('尚未连接电脑') : t('电脑离线')}
               </span>
             ) : blocked ? (
-              <span className="text-meta text-content-tertiary">
+              <span className="text-ui text-content-secondary">
                 {t('在桌面端或更宽的窗口里接管')}
               </span>
             ) : (
               control.failed && (
-                <span className="text-meta text-destructive" data-testid="chief-takeover-failed">
+                <span className="text-ui text-destructive" data-testid="chief-takeover-failed">
                   {t('未能接管，电脑没有响应')}
                 </span>
               )

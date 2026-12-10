@@ -405,13 +405,13 @@ export function SidebarProjectGroupHeader({
           <ChevronRight
             aria-hidden
             className={cn(
-              'size-4 flex-none text-content-tertiary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+              'size-4 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
               expanded && 'rotate-90',
             )}
             strokeWidth={1.75}
           />
           {!expanded && (
-            <span data-slot="group-count" className="text-content-tertiary tabular-nums">
+            <span data-slot="group-count" className="text-content-secondary tabular-nums">
               {count}
             </span>
           )}

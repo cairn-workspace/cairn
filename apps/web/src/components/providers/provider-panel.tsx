@@ -85,7 +85,7 @@ export const TONE_DOT: Record<ProviderTone, string> = {
   ok: 'bg-running',
   warn: 'bg-(--waiting-ink)',
   fail: 'bg-destructive',
-  off: 'bg-content-dim',
+  off: 'bg-content-faint',
 };
 
 export function ProviderMarkTile({ Mark }: { Mark: ProviderMark }) {
@@ -167,14 +167,14 @@ export function ProviderInstanceRow({
                 {item.name}
               </span>
               {item.version != null && (
-                <code className="flex-none text-meta text-content-secondary">v{item.version}</code>
+                <code className="flex-none text-ui text-content-secondary">v{item.version}</code>
               )}
             </span>
             {item.secondary != null && item.secondary !== '' && (
               <span
                 data-testid="provider-secondary"
                 title={item.secondary}
-                className="truncate text-meta text-content-secondary"
+                className="truncate text-ui text-content-secondary"
               >
                 {item.secondary}
               </span>
@@ -319,7 +319,7 @@ export function SortableGrip({ dragging, testId }: { dragging: boolean; testId: 
             aria-hidden
             data-testid={testId}
             className={cn(
-              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--cds-radius-xs) text-content-dim group-hover/row:text-content-secondary',
+              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--cds-radius-xs) text-content-faint group-hover/row:text-content-secondary',
               dragging ? 'cursor-grabbing text-content-secondary' : 'cursor-grab',
             )}
           />
@@ -360,7 +360,7 @@ export function SortableGripButton({
             aria-label={label}
             {...activatorProps}
             className={cn(
-              '-ml-1 flex-none text-content-dim group-hover/row:text-content-secondary hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring/50 dark:hover:bg-transparent pointer-coarse:size-11',
+              '-ml-1 flex-none text-content-faint group-hover/row:text-content-secondary hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring/50 dark:hover:bg-transparent pointer-coarse:size-11',
               dragging ? 'cursor-grabbing text-content-secondary' : 'cursor-grab',
             )}
           />
@@ -516,7 +516,7 @@ function SortableRows({
       getName={(item) => item.name}
       onReorder={onReorder}
       onDragStartId={onSelect}
-      className="flex flex-col divide-y divide-border"
+      className="flex flex-col divide-y divide-border-subtle"
       renderItem={(item, bind) => (
         <ProviderInstanceRow
           item={item}
@@ -565,7 +565,7 @@ export function ProviderPanel({
       <div className="flex min-w-0 flex-col @3xl:grid @3xl:grid-cols-[22rem_minmax(0,1fr)]">
         <div
           data-testid="provider-list"
-          className="flex flex-col divide-y divide-border border-b border-border @3xl:border-r @3xl:border-b-0"
+          className="flex flex-col divide-y divide-border-subtle border-b border-border @3xl:border-r @3xl:border-b-0"
         >
           {onReorder === undefined ? (
             items.map((item) => (
@@ -588,7 +588,7 @@ export function ProviderPanel({
         </div>
         <div
           data-testid="provider-editor"
-          className="flex min-w-0 flex-col gap-6 p-4 [&_.text-content-tertiary]:text-content-secondary [&_[data-variant=destructive]]:text-foreground"
+          className="flex min-w-0 flex-col gap-6 p-4 [&_[data-variant=destructive]]:text-foreground"
         >
           {children}
         </div>
@@ -628,7 +628,7 @@ function RenameTitle({ name, onRename }: { name: string; onRename: (next: string
             setDraft(null);
           }
         }}
-        className="-ml-1.5 h-7 rounded-(--radius-control) px-1.5 text-card-title font-medium md:text-card-title"
+        className="-ml-1.5 h-7 rounded-(--radius-control) px-1.5 text-body font-medium md:text-body"
       />
     );
   }
@@ -640,14 +640,14 @@ function RenameTitle({ name, onRename }: { name: string; onRename: (next: string
             variant="ghost"
             data-testid="provider-rename"
             onClick={() => setDraft(name)}
-            className="group/rename -ml-1.5 h-7 max-w-full justify-start gap-1 px-1.5 text-card-title font-medium text-foreground"
+            className="group/rename -ml-1.5 h-7 max-w-full justify-start gap-1 px-1.5 text-body font-medium text-foreground"
           />
         }
       >
         <span className="truncate">{name}</span>
         <Pencil
           aria-hidden
-          className="hidden size-4 flex-none text-content-tertiary group-hover/rename:block group-focus-visible/rename:block"
+          className="hidden size-4 flex-none text-content-secondary group-hover/rename:block group-focus-visible/rename:block"
         />
       </TooltipTrigger>
       <TooltipContent sideOffset={6}>{t('点击改名')}</TooltipContent>
@@ -675,19 +675,17 @@ export function ProviderEditorHead({
       <ProviderMarkTile Mark={Mark} />
       <div className="flex min-w-0 flex-1 basis-0 flex-col items-start">
         {onRename === undefined ? (
-          <h2 className="m-0 max-w-full truncate text-card-title font-medium text-foreground">
-            {name}
-          </h2>
+          <h2 className="m-0 max-w-full truncate text-body font-medium text-foreground">{name}</h2>
         ) : (
           <h2 className="m-0 flex max-w-full min-w-0 self-stretch">
             <RenameTitle key={name} name={name} onRename={onRename} />
           </h2>
         )}
-        <span className="max-w-full wrap-anywhere text-meta text-content-tertiary tabular-nums">
+        <span className="max-w-full wrap-anywhere text-ui text-content-secondary tabular-nums">
           {kind}
         </span>
       </div>
-      {version != null && <code className="text-meta text-content-tertiary">v{version}</code>}
+      {version != null && <code className="text-ui text-content-secondary">v{version}</code>}
       {aside}
     </div>
   );
@@ -704,7 +702,7 @@ export function SignInAgainButton({
 }) {
   const { t } = useI18n();
   return (
-    <Button variant="default" size="sm" data-testid={testId} disabled={pending} onClick={onClick}>
+    <Button variant="primary" size="sm" data-testid={testId} disabled={pending} onClick={onClick}>
       {pending && <RingSpinner aria-hidden data-icon="inline-start" />}
       {t('重新登录')}
     </Button>

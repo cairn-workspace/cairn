@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { ChevronRight, Plus } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
-import { TOPBAR_PRIMARY_BUTTON } from '../board/filter-panel.js';
+import { TOPBAR_BUTTON } from '../board/filter-panel.js';
 import { InfoTip } from '../components/info-tip.js';
 import { SETTINGS_ROW_CLS, SettingsCard } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
@@ -10,7 +10,12 @@ import { useI18n } from '../i18n/provider.js';
 export function ResourceNewButton({ onClick }: { onClick: () => void }) {
   const { t } = useI18n();
   return (
-    <Button className={TOPBAR_PRIMARY_BUTTON} onClick={onClick} data-testid="resource-new">
+    <Button
+      variant="primary"
+      className={TOPBAR_BUTTON}
+      onClick={onClick}
+      data-testid="resource-new"
+    >
       <Plus aria-hidden strokeWidth={1.75} className="size-5" />
       {t('新建')}
     </Button>
@@ -20,7 +25,7 @@ export function ResourceNewButton({ onClick }: { onClick: () => void }) {
 export const RES_SEARCH_ROW_CLS = 'flex gap-2';
 
 export const FORM_TEXTAREA_CLS =
-  'rounded-md border-border bg-card text-ui shadow-xs focus-visible:border-border md:text-ui dark:bg-input/30';
+  'rounded-md border-border bg-card text-ui shadow-xs focus-visible:border-border md:text-ui dark:bg-border-strong/30';
 
 export function ResourceList({ className, children }: { className?: string; children: ReactNode }) {
   return (
@@ -113,20 +118,20 @@ export function RowTitle({ className, children }: { className?: string; children
 
 export function RowDesc({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <span className={cn('truncate text-meta text-content-tertiary', className)}>{children}</span>
+    <span className={cn('truncate text-ui text-content-secondary', className)}>{children}</span>
   );
 }
 
 export function RowMeta({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <span className={cn('flex-none text-meta whitespace-nowrap text-content-tertiary', className)}>
+    <span className={cn('flex-none text-ui whitespace-nowrap text-content-secondary', className)}>
       {children}
     </span>
   );
 }
 
 export function RowChevron() {
-  return <ChevronRight aria-hidden className="size-5 flex-none text-content-tertiary" />;
+  return <ChevronRight aria-hidden className="size-5 flex-none text-content-secondary" />;
 }
 
 export function OnlineStatus({ on }: { on: boolean }) {
@@ -134,14 +139,14 @@ export function OnlineStatus({ on }: { on: boolean }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 text-meta',
-        on ? 'text-running-text' : 'text-content-tertiary',
+        'inline-flex items-center gap-1.5 text-ui',
+        on ? 'text-running-text' : 'text-content-secondary',
       )}
     >
       <span
         aria-hidden
         data-on={on}
-        className={cn('size-1.5 flex-none rounded-full', on ? 'bg-running' : 'bg-content-dim')}
+        className={cn('size-1.5 flex-none rounded-full', on ? 'bg-running' : 'bg-content-faint')}
       />
       {on ? t('在线') : t('离线')}
     </span>
@@ -183,7 +188,7 @@ export function IntegrationRow({
           {kind !== undefined && <RowMeta>{kind}</RowMeta>}
           {info !== undefined && <InfoTip info={info} />}
         </RowLine>
-        <span className="line-clamp-2 text-meta text-content-tertiary">{description}</span>
+        <span className="line-clamp-2 text-ui text-content-secondary">{description}</span>
       </RowText>
       {status}
       {action !== undefined && (

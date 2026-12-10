@@ -53,7 +53,7 @@ const REPO_TRIGGER_CLS = `${FORM_CONTROL_CLS} flex-1 justify-between px-2.5 font
 
 const REPO_INPUT_CLS = `${FORM_CONTROL_CLS} flex-1`;
 
-const FIELD_NOTE_CLS = 'text-meta';
+const FIELD_NOTE_CLS = 'text-ui';
 
 type RepoSel = 'none' | 'github' | 'local';
 
@@ -79,9 +79,9 @@ function RepoSwapButton({
           render={
             <Button
               ref={buttonRef}
-              variant="outline"
+              variant="secondary"
               size="icon"
-              className={`${FORM_CONTROL_CLS} ml-2 shrink-0 text-content-tertiary pointer-coarse:size-11`}
+              className={`${FORM_CONTROL_CLS} ml-2 shrink-0 text-content-secondary pointer-coarse:size-11`}
             />
           }
         />
@@ -349,7 +349,7 @@ export function ProjectNewPage() {
         }}
       >
         <FormStack>
-          <span className="flex size-14 flex-none overflow-hidden rounded-full bg-card text-content-tertiary ring-1 ring-border">
+          <span className="flex size-14 flex-none overflow-hidden rounded-full bg-card text-content-secondary ring-1 ring-border">
             <ProjectIconPicker
               icon={icon}
               color={null}
@@ -395,12 +395,12 @@ export function ProjectNewPage() {
                   ) : connectionPending ? (
                     <>
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         id="prj-new-repo"
                         className={REPO_TRIGGER_CLS}
                         disabled
                       >
-                        <span className="text-content-tertiary">{t('选择仓库')}</span>
+                        <span className="text-content-secondary">{t('选择仓库')}</span>
                       </Button>
                       <RepoSwapButton label={t('切换仓库来源')} buttonRef={swapBtnRef} />
                     </>
@@ -431,11 +431,13 @@ export function ProjectNewPage() {
                         emptyText={t('没有匹配的仓库')}
                         popupTestId="github-picker"
                         triggerId="prj-new-repo"
-                        trigger={<Button variant="outline" className={REPO_TRIGGER_CLS} />}
+                        trigger={<Button variant="secondary" className={REPO_TRIGGER_CLS} />}
                         triggerContent={
                           <>
                             {githubRepo === '' ? (
-                              <span className="text-content-tertiary">{t('选择 GitHub 仓库')}</span>
+                              <span className="text-content-secondary">
+                                {t('选择 GitHub 仓库')}
+                              </span>
                             ) : (
                               <span className="truncate">{githubRepo}</span>
                             )}
@@ -462,7 +464,7 @@ export function ProjectNewPage() {
                           (live && reposQ.isError) || grantReposUrl !== null ? (
                             <>
                               {live && reposQ.isError && (
-                                <div className="text-meta text-destructive" role="alert">
+                                <div className="text-ui text-destructive" role="alert">
                                   {t('暂时无法加载 GitHub 仓库列表，请稍后重试。')}
                                 </div>
                               )}
@@ -489,7 +491,7 @@ export function ProjectNewPage() {
                   ) : (
                     <>
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         id="prj-new-repo"
                         className={`${FORM_CONTROL_CLS} flex-1`}
                         onClick={startAuth}
@@ -520,7 +522,7 @@ export function ProjectNewPage() {
                       <PopoverTrigger
                         render={
                           <Button
-                            variant="outline"
+                            variant="secondary"
                             className={`${FORM_CONTROL_CLS} ml-2 shrink-0 px-3`}
                             aria-label={t('浏览')}
                             disabled={pickBusy}
@@ -543,10 +545,10 @@ export function ProjectNewPage() {
                 ) : (
                   <DropdownMenuTrigger
                     render={
-                      <Button variant="outline" id="prj-new-repo" className={REPO_TRIGGER_CLS} />
+                      <Button variant="secondary" id="prj-new-repo" className={REPO_TRIGGER_CLS} />
                     }
                   >
-                    <span className="text-content-tertiary">{t('选择仓库')}</span>
+                    <span className="text-content-secondary">{t('选择仓库')}</span>
                     <ChevronDown className="size-4" />
                   </DropdownMenuTrigger>
                 )}
@@ -627,7 +629,7 @@ export function ProjectNewPage() {
             )}
             {repoSel === 'local' && pickHint !== null && (
               <div
-                className={`${FIELD_NOTE_CLS} text-content-tertiary`}
+                className={`${FIELD_NOTE_CLS} text-content-secondary`}
                 role="status"
                 title={pickHint.detail}
               >
@@ -635,7 +637,7 @@ export function ProjectNewPage() {
               </div>
             )}
             {repoSel === 'local' && (
-              <div className={`${FIELD_NOTE_CLS} text-content-tertiary`}>
+              <div className={`${FIELD_NOTE_CLS} text-content-secondary`}>
                 {t(
                   '单执行机形态：这台执行机损坏时进度随之丢失。需要在任意执行机上继续运行，请用 GitHub 接入。',
                 )}
@@ -677,7 +679,7 @@ function NewProjectIcon({ icon, name }: { icon: ProjectIcon | null; name: string
     <Icon
       data-project-icon={icon !== null || auto ? resolved : undefined}
       data-project-icon-auto={auto || undefined}
-      className={cn('size-5', resolved === 'box' ? 'text-content-tertiary' : 'text-foreground')}
+      className={cn('size-5', resolved === 'box' ? 'text-content-secondary' : 'text-foreground')}
     />
   );
 }

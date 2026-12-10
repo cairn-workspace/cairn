@@ -42,7 +42,7 @@ import {
 } from '../components/settings-list.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -71,7 +71,7 @@ const ROW_INPUT_CLS = `${FORM_CONTROL_CLS} w-72 min-w-0 max-sm:flex-1`;
 const NARROW_ROWS_CLS =
   'max-sm:[&_.settings-row]:flex-wrap max-sm:[&_.settings-row]:py-3 max-sm:[&_.settings-row>span]:w-full max-sm:[&_.settings-row>span]:max-w-full';
 
-const HEAD_CLS = 'm-0 text-heading font-title text-foreground';
+const HEAD_CLS = 'm-0 text-title font-title text-foreground';
 
 const EMPTY_ROUTING: TeamRoutingSettings = { rules: [], policies: [] };
 
@@ -330,7 +330,7 @@ export function ProjectSettingsPage() {
         </Section>
         {repoKind === undefined && project !== undefined && (
           <Section>
-            <SettingsRow label={t('仓库')} valueClassName="text-content-tertiary">
+            <SettingsRow label={t('仓库')} valueClassName="text-content-secondary">
               {t('没有仓库，可让 Coordinator 连接')}
             </SettingsRow>
           </Section>
@@ -352,7 +352,7 @@ export function ProjectSettingsPage() {
                     }}
                   />
                   <Button
-                    className={DIALOG_PRIMARY_BUTTON}
+                    className={DIALOG_BUTTON}
                     aria-label={t('保存仓库')}
                     disabled={
                       mutations.patchProject.isPending ||
@@ -398,7 +398,7 @@ export function ProjectSettingsPage() {
                         finalFocus={false}
                         className="w-auto max-w-[min(20rem,calc(100vw-2rem))] p-2.5"
                       >
-                        <p role="alert" className="m-0 text-meta text-destructive">
+                        <p role="alert" className="m-0 text-ui text-destructive">
                           {repoError}
                         </p>
                       </PopoverContent>
@@ -418,7 +418,7 @@ export function ProjectSettingsPage() {
                     className={`prj-set-branch inline-flex w-32 items-center justify-between border px-2.5 font-mono ${SETTINGS_SELECT_TRIGGER_CLS}`}
                   >
                     {project?.defaultBranch ?? 'main'}
-                    <ChevronDown className="size-4 text-content-tertiary" />
+                    <ChevronDown className="size-4 text-content-secondary" />
                   </span>
                 )}
               </SettingsRow>
@@ -442,7 +442,7 @@ export function ProjectSettingsPage() {
                     />
                     <Button
                       ref={setConvBtnEl}
-                      className={DIALOG_PRIMARY_BUTTON}
+                      className={DIALOG_BUTTON}
                       disabled={mutations.patchProject.isPending || convRepo.trim() === ''}
                       onClick={() => {
                         if (id === undefined) return;
@@ -520,7 +520,7 @@ export function ProjectSettingsPage() {
                           finalFocus={false}
                           className="w-auto max-w-[min(20rem,calc(100vw-2rem))] p-2.5"
                         >
-                          <p role="alert" className="m-0 text-meta text-destructive">
+                          <p role="alert" className="m-0 text-ui text-destructive">
                             {convError}
                           </p>
                         </PopoverContent>
@@ -535,7 +535,7 @@ export function ProjectSettingsPage() {
         <Section>
           <SettingsRow label={archived ? t('取消归档') : t('归档项目')}>
             <Button
-              variant="outline"
+              variant="secondary"
               data-testid="project-archive"
               disabled={mutations.setProjectArchived.isPending}
               onClick={() => setArchived(!archived)}

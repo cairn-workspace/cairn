@@ -2,7 +2,7 @@ import { PROJECT_GOAL_MAX, PROJECT_INSTRUCTIONS_MAX, type ProjectRecord } from '
 import { useState } from 'react';
 import { usePatchProject } from '../api/hooks.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { toastError } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
@@ -55,11 +55,11 @@ export function ProjectInstructionsField({
         onChange={(event) => setDraft(event.target.value)}
       />
       <div className="flex items-center justify-end gap-3">
-        <span className="text-meta tabular-nums text-content-tertiary">
+        <span className="text-ui tabular-nums text-content-secondary">
           {`${value.length.toLocaleString('en')} / ${copy.max.toLocaleString('en')}`}
         </span>
         <Button
-          className={DIALOG_PRIMARY_BUTTON}
+          className={DIALOG_BUTTON}
           aria-label={t(copy.saveLabel)}
           disabled={patchProject.isPending || value === saved}
           onClick={() => {

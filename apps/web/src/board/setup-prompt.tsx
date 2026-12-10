@@ -159,15 +159,16 @@ function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean })
         data-variant="empty"
         className="mx-auto mb-10 flex w-[calc(100%-2rem)] max-w-chat flex-1 flex-col items-center justify-center gap-4 text-center"
       >
-        <p className="m-0 voice-title text-page text-balance text-foreground">
+        <p className="m-0 voice-title text-title text-balance text-foreground">
           {models.tasks
             ? t('Coordinator 还缺模型')
             : t('先接入一个模型来源，Coordinator 才能回复你')}
         </p>
         <Button
+          variant="primary"
           data-testid="setup-prompt-action"
           size="lg"
-          className="h-11 gap-2 rounded-md px-5 text-heading"
+          className="h-11 gap-2 rounded-md px-5 text-title"
           render={<Link to={href} />}
         >
           <Key className="size-5" />
@@ -202,7 +203,7 @@ function MachinePrompt() {
         step.reconnect ? (
           runnerCapability === 'allowed' && bridge !== null ? (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               data-testid="setup-prompt-reconnect"
               className={COMPOSER_NOTICE_ACTION_CLS}
@@ -226,7 +227,7 @@ function MachinePrompt() {
           ) : null
         ) : (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             data-testid="setup-prompt-action"
             className={COMPOSER_NOTICE_ACTION_CLS}

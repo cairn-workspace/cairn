@@ -37,9 +37,9 @@ const MIN_WIDTH = 240;
 
 const FIGURE_CLS = 'relative m-0 w-full max-w-[min(100%,var(--container-reply))] font-sans';
 const HEAD_CLS = 'flex items-baseline gap-2 text-ui font-medium text-(--foreground)';
-const UNIT_CLS = 'text-meta font-normal text-(--text-tertiary)';
-const SUMMARY_CLS = 'mt-1.5 text-meta text-(--text-secondary) tabular-nums text-pretty';
-const AXIS_TEXT_CLS = 'fill-(--text-tertiary) font-sans text-caption font-normal tabular-nums';
+const UNIT_CLS = 'text-ui font-normal text-(--text-secondary)';
+const SUMMARY_CLS = 'mt-1.5 text-ui text-(--text-secondary) tabular-nums text-pretty';
+const AXIS_TEXT_CLS = 'fill-(--text-secondary) font-sans text-caption font-normal tabular-nums';
 
 interface Series {
   index: number;
@@ -91,16 +91,16 @@ function ChartTable({ chart }: { chart: ChatChart }) {
   return (
     <div className="mt-2 max-w-full overflow-x-auto">
       <table
-        className="w-full border-collapse text-meta text-(--foreground) tabular-nums"
+        className="w-full border-collapse text-ui text-(--foreground) tabular-nums"
         data-testid="chat-chart-table"
       >
         <thead>
           <tr>
-            <th className="border-b border-border py-1.5 pr-3 text-left font-medium text-(--text-tertiary)" />
+            <th className="border-b border-border py-1.5 pr-3 text-left font-medium text-(--text-secondary)" />
             {chart.series.map((series) => (
               <th
                 key={series.name}
-                className="border-b border-border py-1.5 pr-3 text-right font-medium text-(--text-tertiary)"
+                className="border-b border-border py-1.5 pr-3 text-right font-medium text-(--text-secondary)"
               >
                 {chart.unit === undefined ? series.name : `${series.name} (${chart.unit})`}
               </th>
@@ -128,7 +128,7 @@ function ChartError({ chart }: { chart: ChatChart }) {
   const { t } = useI18n();
   return (
     <figure className={FIGURE_CLS} data-testid="chat-chart-error">
-      <div className="flex items-center gap-1.5 text-meta text-(--text-tertiary)">
+      <div className="flex items-center gap-1.5 text-ui text-(--text-secondary)">
         <TriangleAlert className="size-4" strokeWidth={1.75} aria-hidden />
         {t('图表画不出来，下面是同一份数据。')}
       </div>
@@ -205,7 +205,7 @@ function Plot({
           y1={at}
           y2={at}
           strokeWidth="1"
-          className={i === 0 ? 'stroke-(--input)' : 'stroke-(--border)'}
+          className={i === 0 ? 'stroke-(--border-strong)' : 'stroke-(--border)'}
         />
         <text x={PAD.left - 8} y={at + 4} textAnchor="end" className={AXIS_TEXT_CLS}>
           {fmt(Math.round(value))}
@@ -290,7 +290,7 @@ function Plot({
           y2={PAD.top + plotHeight}
           strokeWidth="1"
           strokeDasharray="2 3"
-          className="stroke-(--text-tertiary)"
+          className="stroke-(--text-secondary)"
         />
       )}
       {shown.map((series) => (
@@ -368,11 +368,11 @@ function Readout({
   return (
     <div
       ref={ref}
-      className="pointer-events-none absolute z-3 min-w-33 rounded-lg bg-popover px-2.5 py-2 text-meta whitespace-nowrap tabular-nums shadow-(--e2)"
+      className="pointer-events-none absolute z-3 min-w-33 rounded-lg bg-popover px-2.5 py-2 text-ui whitespace-nowrap tabular-nums shadow-(--e2)"
       style={{ left, top: 8 }}
       data-testid="chat-chart-readout"
     >
-      <div className="mb-0.5 text-(--text-tertiary)">{chart.categories[hover]}</div>
+      <div className="mb-0.5 text-(--text-secondary)">{chart.categories[hover]}</div>
       {shown.map((series) => (
         <div key={series.index} className="flex items-center gap-2 text-(--foreground)">
           <span className={cn('size-2 flex-none rounded-xs', SLOT_BG[series.slot])} />
@@ -461,7 +461,7 @@ function ChartView({ chart }: { chart: ChatChart }) {
                 data-testid="chat-chart-series"
                 className={cn(
                   'cursor-pointer gap-1.5 rounded-full border-border font-normal hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)',
-                  on ? 'text-(--text-secondary)' : 'text-(--text-tertiary) [&_svg]:opacity-35',
+                  on ? 'text-(--text-secondary)' : 'text-(--text-secondary) [&_svg]:opacity-35',
                 )}
                 onClick={() => toggle(series.index)}
               >
@@ -473,7 +473,7 @@ function ChartView({ chart }: { chart: ChatChart }) {
         </fieldset>
       )}
       <div
-        className="relative mt-2 touch-pan-y rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--text-tertiary)"
+        className="relative mt-2 touch-pan-y rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--text-secondary)"
         role="slider"
         tabIndex={0}
         aria-label={label}
@@ -505,7 +505,7 @@ function ChartView({ chart }: { chart: ChatChart }) {
         <Button
           variant="ghost"
           size="sm"
-          className="text-(--text-tertiary)"
+          className="text-(--text-secondary)"
           aria-expanded={table}
           data-testid="chat-chart-table-toggle"
           onClick={() => setTable((open) => !open)}
@@ -516,7 +516,7 @@ function ChartView({ chart }: { chart: ChatChart }) {
         <Button
           variant="ghost"
           size="sm"
-          className={copied ? 'text-(--running-text)' : 'text-(--text-tertiary)'}
+          className={copied ? 'text-(--running-text)' : 'text-(--text-secondary)'}
           data-testid="chat-chart-csv"
           onClick={copy}
         >
@@ -566,7 +566,7 @@ export function ChatChartSkeleton() {
             style={{ top: 8 + i * 49 }}
           />
         ))}
-        <div className="absolute top-51 right-2 left-10 h-px bg-(--input)" />
+        <div className="absolute top-51 right-2 left-10 h-px bg-(--border-strong)" />
       </div>
       <Skeleton className="mt-2.5 mb-1 h-3 w-4/5 rounded-full" />
       <div className="h-8.5" />

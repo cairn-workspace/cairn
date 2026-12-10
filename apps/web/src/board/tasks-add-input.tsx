@@ -40,7 +40,7 @@ function MachineStateDot({ online }: { online: boolean }) {
       data-online={online}
       className={cn(
         'size-1.5 flex-none rounded-full',
-        online ? 'bg-running' : 'rounded-full border border-content-tertiary bg-background',
+        online ? 'bg-running' : 'rounded-full border border-content-secondary bg-background',
       )}
     />
   );
@@ -142,7 +142,7 @@ export function TasksAddInput({
           readOnly={sending}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
-          className="h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground placeholder:text-content-tertiary focus-visible:ring-0 md:text-ui dark:bg-transparent"
+          className="h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground placeholder:text-content-secondary focus-visible:ring-0 md:text-ui dark:bg-transparent"
         />
         <div className="flex flex-none items-center gap-1">
           {projectPickerShown && (
@@ -155,7 +155,7 @@ export function TasksAddInput({
                 aria-label={t('项目')}
                 data-testid="tasks-add-project"
                 size="sm"
-                className="h-7 max-w-24 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-meta text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
+                className="h-7 max-w-24 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-ui text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
               >
                 <SelectValue>
                   <span className="flex min-w-0 items-center gap-1">
@@ -175,7 +175,7 @@ export function TasksAddInput({
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     <Folder aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
                     <span className="min-w-0 flex-1 truncate">{t('自动')}</span>
-                    <span className="ms-auto flex-none text-content-tertiary">{t('默认')}</span>
+                    <span className="ms-auto flex-none text-content-secondary">{t('默认')}</span>
                   </span>
                 </SelectItem>
                 {(projects ?? []).map((project) => (
@@ -203,7 +203,7 @@ export function TasksAddInput({
                 aria-label={t('执行机')}
                 data-testid="tasks-add-machine"
                 size="sm"
-                className="h-7 max-w-28 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-meta text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
+                className="h-7 max-w-28 flex-none gap-1 rounded-md border-transparent bg-transparent px-1.5 py-0 text-ui text-content-secondary shadow-none hover:bg-(--hover-1) pointer-coarse:min-h-11 pointer-coarse:min-w-11 dark:bg-transparent dark:hover:bg-(--hover-1)"
               >
                 <SelectValue>
                   {picked === null ? (
@@ -229,7 +229,7 @@ export function TasksAddInput({
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     <Monitor aria-hidden className="size-4 flex-none" strokeWidth={1.75} />
                     <span className="min-w-0 flex-1 truncate">{t('自动')}</span>
-                    <span className="ms-auto flex-none text-content-tertiary">{t('默认')}</span>
+                    <span className="ms-auto flex-none text-content-secondary">{t('默认')}</span>
                   </span>
                 </SelectItem>
                 {choices.map((machine) => {
@@ -246,11 +246,11 @@ export function TasksAddInput({
                         <span className="min-w-0 flex-1 wrap-anywhere">
                           {machineDisplayName(machine)}
                           {secondary !== null && (
-                            <span className="text-content-tertiary">{` · ${secondary}`}</span>
+                            <span className="text-content-secondary">{` · ${secondary}`}</span>
                           )}
                         </span>
                         {machine.online !== true && (
-                          <span className="ms-auto flex-none text-content-tertiary">
+                          <span className="ms-auto flex-none text-content-secondary">
                             {t('离线')}
                           </span>
                         )}
@@ -271,7 +271,7 @@ export function TasksAddInput({
                 size="icon"
                 data-testid="tasks-add-submit"
                 disabled={trimmed === '' || sending}
-                className="size-7 flex-none text-foreground disabled:text-content-tertiary disabled:opacity-100 pointer-coarse:size-11"
+                className="size-7 flex-none text-foreground disabled:text-content-secondary disabled:opacity-100 pointer-coarse:size-11"
               />
             }
           >
@@ -281,7 +281,7 @@ export function TasksAddInput({
       </div>
       <label
         htmlFor={deferId}
-        className="inline-flex min-h-6 w-fit cursor-pointer items-center gap-2 self-start pl-4 text-meta text-content-secondary select-none pointer-coarse:min-h-11"
+        className="inline-flex min-h-6 w-fit cursor-pointer items-center gap-2 self-start pl-4 text-ui text-content-secondary select-none pointer-coarse:min-h-11"
       >
         <Checkbox
           id={deferId}

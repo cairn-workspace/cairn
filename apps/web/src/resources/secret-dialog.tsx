@@ -113,7 +113,7 @@ export function SecretDialog({
         <FormField label={t('名称')} htmlFor="dlg-secret-name">
           <Input
             id="dlg-secret-name"
-            className={`${FORM_CONTROL_CLS} font-mono placeholder:text-content-tertiary`}
+            className={`${FORM_CONTROL_CLS} font-mono placeholder:text-content-secondary`}
             value={name}
             aria-invalid={nameInvalid}
             aria-describedby={nameInvalid ? 'dlg-secret-problem' : undefined}
@@ -186,7 +186,7 @@ export function SecretDialog({
           />
           <span className="flex min-w-0 flex-col gap-1">
             <span className="text-ui text-foreground">{t('机密')}</span>
-            <span className="text-meta text-pretty break-keep text-content-tertiary">
+            <span className="text-ui text-pretty break-keep text-content-secondary">
               {wasSecret
                 ? t('机密不能转回环境变量。')
                 : converting
@@ -196,7 +196,7 @@ export function SecretDialog({
           </span>
         </label>
         {problem !== null && (
-          <p id="dlg-secret-problem" role="alert" className="m-0 text-meta text-destructive">
+          <p id="dlg-secret-problem" role="alert" className="m-0 text-ui text-destructive">
             {problem}
           </p>
         )}

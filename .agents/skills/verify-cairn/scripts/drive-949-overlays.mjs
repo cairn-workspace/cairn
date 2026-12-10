@@ -418,10 +418,10 @@ for (const theme of ['dark', 'light']) {
     }
 
     push('popover-title', resolveVar('color', 'var(--text-primary)'), resolveVar('background-color', 'var(--popover-bg)'), 'text');
-    push('popover-row', resolveVar('color', 'var(--text-tertiary)'), resolveVar('background-color', 'var(--popover-bg)'), 'text');
+    push('popover-row', resolveVar('color', 'var(--text-secondary)'), resolveVar('background-color', 'var(--popover-bg)'), 'text');
     push(
       'popover-row-selected',
-      resolveVar('color', 'var(--text-tertiary)'),
+      resolveVar('color', 'var(--text-secondary)'),
       `${resolveVar('background-color', 'var(--overlay-select-indigo)')}||${resolveVar('background-color', 'var(--popover-bg)')}`,
       'text',
     );
@@ -431,7 +431,7 @@ for (const theme of ['dark', 'light']) {
       `${resolveVar('background-color', 'var(--overlay-select-indigo)')}||${resolveVar('background-color', 'var(--popover-bg)')}`,
       'text',
     );
-    push('popover-seq', resolveVar('color', 'var(--text-tertiary)'), resolveVar('background-color', 'var(--popover-bg)'), 'text');
+    push('popover-seq', resolveVar('color', 'var(--text-secondary)'), resolveVar('background-color', 'var(--popover-bg)'), 'text');
 
     const inputRowEl = panel.querySelector(':scope > div:nth-of-type(1)');
     push('input-icon', cs(inputRowEl).color, panelBg, 'ui');

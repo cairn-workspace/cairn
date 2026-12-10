@@ -26,7 +26,7 @@ export function ProjectAvatar({
       data-project-icon-auto={auto || undefined}
       data-project-type={resolved === 'box' && icon == null ? 'box' : undefined}
       className={cn(
-        'project-avatar grid flex-none place-items-center text-content-tertiary',
+        'project-avatar grid flex-none place-items-center text-content-secondary',
         tiled
           ? 'size-8 rounded-lg bg-foreground/8 text-content-secondary [&>svg]:size-1/2'
           : 'size-5',

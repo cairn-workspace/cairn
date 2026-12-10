@@ -108,7 +108,7 @@ export function SkillDialog({ open, onClose }: { open: boolean; onClose: () => v
             value={fields.body}
             onChange={(event) => setFields((f) => ({ ...f, body: event.target.value }))}
           />
-          <FieldDescription className="text-meta text-content-tertiary">
+          <FieldDescription className="text-ui text-content-secondary">
             {t('名称和描述由上方表单自动写入，这里只写正文。')}
           </FieldDescription>
           {validation.tooLarge && (

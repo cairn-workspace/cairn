@@ -197,7 +197,7 @@ function HtmlPrototypeAttachment({
       data-active={active || undefined}
       className={cn(
         'group/html relative my-2 w-full overflow-hidden rounded-2xl border border-border/80 bg-card shadow-(--e2)',
-        active && 'ring-1 ring-(--text-tertiary)',
+        active && 'ring-1 ring-(--text-secondary)',
       )}
     >
       {open !== undefined && (
@@ -387,7 +387,7 @@ function ArtifactCard({
         </span>
         <span
           data-testid="chat-artifact-meta"
-          className="truncate text-caption text-content-tertiary tabular-nums"
+          className="truncate text-caption text-content-secondary tabular-nums"
         >
           {meta}
         </span>
@@ -397,7 +397,7 @@ function ArtifactCard({
   const frame = cn(
     'flex w-fit max-w-[min(100%,32rem)] items-center gap-3 rounded-(--radius-card) border border-border bg-card px-4 text-left transition-colors duration-(--dur-fast) ease-(--ease-standard)',
     pdf ? 'h-auto py-3' : 'h-16',
-    active && 'border-(--text-tertiary)',
+    active && 'border-(--text-secondary)',
   );
   if (onOpen === undefined) {
     return (

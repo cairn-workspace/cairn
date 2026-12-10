@@ -165,7 +165,7 @@ export function AddDevinSubscriptionDialog({
         <p className="m-0 flex items-center gap-2">
           <span className="min-w-0 flex-1">{t('这台 Mac 已登录 Devin。')}</span>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             data-testid="devin-local-import"
             disabled={busy || !label.trim()}
@@ -177,7 +177,7 @@ export function AddDevinSubscriptionDialog({
       ) : (
         <p className="m-0 flex items-center gap-2">
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             data-testid="devin-local-login"
             disabled={busy || !label.trim()}
@@ -185,7 +185,7 @@ export function AddDevinSubscriptionDialog({
           >
             {t('在这台 Mac 上登录 Devin')}
           </Button>
-          <span className="min-w-0 flex-1 text-meta text-content-tertiary">
+          <span className="min-w-0 flex-1 text-ui text-content-secondary">
             {t('会打开浏览器完成登录。')}
           </span>
         </p>
@@ -232,7 +232,7 @@ export function AddDevinSubscriptionDialog({
         value: token,
         onChange: setToken,
         intro: (
-          <p className="m-0 text-meta text-content-tertiary">
+          <p className="m-0 text-ui text-content-secondary">
             {withCodeSpans(
               t(
                 '在登录过的电脑上 `cat ~/.local/share/devin/credentials.toml`，输出整段粘贴。保存后无法再查看。',

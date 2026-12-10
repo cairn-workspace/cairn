@@ -81,7 +81,7 @@ export function SettingsVersionFooter() {
           </span>
           {desktopUpdate.state.status !== 'unsupported' && (
             <Button
-              variant="outline"
+              variant="secondary"
               size="xs"
               className="flex-none pointer-coarse:min-h-11"
               data-testid="account-desktop-update-action"

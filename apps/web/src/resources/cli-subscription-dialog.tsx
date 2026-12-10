@@ -73,7 +73,7 @@ export function CliSubscriptionDialog({
       <FormStack className="max-w-none">
         {topContent}
         {alertMessage != null && alertMessage !== '' && (
-          <p role="alert" className="m-0 text-meta text-content-tertiary">
+          <p role="alert" className="m-0 text-ui text-content-secondary">
             {alertMessage}
           </p>
         )}

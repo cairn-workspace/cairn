@@ -73,9 +73,7 @@ export function MachinesPage() {
           <SettingsPanel
             header={
               <div className="flex w-full items-center justify-between gap-3">
-                <h2 className="m-0 text-heading font-title text-foreground">
-                  {t('已接入的执行机')}
-                </h2>
+                <h2 className="m-0 text-title font-title text-foreground">{t('已接入的执行机')}</h2>
                 <Button
                   variant="ghost"
                   size="sm"

@@ -16,8 +16,7 @@ import { TailnetRunnerWizard } from '../src/resources/tailnet-runner-wizard.js';
 import { MachineAuthorizePage } from '../src/routes/machine-authorize-page.js';
 
 vi.mock('../src/components/ui/dialog-shell.js', () => ({
-  DIALOG_PRIMARY_BUTTON: 'primary-btn',
-  DIALOG_TEXT_BUTTON: 'text-btn',
+  DIALOG_BUTTON: 'dialog-btn',
   DIALOG_TITLE_CLS: 'dialog-title',
   DialogShell: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
     createElement('div', { 'data-testid': 'mock-dialog' }, children, footer),

@@ -75,7 +75,7 @@ export function PageTopbar({
       className="flex h-14 flex-none items-center gap-3 border-b border-border px-6 whitespace-nowrap"
     >
       <div className="flex min-w-0 items-center gap-1.5">
-        <h1 className="min-w-0 truncate voice-title text-page text-foreground">{title}</h1>
+        <h1 className="min-w-0 truncate voice-title text-title text-foreground">{title}</h1>
         {pageInfoTip(info)}
       </div>
       {tabs != null && tab != null && <TabGroup tabs={tabs} tab={tab} onTab={onTab} />}

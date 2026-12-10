@@ -69,7 +69,7 @@ export function RouteDialog({
       >
         <DialogTitle
           className={cn(
-            'm-0 min-w-0 truncate text-card-title font-semibold text-foreground',
+            'm-0 min-w-0 truncate text-body font-semibold text-foreground',
             titleExtra === undefined ? 'flex-1' : 'flex-none',
           )}
         >
@@ -99,7 +99,7 @@ export function RouteDialog({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="desktop-titlebar-no-drag absolute top-[calc(0.5rem+var(--route-dialog-top,0px))] right-3 text-content-tertiary hover:text-foreground pointer-coarse:top-(--route-dialog-top,0px) pointer-coarse:right-1 pointer-coarse:size-11"
+                className="desktop-titlebar-no-drag absolute top-[calc(0.5rem+var(--route-dialog-top,0px))] right-3 text-content-secondary hover:text-foreground pointer-coarse:top-(--route-dialog-top,0px) pointer-coarse:right-1 pointer-coarse:size-11"
               />
             }
           />

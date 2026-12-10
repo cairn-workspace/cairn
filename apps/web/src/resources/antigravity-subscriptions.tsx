@@ -247,12 +247,12 @@ export function AntigravityReloginDialog({
           ) : checking ? (
             <div aria-busy="true" className="flex min-h-8 items-center gap-2">
               <RingSpinner className="size-4 flex-none" />
-              <span role="status" className="text-meta text-content-secondary">
+              <span role="status" className="text-ui text-content-secondary">
                 {t('正在检查 Antigravity 登录状态')}
               </span>
             </div>
           ) : !canSignIn ? (
-            <p className="m-0 text-meta text-content-secondary">
+            <p className="m-0 text-ui text-content-secondary">
               {t('这台电脑无法安装 Antigravity。')}
             </p>
           ) : loginActive ? (
@@ -264,11 +264,11 @@ export function AntigravityReloginDialog({
               }
             />
           ) : login.phase === 'failed' ? (
-            <p role="alert" className="m-0 text-meta text-content-secondary">
+            <p role="alert" className="m-0 text-ui text-content-secondary">
               {loginFailCopy(login.failReason, t, false)}
             </p>
           ) : (
-            <p className="m-0 text-meta text-content-secondary">
+            <p className="m-0 text-ui text-content-secondary">
               {t('会在浏览器中打开 Google 登录，完成后自动更新「{label}」。', {
                 label: target.label,
               })}
@@ -405,11 +405,11 @@ export function AddAntigravitySubscriptionDialog({
         />
       ) : local.loggedIn && !importFailed ? (
         <div className="flex h-8 min-w-0 items-center justify-between gap-2 pointer-coarse:h-11">
-          <span className="min-w-0 truncate text-meta text-content-secondary" title={loggedInNote}>
+          <span className="min-w-0 truncate text-ui text-content-secondary" title={loggedInNote}>
             {loggedInNote}
           </span>
           <Button
-            variant="outline"
+            variant="secondary"
             className="flex-none rounded-md text-ui pointer-coarse:h-11"
             data-testid="antigravity-local-import"
             disabled={busy || !label.trim()}
@@ -420,7 +420,7 @@ export function AddAntigravitySubscriptionDialog({
         </div>
       ) : local.installed ? (
         <Button
-          variant="outline"
+          variant="secondary"
           className="w-full min-w-0 justify-center rounded-md text-ui pointer-coarse:h-11"
           data-testid="antigravity-local-login"
           disabled={busy || !label.trim()}
@@ -431,7 +431,7 @@ export function AddAntigravitySubscriptionDialog({
         </Button>
       ) : (
         <Button
-          variant="outline"
+          variant="secondary"
           className="w-full min-w-0 justify-center rounded-md text-ui pointer-coarse:h-11"
           data-testid="antigravity-local-login"
           disabled={busy || !label.trim()}
@@ -473,7 +473,7 @@ export function AddAntigravitySubscriptionDialog({
       alertMessage={alertMessage}
       introContent={
         !pasteOpen ? (
-          <p data-testid="antigravity-local-hint" className="m-0 text-meta text-content-tertiary">
+          <p data-testid="antigravity-local-hint" className="m-0 text-ui text-content-secondary">
             {t('默认使用执行机上已登录的 Antigravity。')}{' '}
             <InfoTip
               info={t(
@@ -497,7 +497,7 @@ export function AddAntigravitySubscriptionDialog({
         value: token,
         onChange: setToken,
         intro: (
-          <p className="m-0 text-meta text-content-tertiary">
+          <p className="m-0 text-ui text-content-secondary">
             {withCodeSpans(t('粘贴 `GEMINI_API_KEY` 或 `.env` 片段。保存后无法再查看。'))}{' '}
             <InfoTip info={t('Token 加密保存')} />
           </p>
@@ -578,7 +578,7 @@ export function AntigravityRelogin({
       ) : (
         <p className="m-0 flex items-center gap-2">
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             data-testid="antigravity-detail-login"
             onClick={() => {
@@ -603,11 +603,11 @@ export function AntigravityRelogin({
                 ? t('在这台 Mac 上登录 Antigravity')
                 : t('安装并登录 Antigravity')}
           </Button>
-          <span className="min-w-0 flex-1 text-meta text-content-tertiary">{helperCopy}</span>
+          <span className="min-w-0 flex-1 text-ui text-content-secondary">{helperCopy}</span>
         </p>
       )}
       {login.phase === 'failed' && (
-        <p role="alert" className="m-0 text-meta text-content-tertiary">
+        <p role="alert" className="m-0 text-ui text-content-secondary">
           {loginFailCopy(login.failReason, t, false)}
         </p>
       )}
@@ -663,21 +663,21 @@ export function AntigravityRemoteLoginBody({
       {phase === 'starting' && (
         <div aria-busy="true" className="flex min-h-8 items-center gap-2">
           <RingSpinner className="size-4 flex-none" />
-          <span role="status" className="text-meta text-content-secondary">
+          <span role="status" className="text-ui text-content-secondary">
             {t('正在向 {machine} 请求 Google 登录链接…', { machine: runnerName })}
           </span>
         </div>
       )}
       {(phase === 'awaiting_code' || phase === 'submitting') && authUrl !== null && (
         <>
-          <p className="m-0 text-meta leading-relaxed text-content-secondary">
+          <p className="m-0 text-ui leading-relaxed text-content-secondary">
             {t('在浏览器中打开 Google 授权，完成登录后将回调页面链接或授权码粘贴到下方：')}
           </p>
           <a
             href={authUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-meta font-medium text-primary underline underline-offset-4 break-all"
+            className="text-ui font-medium text-primary underline underline-offset-4 break-all"
           >
             {t('打开 Google 登录页面')}
           </a>
@@ -695,14 +695,14 @@ export function AntigravityRemoteLoginBody({
             />
           </FormField>
           {submitError !== null && (
-            <p role="alert" className="m-0 text-meta text-destructive">
+            <p role="alert" className="m-0 text-ui text-destructive">
               {submitError}
             </p>
           )}
         </>
       )}
       {phase === 'failed' && (
-        <p role="alert" className="m-0 text-meta text-content-secondary">
+        <p role="alert" className="m-0 text-ui text-content-secondary">
           {remoteLoginFailureCopy(failReason, t)}
         </p>
       )}
@@ -954,7 +954,7 @@ export function AntigravityRemoteLogin({
         targets.map((runner) => (
           <Button
             key={runner.runnerId}
-            variant="outline"
+            variant="secondary"
             size="sm"
             data-testid={`antigravity-remote-login-${runner.runnerId}`}
             onClick={() => setActiveRunner(runner)}
@@ -964,7 +964,7 @@ export function AntigravityRemoteLogin({
         ))
       ) : (
         <div className="flex w-full items-center justify-between gap-2 rounded-(--radius-card) border border-border bg-card px-3 py-2">
-          <span className="text-meta text-content-secondary tabular-nums">
+          <span className="text-ui text-content-secondary tabular-nums">
             {t('{n} 台执行机未登录', { n: targets.length })}
           </span>
           <Popover
@@ -977,7 +977,7 @@ export function AntigravityRemoteLogin({
             <PopoverTrigger
               render={
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   data-testid="antigravity-remote-login-list-trigger"
                 />
@@ -995,9 +995,9 @@ export function AntigravityRemoteLogin({
                   className={cn(FORM_CONTROL_CLS, 'w-full')}
                 />
               </div>
-              <div className="max-h-60 divide-y divide-border overflow-y-auto">
+              <div className="max-h-60 divide-y divide-border-subtle overflow-y-auto">
                 {filtered.length === 0 ? (
-                  <p className="m-0 px-3 py-4 text-center text-meta text-content-tertiary">
+                  <p className="m-0 px-3 py-4 text-center text-ui text-content-secondary">
                     {t('没有匹配的执行机')}
                   </p>
                 ) : (
@@ -1006,11 +1006,11 @@ export function AntigravityRemoteLogin({
                       key={runner.runnerId}
                       className="flex items-center justify-between gap-2 px-3 py-2"
                     >
-                      <span className="min-w-0 truncate font-mono text-meta text-foreground">
+                      <span className="min-w-0 truncate font-mono text-ui text-foreground">
                         {runner.name}
                       </span>
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         size="xs"
                         data-testid={`antigravity-remote-login-${runner.runnerId}`}
                         onClick={() => {

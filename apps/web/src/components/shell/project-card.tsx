@@ -51,7 +51,7 @@ export function ProjectCard({
           <Button
             variant="link"
             onClick={onOpen}
-            className="h-auto min-w-0 justify-start p-0 text-card-title font-semibold text-foreground no-underline after:absolute after:inset-0 hover:no-underline"
+            className="h-auto min-w-0 justify-start p-0 text-body font-semibold text-foreground no-underline after:absolute after:inset-0 hover:no-underline"
           >
             <span className="truncate">{name}</span>
           </Button>
@@ -61,11 +61,11 @@ export function ProjectCard({
             </StatusChip>
           )}
         </div>
-        <p className="mt-0.5 mb-0 truncate text-meta text-content-tertiary">
+        <p className="mt-0.5 mb-0 truncate text-ui text-content-secondary">
           {repo} · {t('创建于 {time}', { time: created })}
         </p>
         <p className="mt-2 mb-0 line-clamp-2 text-ui text-content-secondary">{goal}</p>
-        <p className="mt-2.5 mb-0 flex gap-3 text-meta text-content-tertiary">
+        <p className="mt-2.5 mb-0 flex gap-3 text-ui text-content-secondary">
           <span className="inline-flex items-center gap-1">
             <ToneGlyph tone="working" still className="size-3" />
             {t('{n} 个运行中', { n: running })}
@@ -80,7 +80,7 @@ export function ProjectCard({
             variant="ghost"
             size="icon-sm"
             aria-label={t('{name} 的菜单', { name })}
-            className="text-content-tertiary"
+            className="text-content-secondary"
           >
             <Ellipsis />
           </Button>
@@ -112,8 +112,8 @@ export function ArchivedProjectCard({
     >
       <ProjectAvatar name={name} tone={tone} />
       <div className="min-w-0 flex-1">
-        <b className="block truncate text-card-title font-semibold text-foreground">{name}</b>
-        <p className="mt-0.5 mb-0 text-meta text-content-tertiary">{note}</p>
+        <b className="block truncate text-body font-semibold text-foreground">{name}</b>
+        <p className="mt-0.5 mb-0 text-ui text-content-secondary">{note}</p>
       </div>
     </article>
   );

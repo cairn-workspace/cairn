@@ -10,7 +10,7 @@ export function UnsentSendRetry({ onRetry }: { onRetry?: (() => void) | undefine
   const { t } = useI18n();
   if (onRetry === undefined)
     return (
-      <span data-testid="user-msg-retry" className="mt-1 text-meta text-destructive">
+      <span data-testid="user-msg-retry" className="mt-1 text-ui text-destructive">
         {t('未发送')}
       </span>
     );
@@ -20,7 +20,7 @@ export function UnsentSendRetry({ onRetry }: { onRetry?: (() => void) | undefine
       size="sm"
       data-testid="user-msg-retry"
       onClick={onRetry}
-      className="mt-1 h-6 px-1.5 text-meta text-destructive hover:text-destructive pointer-coarse:min-h-11"
+      className="mt-1 h-6 px-1.5 text-ui text-destructive hover:text-destructive pointer-coarse:min-h-11"
     >
       {t('未发送 · 重试')}
     </Button>

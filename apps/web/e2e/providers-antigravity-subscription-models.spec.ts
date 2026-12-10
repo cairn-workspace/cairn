@@ -299,8 +299,8 @@ test('all-selected fallback rows keep their own muted provenance at 568x320', as
     await expect(mark).toHaveCSS('text-overflow', 'ellipsis');
     const lineHeight = await mark.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight));
     expect((await mark.boundingBox())?.height).toBeCloseTo(lineHeight, 1);
-    await expect(mark).toHaveClass(/text-meta/);
-    await expect(mark).toHaveClass(/text-content-tertiary/);
+    await expect(mark).toHaveClass(/text-ui/);
+    await expect(mark).toHaveClass(/text-content-secondary/);
     await row.scrollIntoViewIfNeeded();
     await expect(row).toBeInViewport({ ratio: 1 });
     await expect(mark).toBeInViewport({ ratio: 1 });

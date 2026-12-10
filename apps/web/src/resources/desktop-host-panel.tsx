@@ -129,7 +129,7 @@ export function DesktopHostPanel() {
     <SettingsPanel
       header={
         <div className="flex w-full items-center justify-between gap-3">
-          <h2 className="m-0 text-heading font-title text-foreground">{t('主机连接与常驻')}</h2>
+          <h2 className="m-0 text-title font-title text-foreground">{t('主机连接与常驻')}</h2>
           {isLocalActive && !adding && (
             <Button
               variant="ghost"
@@ -149,7 +149,7 @@ export function DesktopHostPanel() {
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <span className="text-ui font-medium text-foreground">{t('当前主机版本')}</span>
             <span
-              className="text-meta text-content-secondary tabular-nums"
+              className="text-ui text-content-secondary tabular-nums"
               data-testid="host-server-version"
             >
               {formatServerVersion(
@@ -164,7 +164,7 @@ export function DesktopHostPanel() {
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-ui font-medium text-foreground">{t('本机常驻主机')}</span>
-              <span className="text-meta text-content-secondary">
+              <span className="text-ui text-content-secondary">
                 {t('退出应用后保持服务在线，随应用自动更新')}
               </span>
             </div>
@@ -196,14 +196,14 @@ export function DesktopHostPanel() {
                   )}
                 </div>
                 {conn.url !== null && (
-                  <span className="truncate text-meta text-content-secondary">{conn.url}</span>
+                  <span className="truncate text-ui text-content-secondary">{conn.url}</span>
                 )}
               </div>
               <div className="flex flex-none items-center gap-2">
                 {canSwitchTo && (
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="secondary"
                     disabled={busy}
                     className="pointer-coarse:h-11"
                     onClick={() =>
@@ -252,7 +252,7 @@ export function DesktopHostPanel() {
                 aria-label={t('主机名称')}
                 disabled={busy}
               />
-              <p className="m-0 text-meta text-content-secondary">
+              <p className="m-0 text-ui text-content-secondary">
                 {t('连接并登录后，这台电脑会自动注册为该主机的执行机。')}
               </p>
               <div className="flex items-center justify-end gap-2">
@@ -269,14 +269,20 @@ export function DesktopHostPanel() {
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
+                  variant="secondary"
                   className="pointer-coarse:h-11"
                   disabled={busy}
                   onClick={() => void handleSaveRemote()}
                 >
                   {t('保存')}
                 </Button>
-                <Button type="submit" size="sm" className="pointer-coarse:h-11" disabled={busy}>
+                <Button
+                  variant="primary"
+                  type="submit"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  disabled={busy}
+                >
                   {busy ? t('正在连接…') : t('连接并重启')}
                 </Button>
               </div>

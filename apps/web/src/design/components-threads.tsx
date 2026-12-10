@@ -42,7 +42,7 @@ export function PermissionSection() {
             onChoose={setResolution}
           />
           <div>
-            <Button size="sm" variant="outline" onClick={() => setResolution(null)}>
+            <Button size="sm" variant="secondary" onClick={() => setResolution(null)}>
               Reset
             </Button>
           </div>
@@ -94,7 +94,7 @@ export function PlanSection() {
             onEdit={() => toastSuccess('Plan editor opened')}
           />
           <div>
-            <Button size="sm" variant="outline" onClick={() => setApproved(false)}>
+            <Button size="sm" variant="secondary" onClick={() => setApproved(false)}>
               Reset
             </Button>
           </div>

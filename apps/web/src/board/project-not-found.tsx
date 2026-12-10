@@ -62,7 +62,7 @@ export function ProjectNotFound({
           aria-label={suggestions.kind === 'close' ? t('你是不是想找') : t('最近的项目')}
           className="flex w-full max-w-80 flex-col gap-2"
         >
-          <span className="text-caption text-content-tertiary">
+          <span className="text-caption text-content-secondary">
             {suggestions.kind === 'close' ? t('你是不是想找') : t('最近的项目')}
           </span>
           <ListCard>

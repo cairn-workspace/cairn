@@ -76,7 +76,7 @@ export function ScheduleFields({
     (value.trigger === 'custom'
       ? cronValid && /^0\s/.test(value.cron.trim())
       : value.minute === '00') ? (
-      <p className="m-0 text-meta text-content-tertiary">{t('整点运行可能会晚几分钟开始。')}</p>
+      <p className="m-0 text-ui text-content-secondary">{t('整点运行可能会晚几分钟开始。')}</p>
     ) : null;
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -101,14 +101,14 @@ export function ScheduleFields({
               <code
                 id={`${id}-webhook`}
                 data-testid="schedule-webhook-masked"
-                className="min-w-0 flex-1 break-all font-mono text-meta text-foreground"
+                className="min-w-0 flex-1 break-all font-mono text-ui text-foreground"
               >
                 {maskedWebhookUrl}
               </code>
               {onRotateWebhook !== undefined && (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="xs"
                   data-testid="schedule-webhook-rotate"
                   disabled={disabled}
@@ -121,7 +121,7 @@ export function ScheduleFields({
             </div>
           </FormField>
         ) : (
-          <p className="m-0 text-meta text-content-tertiary">
+          <p className="m-0 text-ui text-content-secondary">
             {t(
               value.trigger === 'event'
                 ? '任务上的一次构建完成后运行一次。'
@@ -147,7 +147,7 @@ export function ScheduleFields({
             onChange={(event) => onChange({ ...value, cron: event.target.value })}
           />
           {!cronValid && (
-            <span id={`${id}-cron-error`} role="alert" className="text-meta text-destructive">
+            <span id={`${id}-cron-error`} role="alert" className="text-ui text-destructive">
               {t('Cron 需要 5 段：分 时 日 月 周。')}
             </span>
           )}
@@ -192,7 +192,7 @@ export function ScheduleFields({
                       ))}
                     </SelectContent>
                   </Select>
-                  <span aria-hidden className="-mx-1 text-ui text-content-tertiary">
+                  <span aria-hidden className="-mx-1 text-ui text-content-secondary">
                     :
                   </span>
                 </>
@@ -216,7 +216,7 @@ export function ScheduleFields({
                 </SelectContent>
               </Select>
               <span
-                className={`min-w-0 break-words text-meta text-content-tertiary ${disabled ? 'opacity-50' : ''}`}
+                className={`min-w-0 break-words text-ui text-content-secondary ${disabled ? 'opacity-50' : ''}`}
                 title={tz}
               >
                 {zone}

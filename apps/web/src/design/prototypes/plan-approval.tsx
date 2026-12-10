@@ -15,7 +15,7 @@ export function PlanApproval({ approved, approvedText, onApprove, onEdit }: Plan
       <p
         data-slot="plan-approval"
         data-approved=""
-        className="m-0 flex items-center gap-2 text-ui text-content-tertiary"
+        className="m-0 flex items-center gap-2 text-ui text-content-secondary"
       >
         <RingSpinner className="size-5" />
         {approvedText}
@@ -24,15 +24,15 @@ export function PlanApproval({ approved, approvedText, onApprove, onEdit }: Plan
   }
   return (
     <div data-slot="plan-approval" className="flex flex-wrap gap-2">
-      <Button size="sm" onClick={onApprove} className="h-6.5 px-2.25 text-meta">
+      <Button variant="primary" size="sm" onClick={onApprove} className="h-6.5 px-2.25 text-ui">
         <Check className="size-4" />
         Approve plan
       </Button>
       <Button
         size="sm"
-        variant="outline"
+        variant="secondary"
         onClick={onEdit}
-        className="h-6.5 px-2.25 text-meta text-content-secondary"
+        className="h-6.5 px-2.25 text-ui text-content-secondary"
       >
         Edit plan
       </Button>

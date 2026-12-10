@@ -168,7 +168,7 @@ function ChannelMirrorRow({ mirror }: { mirror: ChannelMirror }) {
       className={EVENT_ROW_CLS}
       data-testid="chief-channel-mirror"
     >
-      <Marker variant="separator" className="gap-1.5 text-meta text-content-tertiary">
+      <Marker variant="separator" className="gap-1.5 text-ui text-content-secondary">
         <span className="flex min-w-0 shrink items-center gap-1.5">
           <span className="min-w-0 max-w-[50%] shrink-0 truncate" title={name}>
             {name}
@@ -250,7 +250,7 @@ function ForwardedFrom({ todoId }: { todoId: string }) {
   const { t } = useI18n();
   const glance = useContext(TodoGlanceContext)?.get(todoId);
   return (
-    <p className="mb-2 text-meta text-muted-foreground" data-testid="chief-forwarded-from">
+    <p className="mb-2 text-ui text-muted-foreground" data-testid="chief-forwarded-from">
       {t('来自任务')} <TaskChip todoId={todoId} label={glance?.title ?? t('任务')} />
     </p>
   );
@@ -368,7 +368,7 @@ function StoppedRow({
         variant="separator"
         role="note"
         data-testid="chief-stopped"
-        className="gap-1.5 text-meta text-content-tertiary"
+        className="gap-1.5 text-ui text-content-secondary"
       >
         <MarkerIcon>
           <CircleStop />
@@ -479,7 +479,7 @@ function RunnerOfflineRow({ notice }: { notice: RunnerOfflineContent }) {
             <li key={todo.id}>
               <TaskChip todoId={todo.id} label={todo.title} />
               {todo.state === 'moved' && (
-                <span className="text-content-tertiary"> · {t('已改到其他执行机')}</span>
+                <span className="text-content-secondary"> · {t('已改到其他执行机')}</span>
               )}
             </li>
           ))}

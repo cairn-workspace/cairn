@@ -129,14 +129,14 @@ function ClerkSignInCard({
       className="token-gate flex w-104 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-sheet) bg-card p-6 shadow-(--e2) ring-1 ring-border"
       data-testid="clerk-sign-in-gate"
     >
-      <h1 className="m-0 text-heading font-semibold text-foreground">{t('登录 Cairn')}</h1>
-      <p className="m-0 text-meta leading-normal text-content-secondary">
+      <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>
+      <p className="m-0 text-ui leading-normal text-content-secondary">
         {t('使用已授权的账号登录，即可同步访问此实例。')}
       </p>
 
       {(phase === 'loading' || phase === 'exchanging') && (
         <p
-          className="m-0 flex items-center justify-center gap-2 py-4 text-meta text-content-tertiary"
+          className="m-0 flex items-center justify-center gap-2 py-4 text-ui text-content-secondary"
           role="status"
           data-testid="clerk-auth-status"
         >
@@ -147,12 +147,12 @@ function ClerkSignInCard({
 
       {phase === 'not-allowed' && (
         <div className="flex flex-col gap-2" role="alert" data-testid="clerk-auth-not-allowed">
-          <p className="m-0 text-meta text-destructive">
+          <p className="m-0 text-ui text-destructive">
             {t('这个账号没有权限访问此实例，请切换账号后重试。')}
           </p>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="w-full pointer-coarse:h-11"
             onClick={() => void switchAccount()}
@@ -164,14 +164,14 @@ function ClerkSignInCard({
 
       {(phase === 'unavailable' || phase === 'invalid') && (
         <div className="flex flex-col gap-2" role="alert" data-testid="clerk-auth-error">
-          <p className="m-0 text-meta text-destructive">
+          <p className="m-0 text-ui text-destructive">
             {phase === 'unavailable'
               ? t('身份认证服务暂时不可用，请稍后重试。')
               : t('登录状态已失效，请重新登录。')}
           </p>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="w-full pointer-coarse:h-11"
             onClick={() => setAttempt((n) => n + 1)}
@@ -192,7 +192,7 @@ function ClerkSignInCard({
           type="button"
           variant="ghost"
           size="sm"
-          className="w-full text-meta font-normal text-content-secondary pointer-coarse:h-11"
+          className="w-full text-ui font-normal text-content-secondary pointer-coarse:h-11"
           data-testid="clerk-password-toggle"
           onClick={onUsePassword}
         >
@@ -200,7 +200,7 @@ function ClerkSignInCard({
         </Button>
       )}
       {switchLocalButton}
-      <p className="m-0 text-center text-caption leading-normal text-content-tertiary">
+      <p className="m-0 text-center text-caption leading-normal text-content-secondary">
         {t('服务器地址 {host}', { host: window.location.host })}
       </p>
     </div>
@@ -248,10 +248,10 @@ function PasswordSignInCard({
       className="token-gate flex w-90 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-sheet) bg-card p-6 shadow-(--e2) ring-1 ring-border"
       data-testid="password-sign-in-gate"
     >
-      <h1 className="m-0 text-heading font-semibold text-foreground">{t('登录 Cairn')}</h1>
+      <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>
       {missing ? (
         <p
-          className="m-0 text-meta leading-normal text-content-secondary"
+          className="m-0 text-ui leading-normal text-content-secondary"
           data-testid="password-not-set"
         >
           {t(
@@ -290,6 +290,7 @@ function PasswordSignInCard({
                   : null}
           </p>
           <Button
+            variant="primary"
             type="submit"
             className="w-full pointer-coarse:h-11"
             data-testid="password-submit"
@@ -301,7 +302,7 @@ function PasswordSignInCard({
       )}
       {auth.pairing && (
         <p
-          className="m-0 flex items-center justify-center gap-2 text-meta text-content-tertiary"
+          className="m-0 flex items-center justify-center gap-2 text-ui text-content-secondary"
           role="status"
         >
           <RingSpinner aria-hidden="true" className="size-4" />
@@ -319,14 +320,14 @@ function PasswordSignInCard({
           type="button"
           variant="ghost"
           size="sm"
-          className="w-full text-meta font-normal text-content-secondary pointer-coarse:h-11"
+          className="w-full text-ui font-normal text-content-secondary pointer-coarse:h-11"
           onClick={onUseAccount}
         >
           {t('返回账号登录')}
         </Button>
       )}
       {switchLocalButton}
-      <p className="m-0 text-center text-caption leading-normal text-content-tertiary">
+      <p className="m-0 text-center text-caption leading-normal text-content-secondary">
         <span className="block" role="status">
           {auth.retrying ? t('正在连接…') : null}
         </span>
@@ -384,9 +385,9 @@ export function TokenGate() {
     canSwitchToLocal && hostBridge !== null ? (
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         size="sm"
-        className="w-full text-meta font-normal pointer-coarse:h-11"
+        className="w-full text-ui font-normal pointer-coarse:h-11"
         data-testid="desktop-host-switch-local"
         disabled={switchingToLocal}
         onClick={() => {

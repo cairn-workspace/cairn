@@ -1,16 +1,11 @@
 import type { McpConnectorRecord } from '@cairn/shared';
-import { cn } from 'cn';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations } from '../api/hooks.js';
 import { FormStack } from '../components/form-layout.js';
 import { SignInView, useCodeCopy } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
@@ -19,7 +14,7 @@ import {
   openGithubWindow,
   useGithubDevicePoll,
 } from '../lib/github-device-flow.js';
-import { ConnectorStatus, DIALOG_FORM_CLS, PALE_DISABLED } from './mcp-connector-dialog.js';
+import { ConnectorStatus, DIALOG_FORM_CLS } from './mcp-connector-dialog.js';
 
 type Step =
   | { kind: 'starting' }
@@ -252,7 +247,7 @@ export function GithubDeviceDialog({
           {hint !== undefined && (
             <span
               data-testid="mcp-github-waiting"
-              className="min-w-0 text-meta text-content-tertiary"
+              className="min-w-0 text-ui text-content-secondary"
             >
               {hint}
             </span>
@@ -260,8 +255,8 @@ export function GithubDeviceDialog({
           <span className="flex-1" />
           {secondary !== undefined && (
             <Button
-              variant="ghost"
-              className={DIALOG_TEXT_BUTTON}
+              variant="secondary"
+              className={DIALOG_BUTTON}
               onClick={secondary.onClick}
               disabled={secondary.disabled}
             >
@@ -269,14 +264,15 @@ export function GithubDeviceDialog({
             </Button>
           )}
           {step.kind !== 'repos' && (
-            <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={close}>
+            <Button variant="secondary" className={DIALOG_BUTTON} onClick={close}>
               {step.kind === 'ended' ? t('关闭') : t('取消')}
             </Button>
           )}
           <Button
+            variant="primary"
             ref={primaryRef}
             data-testid="mcp-github-primary"
-            className={cn(DIALOG_PRIMARY_BUTTON, PALE_DISABLED)}
+            className={DIALOG_BUTTON}
             onClick={primary.onClick}
             disabled={primary.disabled}
           >

@@ -111,7 +111,7 @@ export function ProductChiefSection() {
             command="cairn start"
             actions={
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className={COMPOSER_NOTICE_ACTION_CLS}
                 onClick={() => setLast('Open Runners')}
@@ -132,7 +132,7 @@ export function ProductChiefSection() {
             actions={
               <>
                 <Button
-                  variant="default"
+                  variant="primary"
                   size="sm"
                   className={COMPOSER_NOTICE_ACTION_CLS}
                   onClick={() => setLast('retry')}
@@ -140,7 +140,7 @@ export function ProductChiefSection() {
                   {t('重试')}
                 </Button>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   className={COMPOSER_NOTICE_ACTION_CLS}
                   onClick={() => setLast('swap')}
@@ -160,7 +160,7 @@ export function ProductChiefSection() {
             why={t('正在自动重试，恢复连接后会发出未发送的消息。')}
             actions={
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className={COMPOSER_NOTICE_ACTION_CLS}
                 onClick={() => setLast('retry now')}

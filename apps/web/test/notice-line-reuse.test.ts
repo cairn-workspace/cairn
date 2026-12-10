@@ -144,7 +144,7 @@ test('C32: blocked queue rows in Coordinator chat render with NoticeLine separat
   expect(claudeOutHtml).toContain('添加 Claude 订阅');
   const fixLinkTag = claudeOutHtml.match(/<a[^>]*data-testid="queue-blocked-fix"[^>]*>/)?.[0] ?? '';
   expect(fixLinkTag).toContain('data-variant="ghost"');
-  expect(fixLinkTag).not.toContain('data-variant="outline"');
+  expect(fixLinkTag).not.toContain('data-variant="secondary"');
   expect(fixLinkTag).not.toContain('border-border');
   expect(claudeOutEnHtml).toContain('Queued: the team has no usable Claude subscription');
   expect(claudeOutEnHtml).not.toMatch(

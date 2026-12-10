@@ -182,7 +182,7 @@ export function CoordinatorStreamPageView({
       data-route="oar-coordinator-stream"
     >
       <header className="flex h-14 flex-none items-center border-b border-border px-6">
-        <h1 className="min-w-0 truncate voice-title text-page text-foreground">
+        <h1 className="min-w-0 truncate voice-title text-title text-foreground">
           {t('运行记录流')}
         </h1>
       </header>
@@ -219,7 +219,7 @@ export function CoordinatorStreamPageView({
                 onRetry === undefined ? undefined : (
                   <Button
                     data-testid="oar-coordinator-stream-retry"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     className="pointer-coarse:h-11"
                     onClick={onRetry}
@@ -247,7 +247,7 @@ export function CoordinatorStreamPageView({
                     onLoadOlder === undefined ? undefined : (
                       <Button
                         data-testid="oar-coordinator-older-retry"
-                        variant="outline"
+                        variant="secondary"
                         size="sm"
                         className="pointer-coarse:h-11"
                         onClick={onLoadOlder}

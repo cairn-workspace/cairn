@@ -72,11 +72,11 @@ export function FileSwitcher({ name, menu }: { name: string; menu?: ReactNode })
         <FileGlyph name={activeKey ?? name} />
         <span className="truncate">{baseName(name)}</span>
         {ext !== '' && (
-          <span className={`flex-none font-normal text-content-tertiary ${LABEL_BELOW_FULL}`}>
+          <span className={`flex-none font-normal text-content-secondary ${LABEL_BELOW_FULL}`}>
             {`· ${ext}`}
           </span>
         )}
-        <ChevronDown aria-hidden className="size-4 flex-none text-content-tertiary" />
+        <ChevronDown aria-hidden className="size-4 flex-none text-content-secondary" />
       </DropdownMenuTrigger>
       <KeyedMenuContent align="start" className="w-64">
         {files.length > 1 && (
@@ -105,7 +105,7 @@ export function FileSwitcher({ name, menu }: { name: string; menu?: ReactNode })
                         onClick={() => head?.onCloseFile(file.key)}
                         className="w-8 flex-none justify-center px-0 pointer-coarse:w-11"
                       >
-                        <X aria-hidden className="size-4 text-content-tertiary" />
+                        <X aria-hidden className="size-4 text-content-secondary" />
                       </KeyedMenuItem>
                     )}
                   </div>

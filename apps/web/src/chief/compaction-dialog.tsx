@@ -104,14 +104,14 @@ function CompactionDialog({
         )
       }
     >
-      {state === 'loading' && <p className="m-0 text-meta text-content-tertiary">{t('加载中…')}</p>}
+      {state === 'loading' && <p className="m-0 text-ui text-content-secondary">{t('加载中…')}</p>}
       {state === 'error' && (
-        <p className="m-0 text-meta text-content-tertiary" data-testid="compaction-dialog-error">
+        <p className="m-0 text-ui text-content-secondary" data-testid="compaction-dialog-error">
           {t('无法读取这段对话。')}
         </p>
       )}
       {state === 'ready' && messages.length === 0 && (
-        <p className="m-0 text-meta text-content-tertiary">{t('这段对话没有可显示的原文。')}</p>
+        <p className="m-0 text-ui text-content-secondary">{t('这段对话没有可显示的原文。')}</p>
       )}
       {state === 'ready' && messages.length > 0 && (
         <pre

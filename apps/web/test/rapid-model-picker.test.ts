@@ -939,8 +939,8 @@ describe('upstream model picker', () => {
       const marks = descendants(row).filter((node) => node.getAttribute('data-testid') === 'upstream-provenance');
       expect(marks).toHaveLength(1);
       expect(marks[0]?.textContent).toBe('Fallback list, not from the upstream');
-      expect(marks[0]?.getAttribute('class')).toContain('text-meta');
-      expect(marks[0]?.getAttribute('class')).toContain('text-content-tertiary');
+      expect(marks[0]?.getAttribute('class')).toContain('text-ui');
+      expect(marks[0]?.getAttribute('class')).toContain('text-content-secondary');
     }
     expect(await picker.save()).toEqual(ids);
   });
@@ -957,7 +957,7 @@ describe('upstream model picker', () => {
       expect(mark.textContent).toBe('Fallback list, not from the upstream');
       expect(mark.getAttribute('title')).toBe(mark.textContent);
       expect(picker.box(row).getAttribute('aria-describedby')).toBe(mark.id);
-      expect(mark.getAttribute('class')?.split(' ')).toEqual(expect.arrayContaining(['h-lh', 'truncate', 'text-meta', 'text-content-tertiary']));
+      expect(mark.getAttribute('class')?.split(' ')).toEqual(expect.arrayContaining(['h-lh', 'truncate', 'text-ui', 'text-content-secondary']));
     }
   });
 

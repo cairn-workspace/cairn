@@ -325,7 +325,7 @@ export const journeys = {
         run: (page) =>
           hoverAcross(
             page,
-            page.locator('[data-slot="button"][data-variant="default"]').first(),
+            page.locator('[data-slot="button"][data-variant="primary"]').first(),
             1,
             900,
           ),
@@ -379,6 +379,6 @@ export const roles = {
   tooltip: '[role="tooltip"]',
   listbox: '[role="listbox"]',
   'panel.side': '[data-slot="side-panel"], aside:not(:first-of-type)',
-  'button.primary': '[data-slot="button"][data-variant="default"]',
+  'button.primary': '[data-slot="button"][data-variant="primary"]',
   'project.card': '[data-slot="thread-card"], [data-slot="card"]',
 };

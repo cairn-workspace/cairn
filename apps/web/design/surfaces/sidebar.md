@@ -21,7 +21,7 @@ Scope: `apps/web/src/board/sidebar`, `apps/web/src/board/app-sidebar`, `apps/web
 
 ## The tree (L5) & Archived view
 
-- Brand row: 48px with inset --border hairline, 28px PanelLeft collapse button (收起侧边栏, ⌘K), and text-brand wordmark.
+- Brand row: 48px with inset --border hairline, 28px PanelLeft collapse button (收起侧边栏, ⌘K), and the `text-title leading-none` wordmark.
 - Hierarchy & guides (L8): Coordinator root row -> ungrouped active projects -> alphabetical project groups (--tree-line 1px vertical stem with 4px bend at x=22). 定时 (Clock, /app/schedules) sits pinned cleanly with aria-current.
 - States & menu: hover --sidebar-hover, selected --sidebar-active, labels stay ink. Clicking opens /app?project=<id>&chat=1; … opens min-168px --radius-popover --e2 menu (重命名, 项目设置, 移到分组, 归档 / 解散分组 / 取消归档).
 - Filter: Coordinator filter menu (状态 › 进行中 / 已归档 / 全部, persisted in cairn.sidebarProjectFilter). 已归档 shows archived view with InfoTip and unarchive actions (没有已归档的项目, ‹ 进行中); 全部 marks archived rows with subtle Archive tag in ink-2.

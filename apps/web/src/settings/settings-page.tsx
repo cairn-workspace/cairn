@@ -573,7 +573,7 @@ export function SettingsDialog({
             data-testid="settings-title"
             className="desktop-titlebar-head flex h-11 flex-none items-center justify-between gap-2 border-b border-border pr-3 pl-4"
           >
-            <h1 className="m-0 text-heading font-title text-foreground">{t('设置')}</h1>
+            <h1 className="m-0 text-title font-title text-foreground">{t('设置')}</h1>
             {closeButton}
           </header>
         )}
@@ -622,7 +622,7 @@ export function SettingsDialog({
                   <div className="flex min-w-0 items-center gap-1.5">
                     <h2
                       data-testid="settings-head"
-                      className="m-0 min-w-0 truncate text-heading font-title text-foreground"
+                      className="m-0 min-w-0 truncate text-title font-title text-foreground"
                     >
                       {t(shown.label)}
                     </h2>
@@ -657,7 +657,7 @@ export function SettingsDialog({
                   <>
                     <span
                       aria-hidden="true"
-                      className="flex-none text-ui text-content-tertiary select-none"
+                      className="flex-none text-ui text-content-secondary select-none"
                     >
                       /
                     </span>
@@ -700,7 +700,7 @@ export function SettingsDialog({
                         </Link>
                         <span
                           aria-hidden="true"
-                          className="flex-none text-ui text-content-tertiary select-none"
+                          className="flex-none text-ui text-content-secondary select-none"
                         >
                           /
                         </span>

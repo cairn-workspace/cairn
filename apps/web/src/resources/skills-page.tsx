@@ -201,13 +201,13 @@ export function SkillsPage() {
             <ChevronRight
               aria-hidden
               className={cn(
-                'size-5 flex-none text-content-tertiary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                'size-5 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
                 archivedOpen && 'rotate-90',
               )}
             />
           </Button>
           <Disclosure open={archivedOpen}>
-            <div className="divide-y divide-border border-t border-border">
+            <div className="divide-y divide-border-subtle border-t border-border">
               {archivedRows.map((skill) => (
                 <ResourceRow key={skill.id} data-testid="archived-skill-row">
                   <RowText>
@@ -251,13 +251,13 @@ export function SkillsPage() {
             <ChevronRight
               aria-hidden
               className={cn(
-                'size-5 flex-none text-content-tertiary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                'size-5 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
                 hostOpen && 'rotate-90',
               )}
             />
           </Button>
           <Disclosure open={hostOpen}>
-            <div className="divide-y divide-border border-t border-border">
+            <div className="divide-y divide-border-subtle border-t border-border">
               {computerSkills.map((skill) => (
                 <ResourceRow key={skill.name} onOpen={() => openSkill(skill.name)}>
                   <RowText>
@@ -308,7 +308,7 @@ export function SkillsPage() {
                   onClick={() => setImportOpen(true)}
                   data-testid="resource-import"
                 >
-                  <Download aria-hidden className="size-4 text-content-tertiary" />
+                  <Download aria-hidden className="size-4 text-content-secondary" />
                   {t('导入')}
                 </Button>
               </div>
@@ -335,7 +335,7 @@ export function SkillsPage() {
             </InputGroup>
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<Button variant="outline" className="pointer-coarse:h-11" />}
+                render={<Button variant="secondary" className="pointer-coarse:h-11" />}
               >
                 <span>{t('排序：{option}', { option: t(sort) })}</span>
                 <ChevronDown className="size-5" />
@@ -366,7 +366,7 @@ export function SkillsPage() {
                 onClick={() => setImportOpen(true)}
                 data-testid="resource-import"
               >
-                <Download aria-hidden className="size-4 text-content-tertiary" />
+                <Download aria-hidden className="size-4 text-content-secondary" />
                 {t('导入')}
               </Button>
               {!empty && <ResourceNewButton onClick={() => setCreateOpen(true)} />}
@@ -375,7 +375,7 @@ export function SkillsPage() {
           {managedSkills.length === 0 ? (
             <Empty
               data-testid="skill-search-empty"
-              className="mt-4 flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+              className="mt-4 flex-none items-start justify-start p-0 text-left text-ui text-content-secondary"
             >
               {t('没有匹配的技能。')}
             </Empty>
@@ -396,7 +396,7 @@ export function SkillsPage() {
                                 variant="ghost"
                                 size="icon-sm"
                                 data-testid="skill-row-menu"
-                                className="text-content-tertiary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
+                                className="text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
                               />
                             }
                           />

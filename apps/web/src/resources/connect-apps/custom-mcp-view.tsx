@@ -19,7 +19,7 @@ import {
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 
 const TACTILE_PILL_CLS =
-  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-meta font-medium text-foreground select-none hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
+  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-ui font-medium text-foreground select-none hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
 
 /** Direct Custom MCP panel: header and configured servers. */
 export function CustomMcpView({
@@ -55,7 +55,7 @@ export function CustomMcpView({
             type="button"
             onClick={onAddServer}
             data-testid="mcp-add-server"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-meta font-medium text-background select-none hover:bg-foreground/90 active:bg-foreground/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-ui font-medium text-background select-none hover:bg-foreground/90 active:bg-foreground/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
           >
             <Plus aria-hidden strokeWidth={1.75} className="size-4" />
             {t('添加 MCP 服务器')}
@@ -63,7 +63,7 @@ export function CustomMcpView({
         </div>
 
         <div className="flex flex-col gap-1">
-          <h2 className="m-0 flex items-center gap-2 font-heading text-heading font-semibold text-foreground">
+          <h2 className="m-0 flex items-center gap-2 font-heading text-title font-semibold text-foreground">
             <Code2 aria-hidden className="size-5 text-content-secondary" />
             <span>{t('自定义 MCP')}</span>
           </h2>
@@ -75,7 +75,7 @@ export function CustomMcpView({
 
       {customConnectors.length > 0 ? (
         <SettingsCard>
-          <div className="divide-y divide-border">
+          <div className="divide-y divide-border-subtle">
             {customConnectors.map((connector) => {
               const host = hostOf(connector.url ?? '');
               const meta =
@@ -99,7 +99,7 @@ export function CustomMcpView({
                       <div className="truncate text-ui font-medium text-foreground">
                         {connector.label}
                       </div>
-                      <p className="m-0 truncate text-meta text-content-secondary">{meta}</p>
+                      <p className="m-0 truncate text-ui text-content-secondary">{meta}</p>
                     </div>
                   </div>
                   <button
@@ -116,14 +116,14 @@ export function CustomMcpView({
           </div>
         </SettingsCard>
       ) : (
-        <p className="m-0 text-meta text-content-secondary" data-testid="custom-mcp-empty">
+        <p className="m-0 text-ui text-content-secondary" data-testid="custom-mcp-empty">
           {t('尚未添加自定义 MCP 服务器。')}
         </p>
       )}
 
       {local.length > 0 && (
         <section aria-label={t('本机配置')} data-testid="mcp-local" className="flex flex-col gap-2">
-          <h3 className="m-0 text-meta font-medium text-content-secondary">{t('本机配置')}</h3>
+          <h3 className="m-0 text-ui font-medium text-content-secondary">{t('本机配置')}</h3>
           <ResourceList className="mt-0">
             {local.map((server) => (
               <ResourceRow mcp key={server.name}>

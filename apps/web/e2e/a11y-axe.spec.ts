@@ -29,6 +29,16 @@ for (const theme of ['light', 'dark'] as const) {
       }));
       expect(found, `axe violations on ${p.name} (${theme})`).toEqual([]);
       expect(await findLowContrast(page), `low contrast outside axe on ${p.name} (${theme})`).toEqual([]);
+      // P3 V6 one primary action per screen: an open dialog is the screen, the page behind it is inert.
+      const primaries = await page.evaluate(() => {
+        const shown = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        const dialogs = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].filter(shown);
+        const screen = dialogs.at(-1) ?? document;
+        return [...screen.querySelectorAll('[data-slot="button"][data-variant="primary"]')]
+          .filter(shown)
+          .map((button) => button.textContent?.trim() ?? '');
+      });
+      expect(primaries.length, `P3 one primary action per screen on ${p.name} (${theme}): ${primaries.join(' | ')}`).toBeLessThanOrEqual(1);
     });
   }
 }

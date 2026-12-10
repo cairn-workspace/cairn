@@ -80,21 +80,21 @@ function MemoryImportCard({
       meta={t('{n} 个说明文件', { n: pending.length })}
     >
       <div className="flex items-baseline justify-between gap-3">
-        <p className="m-0 text-meta text-content-secondary">
+        <p className="m-0 text-ui text-content-secondary">
           {t('这些仓库里有给 Coordinator 看的说明文件，可以导入成可检索记忆；导入后不会自动注入。')}
         </p>
         <Button variant="ghost" size="sm" onClick={dismiss}>
           {t('以后再说')}
         </Button>
       </div>
-      <ul className="mt-2 divide-y divide-border">
+      <ul className="mt-2 divide-y divide-border-subtle">
         {pending.map((c) => (
           <li key={`${c.projectId}:${c.file}`} className="flex items-center gap-3 py-2 text-ui">
             <span className="min-w-0 flex-1 truncate text-foreground">
               {c.projectName} · {c.file}
             </span>
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={mutations.importMemoryFile.isPending}
               onClick={() =>
@@ -137,7 +137,7 @@ function MoreSection({
     <Collapsible data-testid={testId} className="border-b border-border">
       <CollapsibleTrigger className="group flex min-h-11 w-full cursor-pointer items-center gap-3 px-0 py-2.5 text-left text-ui text-content-secondary outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring)">
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {meta !== null && <span className="flex-none text-content-tertiary">{meta}</span>}
+        {meta !== null && <span className="flex-none text-content-secondary">{meta}</span>}
         <ChevronRight
           aria-hidden
           className="size-4 flex-none transition-transform group-data-[panel-open]:rotate-90"
@@ -326,7 +326,7 @@ export function MemoryPanel({
                 <span className={ROW_GRID_CLS}>
                   <span
                     data-slot="memory-title"
-                    className="col-start-1 row-start-1 min-w-0 truncate text-foreground underline decoration-content-tertiary underline-offset-4"
+                    className="col-start-1 row-start-1 min-w-0 truncate text-foreground underline decoration-content-secondary underline-offset-4"
                   >
                     {memory.title}
                   </span>
@@ -364,7 +364,7 @@ export function MemoryPanel({
         <div role="alert" className="mt-4 flex items-center gap-3 border-y border-border py-3">
           <p className="min-w-0 flex-1 text-ui text-foreground">{t('记忆未能加载，请重试。')}</p>
           <Button
-            variant="outline"
+            variant="secondary"
             disabled={memoriesQ.isFetching}
             onClick={() => void memoriesQ.refetch()}
           >
@@ -417,7 +417,7 @@ export function MemoryPanel({
         label={t('本轮使用')}
         meta={t('注入了 {n} 条', { n: ids.length })}
       >
-        <p className="m-0 text-meta text-content-secondary">
+        <p className="m-0 text-ui text-content-secondary">
           {t('最近一轮对话实际注入给 Coordinator 的记忆。')}
         </p>
         {ids.length === 0 ? (
@@ -431,9 +431,9 @@ export function MemoryPanel({
                 return (
                   <li key={`${tag ?? 'team'}-${id}`} className="border-b border-border">
                     {memory === undefined ? (
-                      <div className="px-3 py-3 text-ui text-content-tertiary">
+                      <div className="px-3 py-3 text-ui text-content-secondary">
                         {t('已失效的记忆')}
-                        {tag !== null && <span className="ml-2 text-meta">{tag}</span>}
+                        {tag !== null && <span className="ml-2 text-ui">{tag}</span>}
                       </div>
                     ) : (
                       <Button
@@ -446,7 +446,7 @@ export function MemoryPanel({
                         <span className={ROW_GRID_CLS}>
                           <span
                             data-slot="memory-title"
-                            className="col-start-1 row-start-1 min-w-0 truncate text-foreground underline decoration-content-tertiary underline-offset-4"
+                            className="col-start-1 row-start-1 min-w-0 truncate text-foreground underline decoration-content-secondary underline-offset-4"
                           >
                             {memory.title}
                           </span>
@@ -457,7 +457,7 @@ export function MemoryPanel({
                             {splitMemoryContent(memory.content).summary}
                           </span>
                           {tag !== null && (
-                            <span className="col-start-2 row-start-1 whitespace-nowrap text-content-tertiary sm:col-start-3">
+                            <span className="col-start-2 row-start-1 whitespace-nowrap text-content-secondary sm:col-start-3">
                               {tag}
                             </span>
                           )}
@@ -542,7 +542,7 @@ export function MemoryPanel({
               : t('Coordinator 在这个项目里工作时自己写下的笔记。')}
         </p>
         {!connected && (
-          <p className="mt-1 text-meta text-content-secondary">
+          <p className="mt-1 text-ui text-content-secondary">
             {t('离线中。记忆只能查看，重新连接后才能编辑或删除。')}
           </p>
         )}
@@ -555,7 +555,7 @@ export function MemoryPanel({
             label={t('纠正与规则固化')}
             meta={t('{n} 条', { n: corrections.length })}
           >
-            <p className="m-0 text-meta text-content-secondary">
+            <p className="m-0 text-ui text-content-secondary">
               {t('Coordinator 记录到的重复纠正，可以直接转成检查任务长期守住。')}
             </p>
             <Separator className="-mx-3 mt-2 w-auto" />
@@ -568,7 +568,7 @@ export function MemoryPanel({
                 >
                   <div className="min-w-0 flex-1">
                     <p className="m-0 truncate text-foreground">{correction.ownerWords}</p>
-                    <p className="m-0 mt-0.5 truncate text-meta text-content-secondary">
+                    <p className="m-0 mt-0.5 truncate text-ui text-content-secondary">
                       {(correction.pointedRule ?? correction.pointedFile) !== null
                         ? `${correction.pointedRule ?? correction.pointedFile} · ${updatedOn(correction.createdAt, t)}`
                         : updatedOn(correction.createdAt, t)}
@@ -576,7 +576,7 @@ export function MemoryPanel({
                   </div>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={
                       !connected || mutations.createTodo.isPending || mutations.chiefSend.isPending
@@ -620,10 +620,10 @@ export function MemoryPanel({
         headerAction={
           live && connected && editing === null ? (
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={startEdit}>
+              <Button variant="secondary" size="sm" onClick={startEdit}>
                 {t('编辑')}
               </Button>
-              <Button variant="outline" size="sm" onClick={startDelete}>
+              <Button variant="secondary" size="sm" onClick={startDelete}>
                 {t('删除…')}
               </Button>
             </div>
@@ -632,10 +632,11 @@ export function MemoryPanel({
         footer={
           editing !== null ? (
             <>
-              <Button variant="outline" disabled={updating.isPending} onClick={cancelEdit}>
+              <Button variant="secondary" disabled={updating.isPending} onClick={cancelEdit}>
                 {t('取消')}
               </Button>
               <Button
+                variant="primary"
                 disabled={updating.isPending || editUnchanged || blankTitle}
                 onClick={saveEdit}
               >
@@ -656,7 +657,7 @@ export function MemoryPanel({
           <div className="space-y-4">
             {!isAutoInjected(open.layer) && (
               <div>
-                <label htmlFor="memory-edit-title" className="text-meta text-content-tertiary">
+                <label htmlFor="memory-edit-title" className="text-ui text-content-secondary">
                   {t('文件名')}
                 </label>
                 <Input
@@ -670,7 +671,7 @@ export function MemoryPanel({
               </div>
             )}
             <div>
-              <label htmlFor="memory-edit-content" className="text-meta text-content-tertiary">
+              <label htmlFor="memory-edit-content" className="text-ui text-content-secondary">
                 {t('记忆内容')}
               </label>
               <Textarea
@@ -694,18 +695,18 @@ export function MemoryPanel({
           content !== null && (
             <dl ref={detailBodyRef} tabIndex={-1} className="space-y-4 outline-none">
               <div>
-                <dt className="text-meta text-content-tertiary">{t('更新于')}</dt>
+                <dt className="text-ui text-content-secondary">{t('更新于')}</dt>
                 <dd className="mt-0.5 text-ui">{updatedOn(open.updatedAt, t)}</dd>
               </div>
               <div>
-                <dt className="text-meta text-content-tertiary">{t('概要')}</dt>
+                <dt className="text-ui text-content-secondary">{t('概要')}</dt>
                 <dd className="mt-0.5 text-ui break-words">{content.summary}</dd>
               </div>
               {content.details.length > 0 && (
                 <div>
-                  <dt className="text-meta text-content-tertiary">{t('详情')}</dt>
+                  <dt className="text-ui text-content-secondary">{t('详情')}</dt>
                   <dd className="mt-1">
-                    <ul className="list-disc space-y-1 pl-5 text-ui break-words marker:text-content-tertiary">
+                    <ul className="list-disc space-y-1 pl-5 text-ui break-words marker:text-content-secondary">
                       {content.details.map((line, index) => (
                         <li key={`${index}-${line}`}>{line}</li>
                       ))}

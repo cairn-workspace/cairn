@@ -227,9 +227,9 @@ const DEFAULT_LABELS: OarInspectorShellPanelLabels = {
 };
 
 const STATE_CLASS: Record<OarShellConnectionState, string> = {
-  connecting: 'text-content-tertiary',
+  connecting: 'text-content-secondary',
   connected: 'text-running-text',
-  closed: 'text-content-tertiary',
+  closed: 'text-content-secondary',
   error: 'text-tint-fail-ink',
 };
 
@@ -314,13 +314,13 @@ export function OarInspectorShellPanel({
           />
           <span className="truncate">{labels.title}</span>
         </Button>
-        <span className="text-caption text-content-tertiary">
+        <span className="text-caption text-content-secondary">
           {open ? labels.collapse : labels.expand}
         </span>
         {(onSwitchToTui !== undefined || onReturnToGui !== undefined) && (
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             size="xs"
             data-testid="oar-handoff-toggle"
             disabled={handoffState === 'HANDOFF_DRAINING'}
@@ -373,7 +373,7 @@ export function OarInspectorShellPanel({
           {runners.length === 0 ? (
             <div
               data-testid="oar-shell-empty"
-              className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-tertiary"
+              className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-secondary"
             >
               {labels.emptyRunners}
             </div>

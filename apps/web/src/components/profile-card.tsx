@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider.js';
 import { SettingsHeader } from './settings-list.js';
 import { Button } from './ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DIALOG_TEXT_BUTTON } from './ui/dialog-shell.js';
+import { DIALOG_BUTTON } from './ui/dialog-shell.js';
 import { Input } from './ui/input.js';
 
 export function useEditorFocus<T extends HTMLElement>(editing: boolean) {
@@ -71,7 +71,7 @@ export function ProfileHeader({
       action={
         <Button
           ref={editRef}
-          variant="outline"
+          variant="secondary"
           aria-label={t('编辑名称')}
           title={t('编辑名称')}
           className={cn(
@@ -102,10 +102,10 @@ export function ProfileHeader({
                 if (event.key === 'Escape') setDraft(null);
               }}
             />
-            <Button className={DIALOG_PRIMARY_BUTTON} onClick={save}>
+            <Button variant="primary" className={DIALOG_BUTTON} onClick={save}>
               {t('保存')}
             </Button>
-            <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={() => setDraft(null)}>
+            <Button variant="secondary" className={DIALOG_BUTTON} onClick={() => setDraft(null)}>
               {t('取消')}
             </Button>
           </div>

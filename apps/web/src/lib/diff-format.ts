@@ -11,7 +11,7 @@ export const DIFF_LINE_SKIN = {
 
 /** Shared line-number gutter styling for diff rows. */
 export const DIFF_GUTTER_CLS =
-  'w-8 flex-none pr-2 text-right tabular-nums text-content-tertiary select-none';
+  'w-8 flex-none pr-2 text-right tabular-nums text-content-secondary select-none';
 
 /** Return the display prefix glyph (`+`, `−`, or empty) for a diff line kind. */
 export function diffLineGlyph(kind: 'add' | 'del' | 'remove' | 'context'): string {

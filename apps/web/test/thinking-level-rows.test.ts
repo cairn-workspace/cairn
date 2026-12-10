@@ -119,7 +119,7 @@ describe('frequently used model rows', () => {
     );
     expect(html).toContain('data-slot="card"');
     expect(html).toMatch(
-      /data-slot="card"[^>]*><div class="min-w-0"><div class="flex flex-col divide-y divide-border">/,
+      /data-slot="card"[^>]*><div class="min-w-0"><div class="flex flex-col divide-y divide-border-subtle">/,
     );
   });
 });

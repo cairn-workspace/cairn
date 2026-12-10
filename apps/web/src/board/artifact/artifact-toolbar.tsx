@@ -147,16 +147,16 @@ export function VersionHistory({
               <span className="text-ui text-foreground tabular-nums">
                 {relativeTime(version.createdAt, now, t)}
                 {version.id === currentId && (
-                  <span className="ml-1.5 text-meta text-content-tertiary">{t('当前')}</span>
+                  <span className="ml-1.5 text-ui text-content-secondary">{t('当前')}</span>
                 )}
               </span>
-              <span className="truncate text-meta text-content-tertiary tabular-nums">
+              <span className="truncate text-ui text-content-secondary tabular-nums">
                 {`${versionAuthor(version, t)} · ${versionLabel(version, t)}`}
               </span>
             </Button>
           </li>
         ))}
-        <li className="px-2 pt-3 text-meta text-content-tertiary">
+        <li className="px-2 pt-3 text-ui text-content-secondary">
           {t('每次改动都会存一版，旧版不会被覆盖。')}
         </li>
       </ol>
@@ -190,7 +190,7 @@ export function OldVersionBar({
       </span>
       {!readOnly && (
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           data-testid="artifact-version-restore"
           disabled={restoring}

@@ -42,7 +42,7 @@ export function QuestionReceipt({
       >
         {lines.map(({ question, answer }, n) => (
           <div key={n} className={cn('flex min-w-0 flex-col items-end gap-1', MESSAGE_COL_MAX_CLS)}>
-            <p className="m-0 flex max-w-full min-w-0 items-baseline gap-1 text-meta text-content-tertiary">
+            <p className="m-0 flex max-w-full min-w-0 items-baseline gap-1 text-ui text-content-secondary">
               <span className="flex-none">{answer === '' ? unanswered : t('回答')} ·</span>
               <span
                 data-testid="chief-question-receipt-question"
@@ -74,13 +74,13 @@ export function QuestionReceipt({
             <span key={n} className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5">
               <span
                 data-testid="chief-question-receipt-question"
-                className="text-ui text-content-tertiary [&_p]:m-0 [&_p]:inline"
+                className="text-ui text-content-secondary [&_p]:m-0 [&_p]:inline"
               >
                 <ChatMarkdown text={question.question} />
               </span>
               <span
                 data-testid="chief-question-receipt-answer"
-                className="text-ui text-content-tertiary"
+                className="text-ui text-content-secondary"
               >
                 {unanswered}
               </span>
@@ -106,7 +106,7 @@ export function ApprovalAnswered({ item }: { item: ChiefQuestionItem }) {
         card={approvalCardOf(question, t)}
         status={expired ? t('已过期') : t('已取消')}
         outcome={expired ? 'expired' : 'cancelled'}
-        icon={<Ban strokeWidth={1.75} className="size-4 text-content-tertiary" />}
+        icon={<Ban strokeWidth={1.75} className="size-4 text-content-secondary" />}
       />
     );
   }
@@ -132,7 +132,7 @@ export function ApprovalAnswered({ item }: { item: ChiefQuestionItem }) {
       card={approvalCardOf(question, t)}
       status={status}
       outcome={index === 0 ? 'approved' : declined ? 'declined' : 'answered'}
-      icon={<Icon strokeWidth={1.75} className="size-4 text-content-tertiary" />}
+      icon={<Icon strokeWidth={1.75} className="size-4 text-content-secondary" />}
     />
   );
 }

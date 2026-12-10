@@ -6,7 +6,7 @@ import { useBackupMutations, useServerBackup } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '../components/ui/empty.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
@@ -268,13 +268,13 @@ export function BackupSettingsSection() {
                   <Button
                     variant="link"
                     size="sm"
-                    className="h-auto p-0 text-meta text-content-secondary"
+                    className="h-auto p-0 text-ui text-content-secondary"
                     onClick={() => setReasonOpen((open) => !open)}
                   >
                     {reasonOpen ? t('收起原因') : t('查看原因')}
                   </Button>
                   {reasonOpen && (
-                    <span className="mt-1 block font-mono text-meta text-content-tertiary">
+                    <span className="mt-1 block font-mono text-ui text-content-secondary">
                       {statusLine.detail}
                     </span>
                   )}
@@ -284,7 +284,7 @@ export function BackupSettingsSection() {
           }
         >
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="min-w-24 pointer-coarse:h-11"
             disabled={busy}
@@ -305,7 +305,7 @@ export function BackupSettingsSection() {
           info={t('导出所有对话、任务、附件和配置到本地文件（不含密钥文件）')}
         >
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="min-w-24 pointer-coarse:h-11"
             disabled={busy}
@@ -318,7 +318,7 @@ export function BackupSettingsSection() {
 
         <SettingsRow label={t('导入数据')}>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="min-w-24 pointer-coarse:h-11"
             disabled={busy}
@@ -351,7 +351,7 @@ export function BackupSettingsSection() {
       {historyOpen && snapshots.length > 0 && (
         <SettingsCard>
           <div
-            className="flex flex-col divide-y divide-border px-4 py-1"
+            className="flex flex-col divide-y divide-border-subtle px-4 py-1"
             data-testid="backup-history-list"
           >
             {snapshots.map((snapshot) => (
@@ -364,7 +364,7 @@ export function BackupSettingsSection() {
                   <span className="text-ui text-foreground tabular-nums">
                     {formatBackupTime(snapshot.createdAt, locale, t)}
                   </span>
-                  <span className="text-meta text-content-tertiary tabular-nums">
+                  <span className="text-ui text-content-secondary tabular-nums">
                     {snapshotKindLabel(snapshot.kind, t)} · {formatBackupSize(snapshot.sizeBytes)}
                   </span>
                 </div>
@@ -398,8 +398,8 @@ export function BackupSettingsSection() {
                 {t('取消')}
               </Button>
               <Button
-                variant="outline"
-                className={DIALOG_PRIMARY_BUTTON}
+                variant="secondary"
+                className={DIALOG_BUTTON}
                 disabled={mutations.restore.isPending}
                 data-testid="backup-restore-confirm"
                 onClick={handleRestoreConfirm}
@@ -440,8 +440,8 @@ export function BackupSettingsSection() {
                 {t('取消')}
               </Button>
               <Button
-                variant="outline"
-                className={DIALOG_PRIMARY_BUTTON}
+                variant="secondary"
+                className={DIALOG_BUTTON}
                 disabled={isImporting}
                 data-testid="backup-import-confirm"
                 onClick={handleImportConfirm}

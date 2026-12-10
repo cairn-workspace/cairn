@@ -15,7 +15,7 @@ import { QueryBoundary } from '../components/query-state.js';
 import { SETTINGS_ROW_CLS } from '../components/settings-list.js';
 import { AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DIALOG_TEXT_BUTTON } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -189,7 +189,7 @@ export function SecretsPage() {
               aria-hidden
               className={cn(
                 SETTINGS_ROW_CLS,
-                'min-h-10 text-meta text-content-tertiary max-sm:hidden',
+                'min-h-10 text-ui text-content-secondary max-sm:hidden',
               )}
             >
               <span className={COLUMNS_CLS}>
@@ -199,7 +199,7 @@ export function SecretsPage() {
               </span>
             </div>
           ) : (
-            <div className={cn(SETTINGS_ROW_CLS, 'text-ui text-content-tertiary')}>
+            <div className={cn(SETTINGS_ROW_CLS, 'text-ui text-content-secondary')}>
               <span className="min-w-0 truncate">
                 {t('没有名称包含「{q}」的条目', { q: query.trim() })}
               </span>
@@ -235,7 +235,7 @@ export function SecretsPage() {
                       {secret.name}
                     </span>
                     {detail !== '' && (
-                      <span title={detail} className="truncate text-meta text-content-tertiary">
+                      <span title={detail} className="truncate text-ui text-content-secondary">
                         {detail}
                       </span>
                     )}
@@ -250,17 +250,17 @@ export function SecretsPage() {
                         {envValue}
                       </span>
                     ) : isEnv ? (
-                      <span data-testid="secret-value" className="text-ui text-content-tertiary">
+                      <span data-testid="secret-value" className="text-ui text-content-secondary">
                         {t('空值')}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 text-ui text-content-tertiary">
+                      <span className="inline-flex items-center gap-1.5 text-ui text-content-secondary">
                         <Lock aria-hidden strokeWidth={1.75} className="size-4 flex-none" />
                         {t('机密')}
                       </span>
                     )}
                   </span>
-                  <span className="truncate text-meta text-content-tertiary max-sm:col-start-1 max-sm:row-start-3">
+                  <span className="truncate text-ui text-content-secondary max-sm:col-start-1 max-sm:row-start-3">
                     {secret.updatedAt == null ? t('较早') : relativeTime(secret.updatedAt, now, t)}
                   </span>
                   <span className="flex justify-end max-sm:col-start-2 max-sm:row-span-3 max-sm:row-start-1">
@@ -274,7 +274,7 @@ export function SecretsPage() {
                                 variant="ghost"
                                 size="icon-sm"
                                 data-testid="secret-menu"
-                                className="text-content-tertiary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
+                                className="text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
                               />
                             }
                           />
@@ -325,7 +325,7 @@ export function SecretsPage() {
       </QueryBoundary>
       <p
         data-testid="secrets-precedence-note"
-        className="m-0 mt-3 flex items-center gap-1.5 text-meta text-content-tertiary"
+        className="m-0 mt-3 flex items-center gap-1.5 text-ui text-content-secondary"
       >
         <span>{t('项目里的同名条目优先于团队条目')}</span>
         <InfoTip
@@ -362,15 +362,15 @@ export function SecretsPage() {
         footer={
           <>
             <Button
-              variant="ghost"
-              className={cn(DIALOG_TEXT_BUTTON, 'pointer-coarse:h-11')}
+              variant="secondary"
+              className={cn(DIALOG_BUTTON, 'pointer-coarse:h-11')}
               onClick={() => setConverting(null)}
             >
               {t('取消')}
             </Button>
             <Button
-              variant="outline"
-              className={cn(DIALOG_PRIMARY_BUTTON, 'pointer-coarse:h-11')}
+              variant="secondary"
+              className={cn(DIALOG_BUTTON, 'pointer-coarse:h-11')}
               onClick={convert}
               data-testid="secret-convert-confirm"
             >

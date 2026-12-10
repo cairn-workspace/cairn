@@ -87,11 +87,10 @@ describe('pick 3: labelled Button press dips to 0.97', () => {
       /@media \(prefers-reduced-motion: no-preference\) and \(pointer: fine\) \{([\s\S]*?)\n\}\n/,
     )?.[1] ?? '';
 
-  test('the press rule scales the four labelled variants only', () => {
+  test('the press rule scales the three labelled variants only', () => {
     expect(pressBlock).toContain('scale: 0.97');
-    expect(pressBlock).toContain('[data-variant="default"]');
+    expect(pressBlock).toContain('[data-variant="primary"]');
     expect(pressBlock).toContain('[data-variant="secondary"]');
-    expect(pressBlock).toContain('[data-variant="outline"]');
     expect(pressBlock).toContain('[data-variant="destructive"]');
     expect(pressBlock).not.toContain('[data-variant="ghost"]');
     expect(pressBlock).not.toContain('[data-variant="link"]');

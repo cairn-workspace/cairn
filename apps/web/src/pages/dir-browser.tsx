@@ -21,10 +21,10 @@ const RECENT_MAX = 6;
 const LIST_ROW_CLS =
   'flex h-8 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-menu-item) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) hover:text-foreground data-selected:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
 
-const LIST_GROUP_CLS = 'px-2.5 pt-2 pb-1 text-caption font-medium text-content-tertiary';
+const LIST_GROUP_CLS = 'px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary';
 
 const CRUMB_CLS =
-  'h-auto max-w-40 cursor-pointer truncate px-1 py-0.5 text-meta font-normal text-muted-foreground hover:text-foreground aria-[current=location]:font-medium aria-[current=location]:text-foreground';
+  'h-auto max-w-40 cursor-pointer truncate px-1 py-0.5 text-ui font-normal text-muted-foreground hover:text-foreground aria-[current=location]:font-medium aria-[current=location]:text-foreground';
 
 const ROW_NAME_CLS =
   'h-auto min-w-0 flex-1 cursor-pointer justify-start gap-0 px-0 py-1 text-ui font-normal hover:bg-transparent dark:hover:bg-transparent';
@@ -129,13 +129,13 @@ function FolderList({
 
   return (
     <>
-      <div className="-mx-2.5 -mt-2.5 mb-1 flex h-10 items-center gap-2 border-b border-border px-3 text-content-tertiary">
+      <div className="-mx-2.5 -mt-2.5 mb-1 flex h-10 items-center gap-2 border-b border-border px-3 text-content-secondary">
         <Search className="size-4 flex-none" />
         <Input
           autoFocus
           aria-label={t('查找文件夹或粘贴路径')}
           placeholder={t('查找文件夹或粘贴路径…')}
-          className="h-auto flex-1 rounded-none border-none bg-transparent -ml-0.5 py-0 pr-0 pl-0.5 text-ui text-foreground shadow-none ring-0 placeholder:text-content-tertiary focus-visible:border-transparent focus-visible:ring-0! focus-visible:outline-none md:text-ui dark:bg-transparent"
+          className="h-auto flex-1 rounded-none border-none bg-transparent -ml-0.5 py-0 pr-0 pl-0.5 text-ui text-foreground shadow-none ring-0 placeholder:text-content-secondary focus-visible:border-transparent focus-visible:ring-0! focus-visible:outline-none md:text-ui dark:bg-transparent"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -181,11 +181,11 @@ function FolderList({
                 >
                   <Folder aria-hidden="true" className="size-5 flex-none text-icon" />
                   <span className="flex-none">{baseName(folder.path)}</span>
-                  <span className="ml-auto min-w-0 truncate pl-3 text-meta text-content-tertiary">
+                  <span className="ml-auto min-w-0 truncate pl-3 text-ui text-content-secondary">
                     {folder.path}
                   </span>
                   {folder.git && (
-                    <span className="inline-flex h-4.5 flex-none items-center rounded-(--cds-radius-sm) px-1.5 text-caption text-content-tertiary ring-1 ring-border ring-inset">
+                    <span className="inline-flex h-4.5 flex-none items-center rounded-(--cds-radius-sm) px-1.5 text-caption text-content-secondary ring-1 ring-border ring-inset">
                       git
                     </span>
                   )}
@@ -195,7 +195,7 @@ function FolderList({
           </div>
         ))}
         {groups.length === 0 && typedPath === null && (
-          <Empty className="flex-none items-start justify-start px-2.5 py-2 text-left text-meta text-content-tertiary">
+          <Empty className="flex-none items-start justify-start px-2.5 py-2 text-left text-ui text-content-secondary">
             {q === '' ? t('暂无用过的文件夹') : t('没有匹配的文件夹')}
           </Empty>
         )}
@@ -291,7 +291,7 @@ function FolderTree({ onPick, onBack }: { onPick: (path: string) => void; onBack
             <Button
               variant="ghost"
               size="icon-xs"
-              className="flex-none self-start text-content-tertiary"
+              className="flex-none self-start text-content-secondary"
               onClick={onBack}
             />
           }
@@ -351,7 +351,7 @@ function FolderTree({ onPick, onBack }: { onPick: (path: string) => void; onBack
                   <span className="truncate">{entry.name}</span>
                   {entry.git && (
                     <span
-                      className="ml-1 inline-flex flex-none items-center gap-1 text-caption text-content-tertiary"
+                      className="ml-1 inline-flex flex-none items-center gap-1 text-caption text-content-secondary"
                       role="img"
                       aria-label={t('git 仓库')}
                     >
@@ -361,7 +361,7 @@ function FolderTree({ onPick, onBack }: { onPick: (path: string) => void; onBack
                   )}
                 </Button>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="xs"
                   className={PICK_CLS}
                   onClick={() => onPick(child)}
@@ -394,7 +394,7 @@ function FolderTree({ onPick, onBack }: { onPick: (path: string) => void; onBack
         <Button
           variant="ghost"
           size="xs"
-          className="h-7 justify-start px-1.5 text-meta font-normal text-content-tertiary aria-pressed:text-foreground"
+          className="h-7 justify-start px-1.5 text-ui font-normal text-content-secondary aria-pressed:text-foreground"
           aria-pressed={showDotfiles}
           onClick={() => setShowDotfiles((v) => !v)}
         >
@@ -402,9 +402,9 @@ function FolderTree({ onPick, onBack }: { onPick: (path: string) => void; onBack
         </Button>
         {currentPath !== null && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="xs"
-            className="h-7 px-2 text-meta"
+            className="h-7 px-2 text-ui"
             onClick={() => onPick(currentPath)}
           >
             {t('选择当前文件夹')}

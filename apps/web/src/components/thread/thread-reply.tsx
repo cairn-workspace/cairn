@@ -61,7 +61,7 @@ export function ThreadReply({ delivery, onSend, autoFocus, className }: ThreadRe
     <InputGroup
       data-slot="thread-reply"
       className={cn(
-        'h-auto has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:bg-input/30',
+        'h-auto has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:bg-border-strong/30',
         className,
       )}
     >
@@ -82,7 +82,7 @@ export function ThreadReply({ delivery, onSend, autoFocus, className }: ThreadRe
       <InputGroupAddon align="block-end" className="justify-between gap-2 pt-0">
         <span
           data-state={state}
-          className="min-w-0 truncate text-meta font-normal text-content-tertiary data-[state=failed]:text-destructive"
+          className="min-w-0 truncate text-ui font-normal text-content-secondary data-[state=failed]:text-destructive"
         >
           {note}
         </span>
@@ -91,7 +91,7 @@ export function ThreadReply({ delivery, onSend, autoFocus, className }: ThreadRe
           trigger={
             <InputGroupButton
               size="icon-xs"
-              variant="default"
+              variant="primary"
               disabled={text === '' || state === 'sending'}
               onClick={submit}
             />

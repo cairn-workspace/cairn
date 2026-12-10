@@ -103,7 +103,7 @@ test('expired Antigravity card shows primary Sign in again, starts Google sign-i
   const signInBtn = detail.getByTestId('subscription-sign-in-again');
   await expect(signInBtn).toBeVisible();
   await expect(signInBtn).toHaveText('重新登录');
-  await expect(signInBtn).toHaveAttribute('data-variant', 'default');
+  await expect(signInBtn).toHaveAttribute('data-variant', 'primary');
 
   await signInBtn.click();
   const dialog = page.getByRole('dialog', { name: '重新登录 Antigravity' });

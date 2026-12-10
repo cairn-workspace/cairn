@@ -112,7 +112,7 @@ function CandidateList({
   return (
     <div
       data-testid="skill-candidates"
-      className="max-h-80 overflow-y-auto rounded-md border border-border bg-card dark:bg-input/30"
+      className="max-h-80 overflow-y-auto rounded-md border border-border bg-card dark:bg-border-strong/30"
     >
       <label
         htmlFor="skill-candidate-all"
@@ -160,18 +160,16 @@ function CandidateList({
               <span className="flex items-baseline gap-2">
                 <span className="truncate text-ui text-foreground">{c.id}</span>
                 {c.subtitle != null && c.subtitle !== '' && (
-                  <span className="truncate font-mono text-caption text-content-tertiary">
+                  <span className="truncate font-mono text-caption text-content-secondary">
                     {c.subtitle}
                   </span>
                 )}
                 {reason !== null && (
-                  <span className="shrink-0 text-meta text-content-tertiary">{reason}</span>
+                  <span className="shrink-0 text-ui text-content-secondary">{reason}</span>
                 )}
               </span>
               {c.description !== null && (
-                <span className="line-clamp-2 text-meta text-content-secondary">
-                  {c.description}
-                </span>
+                <span className="line-clamp-2 text-ui text-content-secondary">{c.description}</span>
               )}
               {error !== undefined && <ErrorLine error={error} />}
             </span>
@@ -441,7 +439,7 @@ export function SkillImportDialog({
                 {shownComputers.length === 0 ? (
                   <Empty
                     data-testid="skill-candidates-empty"
-                    className="flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+                    className="flex-none items-start justify-start p-0 text-left text-ui text-content-secondary"
                   >
                     {computerCandidates.length === 0
                       ? t('执行机上没有可导入的技能。')
@@ -459,12 +457,12 @@ export function SkillImportDialog({
               </>
             ) : tab === 'github' ? (
               connectionPending ? (
-                <p className="text-meta text-content-tertiary">{t('正在检查 GitHub 连接…')}</p>
+                <p className="text-ui text-content-secondary">{t('正在检查 GitHub 连接…')}</p>
               ) : !connected ? (
                 <div className="flex flex-col gap-2">
                   {!signInOff ? (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       data-testid="skill-github-connect"
                       className={`${FORM_CONTROL_CLS} w-full`}
                       onClick={startGithubAuth}
@@ -473,7 +471,7 @@ export function SkillImportDialog({
                     </Button>
                   ) : null}
                   {signInOff && (
-                    <p className="text-meta text-content-tertiary">
+                    <p className="text-ui text-content-secondary">
                       {t('当前实例未配置 GitHub 授权，可切到「路径或链接」粘贴公开仓库地址。')}
                     </p>
                   )}
@@ -508,7 +506,7 @@ export function SkillImportDialog({
                     popupTestId="github-picker"
                     trigger={
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         data-testid="skill-github-repo-picker"
                         className={`${FORM_CONTROL_CLS} w-full justify-between px-2.5 font-normal`}
                       />
@@ -516,7 +514,7 @@ export function SkillImportDialog({
                     triggerContent={
                       <>
                         {githubRepo === '' ? (
-                          <span className="text-content-tertiary">{t('选择 GitHub 仓库')}</span>
+                          <span className="text-content-secondary">{t('选择 GitHub 仓库')}</span>
                         ) : (
                           <span className="truncate">{githubRepo}</span>
                         )}
@@ -543,7 +541,7 @@ export function SkillImportDialog({
                       (live && reposQ.isError) || grantReposUrl !== null ? (
                         <>
                           {live && reposQ.isError && (
-                            <div className="text-meta text-destructive" role="alert">
+                            <div className="text-ui text-destructive" role="alert">
                               {t('暂时无法加载 GitHub 仓库列表，请稍后重试。')}
                             </div>
                           )}
@@ -581,14 +579,14 @@ export function SkillImportDialog({
                       ) : githubCandidatesQ.isPending && live ? (
                         <p
                           data-testid="skill-github-loading"
-                          className="text-meta text-content-tertiary"
+                          className="text-ui text-content-secondary"
                         >
                           {t('正在扫描仓库里的技能…')}
                         </p>
                       ) : shownGithub.length === 0 ? (
                         <Empty
                           data-testid="skill-candidates-empty"
-                          className="flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+                          className="flex-none items-start justify-start p-0 text-left text-ui text-content-secondary"
                         >
                           {githubCandidates.length === 0
                             ? t('这个仓库里没有找到 SKILL.md。')
@@ -604,7 +602,7 @@ export function SkillImportDialog({
                             onSelectAll={selectAll}
                           />
                           {githubCandidatesQ.data?.truncated === true && (
-                            <p className="text-meta text-content-tertiary">
+                            <p className="text-ui text-content-secondary">
                               {t('仅显示前 50 个技能，其余可切到「路径或链接」指定子目录导入。')}
                             </p>
                           )}

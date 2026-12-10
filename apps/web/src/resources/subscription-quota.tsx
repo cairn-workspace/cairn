@@ -289,7 +289,7 @@ function QuotaReadings({
               <div
                 key={window.name}
                 data-testid="subscription-quota-window"
-                className="settings-row col-span-full grid min-h-11 min-w-0 grid-cols-subgrid items-center gap-x-2 py-2 text-meta tabular-nums"
+                className="settings-row col-span-full grid min-h-11 min-w-0 grid-cols-subgrid items-center gap-x-2 py-2 text-ui tabular-nums"
               >
                 <span
                   data-testid="subscription-quota-name"
@@ -329,7 +329,7 @@ function QuotaReadings({
                   <span
                     data-testid="subscription-quota-reset"
                     title={windowReset}
-                    className="flex-none whitespace-nowrap text-caption text-content-tertiary"
+                    className="flex-none whitespace-nowrap text-caption text-content-secondary"
                   >
                     {`· ${windowReset}`}
                   </span>
@@ -344,7 +344,7 @@ function QuotaReadings({
             <div
               key={balance.currency}
               data-testid="subscription-quota-balance"
-              className="settings-row flex min-h-11 items-center justify-between gap-2 py-2 text-meta tabular-nums"
+              className="settings-row flex min-h-11 items-center justify-between gap-2 py-2 text-ui tabular-nums"
             >
               <span className="text-content-secondary">{t('余额')}</span>
               <span className="text-foreground">{formatBalance(balance)}</span>

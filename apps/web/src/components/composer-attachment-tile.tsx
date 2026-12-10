@@ -154,7 +154,7 @@ export function ComposerAttachmentTile({
             <span
               className={cn(
                 'min-w-0 truncate text-caption',
-                uploading ? 'text-content-tertiary' : 'text-foreground',
+                uploading ? 'text-content-secondary' : 'text-foreground',
               )}
             >
               {name}

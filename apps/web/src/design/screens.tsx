@@ -87,12 +87,12 @@ function Screen({
     <figure className="m-0 overflow-hidden rounded-(--radius-card) bg-card shadow-(--e1)">
       <figcaption className="flex items-center gap-3 border-b border-border px-5 py-3">
         <span className="text-ui font-medium text-foreground">{title}</span>
-        <span className="min-w-0 flex-auto truncate text-meta text-content-tertiary">{parts}</span>
+        <span className="min-w-0 flex-auto truncate text-ui text-content-secondary">{parts}</span>
         <a
           href={url}
           target="_blank"
           rel="noreferrer"
-          className="flex flex-none items-center gap-1 text-meta text-content-secondary no-underline hover:text-foreground"
+          className="flex flex-none items-center gap-1 text-ui text-content-secondary no-underline hover:text-foreground"
         >
           Open
           <ExternalLink width={12} height={12} />

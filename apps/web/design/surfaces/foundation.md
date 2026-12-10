@@ -32,10 +32,10 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | V3 | No gradients, neon glows, heavy shadows, gradient text, frosted blur panels, decorative blobs or emoji as icons or labels. | M `test/anti-slop-foundations.test.ts` |
 | V4 | No box-in-box, nested cards or extra dividers: a list is rows in one divided `ListCard`, group with space instead of lines; one card corner per page. | H |
 | V5 | ~90% neutral surfaces and ink; one accent (ochre) for waiting-on-you, focus ring, enabled send and on-switch, plus green running dot and rust failure (exceptions: task tint, count badge, PR state, chart series). | H |
-| V6 | One primary action per screen, the `primary` Button; card actions are text links; sibling settings actions share `outline`. | M `e2e/settings-routing.spec.ts` |
+| V6 | One primary action per screen: `variant="primary"` on the action that moves the main task forward; banners and cards beside the conversation, settings rows and dialog Cancel use `secondary`; card actions are text links. | M `e2e/a11y-axe.spec.ts` (P3 V6 step), `e2e/settings-routing.spec.ts` |
 | V8 | Spacing stays on the 4px grid (4/8/12/16/24 steps via tokens and the Tailwind scale) plus the 2px and 6px half steps; gaps never use 10px or 14px; the frontmatter padding tokens and pristine vendored shadcn files are the named exceptions; arbitrary pixel spacing only shrinks. | M `test/design-vocabulary-rules.test.ts` (V8); H |
 | V11 | A project carries no colour: its chosen icon or a name-derived neutral glyph; only a person's `SeededAvatar` may be a tinted letter. | M `test/anti-slop-foundations.test.ts` |
-| V13 | Type budget: sizes from the token steps, at most 6 per screen; at most 3 font weights; at most 9 size and weight pairs. | H |
+| V13 | Type budget: sizes come from the seven steps (`text-greeting` 32, `text-title` 18, `text-body` 16, `text-reply` 16 on the prose line, `text-ui` 14, `text-code` 13, `text-caption` 12), at most 6 per screen; at most 3 font weights; at most 9 size and weight pairs. | H |
 | V14 | Icon uniformity: lucide stroke 1.75, sizes 16, 20 or 22px by role. | H |
 | V16 | No texture or gradient on surfaces; ink grain only on the brand spiral. | M `test/anti-slop-foundations.test.ts` |
 | V20 | An object list is rows in one card, not a grid of identical cards; the results panel's preview row is the exception. | H |
@@ -58,7 +58,8 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | A8 | WCAG 2.2 target size (SC 2.5.8): interactive controls outside inline prose links measure at least 24 by 24 CSS pixels on desktop and 44 by 44 on touch (`pointer: coarse`), a small control widening its hit area with an `after:` inset; the usage heatmap day cells are exempt. | H |
 | A9 | WCAG 2.2 focus not obscured (SC 2.4.11): tabbed controls are not covered by sticky headers, docked composers or overlays. | H |
 | A10 | Drag-reorderable lists keep pointer drag and keyboard reordering (Space + arrow keys on the row or drag handle) without extra hover up/down move buttons (owner decision 2026-11-27). | M `e2e/providers-order.spec.ts` |
-| V32 | Titles are 18px at 600, body 16px and UI text 14px at 400 or 500; text has two inks, primary `ink` and secondary `ink-2` (light `#181818`/`#545454`, dark `#ededed`/`#b0b0b0`), besides the V5 role colours. | H |
+| V32 | Titles are `text-title` 18px at 600, body `text-body` 16px, UI text `text-ui` 14px at 400 or 500. Reading text has two inks, `ink` and `ink-2` (light `#181818`/`#545454`, dark `#ededed`/`#b0b0b0`), 4.5:1 on every surface; `ink-3` (`text-content-faint`) marks disabled controls and decoration only; ochre text is `accent-text`. | H |
+| V38 | Buttons have three tiers: `primary` (opt-in ink fill), `secondary` (the default: tonal fill with a `border` hairline) and `ghost` (text only); `destructive` and `link` are roles. Retired names (`outline`, `default`, `DIALOG_TEXT_BUTTON`, `content-tertiary`, `content-dim`, `text-meta`, `text-heading`, `border-input` and their kin) never return. | M `test/design-tokens.test.ts` (V38) |
 | V33 | Radii scale with component size from tokens (6px compact rows and inline code, 8px controls/items, 12px cards/sheets, 14px menus/composer, 18px bubbles; concentric outer = inner + padding; zero arbitrary pixel radii). | H |
 | V34 | A count badge is caption size at 600 in tabular figures and caps at `99+` (`BadgeCount`). | M `test/design-vocabulary-rules.test.ts` (V34) |
 | V37 | A media frame holds its aspect ratio before it loads (`aspect-square` thumbnails and avatars, `aspect-[16/10]` screens, `aspect-[1/1.414]` pages), so loading never resizes it. | H |
@@ -77,18 +78,19 @@ Keyboard-first self-hosted engineering workbench styled after Paper/stone calm: 
 
 - Layers: sheet = canvas = page & --sidebar-surface (#f5f4f0 light / #1f201f dark), card & popover elevated cleanly with 1px CSS --hairline line border rings.
 - Shadows: --e1 = 1px line ring (no drop shadow); --e2 = popover/pill pool + --elevated-ring; --e3 = dialog/drawer shadow + --dialog-ring; dedicated composer/panel tokens (--shadow-composer, --shadow-jump, --panel-shadow, --shadow-popover, --dialog-shadow).
-- Text inks: ink (#181818 / #ededed) for primary reading, ink-2 (#545454 / #b0b0b0) for secondary prose, ink-3 & ink-4 for muted metadata and decorative/dim icons.
+- Text inks: `ink` (`--foreground`, #181818 / #ededed) for titles, body and labels; `ink-2` (`--text-secondary` / `text-content-secondary`, #545454 / #b0b0b0) for meta, status, timestamps and icons (`--icon` = ink-2); `ink-3` (`--text-faint` / `text-content-faint`, #807f7a / #777672, at least 3:1 on canvas, sheet, card, popover and secondary) only for disabled controls and decoration (aria-hidden separators, inactive glyphs, chart gridlines), never for text the user must read. Ochre text uses `--accent-text` (#855700 / #ebb550); `--card-button` stays the ochre fill.
+- Borders: `--border-subtle` (`border-border-subtle`, `divide-border-subtle`; 7% black / 6% white) for row dividers inside a list or card and menu separators; `--border` for container edges (cards, panels, popovers, pane splits); `--border-strong` (`border-border-strong`, #b8b7b3 / #676867) for form fields (input, textarea, select trigger).
 - Focus & Semantic Roles: --focus-ring (ochre, --focus-width) on focusable controls and inputs (aria-invalid switches to destructive). Accent = waiting/attention only (--waiting-ink, --badge-attention, --count-badge). Primary actions use primary (ink), never ochre. Every status pairs glyph + semantic tint (tint-working, tint-wait, tint-quiet, tint-fail, --pr-open, --pr-pending, --pr-failed, --pr-merged) + label.
 
 ## Typography
 
 - Serif voice (shadcn.css): Source Serif 4 (--font-serif) reserved for voice-title, voice-greeting, and voice-response.
 - UI Sans & Mono: Instrument Sans (--font-sans) everywhere else with OS default font smoothing (no -webkit-font-smoothing override); mono code uses --font-mono. Self-hosted in public/fonts (font-display: swap, preloaded in index.html and design.html).
-- Type scale & weights: Tailwind steps text-greeting, text-page, text-brand, text-heading, text-card-title, text-ui, text-meta, text-code, text-caption. Weights: 400 body (font-normal), 500 emphasis, 600 titles (font-title, --title-weight, never >= 800). Completed task titles step down to 400 + ink-2.
+- Type scale & weights: Tailwind steps `text-greeting` (display 32), `text-title` (18, weight from `font-title`; the wordmark adds `leading-none`), `text-body` (16), `text-reply` (16 on the 28/15 prose line), `text-ui` (14), `text-code` (13), `text-caption` (12), plus `code-block`, `code-lang` and `md-h1` (= `--type-title`). Weights: 400 body (font-normal), 500 emphasis, 600 titles (font-title, --title-weight, never >= 800). Completed task titles step down to 400 + ink-2.
 
 ## Layout, Spacing, A11y & Copy
 
-- 4px grid (V8): spacing/padding tokens live in apps/web/DESIGN.md frontmatter (card-padding, column-gap, board-padding, header-height 56px, sidebar-width 220px). Full viewport heights use dvh; gate hover styles with @media (hover: hover).
+- 4px grid (V8): spacing/padding tokens live in apps/web/DESIGN.md frontmatter (card-padding, column-gap, board-padding, header-height 56px, sidebar-width 256px). Full viewport heights use dvh; gate hover styles with @media (hover: hover).
 - Accessibility: route changes move focus to heading, set document.title, keep aria-current; settled replies announce via role="status" (errors via role="alert"); dialogs share dialog-shell.tsx / alert-dialog-shell.tsx trap + restore; form errors bind aria-invalid + aria-describedby.
 - Copy: zh source is authoritative (src/i18n/en.ts + CONTEXT.md); verb-first buttons (保存, 删除任务, never 确定); destructive confirmations state action and irreversibility (确定删除该任务？此操作不可撤销。); format English plurals/dates with Intl.
 

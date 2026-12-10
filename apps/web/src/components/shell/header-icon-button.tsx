@@ -19,7 +19,7 @@ export function HeaderIconButton({
       data-slot="header-icon-button"
       aria-pressed={active}
       className={cn(
-        'relative size-7.5 text-content-tertiary hover:text-foreground',
+        'relative size-7.5 text-content-secondary hover:text-foreground',
         active && 'bg-muted text-foreground',
         className,
       )}

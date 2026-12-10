@@ -21,7 +21,7 @@ attachment.tsx           # shadcn Attachment family for attachment cards
 avatar.tsx               # pristine registry Avatar; consumers use seeded-avatar.tsx instead
 badge.tsx                # count / label pill (task status uses status-chip.tsx)
 bubble.tsx               # shadcn Bubble family for chat-stream message bubbles
-button.tsx               # primary CTA = default tier, type="button" default, flat press
+button.tsx               # tiers primary (opt-in) / secondary (default) / ghost + roles destructive, link; type="button" default, flat press
 card.tsx                 # pristine layout shell only; visual cards use SettingsCard or per-face classes
 checkbox.tsx             # Base UI checkbox (indeterminate dash); never bare <input type="checkbox">
 collapsible.tsx          # Base UI Collapsible (registryDependency of trace.tsx)

@@ -124,12 +124,12 @@ export function LocalProviderImportCard({
                 />
                 <label
                   htmlFor={id}
-                  className={cn('min-w-0 flex-1 truncate', !selectable && 'text-content-tertiary')}
+                  className={cn('min-w-0 flex-1 truncate', !selectable && 'text-content-secondary')}
                 >
                   {row.label}
                 </label>
                 {reason !== null && (
-                  <span className="flex-none text-meta text-content-tertiary">{reason}</span>
+                  <span className="flex-none text-ui text-content-secondary">{reason}</span>
                 )}
               </li>
             );
@@ -142,7 +142,7 @@ export function LocalProviderImportCard({
       )}
       <div className="ml-auto flex items-center gap-2">
         <Button
-          variant="outline"
+          variant="secondary"
           data-testid="local-provider-import-choose"
           disabled={importing}
           onClick={() => {

@@ -21,11 +21,7 @@ import { MachineIcon, machineDisplayName } from '../components/machine-label.js'
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -72,7 +68,7 @@ function StatusDot({ online, className }: { online: boolean; className?: string 
       data-online={online}
       className={cn(
         'grow-light block size-1.5 flex-none rounded-full',
-        online ? 'bg-running' : 'rounded-full border border-content-tertiary bg-background',
+        online ? 'bg-running' : 'rounded-full border border-content-secondary bg-background',
         className,
       )}
     />
@@ -126,7 +122,7 @@ export function MachineChip({
           onClick={onToggle}
           data-testid="machines-button"
           className={cn(
-            'relative text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
+            'relative text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
             round &&
               'size-11.5 rounded-full bg-popover text-foreground shadow-(--e2) hover:bg-popover dark:hover:bg-popover aria-pressed:bg-(--hover-1) dark:aria-pressed:bg-(--hover-1)',
           )}
@@ -145,7 +141,7 @@ export function MachineChip({
             fleet.online === 0
               ? cn(
                   'rounded-full border bg-background',
-                  fleet.offline > 0 ? 'border-destructive' : 'border-content-tertiary',
+                  fleet.offline > 0 ? 'border-destructive' : 'border-content-secondary',
                 )
               : fleet.offline > 0
                 ? 'bg-destructive'
@@ -212,13 +208,14 @@ function RenameMachineDialog({
       size="s"
       footer={
         <>
-          <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={onClose}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={onClose}>
             {t('取消')}
           </Button>
           <Button
+            variant="primary"
             type="submit"
             form={RENAME_FORM}
-            className={DIALOG_PRIMARY_BUTTON}
+            className={DIALOG_BUTTON}
             disabled={unchanged || patchMachine.isPending}
           >
             {t('保存')}
@@ -295,7 +292,7 @@ const LINE_INK: Record<CardLine['kind'], string> = {
   busy: 'text-content-secondary',
   wait: 'text-(--waiting-ink)',
   fail: 'text-destructive',
-  quiet: 'text-content-tertiary',
+  quiet: 'text-content-secondary',
 };
 
 /**
@@ -363,7 +360,7 @@ function MachineSurface({
       <TabsContent value="desktop" data-testid="machine-surface-desktop" className="min-h-0">
         <p
           data-testid="machine-desktop-unavailable"
-          className="m-0 px-1 py-6 text-ui text-content-tertiary"
+          className="m-0 px-1 py-6 text-ui text-content-secondary"
         >
           {t('这台执行机的桌面不可用')}
         </p>
@@ -372,7 +369,7 @@ function MachineSurface({
         {agentBrowser === null ? (
           <p
             data-testid="machine-browser-empty"
-            className="m-0 px-1 py-6 text-ui text-content-tertiary"
+            className="m-0 px-1 py-6 text-ui text-content-secondary"
           >
             {t('Coordinator 尚未打开浏览器')}
           </p>
@@ -381,7 +378,7 @@ function MachineSurface({
         ) : (
           <p
             data-testid="machine-browser-empty"
-            className="m-0 px-1 py-6 text-ui text-content-tertiary"
+            className="m-0 px-1 py-6 text-ui text-content-secondary"
           >
             {t('这台执行机没有浏览器会话')}
           </p>
@@ -488,7 +485,7 @@ function MachineCard({
               data-testid="machine-line"
               data-line={line.kind}
               title={line.title}
-              className={cn('flex min-w-0 truncate text-meta tabular-nums', LINE_INK[line.kind])}
+              className={cn('flex min-w-0 truncate text-ui tabular-nums', LINE_INK[line.kind])}
             >
               {line.node}
             </span>
@@ -496,7 +493,7 @@ function MachineCard({
         </span>
         {screenLive && !surfaceOpen && computer?.handoffReason != null && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             data-testid="machine-take-over"
             className="flex-none px-3 pointer-coarse:h-11"
@@ -513,7 +510,7 @@ function MachineCard({
               size="icon-sm"
               aria-pressed={surfaceOpen}
               data-testid="machine-interact"
-              className="flex-none text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground pointer-coarse:size-11"
+              className="flex-none text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground pointer-coarse:size-11"
               onClick={() => setSurfaceOpen((open) => !open)}
             />
           }

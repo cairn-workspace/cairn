@@ -159,7 +159,7 @@ function StepMark({ n, state, className }: { n: number; state: StepState; classN
         role="img"
         aria-label={t('已完成')}
         className={cn(
-          'grid size-6 flex-none place-items-center rounded-full bg-content-tertiary text-background',
+          'grid size-6 flex-none place-items-center rounded-full bg-content-secondary text-background',
           className,
         )}
       >
@@ -171,10 +171,10 @@ function StepMark({ n, state, className }: { n: number; state: StepState; classN
     <span
       aria-hidden="true"
       className={cn(
-        'grid size-6 flex-none place-items-center rounded-full bg-background font-mono text-meta',
+        'grid size-6 flex-none place-items-center rounded-full bg-background font-mono text-ui',
         state === 'now'
           ? 'border border-(--card-button) text-foreground'
-          : 'border border-dashed border-content-dim text-content-tertiary',
+          : 'border border-dashed border-content-faint text-content-secondary',
         className,
       )}
     >
@@ -212,12 +212,12 @@ function ModelsBody({
     <>
       {onContinue !== undefined && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-          <span className="text-meta text-content-secondary">
+          <span className="text-ui text-content-secondary">
             {t('已接入模型来源，可继续添加或返回确认')}
           </span>
           <Button
             data-testid="first-run-continue-confirm"
-            variant="outline"
+            variant="secondary"
             size="sm"
             className="px-3 pointer-coarse:h-11"
             onClick={onContinue}
@@ -227,12 +227,12 @@ function ModelsBody({
         </div>
       )}
       {hasProvider && setup.providers.length > 0 && (
-        <SettingsCard className="mb-4 divide-y divide-border">
+        <SettingsCard className="mb-4 divide-y divide-border-subtle">
           {setup.providers.map((record) => (
             <div key={record.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <p className="m-0 truncate text-ui font-medium text-foreground">{record.label}</p>
-                <p className="m-0 truncate text-meta text-content-tertiary">{record.providerId}</p>
+                <p className="m-0 truncate text-ui text-content-secondary">{record.providerId}</p>
               </div>
               {onRemoveProvider !== undefined && (
                 <Button
@@ -250,7 +250,7 @@ function ModelsBody({
         </SettingsCard>
       )}
       {!hasProvider && subscriptionSaved && !setup.claudeCodeFound && (
-        <p className="m-0 mb-4 text-pretty break-keep text-meta text-content-secondary">
+        <p className="m-0 mb-4 text-pretty break-keep text-ui text-content-secondary">
           {t(
             '订阅已保存，这台电脑安装 Claude\u00a0Code 后会自动使用。现在先添加一个服务商，Coordinator 即可开始工作。',
           )}
@@ -307,7 +307,7 @@ function PickCheck({ check }: { check: ReturnType<ModelChecks['checks']['get']> 
   if (check === undefined || check.state === 'ok') return null;
   return (
     <span
-      className="basis-full pl-32 text-pretty break-keep text-meta text-content-secondary max-sm:pl-0"
+      className="basis-full pl-32 text-pretty break-keep text-ui text-content-secondary max-sm:pl-0"
       title={check.state === 'failed' ? (check.reason ?? undefined) : undefined}
     >
       {check.state === 'checking' ? (
@@ -395,15 +395,15 @@ function ConfirmBody({
   };
   return (
     <>
-      <h3 className="mx-0 mt-2 mb-1.5 text-meta font-normal text-content-tertiary">{t('模型')}</h3>
-      <ul className="m-0 list-none divide-y divide-border border-y border-border p-0">
+      <h3 className="mx-0 mt-2 mb-1.5 text-ui font-normal text-content-secondary">{t('模型')}</h3>
+      <ul className="m-0 list-none divide-y divide-border-subtle border-y border-border p-0">
         <li
           data-testid="first-run-pick-coordinator"
           className="flex min-h-13 flex-wrap items-center gap-x-4 py-2"
         >
           <span className="w-28 flex-none font-title text-foreground">{t('Coordinator')}</span>
           {pick == null ? (
-            <span className="text-meta text-destructive">{t('暂无可用的模型')}</span>
+            <span className="text-ui text-destructive">{t('暂无可用的模型')}</span>
           ) : (
             <ModelLabel
               modelId={pick.modelId}
@@ -421,7 +421,7 @@ function ConfirmBody({
               trigger={{
                 label: t('换一个'),
                 className:
-                  'h-6 gap-1 rounded-sm border-0 bg-transparent p-0 text-ui text-foreground underline decoration-content-tertiary underline-offset-4 hover:decoration-current data-[size=default]:h-6 dark:bg-transparent dark:hover:bg-transparent pointer-coarse:-my-2.5 pointer-coarse:h-11 pointer-coarse:data-[size=default]:h-11',
+                  'h-6 gap-1 rounded-sm border-0 bg-transparent p-0 text-ui text-foreground underline decoration-content-secondary underline-offset-4 hover:decoration-current data-[size=default]:h-6 dark:bg-transparent dark:hover:bg-transparent pointer-coarse:-my-2.5 pointer-coarse:h-11 pointer-coarse:data-[size=default]:h-11',
               }}
             />
           </span>
@@ -432,7 +432,7 @@ function ConfirmBody({
       </ul>
       <p
         data-testid="first-run-task-model-note"
-        className="m-0 mt-2 text-pretty text-meta text-content-tertiary"
+        className="m-0 mt-2 text-pretty text-ui text-content-secondary"
       >
         {t(
           '任务默认用 Coordinator 的模型。以后可以在设置里添加常用模型，让 Coordinator 按任务挑。',
@@ -440,6 +440,7 @@ function ConfirmBody({
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <Button
+          variant="primary"
           data-testid="first-run-confirm"
           size="lg"
           className="px-4 pointer-coarse:h-11 max-lg:h-11 max-lg:w-full"
@@ -451,7 +452,7 @@ function ConfirmBody({
         </Button>
         <Button
           data-testid="first-run-back-models"
-          variant="outline"
+          variant="secondary"
           size="lg"
           className="px-4 pointer-coarse:h-11 max-lg:h-11 max-lg:w-full"
           disabled={checking || patchRule.isPending}
@@ -510,6 +511,7 @@ function MacBody({ mac }: { mac: MacPermissionsStep }) {
       <div className="flex min-h-10 flex-wrap items-center gap-3">
         {complete ? (
           <Button
+            variant="primary"
             data-testid="first-run-mac-continue"
             size="lg"
             className="px-4 pointer-coarse:h-11 max-lg:h-11 max-lg:w-full"
@@ -527,7 +529,7 @@ function MacBody({ mac }: { mac: MacPermissionsStep }) {
             {t('稍后再说')}
           </Button>
         )}
-        <span className="text-meta text-content-tertiary">
+        <span className="text-ui text-content-secondary">
           {t('授权后状态会自动更新，无需重启')}
         </span>
       </div>
@@ -558,7 +560,7 @@ function Rail({
             <StepMark n={n} state={state} />
             <span
               className={cn(
-                'text-card-title font-title',
+                'text-body font-title',
                 state === 'open' ? 'text-content-secondary' : 'text-foreground',
               )}
             >
@@ -616,10 +618,10 @@ function Segments({
         const bar = cn(
           'block h-1 w-full rounded-full',
           state === 'done'
-            ? 'bg-content-tertiary'
+            ? 'bg-content-secondary'
             : state === 'now'
               ? 'bg-(--card-button)'
-              : 'bg-content-dim',
+              : 'bg-content-faint',
         );
         return (
           <li
@@ -733,7 +735,7 @@ export function FirstRunSetup({
         <div className="relative flex h-8 items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <BrandGlyph className="size-5" />
-            <span className="voice-title text-brand">Cairn</span>
+            <span className="voice-title text-title leading-none">Cairn</span>
           </div>
           <div className="lg:hidden">
             <LanguageSwitch />
@@ -769,7 +771,7 @@ export function FirstRunSetup({
             {canConnectRemoteHost && (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className="pointer-coarse:h-11"
                 data-testid="first-run-connect-host"
@@ -800,7 +802,7 @@ export function FirstRunSetup({
           className="w-full first-run-enter lg:my-auto lg:max-w-130"
           style={{ '--enter-delay': '200ms' } as CSSProperties}
         >
-          <h2 className="m-0 voice-response text-page lg:sr-only">{stepTitle(open, t)}</h2>
+          <h2 className="m-0 voice-response text-title lg:sr-only">{stepTitle(open, t)}</h2>
           {open === 'mac' ? (
             <MacBody mac={setup.mac} />
           ) : progress === undefined ? null : reviewing ? (

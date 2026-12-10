@@ -59,7 +59,7 @@ export function SheetViewer({ name, text }: { name: string; text: string }) {
         </tbody>
       </table>
       {body.length > MAX_ROWS && (
-        <p className="m-0 px-4 py-3 text-meta text-content-tertiary">
+        <p className="m-0 px-4 py-3 text-ui text-content-secondary">
           {t('只显示前 {n} 行，下载查看全部', { n: MAX_ROWS })}
         </p>
       )}

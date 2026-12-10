@@ -19,7 +19,7 @@ import { ToggleSwitch } from '../components/toggle-switch.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
-import { DIALOG_PRIMARY_BUTTON } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Field, FieldError, FieldLabel } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import {
@@ -43,7 +43,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/toolti
 import { ListLines } from '../icons/index.js';
 import { Cell, Section, Specimen } from './specimen.js';
 
-const VARIANTS = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'link'] as const;
+const TIERS = [
+  { variant: 'primary', label: 'primary · 主操作' },
+  { variant: 'secondary', label: 'secondary · 次操作' },
+  { variant: 'ghost', label: 'ghost · 三级' },
+] as const;
+const ROLES = ['destructive', 'link'] as const;
 const SIZES = ['xs', 'sm', 'default', 'lg'] as const;
 const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon', 'icon-lg'] as const;
 
@@ -76,7 +81,7 @@ function ChoiceRow({
       {control(id)}
       <label
         htmlFor={id}
-        className={cn('text-ui', disabled ? 'text-content-tertiary' : 'cursor-pointer')}
+        className={cn('text-ui', disabled ? 'text-content-secondary' : 'cursor-pointer')}
       >
         {label}
       </label>
@@ -90,15 +95,20 @@ export function ButtonSection() {
     <Section
       id="button"
       title="Button"
-      lede="One primary action per screen. The default tier is the primary button; everything else is a quieter tier or a text button."
+      lede="Three tiers by progressive disclosure: one primary per screen for the action that moves the task forward, secondary (the default) for the rest, ghost for quiet text actions. Destructive and link are roles, not tiers."
     >
       <Specimen
         id="variants"
-        title="Variants"
-        code={`<Button>New task</Button>\n<Button variant="secondary">Filter</Button>\n<Button variant="ghost">Cancel</Button>\n<Button variant="destructive">Delete</Button>`}
+        title="Tiers"
+        code={`<Button variant="primary">Create</Button>\n<Button>Filter</Button>\n<Button variant="ghost">Cancel</Button>\n<Button variant="destructive">Delete</Button>`}
       >
-        {VARIANTS.map((variant) => (
-          <Cell key={variant} label={variant}>
+        {TIERS.map(({ variant, label }) => (
+          <Cell key={variant} label={label}>
+            <Button variant={variant}>New task</Button>
+          </Cell>
+        ))}
+        {ROLES.map((variant) => (
+          <Cell key={variant} label={`${variant} · role`}>
             <Button variant={variant}>{variant === 'destructive' ? 'Delete' : 'New task'}</Button>
           </Cell>
         ))}
@@ -106,7 +116,7 @@ export function ButtonSection() {
       <Specimen id="sizes" title="Sizes" note="default is 32px tall">
         {SIZES.map((size) => (
           <Cell key={size} label={size}>
-            <Button size={size}>
+            <Button variant="primary" size={size}>
               <Plus data-icon="inline-start" />
               New task
             </Button>
@@ -114,7 +124,7 @@ export function ButtonSection() {
         ))}
         {ICON_SIZES.map((size) => (
           <Cell key={size} label={size}>
-            <Button size={size} variant="outline" aria-label="Settings">
+            <Button size={size} variant="secondary" aria-label="Settings">
               <Settings />
             </Button>
           </Cell>
@@ -137,26 +147,27 @@ export function ButtonSection() {
       <Specimen
         id="states"
         title="States"
-        note="A disabled primary turns stone with secondary ink; other tiers fade to half strength. A busy button says what it is doing"
-        code={`<Button className={DIALOG_PRIMARY_BUTTON} disabled>Create</Button>`}
+        note="A disabled primary turns stone, a disabled secondary keeps its fill; both drop to ink-3. A busy button says what it is doing"
+        code={`<Button variant="primary" className={DIALOG_BUTTON} disabled>Create</Button>`}
       >
         <Cell label="trailing icon">
-          <Button variant="outline">
+          <Button variant="secondary">
             <ArrowUpDown data-icon="inline-start" />
             Sort
             <ChevronDown data-icon="inline-end" />
           </Button>
         </Cell>
-        <Cell label="disabled">
+        <Cell label="secondary, disabled">
           <Button disabled>New task</Button>
         </Cell>
         <Cell label="dialog primary, disabled">
-          <Button className={DIALOG_PRIMARY_BUTTON} disabled>
+          <Button variant="primary" className={DIALOG_BUTTON} disabled>
             Create
           </Button>
         </Cell>
         <Cell label="click: spinner while busy">
           <Button
+            variant="primary"
             disabled={busy}
             onClick={() => {
               setBusy(true);
@@ -327,9 +338,7 @@ export function InputSection() {
               API key
             </FieldLabel>
             <Input id={keyId} className={FORM_CONTROL_CLS} defaultValue="sk-" aria-invalid />
-            <FieldError className="text-meta">
-              This key is too short. Paste the whole key.
-            </FieldError>
+            <FieldError className="text-ui">This key is too short. Paste the whole key.</FieldError>
           </Field>
           <FormActions
             primary={{ label: 'Create task', disabled: name.trim() === '' }}

@@ -11,7 +11,7 @@ import { FilterPicker } from '../components/filter-picker.js';
 import { FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_TEXT_BUTTON } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../components/ui/popover.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
@@ -393,13 +393,13 @@ function ScheduleEditor({
         className={`${scrollFadeClassName()} -m-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto scroll-py-5 p-1 [--scroll-fade-size:16px]`}
       >
         {deleted && (
-          <p role="status" className="m-0 text-meta text-destructive">
+          <p role="status" className="m-0 text-ui text-destructive">
             {t('这条定时已被删除')}
           </p>
         )}
         {schedule === null ? (
           candidates.length === 0 ? (
-            <p className="m-0 text-meta text-content-secondary">
+            <p className="m-0 text-ui text-content-secondary">
               {t('这里暂无可以定时的任务。先新建一个任务，或让 Coordinator 帮你新建定时。')}
             </p>
           ) : (
@@ -427,13 +427,13 @@ function ScheduleEditor({
             </FormField>
           )
         ) : (
-          <dl data-testid="schedule-popover-runs" className="m-0 grid grid-cols-2 gap-2 text-meta">
+          <dl data-testid="schedule-popover-runs" className="m-0 grid grid-cols-2 gap-2 text-ui">
             <div>
-              <dt className="text-content-tertiary">{t('下次运行')}</dt>
+              <dt className="text-content-secondary">{t('下次运行')}</dt>
               <dd className="m-0 text-foreground">{nextRun}</dd>
             </div>
             <div>
-              <dt className="text-content-tertiary">{t('上次运行')}</dt>
+              <dt className="text-content-secondary">{t('上次运行')}</dt>
               <dd className="m-0 text-foreground">{lastRun}</dd>
             </div>
             {problem !== null && (
@@ -448,26 +448,26 @@ function ScheduleEditor({
         )}
         {schedule !== null && (live || (automationRuns.data?.length ?? 0) > 0) && (
           <section className="flex flex-col gap-1" aria-label={t('最近运行记录')}>
-            <h3 className="m-0 text-meta font-medium text-content-tertiary">{t('最近运行记录')}</h3>
+            <h3 className="m-0 text-ui font-medium text-content-secondary">{t('最近运行记录')}</h3>
             {automationRuns.isLoading ? (
-              <p className="m-0 text-meta text-content-tertiary">{t('正在加载运行记录…')}</p>
+              <p className="m-0 text-ui text-content-secondary">{t('正在加载运行记录…')}</p>
             ) : automationRuns.isError ? (
-              <p role="status" className="m-0 text-meta text-destructive">
+              <p role="status" className="m-0 text-ui text-destructive">
                 {t('运行记录加载失败')}
               </p>
             ) : (automationRuns.data?.length ?? 0) === 0 ? (
-              <p className="m-0 text-meta text-content-tertiary">{t('暂无运行记录')}</p>
+              <p className="m-0 text-ui text-content-secondary">{t('暂无运行记录')}</p>
             ) : (
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {automationRuns.data?.map((run) => (
-                  <li key={run.id} className="flex items-baseline justify-between gap-2 text-meta">
+                  <li key={run.id} className="flex items-baseline justify-between gap-2 text-ui">
                     <span
                       className="min-w-0 truncate text-foreground"
                       title={run.error ?? undefined}
                     >
                       {t(RUN_STATUS[run.status] ?? run.status)}
                     </span>
-                    <span className="flex-none text-content-tertiary tabular-nums">
+                    <span className="flex-none text-content-secondary tabular-nums">
                       {joinMeta([
                         relativeTime(run.createdAt, now, t),
                         run.tokensUsed > 0
@@ -499,11 +499,7 @@ function ScheduleEditor({
           />
         )}
         {error !== null && (
-          <p
-            role="alert"
-            title={error.detail}
-            className="m-0 break-words text-meta text-destructive"
-          >
+          <p role="alert" title={error.detail} className="m-0 break-words text-ui text-destructive">
             {error.text}
           </p>
         )}
@@ -529,20 +525,19 @@ function ScheduleEditor({
           </Button>
         )}
         {blocker !== null && (
-          <span className="ml-auto min-w-0 truncate text-meta text-content-tertiary">
-            {blocker}
-          </span>
+          <span className="ml-auto min-w-0 truncate text-ui text-content-secondary">{blocker}</span>
         )}
         <Button
           variant="secondary"
           size="sm"
-          className={`${blocker === null ? 'ml-auto' : ''} ${DIALOG_TEXT_BUTTON} pointer-coarse:h-11 dark:bg-(--menu-hover) dark:hover:bg-(--sidebar-press)`}
+          className={`${blocker === null ? 'ml-auto' : ''} ${DIALOG_BUTTON} pointer-coarse:h-11 dark:bg-(--menu-hover) dark:hover:bg-(--sidebar-press)`}
           onClick={onDone}
         >
           {deleted ? t('关闭') : t('取消')}
         </Button>
         {!deleted && (
           <Button
+            variant="primary"
             size="sm"
             className="text-ui pointer-coarse:h-11 dark:disabled:bg-(--menu-hover)/50"
             disabled={!savable}

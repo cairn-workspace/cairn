@@ -120,7 +120,7 @@ export function TurnFailureCard({
             const href = actionHref(action, error);
             const label = t(ACTION_LABELS[action], notice.vars);
             const pending = retrying && action === 'retry';
-            const variant = n === 0 ? ('default' as const) : ('outline' as const);
+            const variant = n === 0 ? ('primary' as const) : ('secondary' as const);
             return href === null ? (
               <Button
                 key={action}
@@ -188,7 +188,7 @@ export function QueueWaitCard({ wait, onDismiss }: { wait: QueueWait; onDismiss:
       dismissTestId="chief-queue-wait-card-dismiss"
       actions={
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           className={COMPOSER_NOTICE_ACTION_CLS}
           render={<Link to={computer ? `/app?${PANE_PARAM}=machines` : settingsHref('machines')} />}

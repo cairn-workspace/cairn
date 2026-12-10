@@ -202,8 +202,8 @@ describe('PairingDialog direction-1 polish', () => {
 
     const footHtml = /<div data-testid="dialog-foot"[\s\S]*?<\/div><\/div>/.exec(zhHtml)?.[0] ?? '';
     expect(footHtml).toContain('5 分钟内有效，只能用一次。');
-    expect(footHtml).toContain('data-variant="default"');
-    expect(footHtml).not.toContain('data-variant="outline"');
+    expect(footHtml).toContain('data-variant="primary"');
+    expect(footHtml).not.toContain('data-variant="secondary"');
     expect(footHtml).toContain('复制链接');
 
     expect(zhHtml).toContain('rounded-xl border border-border bg-(--qr-light) p-3');

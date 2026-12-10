@@ -2,11 +2,11 @@ import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { InfoTip } from './info-tip.js';
 import { Button } from './ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DIALOG_TEXT_BUTTON } from './ui/dialog-shell.js';
+import { DIALOG_BUTTON } from './ui/dialog-shell.js';
 import { Field, FieldDescription, FieldGroup, FieldLabel } from './ui/field.js';
 
 export const FORM_CONTROL_CLS =
-  'h-8 rounded-md border-input bg-popover text-ui shadow-xs pointer-coarse:h-11 pointer-coarse:data-[size=default]:h-11 md:text-ui dark:bg-input/30';
+  'h-8 rounded-md border-border-strong bg-popover text-ui shadow-xs pointer-coarse:h-11 pointer-coarse:data-[size=default]:h-11 md:text-ui dark:bg-border-strong/30';
 
 export function FormStack({ className, children }: { className?: string; children: ReactNode }) {
   return <FieldGroup className={cn('max-w-130 gap-4', className)}>{children}</FieldGroup>;
@@ -47,7 +47,7 @@ export function FormField({
       )}
       {children}
       {help != null && (
-        <FieldDescription className="text-meta text-content-tertiary group-data-[disabled=true]/field:opacity-50">
+        <FieldDescription className="text-ui text-content-secondary group-data-[disabled=true]/field:opacity-50">
           {help}
         </FieldDescription>
       )}
@@ -74,15 +74,15 @@ export function FormActions({ primary, secondary, hint, className }: FormActions
       {hint != null && (
         <p
           data-testid="form-actions-hint"
-          className="m-0 mr-auto min-w-0 text-meta text-content-tertiary"
+          className="m-0 mr-auto min-w-0 text-ui text-content-secondary"
         >
           {hint}
         </p>
       )}
       {secondary != null && (
         <Button
-          variant="ghost"
-          className={cn(DIALOG_TEXT_BUTTON, 'pointer-coarse:h-11')}
+          variant="secondary"
+          className={cn(DIALOG_BUTTON, 'pointer-coarse:h-11')}
           disabled={secondary.disabled}
           onClick={secondary.onClick}
         >
@@ -91,8 +91,9 @@ export function FormActions({ primary, secondary, hint, className }: FormActions
       )}
       {primary != null && (
         <Button
+          variant="primary"
           type={primary.type ?? 'button'}
-          className={cn(DIALOG_PRIMARY_BUTTON, 'flex-none pointer-coarse:h-11')}
+          className={cn(DIALOG_BUTTON, 'flex-none pointer-coarse:h-11')}
           disabled={primary.disabled}
           data-testid={primary.testId}
           onClick={primary.onClick}

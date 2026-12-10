@@ -93,12 +93,12 @@ function FrequentModelRow({
           <span
             className={cn(
               'truncate text-ui',
-              option === undefined ? 'text-content-tertiary' : 'text-foreground',
+              option === undefined ? 'text-content-secondary' : 'text-foreground',
             )}
           >
             {name}
           </span>
-          <span className="truncate text-meta text-content-tertiary">
+          <span className="truncate text-ui text-content-secondary">
             {option === undefined ? t('不可用') : modelGroupName(option)}
           </span>
         </span>
@@ -120,7 +120,7 @@ function FrequentModelRow({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="flex-none text-content-tertiary pointer-coarse:size-11"
+              className="flex-none text-content-secondary pointer-coarse:size-11"
               onClick={onRemove}
             />
           }
@@ -194,7 +194,7 @@ export function FrequentModelsCard({
           noun={t('模型')}
           countLabel={(count) => t('{count} 个模型', { count })}
           align="end"
-          trigger={<Button variant="outline" size="sm" />}
+          trigger={<Button variant="secondary" size="sm" />}
           triggerTestId="frequent-models-add"
           triggerContent={
             <>
@@ -209,7 +209,7 @@ export function FrequentModelsCard({
       {models.length === 0 ? (
         <p
           data-testid="frequent-models-empty"
-          className="px-1 text-meta text-pretty text-content-tertiary"
+          className="px-1 text-ui text-pretty text-content-secondary"
         >
           {addable.length === 0
             ? t('暂无可添加的模型。')
@@ -241,7 +241,7 @@ export function FrequentModelsCard({
                 });
                 onChange(reordered, 'reorder');
               }}
-              className="flex flex-col divide-y divide-border"
+              className="flex flex-col divide-y divide-border-subtle"
               renderItem={(model, bind) => {
                 const key = frequentKey(model);
                 return (

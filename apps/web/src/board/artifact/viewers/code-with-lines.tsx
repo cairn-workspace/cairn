@@ -12,7 +12,7 @@ type DiffLine = 'add' | 'del' | 'hunk' | null;
 const DIFF_ROW: Record<Exclude<DiffLine, null>, string> = {
   add: 'bg-(--diff-add-bg) text-(--diff-add-fg)',
   del: 'bg-(--diff-del-bg)',
-  hunk: 'text-content-tertiary',
+  hunk: 'text-content-secondary',
 };
 
 export function codeLines(text: string): string[] {
@@ -82,7 +82,7 @@ export function CodeWithLines({
               <span
                 aria-hidden
                 className={cn(
-                  'relative min-w-10 border-r border-(--border) pr-2 pl-3 text-right text-content-tertiary tabular-nums select-none',
+                  'relative min-w-10 border-r border-(--border) pr-2 pl-3 text-right text-content-secondary tabular-nums select-none',
                   row,
                 )}
               >
@@ -103,7 +103,7 @@ export function CodeWithLines({
       {lines.length > shown.length && (
         <p
           data-testid="file-preview-truncated"
-          className="m-0 px-1 pt-2 text-meta text-content-tertiary"
+          className="m-0 px-1 pt-2 text-ui text-content-secondary"
         >
           {t('只显示前 {n} 行，下载查看完整文件', { n: CODE_VIEWER_MAX_LINES })}
         </p>

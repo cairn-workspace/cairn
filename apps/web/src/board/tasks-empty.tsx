@@ -16,7 +16,7 @@ export function TasksEmpty({
     >
       <p className="m-0 text-ui text-content-secondary">{title}</p>
       {hint !== undefined && (
-        <p className="m-0 max-w-80 text-meta text-balance text-content-secondary">{hint}</p>
+        <p className="m-0 max-w-80 text-ui text-balance text-content-secondary">{hint}</p>
       )}
       {action}
     </div>

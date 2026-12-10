@@ -114,6 +114,6 @@ describe('MadeCard and QuestionCard polish (Slice 2)', () => {
       }),
     );
     expect(html).not.toContain('font-reply');
-    expect(html).toContain('text-card-title');
+    expect(html).toContain('text-body');
   });
 });

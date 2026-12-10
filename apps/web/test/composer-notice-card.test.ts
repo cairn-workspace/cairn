@@ -38,7 +38,7 @@ function tagWithTestId(html: string, testId: string): string {
 }
 
 describe('composer-area notices are one card above the composer', () => {
-  test('the machine setup prompt is a card with a bold title, a visible sentence and an outline action', () => {
+  test('the machine setup prompt is a card with a bold title, a visible sentence and a secondary action', () => {
     const html = wrap(
       createElement(SetupPrompt, {
         step: { next: 'machine', models: { coordinator: true, tasks: true } },
@@ -53,7 +53,7 @@ describe('composer-area notices are one card above the composer', () => {
     expect(tagWithTestId(html, 'setup-prompt-label')).toContain('font-semibold');
     expect(html).toContain('任务要在执行机上运行。添加一台电脑作为执行机后，等着的任务会自动开始。');
     const action = tagWithTestId(html, 'setup-prompt-action');
-    expect(action).toContain('data-variant="outline"');
+    expect(action).toContain('data-variant="secondary"');
     expect(action).not.toMatch(/\bunderline\b/);
   });
 
@@ -126,7 +126,7 @@ describe('composer-area notices are one card above the composer', () => {
     expect(card).toContain('data-step="models"');
     expect(html).toContain('接入一个模型来源（订阅、API key 或本地模型）后，Coordinator 就能回复你。');
     const action = tagWithTestId(html, 'setup-prompt-action');
-    expect(action).toContain('data-variant="default"');
+    expect(action).toContain('data-variant="secondary"');
     expect(action).toContain('/app/settings/routing');
 
     const coordinatorOnly = wrap(
@@ -223,7 +223,7 @@ describe('composer-area notices are one card above the composer', () => {
     expect(html).toContain(
       'Coordinator 用的模型 claude-sonnet-5 暂时过载，恢复时间还不确定。任务照常运行；你的消息已保存，恢复后按顺序处理。',
     );
-    expect(html).toMatch(/data-variant="outline"[^>]*aria-label="给 Coordinator 换模型"/);
+    expect(html).toMatch(/data-variant="secondary"[^>]*aria-label="给 Coordinator 换模型"/);
   });
 
   test('the failed-turn card leads with one filled retry, keeps details inside the card and closes from an X', () => {
@@ -238,14 +238,14 @@ describe('composer-area notices are one card above the composer', () => {
     const root = tagWithTestId(html, 'chief-turn-error-card');
     expect(root).toContain('data-tone="danger"');
     expect(root).toContain('aria-live="assertive"');
-    expect(tagWithTestId(html, 'chief-turn-retry')).toContain('data-variant="default"');
+    expect(tagWithTestId(html, 'chief-turn-retry')).toContain('data-variant="primary"');
     expect(html).toContain('data-testid="failure-marker-detail"');
     const close = tagWithTestId(html, 'chief-turn-error-card-dismiss');
     expect(close).toContain('aria-label="收起"');
     expect(close).not.toMatch(/\bunderline\b/);
   });
 
-  test('the queue-wait card says what to check and when the turn continues, with an outline action', () => {
+  test('the queue-wait card says what to check and when the turn continues, with a secondary action', () => {
     const html = wrap(
       createElement(QueueWaitCard, {
         wait: { kind: 'machine-offline', machine: 'studio-mac', stepId: 'step-1' },
@@ -256,7 +256,7 @@ describe('composer-area notices are one card above the composer', () => {
     expect(html).toContain(
       '这一步要在执行机上运行，但它当前离线。确认电脑已开机、Cairn 正在运行，执行机上线后本轮会自动继续。',
     );
-    expect(html).toMatch(/data-variant="outline"[^>]*>查看执行机/);
+    expect(html).toMatch(/data-variant="secondary"[^>]*>查看执行机/);
     expect(tagWithTestId(html, 'chief-queue-wait-card-dismiss')).toContain('aria-label="收起"');
   });
 });

@@ -8,9 +8,9 @@ import { useI18n } from '../i18n/provider.js';
 import type { StagedQuote } from './reply-source-highlight.js';
 
 const QUOTE_CLS =
-  'm-0 flex min-w-0 flex-1 border-l-2 border-border pl-3 text-meta leading-5 whitespace-pre-wrap text-content-secondary line-clamp-3';
+  'm-0 flex min-w-0 flex-1 border-l-2 border-border pl-3 text-ui leading-5 whitespace-pre-wrap text-content-secondary line-clamp-3';
 const REMOVE_CLS =
-  "size-7 flex-none cursor-pointer rounded-(--radius-control) text-content-tertiary transition-none hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) [&_svg:not([class*='size-'])]:size-auto";
+  "size-7 flex-none cursor-pointer rounded-(--radius-control) text-content-secondary transition-none hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) [&_svg:not([class*='size-'])]:size-auto";
 
 export function ReplyQuoteBlock({ quote, sourceHref }: { quote: string; sourceHref?: string }) {
   return (
@@ -83,7 +83,7 @@ export function StagedQuotes({
           <div className="min-w-0 flex-1 border-l-2 border-border pl-2.5">
             <p
               data-testid="composer-quote-text"
-              className="m-0 truncate text-meta leading-5 text-content-secondary"
+              className="m-0 truncate text-ui leading-5 text-content-secondary"
             >
               {quote.quote}
             </p>

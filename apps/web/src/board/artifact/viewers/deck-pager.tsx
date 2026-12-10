@@ -57,7 +57,7 @@ export function DeckPager({
       </IconTooltip>
       <span
         data-testid="artifact-deck-position"
-        className="min-w-10 text-center text-meta text-content-secondary tabular-nums"
+        className="min-w-10 text-center text-ui text-content-secondary tabular-nums"
       >
         {current + 1} / {count}
       </span>

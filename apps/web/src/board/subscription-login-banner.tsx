@@ -62,7 +62,7 @@ export function SubscriptionLoginBanner<Kind extends string>({
     <div className="flex items-center gap-2">
       {onSignInAgain !== undefined && (
         <Button
-          variant="default"
+          variant="primary"
           size="sm"
           className="px-3"
           data-testid={`${testIdPrefix}-login-relogin`}
@@ -72,7 +72,7 @@ export function SubscriptionLoginBanner<Kind extends string>({
         </Button>
       )}
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         className="px-3"
         render={<Link to={settingsHref('routing')} />}

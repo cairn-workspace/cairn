@@ -445,7 +445,6 @@ it('uses existing readable ink only inside provider rows and details', () => {
   const { row, detail } = renderAccount({ ...CLAUDE, windows: [windowOf('seven_day', 0.4, null)] });
   const classes = row.match(/data-testid="subscription-quota-value"[^>]*class="([^"]+)"/)?.[1];
   expect(classes?.split(' ')).toContain('text-foreground');
-  expect(detail).toContain('[&amp;_.text-content-tertiary]:text-content-secondary');
   expect(detail).toContain('[&amp;_[data-variant=destructive]]:text-foreground');
 });
 

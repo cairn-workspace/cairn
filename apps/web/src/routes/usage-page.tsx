@@ -77,9 +77,11 @@ function Swatch({ ink }: { ink: string }) {
 function Stat({ label, value, note }: { label: string; value: string; note: string }) {
   return (
     <div className="flex min-w-0 flex-col items-center gap-1 bg-card px-5 py-4 text-center max-sm:px-4 max-sm:py-3">
-      <span className="text-meta text-content-tertiary">{label}</span>
-      <span className="voice-title text-brand text-foreground tabular-nums">{value}</span>
-      <span className="max-w-full truncate text-meta text-content-tertiary tabular-nums">
+      <span className="text-ui text-content-secondary">{label}</span>
+      <span className="voice-title text-title leading-none text-foreground tabular-nums">
+        {value}
+      </span>
+      <span className="max-w-full truncate text-ui text-content-secondary tabular-nums">
         {note}
       </span>
     </div>
@@ -146,7 +148,7 @@ function TokenMix({ summary }: { summary: UsageSummary }) {
           ) : null,
         )}
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-meta text-content-tertiary">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-ui text-content-secondary">
         {parts.map(([label, tokens], i) => (
           <span key={label} className="inline-flex items-center gap-1.5 whitespace-nowrap">
             <Swatch ink={TYPE_INKS[i] ?? ''} />
@@ -188,7 +190,7 @@ function Readout({ cell, month }: { cell: UsageCell | null; month: MonthTotals }
     <p
       data-testid="usage-readout"
       aria-live="polite"
-      className="m-0 min-w-0 truncate text-meta text-content-secondary tabular-nums"
+      className="m-0 min-w-0 truncate text-ui text-content-secondary tabular-nums"
     >
       {text}
     </p>
@@ -312,7 +314,7 @@ function Legend() {
     <div
       aria-hidden
       data-testid="usage-legend"
-      className="flex flex-none items-center gap-1 text-caption text-content-tertiary"
+      className="flex flex-none items-center gap-1 text-caption text-content-secondary"
     >
       {t('少')}
       {LEVEL_BG.map((bg) => (
@@ -381,7 +383,7 @@ function Heatmap({
       <span />
       <div
         aria-hidden
-        className={cn('grid h-3.5 grid-flow-col text-caption text-content-tertiary', cols)}
+        className={cn('grid h-3.5 grid-flow-col text-caption text-content-secondary', cols)}
       >
         {grid.weeks.map((week, w) => (
           <span
@@ -397,7 +399,10 @@ function Heatmap({
           </span>
         ))}
       </div>
-      <div aria-hidden className={cn('grid text-caption leading-none text-content-tertiary', rows)}>
+      <div
+        aria-hidden
+        className={cn('grid text-caption leading-none text-content-secondary', rows)}
+      >
         {firstWeek.map((cell) => (
           <span key={cell.weekday} className="flex items-center">
             {cell.weekday % 2 === 0 && cell.weekday < 6 ? labels.weekday(cell.date) : ''}
@@ -413,7 +418,7 @@ function Heatmap({
           <svg
             aria-hidden
             data-testid="usage-current-month"
-            className="pointer-events-none absolute top-0 left-0 size-px overflow-visible text-input"
+            className="pointer-events-none absolute top-0 left-0 size-px overflow-visible text-border-strong"
           >
             <path d={outline} fill="none" stroke="currentColor" />
           </svg>
@@ -437,7 +442,7 @@ function Heatmap({
               title={label}
               tabIndex={cell.date === focusDate ? 0 : -1}
               className={cn(
-                'size-(--cell) rounded-(--cds-radius-xs) border-0 p-0 hover:outline-solid hover:outline-2 hover:outline-offset-1 hover:outline-content-tertiary focus-visible:ring-2 focus-visible:ring-ring',
+                'size-(--cell) rounded-(--cds-radius-xs) border-0 p-0 hover:outline-solid hover:outline-2 hover:outline-offset-1 hover:outline-content-secondary focus-visible:ring-2 focus-visible:ring-ring',
                 LEVEL_BG[cell.level],
                 cell.date === selected &&
                   'outline-solid outline-2 outline-offset-1 outline-foreground hover:outline-foreground',
@@ -495,7 +500,7 @@ function Year({
         <Heatmap grid={grid} selected={selected} onSelect={onSelect} onHover={setHover} />
       </div>
       {fresh && firstDay !== null && (
-        <p data-testid="usage-since" className="m-0 text-meta text-content-tertiary tabular-nums">
+        <p data-testid="usage-since" className="m-0 text-ui text-content-secondary tabular-nums">
           {t('{date} 开始使用', { date: labels.short(firstDay) })}
         </p>
       )}
@@ -527,13 +532,13 @@ function Ranking({
               <span className="min-w-0 truncate">
                 {row.name}
                 {row.note !== undefined && (
-                  <span className="ml-1.5 text-meta text-content-tertiary">{row.note}</span>
+                  <span className="ml-1.5 text-ui text-content-secondary">{row.note}</span>
                 )}
               </span>
             </span>
-            <span className="font-mono text-meta tabular-nums text-foreground">
+            <span className="font-mono text-ui tabular-nums text-foreground">
               {formatTokens(row.tokens)}
-              <span className="ml-2 text-content-tertiary">{percent(row.tokens / total)}</span>
+              <span className="ml-2 text-content-secondary">{percent(row.tokens / total)}</span>
             </span>
             <span className="col-span-2 block h-0.5 rounded-full bg-(--heat-0)">
               <i
@@ -563,14 +568,14 @@ function Conversations({ rows }: { rows: ConversationUsageEntry[] }) {
         >
           <span className="min-w-0 truncate text-ui text-foreground">
             {row.title}
-            <span className="ml-1.5 text-meta text-content-tertiary">
+            <span className="ml-1.5 text-ui text-content-secondary">
               {row.kind === 'coordinator' ? t('Coordinator') : t('任务对话')}
             </span>
           </span>
-          <span className="font-mono text-meta tabular-nums text-foreground">
+          <span className="font-mono text-ui tabular-nums text-foreground">
             {amount(row.tokens, row.cost)}
           </span>
-          <span className="col-span-2 min-w-0 truncate text-meta text-content-secondary">
+          <span className="col-span-2 min-w-0 truncate text-ui text-content-secondary">
             {row.models
               .map((model) => `${model.name} ${amount(model.tokens, model.cost)}`)
               .join(' · ')}
@@ -615,13 +620,13 @@ function UsageBody({
       {selected !== null && (
         <div
           data-testid="usage-date-filter"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-control) bg-muted/60 px-3 py-1.5 text-meta text-content-secondary"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-control) bg-muted/60 px-3 py-1.5 text-ui text-content-secondary"
         >
           <span>{t('已筛选：{date}', { date: labels.day(selected) })}</span>
           <Button
             variant="ghost"
             size="xs"
-            className="h-6 px-2 text-meta"
+            className="h-6 px-2 text-ui"
             onClick={() => setSelected(null)}
           >
             {t('查看全年')}

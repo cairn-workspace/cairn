@@ -54,7 +54,7 @@ export function ProductPagesSection({ theme }: { theme: GalleryTheme }) {
       >
         <Cell label="DirBrowser">
           <Popover open={dirOpen} onOpenChange={setDirOpen}>
-            <PopoverTrigger render={<Button variant="outline" />}>
+            <PopoverTrigger render={<Button variant="secondary" />}>
               <Folder data-icon="inline-start" />
               Browse folders
             </PopoverTrigger>

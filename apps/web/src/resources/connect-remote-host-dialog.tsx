@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field, FieldError, FieldGroup, FieldLabel } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import type { DesktopHostBridge } from '../desktop-shell.js';
@@ -78,9 +78,10 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
             {t('取消')}
           </Button>
           <Button
+            variant="primary"
             type="submit"
             form={formId}
-            className={DIALOG_PRIMARY_BUTTON}
+            className={DIALOG_BUTTON}
             disabled={busy}
             data-testid="connect-remote-host-submit"
           >

@@ -21,7 +21,7 @@ export function FileGlyph({ name, large = false }: { name: string; large?: boole
     <Glyph
       aria-hidden
       data-file-icon={kind}
-      className={cn('flex-none', large ? 'size-5.5 text-content-tertiary' : 'size-4 text-icon')}
+      className={cn('flex-none', large ? 'size-5.5 text-content-secondary' : 'size-4 text-icon')}
     />
   );
 }

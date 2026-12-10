@@ -33,7 +33,7 @@ function CommandLine({ command }: { command: string }) {
   return (
     <div
       data-testid="composer-notice-command"
-      className="mt-2 flex min-w-0 items-center gap-2 rounded-(--radius-control) bg-(--prose-code-fill) py-1 pr-1 pl-3 font-mono text-meta text-foreground"
+      className="mt-2 flex min-w-0 items-center gap-2 rounded-(--radius-control) bg-(--prose-code-fill) py-1 pr-1 pl-3 font-mono text-ui text-foreground"
     >
       <code translate="no" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         $ {command}

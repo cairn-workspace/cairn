@@ -323,7 +323,7 @@ function DetailBlock({ label, value, testId }: { label: string; value: unknown; 
   if (value === undefined || value === null || value === '') return null;
   return (
     <div data-testid={testId} className="min-w-0">
-      <div className="text-caption font-medium text-content-tertiary">{label}</div>
+      <div className="text-caption font-medium text-content-secondary">{label}</div>
       <pre
         translate="no"
         /* biome-ignore lint/a11y/noNoninteractiveTabindex: this block scrolls, so WCAG 2.1.1 needs a keyboard entry point (axe scrollable-region-focusable). */
@@ -639,7 +639,7 @@ function ApprovalHistory({
       card={card}
       status={outcome.status}
       outcome={outcome.outcome}
-      icon={<Icon strokeWidth={1.75} className="size-4 text-content-tertiary" />}
+      icon={<Icon strokeWidth={1.75} className="size-4 text-content-secondary" />}
       testId="oar-approval-history"
     />
   );

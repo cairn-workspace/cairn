@@ -5,12 +5,7 @@ import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-  PICKER_ROW_SELECTED,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell, PICKER_ROW_SELECTED } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.js';
 import { toastSuccess } from '../components/ui/toaster.js';
@@ -65,13 +60,13 @@ export function ProvidersPattern() {
       <Specimen id="providers-page" title="Providers page" stage="canvas" className="block">
         <div className="mx-auto flex max-w-160 flex-col gap-4">
           <div className="flex items-center justify-between">
-            <span className="text-page font-medium">Providers</span>
+            <span className="text-title font-medium">Providers</span>
             {providers.length > 0 && (
               <div className="flex gap-2">
                 <Button variant="ghost" onClick={() => setProviders([])}>
                   Clear
                 </Button>
-                <Button onClick={() => setOpen(true)}>
+                <Button variant="primary" onClick={() => setOpen(true)}>
                   <Plus data-icon="inline-start" />
                   Add provider
                 </Button>
@@ -91,7 +86,7 @@ export function ProvidersPattern() {
             <SettingsCard>
               {providers.map((p) => (
                 <SettingsRow key={p.id} label={p.label} status={p.name}>
-                  <span className="flex items-center gap-1.5 text-meta text-running-text">
+                  <span className="flex items-center gap-1.5 text-ui text-running-text">
                     <Check width={12} height={12} />
                     Connected
                   </span>
@@ -111,14 +106,15 @@ export function ProvidersPattern() {
         footer={
           <>
             <Button
-              variant="ghost"
-              className={DIALOG_TEXT_BUTTON}
+              variant="secondary"
+              className={DIALOG_BUTTON}
               onClick={step === 1 ? reset : () => setStep(1)}
             >
               {step === 1 ? 'Cancel' : 'Back'}
             </Button>
             <Button
-              className={DIALOG_PRIMARY_BUTTON}
+              variant="primary"
+              className={DIALOG_BUTTON}
               disabled={step === 1 ? picked == null : label.trim() === ''}
               onClick={() => {
                 if (step === 1) {
@@ -159,7 +155,7 @@ export function ProvidersPattern() {
             </InputGroup>
             {groups.map((g) => (
               <div key={g.group} className="flex flex-col gap-0.5">
-                <div className="px-2 pt-1 pb-1 text-caption font-medium text-content-tertiary">
+                <div className="px-2 pt-1 pb-1 text-caption font-medium text-content-secondary">
                   {g.group}
                 </div>
                 {(g.group === 'Other' ? (PROVIDER_GROUPS[2]?.items ?? []) : g.items).map((p) => (
@@ -182,7 +178,7 @@ export function ProvidersPattern() {
                       {p.name.charAt(0)}
                     </span>
                     {p.name}
-                    <span className="ml-auto text-meta text-content-tertiary">{p.tag}</span>
+                    <span className="ml-auto text-ui text-content-secondary">{p.tag}</span>
                   </Button>
                 ))}
               </div>

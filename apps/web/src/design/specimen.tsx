@@ -34,7 +34,7 @@ export function Section({
 }) {
   return (
     <section id={id} data-gallery-section="" className="scroll-mt-4 pt-16">
-      <h2 className="m-0 font-heading text-page font-title text-foreground">{title}</h2>
+      <h2 className="m-0 font-heading text-title font-title text-foreground">{title}</h2>
       <p className="mt-1.5 mb-6 max-w-160 text-ui text-content-secondary">{lede}</p>
       <div className="flex flex-col gap-5">{children}</div>
     </section>
@@ -47,7 +47,7 @@ export function GroupTitle({ id, title, lede }: { id: string; title: string; led
       <h1 className="m-0 font-semibold text-foreground" style={DISPLAY_STYLE}>
         {title}
       </h1>
-      <p className="mt-2 mb-0 max-w-140 text-card-title text-content-secondary">{lede}</p>
+      <p className="mt-2 mb-0 max-w-140 text-body text-content-secondary">{lede}</p>
     </header>
   );
 }
@@ -80,7 +80,7 @@ export function Specimen({
         <span className="flex-none text-ui font-semibold whitespace-nowrap text-foreground">
           {title}
         </span>
-        {note != null && <span className="text-meta text-content-tertiary">{note}</span>}
+        {note != null && <span className="text-ui text-content-secondary">{note}</span>}
       </figcaption>
       <div
         className={cn(
@@ -94,7 +94,7 @@ export function Specimen({
       </div>
       {code != null && (
         <details className="group border-t border-border">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-5 py-2.5 text-meta text-content-tertiary select-none hover:text-content-secondary">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-5 py-2.5 text-ui text-content-secondary select-none hover:text-content-secondary">
             <ChevronRight
               width={12}
               height={12}
@@ -118,7 +118,7 @@ export function Cell({ label, children }: { label: string; children: ReactNode }
       <div className="flex max-w-full min-h-8 min-w-0 flex-1 flex-wrap items-center gap-2">
         {children}
       </div>
-      <span className="text-caption text-content-tertiary">{label}</span>
+      <span className="text-caption text-content-secondary">{label}</span>
     </div>
   );
 }
@@ -127,7 +127,7 @@ export function Labeled({ label, children }: { label: string; children: ReactNod
   return (
     <div className="flex w-full min-w-0 flex-col gap-2">
       {children}
-      <span className="text-caption text-content-tertiary">{label}</span>
+      <span className="text-caption text-content-secondary">{label}</span>
     </div>
   );
 }

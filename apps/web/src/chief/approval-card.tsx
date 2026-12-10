@@ -37,11 +37,11 @@ const KIND_ICON: Record<ApprovalKind, ComponentType<SVGProps<SVGSVGElement>>> = 
 const FOLD_LINES = 5;
 const FOLD_CHARS = 360;
 const ACTION_BUTTON_CLS = 'pointer-coarse:h-11 pointer-coarse:px-4';
-const INLINE_LINK_CLS = 'h-auto min-h-6 p-0 text-meta font-normal text-content-secondary';
+const INLINE_LINK_CLS = 'h-auto min-h-6 p-0 text-ui font-normal text-content-secondary';
 
-function variantAt(index: number, count: number): 'default' | 'outline' | 'ghost' {
-  if (index === 0) return 'default';
-  return index === count - 1 ? 'ghost' : 'outline';
+function variantAt(index: number, count: number): 'primary' | 'secondary' | 'ghost' {
+  if (index === 0) return 'primary';
+  return index === count - 1 ? 'ghost' : 'secondary';
 }
 
 function Preview({ value, mono }: { value: string; mono: boolean }) {
@@ -90,7 +90,7 @@ function RawArguments({ fields }: { fields: readonly ApprovalField[] }) {
   return (
     <dl
       data-testid="approval-details"
-      className="m-0 mt-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-muted px-3 py-2 font-mono text-meta text-content-secondary"
+      className="m-0 mt-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-muted px-3 py-2 font-mono text-ui text-content-secondary"
     >
       {fields.map((field, index) => (
         <Fragment key={`${field.label}-${index}`}>
@@ -189,7 +189,7 @@ export function ApprovalCard({
         <p
           role="alert"
           data-testid="approval-card-problem"
-          className="m-0 mt-2 text-meta text-destructive"
+          className="m-0 mt-2 text-ui text-destructive"
         >
           {problem}
         </p>

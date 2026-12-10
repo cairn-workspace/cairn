@@ -120,7 +120,7 @@ export function ModelPicker({
       triggerClassName={
         triggerClassName ??
         trigger?.className ??
-        'routing-rule-model-select w-auto max-w-104 min-w-0 border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:max-w-full max-sm:text-meta'
+        'routing-rule-model-select w-auto max-w-104 min-w-0 border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:max-w-full max-sm:text-ui'
       }
       triggerContent={
         trigger !== undefined ? (
@@ -129,7 +129,7 @@ export function ModelPicker({
           <>
             <span className="min-w-0 truncate">{followDefault.label}</span>
             {followDefault.detail !== null && (
-              <span className="min-w-0 truncate text-meta text-content-tertiary">
+              <span className="min-w-0 truncate text-ui text-content-secondary">
                 {followDefault.detail}
               </span>
             )}
@@ -145,11 +145,11 @@ export function ModelPicker({
                 shownId}
             </span>
             {picked === undefined ? (
-              <span className="min-w-0 truncate text-content-tertiary">
+              <span className="min-w-0 truncate text-content-secondary">
                 {unavailableModelNote(rule?.provider, t('不可用'))}
               </span>
             ) : (
-              <span className="min-w-0 truncate text-meta text-content-tertiary">
+              <span className="min-w-0 truncate text-ui text-content-secondary">
                 {modelGroupName(picked)}
               </span>
             )}

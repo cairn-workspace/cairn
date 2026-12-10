@@ -25,19 +25,19 @@ export function formatClock(totalSeconds: number): string {
 }
 
 const HEAD =
-  'flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap text-(--text-tertiary)';
+  'flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap text-(--text-secondary)';
 
 const HEAD_SIZE = 'text-ui leading-6';
 
 const HEAD_BTN =
-  "chat-interaction h-auto min-h-0 w-fit cursor-pointer justify-start rounded-md border-none bg-transparent px-0 py-0.5 text-left font-normal hover:bg-transparent hover:text-(--text-secondary) dark:hover:bg-transparent dark:hover:text-(--text-secondary) aria-expanded:bg-transparent aria-expanded:text-(--text-tertiary) [&_svg:not([class*='size-'])]:size-auto";
+  "chat-interaction h-auto min-h-0 w-fit cursor-pointer justify-start rounded-md border-none bg-transparent px-0 py-0.5 text-left font-normal hover:bg-transparent hover:text-(--text-secondary) dark:hover:bg-transparent dark:hover:text-(--text-secondary) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) [&_svg:not([class*='size-'])]:size-auto";
 
 export function LivePulse({ className }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
       data-testid="live-pulse"
-      className={`live-pulse block size-[7px] rounded-full bg-(--text-tertiary) ${className ?? ''}`}
+      className={`live-pulse block size-[7px] rounded-full bg-(--text-secondary) ${className ?? ''}`}
     />
   );
 }
@@ -54,7 +54,7 @@ function TypingDotMarks() {
       aria-hidden="true"
       data-testid="typing-dot"
       style={{ animationDelay: `${n * 0.15}s` }}
-      className="typing-dot block size-1.5 rounded-full bg-(--text-tertiary)"
+      className="typing-dot block size-1.5 rounded-full bg-(--text-secondary)"
     />
   ));
 }

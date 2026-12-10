@@ -39,10 +39,10 @@ export function NoticeDetailToggle({
       aria-expanded={open}
       aria-controls={controls}
       data-testid="failure-marker-detail"
-      className={`group/toggle gap-0.5 px-1 font-normal text-content-tertiary pointer-coarse:h-11 ${className}`}
+      className={`group/toggle gap-0.5 px-1 font-normal text-content-secondary pointer-coarse:h-11 ${className}`}
       onClick={onToggle}
     >
-      <span className="underline decoration-content-tertiary/55 underline-offset-3 group-hover/toggle:decoration-foreground">
+      <span className="underline decoration-content-secondary/55 underline-offset-3 group-hover/toggle:decoration-foreground">
         {t('详情')}
       </span>
       <ChevronDown
@@ -84,7 +84,7 @@ export function RawError({
       <Button
         variant="ghost"
         size="icon-xs"
-        className="absolute top-1 right-1 text-content-tertiary pointer-coarse:size-11"
+        className="absolute top-1 right-1 text-content-secondary pointer-coarse:size-11"
         aria-label={t('复制原始错误')}
         title={t('复制原始错误')}
         onClick={() => copy(text)}
@@ -98,8 +98,8 @@ export function RawError({
 export type NoticeTone = 'neutral' | 'waiting' | 'danger';
 
 const TONE_INK: Record<NoticeTone, string> = {
-  neutral: 'text-content-tertiary',
-  waiting: 'text-(--card-button)',
+  neutral: 'text-content-secondary',
+  waiting: 'text-(--accent-text)',
   danger: 'text-destructive',
 };
 
@@ -110,10 +110,10 @@ const DEFAULT_ICON: Record<NoticeTone, ComponentType<SVGProps<SVGSVGElement>> | 
 };
 
 export const NOTICE_ACTION_CLS =
-  'h-6 flex-none px-1.5 font-normal text-content-secondary underline decoration-content-tertiary/55 underline-offset-3 hover:text-foreground hover:decoration-foreground pointer-coarse:h-11';
+  'h-6 flex-none px-1.5 font-normal text-content-secondary underline decoration-content-secondary/55 underline-offset-3 hover:text-foreground hover:decoration-foreground pointer-coarse:h-11';
 
 export const NOTICE_LINE_PLAIN_CLS =
-  'flex min-h-6 min-w-0 items-center gap-2 text-left font-sans text-meta tabular-nums text-(--text-tertiary)';
+  'flex min-h-6 min-w-0 items-center gap-2 text-left font-sans text-ui tabular-nums text-(--text-secondary)';
 
 export function splitBlockedNotice(text: string): { label: string; info?: string } {
   for (const sep of ['——', ' — ', '. ']) {
@@ -166,7 +166,7 @@ export function NoticeLine({
       open={open}
       controls={detailId}
       onToggle={() => setOpen((value) => !value)}
-      className="h-6 flex-none text-meta hover:text-foreground"
+      className="h-6 flex-none text-ui hover:text-foreground"
     />
   );
   const infoTip = info !== undefined && <InfoTip info={info} />;
@@ -178,7 +178,7 @@ export function NoticeLine({
         data-testid={testId}
         data-waiting={waiting ? '' : undefined}
         onKeyDown={onKeyDown}
-        className={cn('gap-1.5 text-meta text-content-tertiary', className)}
+        className={cn('gap-1.5 text-ui text-content-secondary', className)}
         {...rest}
       >
         {Icon !== null && (

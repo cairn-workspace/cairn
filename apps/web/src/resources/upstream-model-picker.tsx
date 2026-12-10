@@ -6,7 +6,7 @@ import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { DelayedGate } from '../components/loading-frames.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { FieldError } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -162,15 +162,15 @@ function ModelOptionRow({
       />
       <span className="flex min-w-0 flex-auto flex-col">
         <span className="flex min-w-0 items-baseline gap-2">
-          <code className="truncate text-meta text-foreground">{id}</code>
-          {name !== id && <span className="truncate text-meta text-content-tertiary">{name}</span>}
+          <code className="truncate text-ui text-foreground">{id}</code>
+          {name !== id && <span className="truncate text-ui text-content-secondary">{name}</span>}
         </span>
         <span
           id={provenanceId}
           data-testid="upstream-provenance"
           aria-hidden="true"
           title={provenance}
-          className="block h-lh w-0 min-w-full shrink-0 truncate text-meta text-content-tertiary"
+          className="block h-lh w-0 min-w-full shrink-0 truncate text-ui text-content-secondary"
         >
           {provenance}
         </span>
@@ -178,18 +178,18 @@ function ModelOptionRow({
       {costTier === 'Free' && (
         <span
           data-testid="upstream-model-free"
-          className="flex-none rounded border border-border px-1 text-caption text-content-tertiary"
+          className="flex-none rounded border border-border px-1 text-caption text-content-secondary"
         >
           {t('免费')}
         </span>
       )}
       {costTier !== undefined && costTier !== 'Free' && (
-        <span className="min-w-0 truncate text-caption text-content-tertiary">
+        <span className="min-w-0 truncate text-caption text-content-secondary">
           {t(COST_TIER_LABEL[costTier] ?? costTier)}
         </span>
       )}
       {contextTokens !== undefined && (
-        <span className="flex-none text-caption text-content-tertiary tabular-nums">
+        <span className="flex-none text-caption text-content-secondary tabular-nums">
           {contextTokens >= 1_000_000
             ? `${Number((contextTokens / 1_000_000).toFixed(1))}M`
             : `${Math.round(contextTokens / 1000)}K`}
@@ -422,14 +422,15 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
       {...(opener === undefined ? {} : { returnFocusTo: opener })}
       footer={
         <>
-          <span className="mr-auto text-meta text-content-tertiary tabular-nums">
+          <span className="mr-auto text-ui text-content-secondary tabular-nums">
             {t('已选 {n} 个', { n: draft.length })}
           </span>
-          <Button variant="ghost" className={DIALOG_PRIMARY_BUTTON} onClick={onClose}>
+          <Button variant="ghost" className={DIALOG_BUTTON} onClick={onClose}>
             {t('取消')}
           </Button>
           <Button
-            className={DIALOG_PRIMARY_BUTTON}
+            variant="primary"
+            className={DIALOG_BUTTON}
             data-testid="upstream-save"
             disabled={draft.length === 0 && typedInvalid}
             onClick={() => onSave(saveIds, catalog, opening.base)}
@@ -443,7 +444,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
         <div className="relative flex-none">
           <Search
             aria-hidden
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-content-tertiary"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-content-secondary"
           />
           <Input
             ref={searchRef}
@@ -456,7 +457,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
         </div>
         <div className="min-h-40" aria-busy={initialLoading || undefined}>
           {!initialLoading && filter !== '' && (
-            <p className="m-0 hidden py-2 text-meta text-content-tertiary only:block">
+            <p className="m-0 hidden py-2 text-ui text-content-secondary only:block">
               {t('没有匹配的模型')}
             </p>
           )}
@@ -481,7 +482,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
                 {kind !== 'typed' && (
                   <span
                     data-testid="upstream-group"
-                    className="block min-h-12 truncate px-2 py-1 text-meta text-content-tertiary tabular-nums"
+                    className="block min-h-12 truncate px-2 py-1 text-ui text-content-secondary tabular-nums"
                     title={heading}
                   >
                     {heading}
@@ -513,7 +514,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
                   </span>
                 }
               >
-                <span className="flex min-h-12 items-start gap-2 px-2 py-1 text-meta text-content-tertiary">
+                <span className="flex min-h-12 items-start gap-2 px-2 py-1 text-ui text-content-secondary">
                   <RingSpinner className="size-4 shrink-0" />
                   {t('正在获取上游模型')}
                 </span>
@@ -525,7 +526,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
         <div className="flex flex-col gap-2">
           <Separator />
           <div className="flex w-full flex-none flex-col gap-1.5 pt-1">
-            <span className="text-meta text-content-tertiary">{t('输入模型 ID，按回车添加')}</span>
+            <span className="text-ui text-content-secondary">{t('输入模型 ID，按回车添加')}</span>
             <div className="flex items-center gap-2">
               <Input
                 aria-label={t('模型 ID')}
@@ -541,7 +542,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
               />
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 data-testid="upstream-add-typed"
                 disabled={typedId === '' || typedInvalid}
@@ -556,7 +557,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
           </div>
           {canRetry && (
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               className="flex-none self-start"
               aria-busy={pending}
@@ -576,7 +577,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
                 <p
                   key={notice.attempt}
                   role="status"
-                  className="m-0 py-2 text-meta text-content-tertiary"
+                  className="m-0 py-2 text-ui text-content-secondary"
                 >
                   <span>{notice.empty ? t('上游返回了空清单。') : t('已获取上游模型清单。')}</span>
                   {notice.attempt > 0 && (
@@ -611,7 +612,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
                         )}
                   </p>
                   {(notice.attempt > 0 || notice.status === 'fallback') && (
-                    <p className="m-0 wrap-anywhere text-meta text-content-tertiary tabular-nums">
+                    <p className="m-0 wrap-anywhere text-ui text-content-secondary tabular-nums">
                       {notice.attempt === 0
                         ? t('使用备用清单')
                         : notice.status === 'fallback'

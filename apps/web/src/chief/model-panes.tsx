@@ -21,7 +21,7 @@ import {
 export type PaneColumn = 'provider' | 'model';
 
 const ROW_CLS =
-  'h-8 pointer-coarse:h-11 w-full min-w-0 justify-start gap-2 rounded-(--radius-menu-item) px-2.5 text-ui font-normal text-foreground focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-disabled:text-content-tertiary';
+  'h-8 pointer-coarse:h-11 w-full min-w-0 justify-start gap-2 rounded-(--radius-menu-item) px-2.5 text-ui font-normal text-foreground focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-disabled:text-content-secondary';
 
 const LINK_CLS =
   'flex flex-none items-center text-(--text-secondary) hover:text-foreground focus-visible:rounded-(--radius-compact) focus-visible:ring-2 focus-visible:ring-(--focus-ring) outline-none';
@@ -62,7 +62,7 @@ function ModelRow({
       <Mark aria-hidden className="size-4 flex-none" />
       <span className="min-w-0 flex-1 truncate text-left">{row.label}</span>
       {note !== null && (
-        <span className="max-w-40 flex-none truncate text-meta text-content-tertiary">{note}</span>
+        <span className="max-w-40 flex-none truncate text-ui text-content-secondary">{note}</span>
       )}
       {row.current && <Check aria-hidden className="size-4 flex-none" />}
     </Button>
@@ -100,7 +100,7 @@ function ProviderRow({
         ROW_CLS,
         tab && 'h-11 w-auto flex-none rounded-full',
         shown && 'bg-(--menu-hover)',
-        provider.out && 'text-content-tertiary',
+        provider.out && 'text-content-secondary',
       )}
       onClick={onShow}
     >
@@ -115,7 +115,7 @@ function ProviderRow({
         </span>
       )}
       {!tab && (
-        <span className="ml-auto flex-none text-meta text-content-tertiary">
+        <span className="ml-auto flex-none text-ui text-content-secondary">
           {provider.models.length}
         </span>
       )}
@@ -128,11 +128,11 @@ function EmptyFavorites() {
   return (
     <div
       data-testid="composer-model-empty"
-      className="flex flex-col items-center gap-2 px-4 py-5 text-center text-meta text-content-tertiary"
+      className="flex flex-col items-center gap-2 px-4 py-5 text-center text-ui text-content-secondary"
     >
       <p className="m-0">{t('暂无常用模型。在设置里加几个，之后在这里按服务商切换。')}</p>
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         render={<Link to={FREQUENT_MODELS_HREF} data-testid="composer-model-add-favorites" />}
       >
@@ -257,7 +257,7 @@ export function ModelPanes({
     >
       <span className="min-w-0 flex-1 truncate text-left">{t('跟随项目默认')}</span>
       {defaultName !== null && (
-        <span className="max-w-48 flex-none truncate text-meta text-content-tertiary">
+        <span className="max-w-48 flex-none truncate text-ui text-content-secondary">
           {defaultName}
         </span>
       )}
@@ -275,7 +275,7 @@ export function ModelPanes({
       {shown?.outNote != null && (
         <p
           data-testid="composer-model-out-note"
-          className="m-0 px-2.5 pt-1 pb-1.5 text-caption text-content-tertiary"
+          className="m-0 px-2.5 pt-1 pb-1.5 text-caption text-content-secondary"
         >
           {shown.outNote}
         </p>
@@ -348,7 +348,7 @@ export function ModelPanes({
 export function PaneFooter() {
   const { t } = useI18n();
   return (
-    <div className="flex flex-none items-center justify-between gap-2 border-t border-border px-3 py-2 text-caption text-content-tertiary">
+    <div className="flex flex-none items-center justify-between gap-2 border-t border-border px-3 py-2 text-caption text-content-secondary">
       <span>{t('只改这个对话，下一轮起生效')}</span>
       <Link
         to={FREQUENT_MODELS_HREF}

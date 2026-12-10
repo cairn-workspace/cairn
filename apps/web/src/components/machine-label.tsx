@@ -167,7 +167,7 @@ export function MachineName({
       <span className="min-w-0 wrap-anywhere">
         {machine.name}
         {secondary !== null && (
-          <span className="text-content-tertiary">
+          <span className="text-content-secondary">
             {' · '}
             <span data-testid="machine-secondary">{secondary}</span>
           </span>

@@ -118,7 +118,7 @@ export function OarWorkerInspectorSection({
           />
           <span className="truncate">{t('详情')}</span>
         </span>
-        <span className="flex-none text-meta text-content-tertiary">
+        <span className="flex-none text-ui text-content-secondary">
           {open ? t('收起') : t('展开')}
         </span>
       </Button>
@@ -178,7 +178,7 @@ export function OarWorkerStreamPageView({
   return (
     <div className="flex h-full min-h-0 flex-col bg-(--surface-1)" data-route="oar-worker-stream">
       <header className="flex h-14 flex-none items-center gap-3 border-b border-border px-6">
-        <h1 className="min-w-0 truncate voice-title text-page text-foreground">
+        <h1 className="min-w-0 truncate voice-title text-title text-foreground">
           {t('运行记录流')}
         </h1>
         {terminalStatus !== null && badgeLabel !== null && (

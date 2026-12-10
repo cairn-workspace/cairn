@@ -46,12 +46,12 @@ export function PermissionCard({
           className,
         )}
       >
-        <Icon className="size-5 flex-none text-content-tertiary" />
+        <Icon className="size-5 flex-none text-content-secondary" />
         <span className="min-w-0 truncate">
           {RESOLVED_LABEL[resolution]}: <code className={CODE_PILL_CLS}>{firstLine}</code>
         </span>
         {resolvedBy != null && (
-          <span className="ml-auto flex-none text-meta font-normal text-content-tertiary">
+          <span className="ml-auto flex-none text-ui font-normal text-content-secondary">
             by {resolvedBy}
             {resolvedAt != null && ` · ${resolvedAt}`}
           </span>
@@ -69,19 +69,24 @@ export function PermissionCard({
         <Lock className="size-5 flex-none text-(--waiting-ink)" />
         {title}
       </div>
-      <pre className="mt-2.5 mb-0 overflow-auto rounded-xl bg-canvas px-3 py-2.5 font-mono text-meta whitespace-pre-wrap text-content-secondary">
+      <pre className="mt-2.5 mb-0 overflow-auto rounded-xl bg-canvas px-3 py-2.5 font-mono text-ui whitespace-pre-wrap text-content-secondary">
         {command}
       </pre>
-      {help != null && <p className="mt-2 mb-0 text-meta text-content-tertiary">{help}</p>}
+      {help != null && <p className="mt-2 mb-0 text-ui text-content-secondary">{help}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => onChoose?.('deny')} className="h-6.5 px-2.25 text-meta">
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => onChoose?.('deny')}
+          className="h-6.5 px-2.25 text-ui"
+        >
           Deny
         </Button>
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           onClick={() => onChoose?.('once')}
-          className="h-6.5 px-2.25 text-meta text-content-secondary"
+          className="h-6.5 px-2.25 text-ui text-content-secondary"
         >
           Allow once
         </Button>
@@ -89,7 +94,7 @@ export function PermissionCard({
           size="sm"
           variant="ghost"
           onClick={() => onChoose?.('always')}
-          className="h-6.5 px-2.25 text-meta text-content-secondary"
+          className="h-6.5 px-2.25 text-ui text-content-secondary"
         >
           {alwaysLabel}
         </Button>

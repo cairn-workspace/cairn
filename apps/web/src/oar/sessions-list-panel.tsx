@@ -152,7 +152,7 @@ export function SessionsListPanel({ state, onRetry }: SessionsListPanelProps) {
             onRetry === undefined ? undefined : (
               <Button
                 data-testid="oar-sessions-retry"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className="pointer-coarse:h-11"
                 onClick={onRetry}
@@ -241,7 +241,7 @@ export function OarSessionsPageView({ state, onRetry }: OarSessionsPageViewProps
   return (
     <div className="flex h-full min-h-0 flex-col bg-(--surface-1)" data-route="oar-sessions">
       <header className="flex h-14 flex-none items-center border-b border-border px-6">
-        <h1 className="min-w-0 truncate voice-title text-page text-foreground">{t('轨迹')}</h1>
+        <h1 className="min-w-0 truncate voice-title text-title text-foreground">{t('轨迹')}</h1>
       </header>
       <div className="flex min-h-0 flex-1 justify-center overflow-hidden px-4 py-4">
         <SessionsListPanel state={state} onRetry={onRetry} />

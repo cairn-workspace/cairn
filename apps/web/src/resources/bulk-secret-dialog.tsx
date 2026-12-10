@@ -115,7 +115,7 @@ export function BulkSecretDialog({
         <FormField label={t('内容')} htmlFor="dlg-secret-bulk">
           <Textarea
             id="dlg-secret-bulk"
-            className={`${FORM_TEXTAREA_CLS} min-h-36 resize-none font-mono placeholder:text-content-tertiary`}
+            className={`${FORM_TEXTAREA_CLS} min-h-36 resize-none font-mono placeholder:text-content-secondary`}
             value={text}
             onChange={(event) => setText(event.target.value)}
             onBlur={() => setTouched(true)}
@@ -133,13 +133,13 @@ export function BulkSecretDialog({
           />
           <span className="flex min-w-0 flex-col gap-1">
             <span className="text-ui text-foreground">{t('都存为机密')}</span>
-            <span className="text-meta text-pretty break-keep text-content-tertiary">
+            <span className="text-ui text-pretty break-keep text-content-secondary">
               {t('机密的值保存后隐藏，不能为空；环境变量的值在这里一直可见。')}
             </span>
           </span>
         </label>
         {badLines.length === 0 && entries.length > 0 && (
-          <p data-testid="bulk-secret-preview" className="m-0 text-meta text-content-tertiary">
+          <p data-testid="bulk-secret-preview" className="m-0 text-ui text-content-secondary">
             {t('将保存 {secrets} 条机密，{envs} 条环境变量', {
               secrets: entries.filter((entry) => storesSecret(entry.name)).length,
               envs: entries.filter((entry) => !storesSecret(entry.name)).length,
@@ -147,12 +147,12 @@ export function BulkSecretDialog({
           </p>
         )}
         {badLines.length > 0 && (
-          <p role="alert" className="m-0 text-meta text-destructive">
+          <p role="alert" className="m-0 text-ui text-destructive">
             {t('第 {lines} 行要写成 NAME=VALUE', { lines: badLines.join('、') })}
           </p>
         )}
         {badLines.length === 0 && emptySecrets.length > 0 && touched && (
-          <p role="alert" className="m-0 text-meta text-destructive">
+          <p role="alert" className="m-0 text-ui text-destructive">
             {t('机密的值不能为空：{names}', {
               names: emptySecrets.map((entry) => entry.name).join('、'),
             })}

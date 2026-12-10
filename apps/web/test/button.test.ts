@@ -58,16 +58,13 @@ describe('Button', () => {
 });
 
 describe('cn keeps Paper type-scale keys', () => {
-  test('app.css declares the twelve type keys', () => {
+  test('app.css declares the nine type keys', () => {
     expect(typeKeys).toEqual([
-      'page',
-      'brand',
       'greeting',
-      'heading',
-      'card-title',
+      'title',
+      'body',
       'reply',
       'ui',
-      'meta',
       'code',
       'caption',
       'code-block',
@@ -76,8 +73,8 @@ describe('cn keeps Paper type-scale keys', () => {
   });
 
   test.each(typeKeys)('text-%s survives next to a text color', (key) => {
-    expect(cn(`text-${key} text-content-tertiary`)).toBe(`text-${key} text-content-tertiary`);
-    expect(cn(`text-${key}`, 'text-(--card-button)')).toBe(`text-${key} text-(--card-button)`);
+    expect(cn(`text-${key} text-content-secondary`)).toBe(`text-${key} text-content-secondary`);
+    expect(cn(`text-${key}`, 'text-(--accent-text)')).toBe(`text-${key} text-(--accent-text)`);
   });
 
   test.each(typeKeys)('text-%s replaces a default size', (key) => {
@@ -85,20 +82,20 @@ describe('cn keeps Paper type-scale keys', () => {
   });
 
   test('two type keys dedupe to the later one', () => {
-    expect(cn('text-meta', 'text-ui')).toBe('text-ui');
-    expect(cn('text-heading text-foreground', 'text-page')).toBe('text-foreground text-page');
+    expect(cn('text-caption', 'text-ui')).toBe('text-ui');
+    expect(cn('text-body text-foreground', 'text-title')).toBe('text-foreground text-title');
   });
 
-  test('text-card stays a color beside text-card-title', () => {
-    expect(cn('text-card-title text-card')).toBe('text-card-title text-card');
+  test('text-card stays a color beside text-body', () => {
+    expect(cn('text-body text-card')).toBe('text-body text-card');
   });
 
-  test('Button className text-meta wins over the size variant', () => {
+  test('Button className text-ui wins over the size variant', () => {
     const merged = cn(
-      buttonVariants({ variant: 'ghost', size: 'xs', className: 'text-meta text-content-tertiary' }),
+      buttonVariants({ variant: 'ghost', size: 'xs', className: 'text-ui text-content-secondary' }),
     ).split(' ');
-    expect(merged).toContain('text-meta');
-    expect(merged).toContain('text-content-tertiary');
+    expect(merged).toContain('text-ui');
+    expect(merged).toContain('text-content-secondary');
     expect(merged).not.toContain('text-xs');
     expect(merged).not.toContain('text-sm');
   });

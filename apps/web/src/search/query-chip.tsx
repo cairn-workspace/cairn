@@ -25,11 +25,11 @@ export function QueryChip({
       data-invalid={problem === null ? undefined : ''}
       title={problem === null ? undefined : t(CHIP_PROBLEM_COPY[problem])}
       className={cn(
-        'inline-flex h-6 min-w-0 max-w-full flex-none items-center gap-0.5 rounded-(--cds-radius-md) bg-secondary pr-1 pl-2 text-meta',
+        'inline-flex h-6 min-w-0 max-w-full flex-none items-center gap-0.5 rounded-(--cds-radius-md) bg-secondary pr-1 pl-2 text-ui',
         problem !== null && 'text-destructive ring-1 ring-destructive/40',
       )}
     >
-      <span className={cn('flex-none', problem === null && 'text-content-tertiary')}>{key}</span>
+      <span className={cn('flex-none', problem === null && 'text-content-secondary')}>{key}</span>
       <span className={cn('min-w-0 truncate font-medium', problem === null && 'text-foreground')}>
         {chip.value}
       </span>
@@ -39,7 +39,7 @@ export function QueryChip({
           <Button
             variant="ghost"
             size="icon-xs"
-            className="text-content-tertiary"
+            className="text-content-secondary"
             onClick={onRemove}
           />
         }
@@ -66,7 +66,7 @@ export function ChipProblems({
   return (
     <ul
       data-testid="chip-problems"
-      className="m-0 flex list-none flex-col gap-0.5 border-b border-border px-4 py-1.5 text-meta text-destructive"
+      className="m-0 flex list-none flex-col gap-0.5 border-b border-border px-4 py-1.5 text-ui text-destructive"
     >
       {flagged.map(({ chip, problem }, index) => (
         <li key={`${chip.raw}-${index}`}>
@@ -88,7 +88,7 @@ export function SyntaxHelp({ className, onClose }: { className?: string; onClose
     >
       <div className="flex items-center gap-2">
         <h3 className="m-0 flex-1 text-ui font-medium text-foreground">{t('搜索筛选')}</h3>
-        <span className="text-caption text-content-tertiary">{t('可以任意组合，需同时满足')}</span>
+        <span className="text-caption text-content-secondary">{t('可以任意组合，需同时满足')}</span>
         {onClose !== undefined && (
           <IconTooltip
             label={t('关闭')}
@@ -102,15 +102,15 @@ export function SyntaxHelp({ className, onClose }: { className?: string; onClose
         {SYNTAX_ROWS.map((row) => (
           <div key={row.key} className="contents">
             <dt className="font-mono text-code text-foreground">{row.key}</dt>
-            <dd className="m-0 text-meta text-content-secondary">{t(row.meaning)}</dd>
-            <dd className="m-0 font-mono text-code text-content-tertiary max-[640px]:hidden">
+            <dd className="m-0 text-ui text-content-secondary">{t(row.meaning)}</dd>
+            <dd className="m-0 font-mono text-code text-content-secondary max-[640px]:hidden">
               {row.example}
             </dd>
           </div>
         ))}
       </dl>
       <Separator />
-      <p className="m-0 text-meta text-content-tertiary">
+      <p className="m-0 text-ui text-content-secondary">
         {t('没有筛选的词匹配标题。在筛选前加 - 表示排除。')}
       </p>
     </section>

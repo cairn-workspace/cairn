@@ -14,7 +14,7 @@ export function TaskRelationLine({
   return (
     <div
       data-slot="task-relation-line"
-      className="relative -mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pr-2.5 pb-1.5 pl-12 text-meta leading-5 text-content-tertiary"
+      className="relative -mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pr-2.5 pb-1.5 pl-12 text-ui leading-5 text-content-secondary"
     >
       <span
         aria-hidden
@@ -35,7 +35,7 @@ export function TaskRelationLine({
                 variant="link"
                 data-slot="task-relation-link"
                 onClick={() => onOpenThread(targetId)}
-                className="relative h-auto min-h-6 max-w-full min-w-0 justify-start rounded-sm px-0 py-0 text-left text-meta font-normal leading-5 text-content-tertiary no-underline underline-offset-4 decoration-1 after:absolute after:-inset-x-1 after:-inset-y-1 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline pointer-coarse:min-h-11"
+                className="relative h-auto min-h-6 max-w-full min-w-0 justify-start rounded-sm px-0 py-0 text-left text-ui font-normal leading-5 text-content-secondary no-underline underline-offset-4 decoration-1 after:absolute after:-inset-x-1 after:-inset-y-1 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline pointer-coarse:min-h-11"
               >
                 <span className="truncate tabular-nums">{text}</span>
               </Button>

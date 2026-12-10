@@ -347,7 +347,7 @@ export function BrowserPane({
   const title = t('Coordinator 的浏览器');
   const body =
     computer === null ? (
-      <p data-testid="browser-pane-empty" className="m-0 px-4 pt-8 text-ui text-content-tertiary">
+      <p data-testid="browser-pane-empty" className="m-0 px-4 pt-8 text-ui text-content-secondary">
         {t('Coordinator 尚未打开浏览器')}
       </p>
     ) : (
@@ -379,7 +379,7 @@ export function BrowserPane({
                         : 'bg-transparent text-content-secondary hover:bg-(--menu-hover) hover:text-foreground',
                     )}
                   >
-                    <Globe className="size-3.5 flex-none text-content-tertiary" aria-hidden />
+                    <Globe className="size-3.5 flex-none text-content-secondary" aria-hidden />
                     <span className="min-w-0 flex-1 truncate">{tab.title}</span>
                   </button>
                   <IconTooltip
@@ -391,7 +391,7 @@ export function BrowserPane({
                         aria-label={t('关闭标签页')}
                         data-testid={`browser-tab-close-${tab.id}`}
                         onClick={() => runAction({ action: 'tab_close', target: tab.id })}
-                        className="absolute top-1/2 right-1 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-md border-0 bg-transparent p-0 text-content-tertiary opacity-0 transition-opacity duration-120 group-hover/btab:opacity-100 hover:bg-(--menu-hover) hover:text-foreground focus-visible:opacity-100 motion-reduce:transition-none"
+                        className="absolute top-1/2 right-1 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-md border-0 bg-transparent p-0 text-content-secondary opacity-0 transition-opacity duration-120 group-hover/btab:opacity-100 hover:bg-(--menu-hover) hover:text-foreground focus-visible:opacity-100 motion-reduce:transition-none"
                       />
                     }
                   >
@@ -481,9 +481,9 @@ export function BrowserPane({
               className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-lg bg-(--composer-fill) px-2.5 focus-within:ring-1 focus-within:ring-(--focus-ring)"
             >
               {secure && !editingUrl ? (
-                <Lock aria-hidden className="size-3 flex-none text-content-tertiary" />
+                <Lock aria-hidden className="size-3 flex-none text-content-secondary" />
               ) : (
-                <Search aria-hidden className="size-3 flex-none text-content-tertiary" />
+                <Search aria-hidden className="size-3 flex-none text-content-secondary" />
               )}
               <input
                 data-testid="browser-address-input"
@@ -507,11 +507,11 @@ export function BrowserPane({
                     event.currentTarget.blur();
                   }
                 }}
-                className="h-full min-w-0 flex-1 truncate border-0 bg-transparent text-meta text-foreground outline-none placeholder:text-content-tertiary"
+                className="h-full min-w-0 flex-1 truncate border-0 bg-transparent text-ui text-foreground outline-none placeholder:text-content-secondary"
               />
             </label>
             {hosted && (
-              <span className="truncate px-1 text-meta text-content-tertiary">
+              <span className="truncate px-1 text-ui text-content-secondary">
                 {computer.machine.name}
               </span>
             )}
@@ -545,12 +545,12 @@ export function BrowserPane({
           )}
           <span
             data-testid="browser-pane-status"
-            className="min-w-0 flex-1 truncate text-meta text-content-secondary"
+            className="min-w-0 flex-1 truncate text-ui text-content-secondary"
           >
             {statusLine}
           </span>
           {!canTakeOver && online && !held && !closed && (
-            <span className="text-meta text-content-tertiary">
+            <span className="text-ui text-content-secondary">
               {t('在桌面端或更宽的窗口里接管')}
             </span>
           )}
@@ -558,7 +558,7 @@ export function BrowserPane({
             <Button
               type="button"
               size="sm"
-              variant={held || waiting ? 'default' : 'outline'}
+              variant={held || waiting ? 'primary' : 'secondary'}
               data-testid="browser-pane-control"
               data-held={held ? 'true' : 'false'}
               disabled={!online || control.busy || (!held && !canTakeOver)}
@@ -595,7 +595,7 @@ export function BrowserPane({
           <SidePanelTitle>
             <span className="truncate">{title}</span>
             {computer !== null && (
-              <span className="truncate text-ui font-normal text-content-tertiary">
+              <span className="truncate text-ui font-normal text-content-secondary">
                 {computer.machine.name}
               </span>
             )}
@@ -633,7 +633,7 @@ export function BrowserGlobeButton({
           data-dot={dot}
           onClick={onToggle}
           className={cn(
-            'relative text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
+            'relative text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
             round &&
               'size-11.5 rounded-full bg-popover text-foreground shadow-(--e2) hover:bg-popover dark:hover:bg-popover aria-pressed:bg-(--hover-1) dark:aria-pressed:bg-(--hover-1)',
           )}

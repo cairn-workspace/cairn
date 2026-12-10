@@ -85,7 +85,7 @@ export function TasksScheduleList({
     >
       {empty ? null : (
         <span className={ROW_ICON}>
-          <Plus aria-hidden className="size-4 text-content-tertiary" strokeWidth={1.75} />
+          <Plus aria-hidden className="size-4 text-content-secondary" strokeWidth={1.75} />
         </span>
       )}
       {t('新建定时')}
@@ -143,14 +143,14 @@ export function TasksScheduleList({
           }
         >
           <span className={ROW_ICON}>
-            <Clock aria-hidden className="size-4 text-content-tertiary" strokeWidth={1.75} />
+            <Clock aria-hidden className="size-4 text-content-secondary" strokeWidth={1.75} />
           </span>
           <span className="flex min-h-7 min-w-0 flex-1 flex-col justify-center">
             <span className="truncate text-ui leading-5 text-foreground">
               {scheduleTitle(schedule)}
             </span>
             <span
-              className="truncate text-meta leading-4.5 text-content-tertiary"
+              className="truncate text-ui leading-4.5 text-content-secondary"
               title={reason ?? undefined}
             >
               {status}
@@ -197,12 +197,12 @@ export function TasksScheduleList({
                 <span className={ROW_ICON}>
                   <ChevronRight
                     aria-hidden
-                    className={`size-4 text-content-tertiary transition-transform ${endedOpen ? 'rotate-90' : ''}`}
+                    className={`size-4 text-content-secondary transition-transform ${endedOpen ? 'rotate-90' : ''}`}
                   />
                 </span>
                 <span className="flex items-baseline gap-2">
                   {t('已结束')}
-                  <span className="text-content-tertiary tabular-nums">{ended.length}</span>
+                  <span className="text-content-secondary tabular-nums">{ended.length}</span>
                 </span>
               </Button>
               {endedOpen && ended.map(row)}

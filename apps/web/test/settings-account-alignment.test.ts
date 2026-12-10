@@ -64,8 +64,7 @@ describe('settings account alignment and heading font', () => {
     expect(headingMatch).not.toBeNull();
     const classes = headingMatch?.[1]?.split(/\s+/) ?? [];
     expect(classes).not.toContain('voice-title');
-    expect(classes).not.toContain('text-page');
-    expect(classes).toContain('text-heading');
+    expect(classes).toContain('text-title');
     expect(classes).toContain('font-title');
     const wrapperMatch = /^<div class="([^"]*)">/.exec(html);
     expect(wrapperMatch?.[1]?.split(/\s+/)).not.toContain('px-1');

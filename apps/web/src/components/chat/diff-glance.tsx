@@ -23,13 +23,13 @@ function FileHead({ path, todoId }: { path: string; todoId?: string }) {
   const dir = cut > 0 ? path.slice(0, cut) : '';
   return (
     <div className={HEAD_CLS} data-testid="glance-head">
-      <span className="flex flex-none text-(--text-tertiary)">
+      <span className="flex flex-none text-(--text-secondary)">
         <FileGlyph name={path} />
       </span>
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-meta whitespace-nowrap">
+      <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-ui whitespace-nowrap">
         <span className="flex-none font-medium text-foreground">{path.slice(cut + 1)}</span>
         {dir !== '' && (
-          <span className="min-w-0 truncate text-left text-(--text-tertiary) [direction:rtl]">
+          <span className="min-w-0 truncate text-left text-(--text-secondary) [direction:rtl]">
             <bdi className="[direction:ltr]">{dir}</bdi>
           </span>
         )}
@@ -85,7 +85,7 @@ export function DiffGlanceBlock({ glance }: { glance: DiffGlance }) {
             <p
               key={i}
               data-testid="glance-note"
-              className="my-1.5 mr-3 ml-8 w-fit max-w-[calc(100%-2.75rem)] rounded-(--radius-control) bg-background px-2.5 py-1.5 text-meta text-foreground shadow-(--e1)"
+              className="my-1.5 mr-3 ml-8 w-fit max-w-[calc(100%-2.75rem)] rounded-(--radius-control) bg-background px-2.5 py-1.5 text-ui text-foreground shadow-(--e1)"
             >
               {part.note}
             </p>

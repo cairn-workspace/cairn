@@ -264,7 +264,7 @@ export function DelayedDialogFallback({
             size="icon-sm"
             tabIndex={-1}
             aria-label={t('关闭')}
-            className="text-content-tertiary hover:text-foreground"
+            className="text-content-secondary hover:text-foreground"
             onClick={onClose}
           >
             <X />

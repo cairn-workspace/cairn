@@ -19,7 +19,7 @@ export function isImageAttachmentKey(key: string, name = ''): boolean {
 }
 
 export const SPEC_CHIP =
-  'inline-flex max-w-full items-center rounded-(--cds-radius-md) border border-(--border) bg-(--muted) px-2 py-1 font-sans font-normal text-meta text-(--text-secondary) no-underline transition-[color,border-color] duration-(--dur-fast) ease-(--ease-standard) hover:border-(--input) hover:text-(--foreground)';
+  'inline-flex max-w-full items-center rounded-(--cds-radius-md) border border-(--border) bg-(--muted) px-2 py-1 font-sans font-normal text-ui text-(--text-secondary) no-underline transition-[color,border-color] duration-(--dur-fast) ease-(--ease-standard) hover:border-(--border-strong) hover:text-(--foreground)';
 export const SPEC_CHIP_IMAGE =
   'border-none bg-transparent p-0.5 hover:bg-transparent dark:hover:bg-transparent';
 export const SPEC_CHIP_IMG = 'block max-h-40 max-w-full rounded-(--cds-radius-sm)';

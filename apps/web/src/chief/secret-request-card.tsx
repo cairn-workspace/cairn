@@ -20,7 +20,7 @@ type Problem = 'invalid' | 'owner-only' | 'closed' | 'failed' | null;
 
 const SAVE_TEST_ID = 'chief-secret-request-save';
 const CANCEL_TEST_ID = 'chief-secret-request-cancel';
-const HISTORY_ICON_CLS = 'size-4 text-content-tertiary';
+const HISTORY_ICON_CLS = 'size-4 text-content-secondary';
 
 export function SecretRequestCard({ item }: { item: SecretRequestItem }) {
   const { t } = useI18n();

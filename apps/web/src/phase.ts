@@ -50,9 +50,9 @@ export const PHASE_UI: Record<Phase, PhaseUi> = {
   closed: { chip: '已归档', tone: 'idle', action: null, placeholder: null },
 };
 
-export const ACCENT_INK = 'text-(--card-button)';
+export const ACCENT_INK = 'text-(--accent-text)';
 export const RUNNING_INK = 'text-running-text';
-const QUIET_INK = 'text-content-tertiary';
+const QUIET_INK = 'text-content-secondary';
 
 const PLAN_INK = 'text-content-secondary';
 
@@ -66,5 +66,5 @@ export const PHASE_STATUS: Record<Phase, { glyph: GlyphKind; ink: string }> = {
   failed: { glyph: 'failed', ink: 'text-destructive' },
   done: { glyph: 'done', ink: RUNNING_INK },
   stopped: { glyph: 'closed', ink: QUIET_INK },
-  closed: { glyph: 'closed', ink: 'text-content-dim' },
+  closed: { glyph: 'closed', ink: 'text-content-faint' },
 };

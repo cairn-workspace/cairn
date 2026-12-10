@@ -93,7 +93,7 @@ export function WorkspaceFileLink({
           data-testid="workspace-file-body"
         >
           {outcome === null ? (
-            <p role="status" className="m-0 text-meta text-(--text-tertiary)">
+            <p role="status" className="m-0 text-ui text-(--text-secondary)">
               {t('正在打开文件…')}
             </p>
           ) : outcome.status === 'ok' ? (

@@ -120,7 +120,7 @@ function StateLine({ testId, children }: { testId: string; children: ReactNode }
   return (
     <div
       data-testid={testId}
-      className="flex min-h-16 flex-1 items-center justify-center px-4 py-6 text-center text-ui text-content-tertiary"
+      className="flex min-h-16 flex-1 items-center justify-center px-4 py-6 text-center text-ui text-content-secondary"
     >
       {children}
     </div>
@@ -152,7 +152,7 @@ function SectionState({
         data-testid={`${prefix}-error`}
         className="flex min-h-16 flex-1 flex-col items-center justify-center px-4 py-6 text-center"
       >
-        <p className="m-0 text-ui text-content-tertiary">{errorLabel}</p>
+        <p className="m-0 text-ui text-content-secondary">{errorLabel}</p>
         {errorMessage !== undefined && errorMessage !== null && errorMessage !== '' && (
           <p
             data-testid={`${prefix}-error-message`}
@@ -187,13 +187,13 @@ function MemoryRow({
         <span className="min-w-0 flex-1 truncate text-ui text-foreground" title={memory.title}>
           {memory.title}
         </span>
-        <span className="flex-none text-caption text-content-tertiary">{labels.layer[layer]}</span>
+        <span className="flex-none text-caption text-content-secondary">{labels.layer[layer]}</span>
       </div>
       {summary !== '' && (
         <p className="m-0 truncate text-caption text-content-secondary">{summary}</p>
       )}
       {memory.updatedAt != null && (
-        <span className="text-caption tabular-nums text-content-tertiary">
+        <span className="text-caption tabular-nums text-content-secondary">
           {labels.updated.replace('{date}', dateOf(memory.updatedAt))}
         </span>
       )}
@@ -218,7 +218,7 @@ function TaskRow({
       <span className="min-w-0 flex-1 truncate text-ui text-foreground" title={task.title}>
         {task.title}
       </span>
-      <span className="flex-none text-caption text-content-tertiary">
+      <span className="flex-none text-caption text-content-secondary">
         {labels.phase[task.phase]}
       </span>
     </li>
@@ -253,7 +253,7 @@ export function OarInspectorMemoryTasksPanel({
         {bothReady && (
           <span
             data-testid="oar-memory-tasks-summary"
-            className="min-w-0 truncate text-caption tabular-nums text-content-tertiary"
+            className="min-w-0 truncate text-caption tabular-nums text-content-secondary"
           >
             {labels.memoryCount.replace('{n}', String(memories.length))} ·{' '}
             {labels.tasksCount.replace('{n}', String(tasks.length))}
@@ -270,7 +270,7 @@ export function OarInspectorMemoryTasksPanel({
           <div className="flex items-baseline gap-2 border-b border-border px-3 py-2">
             <h3 className="m-0 text-ui font-medium text-foreground">{labels.memoryTitle}</h3>
             {memoryStatus === 'ready' && (
-              <span className="text-caption tabular-nums text-content-tertiary">
+              <span className="text-caption tabular-nums text-content-secondary">
                 {labels.memoryCount.replace('{n}', String(memories.length))}
               </span>
             )}
@@ -301,7 +301,7 @@ export function OarInspectorMemoryTasksPanel({
           <div className="flex items-baseline gap-2 border-b border-border px-3 py-2">
             <h3 className="m-0 text-ui font-medium text-foreground">{labels.tasksTitle}</h3>
             {tasksStatus === 'ready' && (
-              <span className="text-caption tabular-nums text-content-tertiary">
+              <span className="text-caption tabular-nums text-content-secondary">
                 {labels.tasksCount.replace('{n}', String(tasks.length))}
               </span>
             )}

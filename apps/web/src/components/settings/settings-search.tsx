@@ -131,7 +131,7 @@ export function SettingsSearch({
       <div
         ref={anchorRef}
         data-testid="settings-search"
-        className="flex h-7 items-center gap-2 pointer-coarse:h-11 rounded-(--radius-control) border border-border px-2.5 text-content-tertiary transition-colors duration-(--dur-fast) focus-within:border-(--focus-field-border) hover:bg-sidebar-hover"
+        className="flex h-7 items-center gap-2 pointer-coarse:h-11 rounded-(--radius-control) border border-border px-2.5 text-content-secondary transition-colors duration-(--dur-fast) focus-within:border-(--focus-field-border) hover:bg-sidebar-hover"
       >
         <Search aria-hidden className="size-5 flex-none" strokeWidth={1.75} />
         <Input
@@ -145,7 +145,7 @@ export function SettingsSearch({
             showPopover && current !== undefined ? optionId(current.key) : undefined
           }
           autoComplete="off"
-          className="h-full flex-auto -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui outline-hidden text-foreground shadow-none placeholder:text-content-tertiary focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent"
+          className="h-full flex-auto -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui outline-hidden text-foreground shadow-none placeholder:text-content-secondary focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent"
           placeholder={t('搜索')}
           value={query}
           onChange={(event) => {
@@ -199,13 +199,13 @@ export function SettingsSearch({
           className="max-h-80 w-72 max-w-[calc(100vw-2rem)] gap-px overflow-y-auto p-1"
         >
           {lines.length === 0 && (
-            <Empty className="flex-none items-start justify-start px-2.5 py-2 text-left text-meta text-content-tertiary">
+            <Empty className="flex-none items-start justify-start px-2.5 py-2 text-left text-ui text-content-secondary">
               {t('没有匹配的设置')}
             </Empty>
           )}
           {lines.map((line) =>
             line.kind === 'more' ? (
-              <span key={line.key} className="px-2.5 py-1 pl-9 text-meta text-content-tertiary">
+              <span key={line.key} className="px-2.5 py-1 pl-9 text-ui text-content-secondary">
                 {t('还有 {n} 项', { n: line.count })}
               </span>
             ) : (
@@ -239,7 +239,7 @@ export function SettingsSearch({
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-foreground">{line.result.primary}</span>
                   {line.result.secondary !== null && (
-                    <span className="truncate text-meta text-content-tertiary">
+                    <span className="truncate text-ui text-content-secondary">
                       {line.result.secondary}
                     </span>
                   )}

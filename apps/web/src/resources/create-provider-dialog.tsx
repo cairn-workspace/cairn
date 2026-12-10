@@ -50,14 +50,14 @@ import { autoSelectedModelIds, mergeProbeModels } from './provider-probe.js';
 const FIELD_TITLE_CLS = 'text-ui font-medium text-foreground';
 
 const PICKER_ROW_CLS =
-  'h-10 pointer-coarse:h-11 w-full justify-start gap-2 rounded-md px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover) disabled:text-content-tertiary disabled:opacity-100';
+  'h-10 pointer-coarse:h-11 w-full justify-start gap-2 rounded-md px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover) disabled:text-content-secondary disabled:opacity-100';
 
 const PICKER_TILE_CLS =
   'flex size-7 flex-none items-center justify-center rounded-(--radius-control) bg-card text-caption font-semibold ring-1 ring-border';
 
 const PICKER_GROUP_CLS = 'm-0 flex min-w-0 flex-col border-0 p-0';
 
-const PICKER_GROUP_HEAD_CLS = 'px-2.5 pt-3 pb-1 text-caption font-medium text-content-tertiary';
+const PICKER_GROUP_HEAD_CLS = 'px-2.5 pt-3 pb-1 text-caption font-medium text-content-secondary';
 
 const GROUP_LABEL: Record<ProviderPickerSection | 'custom', string> = {
   subscription: '订阅',
@@ -478,7 +478,7 @@ export function CreateProviderDialog({
     view === 'picker' ? (
       <div className="flex flex-col gap-3">
         {lead}
-        <InputGroup className="h-8.5 rounded-md border-border bg-card shadow-xs dark:bg-input/30">
+        <InputGroup className="h-8.5 rounded-md border-border bg-card shadow-xs dark:bg-border-strong/30">
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>
@@ -512,10 +512,10 @@ export function CreateProviderDialog({
                     <FoundMark providerId={row.providerId} label={row.label} />
                   </span>
                   <span className="min-w-0 truncate">{row.label}</span>
-                  <span className="min-w-0 truncate text-content-tertiary">
+                  <span className="min-w-0 truncate text-content-secondary">
                     {row.source === 'opencode' ? t('来自 OpenCode') : t('来自 Pi')}
                   </span>
-                  <span className="ml-auto flex flex-none items-center gap-1.5 text-meta text-content-secondary">
+                  <span className="ml-auto flex flex-none items-center gap-1.5 text-ui text-content-secondary">
                     {found.busy === row.providerId && <RingSpinner />}
                     {found.busy === row.providerId
                       ? t('导入中…')
@@ -623,7 +623,7 @@ export function CreateProviderDialog({
         {preset?.id === PROVIDER_XAI_PRESET.id && (
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             disabled={onXaiSignIn == null}
             onClick={onXaiSignIn}
           >
@@ -676,7 +676,7 @@ export function CreateProviderDialog({
           <div
             data-testid="provider-key-status"
             data-phase={probe.phase}
-            className="flex min-h-5 items-center text-meta text-content-tertiary"
+            className="flex min-h-5 items-center text-ui text-content-secondary"
           >
             {probe.phase === 'loading' && (
               <span className="inline-flex items-center gap-1.5">
@@ -692,7 +692,7 @@ export function CreateProviderDialog({
               </span>
             )}
             {probe.phase === 'error' && (
-              <FieldError className="text-meta [overflow-wrap:anywhere]">
+              <FieldError className="text-ui [overflow-wrap:anywhere]">
                 {probeErrorMessage(probe, t)}
               </FieldError>
             )}

@@ -33,7 +33,7 @@ export function PhoneTabBar({ tabs, active, onChange }: PhoneTabBarProps) {
           onClick={() => onChange?.(tab.id)}
           className={cn(
             'relative h-full flex-1 flex-col gap-1 text-caption font-normal hover:bg-transparent dark:hover:bg-transparent',
-            tab.id === active ? 'font-semibold text-foreground' : 'text-content-tertiary',
+            tab.id === active ? 'font-semibold text-foreground' : 'text-content-secondary',
           )}
         >
           {tab.icon}

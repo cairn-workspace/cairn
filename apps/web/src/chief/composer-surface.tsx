@@ -37,10 +37,10 @@ import { useComposerModel } from './composer-model-chip.js';
 import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-meter-ring.js';
 
 export const TOOL_BTN_CLS =
-  "size-7 cursor-pointer rounded-(--radius-control) text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
+  "size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
 
 export const SEND_BTN_CLS =
-  'ml-auto size-7 cursor-pointer rounded-(--radius-control) border-0 bg-transparent text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) aria-expanded:bg-transparent';
+  'ml-auto size-7 cursor-pointer rounded-(--radius-control) border-0 bg-transparent text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) aria-expanded:bg-transparent';
 export const SEND_ON_CLS = 'text-foreground hover:text-foreground dark:hover:text-foreground';
 export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
@@ -358,7 +358,7 @@ export function ComposerSurface({
               <span
                 aria-hidden
                 data-testid={active ? 'chief-composer-placeholder' : undefined}
-                className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 indent-0.5 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-tertiary)`}
+                className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 indent-0.5 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-secondary)`}
               >
                 {dropActive ? t('松开即可添加附件') : placeholder}
               </span>
@@ -396,8 +396,8 @@ export function ComposerSurface({
                 className={
                   send?.text !== undefined
                     ? cn(
-                        'ml-auto h-7 flex-none cursor-pointer gap-1 px-2 text-meta font-normal pointer-coarse:h-11',
-                        hasDraft ? 'text-foreground' : 'text-content-tertiary',
+                        'ml-auto h-7 flex-none cursor-pointer gap-1 px-2 text-ui font-normal pointer-coarse:h-11',
+                        hasDraft ? 'text-foreground' : 'text-content-secondary',
                       )
                     : narrow
                       ? cn(ROUND_HIT_CLS, 'ml-auto')
@@ -417,7 +417,7 @@ export function ComposerSurface({
                 className={cn(
                   ROUND_FACE_CLS,
                   'bg-(--hover-1)',
-                  hasDraft ? 'text-foreground' : 'text-content-tertiary',
+                  hasDraft ? 'text-foreground' : 'text-content-secondary',
                 )}
               >
                 <ArrowUp className={SEND_ICON_CLS} />

@@ -52,7 +52,7 @@ function SearchSpecimen() {
       stage="canvas"
     >
       <Button
-        variant="outline"
+        variant="secondary"
         onClick={() => {
           setWithContext(true);
           setOpen(true);
@@ -60,7 +60,7 @@ function SearchSpecimen() {
       >
         On a task page
       </Button>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
         <Search data-icon="inline-start" />
         Search
         <Kbd>⌘K</Kbd>
@@ -138,7 +138,7 @@ function ConfirmsSpecimen() {
       stage="canvas"
     >
       {triggers.map(([id, label]) => (
-        <Button key={id} variant="outline" onClick={() => setOpen(id)}>
+        <Button key={id} variant="secondary" onClick={() => setOpen(id)}>
           {label}
         </Button>
       ))}

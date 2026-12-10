@@ -11,7 +11,7 @@ import { useLiveData } from '../api/provider.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { Separator } from '../components/ui/separator.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
@@ -20,9 +20,9 @@ import { copyTextWithFeedback } from '../lib/clipboard.js';
 import { useTailnetRunnerWizardView } from './tailnet-runner-wizard.js';
 
 const CMD_CLS =
-  'flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 dark:bg-input/30';
+  'flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 dark:bg-border-strong/30';
 
-const CMD_CODE_CLS = 'font-mono text-meta text-foreground [overflow-wrap:anywhere]';
+const CMD_CODE_CLS = 'font-mono text-ui text-foreground [overflow-wrap:anywhere]';
 
 export const INSTALL_COMMAND =
   'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh';
@@ -66,7 +66,7 @@ export function CopyCommand({ command }: { command: string }) {
     <div className={CMD_CLS}>
       <code className={CMD_CODE_CLS}>{command}</code>
       <Button
-        variant="outline"
+        variant="secondary"
         size="xs"
         className="shrink-0 px-2.5 pointer-coarse:h-11 pointer-coarse:px-3.5"
         onClick={() =>
@@ -129,10 +129,10 @@ const INLINE_ACTION_CLS = 'self-start text-ui';
 
 const STEP_CLS = 'flex gap-3';
 const STEP_NUM_CLS =
-  'flex size-5.5 flex-none items-center justify-center rounded-full bg-card text-meta text-content-secondary ring-1 ring-border';
+  'flex size-5.5 flex-none items-center justify-center rounded-full bg-card text-ui text-content-secondary ring-1 ring-border';
 const STEP_BODY_CLS = 'flex min-w-0 flex-1 flex-col gap-1.5';
 const STEP_TITLE_CLS = 'text-ui font-medium text-foreground';
-const STEP_NOTE_CLS = 'm-0 text-meta text-content-secondary [&_code]:whitespace-nowrap';
+const STEP_NOTE_CLS = 'm-0 text-ui text-content-secondary [&_code]:whitespace-nowrap';
 
 function TailscaleStatus({
   access,
@@ -277,7 +277,13 @@ export function ApproveByCode({ teamId }: { teamId: string | undefined }) {
         value={code}
         onChange={(event) => setCode(event.target.value.toUpperCase())}
       />
-      <Button type="submit" size="sm" className="shrink-0" disabled={!ready || approve.isPending}>
+      <Button
+        variant="primary"
+        type="submit"
+        size="sm"
+        className="shrink-0"
+        disabled={!ready || approve.isPending}
+      >
         {t('批准')}
       </Button>
     </form>
@@ -328,7 +334,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
     if (state !== undefined && ENABLE_STATES.has(state)) {
       return (
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           className="self-start"
           disabled={enable.isPending}
@@ -349,7 +355,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
       state === 'failed'
     ) {
       return (
-        <Button variant="outline" size="sm" className="self-start" onClick={recheck}>
+        <Button variant="secondary" size="sm" className="self-start" onClick={recheck}>
           {t('重新检查')}
         </Button>
       );
@@ -357,7 +363,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
     return null;
   })();
   const footer = (
-    <Button className={DIALOG_PRIMARY_BUTTON} onClick={onClose}>
+    <Button className={DIALOG_BUTTON} onClick={onClose}>
       {t('完成')}
     </Button>
   );
@@ -370,7 +376,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
       size="l"
       hint={
         showWizard ? undefined : (
-          <Link className="text-meta" to={{ pathname: '/app/machines/authorize', search }}>
+          <Link className="text-ui" to={{ pathname: '/app/machines/authorize', search }}>
             {t('浏览器授权注册 →')}
           </Link>
         )
@@ -463,7 +469,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
                       <div className={STEP_BODY_CLS}>
                         <span className={STEP_TITLE_CLS}>{t('在另一台电脑上启动执行机')}</span>
                         <CopyCommand command={startCmd} />
-                        <p className="m-0 text-meta text-content-tertiary">
+                        <p className="m-0 text-ui text-content-secondary">
                           {t('之后它在后台运行，可以关掉终端。')}
                         </p>
                       </div>

@@ -6,7 +6,7 @@ export function WaitPill({ count }: { count: number }) {
   return (
     <StatusChip
       tone="confirm"
-      className="h-5.5 rounded-full px-2 text-meta has-data-[icon=inline-start]:pl-1"
+      className="h-5.5 rounded-full px-2 text-ui has-data-[icon=inline-start]:pl-1"
     >
       {t('{n} 项待你处理', { n: count })}
     </StatusChip>

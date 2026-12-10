@@ -9,7 +9,7 @@ import { CreateMachineDialog, INSTALL_COMMAND } from '../src/resources/create-ma
 import { MachineAuthorizePage } from '../src/routes/machine-authorize-page.js';
 
 vi.mock('../src/components/ui/dialog-shell.js', () => ({
-  DIALOG_PRIMARY_BUTTON: 'primary-btn',
+  DIALOG_BUTTON: 'dialog-btn',
   DIALOG_TITLE_CLS: 'dialog-title',
   DialogShell: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) =>
     createElement('div', { 'data-testid': 'mock-dialog' }, children, footer),

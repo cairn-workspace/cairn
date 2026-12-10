@@ -155,7 +155,7 @@ export function MadeCard({
               data-testid="made-card-empty-icon"
               data-kind={emptyKind}
               aria-hidden="true"
-              className="flex size-full items-center justify-center text-content-tertiary"
+              className="flex size-full items-center justify-center text-content-secondary"
             >
               <EmptyIcon className="size-5.5" />
             </div>
@@ -170,16 +170,16 @@ export function MadeCard({
             />
           )}
           {slides !== undefined && (
-            <Presentation aria-hidden="true" className="size-4 flex-none text-content-tertiary" />
+            <Presentation aria-hidden="true" className="size-4 flex-none text-content-secondary" />
           )}
           <span
             data-testid="made-card-meta"
-            className="min-w-0 flex-1 truncate text-meta tabular-nums text-content-tertiary"
+            className="min-w-0 flex-1 truncate text-ui tabular-nums text-content-secondary"
           >
             {meta}
           </span>
           {todo.visibility === 'private' && (
-            <span className="flex flex-none text-content-tertiary">
+            <span className="flex flex-none text-content-secondary">
               <Lock aria-hidden="true" className="size-4" />
               <span className="sr-only">{t('仅自己可见')}</span>
             </span>

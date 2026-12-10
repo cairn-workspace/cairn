@@ -14,21 +14,14 @@ import { useApiMutations } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { CheckResultPopover } from './provider-editors.js';
 
-export const PALE_DISABLED =
-  'disabled:bg-secondary/50 disabled:text-content-dim disabled:opacity-100';
-
-const FIELD_CLS = cn(FORM_CONTROL_CLS, 'placeholder:text-content-tertiary');
+const FIELD_CLS = cn(FORM_CONTROL_CLS, 'placeholder:text-content-secondary');
 
 export const DIALOG_FORM_CLS = 'max-w-none text-balance [word-break:keep-all]';
 
@@ -174,7 +167,7 @@ export function McpConnectorDialog({
 function DialogError({ message }: { message: string | null }) {
   if (message === null) return null;
   return (
-    <p role="alert" className="m-0 text-meta text-destructive">
+    <p role="alert" className="m-0 text-ui text-destructive">
       {message}
     </p>
   );
@@ -206,8 +199,8 @@ function DialogFoot({
     <div className="flex w-full items-center gap-2">
       {danger !== undefined && (
         <Button
-          variant="ghost"
-          className={`${DIALOG_TEXT_BUTTON} text-destructive`}
+          variant="destructive"
+          className={DIALOG_BUTTON}
           onClick={danger.onClick}
           disabled={danger.disabled}
         >
@@ -216,8 +209,8 @@ function DialogFoot({
       )}
       {secondary !== undefined && (
         <Button
-          variant="ghost"
-          className={DIALOG_TEXT_BUTTON}
+          variant="secondary"
+          className={DIALOG_BUTTON}
           onClick={secondary.onClick}
           disabled={secondary.disabled}
         >
@@ -226,13 +219,14 @@ function DialogFoot({
       )}
       <span className="flex-1" />
       {hideCancel !== true && (
-        <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={onCancel}>
+        <Button variant="secondary" className={DIALOG_BUTTON} onClick={onCancel}>
           {t('取消')}
         </Button>
       )}
       <Button
+        variant="primary"
         ref={primaryRef}
-        className={cn(DIALOG_PRIMARY_BUTTON, PALE_DISABLED)}
+        className={DIALOG_BUTTON}
         onClick={primary.onClick}
         disabled={primary.disabled}
         {...(primary.testId !== undefined ? { 'data-testid': primary.testId } : {})}
@@ -507,12 +501,12 @@ export function CustomServerDialog({
         </FormField>
 
         {pasteError !== null && (
-          <p role="alert" className="-mt-2 m-0 text-meta text-destructive">
+          <p role="alert" className="-mt-2 m-0 text-ui text-destructive">
             {pasteError}
           </p>
         )}
         {pasteNote !== null && pasteError === null && (
-          <p className="-mt-2 m-0 text-meta text-content-secondary">{pasteNote}</p>
+          <p className="-mt-2 m-0 text-ui text-content-secondary">{pasteNote}</p>
         )}
 
         <div className="flex flex-col gap-3">
@@ -591,9 +585,9 @@ export function CustomServerDialog({
                     </div>
                   ))}
                   <Button
-                    variant="ghost"
+                    variant="secondary"
                     size="sm"
-                    className={`${DIALOG_TEXT_BUTTON} self-start`}
+                    className={`${DIALOG_BUTTON} self-start`}
                     onClick={() => setHeaders((rows) => [...rows, { name: '', value: '' }])}
                   >
                     <Plus aria-hidden />
@@ -739,7 +733,7 @@ function ManageConnectorDialog({
             aria-haspopup="dialog"
             aria-expanded={report?.open === true}
             onClick={showProblem}
-            className="relative h-auto min-h-0 rounded-sm border-0 p-0 text-meta font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
+            className="relative h-auto min-h-0 rounded-sm border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
           >
             <ConnectorStatus record={current} />
           </Button>
@@ -786,13 +780,13 @@ function ManageConnectorDialog({
           </Field>
         )}
         {github && (
-          <p data-testid="mcp-github-delete-note" className="m-0 text-meta text-content-tertiary">
+          <p data-testid="mcp-github-delete-note" className="m-0 text-ui text-content-secondary">
             <span className="block">{t('删除只移除 Cairn 里的连接。')}</span>
             <span className="block">{t('Cairn 发 PR 也靠这份授权，别去 GitHub 撤销。')}</span>
           </p>
         )}
         {oauth && !github && (
-          <p className="m-0 text-meta text-content-tertiary">
+          <p className="m-0 text-ui text-content-secondary">
             {t(
               '用浏览器登录连接。删除只移除本机保存的令牌，{name} 中的授权需要在它的设置里撤销。',
               {
@@ -878,7 +872,7 @@ export function ConnectorStatus({ record }: { record: McpConnectorRecord }) {
   const { t } = useI18n();
   if (record.status === 'connected')
     return (
-      <span className="inline-flex items-center gap-1.5 text-meta text-content-secondary">
+      <span className="inline-flex items-center gap-1.5 text-ui text-content-secondary">
         <span aria-hidden className="size-1.5 flex-none rounded-full bg-running" />
         {record.account !== null && record.toolCount !== null
           ? t('已连接 · @{login} · {n} 个工具', { login: record.account, n: record.toolCount })
@@ -889,19 +883,19 @@ export function ConnectorStatus({ record }: { record: McpConnectorRecord }) {
     );
   if (record.status === 'needs_auth')
     return (
-      <span className="inline-flex items-center gap-1.5 text-meta text-foreground">
+      <span className="inline-flex items-center gap-1.5 text-ui text-foreground">
         <span aria-hidden className="size-1.5 flex-none rounded-full bg-(--card-button)" />
         {t('需要重新授权')}
       </span>
     );
   if (record.status === 'error')
     return (
-      <span className="inline-flex items-center gap-1.5 text-meta text-destructive">
+      <span className="inline-flex items-center gap-1.5 text-ui text-destructive">
         <span aria-hidden className="size-1.5 flex-none rounded-full bg-destructive" />
         {t('无法连接')}
       </span>
     );
-  return <span className="text-meta text-content-tertiary">{t('未检查')}</span>;
+  return <span className="text-ui text-content-secondary">{t('未检查')}</span>;
 }
 
 function relayValidationMessage(
@@ -1014,7 +1008,7 @@ export function McpSignInDialog({
         <p data-testid="mcp-signin-host" className={VALUE_BOX_CLS}>
           {signIn.host}
         </p>
-        <p className="m-0 text-meta text-content-tertiary">
+        <p className="m-0 text-ui text-content-secondary">
           {t('先确认这个网址属于 {name}，不认识就取消。', { name: signIn.name })}
         </p>
         {relay !== undefined && (
@@ -1022,7 +1016,7 @@ export function McpSignInDialog({
             <div>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 data-testid="mcp-relay-open"
                 onClick={() => {

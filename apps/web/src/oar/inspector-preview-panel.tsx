@@ -136,7 +136,7 @@ function StateLine({ testId, children }: { testId: string; children: ReactNode }
   return (
     <div
       data-testid={testId}
-      className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-tertiary"
+      className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-secondary"
     >
       {children}
     </div>
@@ -184,7 +184,7 @@ export function OarInspectorPreviewPanel({
         {selected !== null && (
           <span
             data-testid="oar-preview-version-label"
-            className="flex min-w-0 items-baseline gap-1.5 text-caption text-content-tertiary"
+            className="flex min-w-0 items-baseline gap-1.5 text-caption text-content-secondary"
           >
             <span className="truncate" title={selected.label}>
               {selected.label}
@@ -221,7 +221,7 @@ export function OarInspectorPreviewPanel({
           data-testid="oar-preview-error"
           className="flex min-h-24 flex-1 flex-col items-center justify-center px-4 py-8 text-center"
         >
-          <p className="m-0 text-ui text-content-tertiary">{labels.error}</p>
+          <p className="m-0 text-ui text-content-secondary">{labels.error}</p>
           {errorMessage !== undefined && errorMessage !== null && errorMessage !== '' && (
             <p
               data-testid="oar-preview-error-message"
@@ -253,7 +253,7 @@ export function OarInspectorPreviewPanel({
         <div
           data-testid="oar-preview-blocked"
           data-external-count={preview.external.length}
-          className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-tertiary"
+          className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-secondary"
         >
           {labels.externalBlocked}
         </div>

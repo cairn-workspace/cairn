@@ -207,13 +207,13 @@ export function MachineRowView({
               </Badge>
             )}
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-meta">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-ui">
             <span data-testid="machine-os" className="whitespace-nowrap text-content-secondary">
               {osName ?? t('系统未知')}
             </span>
             {machine.hostname !== undefined && machine.hostname !== machine.name && (
               <>
-                <span aria-hidden className="text-content-dim">
+                <span aria-hidden className="text-content-faint">
                   ·
                 </span>
                 <span
@@ -224,14 +224,14 @@ export function MachineRowView({
                 </span>
               </>
             )}
-            <span aria-hidden className="text-content-dim">
+            <span aria-hidden className="text-content-faint">
               ·
             </span>
             <span
               aria-hidden
               className={cn(
                 'grow-light size-1.5 flex-none rounded-full',
-                online ? 'bg-running' : 'bg-content-dim',
+                online ? 'bg-running' : 'bg-content-faint',
               )}
             />
             <span
@@ -242,7 +242,7 @@ export function MachineRowView({
             </span>
             {updateSummary !== null && (
               <>
-                <span aria-hidden className="text-content-dim">
+                <span aria-hidden className="text-content-faint">
                   ·
                 </span>
                 <span
@@ -261,7 +261,7 @@ export function MachineRowView({
             )}
             {diskSummary !== null && (
               <>
-                <span aria-hidden className="text-content-dim">
+                <span aria-hidden className="text-content-faint">
                   ·
                 </span>
                 <span
@@ -274,7 +274,7 @@ export function MachineRowView({
             )}
           </div>
           {specItems.length > 0 && (
-            <div data-testid="machine-specs" className="truncate text-meta text-content-secondary">
+            <div data-testid="machine-specs" className="truncate text-ui text-content-secondary">
               {specItems.join(' · ')}
             </div>
           )}

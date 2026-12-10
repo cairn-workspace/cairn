@@ -55,9 +55,9 @@ test('V6: add actions match their region tier, and a set Coordinator row carries
   await settings.getByTestId('routing-tab-routing').click();
   await expect(settings.getByTestId('frequent-models-add')).toHaveAttribute(
     'data-variant',
-    'outline',
+    'secondary',
   );
-  await expect(settings.locator('[data-variant="default"]')).toHaveCount(0);
+  await expect(settings.locator('[data-variant="primary"]')).toHaveCount(0);
   const coordinator = settings.getByTestId('routing-rule-coordinator');
   await expect(coordinator).toBeVisible();
   await expect(coordinator).not.toContainText('和你对话');

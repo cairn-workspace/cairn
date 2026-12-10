@@ -174,7 +174,7 @@ export function AccountPage() {
           >
             {!notifyBlocked && !desktopShell && offerLockScreen && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className="text-foreground pointer-coarse:h-11 pointer-coarse:px-4"
                 onClick={() => wantDevice(true)}

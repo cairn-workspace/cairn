@@ -330,7 +330,7 @@ export function OarWorkerStreamPanelView({
               onLoadOlder === undefined ? undefined : (
                 <Button
                   data-testid="oar-worker-older-retry"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   className="pointer-coarse:h-11"
                   onClick={onLoadOlder}
@@ -352,7 +352,7 @@ export function OarWorkerStreamPanelView({
             onLoadOlder={onLoadOlder}
           />
         ) : state.status === 'live' || state.status === 'reconnecting' ? (
-          <p className="py-8 text-center text-meta text-content-tertiary">{t('暂无记录')}</p>
+          <p className="py-8 text-center text-ui text-content-secondary">{t('暂无记录')}</p>
         ) : null}
       </div>
       <div className="flex-none px-3 pt-1 pb-3">
@@ -367,7 +367,7 @@ export function OarWorkerStreamPanelView({
                 <Button
                   type="button"
                   size="xs"
-                  variant="outline"
+                  variant="secondary"
                   data-testid="oar-worker-return-to-gui"
                   onClick={onReturnToGui}
                 >
@@ -403,7 +403,7 @@ export function OarWorkerStreamPanelView({
             <span
               data-state={sendState}
               data-testid={steerUnsupported ? 'oar-worker-steer-disabled' : undefined}
-              className="min-w-0 truncate text-caption font-normal text-content-tertiary data-[state=failed]:text-destructive"
+              className="min-w-0 truncate text-caption font-normal text-content-secondary data-[state=failed]:text-destructive"
             >
               {note}
             </span>
@@ -416,7 +416,7 @@ export function OarWorkerStreamPanelView({
                   variant="ghost"
                   className={cn(
                     'size-7 cursor-pointer rounded-(--radius-control) pointer-coarse:size-11 hover:bg-(--menu-hover)',
-                    text !== '' ? 'text-foreground' : 'text-(--text-tertiary)',
+                    text !== '' ? 'text-foreground' : 'text-(--text-secondary)',
                   )}
                   disabled={steerUnsupported || text === '' || sendState === 'sending'}
                   onClick={submit}

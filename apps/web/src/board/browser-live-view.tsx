@@ -515,7 +515,7 @@ export function BrowserLiveView({
       {notice !== null && (
         <div
           data-testid="browser-live-notice"
-          className="absolute inset-0 grid place-items-center px-6 text-center text-meta text-(--lightbox-ink)"
+          className="absolute inset-0 grid place-items-center px-6 text-center text-ui text-(--lightbox-ink)"
         >
           <span className="flex max-w-96 flex-col items-center gap-3">
             <Globe aria-hidden="true" className="size-5.5 opacity-60" strokeWidth={1.75} />

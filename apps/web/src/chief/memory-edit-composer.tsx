@@ -46,11 +46,11 @@ export function MemoryChangeDiff({ before, after }: { before: string; after: str
   return (
     <div
       data-slot="memory-edit-diff"
-      className="mt-2 font-mono text-meta leading-5 whitespace-pre-wrap break-words"
+      className="mt-2 font-mono text-ui leading-5 whitespace-pre-wrap break-words"
     >
       {lines.map((line, index) =>
         line.sign === 'gap' ? (
-          <div key={`${index}-gap`} className="px-1 text-content-tertiary">
+          <div key={`${index}-gap`} className="px-1 text-content-secondary">
             ⋯
           </div>
         ) : (
@@ -60,7 +60,7 @@ export function MemoryChangeDiff({ before, after }: { before: string; after: str
               'px-1',
               line.sign === '+' && 'bg-(--diff-add-bg) shadow-[inset_2px_0_0_var(--diff-add-fg)]',
               line.sign === '-' && 'bg-(--diff-del-bg) shadow-[inset_2px_0_0_var(--destructive)]',
-              line.sign === ' ' && 'text-content-tertiary',
+              line.sign === ' ' && 'text-content-secondary',
             )}
           >
             {line.sign === ' ' ? '  ' : `${line.sign} `}
@@ -215,7 +215,7 @@ export function MemoryEditComposer({
               className={cn(
                 'min-w-0 flex-1 text-ui',
                 edit.status === 'awaiting_input'
-                  ? 'break-words text-(--accent-ink)'
+                  ? 'break-words text-(--accent-text)'
                   : 'truncate text-content-secondary',
               )}
               title={edit.instruction}
@@ -238,12 +238,12 @@ export function MemoryEditComposer({
           </div>
         )}
         {!connected && (
-          <p className="mb-1.5 text-meta text-content-secondary">
+          <p className="mb-1.5 text-ui text-content-secondary">
             {t('离线中。重新连接后才能让 Coordinator 修改。')}
           </p>
         )}
         {connected && otherScopeWorking && (
-          <p className="mb-1.5 text-meta text-content-secondary">
+          <p className="mb-1.5 text-ui text-content-secondary">
             {t('其他范围有一条记忆修改正在进行。')}
           </p>
         )}
@@ -251,7 +251,7 @@ export function MemoryEditComposer({
           <div className="relative min-w-0 flex-1">
             <Textarea
               data-testid="memory-edit-input"
-              className="h-7 max-h-30 min-h-0 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-1 font-sans text-ui leading-5 tabular-nums shadow-none field-sizing-fixed placeholder:text-(--text-tertiary) focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent"
+              className="h-7 max-h-30 min-h-0 resize-none overflow-y-auto rounded-none border-none bg-transparent px-0.5 py-1 font-sans text-ui leading-5 tabular-nums shadow-none field-sizing-fixed placeholder:text-(--text-secondary) focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none dark:bg-transparent"
               readOnly={!connected || sending}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
@@ -291,7 +291,7 @@ export function MemoryEditComposer({
                   data-testid="memory-edit-send"
                   disabled={!canSend}
                   className={cn(
-                    'ml-auto size-7 cursor-pointer rounded-(--radius-control) text-(--text-tertiary) hover:bg-(--menu-hover)',
+                    'ml-auto size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover)',
                     draft.trim() !== '' && 'text-foreground',
                   )}
                   onClick={send}
@@ -303,7 +303,7 @@ export function MemoryEditComposer({
           )}
         </div>
         {mutations.submitMemoryEdit.isError && (
-          <p role="alert" className="mt-1.5 text-meta text-destructive">
+          <p role="alert" className="mt-1.5 text-ui text-destructive">
             {t('未能发送，内容仍在输入框里，请重试。')}
           </p>
         )}

@@ -209,7 +209,7 @@ export function animateTypingToReplyMorph(
       dot.style.width = '6px';
       dot.style.height = '6px';
       dot.style.borderRadius = '9999px';
-      dot.style.background = 'var(--text-tertiary)';
+      dot.style.background = 'var(--text-secondary)';
       ghost.append(dot);
     }
     bubble.append(ghost);

@@ -22,7 +22,7 @@ export function Greeting({
       >
         {children}
       </Tag>
-      {since != null && <p className="m-0 text-meta text-content-tertiary">{since}</p>}
+      {since != null && <p className="m-0 text-ui text-content-secondary">{since}</p>}
     </div>
   );
 }

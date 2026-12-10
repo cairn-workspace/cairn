@@ -122,7 +122,7 @@ export function CommitInput({
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-meta text-content-tertiary">{label}</span>
+      <span className="text-ui text-content-secondary">{label}</span>
       {children}
     </div>
   );
@@ -237,7 +237,7 @@ export function CheckResultPopover({
             )}
           >
             {tone === 'checking' ? (
-              <RingSpinner aria-hidden className="mt-0.5 size-4 flex-none text-content-tertiary" />
+              <RingSpinner aria-hidden className="mt-0.5 size-4 flex-none text-content-secondary" />
             ) : (
               <span
                 aria-hidden
@@ -251,7 +251,7 @@ export function CheckResultPopover({
               <Separator />
               <dl
                 data-testid={detailTestId}
-                className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 pt-0.5 text-meta"
+                className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 pt-0.5 text-ui"
               >
                 {detail.map((fact) => (
                   <div key={`${fact.label}/${fact.value}`} className="contents">
@@ -529,7 +529,7 @@ export function ProviderMoreActionsMenu({
             <DropdownMenuTrigger
               render={
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="icon-sm"
                   data-testid="provider-more-actions"
                   aria-label={t('更多操作')}
@@ -583,6 +583,7 @@ export function ProviderMoreActionsMenu({
                 {t('取消')}
               </Button>
               <Button
+                variant="primary"
                 size="sm"
                 data-testid="key-replace-save"
                 disabled={draft.trim() === '' || saving}
@@ -655,7 +656,7 @@ export function ModelChip({
           <code
             className={cn(
               'min-w-0 truncate font-mono text-caption text-foreground',
-              dead && 'text-content-tertiary line-through',
+              dead && 'text-content-secondary line-through',
             )}
           >
             {id}
@@ -664,7 +665,7 @@ export function ModelChip({
           <span
             className={cn(
               'min-w-0 truncate [overflow-wrap:anywhere]',
-              dead && 'text-content-tertiary line-through',
+              dead && 'text-content-secondary line-through',
             )}
           >
             {label}
@@ -673,7 +674,7 @@ export function ModelChip({
         {badge}
       </span>
       {meta}
-      {dead && <span className="flex-none text-meta text-content-tertiary">{t('已下架')}</span>}
+      {dead && <span className="flex-none text-ui text-content-secondary">{t('已下架')}</span>}
       {(onTest !== undefined || onRemove !== undefined) && (
         <span className="ml-auto inline-flex flex-none items-center gap-0.5">
           {onTest !== undefined && (
@@ -683,7 +684,7 @@ export function ModelChip({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="text-content-tertiary"
+                  className="text-content-secondary"
                   disabled={running}
                   onClick={(event) => onTest(event.currentTarget)}
                 />
@@ -699,7 +700,7 @@ export function ModelChip({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="text-content-tertiary"
+                  className="text-content-secondary"
                   disabled={busy}
                   onClick={onRemove}
                 />
@@ -846,7 +847,7 @@ export function TeamProviderEditor({
             )}
             {showRuntimeUpdate && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 data-testid="runtime-update"
                 disabled={runtimeUpdating}
@@ -874,8 +875,8 @@ export function TeamProviderEditor({
         <p
           data-testid="runtime-update-status"
           className={cn(
-            '-mt-3 m-0 text-meta tabular-nums',
-            runtimeUpdate.phase === 'failed' ? 'text-destructive' : 'text-content-tertiary',
+            '-mt-3 m-0 text-ui tabular-nums',
+            runtimeUpdate.phase === 'failed' ? 'text-destructive' : 'text-content-secondary',
           )}
         >
           {runtimeUpdating
@@ -917,16 +918,16 @@ export function TeamProviderEditor({
       </div>
       <section data-testid="provider-models" className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-          <h3 className="m-0 text-heading font-title text-foreground">{t('模型')}</h3>
+          <h3 className="m-0 text-title font-title text-foreground">{t('模型')}</h3>
           {summary !== null && (
-            <span data-testid="provider-models-summary" className="text-meta text-content-tertiary">
+            <span data-testid="provider-models-summary" className="text-ui text-content-secondary">
               {summary}
             </span>
           )}
           <span className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-end">
             {actions.listUpstream !== undefined && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={(event) => setPicker({ opener: event.currentTarget })}
               >
@@ -936,7 +937,7 @@ export function TeamProviderEditor({
             )}
             {test !== undefined && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 ref={testAllRef}
                 data-testid="provider-test-all"
@@ -955,7 +956,7 @@ export function TeamProviderEditor({
             {t('尚未选择模型。从上游获取模型清单后勾选。')}
           </p>
         ) : (
-          <div className="divide-y divide-border border-t border-border">
+          <div className="divide-y divide-border-subtle border-t border-border">
             {models.map((model) => (
               <ModelChip
                 key={model.id}

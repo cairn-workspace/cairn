@@ -179,12 +179,12 @@ export function useDesktopUpdateControl() {
 
 export function UpdateCairnButton({
   size = 'sm',
-  variant = 'outline',
+  variant = 'secondary',
   className,
   testId = 'desktop-skew-update',
 }: {
   size?: 'xs' | 'sm' | 'default';
-  variant?: 'outline' | 'default' | 'ghost';
+  variant?: 'secondary' | 'primary' | 'ghost';
   className?: string;
   testId?: string;
 }) {
@@ -194,7 +194,7 @@ export function UpdateCairnButton({
   const [starting, setStarting] = useState(false);
   if (bridge === null) {
     return (
-      <span data-testid={testId} className="text-meta text-content-secondary">
+      <span data-testid={testId} className="text-ui text-content-secondary">
         {t('请下载安装最新版 Cairn。')}
       </span>
     );
@@ -235,7 +235,7 @@ export function UpdateCairnNotice({
   const [bridge] = useState(desktopUpdates);
   if (bridge === null) {
     return (
-      <p data-testid={testId} className={cn('m-0 text-meta text-content-secondary', className)}>
+      <p data-testid={testId} className={cn('m-0 text-ui text-content-secondary', className)}>
         {t('请下载安装最新版 Cairn。')}
       </p>
     );
@@ -245,7 +245,7 @@ export function UpdateCairnNotice({
       data-testid={testId}
       className={cn('flex min-w-0 flex-wrap items-center justify-between gap-2', className)}
     >
-      <p className="m-0 min-w-0 flex-1 text-meta text-content-secondary">{message}</p>
+      <p className="m-0 min-w-0 flex-1 text-ui text-content-secondary">{message}</p>
       <UpdateCairnButton testId={buttonTestId} />
     </div>
   );

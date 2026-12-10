@@ -78,7 +78,7 @@ export function ScheduleRowMenu({
                     variant="ghost"
                     size="icon-xs"
                     data-testid="schedule-row-menu-button"
-                    className="size-6 text-content-tertiary pointer-coarse:size-11"
+                    className="size-6 text-content-secondary pointer-coarse:size-11"
                     aria-label={t('{title} 的定时菜单', { title })}
                   />
                 }

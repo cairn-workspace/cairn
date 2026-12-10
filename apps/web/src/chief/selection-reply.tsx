@@ -235,7 +235,7 @@ export function SelectionReply({
               <>
                 <p
                   data-testid="selection-quote-text"
-                  className="m-0 truncate border-l-2 border-border pl-2.5 text-meta text-content-secondary"
+                  className="m-0 truncate border-l-2 border-border pl-2.5 text-ui text-content-secondary"
                 >
                   {target.text}
                 </p>
@@ -248,11 +248,11 @@ export function SelectionReply({
                   value={text}
                   onChange={(event) => setText(event.target.value)}
                   onKeyDown={onBoxKey}
-                  className="max-h-30 min-h-6 -ml-0.5 resize-none border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground placeholder:text-content-tertiary focus-visible:ring-0 md:text-ui dark:bg-transparent"
+                  className="max-h-30 min-h-6 -ml-0.5 resize-none border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground placeholder:text-content-secondary focus-visible:ring-0 md:text-ui dark:bg-transparent"
                 />
                 <div
                   data-testid="selection-quote-hint"
-                  className="flex flex-wrap items-center gap-1 text-caption text-content-tertiary"
+                  className="flex flex-wrap items-center gap-1 text-caption text-content-secondary"
                 >
                   <Button
                     type="button"

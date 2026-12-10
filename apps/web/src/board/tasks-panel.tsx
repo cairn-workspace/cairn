@@ -58,7 +58,7 @@ export type TaskAddOutcome = 'saved' | 'started' | 'sent';
 
 export const PANEL_HEAD = 'gap-0.5 pr-4 pl-4';
 export const PANEL_HEAD_BUTTON = 'size-9 text-foreground pointer-coarse:size-11 [&_svg]:size-5.5';
-export const PANEL_TITLE = 'text-heading font-title';
+export const PANEL_TITLE = 'text-title font-title';
 const PANEL_TABS = 'h-7.5 gap-0.5 group-data-horizontal/tabs:h-7.5';
 const PANEL_TAB =
   'h-7.5 px-2.5 text-ui text-foreground data-active:font-normal dark:text-foreground';
@@ -155,7 +155,7 @@ function SectionHeader({
         data-flash={flash ? '' : undefined}
         className={cn(
           'tabular-nums',
-          accent ? 'text-(--waiting-ink)' : 'text-content-tertiary',
+          accent ? 'text-(--waiting-ink)' : 'text-content-secondary',
           flash && 'grow-flash',
         )}
       >
@@ -634,7 +634,7 @@ export function TasksPanel({
           {activeCount > 0 ? (
             active
           ) : (
-            <p className="m-0 px-2 py-2 text-center text-meta text-content-tertiary">
+            <p className="m-0 px-2 py-2 text-center text-ui text-content-secondary">
               {t('现在没有进行中的任务')}
             </p>
           )}
@@ -648,7 +648,7 @@ export function TasksPanel({
               data-testid="details-fold-next-toggle"
               aria-expanded={foldNextOpen}
               onClick={() => setFoldNextOpen((prev) => !prev)}
-              className="dusk-press-soft flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-meta text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+              className="dusk-press-soft flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
             >
               <span className="flex items-center gap-1.5">
                 <ChevronRight
@@ -659,14 +659,14 @@ export function TasksPanel({
                 />
                 <span>{t('接下来')}</span>
               </span>
-              <span className="tabular-nums text-content-tertiary">{groups.up_next.length}</span>
+              <span className="tabular-nums text-content-secondary">{groups.up_next.length}</span>
             </button>
             {foldNextOpen && (
               <div className="flex flex-col gap-0.5 border-t border-border px-1 py-1.5">
                 {groups.up_next.length > 0 ? (
                   groups.up_next.map(row)
                 ) : (
-                  <p className="m-0 px-2 py-1.5 text-meta text-content-tertiary">
+                  <p className="m-0 px-2 py-1.5 text-ui text-content-secondary">
                     {t('接下来没有安排')}
                   </p>
                 )}
@@ -683,7 +683,7 @@ export function TasksPanel({
               data-testid="details-fold-done-toggle"
               aria-expanded={foldDoneOpen}
               onClick={() => setFoldDoneOpen((prev) => !prev)}
-              className="dusk-press-soft flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-meta text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+              className="dusk-press-soft flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
             >
               <span className="flex items-center gap-1.5">
                 <ChevronRight
@@ -694,14 +694,14 @@ export function TasksPanel({
                 />
                 <span>{t('已完成')}</span>
               </span>
-              <span className="tabular-nums text-content-tertiary">{groups.resolved.length}</span>
+              <span className="tabular-nums text-content-secondary">{groups.resolved.length}</span>
             </button>
             {foldDoneOpen && (
               <div className="flex flex-col gap-0.5 border-t border-border px-1 py-1.5">
                 {groups.resolved.length > 0 ? (
                   groups.resolved.map(row)
                 ) : (
-                  <p className="m-0 px-2 py-1.5 text-meta text-content-tertiary">
+                  <p className="m-0 px-2 py-1.5 text-ui text-content-secondary">
                     {t('暂无已完成的任务')}
                   </p>
                 )}

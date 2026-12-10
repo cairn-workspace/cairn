@@ -402,7 +402,7 @@ export function McpServersPage() {
                   </Button>
                   {notice.retry !== undefined && (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       onClick={() => notice.retry !== undefined && startSignIn(notice.retry)}
                     >

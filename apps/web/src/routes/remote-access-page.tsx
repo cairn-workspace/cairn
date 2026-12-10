@@ -26,7 +26,7 @@ import { EmptyState } from '../components/empty-state.js';
 import { QrCode } from '../components/qr-code.js';
 import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Empty } from '../components/ui/empty.js';
 import { Input } from '../components/ui/input.js';
 import {
@@ -136,7 +136,7 @@ export function PairedDevicesSection({
               </RowText>
               <Button
                 variant="ghost"
-                className={DIALOG_PRIMARY_BUTTON}
+                className={DIALOG_BUTTON}
                 disabled={revokingPending}
                 onClick={() => onRevoke({ id: device.id, name: displayName })}
               >
@@ -213,7 +213,8 @@ export function PairingDialog({
       onClose={onClose}
       footer={
         <Button
-          className={DIALOG_PRIMARY_BUTTON}
+          variant="primary"
+          className={DIALOG_BUTTON}
           onClick={() =>
             copyTextWithFeedback(
               link,
@@ -286,9 +287,10 @@ function SignInPasswordDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       footer={
         <Button
+          variant="primary"
           type="submit"
           form="sign-in-password-form"
-          className={DIALOG_PRIMARY_BUTTON}
+          className={DIALOG_BUTTON}
           disabled={tooShort || setSignInPassword.isPending}
           data-testid="sign-in-password-save"
         >
@@ -389,7 +391,8 @@ export function RemoteAccessPage() {
 
   const pairButton = live ? (
     <Button
-      className={DIALOG_PRIMARY_BUTTON}
+      variant="primary"
+      className={DIALOG_BUTTON}
       disabled={mutations.createPairingCode.isPending || candidates.length === 0}
       onClick={startPairing}
       data-testid="pair-new-device"
@@ -410,7 +413,7 @@ export function RemoteAccessPage() {
           <SettingsRow label={t('登录密码')} testId="sign-in-password-row">
             <Button
               size="sm"
-              variant="outline"
+              variant="secondary"
               className="pointer-coarse:h-11"
               data-testid="sign-in-password-open"
               onClick={() => setSettingPassword(true)}
@@ -438,12 +441,12 @@ export function RemoteAccessPage() {
       )}
       {routesFailed && (
         <SettingsCard className="mt-3">
-          <div className="flex items-center justify-between gap-3 px-4 py-3 text-meta text-destructive">
+          <div className="flex items-center justify-between gap-3 px-4 py-3 text-ui text-destructive">
             <span data-testid="remote-routes-error">{t('远程访问状态加载失败，请重试')}</span>
             <Button
               size="sm"
-              variant="outline"
-              className={DIALOG_PRIMARY_BUTTON}
+              variant="secondary"
+              className={DIALOG_BUTTON}
               data-testid="remote-routes-retry"
               disabled={routesQ.isFetching}
               onClick={() => void routesQ.refetch()}
@@ -455,7 +458,7 @@ export function RemoteAccessPage() {
       )}
       {pairingBlocked && (
         <p
-          className="m-0 mt-3 min-h-16 sm:min-h-10 text-meta text-content-secondary"
+          className="m-0 mt-3 min-h-16 sm:min-h-10 text-ui text-content-secondary"
           data-testid="pairing-blocked"
         >
           {t(
@@ -468,7 +471,7 @@ export function RemoteAccessPage() {
         devices.length === 0 && (
           <Empty
             data-testid="remote-routes-empty"
-            className="mt-3 flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+            className="mt-3 flex-none items-start justify-start p-0 text-left text-ui text-content-secondary"
           >
             {t('暂无已配对的设备')}
           </Empty>
@@ -500,7 +503,7 @@ export function RemoteAccessPage() {
               </RowText>
               <Button
                 variant="ghost"
-                className={DIALOG_PRIMARY_BUTTON}
+                className={DIALOG_BUTTON}
                 disabled={mutations.revokePairingCode.isPending}
                 onClick={() =>
                   mutations.revokePairingCode.mutate(grant.id, {

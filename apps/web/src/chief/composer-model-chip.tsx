@@ -15,7 +15,7 @@ import { isOut, modelNameOf, needsModelSource, optionOf, outReason } from './mod
 import { ModelPanes, type PaneColumn, PaneFooter } from './model-panes.js';
 
 const CHIP_CLS =
-  'flex h-7 max-w-72 min-w-0 cursor-pointer items-center gap-1.5 rounded-(--radius-control) border-0 bg-transparent px-2 text-meta text-(--text-secondary) outline-none hover:bg-(--menu-hover) hover:text-foreground focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground';
+  'flex h-7 max-w-72 min-w-0 cursor-pointer items-center gap-1.5 rounded-(--radius-control) border-0 bg-transparent px-2 text-ui text-(--text-secondary) outline-none hover:bg-(--menu-hover) hover:text-foreground focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground';
 
 const SHEET_CLS =
   'top-auto bottom-0 left-0 flex max-h-4/5 w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-(--radius-sheet) rounded-b-none p-0 sm:max-w-none data-open:slide-in-from-bottom data-open:zoom-in-100 data-closed:slide-out-to-bottom data-closed:zoom-out-100';
@@ -175,10 +175,10 @@ export function useComposerModel(
       >
         <Mark aria-hidden className="size-5" />
         <span className="flex-none">{t('模型')}</span>
-        <span className={cn('ml-auto min-w-0 truncate text-meta text-(--text-tertiary)')}>
+        <span className={cn('ml-auto min-w-0 truncate text-ui text-(--text-secondary)')}>
           {modelNameOf(model.next, options) ?? t('跟随项目默认')}
         </span>
-        <ChevronRight aria-hidden className="size-4 flex-none text-(--text-tertiary)" />
+        <ChevronRight aria-hidden className="size-4 flex-none text-(--text-secondary)" />
       </KeyedMenuItem>
     ),
   };

@@ -145,7 +145,7 @@ export function RoutingGraph({
                 ? 'var(--destructive)'
                 : lit(wire)
                   ? 'var(--foreground)'
-                  : 'var(--text-dim)',
+                  : 'var(--text-faint)',
               opacity: hot === null || lit(wire) ? 1 : 0.2,
             }}
           />
@@ -154,7 +154,7 @@ export function RoutingGraph({
       <div className="col-start-1 flex flex-col gap-4 max-sm:gap-3">
         {groups.map((group) => (
           <div key={group.label} className="flex flex-col gap-1.5">
-            <div className="relative px-0.5 text-caption font-medium text-balance text-content-tertiary max-sm:whitespace-nowrap">
+            <div className="relative px-0.5 text-caption font-medium text-balance text-content-secondary max-sm:whitespace-nowrap">
               {group.label}
             </div>
             <div className="overflow-hidden rounded-lg border border-border bg-card">
@@ -170,7 +170,7 @@ export function RoutingGraph({
                       data-wire-out={key}
                       onPointerEnter={() => setHot(key)}
                       className={cn(
-                        'flex h-8 items-center gap-2 px-2.5 text-meta max-sm:h-7 max-sm:px-1.5 max-sm:text-caption',
+                        'flex h-8 items-center gap-2 px-2.5 text-ui max-sm:h-7 max-sm:px-1.5 max-sm:text-caption',
                         hotNodes.has(key) && 'bg-sidebar-hover',
                         node.broken === true ? 'text-destructive' : 'text-foreground',
                       )}
@@ -189,7 +189,7 @@ export function RoutingGraph({
                         </span>
                       ) : (
                         node.tag != null && (
-                          <span className="ml-auto min-w-0 truncate text-caption text-content-tertiary max-sm:hidden">
+                          <span className="ml-auto min-w-0 truncate text-caption text-content-secondary max-sm:hidden">
                             {node.tag}
                           </span>
                         )
@@ -203,7 +203,7 @@ export function RoutingGraph({
         ))}
       </div>
       <div className="col-start-3 flex flex-col justify-center gap-1.5">
-        <div className="px-0.5 text-caption font-medium text-content-tertiary">{t('服务商')}</div>
+        <div className="px-0.5 text-caption font-medium text-content-secondary">{t('服务商')}</div>
         {column.map((target) => (
           <div
             key={target.id}
@@ -213,8 +213,8 @@ export function RoutingGraph({
             data-wire-in={target.id}
             onPointerEnter={() => setHot(target.id)}
             className={cn(
-              'flex h-8 items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-meta whitespace-nowrap max-sm:h-8 max-sm:gap-1.5 max-sm:px-2 max-sm:text-caption',
-              target.unavailable === true && 'border-dashed text-content-tertiary',
+              'flex h-8 items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-ui whitespace-nowrap max-sm:h-8 max-sm:gap-1.5 max-sm:px-2 max-sm:text-caption',
+              target.unavailable === true && 'border-dashed text-content-secondary',
               hotNodes.has(target.id) && 'bg-sidebar-hover',
             )}
           >
@@ -239,7 +239,7 @@ export function RoutingGraph({
                     role="img"
                     data-slot="routing-runtime"
                     className={cn(
-                      'flex flex-none text-content-tertiary',
+                      'flex flex-none text-content-secondary',
                       target.unavailable === true ? 'max-sm:ml-auto' : 'ml-auto',
                     )}
                   />

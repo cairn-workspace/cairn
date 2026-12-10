@@ -17,7 +17,7 @@ import { useArrivals } from '../components/growth.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Separator } from '../components/ui/separator.js';
 import type { DocSegment } from '../fixtures/records.js';
 import { GenuiSurface } from '../genui/surface.js';
@@ -48,8 +48,8 @@ export { attachmentIdFromKey, COMPOSER_CHIP_LABEL };
 
 const HEAD_SIZE: Record<number, string> = {
   1: 'text-md-h1',
-  2: 'text-card-title',
-  3: 'text-card-title',
+  2: 'text-body',
+  3: 'text-body',
 };
 
 function HeadingTag({ level, segments }: { level: number; segments: DocSegment[] }) {
@@ -73,13 +73,13 @@ function TaskIcon({ state, grow = false }: { state: TaskState; grow?: boolean })
   return (
     <span className={`${TASK_ICON_BOX} relative`} data-task-icon={state}>
       <span
-        className={`absolute inset-0 rounded-full border-[1.5px] border-dashed border-(--text-tertiary) ${TASK_FADE} ${state === 'todo' ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute inset-0 rounded-full border-[1.5px] border-dashed border-(--text-secondary) ${TASK_FADE} ${state === 'todo' ? 'opacity-100' : 'opacity-0'}`}
       />
       <span
         className={`absolute inset-0 rounded-full border-[1.5px] border-(--border) border-t-(--text-secondary) ${TASK_FADE} ${state === 'doing' ? 'animate-spin opacity-100 motion-reduce:animate-none' : 'opacity-0'}`}
       />
       <span
-        className={`absolute inset-0 flex items-center justify-center rounded-full bg-(--text-tertiary) text-(--card) check-scale ${state === 'done' ? 'scale-100 opacity-100' : 'scale-50 opacity-0'} ${grow ? 'grow-check' : ''}`}
+        className={`absolute inset-0 flex items-center justify-center rounded-full bg-(--text-secondary) text-(--card) check-scale ${state === 'done' ? 'scale-100 opacity-100' : 'scale-50 opacity-0'} ${grow ? 'grow-check' : ''}`}
       >
         <Check width={10} height={10} />
       </span>
@@ -126,7 +126,7 @@ export function TaskCard({ items, live = false }: { items: TaskItem[]; live?: bo
               className={cn(
                 'min-w-0 line-through transition-[color,text-decoration-color] duration-200 ease-out motion-reduce:transition-none',
                 item.state === 'done'
-                  ? 'text-(--text-tertiary) decoration-(--text-tertiary)'
+                  ? 'text-(--text-secondary) decoration-(--text-secondary)'
                   : 'text-(--foreground) decoration-transparent',
                 justDone.has(keys[i] ?? '') && item.state === 'done' && 'decoration-transparent',
               )}
@@ -142,7 +142,7 @@ export function TaskCard({ items, live = false }: { items: TaskItem[]; live?: bo
           </div>
           {item.note !== undefined && (
             <div
-              className="pl-7 text-meta leading-5 text-(--text-tertiary)"
+              className="pl-7 text-ui leading-5 text-(--text-secondary)"
               data-testid="md-task-note"
             >
               {item.note}
@@ -265,7 +265,7 @@ function TaskBox({ checked }: { checked: boolean }) {
       checked={checked}
       readOnly
       disabled
-      className="mt-0.5 size-4 cursor-default rounded-full border-[1.5px] border-dashed border-(--text-tertiary) bg-transparent data-checked:border-solid data-checked:border-(--text-tertiary) data-checked:bg-(--text-tertiary) data-checked:text-(--card) dark:bg-transparent dark:data-checked:border-(--text-tertiary) dark:data-checked:bg-(--text-tertiary) data-disabled:opacity-100 [&_svg]:size-2.5!"
+      className="mt-0.5 size-4 cursor-default rounded-full border-[1.5px] border-dashed border-(--text-secondary) bg-transparent data-checked:border-solid data-checked:border-(--text-secondary) data-checked:bg-(--text-secondary) data-checked:text-(--card) dark:bg-transparent dark:data-checked:border-(--text-secondary) dark:data-checked:bg-(--text-secondary) data-disabled:opacity-100 [&_svg]:size-2.5!"
       data-testid="md-checkbox"
     />
   );
@@ -327,7 +327,7 @@ function MarkdownListItem({
         'chat-md-item marker:text-(--foreground)',
         ordered ? 'chat-md-item--ordered' : 'chat-md-item--bullet',
         item.checked !== null && 'flex items-start gap-3',
-        item.checked === true && 'text-(--text-tertiary) line-through',
+        item.checked === true && 'text-(--text-secondary) line-through',
       )}
       data-testid={
         item.checked !== null ? 'md-item-task' : ordered ? 'md-item-ordered' : 'md-item-bullet'
@@ -536,7 +536,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
         footer={
           <Button
             variant="secondary"
-            className={DIALOG_PRIMARY_BUTTON}
+            className={DIALOG_BUTTON}
             data-testid="md-code-done"
             onClick={() => setExpanded(false)}
           >

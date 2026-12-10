@@ -128,7 +128,7 @@ function SubscriptionPanelSpecimen() {
       items={items}
       selectedId={selected}
       onSelect={setSelected}
-      header={<h2 className="m-0 text-card-title font-semibold text-foreground">{t('服务商')}</h2>}
+      header={<h2 className="m-0 text-body font-semibold text-foreground">{t('服务商')}</h2>}
     >
       {current !== undefined && (
         <SubscriptionDetail
@@ -225,7 +225,7 @@ function ProviderPanelSpecimen() {
       items={items}
       selectedId={selected}
       onSelect={setSelected}
-      header={<h2 className="m-0 text-card-title font-semibold text-foreground">Providers</h2>}
+      header={<h2 className="m-0 text-body font-semibold text-foreground">Providers</h2>}
     >
       <TeamProviderEditor
         record={SPECIMEN_PROVIDER}

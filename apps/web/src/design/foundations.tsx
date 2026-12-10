@@ -52,17 +52,21 @@ const STONES = [
 ];
 
 const INK = [
-  { name: 'ink', cssVar: '--foreground', use: 'Headings and body text', need: 4.5 },
+  { name: 'ink', cssVar: '--foreground', use: 'Titles, body and labels', need: 4.5 },
   {
     name: 'ink-2',
     cssVar: '--text-secondary',
-    use: 'Navigation, buttons, descriptions',
+    use: 'Meta, status, timestamps, icons',
     need: 4.5,
   },
-  { name: 'ink-3', cssVar: '--text-tertiary', use: 'Meta: project, time, counts', need: 4.5 },
   { name: 'icon', cssVar: '--icon', use: 'Icons next to a label', need: 3 },
-  { name: 'ink-4', cssVar: '--text-dim', use: 'Decorative icons only, never text', need: 0 },
-  { name: 'accent', cssVar: '--card-button', use: 'Needs you: links, badges, focus', need: 4.5 },
+  {
+    name: 'ink-3',
+    cssVar: '--text-faint',
+    use: 'Disabled controls and decoration, never reading text',
+    need: 3,
+  },
+  { name: 'accent-text', cssVar: '--accent-text', use: 'Needs you: ochre text', need: 4.5 },
   { name: 'running-text', cssVar: '--running-text', use: 'Running agents', need: 4.5 },
   { name: 'destructive', cssVar: '--destructive', use: 'Danger', need: 4.5 },
 ];
@@ -78,70 +82,57 @@ const SEMANTIC = [
   ['badge-attention', '--badge-attention'],
   ['secondary', '--secondary'],
   ['menu-hover', '--menu-hover'],
+  ['border-subtle', '--border-subtle'],
   ['border', '--border'],
-  ['input', '--input'],
+  ['border-strong', '--border-strong'],
 ] as const;
 
 const TYPE = [
   {
-    name: 'Greeting',
+    name: 'Display',
     cls: 'voice-greeting text-greeting',
     sample: 'Good afternoon, ian',
     token: '--type-greeting',
     weight: 360,
   },
   {
-    name: 'Page',
-    cls: 'voice-title text-page',
+    name: 'Title',
+    cls: 'font-heading text-title font-title',
     sample: 'Waiting on you',
-    token: '--type-page',
-    weight: 500,
+    token: '--type-title',
+    weight: 600,
   },
   {
-    name: 'Brand',
-    cls: 'voice-title text-brand',
-    sample: 'Cairn',
-    token: '--type-brand',
-    weight: 500,
-  },
-  {
-    name: 'Heading',
-    cls: 'font-heading text-heading font-title',
-    sample: 'Threads',
-    token: '--type-heading',
-    weight: 650,
-  },
-  {
-    name: 'Response',
-    cls: 'voice-response text-card-title',
-    sample: 'Round 6 found no /work in the orb; fixed, round 7 is running.',
-    token: '--type-card-title',
+    name: 'Body',
+    cls: 'text-body',
+    sample: 'Wire weekly review packs into the digest job',
+    token: '--type-body',
     weight: 400,
   },
   {
-    name: 'Card title',
-    cls: 'text-card-title font-semibold',
-    sample: 'Wire weekly review packs into the digest job',
-    token: '--type-card-title',
-    weight: 600,
+    name: 'Reply',
+    cls: 'text-reply',
+    sample: 'Round 6 found no /work in the orb; fixed, round 7 is running.',
+    token: '--type-body',
+    weight: 400,
   },
   {
     name: 'UI',
     cls: 'text-ui',
-    sample: 'Buttons, menu rows and everything you click',
+    sample: 'Buttons, menu rows, meta and everything you click',
     token: '--type-ui',
-    weight: 450,
+    weight: 400,
   },
   {
-    name: 'Meta',
-    cls: 'text-meta text-content-tertiary',
-    sample: 'cairn · 2 hours ago · 3 of 7 steps',
-    token: '--type-meta',
-    weight: 450,
+    name: 'Code',
+    cls: 'font-mono text-code',
+    sample: 'pnpm exec vitest run',
+    token: '--type-code',
+    weight: 400,
   },
   {
     name: 'Caption',
-    cls: 'text-caption font-medium text-content-tertiary',
+    cls: 'text-caption font-medium text-content-secondary',
     sample: 'Badges and group labels',
     token: '--type-caption',
     weight: 500,
@@ -194,7 +185,7 @@ export function FoundationsHero({ theme }: { theme: GalleryTheme }) {
   return (
     <div className="grid grid-cols-1 items-end gap-12 pt-6 lg:grid-cols-2">
       <div>
-        <p className="m-0 max-w-100 text-card-title text-content-secondary">
+        <p className="m-0 max-w-100 text-body text-content-secondary">
           Cairn: limestone paper, lichen ink, ochre for what waits on you. Surfaces stack like
           stones, each layer a step {theme === 'dark' ? 'lighter' : 'whiter'} than the one below,
           and each group on the trail carries one status mark.
@@ -217,9 +208,7 @@ export function FoundationsHero({ theme }: { theme: GalleryTheme }) {
       <div className="flex flex-col items-center">
         <div className="mb-1 flex items-center gap-2">
           <span className="h-6 w-11 rounded-full bg-(--card-button) shadow-(--e2)" />
-          <span className="text-meta text-content-tertiary">
-            accent {tokenHex('--card-button')}
-          </span>
+          <span className="text-ui text-content-secondary">accent {tokenHex('--card-button')}</span>
         </div>
         {STONES.map((stone) => (
           <div
@@ -233,7 +222,7 @@ export function FoundationsHero({ theme }: { theme: GalleryTheme }) {
             }}
           >
             <span className="text-ui font-medium text-foreground">{stone.name}</span>
-            <span className="text-meta text-content-tertiary">{tokenHex(stone.cssVar)}</span>
+            <span className="text-ui text-content-secondary">{tokenHex(stone.cssVar)}</span>
           </div>
         ))}
       </div>
@@ -247,25 +236,25 @@ export function ColorSection() {
     <Section
       id="color"
       title="Color"
-      lede="Four steps of ink on three layers of stone. Ochre means it waits on you, green means it is working. Ratios are measured live against the card."
+      lede="Two reading inks and a faint non-reading tier on three layers of stone; three border tiers. Ochre means it waits on you, green means it is working. Ratios are measured live against the card."
     >
       <Specimen
         id="ink-on-the-card"
         title="Ink on the card"
         note="WCAG 2.x contrast, text needs 4.5, labeled icons 3"
       >
-        <div className="-my-3 w-full divide-y divide-border">
+        <div className="-my-3 w-full divide-y divide-border-subtle">
           {INK.map((ink) => {
             const k = contrast(over(rgba(`var(${ink.cssVar})`), card), card);
-            const pass = ink.need === 0 || k >= ink.need;
+            const pass = k >= ink.need;
             return (
               <div key={ink.name} className="flex items-center gap-6 py-3">
                 <div className="w-28 flex-none">
                   <div className="font-mono text-code text-content-secondary">{ink.name}</div>
-                  <div className="text-caption text-content-tertiary">{tokenHex(ink.cssVar)}</div>
+                  <div className="text-caption text-content-secondary">{tokenHex(ink.cssVar)}</div>
                 </div>
                 <div
-                  className="min-w-0 flex-auto text-card-title"
+                  className="min-w-0 flex-auto text-body"
                   style={{ color: `var(${ink.cssVar})` }}
                 >
                   {ink.use}
@@ -275,14 +264,10 @@ export function ColorSection() {
                   <div
                     className={cn(
                       'text-caption',
-                      pass ? 'text-content-tertiary' : 'text-destructive',
+                      pass ? 'text-content-secondary' : 'text-destructive',
                     )}
                   >
-                    {ink.need === 0
-                      ? 'decorative'
-                      : pass
-                        ? `passes ${ink.need}`
-                        : `below ${ink.need}`}
+                    {pass ? `passes ${ink.need}` : `below ${ink.need}`}
                   </div>
                 </div>
               </div>
@@ -323,8 +308,8 @@ function Swatch({ name, cssVar }: { name: string; cssVar: string }) {
         style={{ background: `var(${cssVar})` }}
       />
       <span className="flex flex-col gap-0.5 px-2.5 py-2">
-        <span className="text-meta font-medium text-foreground">{name}</span>
-        <span className="truncate font-mono text-code text-content-tertiary">
+        <span className="text-ui font-medium text-foreground">{name}</span>
+        <span className="truncate font-mono text-code text-content-secondary">
           {copied ? 'Copied' : shown}
         </span>
       </span>
@@ -337,17 +322,17 @@ export function TypeSection() {
     <Section
       id="type"
       title="Type"
-      lede="Seven sizes. Source Serif 4 for the greeting and page titles, Instrument Sans for everything else, JetBrains Mono for code and times."
+      lede="Display 32, title 18, body 16, UI 14, code 13, caption 12. Instrument Sans for everything but the greeting serif and JetBrains Mono for code and times."
     >
       <Specimen
         id="scale"
         title="Scale"
-        note="Tailwind keys text-page, text-heading, text-card-title, text-ui, text-meta, text-caption"
+        note="Tailwind keys text-greeting, text-title, text-body, text-reply, text-ui, text-code, text-caption"
       >
-        <div className="-my-3 w-full divide-y divide-border">
+        <div className="-my-3 w-full divide-y divide-border-subtle">
           {TYPE.map((row) => (
             <div key={row.name} className="flex items-baseline gap-6 py-3.5">
-              <div className="w-28 flex-none text-meta text-content-tertiary">
+              <div className="w-28 flex-none text-ui text-content-secondary">
                 <div className="font-medium text-content-secondary">{row.name}</div>
                 {computedLength(`var(${row.token})`).replace(/(\.\d)\d+/, '$1')} / {row.weight}
               </div>
@@ -438,7 +423,7 @@ function GlyphAlignmentSheet() {
               {glyph}
             </span>
           </span>
-          <figcaption className="text-caption text-content-tertiary">{name}</figcaption>
+          <figcaption className="text-caption text-content-secondary">{name}</figcaption>
         </figure>
       ))}
     </div>
@@ -487,7 +472,7 @@ export function ShapeSection() {
           <GlyphAlignmentSheet />
         </Specimen>
         <Specimen id="radius-scale" title="Radius scale">
-          <div className="-my-3 w-full divide-y divide-border">
+          <div className="-my-3 w-full divide-y divide-border-subtle">
             {RADII.map((r) => {
               const px = computedLength(r.expr);
               return (
@@ -498,7 +483,7 @@ export function ShapeSection() {
                   />
                   <span className="min-w-0 flex-auto">
                     <span className="block text-ui text-foreground">{r.use}</span>
-                    <span className="font-mono text-code text-content-tertiary">{r.token}</span>
+                    <span className="font-mono text-code text-content-secondary">{r.token}</span>
                   </span>
                   <span className="text-ui text-content-secondary tabular-nums">{px}</span>
                 </div>
@@ -523,7 +508,7 @@ export function ElevationSection() {
           {ELEVATIONS.map((e) => (
             <div key={e.token} className={cn('absolute p-4', e.cls)} style={e.box}>
               <b className="block text-ui font-medium">{e.name}</b>
-              <span className="font-mono text-code text-content-tertiary">{e.token}</span>
+              <span className="font-mono text-code text-content-secondary">{e.token}</span>
             </div>
           ))}
         </div>
@@ -552,7 +537,7 @@ export function MotionSection() {
               <div key={m.name} className="flex items-center gap-6 py-2.5">
                 <div className="w-44 flex-none">
                   <div className="text-ui text-foreground">{m.name}</div>
-                  <div className="font-mono text-code text-content-tertiary">{m.ease}</div>
+                  <div className="font-mono text-code text-content-secondary">{m.ease}</div>
                 </div>
                 <div className="relative h-1 flex-auto rounded-full bg-(--running-track)">
                   <span
@@ -565,7 +550,7 @@ export function MotionSection() {
                     <span className="absolute -top-1.5 left-0 size-4 rounded-full bg-primary shadow-(--e1)" />
                   </span>
                 </div>
-                <div className="w-14 flex-none text-right text-meta text-content-secondary tabular-nums">
+                <div className="w-14 flex-none text-right text-ui text-content-secondary tabular-nums">
                   {duration}
                 </div>
               </div>
@@ -626,10 +611,10 @@ function DocRing({ done, total }: { done: number; total: number }) {
         />
       </svg>
       <span className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-heading text-page font-title tabular-nums">
+        <span className="font-heading text-title font-title tabular-nums">
           {done}/{total}
         </span>
-        <span className="text-caption text-content-tertiary">in sync</span>
+        <span className="text-caption text-content-secondary">in sync</span>
       </span>
     </div>
   );
@@ -639,7 +624,7 @@ function DocSwatch({ value, kind }: { value: string; kind: 'color' | 'length' })
   if (kind === 'length')
     return (
       <span
-        className="size-4 flex-none border-t-[1.5px] border-l-[1.5px] border-content-tertiary"
+        className="size-4 flex-none border-t-[1.5px] border-l-[1.5px] border-content-secondary"
         style={{ borderTopLeftRadius: `min(${value}, 12px)` }}
       />
     );
@@ -687,7 +672,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
         <div className="flex flex-col gap-4 rounded-(--radius-card) bg-card p-5 shadow-(--e1)">
           <DocRing done={okCount} total={checks.length} />
           <div>
-            <h3 className="m-0 font-heading text-heading font-title">
+            <h3 className="m-0 font-heading text-title font-title">
               {failed.length === 0 ? 'In sync' : `${failed.length} drifted`}
             </h3>
             <p className="m-0 mt-1 text-ui text-content-secondary">
@@ -699,7 +684,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
           <dl className="m-0 grid gap-2 text-ui">
             {summary.map(([k, v]) => (
               <div key={k} className="flex justify-between">
-                <dt className="text-content-tertiary">{k}</dt>
+                <dt className="text-content-secondary">{k}</dt>
                 <dd className="m-0 tabular-nums">{v}</dd>
               </div>
             ))}
@@ -709,7 +694,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
           <h3 className="m-0 px-5 pt-4 pb-2 text-ui font-semibold">Needs attention</h3>
           <div className="px-2 pb-2">
             {failed.length === 0 ? (
-              <p className="m-0 px-3 py-2 text-ui text-content-tertiary">Nothing drifted.</p>
+              <p className="m-0 px-3 py-2 text-ui text-content-secondary">Nothing drifted.</p>
             ) : (
               failed.map((f) => (
                 <div
@@ -720,14 +705,14 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
                   <span className="flex items-center gap-2">
                     <DocSwatch value={f.expected} kind={f.kind} />
                     <span className="flex flex-col">
-                      <span className="text-caption text-content-tertiary">DESIGN.md</span>
+                      <span className="text-caption text-content-secondary">DESIGN.md</span>
                       <span className="font-mono text-code">{f.expected}</span>
                     </span>
                   </span>
                   <span className="flex items-center gap-2">
                     <DocSwatch value={f.got} kind={f.kind} />
                     <span className="flex flex-col">
-                      <span className="text-caption text-content-tertiary">Rendered</span>
+                      <span className="text-caption text-content-secondary">Rendered</span>
                       <span className="font-mono text-code text-destructive">{f.got}</span>
                     </span>
                   </span>
@@ -741,7 +726,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
               <span
                 key={g.name}
                 className={cn(
-                  'rounded-full px-2.5 py-0.5 text-meta font-medium',
+                  'rounded-full px-2.5 py-0.5 text-ui font-medium',
                   g.ok === g.total
                     ? 'bg-secondary text-content-secondary'
                     : 'bg-danger-soft text-destructive',
@@ -752,7 +737,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
             ))}
           </div>
           {unmapped.length > 0 && (
-            <p className="m-0 px-5 pb-4 text-meta text-content-tertiary">
+            <p className="m-0 px-5 pb-4 text-ui text-content-secondary">
               In DESIGN.md but not a token in code: {unmapped.join(', ')}.
             </p>
           )}
@@ -767,7 +752,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
             </Button>
           </div>
           {showAll && (
-            <div className="divide-y divide-border border-t border-border">
+            <div className="divide-y divide-border-subtle border-t border-border">
               {checks.map((c) => (
                 <div
                   key={c.key}
@@ -780,7 +765,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
                   <span className="font-mono text-code text-content-secondary">{c.expected}</span>
                   <span
                     className={cn(
-                      'text-meta font-medium',
+                      'text-ui font-medium',
                       failedKeys.has(c.key) ? 'text-destructive' : 'text-running-text',
                     )}
                   >

@@ -214,7 +214,7 @@ function ProjectOverrides({ options }: { options: ModelOption[] }) {
         variant="link"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="h-auto min-h-6 w-fit gap-1 px-1 font-normal text-meta text-content-secondary no-underline hover:text-foreground hover:no-underline pointer-coarse:min-h-11"
+        className="h-auto min-h-6 w-fit gap-1 px-1 font-normal text-ui text-content-secondary no-underline hover:text-foreground hover:no-underline pointer-coarse:min-h-11"
       >
         <span className="flex flex-none items-center gap-1">
           {projects.slice(0, PROJECT_GLYPHS_SHOWN).map((p) => (
@@ -225,7 +225,7 @@ function ProjectOverrides({ options }: { options: ModelOption[] }) {
         <ChevronRight
           aria-hidden
           className={
-            open ? 'size-4 rotate-90 text-content-tertiary' : 'size-4 text-content-tertiary'
+            open ? 'size-4 rotate-90 text-content-secondary' : 'size-4 text-content-secondary'
           }
         />
       </Button>
@@ -253,13 +253,13 @@ function ProjectOverrides({ options }: { options: ModelOption[] }) {
               >
                 <Link
                   to={`/app/project/${p.id}/settings`}
-                  className="inline-flex min-h-6 flex-none items-center whitespace-nowrap text-ui text-foreground underline decoration-content-tertiary underline-offset-4 hover:decoration-current pointer-coarse:min-h-11"
+                  className="inline-flex min-h-6 flex-none items-center whitespace-nowrap text-ui text-foreground underline decoration-content-secondary underline-offset-4 hover:decoration-current pointer-coarse:min-h-11"
                 >
                   {t('项目设置')}
                 </Link>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   data-testid="project-override-reset"
                   aria-label={t('重置 {project} 的模型设置', { project: p.name })}

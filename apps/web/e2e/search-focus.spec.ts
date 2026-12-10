@@ -31,7 +31,7 @@ const TRANSPARENT = 'rgba(0, 0, 0, 0)';
 
 /** Tallest vertical run of lit pixels in the rect [x0,x1) × [y0,y1), counted
  *  in device pixels. The caret (--text-primary, near white) clears the luma
- *  threshold on its own column; the placeholder glyph it sits on (--text-dim)
+ *  threshold on its own column; the placeholder glyph it sits on (--text-secondary)
  *  stays under it, so a clipped caret reads as a short run and a whole one as
  *  the input's full height. */
 function tallestRun(img: DecodedPng, x0: number, y0: number, x1: number, y1: number): number {

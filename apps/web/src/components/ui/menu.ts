@@ -7,4 +7,4 @@ export const MENU_ITEM_CLS =
 export const MENU_INDICATOR_CLS =
   'pointer-events-none absolute right-2.5 flex size-4.5 items-center justify-center';
 
-export const MENU_SEPARATOR_CLS = 'mx-2.5 my-1 h-px bg-border';
+export const MENU_SEPARATOR_CLS = 'mx-2.5 my-1 h-px bg-border-subtle';

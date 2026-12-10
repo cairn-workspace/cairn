@@ -199,7 +199,7 @@ function TaskPlace({ todoId }: { todoId: string }) {
     project !== undefined ? [['project', t('项目'), project.name]] : [];
   return (
     <>
-      <div className="flex items-center gap-2 text-meta text-content-tertiary">
+      <div className="flex items-center gap-2 text-ui text-content-secondary">
         <TaskTile phase={glance.phase} />
         <span>{t(PHASE_UI[glance.phase].chip)}</span>
         {startsAfter !== undefined && <span data-slot="task-ref-waits">{startsAfter}</span>}
@@ -207,10 +207,10 @@ function TaskPlace({ todoId }: { todoId: string }) {
       <p className="m-0 line-clamp-2 text-ui font-medium text-foreground">
         {glance.title ?? t('任务')}
       </p>
-      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-meta">
+      <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-ui">
         {rows.map(([slot, label, value]) => (
           <div key={slot} data-slot={`task-ref-${slot}`} className="contents">
-            <dt className="text-content-tertiary">{label}</dt>
+            <dt className="text-content-secondary">{label}</dt>
             <dd className="m-0 truncate text-content-secondary" title={value}>
               {value}
             </dd>

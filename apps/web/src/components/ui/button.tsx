@@ -10,12 +10,10 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default:
-          'bg-primary text-primary-foreground hover:bg-primary/80 disabled:bg-secondary/50 disabled:text-content-dim disabled:opacity-100 dark:disabled:border-border',
-        outline:
-          'border-border bg-card hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
+        primary:
+          'bg-primary text-primary-foreground hover:bg-primary/80 disabled:bg-secondary/50 disabled:text-content-faint disabled:opacity-100 dark:disabled:border-border',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground',
+          'border-border bg-secondary text-foreground hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-foreground disabled:text-content-faint disabled:opacity-100 dark:bg-(--menu-hover) dark:hover:bg-(--sidebar-press) dark:aria-expanded:bg-(--sidebar-press)',
         ghost:
           'hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50',
         destructive:
@@ -26,7 +24,7 @@ const buttonVariants = cva(
         default:
           'h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-meta in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-4",
+        sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-ui in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-4",
         lg: 'h-9 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
         icon: 'size-8',
         'icon-xs':
@@ -44,7 +42,7 @@ const buttonVariants = cva(
       },
     ],
     defaultVariants: {
-      variant: 'default',
+      variant: 'secondary',
       size: 'default',
     },
   },
@@ -59,7 +57,7 @@ export function rendersLink(render: ButtonProps['render']): render is ReactEleme
 
 function LinkButton({
   className,
-  variant = 'default',
+  variant = 'secondary',
   size = 'default',
   render,
   ...props
@@ -82,7 +80,7 @@ function LinkButton({
 
 function Button({
   className,
-  variant = 'default',
+  variant = 'secondary',
   size = 'default',
   type = 'button',
   ...props
@@ -107,7 +105,7 @@ function Button({
 
 function PlainButton({
   className,
-  variant = 'default',
+  variant = 'secondary',
   size = 'default',
   type = 'button',
   ...props

@@ -26,12 +26,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '../components/ui/context-menu.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-  type DialogSize,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell, type DialogSize } from '../components/ui/dialog-shell.js';
 import {
   DropdownMenu,
   DropdownMenuGroup,
@@ -79,10 +74,10 @@ export function MenuSection() {
             : `Last picked: ${last}`
         }
         stage="canvas"
-        code={`<DropdownMenu>\n  <DropdownMenuTrigger render={<Button variant="outline" />}>Actions</DropdownMenuTrigger>\n  <KeyedMenuContent>\n    <KeyedMenuItem shortcut="E">Edit</KeyedMenuItem>\n    <KeyedMenuItem shortcut="D" confirms variant="destructive">Delete</KeyedMenuItem>\n  </KeyedMenuContent>\n</DropdownMenu>`}
+        code={`<DropdownMenu>\n  <DropdownMenuTrigger render={<Button />}>Actions</DropdownMenuTrigger>\n  <KeyedMenuContent>\n    <KeyedMenuItem shortcut="E">Edit</KeyedMenuItem>\n    <KeyedMenuItem shortcut="D" confirms variant="destructive">Delete</KeyedMenuItem>\n  </KeyedMenuContent>\n</DropdownMenu>`}
       >
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" />}>
+          <DropdownMenuTrigger render={<Button variant="secondary" />}>
             Task actions
             <ChevronDown data-icon="inline-end" />
           </DropdownMenuTrigger>
@@ -222,22 +217,22 @@ export function MenuSection() {
         stage="canvas"
       >
         <Popover>
-          <PopoverTrigger render={<Button variant="outline" />}>Machine status</PopoverTrigger>
+          <PopoverTrigger render={<Button variant="secondary" />}>Machine status</PopoverTrigger>
           <PopoverContent align="start" className="w-72 gap-3">
             <PopoverHeader className="gap-1">
               <PopoverTitle className="flex items-center gap-2 text-ui font-semibold">
                 <span className="size-2 flex-none rounded-full bg-running" />
                 omarchy
-                <span className="ml-auto text-meta font-medium text-running-text">Online</span>
+                <span className="ml-auto text-ui font-medium text-running-text">Online</span>
               </PopoverTitle>
-              <PopoverDescription className="text-meta text-content-tertiary">
+              <PopoverDescription className="text-ui text-content-secondary">
                 Linux · last seen just now
               </PopoverDescription>
             </PopoverHeader>
-            <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border pt-3 text-meta">
-              <dt className="text-content-tertiary">Running</dt>
+            <dl className="m-0 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border pt-3 text-ui">
+              <dt className="text-content-secondary">Running</dt>
               <dd className="m-0 text-right tabular-nums">2 tasks</dd>
-              <dt className="text-content-tertiary">Heartbeat</dt>
+              <dt className="text-content-secondary">Heartbeat</dt>
               <dd className="m-0 text-right tabular-nums">every 15s</dd>
             </dl>
           </PopoverContent>
@@ -256,16 +251,16 @@ export function DialogSection() {
     <Section
       id="dialog"
       title="Dialog"
-      lede="Three widths on a light dim backdrop, a 16px title, one scrolling body and a split footer: hint on the left, actions on the right."
+      lede="Three widths on a light dim backdrop, an 18px title, one scrolling body and a split footer: hint on the left, actions on the right."
     >
       <Specimen
         id="sizes-2"
         title="Sizes"
-        code={`<DialogShell open={open} onClose={close} size="m" title="New schedule"\n  hint="Runs in your time zone"\n  footer={<><Button variant="ghost" className={DIALOG_TEXT_BUTTON}>Cancel</Button><Button className={DIALOG_PRIMARY_BUTTON}>Create</Button></>}>\n  …\n</DialogShell>`}
+        code={`<DialogShell open={open} onClose={close} size="m" title="New schedule"\n  hint="Runs in your time zone"\n  footer={<><Button className={DIALOG_BUTTON}>Cancel</Button><Button variant="primary" className={DIALOG_BUTTON}>Create</Button></>}>\n  …\n</DialogShell>`}
       >
         {(['s', 'm', 'l'] as const).map((size) => (
           <Cell key={size} label={`${size.toUpperCase()} · ${DIALOG_COPY[size].use}`}>
-            <Button variant="outline" onClick={() => setOpen(size)}>
+            <Button variant="secondary" onClick={() => setOpen(size)}>
               Open {size.toUpperCase()}
             </Button>
           </Cell>
@@ -296,11 +291,12 @@ export function DialogSection() {
           }
           footer={
             <>
-              <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={close}>
+              <Button variant="secondary" className={DIALOG_BUTTON} onClick={close}>
                 Cancel
               </Button>
               <Button
-                className={DIALOG_PRIMARY_BUTTON}
+                variant="primary"
+                className={DIALOG_BUTTON}
                 onClick={() => {
                   close();
                   toastSuccess(`${DIALOG_COPY[open].title} saved`);
@@ -359,13 +355,13 @@ export function ToastSection() {
         code={`toastSuccess('Saved')\ntoastError('Could not save', error)\ntoast('Task deleted', { action: { label: 'Undo', onClick } })`}
       >
         <Cell label="success">
-          <Button variant="outline" onClick={() => toastSuccess('Settings saved')}>
+          <Button variant="secondary" onClick={() => toastSuccess('Settings saved')}>
             Save
           </Button>
         </Cell>
         <Cell label="error with reason">
           <Button
-            variant="outline"
+            variant="secondary"
             onClick={() =>
               toastError(
                 'Could not start the task',
@@ -378,7 +374,7 @@ export function ToastSection() {
         </Cell>
         <Cell label="with action">
           <Button
-            variant="outline"
+            variant="secondary"
             onClick={() =>
               toast('Moved to Done', {
                 action: { label: 'Undo', onClick: () => toastSuccess('Moved back') },

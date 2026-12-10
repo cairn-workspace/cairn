@@ -126,7 +126,7 @@ export function WorkPanel({
       tab === 'archived' ? (
         <Empty
           data-testid="made-archived-empty"
-          className="flex-none items-start justify-start px-4 pt-8 text-left text-ui text-content-tertiary"
+          className="flex-none items-start justify-start px-4 pt-8 text-left text-ui text-content-secondary"
         >
           {t('暂无已归档的成果')}
         </Empty>
@@ -158,7 +158,7 @@ export function WorkPanel({
         >
           <h3 className="m-0 flex items-baseline gap-1.5 px-4 pb-1 text-ui font-normal text-foreground">
             {t(MADE_GROUP_LABEL[group.key])}
-            <span data-testid="made-group-count" className="text-content-tertiary tabular-nums">
+            <span data-testid="made-group-count" className="text-content-secondary tabular-nums">
               {group.items.length}
             </span>
           </h3>
@@ -249,7 +249,7 @@ export function WorkPanel({
         {tab === 'archived' && (
           <p
             data-testid="made-archived-note"
-            className="m-0 px-4 pt-5 text-ui text-content-tertiary"
+            className="m-0 px-4 pt-5 text-ui text-content-secondary"
           >
             {t('已归档的成果会一直保留，直到你删除它或它所在的项目。')}
           </p>

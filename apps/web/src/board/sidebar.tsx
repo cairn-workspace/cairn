@@ -1015,7 +1015,7 @@ export function BoardSidebar({
             collapsed ? 'h-9.5 justify-center px-0' : 'h-13.5 justify-end gap-1.5 pr-3 pl-3.5',
           )}
         >
-          <span className="sr-only sidebar-team-name voice-title text-brand">
+          <span className="sr-only sidebar-team-name voice-title text-title leading-none">
             {BRAND.manifestName}
           </span>
 
@@ -1080,7 +1080,7 @@ export function BoardSidebar({
                             {machine.name}
                           </span>
                           {machine.hostname && (
-                            <span className="truncate text-caption leading-4 text-content-tertiary">
+                            <span className="truncate text-caption leading-4 text-content-secondary">
                               {machine.hostname}
                             </span>
                           )}
@@ -1221,13 +1221,13 @@ export function BoardSidebar({
             {projectsState === 'error' && (
               <div
                 data-testid="sidebar-projects-error"
-                className="ml-5.5 flex items-center gap-2 py-1 pr-1 pl-2.5 text-meta text-content-secondary"
+                className="ml-5.5 flex items-center gap-2 py-1 pr-1 pl-2.5 text-ui text-content-secondary"
               >
                 <span className="min-w-0 flex-1">{t('项目未能加载')}</span>
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-6 px-2 text-meta"
+                  className="h-6 px-2 text-ui"
                   onClick={onRetryProjects}
                 >
                   {t('重试')}
@@ -1271,7 +1271,7 @@ export function BoardSidebar({
                   aria-expanded={archivedSectionOpen}
                   onClick={toggleArchivedSection}
                   className={cn(
-                    'flex h-7 w-full cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2 text-left text-caption font-medium text-content-tertiary hover:bg-sidebar-hover hover:text-content-secondary',
+                    'flex h-7 w-full cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2 text-left text-caption font-medium text-content-secondary hover:bg-sidebar-hover hover:text-content-secondary',
                     FOCUS,
                   )}
                 >
@@ -1285,7 +1285,7 @@ export function BoardSidebar({
                     strokeWidth={STROKE}
                   />
                   {!archivedSectionOpen && (
-                    <span className="text-content-tertiary tabular-nums">
+                    <span className="text-content-secondary tabular-nums">
                       {archivedRows.length}
                     </span>
                   )}

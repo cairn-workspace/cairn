@@ -14,7 +14,7 @@ import {
 import { MessageTime } from './message-time.js';
 
 const TOOL_CLS =
-  'size-7 cursor-pointer rounded-(--radius-control) text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-foreground';
+  'size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground';
 
 const REVEAL_CLS =
   'opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-hover/message:opacity-100 focus-within:opacity-100 motion-reduce:transition-none';
@@ -77,7 +77,7 @@ function MessageNote({ side, children }: { side: MessageSide; children: ReactNod
   return (
     <div
       className={cn(
-        'mt-1 flex min-w-0 items-center text-caption text-(--text-tertiary)',
+        'mt-1 flex min-w-0 items-center text-caption text-(--text-secondary)',
         side === 'owner' ? 'self-end' : 'self-start',
       )}
       data-slot="message-note"
@@ -100,7 +100,7 @@ function MessageTools({
   return (
     <div
       className={cn(
-        'flex items-center gap-0.5 whitespace-nowrap text-caption text-(--text-tertiary)',
+        'flex items-center gap-0.5 whitespace-nowrap text-caption text-(--text-secondary)',
         REVEAL_CLS,
         placement === 'beside' ? PLACE_CLS[side] : 'min-h-7 self-start',
       )}

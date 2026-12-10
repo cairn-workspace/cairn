@@ -47,7 +47,7 @@ const CARD_CLS =
   'flex max-h-[min(60dvh,560px)] min-h-0 w-full flex-col overflow-hidden rounded-(--radius-composer) bg-popover shadow-[0_0_0_1px_var(--border),var(--composer-drop)] dark:bg-(--composer-fill) dark:shadow-(--composer-drop)';
 
 const ICON_BTN_CLS =
-  'size-6 rounded-md p-0 text-content-tertiary hover:bg-(--menu-hover) hover:text-foreground disabled:opacity-40 pointer-coarse:size-11';
+  'size-6 rounded-md p-0 text-content-secondary hover:bg-(--menu-hover) hover:text-foreground disabled:opacity-40 pointer-coarse:size-11';
 
 const ROW_CLS =
   'relative grid min-h-10 w-full grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 rounded-lg p-2 text-left before:pointer-events-none before:absolute before:inset-x-2 before:top-0 before:h-px [&+&]:before:bg-border hover:before:opacity-0 [&:hover+&]:before:opacity-0 focus-within:before:opacity-0 [&:focus-within+&]:before:opacity-0 pointer-coarse:min-h-11';
@@ -56,16 +56,16 @@ const ROW_BUTTON_CLS =
   'h-auto cursor-pointer justify-items-stretch border-0 font-normal whitespace-normal select-auto hover:bg-(--menu-hover) disabled:cursor-default disabled:opacity-100 dark:hover:bg-(--menu-hover)';
 
 const OTHER_INPUT_CLS =
-  'h-6 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground shadow-none placeholder:text-content-tertiary focus-visible:ring-0 disabled:bg-transparent disabled:opacity-100 md:text-ui dark:bg-transparent dark:disabled:bg-transparent';
+  'h-6 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground shadow-none placeholder:text-content-secondary focus-visible:ring-0 disabled:bg-transparent disabled:opacity-100 md:text-ui dark:bg-transparent dark:disabled:bg-transparent';
 
 const KEY_CLS =
-  'grid size-6 place-items-center rounded-md bg-secondary text-meta text-content-tertiary tabular-nums';
+  'grid size-6 place-items-center rounded-md bg-secondary text-ui text-content-secondary tabular-nums';
 
 const SKIP_CLS =
-  'h-7 flex-none rounded-lg bg-secondary px-2.5 text-meta font-normal text-content-secondary hover:bg-secondary hover:text-foreground pointer-coarse:h-11';
+  'h-7 flex-none rounded-lg bg-secondary px-2.5 text-ui font-normal text-content-secondary hover:bg-secondary hover:text-foreground pointer-coarse:h-11';
 
 const GO_CLS =
-  'size-7 flex-none rounded-full bg-primary p-0 text-primary-foreground hover:bg-primary/90 disabled:bg-secondary disabled:text-content-tertiary disabled:opacity-100 pointer-coarse:size-11';
+  'size-7 flex-none rounded-full bg-primary p-0 text-primary-foreground hover:bg-primary/90 disabled:bg-secondary disabled:text-content-secondary disabled:opacity-100 pointer-coarse:size-11';
 
 function useQuestionDrafts(
   item: ChiefQuestionItem,
@@ -112,7 +112,7 @@ function OptionLabel({
         {recommended && (
           <span
             data-testid="chief-question-recommended"
-            className="ml-1.5 text-meta whitespace-nowrap text-content-tertiary"
+            className="ml-1.5 text-ui whitespace-nowrap text-content-secondary"
           >
             {t('推荐')}
           </span>
@@ -121,7 +121,7 @@ function OptionLabel({
       {description !== null && (
         <span
           data-testid="chief-question-option-description"
-          className="text-meta text-pretty text-content-tertiary wrap-anywhere"
+          className="text-ui text-pretty text-content-secondary wrap-anywhere"
         >
           {description}
         </span>
@@ -137,7 +137,9 @@ function CheckBox({ on }: { on: boolean }) {
       data-slot="dock-check"
       className={cn(
         'm-1 grid size-4 place-items-center rounded-sm transition-colors duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
-        on ? 'bg-primary text-primary-foreground' : 'shadow-[inset_0_0_0_1.5px_var(--input)]',
+        on
+          ? 'bg-primary text-primary-foreground'
+          : 'shadow-[inset_0_0_0_1.5px_var(--border-strong)]',
       )}
     >
       <Check
@@ -180,7 +182,7 @@ function StepPager({
       </IconTooltip>
       <span
         data-testid="chief-question-pager"
-        className="min-w-7 text-center text-meta text-content-tertiary tabular-nums"
+        className="min-w-7 text-center text-ui text-content-secondary tabular-nums"
       >
         {at + 1}/{total}
       </span>
@@ -428,7 +430,7 @@ export function QuestionCard({
           id={headId}
           data-testid="chief-question-text"
           title={question.header === '' ? undefined : question.header}
-          className="min-w-0 flex-1 font-sans text-card-title text-pretty text-foreground wrap-anywhere [&_p]:m-0"
+          className="min-w-0 flex-1 font-sans text-body text-pretty text-foreground wrap-anywhere [&_p]:m-0"
         >
           <ChatMarkdown text={question.question} />
         </div>
@@ -531,7 +533,7 @@ export function QuestionCard({
         <div className="flex min-h-11 flex-none items-center gap-2 border-t border-border py-2 pr-3 pl-4">
           <span
             data-testid="chief-question-count"
-            className="mr-auto text-meta text-content-tertiary tabular-nums"
+            className="mr-auto text-ui text-content-secondary tabular-nums"
           >
             {t('已选 {n} 个', { n: count })}
           </span>

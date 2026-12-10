@@ -60,7 +60,7 @@ export function ProjectIconPicker({
         <div className="relative px-1.5 pt-1.5 pb-1">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-content-tertiary"
+            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-content-secondary"
           />
           <Input
             aria-label={t('搜索图标')}
@@ -95,7 +95,7 @@ export function ProjectIconPicker({
             );
           })}
           {shown.length === 0 && (
-            <p className="col-span-full m-0 px-1 py-2 text-ui text-content-tertiary">
+            <p className="col-span-full m-0 px-1 py-2 text-ui text-content-secondary">
               {t('没有匹配的图标')}
             </p>
           )}

@@ -74,7 +74,7 @@ export function ProjectBaseBranchSelect({ project }: { project: ProjectRecord })
             finalFocus={false}
             className="w-auto max-w-[min(20rem,calc(100vw-2rem))] p-2.5"
           >
-            <p role="alert" className="m-0 text-meta text-destructive">
+            <p role="alert" className="m-0 text-ui text-destructive">
               {t('读取失败')}
             </p>
           </PopoverContent>

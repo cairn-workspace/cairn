@@ -110,7 +110,7 @@ const DEFAULT_LABELS: OarInspectorDiffPanelLabels = {
 
 const STATUS_DOT: Record<OarDiffFileStatus, string> = {
   added: 'bg-running',
-  modified: 'bg-content-dim',
+  modified: 'bg-content-secondary',
   deleted: 'bg-tint-fail-ink',
   renamed: 'bg-(--pebble-review)',
 };
@@ -235,7 +235,7 @@ function AnnotationComposer({
       data-testid="oar-diff-annotation-composer"
       className="mx-3 my-1.5 flex flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-(--e1)"
     >
-      <div className="flex items-center justify-between text-caption text-content-tertiary">
+      <div className="flex items-center justify-between text-caption text-content-secondary">
         <span className="font-mono">{`${target.path}:${target.line} (${target.side})`}</span>
         <Button
           type="button"
@@ -433,7 +433,7 @@ function SplitHunk({
   return (
     <div data-testid="oar-diff-split-hunk">
       {hunk.header !== undefined && (
-        <div className="bg-secondary px-3 font-mono text-code leading-5 text-content-tertiary">
+        <div className="bg-secondary px-3 font-mono text-code leading-5 text-content-secondary">
           {hunk.header}
         </div>
       )}
@@ -467,7 +467,7 @@ function StateLine({ testId, children }: { testId: string; children: ReactNode }
   return (
     <div
       data-testid={testId}
-      className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-tertiary"
+      className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-secondary"
     >
       {children}
     </div>
@@ -594,13 +594,14 @@ export function OarInspectorDiffPanel({
         {status === 'ready' && (
           <span
             data-testid="oar-diff-summary"
-            className="text-caption tabular-nums text-content-tertiary"
+            className="text-caption tabular-nums text-content-secondary"
           >
             {labels.fileCount.replace('{n}', String(files.length))}
           </span>
         )}
         {unresolvedAnnotations.length > 0 && onSendToAgent !== undefined && (
           <Button
+            variant="primary"
             type="button"
             size="xs"
             data-testid="oar-diff-send-to-agent"
@@ -673,7 +674,7 @@ export function OarInspectorDiffPanel({
           data-testid="oar-diff-error"
           className="flex min-h-24 flex-1 flex-col items-center justify-center px-4 py-8 text-center"
         >
-          <p className="m-0 text-ui text-content-tertiary">{labels.error}</p>
+          <p className="m-0 text-ui text-content-secondary">{labels.error}</p>
           {errorMessage !== undefined && errorMessage !== null && errorMessage !== '' && (
             <p
               data-testid="oar-diff-error-message"
@@ -727,7 +728,7 @@ export function OarInspectorDiffPanel({
                     </span>
                     <span
                       data-testid="oar-diff-file-status"
-                      className="block truncate text-caption text-content-tertiary"
+                      className="block truncate text-caption text-content-secondary"
                     >
                       {labels.status[file.status]}
                     </span>
@@ -758,7 +759,7 @@ export function OarInspectorDiffPanel({
                 {bounded.hunks.map((hunk, index) => (
                   <div key={index}>
                     {hunk.header !== undefined && (
-                      <div className="bg-secondary px-3 font-mono text-code leading-5 text-content-tertiary">
+                      <div className="bg-secondary px-3 font-mono text-code leading-5 text-content-secondary">
                         {hunk.header}
                       </div>
                     )}
@@ -816,7 +817,7 @@ export function OarInspectorDiffPanel({
                 {bounded.hidden > 0 && (
                   <div
                     data-testid="oar-diff-truncated"
-                    className="px-3 py-2 text-caption text-content-tertiary"
+                    className="px-3 py-2 text-caption text-content-secondary"
                   >
                     {labels.truncated.replace('{n}', String(bounded.hidden))}
                   </div>
@@ -855,7 +856,7 @@ export function OarInspectorDiffPanel({
                 {bounded.hidden > 0 && (
                   <div
                     data-testid="oar-diff-truncated"
-                    className="px-3 py-2 text-caption text-content-tertiary"
+                    className="px-3 py-2 text-caption text-content-secondary"
                   >
                     {labels.truncated.replace('{n}', String(bounded.hidden))}
                   </div>

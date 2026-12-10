@@ -61,18 +61,18 @@ export function MacPermissionRows({
                   variant="ghost"
                   size="icon-sm"
                   data-testid={`mac-permission-info-${id}`}
-                  className="text-content-tertiary hover:bg-transparent dark:hover:bg-transparent"
+                  className="text-content-secondary hover:bg-transparent dark:hover:bg-transparent"
                 />
               }
             >
               <Info aria-hidden strokeWidth={1.75} className="size-4" />
             </IconTooltip>
-            <span role="status" className="text-meta text-content-secondary whitespace-nowrap">
+            <span role="status" className="text-ui text-content-secondary whitespace-nowrap">
               {granted ? t('已授权') : t('未授权')}
             </span>
             {!granted && (onOpen !== undefined || openDisabled) && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 data-testid={`mac-permission-open-${id}`}
                 disabled={onOpen === undefined}

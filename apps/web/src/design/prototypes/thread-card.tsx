@@ -47,21 +47,26 @@ export function ThreadCard({
             {title}
           </h3>
           <span className="sr-only">{stateLabel}</span>
-          <p className="m-0 min-w-0 flex-1 truncate text-meta text-content-secondary @max-lg:sr-only">
+          <p className="m-0 min-w-0 flex-1 truncate text-ui text-content-secondary @max-lg:sr-only">
             {reason}
           </p>
         </div>
         <div className="flex flex-none gap-1.5">
           {primaryLabel != null && (
-            <Button size="sm" onClick={onPrimary} className="h-6.5 px-2.25 text-meta">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onPrimary}
+              className="h-6.5 px-2.25 text-ui"
+            >
               {primaryLabel}
             </Button>
           )}
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={onView}
-            className="h-6.5 px-2.25 text-meta text-content-secondary"
+            className="h-6.5 px-2.25 text-ui text-content-secondary"
           >
             {viewLabel}
           </Button>
@@ -85,18 +90,23 @@ export function ThreadCard({
           <h3 className="m-0 min-w-0 truncate text-ui font-semibold text-foreground">{title}</h3>
           <span className="sr-only">{stateLabel}</span>
         </div>
-        <p className="mt-0.5 mb-0 text-meta text-content-secondary">{reason}</p>
+        <p className="mt-0.5 mb-0 text-ui text-content-secondary">{reason}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {primaryLabel != null && (
-            <Button size="sm" onClick={onPrimary} className="h-6.5 px-2.25 text-meta">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onPrimary}
+              className="h-6.5 px-2.25 text-ui"
+            >
               {primaryLabel}
             </Button>
           )}
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={onView}
-            className="h-6.5 px-2.25 text-meta text-content-secondary"
+            className="h-6.5 px-2.25 text-ui text-content-secondary"
           >
             {viewLabel}
           </Button>

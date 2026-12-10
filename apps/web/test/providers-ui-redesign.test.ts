@@ -566,7 +566,7 @@ describe('providers UI redesign invariants', () => {
       }),
     );
     expect(pickerHtml).toContain('max-w-104');
-    expect(pickerHtml).toContain('min-w-0 truncate text-meta text-content-tertiary');
+    expect(pickerHtml).toContain('min-w-0 truncate text-ui text-content-secondary');
     expect(pickerHtml).not.toContain('flex-none truncate');
 
     const graphHtml = renderToStaticMarkup(

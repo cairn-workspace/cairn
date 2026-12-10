@@ -82,17 +82,17 @@ export function ThreadRow({
             {title}
           </span>
           {pr != null && (
-            <span className="inline-flex flex-none items-center gap-0.5 text-meta text-content-tertiary tabular-nums">
+            <span className="inline-flex flex-none items-center gap-0.5 text-ui text-content-secondary tabular-nums">
               <GitPullRequest className="size-4" />#{pr}
             </span>
           )}
         </span>
-        <span className="truncate text-meta text-content-tertiary">{reason}</span>
+        <span className="truncate text-ui text-content-secondary">{reason}</span>
         <span className="sr-only">{t(TONE_LABEL[tone])}</span>
       </Button>
       <span
         className={cn(
-          'flex-none pt-px text-meta text-content-tertiary tabular-nums',
+          'flex-none pt-px text-ui text-content-secondary tabular-nums',
           menu != null && 'group-focus-within/row:invisible group-hover/row:invisible',
         )}
       >

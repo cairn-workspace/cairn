@@ -4,11 +4,7 @@ import { useApiMutations } from '../api/hooks.js';
 import { FormStack } from '../components/form-layout.js';
 import { DeviceCode, useCodeCopy } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import {
@@ -117,17 +113,17 @@ export function GithubConnectionDeviceDialog({
         <div className="grid grid-cols-[1.25fr_1fr] gap-2">
           <div className="rounded-(--radius-control) bg-card px-3 py-2.5">
             <div className="text-ui font-medium text-foreground">{t('1 · 打开')}</div>
-            <div className="mt-0.5 break-all font-mono text-caption text-content-tertiary">
+            <div className="mt-0.5 break-all font-mono text-caption text-content-secondary">
               {step.verificationUri.replace(/^https?:\/\//, '')}
             </div>
           </div>
           <div className="rounded-(--radius-control) bg-card px-3 py-2.5">
             <div className="text-ui font-medium text-foreground">{t('2 · 输入')}</div>
-            <div className="mt-0.5 text-meta text-content-tertiary">{t('下面这个码')}</div>
+            <div className="mt-0.5 text-ui text-content-secondary">{t('下面这个码')}</div>
           </div>
         </div>
         <DeviceCode code={step.userCode} cells />
-        <p className="m-0 text-center text-meta text-content-tertiary">
+        <p className="m-0 text-center text-ui text-content-secondary">
           {t('授权后自动继续 · 代码 15 分钟内有效')}
         </p>
       </>
@@ -182,23 +178,24 @@ export function GithubConnectionDeviceDialog({
       footer={
         <div className="flex w-full items-center gap-2">
           {hint !== undefined && (
-            <span className="min-w-0 text-meta text-content-tertiary">{hint}</span>
+            <span className="min-w-0 text-ui text-content-secondary">{hint}</span>
           )}
           <span className="flex-1" />
           {secondary !== undefined && (
-            <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={secondary.onClick}>
+            <Button variant="secondary" className={DIALOG_BUTTON} onClick={secondary.onClick}>
               {secondary.label}
             </Button>
           )}
           {step.kind !== 'install' && (
-            <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={close}>
+            <Button variant="secondary" className={DIALOG_BUTTON} onClick={close}>
               {step.kind === 'ended' ? t('关闭') : t('取消')}
             </Button>
           )}
           <Button
+            variant="primary"
             ref={primaryRef}
             data-testid="github-connection-device-primary"
-            className={DIALOG_PRIMARY_BUTTON}
+            className={DIALOG_BUTTON}
             onClick={primary.onClick}
             disabled={primary.disabled}
           >

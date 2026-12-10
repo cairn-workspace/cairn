@@ -101,7 +101,7 @@ describe('expired and invalid subscription re-sign-in', () => {
         ...(vendor === 'devin' ? { devinSubscriptions: [account] } : {}),
       });
       expect(html).toContain('data-testid="subscription-sign-in-again"');
-      expect(html).toContain('data-variant="default"');
+      expect(html).toContain('data-variant="primary"');
       expect(html).toContain('重新登录');
       expect(html).not.toContain('移除并重新添加');
       expect(html).not.toContain('先移除它');

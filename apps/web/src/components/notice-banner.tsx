@@ -7,8 +7,8 @@ export type NoticeTone = 'info' | 'waiting' | 'warning' | 'danger';
 
 const TONE_INK: Record<NoticeTone, string> = {
   info: 'text-icon',
-  waiting: 'text-content-tertiary',
-  warning: 'text-(--card-button)',
+  waiting: 'text-content-secondary',
+  warning: 'text-(--accent-text)',
   danger: 'text-destructive',
 };
 
@@ -53,7 +53,7 @@ export function NoticeBanner({
     <div className="min-w-0 flex-1">
       <div className="text-ui font-semibold text-foreground">{title}</div>
       {body != null && (
-        <div className="mt-0.5 text-meta leading-5 text-content-secondary">{body}</div>
+        <div className="mt-0.5 text-ui leading-5 text-content-secondary">{body}</div>
       )}
       {children}
     </div>
@@ -67,7 +67,7 @@ export function NoticeBanner({
         </div>
         <Separator />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="min-w-0 flex-1 basis-48 text-meta leading-5 text-content-secondary">
+          <div className="min-w-0 flex-1 basis-48 text-ui leading-5 text-content-secondary">
             {footer}
           </div>
           {actions != null && (

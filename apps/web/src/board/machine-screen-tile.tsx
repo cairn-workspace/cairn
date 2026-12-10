@@ -29,7 +29,7 @@ export function MachineScreenTile({
       className={cn(
         'relative flex aspect-[16/10] w-20 flex-none items-center justify-center rounded-(--radius-tile) border border-border bg-(--surface-1)',
         onWatch === null
-          ? 'text-content-tertiary'
+          ? 'text-content-secondary'
           : 'text-content-secondary transition-colors group-hover/button:bg-muted group-hover/button:text-foreground',
       )}
     >

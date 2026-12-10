@@ -53,7 +53,7 @@ export function TimeDivider({ at, className }: { at: number; className?: string 
   return (
     <div
       data-testid="chief-time-divider"
-      className={cn('text-center text-caption tabular-nums text-(--text-tertiary)', className)}
+      className={cn('text-center text-caption tabular-nums text-(--text-secondary)', className)}
     >
       <time dateTime={new Date(at).toISOString()}>
         {timeDividerLabel(at, Math.max(now, at), locale, t)}

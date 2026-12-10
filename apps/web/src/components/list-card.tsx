@@ -15,7 +15,7 @@ export function ListCard({
       data-slot="list-card"
       data-outlined={outlined || undefined}
       className={cn(
-        'flex flex-col divide-y divide-border overflow-hidden rounded-(--radius-card)',
+        'flex flex-col divide-y divide-border-subtle overflow-hidden rounded-(--radius-card)',
         outlined ? 'bg-background shadow-(--e1-lift) dark:bg-card' : 'bg-card shadow-(--e1)',
         className,
       )}
@@ -43,11 +43,11 @@ export function ListRow({ icon, title, subtitle, trailing, className }: ListRowP
       <div className="min-w-0 flex-1">
         <span className="block truncate font-medium text-foreground">{title}</span>
         {subtitle != null && (
-          <small className="block truncate text-meta text-content-tertiary">{subtitle}</small>
+          <small className="block truncate text-ui text-content-secondary">{subtitle}</small>
         )}
       </div>
       {trailing != null && (
-        <span className="flex-none text-meta whitespace-nowrap text-content-tertiary">
+        <span className="flex-none text-ui whitespace-nowrap text-content-secondary">
           {trailing}
         </span>
       )}

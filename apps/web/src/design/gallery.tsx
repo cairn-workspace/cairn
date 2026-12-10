@@ -216,20 +216,17 @@ export function Gallery() {
       <aside className="hidden h-full w-62 flex-none flex-col overflow-y-auto px-3 py-5 md:flex">
         <a href="#top" className="flex items-center gap-2 px-2.5 pb-1 text-foreground no-underline">
           <BrandGlyph className="size-5" />
-          <span
-            className="text-heading font-semibold"
-            style={{ fontFamily: 'var(--font-display)' }}
-          >
+          <span className="text-title font-semibold" style={{ fontFamily: 'var(--font-display)' }}>
             Cairn
           </span>
         </a>
-        <span className="px-2.5 pb-5 text-meta text-content-tertiary">Design system</span>
+        <span className="px-2.5 pb-5 text-ui text-content-secondary">Design system</span>
         <nav aria-label="Gallery" className="flex flex-col gap-5">
           {GALLERY_NAV.map((group) => (
             <div key={group.id} className="flex flex-col gap-px">
               <a
                 href={`#${group.id}`}
-                className="px-2.5 pb-1 text-caption font-medium text-content-tertiary no-underline hover:text-content-secondary"
+                className="px-2.5 pb-1 text-caption font-medium text-content-secondary no-underline hover:text-content-secondary"
               >
                 {group.title}
               </a>

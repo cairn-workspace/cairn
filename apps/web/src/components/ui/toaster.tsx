@@ -168,7 +168,7 @@ function Toaster({ ...props }: ToasterProps) {
             icon: 'col-start-1 row-start-1 m-0!',
             content: 'col-start-2 row-start-1',
             title: 'text-ui font-medium! text-foreground!',
-            description: 'text-meta text-content-secondary',
+            description: 'text-ui text-content-secondary',
             actionButton:
               'col-start-2 row-start-2 ms-0! h-7! justify-self-start rounded-lg! bg-secondary! px-2.5! text-ui! font-medium! text-foreground! hover:bg-muted!',
             closeButton:

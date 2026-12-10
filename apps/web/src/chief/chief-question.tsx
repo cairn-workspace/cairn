@@ -41,7 +41,7 @@ function QuestionError({ draftKey }: { draftKey: string }) {
     <p
       role="status"
       data-testid="chief-question-error"
-      className="m-0 px-4 pb-3 text-meta text-destructive"
+      className="m-0 px-4 pb-3 text-ui text-destructive"
     >
       {error}
     </p>

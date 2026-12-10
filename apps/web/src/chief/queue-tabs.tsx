@@ -14,9 +14,9 @@ export interface QueuedMessage {
 
 const TAB_CLS =
   'relative z-0 mx-3 -mb-3 flex flex-col rounded-t-(--radius-composer) bg-(--card) pt-1 pb-3 inset-ring-1 inset-ring-border dark:bg-(--popover)';
-const ROW_CLS = 'flex min-h-9 items-center gap-2 pr-2 pl-3 text-meta pointer-coarse:min-h-11';
+const ROW_CLS = 'flex min-h-9 items-center gap-2 pr-2 pl-3 text-ui pointer-coarse:min-h-11';
 const ICON_ACTION_CLS =
-  'size-7 flex-none cursor-pointer text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-foreground pointer-coarse:size-11';
+  'size-7 flex-none cursor-pointer text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground pointer-coarse:size-11';
 
 export function QueueTabs({
   messages,
@@ -42,7 +42,7 @@ export function QueueTabs({
       <ul className="m-0 flex max-h-44 list-none flex-col overflow-y-auto p-0">
         {shown.map((message) => (
           <li key={message.id} data-testid="chief-queued-message" className={ROW_CLS}>
-            <Clock className="size-4 flex-none text-(--text-tertiary)" />
+            <Clock className="size-4 flex-none text-(--text-secondary)" />
             <span
               data-testid="chief-queued-message-text"
               className="min-w-0 flex-1 truncate text-foreground"

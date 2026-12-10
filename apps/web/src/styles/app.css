@@ -8,38 +8,31 @@
 
 @theme inline {
   --color-content-secondary: var(--text-secondary);
-  --color-content-tertiary: var(--text-tertiary);
-  --color-content-dim: var(--text-dim);
+  --color-content-faint: var(--text-faint);
   --color-icon: var(--icon);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
   --font-heading: var(--font-display);
   --font-serif: var(--font-source-serif);
   --font-reply: var(--font-songti-serif);
-  --text-page: var(--type-page);
-  --text-page--line-height: calc(32 / 24);
-  --text-brand: var(--type-brand);
-  --text-brand--line-height: 1;
   --text-greeting: var(--type-greeting);
   --text-greeting--line-height: calc(38 / 32);
+  --text-title: var(--type-title);
+  --text-title--line-height: calc(4 / 3);
   --font-weight-title: var(--title-weight);
   --font-weight-normal: 400;
-  --text-heading: var(--type-heading);
-  --text-heading--line-height: calc(20 / 15);
-  --text-md-h1: var(--type-brand);
+  --text-md-h1: var(--type-title);
   --text-md-h1--line-height: calc(26 / 18);
   --container-chat: 47.25rem;
   --container-chat-gutter: 49.25rem;
   --container-reply-bubble: 32rem;
   --container-reply: 36rem;
-  --text-card-title: var(--type-card-title);
-  --text-card-title--line-height: calc(21 / 15);
-  --text-reply: var(--type-card-title);
+  --text-body: var(--type-body);
+  --text-body--line-height: calc(21 / 15);
+  --text-reply: var(--type-body);
   --text-reply--line-height: calc(28 / 15);
   --text-ui: var(--type-ui);
   --text-ui--line-height: calc(20 / 14);
-  --text-meta: var(--type-meta);
-  --text-meta--line-height: calc(18 / 13);
   --text-code: var(--type-code);
   --text-code--line-height: calc(20 / 13);
   --text-caption: var(--type-caption);
@@ -203,10 +196,10 @@
     --tw-ring-shadow: 0 0 transparent;
   }
 
-  :is(input, textarea, select, button, [role="combobox"]).border-input:focus-visible:not(
+  :is(input, textarea, select, button, [role="combobox"]).border-border-strong:focus-visible:not(
     [aria-invalid="true"]
   ) {
-    border-color: var(--input);
+    border-color: var(--border-strong);
   }
 
   :is(button, [role="switch"], [role="tab"]).border-transparent:focus-visible:not(
@@ -219,16 +212,12 @@
     border-color: var(--border);
   }
 
-  html:not(.light) button.dark\:border-input:focus-visible:not([aria-invalid="true"]) {
-    border-color: var(--input);
-  }
-
   button.border-\[var\(--border\)\]:focus-visible:not([aria-invalid="true"]) {
     border-color: var(--border);
   }
 
   [role="checkbox"]:not([data-checked]):focus-visible:not([aria-invalid="true"]) {
-    border-color: var(--input);
+    border-color: var(--border-strong);
   }
 
   [role="checkbox"][data-checked]:focus-visible:not([aria-invalid="true"]) {
@@ -242,7 +231,7 @@
   }
 
   html:not(.light) [role="tab"][data-active]:focus-visible:not([aria-invalid="true"]) {
-    border-color: var(--input);
+    border-color: var(--border-strong);
   }
 
   [data-segmented="option"]:focus-visible:not([aria-invalid="true"]) {
@@ -280,7 +269,7 @@
     :has([aria-invalid="true"])
   ) {
     --tw-ring-shadow: 0 0 transparent;
-    border-color: var(--input);
+    border-color: var(--border-strong);
   }
 
   [data-slot="input-group-control"]:focus-visible {
@@ -444,11 +433,11 @@ html.light
 }
 
 .report-doc .chat-md-head--1 {
-  font-size: var(--type-brand);
+  font-size: var(--type-title);
 }
 
 .report-doc .chat-md-head--2 {
-  font-size: var(--type-card-title);
+  font-size: var(--type-body);
 }
 
 .report-doc .chat-md-head--3 {
@@ -685,9 +674,8 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
 @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
   [data-slot="button"]:is(
-    [data-variant="default"],
+    [data-variant="primary"],
     [data-variant="secondary"],
-    [data-variant="outline"],
     [data-variant="destructive"]
   ):not(
     [data-size^="icon"],
@@ -712,9 +700,8 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 
   [data-slot="button"]:is(
-    [data-variant="default"],
+    [data-variant="primary"],
     [data-variant="secondary"],
-    [data-variant="outline"],
     [data-variant="destructive"]
   ):not(
     [data-size^="icon"],
@@ -1691,10 +1678,10 @@ html:not(.light)
   --pele-bg: var(--background);
   --pele-fg: var(--foreground);
   --pele-muted: var(--text-secondary);
-  --pele-line: var(--text-tertiary);
+  --pele-line: var(--text-secondary);
   --pele-surface: var(--card);
   --pele-surface-alt: var(--secondary);
-  --pele-border: var(--text-dim);
+  --pele-border: var(--text-faint);
   --pele-accent: var(--foreground);
   --pele-critical: var(--destructive);
   --pele-error: var(--destructive);

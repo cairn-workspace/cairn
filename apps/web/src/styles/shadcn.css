@@ -19,7 +19,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
-  --color-input: var(--input);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
   --color-ring: var(--ring);
   --color-sidebar-hover: var(--sidebar-hover);
   --color-sidebar-ink: var(--sidebar-ink);
@@ -171,18 +172,14 @@
   --scroll-fade-size: 28px;
   --chat-end-space: 24px;
   --type-scale: calc(var(--rem-scale) * 17 / 16);
-  --type-page: calc(1.125rem * var(--type-scale));
-  --type-brand: calc(1.125rem * var(--type-scale));
-  --type-heading: calc(1.125rem * var(--type-scale));
   --type-greeting: calc(2rem * var(--type-scale));
-  --type-card-title: calc(1rem * var(--type-scale));
+  --type-title: calc(1.125rem * var(--type-scale));
+  --type-body: calc(1rem * var(--type-scale));
   --type-ui: calc(0.875rem * var(--type-scale));
-  --type-meta: calc(0.875rem * var(--type-scale));
   --type-code: calc(0.8125rem * var(--type-scale));
   --type-caption: calc(0.75rem * var(--type-scale));
   --surface-1: var(--canvas);
   --hover-1: var(--sidebar-hover);
-  --border-soft: color-mix(in oklab, var(--foreground) 9%, transparent);
   color-scheme: dark;
 
   --top: inset 0 1px 0 rgb(255 255 255 / 0.08);
@@ -224,8 +221,9 @@
   --accent: #222322;
   --accent-foreground: #ededed;
   --destructive: #f09a88;
+  --border-subtle: rgb(255 255 255 / 0.06);
   --border: rgb(255 255 255 / 0.1);
-  --input: #676867;
+  --border-strong: #676867;
   --ring: var(--card-button);
   --sidebar-hover: rgb(255 255 255 / 0.075);
   --sidebar-active: rgb(255 255 255 / 0.15);
@@ -234,10 +232,10 @@
   --tree-line: #5c5d5c;
   --surface-tertiary: #262726;
   --text-secondary: #b0b0b0;
-  --text-tertiary: var(--text-secondary);
-  --text-dim: var(--text-secondary);
+  --text-faint: #777672;
   --icon: var(--text-secondary);
   --card-button: #ebb550;
+  --accent-text: #ebb550;
   --card-button-hover: color-mix(in srgb, var(--card-button) 82%, var(--foreground));
   --focus-ring: var(--ring);
   --col-dot-done: #7fa3cc;
@@ -312,8 +310,8 @@
   --code-token-constant: color-mix(in oklab, var(--destructive) 75%, var(--foreground));
   --code-token-parameter: var(--text-secondary);
   --code-token-type: color-mix(in oklab, var(--spot-text-on-tint) 55%, var(--text-secondary));
-  --code-token-punctuation: var(--text-tertiary);
-  --code-token-comment: var(--text-dim);
+  --code-token-punctuation: var(--text-secondary);
+  --code-token-comment: var(--text-secondary);
   --bubble-fill: #33290f;
   --bubble-highlight: #3f351b;
   --reply-bubble-fill: #252625;
@@ -331,7 +329,7 @@
   --pebble-waiting: var(--badge-attention);
   --pebble-review: var(--col-dot-done);
   --pebble-working: var(--running);
-  --pebble-idle: var(--text-dim);
+  --pebble-idle: var(--text-faint);
   --pebble-resolved: #434443;
   --danger-line: #8c4a3e;
 }
@@ -381,8 +379,9 @@
   --accent: #e0dfda;
   --accent-foreground: #181818;
   --destructive: #9c3627;
+  --border-subtle: rgb(0 0 0 / 0.07);
   --border: rgb(0 0 0 / 0.12);
-  --input: #b8b7b3;
+  --border-strong: #b8b7b3;
   --ring: var(--card-button);
   --sidebar-hover: rgb(0 0 0 / 0.06);
   --sidebar-active: rgb(0 0 0 / 0.12);
@@ -391,10 +390,10 @@
   --tree-line: #b9b8b4;
   --surface-tertiary: #d9d9d4;
   --text-secondary: #545454;
-  --text-tertiary: var(--text-secondary);
-  --text-dim: var(--text-secondary);
+  --text-faint: #807f7a;
   --icon: var(--text-secondary);
   --card-button: #9a6500;
+  --accent-text: #855700;
   --card-button-hover: color-mix(in srgb, var(--card-button) 82%, var(--foreground));
   --focus-ring: var(--ring);
   --col-dot-done: #5379a0;
@@ -476,7 +475,7 @@
   --pebble-waiting: var(--badge-attention);
   --pebble-review: var(--col-dot-done);
   --pebble-working: var(--running);
-  --pebble-idle: var(--text-dim);
+  --pebble-idle: var(--text-faint);
   --pebble-resolved: #b8b7b3;
   --danger-line: #d98c7d;
 }

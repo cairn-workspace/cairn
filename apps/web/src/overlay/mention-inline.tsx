@@ -90,7 +90,7 @@ export function MentionInline({
                 data-caret={caret ?? ''}
               >
                 {rows.length === 0 ? (
-                  <Empty className="mention-inline-empty flex-none items-start justify-start px-3 py-2 text-left text-meta text-content-tertiary">
+                  <Empty className="mention-inline-empty flex-none items-start justify-start px-3 py-2 text-left text-ui text-content-secondary">
                     {query === ''
                       ? t('没有可引用的对象')
                       : t('没有与"{query}"匹配的结果', { query: `@${query}` })}
@@ -131,7 +131,7 @@ export function MentionInline({
                         {row.label}
                       </span>
                       {row.subtitle != null && (
-                        <span className="min-w-0 truncate text-meta text-content-tertiary">
+                        <span className="min-w-0 truncate text-ui text-content-secondary">
                           {row.subtitle}
                         </span>
                       )}

@@ -179,7 +179,7 @@ export function ThreadCardSection() {
             onView={() => toastSuccess('Thread opened')}
           />
           <div>
-            <Button variant="outline" onClick={() => setIndex((index + 1) % CARD_STATES.length)}>
+            <Button variant="secondary" onClick={() => setIndex((index + 1) % CARD_STATES.length)}>
               Next state
             </Button>
           </div>

@@ -34,21 +34,21 @@ export function StoneGroup({
         variant="ghost"
         aria-expanded={!collapsed}
         onClick={() => onCollapsedChange?.(!collapsed)}
-        className="h-8 w-full justify-start gap-2 px-2.5 text-meta font-medium text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent dark:hover:bg-transparent"
+        className="h-8 w-full justify-start gap-2 px-2.5 text-ui font-medium text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent dark:hover:bg-transparent"
       >
         <ToneGlyph tone={tone} />
         {label}
-        <span className="font-normal text-content-tertiary tabular-nums">{count}</span>
+        <span className="font-normal text-content-secondary tabular-nums">{count}</span>
         <ChevronDown
           className={cn(
-            'ml-auto size-4 text-content-tertiary transition-transform duration-(--dur-fast)',
+            'ml-auto size-4 text-content-secondary transition-transform duration-(--dur-fast)',
             collapsed && '-rotate-90',
           )}
         />
       </Button>
       {!collapsed &&
         (count === 0 && emptyHint != null ? (
-          <p className="m-0 pt-0.5 pb-2 pl-8.5 text-meta text-content-tertiary">{emptyHint}</p>
+          <p className="m-0 pt-0.5 pb-2 pl-8.5 text-ui text-content-secondary">{emptyHint}</p>
         ) : (
           <div className="flex flex-col">{children}</div>
         ))}

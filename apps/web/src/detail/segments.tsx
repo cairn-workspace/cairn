@@ -153,7 +153,7 @@ export function TaskTile({ phase, className }: { phase: Phase; className?: strin
   );
 }
 
-const QUIET_GLYPH = 'text-content-tertiary';
+const QUIET_GLYPH = 'text-content-secondary';
 const WAIT_GLYPH = { glyph: 'attention', ink: 'text-tint-wait-ink' } as const;
 const RUN_GLYPH = { glyph: 'working', ink: 'text-running' } as const;
 
@@ -322,7 +322,7 @@ function fileReferenceParts(text: string): { text: string; path?: string }[] {
 
 function decorate(seg: DocSegment, key: number, node: ReactNode): ReactNode {
   if (seg.em !== true && seg.del !== true) return node;
-  const struck = seg.del === true ? <del className="text-(--text-tertiary)">{node}</del> : node;
+  const struck = seg.del === true ? <del className="text-(--text-secondary)">{node}</del> : node;
   return seg.em === true ? <em key={key}>{struck}</em> : <Fragment key={key}>{struck}</Fragment>;
 }
 

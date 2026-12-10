@@ -62,14 +62,14 @@ export function ImPairingRequestBanner() {
       >
         <div className="flex flex-col gap-0.5">
           <p className="m-0 text-ui font-medium text-foreground">{t('有新的聊天配对请求')}</p>
-          <p className="m-0 min-w-0 break-words text-meta text-content-secondary">
+          <p className="m-0 min-w-0 break-words text-ui text-content-secondary">
             {imPlatformLabel(pendingIm.platform, t)} · {pendingIm.senderName ?? pendingIm.senderId}
           </p>
         </div>
         <div className="flex items-center justify-end gap-2">
           <Button
             size="sm"
-            variant="outline"
+            variant="ghost"
             className="pointer-coarse:h-11"
             data-testid="im-pairing-banner-reject"
             disabled={imMutations.decidePairing.isPending}

@@ -215,7 +215,7 @@ test('behavior 4: a failed subscribe keeps the switch on and offers the lock-scr
   await expect.poll(() => live.posts.length).toBe(1);
   const action = page.getByRole('button', { name: LOCK_SCREEN });
   await expect(action).toBeVisible();
-  await expect(action).toHaveAttribute('data-variant', 'outline');
+  await expect(action).toHaveAttribute('data-variant', 'secondary');
   await expect(sw).toHaveAttribute('aria-checked', 'true');
 
   live.fail.POST = false;

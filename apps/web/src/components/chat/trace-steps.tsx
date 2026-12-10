@@ -69,7 +69,7 @@ export function traceCounts(steps: TraceStep[]): TraceCounts {
 
 function Secs({ secs }: { secs: number | undefined }) {
   if (secs == null || secs <= 0) return null;
-  return <span className="text-caption text-(--text-tertiary)">{secs}s</span>;
+  return <span className="text-caption text-(--text-secondary)">{secs}s</span>;
 }
 
 function Diff({ added, removed }: { added: number; removed: number }) {
@@ -104,7 +104,7 @@ function ActionRow({ step, compact }: { step: ActionStep; compact: boolean }) {
           />
           {open && (
             <RowDetail>
-              <p className="m-0 text-meta leading-5 text-(--text-secondary)">{step.text}</p>
+              <p className="m-0 text-ui leading-5 text-(--text-secondary)">{step.text}</p>
             </RowDetail>
           )}
         </div>
@@ -271,7 +271,7 @@ function CheckChip({ label, ok }: { label: string; ok: boolean }) {
   return (
     <div
       className={cn(
-        'flex w-fit items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-meta font-medium',
+        'flex w-fit items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1 text-ui font-medium',
         ok ? 'bg-secondary text-content-secondary' : 'bg-danger-soft text-destructive',
       )}
     >
@@ -330,13 +330,13 @@ export function TraceSteps({
         const { step } = block;
         if (step.kind === 'say')
           return (
-            <p key={block.key} className="m-0 mb-3 text-card-title text-foreground">
+            <p key={block.key} className="m-0 mb-3 text-body text-foreground">
               {step.text}
             </p>
           );
         if (step.kind === 'wait')
           return (
-            <p key={block.key} className="m-0 mb-3 text-ui leading-6 text-(--text-tertiary)">
+            <p key={block.key} className="m-0 mb-3 text-ui leading-6 text-(--text-secondary)">
               {step.text}
             </p>
           );

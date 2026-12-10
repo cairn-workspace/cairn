@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useLiveData } from '../api/provider.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Kbd } from '../components/ui/kbd.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { SeededAvatar } from '../components/ui/seeded-avatar.js';
@@ -77,7 +77,7 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
       {desktopHostAvailable && hosts !== undefined && hosts.length > 1 && (
         <>
           <div className="flex flex-col gap-1" data-testid="account-host-list">
-            <div className="px-2 text-meta text-muted-foreground">{t('主机')}</div>
+            <div className="px-2 text-ui text-muted-foreground">{t('主机')}</div>
             {hosts.map((host) => (
               <Button
                 key={host.id}
@@ -105,7 +105,7 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
               </Button>
             ))}
             {onRemoteHost && (
-              <p className="px-2 text-meta text-muted-foreground" data-testid="account-host-hint">
+              <p className="px-2 text-ui text-muted-foreground" data-testid="account-host-hint">
                 {t('远程工作区只能切回本机')}
               </p>
             )}
@@ -288,8 +288,9 @@ export function SidebarAccount({
           onClose={() => setDocsOpen(false)}
           footer={
             <Button
+              variant="primary"
               type="button"
-              className={DIALOG_PRIMARY_BUTTON}
+              className={DIALOG_BUTTON}
               onClick={() => setDocsOpen(false)}
             >
               {t('关闭')}

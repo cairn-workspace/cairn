@@ -27,7 +27,7 @@ export function thinkingPreview(text: string, fallback: string): string {
 }
 
 const AGENT_LINE_CLS =
-  'text-meta leading-5 tabular-nums text-content-tertiary data-[status=error]:text-content-tertiary';
+  'text-ui leading-5 tabular-nums text-content-secondary data-[status=error]:text-content-secondary';
 
 export function ThinkingRow({
   text,
@@ -54,17 +54,17 @@ export function ThinkingRow({
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
           {single !== null ? (
-            <pre className="m-0 whitespace-pre-wrap break-words font-[inherit] text-meta leading-5 text-(--text-secondary)">
+            <pre className="m-0 whitespace-pre-wrap break-words font-[inherit] text-ui leading-5 text-(--text-secondary)">
               {single}
             </pre>
           ) : (
             <ol className="m-0 flex list-none flex-col gap-2 p-0">
               {steps.map((step, index) => (
                 <li key={index} className="min-w-0">
-                  <div className="text-caption font-medium text-content-tertiary tabular-nums">
+                  <div className="text-caption font-medium text-content-secondary tabular-nums">
                     {t('第 {n} 步', { n: index + 1 })}
                   </div>
-                  <pre className="m-0 mt-0.5 whitespace-pre-wrap break-words font-[inherit] text-meta leading-5 text-(--text-secondary)">
+                  <pre className="m-0 mt-0.5 whitespace-pre-wrap break-words font-[inherit] text-ui leading-5 text-(--text-secondary)">
                     {step}
                   </pre>
                 </li>

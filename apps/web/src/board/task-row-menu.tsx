@@ -13,11 +13,7 @@ import { useApiMutations } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import {
   DropdownMenu,
   DropdownMenuSeparator,
@@ -72,13 +68,14 @@ export function RenameDialog({
       size="s"
       footer={
         <>
-          <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={onClose}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={onClose}>
             {t('取消')}
           </Button>
           <Button
+            variant="primary"
             type="submit"
             form={RENAME_FORM}
-            className={DIALOG_PRIMARY_BUTTON}
+            className={DIALOG_BUTTON}
             disabled={trimmed === '' || trimmed === todo.title || mutations.patchTodo.isPending}
           >
             {t('保存')}
@@ -162,7 +159,7 @@ export function TaskRowMenu({
                     variant="ghost"
                     size="icon-xs"
                     data-testid="task-row-menu-button"
-                    className="size-6 text-content-tertiary pointer-coarse:size-11"
+                    className="size-6 text-content-secondary pointer-coarse:size-11"
                     aria-label={t('{title} 的菜单', { title: todo.title })}
                   />
                 }

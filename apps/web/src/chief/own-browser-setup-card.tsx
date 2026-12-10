@@ -42,10 +42,10 @@ export function OwnBrowserSetupCard({ item }: { item: OwnBrowserSetupItem }) {
           />
           {title}
         </p>
-        <p className="m-0 text-meta text-content-secondary">{meta}</p>
+        <p className="m-0 text-ui text-content-secondary">{meta}</p>
         {setup.state === 'pairing' && setup.code !== null && (
           <p
-            className="m-0 mt-1 font-mono text-card-title text-foreground tabular-nums"
+            className="m-0 mt-1 font-mono text-body text-foreground tabular-nums"
             data-testid="chief-own-browser-setup-code"
           >
             {setup.code}

@@ -105,9 +105,9 @@ test('every row leads with the same 28px box and no tile: a checkbox when it can
   expect(leads.map((lead) => lead.kind)).toEqual([
     'glyph', 'check', 'check', 'glyph', 'check', 'check', 'check',
   ]);
-  const tertiary = await page.evaluate(() => {
+  const secondaryInk = await page.evaluate(() => {
     const probe = document.createElement('span');
-    probe.style.color = 'var(--text-tertiary)';
+    probe.style.color = 'var(--text-secondary)';
     document.body.append(probe);
     const ink = getComputedStyle(probe).color;
     probe.remove();
@@ -119,7 +119,7 @@ test('every row leads with the same 28px box and no tile: a checkbox when it can
     expect(lead.mark).toEqual([24, 22, 16, 16]);
     if (lead.kind === 'glyph') {
       expect(lead.whyFill).toBe('rgba(0, 0, 0, 0)');
-      expect(lead.ink).toBe(tertiary);
+      expect(lead.ink).toBe(secondaryInk);
     }
   }
   const question = frames.filter({ hasText: 'Relay model' });
@@ -141,7 +141,7 @@ test('every row leads with the same 28px box and no tile: a checkbox when it can
   expect(await mark.evaluate((svg) => getComputedStyle(svg).color)).toBe(
     await failed.locator('[data-slot="task-row-title"]').evaluate((el) => {
       const probe = document.createElement('span');
-      probe.className = 'text-content-tertiary';
+      probe.className = 'text-content-secondary';
       document.body.appendChild(probe);
       const ink = getComputedStyle(probe).color;
       probe.remove();

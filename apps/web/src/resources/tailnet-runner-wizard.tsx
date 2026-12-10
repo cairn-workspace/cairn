@@ -14,11 +14,7 @@ import { ListCard } from '../components/list-card.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field, FieldLabel } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -117,9 +113,7 @@ function TailnetPeerRow({
             {peerLabel(peer, t)}
           </Badge>
         </span>
-        <span className="text-meta text-balance text-content-secondary">
-          {peerSubtitle(peer, t)}
-        </span>
+        <span className="text-ui text-balance text-content-secondary">{peerSubtitle(peer, t)}</span>
       </span>
       {selectable && (
         <span
@@ -152,7 +146,7 @@ function PeerChooser({
         <h3 className="m-0 text-ui font-medium text-foreground">
           {t('在 Tailscale 里找到 {count} 台电脑', { count: peers.length })}
         </h3>
-        <span className="text-meta text-content-tertiary">{t('刚刚检查')}</span>
+        <span className="text-ui text-content-secondary">{t('刚刚检查')}</span>
       </div>
       {peers.length === 0 ? (
         <EmptyState
@@ -176,7 +170,7 @@ function PeerChooser({
           </ListCard>
         </fieldset>
       )}
-      <p className="m-0 text-meta text-content-tertiary">
+      <p className="m-0 text-ui text-content-secondary">
         {t('只有开启了 Tailscale SSH 的 Linux 或 Mac 可以直接添加；其它电脑会说明差哪一步。')}
       </p>
     </div>
@@ -294,7 +288,7 @@ function StepMark({ state }: { state: StepState }) {
     );
   }
   return (
-    <span className="flex size-5.5 flex-none items-center justify-center rounded-full border border-border text-content-tertiary">
+    <span className="flex size-5.5 flex-none items-center justify-center rounded-full border border-border text-content-secondary">
       <Circle aria-hidden className="size-4" strokeWidth={1.75} />
     </span>
   );
@@ -318,7 +312,7 @@ function BootstrapStep({
       <StepMark state={state} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="text-ui font-medium text-foreground">{title}</span>
-        {detail !== undefined && <span className="text-meta text-content-secondary">{detail}</span>}
+        {detail !== undefined && <span className="text-ui text-content-secondary">{detail}</span>}
         {children}
       </div>
     </div>
@@ -380,7 +374,7 @@ function BootstrapProgress({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate font-medium text-foreground">{job.peerName}</span>
-          <span className="text-meta text-content-secondary">
+          <span className="text-ui text-content-secondary">
             {osLabel(job.os)} · {t('Tailscale')}
           </span>
         </div>
@@ -399,9 +393,7 @@ function BootstrapProgress({
             <div className="mt-1 flex flex-col gap-3 rounded-(--radius-control) border border-border border-l-2 border-l-destructive bg-card p-3">
               <div className="flex flex-col gap-1">
                 <span className="text-ui font-medium text-foreground">{copy.title}</span>
-                <span className="text-meta text-balance text-content-secondary">
-                  {copy.message}
-                </span>
+                <span className="text-ui text-balance text-content-secondary">{copy.message}</span>
               </div>
               {job.errorKind === 'auth-refused' && (
                 <LoginUserField value={loginUser} onChange={onLoginUser} />
@@ -427,14 +419,14 @@ function BootstrapProgress({
                 <span className="text-ui font-medium text-foreground">
                   {t('在 Tailscale 里确认这次连接')}
                 </span>
-                <span className="text-meta text-balance text-content-secondary">
+                <span className="text-ui text-balance text-content-secondary">
                   {t('Tailscale 默认要求首次 SSH 连接在浏览器里确认。确认后 12 小时内不再询问。')}
                 </span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {job.consentUrl !== null && (
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     render={<a href={job.consentUrl} target="_blank" rel="noreferrer" />}
                   >
@@ -443,8 +435,9 @@ function BootstrapProgress({
                   </Button>
                 )}
                 <Button
+                  variant="primary"
                   size="sm"
-                  className={DIALOG_PRIMARY_BUTTON}
+                  className={DIALOG_BUTTON}
                   disabled={continuePending}
                   onClick={onContinue}
                 >
@@ -457,9 +450,7 @@ function BootstrapProgress({
             <div className="mt-1 flex flex-col gap-3 rounded-(--radius-control) border border-border border-l-2 border-l-destructive bg-card p-3">
               <div className="flex flex-col gap-1">
                 <span className="text-ui font-medium text-foreground">{copy.title}</span>
-                <span className="text-meta text-balance text-content-secondary">
-                  {copy.message}
-                </span>
+                <span className="text-ui text-balance text-content-secondary">{copy.message}</span>
               </div>
               {job.errorKind === 'auth-refused' && (
                 <LoginUserField value={loginUser} onChange={onLoginUser} />
@@ -476,14 +467,14 @@ function BootstrapProgress({
           {failed && job.step === 'starting' && (
             <div className="mt-1 rounded-(--radius-control) border border-border border-l-2 border-l-destructive bg-card p-3">
               <span className="block text-ui font-medium text-foreground">{copy.title}</span>
-              <span className="mt-1 block text-meta text-balance text-content-secondary">
+              <span className="mt-1 block text-ui text-balance text-content-secondary">
                 {copy.message}
               </span>
             </div>
           )}
         </BootstrapStep>
       </div>
-      <p className="m-0 text-meta text-content-tertiary">
+      <p className="m-0 text-ui text-content-secondary">
         {failed
           ? t('关闭后可以稍后重试；已安装的部分会保留。')
           : t('可以关闭这个窗口，安装会在后台继续；完成后会出现在执行机列表。')}
@@ -500,7 +491,7 @@ function BootstrapDone({ job }: { job: RunnerBootstrapJob }) {
         <span className="flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground">
           <Check aria-hidden className="size-5" strokeWidth={1.75} />
         </span>
-        <span className="text-heading font-title text-foreground">
+        <span className="text-title font-title text-foreground">
           {t('{name} 已上线', { name: job.peerName })}
         </span>
         <span className="text-ui text-content-secondary">
@@ -605,7 +596,8 @@ export function useTailnetRunnerWizardView({
     if (done && activeJob !== null) {
       return (
         <Button
-          className={DIALOG_PRIMARY_BUTTON}
+          variant="primary"
+          className={DIALOG_BUTTON}
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -623,12 +615,13 @@ export function useTailnetRunnerWizardView({
     if (activeJob !== null) {
       return (
         <>
-          <Button variant="secondary" className={DIALOG_TEXT_BUTTON} onClick={onClose}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={onClose}>
             {failed ? t('关闭') : t('关闭，后台继续')}
           </Button>
           {failed && (
             <Button
-              className={DIALOG_PRIMARY_BUTTON}
+              variant="primary"
+              className={DIALOG_BUTTON}
               disabled={bootstrap.retry.isPending}
               onClick={() =>
                 bootstrap.retry.mutate(
@@ -661,7 +654,8 @@ export function useTailnetRunnerWizardView({
           {t('手动设置')}
         </Button>
         <Button
-          className={DIALOG_PRIMARY_BUTTON}
+          variant="primary"
+          className={DIALOG_BUTTON}
           data-testid="tailnet-start"
           disabled={selected === null || bootstrap.start.isPending}
           onClick={() => {
@@ -723,7 +717,7 @@ export function useTailnetRunnerWizardView({
       )}
       <div className="min-h-5">
         {actionError !== null && (
-          <p role="alert" className="m-0 text-meta text-destructive">
+          <p role="alert" className="m-0 text-ui text-destructive">
             {actionError}
           </p>
         )}

@@ -33,7 +33,7 @@ const SUMMARY_BTN =
   "chat-interaction -ml-3 h-7 min-h-0 w-fit max-w-full cursor-pointer justify-start gap-2 rounded-(--radius-control) border-0 bg-transparent px-3 py-0 text-left text-ui leading-5 font-normal text-(--text-secondary) hover:bg-transparent hover:text-(--foreground) dark:hover:bg-transparent dark:hover:text-(--foreground) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) aria-expanded:hover:bg-transparent aria-expanded:hover:text-(--foreground) dark:aria-expanded:hover:bg-transparent [&_svg:not([class*='size-'])]:size-auto";
 
 const ROW_BTN =
-  "chat-interaction flex h-9 min-h-9 w-full min-w-0 cursor-pointer justify-start gap-1.5 rounded-(--cds-radius-xs) border-0 bg-transparent px-3 text-left font-normal text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-(--text-tertiary) aria-expanded:bg-transparent aria-expanded:text-(--text-tertiary) dark:hover:bg-(--menu-hover) [&_svg:not([class*='size-'])]:size-auto";
+  "chat-interaction flex h-9 min-h-9 w-full min-w-0 cursor-pointer justify-start gap-1.5 rounded-(--cds-radius-xs) border-0 bg-transparent px-3 text-left font-normal text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) dark:hover:bg-(--menu-hover) [&_svg:not([class*='size-'])]:size-auto";
 
 export const RUNNING_VERB =
   'data-running:[&_[data-trace-verb]]:shimmer motion-reduce:data-running:[&_[data-trace-verb]]:shimmer-none';
@@ -89,7 +89,7 @@ export function TraceChevron({ open }: { open: boolean }) {
       aria-hidden="true"
       data-trace-triangle={open ? 'open' : 'closed'}
       className={cn(
-        'size-4 flex-none text-(--text-tertiary) transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+        'size-4 flex-none text-(--text-secondary) transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
         open && 'rotate-90',
       )}
     />
@@ -133,7 +133,7 @@ export function TraceGroupSummary({
               key={n}
               aria-hidden="true"
               style={{ animationDelay: `${n * 0.15}s` }}
-              className="typing-dot block size-1.5 rounded-full bg-(--text-tertiary)"
+              className="typing-dot block size-1.5 rounded-full bg-(--text-secondary)"
             />
           ))}
         </span>
@@ -153,7 +153,7 @@ export function TraceGroupSummary({
       )}
       {(hasElapsed || hasTokens) && (
         <span
-          className="flex-none text-meta tabular-nums whitespace-nowrap text-(--text-tertiary)"
+          className="flex-none text-ui tabular-nums whitespace-nowrap text-(--text-secondary)"
           data-slot="trace-elapsed"
         >
           {elapsed}
@@ -233,14 +233,14 @@ export function TraceRowButton({
       </span>
     </>
   );
-  const tone = cn(compact ? 'text-meta' : 'text-ui', RUNNING_VERB);
+  const tone = cn(compact ? 'text-ui' : 'text-ui', RUNNING_VERB);
   if (onClick == null)
     return (
       <div
         data-running={running ? '' : undefined}
         data-testid={props['data-testid' as keyof typeof props] as string | undefined}
         className={cn(
-          'flex h-9 min-w-0 items-center gap-1.5 px-3 text-(--text-tertiary)',
+          'flex h-9 min-w-0 items-center gap-1.5 px-3 text-(--text-secondary)',
           tone,
           className,
         )}
@@ -280,7 +280,7 @@ export function TraceCommandBox({
       )}
       data-trace-command=""
     >
-      {prompt && <span className="text-(--text-tertiary)">$ </span>}
+      {prompt && <span className="text-(--text-secondary)">$ </span>}
       {command}
     </div>
   );
@@ -291,7 +291,7 @@ export function TraceOutput({ className, ...props }: ComponentProps<'pre'>) {
     <pre
       translate="no"
       className={cn(
-        'm-0 max-h-60 overflow-auto px-0.5 pt-2 text-left font-mono text-code leading-[18px] whitespace-pre-wrap text-(--text-tertiary) [overflow-wrap:anywhere]',
+        'm-0 max-h-60 overflow-auto px-0.5 pt-2 text-left font-mono text-code leading-[18px] whitespace-pre-wrap text-(--text-secondary) [overflow-wrap:anywhere]',
         className,
       )}
       {...props}
@@ -300,5 +300,5 @@ export function TraceOutput({ className, ...props }: ComponentProps<'pre'>) {
 }
 
 export function TraceFailTag({ children }: { children: ReactNode }) {
-  return <span className="text-meta font-medium text-destructive">{children}</span>;
+  return <span className="text-ui font-medium text-destructive">{children}</span>;
 }

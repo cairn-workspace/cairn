@@ -14,9 +14,9 @@ export function NextSteps({ steps }: { steps: readonly NextStep[] }) {
         <Button
           key={step.label}
           size="sm"
-          variant="outline"
+          variant="secondary"
           onClick={step.onClick}
-          className="h-6.5 px-2.25 text-meta text-content-secondary"
+          className="h-6.5 px-2.25 text-ui text-content-secondary"
         >
           {step.icon}
           {step.label}

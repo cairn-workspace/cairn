@@ -23,7 +23,7 @@ import { mergeQueries, QueryBoundary } from '../components/query-state.js';
 import { SettingsCard } from '../components/settings-list.js';
 import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -222,7 +222,8 @@ function WechatLoginDialog({
       footer={
         failed ? (
           <Button
-            className={DIALOG_PRIMARY_BUTTON}
+            variant="primary"
+            className={DIALOG_BUTTON}
             disabled={restarting}
             onClick={onRetry}
             data-testid="im-wechat-retry"
@@ -306,7 +307,7 @@ export function ImConnectionsPage() {
           {t('拒绝')}
         </Button>
         <Button
-          variant="outline"
+          variant="secondary"
           size="sm"
           disabled={mutations.decidePairing.isPending}
           onClick={() =>
@@ -326,7 +327,7 @@ export function ImConnectionsPage() {
   const repairButton = (conn: ImConnectionRecord) =>
     conn.status === 'expired' && conn.platform === 'wechat' ? (
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         disabled={mutations.startWechatLogin.isPending}
         onClick={startWechatLogin}
@@ -339,7 +340,7 @@ export function ImConnectionsPage() {
       conn.status === 'error' ||
       conn.lastSendErrorReason !== null ? (
       <Button
-        variant="outline"
+        variant="secondary"
         size="sm"
         disabled={mutations.reconnectConnection.isPending}
         onClick={() =>
@@ -402,7 +403,7 @@ export function ImConnectionsPage() {
                         variant="ghost"
                         size="icon-sm"
                         data-testid={`im-menu-${conn.id}`}
-                        className="text-content-tertiary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
+                        className="text-content-secondary hover:bg-transparent hover:text-foreground aria-expanded:bg-menu-hover aria-expanded:text-foreground pointer-coarse:size-11 dark:hover:bg-transparent dark:aria-expanded:bg-menu-hover"
                       />
                     }
                   />
@@ -474,7 +475,7 @@ export function ImConnectionsPage() {
             ? {
                 action: (
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={platform === 'wechat' && mutations.startWechatLogin.isPending}
                     onClick={() => connect(platform)}

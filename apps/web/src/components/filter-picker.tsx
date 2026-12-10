@@ -26,10 +26,10 @@ interface PickGroup {
 export const FILTER_THRESHOLD = 10;
 
 const FIELD_SHOWN =
-  '-mx-1 -mt-1 mb-1 flex h-10 flex-none items-center gap-2 border-b border-border pr-3 pl-3.5 text-content-tertiary pointer-coarse:h-12';
+  '-mx-1 -mt-1 mb-1 flex h-10 flex-none items-center gap-2 border-b border-border pr-3 pl-3.5 text-content-secondary pointer-coarse:h-12';
 
 const COARSE_SHOWN =
-  'pointer-coarse:-mx-1 pointer-coarse:-mt-1 pointer-coarse:mb-1 pointer-coarse:flex pointer-coarse:h-12 pointer-coarse:flex-none pointer-coarse:items-center pointer-coarse:gap-2 pointer-coarse:border-b pointer-coarse:border-border pointer-coarse:pr-3 pointer-coarse:pl-3.5 pointer-coarse:text-content-tertiary';
+  'pointer-coarse:-mx-1 pointer-coarse:-mt-1 pointer-coarse:mb-1 pointer-coarse:flex pointer-coarse:h-12 pointer-coarse:flex-none pointer-coarse:items-center pointer-coarse:gap-2 pointer-coarse:border-b pointer-coarse:border-border pointer-coarse:pr-3 pointer-coarse:pl-3.5 pointer-coarse:text-content-secondary';
 
 const fold = (text: string) => text.toLowerCase().replace(/[\s\-_.()（）·/]/g, '');
 
@@ -188,7 +188,7 @@ export function FilterPicker({
         className={
           trigger === undefined
             ? cn(
-                "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 dark:hover:bg-input/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+                "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border-strong bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-border-strong/30 dark:hover:bg-border-strong/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
                 triggerClassName,
               )
             : triggerClassName
@@ -209,7 +209,7 @@ export function FilterPicker({
                   )}
                   <span className="max-w-full flex-none truncate">{picked?.label ?? ''}</span>
                   {picked?.detail !== undefined && (
-                    <span className="min-w-0 truncate text-meta text-content-tertiary">
+                    <span className="min-w-0 truncate text-ui text-content-secondary">
                       {picked.detail}
                     </span>
                   )}
@@ -240,7 +240,7 @@ export function FilterPicker({
             )}
           >
             {header !== undefined && (
-              <div className="-mx-1 -mt-1 flex flex-none items-center justify-between gap-2 border-b border-border px-3 py-2 text-caption text-content-tertiary">
+              <div className="-mx-1 -mt-1 flex flex-none items-center justify-between gap-2 border-b border-border px-3 py-2 text-caption text-content-secondary">
                 {header}
               </div>
             )}
@@ -262,17 +262,17 @@ export function FilterPicker({
                 placeholder={placeholder}
                 aria-label={filterLabel ?? t('筛选{noun}', { noun })}
                 readOnly={!filterable}
-                className="h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground outline-hidden placeholder:text-content-tertiary"
+                className="h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground outline-hidden placeholder:text-content-secondary"
               />
               {filterable && !loading && (
-                <span className="flex-none text-caption text-content-tertiary">
+                <span className="flex-none text-caption text-content-secondary">
                   {countLabel(tally)}
                 </span>
               )}
             </div>
             <Combobox.Empty>
               {hasEmptyCopy && (
-                <p className="m-0 px-3 py-5 text-center text-meta text-content-tertiary">
+                <p className="m-0 px-3 py-5 text-center text-ui text-content-secondary">
                   {emptyText ?? t('没有匹配「{query}」的{noun}', { query: typed, noun })}
                 </p>
               )}
@@ -283,7 +283,7 @@ export function FilterPicker({
                   {group.label !== '' && typed === '' && (
                     <Combobox.GroupLabel
                       data-slot="select-label"
-                      className="px-2.5 pt-2 pb-1 text-caption font-medium text-content-tertiary first:pt-1"
+                      className="px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary first:pt-1"
                     >
                       {group.label}
                     </Combobox.GroupLabel>
@@ -296,7 +296,7 @@ export function FilterPicker({
                         disabled={option.disabled}
                         data-slot="select-item"
                         className={cn(
-                          'relative flex w-full cursor-default items-center outline-hidden select-none data-disabled:text-content-tertiary pointer-coarse:min-h-11',
+                          'relative flex w-full cursor-default items-center outline-hidden select-none data-disabled:text-content-secondary pointer-coarse:min-h-11',
                           rowClassName,
                         )}
                       >
@@ -309,13 +309,13 @@ export function FilterPicker({
                           <Marked text={option.label} query={typed} />
                         </span>
                         {option.note !== undefined ? (
-                          <span className="max-w-48 flex-none truncate text-meta text-content-tertiary">
+                          <span className="max-w-48 flex-none truncate text-ui text-content-secondary">
                             {option.note}
                           </span>
                         ) : (
                           option.detail !== undefined &&
                           (typed !== '' || option.group === undefined) && (
-                            <span className="max-w-40 flex-none truncate text-meta text-content-tertiary">
+                            <span className="max-w-40 flex-none truncate text-ui text-content-secondary">
                               <Marked text={option.detail} query={typed} />
                             </span>
                           )
@@ -336,7 +336,7 @@ export function FilterPicker({
             {footer !== undefined ? (
               <div
                 className={cn(
-                  '-mx-1 -mb-1 flex flex-none flex-col gap-1 px-3 py-2 text-caption text-content-tertiary',
+                  '-mx-1 -mb-1 flex flex-none flex-col gap-1 px-3 py-2 text-caption text-content-secondary',
                   hasBody && 'mt-1 border-t border-border',
                 )}
               >
@@ -345,7 +345,7 @@ export function FilterPicker({
             ) : (
               filterable &&
               (!alwaysFilter || typed !== '') && (
-                <div className="-mx-1 -mb-1 mt-1 flex h-9 flex-none items-center justify-between gap-2 border-t border-border px-3 text-caption text-content-tertiary pointer-coarse:hidden">
+                <div className="-mx-1 -mb-1 mt-1 flex h-9 flex-none items-center justify-between gap-2 border-t border-border px-3 text-caption text-content-secondary pointer-coarse:hidden">
                   {typed === '' ? (
                     <>
                       <span>{t('输入可筛选')}</span>

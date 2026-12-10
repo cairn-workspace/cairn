@@ -55,7 +55,7 @@ export function ChiefOutageBanner({
       : t('恢复时间还不确定');
   const settings = onSettings != null && (
     <Button
-      variant="outline"
+      variant="secondary"
       size="sm"
       aria-label={t('给 Coordinator 换模型')}
       className={COMPOSER_NOTICE_ACTION_CLS}
@@ -80,7 +80,7 @@ export function ChiefOutageBanner({
           <ModelChoices
             scope={{ kind: 'chief', ...thread }}
             stopKey={`${outage.reason}|${outage.retryAt ?? ''}`}
-            variant="outline"
+            variant="secondary"
             className={COMPOSER_NOTICE_ACTION_CLS}
             fallback={settings}
           />
@@ -104,7 +104,7 @@ export function ChiefConnectionBanner({ onRetry }: { onRetry?: (() => void) | un
       actions={
         onRetry !== undefined ? (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             className={COMPOSER_NOTICE_ACTION_CLS}
             data-testid="connection-retry"

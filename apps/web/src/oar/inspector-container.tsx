@@ -109,7 +109,7 @@ function PanelLoading({ label }: { label: string }) {
   return (
     <div
       data-testid="oar-inspector-panel-loading"
-      className="flex min-h-24 items-center justify-center px-4 py-8 text-center text-ui text-content-tertiary"
+      className="flex min-h-24 items-center justify-center px-4 py-8 text-center text-ui text-content-secondary"
     >
       {label}
     </div>

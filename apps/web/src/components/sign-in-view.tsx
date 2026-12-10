@@ -81,7 +81,7 @@ export function DeviceCode({
               key={i}
               aria-hidden="true"
               className={cn(
-                'flex h-12 w-9 items-center justify-center rounded-(--radius-control) border border-input bg-card font-mono text-brand text-foreground',
+                'flex h-12 w-9 items-center justify-center rounded-(--radius-control) border border-border-strong bg-card font-mono text-title leading-none text-foreground',
                 expired && 'line-through',
               )}
             >
@@ -91,7 +91,7 @@ export function DeviceCode({
             <span
               key={i}
               aria-hidden="true"
-              className="flex h-12 w-2 items-center justify-center font-mono text-heading text-content-tertiary"
+              className="flex h-12 w-2 items-center justify-center font-mono text-title text-content-secondary"
             >
               {char}
             </span>
@@ -111,7 +111,7 @@ export function DeviceCode({
         data-testid="sign-in-code"
         translate="no"
         className={cn(
-          'min-w-0 flex-1 font-mono text-heading break-all text-foreground',
+          'min-w-0 flex-1 font-mono text-title break-all text-foreground',
           expired && 'line-through',
         )}
       >
@@ -119,7 +119,7 @@ export function DeviceCode({
       </code>
       {!expired && (
         <Button
-          variant="outline"
+          variant="secondary"
           size="xs"
           data-testid="sign-in-copy"
           className="shrink-0 px-2.5 pointer-coarse:h-11 pointer-coarse:px-3.5"
@@ -174,7 +174,7 @@ export function SignInView({
       {waiting != null && waiting !== '' && (
         <div className="flex min-h-8 items-center gap-2 pointer-coarse:min-h-11">
           <RingSpinner role="presentation" aria-hidden="true" className="size-4 flex-none" />
-          <span role="status" className="min-w-0 flex-1 text-meta text-content-secondary">
+          <span role="status" className="min-w-0 flex-1 text-ui text-content-secondary">
             {waiting}
           </span>
           {onCancel !== undefined && (

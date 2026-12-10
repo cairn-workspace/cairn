@@ -3,11 +3,7 @@ import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { SIDEBAR_ROW_ACTION } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DIALOG_PRIMARY_BUTTON,
-  DIALOG_TEXT_BUTTON,
-  DialogShell,
-} from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import {
   DropdownMenu,
   DropdownMenuSeparator,
@@ -22,7 +18,7 @@ const NAME_FORM = 'sidebar-name-form';
 export const SIDEBAR_MENU_CLS = 'w-auto min-w-42 rounded-(--radius-popover) p-1.5';
 
 export const SIDEBAR_MENU_ITEM_CLS =
-  'h-6.75 gap-2 rounded-(--radius-menu-item) px-2.5 text-meta whitespace-nowrap focus:bg-(--sidebar-active) data-open:bg-(--sidebar-active) data-popup-open:bg-(--sidebar-active) [&_svg]:text-sidebar-ink [&_svg:not([class*=size-])]:size-5';
+  'h-6.75 gap-2 rounded-(--radius-menu-item) px-2.5 text-ui whitespace-nowrap focus:bg-(--sidebar-active) data-open:bg-(--sidebar-active) data-popup-open:bg-(--sidebar-active) [&_svg]:text-sidebar-ink [&_svg:not([class*=size-])]:size-5';
 
 function _NameDialog({
   open,
@@ -71,13 +67,14 @@ function _NameDialog({
       size="s"
       footer={
         <>
-          <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={close}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={close}>
             {t('取消')}
           </Button>
           <Button
+            variant="primary"
             type="submit"
             form={NAME_FORM}
-            className={DIALOG_PRIMARY_BUTTON}
+            className={DIALOG_BUTTON}
             disabled={trimmed === '' || trimmed === initial || pending}
           >
             {confirmLabel}

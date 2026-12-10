@@ -23,11 +23,11 @@ export function unmodifiedBefore(hunks: readonly { header: string }[], index: nu
 
 const DIFF_LINE =
   'flex items-center font-mono text-code leading-5 text-(--foreground) [font-variant-ligatures:none]';
-const DIFF_NO = 'w-8 flex-none pr-2 text-right text-(--text-tertiary) select-none';
+const DIFF_NO = 'w-8 flex-none pr-2 text-right text-(--text-secondary) select-none';
 const DIFF_KIND_SKIN: Record<string, string> = {
   add: 'bg-(--diff-add-bg) shadow-[inset_2px_0_0_var(--diff-add-fg)]',
   del: 'bg-(--diff-del-bg) shadow-[inset_2px_0_0_var(--destructive)]',
-  marker: 'bg-transparent text-(--text-tertiary)',
+  marker: 'bg-transparent text-(--text-secondary)',
   context: '',
 };
 const WORD_SKIN: Record<string, string> = {
@@ -76,7 +76,7 @@ export function DiffFileBody({
               {glance
                 ? hi > 0 && (
                     <div
-                      className="flex h-5 items-center pl-6 font-mono text-code text-(--text-tertiary) select-none"
+                      className="flex h-5 items-center pl-6 font-mono text-code text-(--text-secondary) select-none"
                       data-testid="diff-fold"
                     >
                       <span aria-hidden>⋯</span>
@@ -87,7 +87,7 @@ export function DiffFileBody({
                   )
                 : unmodifiedBefore(file.hunks, hi) > 0 && (
                     <div
-                      className="flex h-7 items-center pl-3 text-meta text-(--text-tertiary)"
+                      className="flex h-7 items-center pl-3 text-ui text-(--text-secondary)"
                       data-testid="diff-fold"
                     >
                       {t('{n} 行未改动', { n: unmodifiedBefore(file.hunks, hi) })}
@@ -96,7 +96,7 @@ export function DiffFileBody({
               {!glance && (
                 <div
                   className={cn(
-                    'bg-(--secondary) pl-18 font-mono text-code leading-6 text-(--text-tertiary) [font-variant-ligatures:none]',
+                    'bg-(--secondary) pl-18 font-mono text-code leading-6 text-(--text-secondary) [font-variant-ligatures:none]',
                     wrap && 'truncate pr-3',
                   )}
                 >
@@ -119,7 +119,7 @@ export function DiffFileBody({
                     {glance ? (
                       <span
                         data-slot="diff-mark"
-                        className="w-6 flex-none text-center text-(--text-tertiary) select-none"
+                        className="w-6 flex-none text-center text-(--text-secondary) select-none"
                       >
                         {line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}
                       </span>
@@ -172,7 +172,7 @@ export function DiffFileBody({
         </div>
       )}
       {full.kind === 'binary' && (
-        <div className="flex items-center gap-2 py-2 pr-3 pl-18 font-mono text-code leading-4 text-(--text-tertiary)">
+        <div className="flex items-center gap-2 py-2 pr-3 pl-18 font-mono text-code leading-4 text-(--text-secondary)">
           <span>{t('二进制文件暂不支持预览')}</span>
         </div>
       )}

@@ -9,9 +9,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popove
 import { useI18n } from '../i18n/provider.js';
 import { PlusSmall, X } from '../icons/index.js';
 
-const MUTED_ID_CLS = 'truncate font-mono text-caption text-content-tertiary';
+const MUTED_ID_CLS = 'truncate font-mono text-caption text-content-secondary';
 
-const CONTEXT_CLS = 'text-caption text-content-tertiary tabular-nums';
+const CONTEXT_CLS = 'text-caption text-content-secondary tabular-nums';
 
 export function pickedModels(
   catalog: readonly ProviderModel[],
@@ -85,7 +85,7 @@ export function ProviderModelChips({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  className="size-5 text-content-tertiary"
+                  className="size-5 text-content-secondary"
                   onClick={() => onSelectedChange(selected.filter((entry) => entry !== id))}
                 />
               }
@@ -154,7 +154,7 @@ export function ProviderModelChips({
               </Button>
             )}
             {options.length === 0 && !canAddTyped && (
-              <p className="m-0 px-2 py-2 text-meta text-content-tertiary">
+              <p className="m-0 px-2 py-2 text-ui text-content-secondary">
                 {typed === '' ? t('输入模型 ID，按回车添加') : t('没有匹配的模型')}
               </p>
             )}

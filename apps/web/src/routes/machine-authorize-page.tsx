@@ -115,7 +115,7 @@ export function MachineAuthorizePage() {
                 <CopyCommand command={startCommand(serverUrl)} />
                 <ApproveByCode teamId={teamId} />
                 {usingFallbackOrigin && (
-                  <p className="m-0 text-meta text-content-secondary">
+                  <p className="m-0 text-ui text-content-secondary">
                     {t('正使用当前页面地址注册；如需跨网络访问，可在设置中配置 Tailscale。')}
                   </p>
                 )}
@@ -125,23 +125,24 @@ export function MachineAuthorizePage() {
             <>
               <p className={DESC_CLASS}>{t('有一台执行机请求接入当前 Cairn 主机。')}</p>
               {code !== null && (
-                <div className="flex items-baseline justify-between gap-3 rounded-md border border-border px-3 py-2 text-meta">
+                <div className="flex items-baseline justify-between gap-3 rounded-md border border-border px-3 py-2 text-ui">
                   <span className="text-content-secondary">{t('确认码')}</span>
                   <span className="font-mono text-foreground tabular-nums">{code}</span>
                 </div>
               )}
               {name !== null && (
                 <>
-                  <div className="flex items-baseline justify-between gap-3 rounded-md border border-border px-3 py-2 text-meta">
+                  <div className="flex items-baseline justify-between gap-3 rounded-md border border-border px-3 py-2 text-ui">
                     <span className="text-content-secondary">{t('执行机名称')}</span>
                     <span className="font-mono text-foreground break-all">{name}</span>
                   </div>
-                  <p className="m-0 text-meta text-content-tertiary">
+                  <p className="m-0 text-ui text-content-secondary">
                     {t('名字是那台电脑自己报的。和终端里显示的一样才确认。')}
                   </p>
                 </>
               )}
               <Button
+                variant="primary"
                 className="w-full pointer-coarse:h-11"
                 disabled={!polled || phase === 'authorizing'}
                 onClick={() => void confirm()}
@@ -153,13 +154,13 @@ export function MachineAuthorizePage() {
                     : t('正在连接执行机…')}
               </Button>
               {pollFailed && !polled && (
-                <p className="m-0 text-meta text-content-secondary" role="status">
+                <p className="m-0 text-ui text-content-secondary" role="status">
                   {t('无法连接服务器，正在重试。请检查网络。')}
                 </p>
               )}
               {failed !== null && (
                 <p
-                  className="m-0 text-meta text-destructive [&_code]:whitespace-nowrap"
+                  className="m-0 text-ui text-destructive [&_code]:whitespace-nowrap"
                   role="alert"
                   title={failed}
                 >
@@ -186,7 +187,7 @@ export function MachineAuthorizePage() {
           )}
         </Card>
         <Link
-          className="inline-flex min-h-6 items-center text-meta pointer-coarse:min-h-11"
+          className="inline-flex min-h-6 items-center text-ui pointer-coarse:min-h-11"
           to={{ pathname: MACHINES_HREF, search: backSearch.toString() }}
         >
           {t('← 返回执行机')}

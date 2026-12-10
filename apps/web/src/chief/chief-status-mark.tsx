@@ -234,13 +234,13 @@ export function StatusMarkFloat({
         data-testid="chief-status-pill"
         data-visible={visible}
         className={cn(
-          'flex items-center gap-2 text-meta leading-5 whitespace-nowrap text-(--text-secondary) transition-[opacity,transform] duration-(--dur-fast) ease-out motion-reduce:transition-none',
+          'flex items-center gap-2 text-ui leading-5 whitespace-nowrap text-(--text-secondary) transition-[opacity,transform] duration-(--dur-fast) ease-out motion-reduce:transition-none',
           !visible && '-translate-y-1 opacity-0',
         )}
       >
         {pill === '' ? '' : t(pill)}
         {hover && elapsed != null && (
-          <span className="font-normal text-(--text-tertiary) tabular-nums">
+          <span className="font-normal text-(--text-secondary) tabular-nums">
             · {formatClock(elapsed)}
           </span>
         )}

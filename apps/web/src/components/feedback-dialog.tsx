@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useSubmitFeedback } from '../api/hooks.js';
 import { useI18n } from '../i18n/provider.js';
 import { Button } from './ui/button.js';
-import { DIALOG_PRIMARY_BUTTON, DialogShell } from './ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from './ui/dialog-shell.js';
 import { Textarea } from './ui/textarea.js';
 import { toastError, toastSuccess } from './ui/toaster.js';
 
@@ -54,7 +54,8 @@ export function FeedbackDialog({
             {t('取消')}
           </Button>
           <Button
-            className={DIALOG_PRIMARY_BUTTON}
+            variant="primary"
+            className={DIALOG_BUTTON}
             disabled={submit.isPending || message.trim() === ''}
             onClick={handleSubmit}
             data-testid="feedback-submit"
@@ -66,7 +67,7 @@ export function FeedbackDialog({
     >
       <div className="flex flex-col gap-2">
         {errorSummary !== undefined && (
-          <p className="m-0 rounded-md bg-muted px-3 py-2 text-meta text-content-secondary">
+          <p className="m-0 rounded-md bg-muted px-3 py-2 text-ui text-content-secondary">
             {errorSummary}
           </p>
         )}

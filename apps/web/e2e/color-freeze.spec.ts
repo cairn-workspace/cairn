@@ -18,11 +18,12 @@ const FROZEN_HEX: Record<'dark' | 'light', Record<string, string>> = {
     accent: '#222322',
     'accent-foreground': '#ededed',
     destructive: '#f09a88',
-    input: '#676867',
+    'border-strong': '#676867',
     ring: '#ebb550',
     'text-secondary': '#b0b0b0',
-    'text-tertiary': '#b0b0b0',
+    'text-faint': '#777672',
     'card-button': '#ebb550',
+    'accent-text': '#ebb550',
     'focus-ring': '#ebb550',
     'spot-text-on-tint': '#f2cf86',
     running: '#82b46f',
@@ -48,11 +49,12 @@ const FROZEN_HEX: Record<'dark' | 'light', Record<string, string>> = {
     accent: '#e0dfda',
     'accent-foreground': '#181818',
     destructive: '#9c3627',
-    input: '#b8b7b3',
+    'border-strong': '#b8b7b3',
     ring: '#9a6500',
     'text-secondary': '#545454',
-    'text-tertiary': '#545454',
+    'text-faint': '#807f7a',
     'card-button': '#9a6500',
+    'accent-text': '#855700',
     'focus-ring': '#9a6500',
     'spot-text-on-tint': '#6e4900',
     running: '#5f8f4f',
@@ -68,12 +70,14 @@ const FROZEN_RGB: Record<'dark' | 'light', Record<string, string>> = {
     'sidebar-hover': 'rgb(255 255 255 / 0.075)',
     'sidebar-active': 'rgb(255 255 255 / 0.15)',
     'dialog-backdrop': 'rgb(0 0 0 / 0.5)',
+    'border-subtle': 'rgb(255 255 255 / 0.06)',
     border: 'rgb(255 255 255 / 0.1)',
   },
   light: {
     'sidebar-hover': 'rgb(0 0 0 / 0.06)',
     'sidebar-active': 'rgb(0 0 0 / 0.12)',
     'dialog-backdrop': 'rgb(0 0 0 / 0.4)',
+    'border-subtle': 'rgb(0 0 0 / 0.07)',
     border: 'rgb(0 0 0 / 0.12)',
   },
 };
@@ -124,7 +128,6 @@ for (const theme of ['light', 'dark'] as const) {
       ['dialog-surface', theme === 'light' ? 'var(--background)' : 'var(--canvas)'],
       ['menu-hover', theme === 'light' ? 'rgb(0 0 0 / 0.05)' : 'rgb(255 255 255 / 0.075)'],
       ['hover-1', 'var(--sidebar-hover)'],
-      ['border-soft', 'color-mix(in oklab, var(--foreground) 9%, transparent)'],
     ];
     for (const [name, formula] of pairs) {
       const got = await tokenColor(page, name);
@@ -155,7 +158,7 @@ test('CDS structural tokens land at locked mon values', async ({ page }) => {
   });
   expect(vals.composer).toBe('14px');
   expect(vals.bubble).toBe('18px');
-  expect(vals.sidebar).toBe('220px');
+  expect(vals.sidebar).toBe('256px');
   expect(vals.chat).toBe('768px');
   expect(vals.edge).toBe('12px');
   expect(vals.card).toBe('12px');

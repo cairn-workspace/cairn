@@ -5,21 +5,21 @@ import { FORM_CONTROL_CLS } from './form-layout.js';
 import { InfoTip } from './info-tip.js';
 import { Button } from './ui/button.js';
 import { Card } from './ui/card.js';
-import { DIALOG_PRIMARY_BUTTON } from './ui/dialog-shell.js';
+import { DIALOG_BUTTON } from './ui/dialog-shell.js';
 import { SelectTrigger } from './ui/select.js';
 import { Separator } from './ui/separator.js';
 
 export const CARD_RADIUS_CLS = 'rounded-(--radius-card)';
 
 const SETTINGS_CARD_CLS = cn(
-  'settings-card gap-0 divide-y divide-border overflow-visible py-0 ring-border',
+  'settings-card gap-0 divide-y divide-border-subtle overflow-visible py-0 ring-border',
   CARD_RADIUS_CLS,
 );
 
 export const SETTINGS_ROW_CLS =
   'settings-row flex min-h-13 items-center justify-between gap-4 px-4 py-1.5';
 
-const SETTINGS_STATUS_CLS = 'text-meta text-balance text-content-tertiary';
+const SETTINGS_STATUS_CLS = 'text-ui text-balance text-content-secondary';
 
 export const SETTINGS_SELECT_TRIGGER_CLS = FORM_CONTROL_CLS;
 
@@ -61,7 +61,7 @@ export function SettingsHeader({
         <>
           <div className="flex min-w-0 flex-auto flex-col gap-0.5">
             <h2
-              className={cn('m-0 truncate text-heading font-title text-foreground', titleClassName)}
+              className={cn('m-0 truncate text-title font-title text-foreground', titleClassName)}
             >
               {title}
             </h2>
@@ -82,7 +82,7 @@ const SettingsMatchContext = createContext<string | null>(null);
 
 export const SettingsMatchProvider = SettingsMatchContext.Provider;
 
-const SETTINGS_ROWS_CLS = 'settings-card flex flex-col divide-y divide-border';
+const SETTINGS_ROWS_CLS = 'settings-card flex flex-col divide-y divide-border-subtle';
 
 export function SettingsRows({ children }: { children: ReactNode }) {
   return <SettingsRowsContext.Provider value>{children}</SettingsRowsContext.Provider>;
@@ -287,7 +287,7 @@ export function SettingsSection({
         className={cn('flex min-h-7 items-center justify-between gap-3', !flat && !rows && 'px-1')}
       >
         <div className="flex min-w-0 items-center gap-1.5">
-          <h2 className="m-0 truncate text-heading font-title text-foreground">{title}</h2>
+          <h2 className="m-0 truncate text-title font-title text-foreground">{title}</h2>
           {info !== undefined && <InfoTip info={info} />}
         </div>
         {action}
@@ -317,7 +317,7 @@ export function SettingsDangerZone({
       <SettingsRow label={label} className="[&>span:first-child]:max-w-none">
         <Button
           variant="destructive"
-          className={DIALOG_PRIMARY_BUTTON}
+          className={DIALOG_BUTTON}
           disabled={disabled}
           onClick={onAction}
         >
