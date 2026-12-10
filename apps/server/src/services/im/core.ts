@@ -149,6 +149,28 @@ export function createImService(deps: ImServiceDeps): ImService {
 
   const pairedSenderOf = (row: ConnectionRow, senderId: string) =>
     row.pairedSenders.find((sender) => sender.id === senderId);
+  const persistAllowlistedOwnerSender = (row: ConnectionRow, msg: ImInboundMessage): void => {
+    if (msg.chat.kind !== 'direct' || !isOwnerAllowlisted(msg.sender.id, ownerAllowlist)) return;
+    const existing = pairedSenderOf(row, msg.sender.id);
+    if (existing !== undefined && existing.chatKey === msg.chat.key) return;
+    const now = nowMs();
+    const pairedSenders =
+      existing === undefined
+        ? [
+            ...row.pairedSenders,
+            { id: msg.sender.id, name: msg.sender.name, chatKey: msg.chat.key, addedAt: now },
+          ]
+        : row.pairedSenders.map((sender) =>
+            sender.id === msg.sender.id
+              ? { ...sender, name: msg.sender.name, chatKey: msg.chat.key }
+              : sender,
+          );
+    deps.db
+      .update(imConnection)
+      .set({ pairedSenders, updatedAt: now })
+      .where(eq(imConnection.id, row.id))
+      .run();
+  };
   const knownSender = (row: ConnectionRow, senderId: string): boolean =>
     pairedSenderOf(row, senderId) !== undefined || isOwnerAllowlisted(senderId, ownerAllowlist);
   const ownerAccessFor = (row: ConnectionRow, senderId: string): boolean =>
@@ -424,6 +446,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     const row = connRow(connId);
     if (session === undefined || row === undefined) return;
     persistPollOffset(connId, row);
+    persistAllowlistedOwnerSender(row, msg);
     if (!rememberInbound(connId, msg.messageId)) return;
     const paired = knownSender(row, msg.sender.id);
     recordDiagnostic(

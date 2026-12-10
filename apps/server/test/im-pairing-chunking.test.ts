@@ -419,6 +419,42 @@ describe('IM owner gate for cards and notices', () => {
     addedAt: nowMs(),
   };
 
+  const sendAwayNoticeFor = (setup: Awaited<ReturnType<typeof bootOwnerGateIm>>, key: string) => {
+    const notificationId = `${setup.s.user.id}:${key}`;
+    setup.s.db
+      .insert(notification)
+      .values({
+        id: notificationId,
+        teamId: setup.s.team.id,
+        userId: setup.s.user.id,
+        type: 'build_review',
+        entityId: key,
+        entityRef: { title: '示例任务', projectId: null, seqNum: null },
+        agentName: 'Coordinator',
+        agentAvatarUrl: null,
+        snippet: '请审核',
+        readAt: null,
+        createdAt: nowMs(),
+        channels: ['in_app'],
+        deliveryId: `deliv-${key}`,
+        deliveryStatus: 'away',
+        deliveryTarget: null,
+        deliveryDueAt: null,
+      })
+      .run();
+
+    return setup.im.runtime.sendAwayNotice?.({
+      teamId: setup.s.team.id,
+      entityId: key,
+      type: 'build_review',
+      notificationId,
+      title: '任务「示例任务」等你审核',
+      body: '请审核',
+      href: `/app/todo/${key}`,
+      deliveryId: `deliv-${key}`,
+    });
+  };
+
   test('an allowlisted but unpaired owner can answer a pending question card by tap', async () => {
     const setup = await bootOwnerGateIm();
     try {
@@ -509,44 +545,96 @@ describe('IM owner gate for cards and notices', () => {
     }
   });
 
+  test('an allowlisted owner who messages directly is stored for away notices', async () => {
+    const setup = await bootOwnerGateIm({ pairedSenders: [] });
+    try {
+      setup.fake.emitMessage({
+        chat: { key: 'D-OWNER', kind: 'direct', title: null },
+        sender: { id: 'U-OWNER', name: 'Owner' },
+        text: 'hello',
+        images: [],
+        files: [],
+        messageId: 'm-owner-first-direct',
+        mentioned: false,
+      });
+
+      const result = sendAwayNoticeFor(setup, 'away-unpaired-owner');
+
+      expect(result?.sent).toBe(true);
+      await vi.waitFor(() => expect(setup.fake.sent).toHaveLength(1));
+      expect(setup.fake.sent[0]?.chatKey).toBe('D-OWNER');
+      const stored = setup.im
+        .listConnections(setup.s.team.id)
+        .find((row) => row.id === setup.conn.id);
+      expect(stored?.pairedSenders).toContainEqual({
+        id: 'U-OWNER',
+        name: 'Owner',
+        chatKey: 'D-OWNER',
+        addedAt: expect.any(Number),
+      });
+    } finally {
+      await setup.im.shutdown();
+    }
+  });
+
   test('an away notice goes to the paired owner instead of the first paired sender', async () => {
     const setup = await bootOwnerGateIm({
       pairedSenders: [otherPairedSender, ownerPairedSender],
     });
     try {
-      const notificationId = `${setup.s.user.id}:away-owner-gate`;
-      setup.s.db
-        .insert(notification)
-        .values({
-          id: notificationId,
-          teamId: setup.s.team.id,
-          userId: setup.s.user.id,
-          type: 'build_review',
-          entityId: 'away-owner-gate',
-          entityRef: { title: '示例任务', projectId: null, seqNum: null },
-          agentName: 'Coordinator',
-          agentAvatarUrl: null,
-          snippet: '请审核',
-          readAt: null,
-          createdAt: nowMs(),
-          channels: ['in_app'],
-          deliveryId: 'deliv-owner-gate',
-          deliveryStatus: 'away',
-          deliveryTarget: null,
-          deliveryDueAt: null,
-        })
-        .run();
+      const result = sendAwayNoticeFor(setup, 'away-owner-gate');
 
-      const result = setup.im.runtime.sendAwayNotice?.({
-        teamId: setup.s.team.id,
-        entityId: 'away-owner-gate',
-        type: 'build_review',
-        notificationId,
-        title: '任务「示例任务」等你审核',
-        body: '请审核',
-        href: '/app/todo/away-owner-gate',
-        deliveryId: 'deliv-owner-gate',
+      expect(result?.sent).toBe(true);
+      await vi.waitFor(() => expect(setup.fake.sent).toHaveLength(1));
+      expect(setup.fake.sent[0]?.chatKey).toBe('D-OWNER');
+    } finally {
+      await setup.im.shutdown();
+    }
+  });
+
+  test('without an allowlist dm-only paired senders cannot answer cards or receive away notices', async () => {
+    const setup = await bootOwnerGateIm({
+      ownerAllowlist: '',
+      pairedSenders: [
+        {
+          id: 'U-DM',
+          name: 'DM Guest',
+          chatKey: 'D-DM',
+          addedAt: nowMs(),
+          access: 'dm',
+        },
+        { ...ownerPairedSender, access: 'owner' },
+      ],
+    });
+    try {
+      await createQuestionCard(setup, {
+        senderId: 'U-DM',
+        chatKey: 'D-DM',
+        requestId: 'q-no-allowlist-dm',
       });
+      setup.fake.sent.splice(0);
+
+      setup.fake.emitMessage({
+        chat: { key: 'D-DM', kind: 'direct', title: null },
+        sender: { id: 'U-DM', name: 'DM Guest' },
+        text: '1',
+        images: [],
+        files: [],
+        messageId: 'm-no-allowlist-card-denied',
+        mentioned: false,
+      });
+
+      await vi.waitFor(() => {
+        expect(
+          setup.fake.sent.some(
+            (msg) => msg.chatKey === 'D-DM' && msg.text === OWNER_ACCESS_DENIAL_ZH,
+          ),
+        ).toBe(true);
+      });
+      expect(questionContent(setup.s, 'q-no-allowlist-dm')?.status).toBe('pending');
+
+      setup.fake.sent.splice(0);
+      const result = sendAwayNoticeFor(setup, 'away-no-allowlist-gate');
 
       expect(result?.sent).toBe(true);
       await vi.waitFor(() => expect(setup.fake.sent).toHaveLength(1));
