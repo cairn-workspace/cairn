@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import {
+  mkdirSync as realMkdirSync,
+  mkdtempSync as realMkdtempSync,
+  readFileSync as realReadFileSync,
+  rmSync as realRmSync,
+  writeFileSync as realWriteFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { posix } from 'node:path';
 import test from 'node:test';
 import {
@@ -20,6 +28,31 @@ const STAMP = '0.2.0-hot.gabcdef1';
 const TOKEN = 'fixture-owner-token';
 const FIXED_NOW = Date.UTC(2026, 11, 10, 12, 34, 56, 789);
 const SNAPSHOT = '20261210T123456789Z';
+const REPO_ROOT = posix.resolve(import.meta.dirname, '../..');
+
+function machineCapabilitiesPath(repoRoot) {
+  return posix.join(repoRoot, 'packages/shared/src/records/machine-capabilities.ts');
+}
+
+const MACHINE_CAPABILITIES_SOURCE = realReadFileSync(machineCapabilitiesPath(REPO_ROOT), 'utf8');
+
+function protocolWindowFromSource(source) {
+  const constantValue = (name) => {
+    const match = new RegExp(`export\\s+const\\s+${name}\\s*=\\s*(\\d+)\\s*;`).exec(source);
+    assert.ok(match, `missing ${name} in test fixture source`);
+    return Number(match[1]);
+  };
+  return {
+    min: constantValue('MIN_SUPPORTED_RUNNER_PROTOCOL'),
+    max: constantValue('RUNNER_PROTOCOL_VERSION'),
+  };
+}
+
+const CURRENT_PROTOCOL_WINDOW = protocolWindowFromSource(MACHINE_CAPABILITIES_SOURCE);
+
+function installCapabilities(protocolVersion = CURRENT_PROTOCOL_WINDOW.min) {
+  return { runnerReleaseVersion: STAMP, runnerProtocolVersion: protocolVersion };
+}
 
 function joinImportMetaPath(name) {
   return posix.join(import.meta.dirname, name);
@@ -166,6 +199,7 @@ function makeHarness({
   restartFailures = 0,
   skipLocalCopy = false,
   stageRunnerScript = 'const platform = process.env.PLATFORM ?? process.platform;\n',
+  stagedProtocolVersion = CURRENT_PROTOCOL_WINDOW.min,
 } = {}) {
   const effects = [];
   const fs = new MemoryFs(effects);
@@ -183,6 +217,8 @@ function makeHarness({
   );
   fs.mkdirSync('/', { recursive: true });
   fs.writeFileSync('/token', `CAIRN_TOKEN="${TOKEN}"\n`);
+  fs.mkdirSync(posix.dirname(machineCapabilitiesPath(REPO_ROOT)), { recursive: true });
+  fs.writeFileSync(machineCapabilitiesPath(REPO_ROOT), MACHINE_CAPABILITIES_SOURCE);
   effects.length = 0;
 
   const silently = (fn) => {
@@ -195,8 +231,21 @@ function makeHarness({
   };
   let now = FIXED_NOW;
   let runnerLastSeenAt = FIXED_NOW - 60_000;
+  let restartCount = 0;
+  let runnerReleaseVersion = null;
+  let runnerProtocolVersion = 0;
   const noteRestart = () => {
+    restartCount += 1;
     runnerLastSeenAt = now + 1;
+    try {
+      const bundled = fs.readFileSync(posix.join(paths.installDir, 'dist', 'cli.mjs'), 'utf8');
+      runnerReleaseVersion =
+        /DAEMON_BUILD_RELEASE_VERSION\s*=\s*["']([^"']+)["']/.exec(bundled)?.[1] ?? null;
+      runnerProtocolVersion = runnerReleaseVersion === STAMP ? stagedProtocolVersion : 0;
+    } catch {
+      runnerReleaseVersion = null;
+      runnerProtocolVersion = 0;
+    }
   };
   let remainingRestartFailures = restartFailures;
   const restartShouldFail = () => {
@@ -331,6 +380,11 @@ function makeHarness({
       now += ms;
     },
     runnerLastSeenAt: () => runnerLastSeenAt,
+    restartCount: () => restartCount,
+    runnerCapabilities: () => ({
+      ...(runnerReleaseVersion === null ? {} : { runnerReleaseVersion }),
+      runnerProtocolVersion,
+    }),
   };
 }
 
@@ -340,7 +394,7 @@ function machineForHarness(harness) {
     name: harness.paths.machineName,
     online: true,
     lastSeenAt: harness.runnerLastSeenAt(),
-    capabilities: {},
+    capabilities: harness.runnerCapabilities(),
   });
 }
 
@@ -613,8 +667,15 @@ test('dry-run prints a complete plan while performing no mutating effect', async
   assert.deepEqual(result.restartCommand, ['systemctl', '--user', 'restart', 'cairn-daemon']);
   assert.equal(result.readiness.machineName, 'tw-dev');
   assert.equal(result.readiness.restartedAt, '<captured immediately after restart returns>');
-  assert.equal(result.readiness.condition, 'online === true && lastSeenAt >= restartedAt');
-  assert.equal('expectedVersion' in result.readiness, false);
+  assert.equal(
+    result.readiness.condition,
+    `online === true && lastSeenAt >= restartedAt && capabilities.runnerReleaseVersion === "${STAMP}" && (capabilities.runnerProtocolVersion ?? 0) >= ${CURRENT_PROTOCOL_WINDOW.min} && (capabilities.runnerProtocolVersion ?? 0) <= ${CURRENT_PROTOCOL_WINDOW.max}`,
+  );
+  assert.deepEqual(result.readiness.protocolWindow, {
+    min: CURRENT_PROTOCOL_WINDOW.min,
+    max: CURRENT_PROTOCOL_WINDOW.max,
+  });
+  assert.equal(result.readiness.version, STAMP);
   assert.equal(result.build.steps.length, 3);
   assert.deepEqual(
     harness.effects.filter((effect) => effect.type !== 'exec' || effect.cmd !== 'git'),
@@ -1044,8 +1105,11 @@ test('rollback dry-run produces a plan and performs no mutating effect', async (
     'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
   ]);
   assert.equal(result.readiness.restartedAt, '<captured immediately after restart returns>');
-  assert.equal(result.readiness.condition, 'online === true && lastSeenAt >= restartedAt');
-  assert.equal('expectedVersion' in result.readiness, false);
+  assert.equal(
+    result.readiness.condition,
+    "online === true && lastSeenAt >= restartedAt && (typeof snapshotMeta.previousVersion !== 'string' || capabilities.runnerReleaseVersion === snapshotMeta.previousVersion)",
+  );
+  assert.equal(result.readiness.protocolWindow, null);
   assert.deepEqual(harness.effects, []);
 });
 
@@ -1086,10 +1150,28 @@ test('readiness waits for online plus lastSeenAt at restartedAt and sends the be
   const api = await startApiStub({
     machineForPoll: (poll) =>
       poll === 1
-        ? { id: 'm', name: 'tw-dev', online: false, lastSeenAt: 1_500, capabilities: {} }
+        ? {
+            id: 'm',
+            name: 'tw-dev',
+            online: false,
+            lastSeenAt: 1_500,
+            capabilities: installCapabilities(),
+          }
         : poll === 2
-          ? { id: 'm', name: 'tw-dev', online: true, lastSeenAt: 500, capabilities: {} }
-          : { id: 'm', name: 'tw-dev', online: true, lastSeenAt: 1_000, capabilities: {} },
+          ? {
+              id: 'm',
+              name: 'tw-dev',
+              online: true,
+              lastSeenAt: 500,
+              capabilities: installCapabilities(),
+            }
+          : {
+              id: 'm',
+              name: 'tw-dev',
+              online: true,
+              lastSeenAt: 1_000,
+              capabilities: installCapabilities(),
+            },
   });
   let now = 0;
   try {
@@ -1100,6 +1182,8 @@ test('readiness waits for online plus lastSeenAt at restartedAt and sends the be
         machineName: 'tw-dev',
         restartedAt: 1_000,
         timeoutSec: 10,
+        expectedVersion: STAMP,
+        protocolWindow: CURRENT_PROTOCOL_WINDOW,
       },
       {
         now: () => now,
@@ -1124,7 +1208,7 @@ test('readiness times out while lastSeenAt remains older than restartedAt', asyn
       name: 'tw-dev',
       online: true,
       lastSeenAt: 999,
-      capabilities: { runnerReleaseVersion: STAMP },
+      capabilities: installCapabilities(),
     }),
   });
   let now = 0;
@@ -1137,6 +1221,8 @@ test('readiness times out while lastSeenAt remains older than restartedAt', asyn
           machineName: 'tw-dev',
           restartedAt: 1_000,
           timeoutSec: 1,
+          expectedVersion: STAMP,
+          protocolWindow: CURRENT_PROTOCOL_WINDOW,
         },
         {
           now: () => now,
@@ -1153,6 +1239,246 @@ test('readiness times out while lastSeenAt remains older than restartedAt', asyn
   }
 });
 
+test('install readiness rejects a fresh online machine missing runnerReleaseVersion and rolls back', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  const api = await startApiStub({
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      lastSeenAt: harness.runnerLastSeenAt(),
+      capabilities:
+        harness.restartCount() >= 2
+          ? { runnerReleaseVersion: '0.1.1271', runnerProtocolVersion: 0 }
+          : { runnerProtocolVersion: CURRENT_PROTOCOL_WINDOW.min },
+    }),
+  });
+  let result;
+  try {
+    result = await runHotUpdate(
+      baseOpts('tw-dev', api.url, { readyTimeoutSec: 0.01 }),
+      hotDeps(harness),
+    );
+  } finally {
+    await api.close();
+  }
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.rollback?.ok, true);
+  assert.match(result.error, /version=missing/);
+  assert.match(result.error, /failing=version/);
+  assert.match(
+    result.error,
+    new RegExp(`window=\\[${CURRENT_PROTOCOL_WINDOW.min},${CURRENT_PROTOCOL_WINDOW.max}\\]`),
+  );
+  assert.equal(
+    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+  );
+});
+
+test('install readiness rejects missing or zero protocol and protocol above the window', async () => {
+  for (const protocolVersion of [undefined, 0, CURRENT_PROTOCOL_WINDOW.max + 1]) {
+    const api = await startApiStub({
+      machineForPoll: () => ({
+        id: 'm',
+        name: 'tw-dev',
+        online: true,
+        lastSeenAt: 1_000,
+        capabilities:
+          protocolVersion === undefined
+            ? { runnerReleaseVersion: STAMP }
+            : installCapabilities(protocolVersion),
+      }),
+    });
+    let now = 0;
+    try {
+      await assert.rejects(
+        waitForRunnerReady(
+          {
+            serverUrl: api.url,
+            token: TOKEN,
+            machineName: 'tw-dev',
+            restartedAt: 1_000,
+            timeoutSec: 1,
+            expectedVersion: STAMP,
+            protocolWindow: CURRENT_PROTOCOL_WINDOW,
+          },
+          {
+            now: () => now,
+            sleep: async (ms) => {
+              now += ms;
+            },
+            pollIntervalMs: 500,
+          },
+        ),
+        new RegExp(
+          `protocol=${protocolVersion ?? 0}.*window=\\[${CURRENT_PROTOCOL_WINDOW.min},${CURRENT_PROTOCOL_WINDOW.max}\\]`,
+        ),
+      );
+    } finally {
+      await api.close();
+    }
+  }
+});
+
+test('install readiness accepts the stamped version with protocol inside the window', async () => {
+  const protocols = [...new Set([CURRENT_PROTOCOL_WINDOW.min, CURRENT_PROTOCOL_WINDOW.max])];
+  for (const protocolVersion of protocols) {
+    const api = await startApiStub({
+      machineForPoll: () => ({
+        id: 'm',
+        name: 'tw-dev',
+        online: true,
+        lastSeenAt: 1_000,
+        capabilities: installCapabilities(protocolVersion),
+      }),
+    });
+    try {
+      const machine = await waitForRunnerReady(
+        {
+          serverUrl: api.url,
+          token: TOKEN,
+          machineName: 'tw-dev',
+          restartedAt: 1_000,
+          timeoutSec: 1,
+          expectedVersion: STAMP,
+          protocolWindow: CURRENT_PROTOCOL_WINDOW,
+        },
+        { pollIntervalMs: 1 },
+      );
+      assert.equal(machine.id, 'm');
+    } finally {
+      await api.close();
+    }
+  }
+});
+
+test('install readiness reads the protocol window from deps repoRoot', async () => {
+  const tempRepoRoot = realMkdtempSync(posix.join(tmpdir(), 'hot-update-repo-'));
+  try {
+    const recordsDir = posix.join(tempRepoRoot, 'packages/shared/src/records');
+    realMkdirSync(recordsDir, { recursive: true });
+    realWriteFileSync(
+      posix.join(recordsDir, 'machine-capabilities.ts'),
+      'export const RUNNER_PROTOCOL_VERSION = 4;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 3;\n',
+    );
+    const harness = makeHarness({ target: 'tw-dev', stagedProtocolVersion: 2 });
+    harness.fs.mkdirSync(posix.dirname(machineCapabilitiesPath(tempRepoRoot)), { recursive: true });
+    harness.fs.writeFileSync(
+      machineCapabilitiesPath(tempRepoRoot),
+      'export const RUNNER_PROTOCOL_VERSION = 4;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 3;\n',
+    );
+    harness.effects.length = 0;
+    const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+    let result;
+    try {
+      result = await runHotUpdate(
+        baseOpts('tw-dev', api.url, { readyTimeoutSec: 0.01 }),
+        hotDeps(harness, { repoRoot: tempRepoRoot }),
+      );
+    } finally {
+      await api.close();
+    }
+    assert.equal(result.ok, false);
+    assert.equal(result.rolledBack, true);
+    assert.match(result.error, /protocol=2/);
+    assert.match(result.error, /window=\[3,4\]/);
+  } finally {
+    realRmSync(tempRepoRoot, { recursive: true, force: true });
+  }
+});
+
+test('rollback readiness accepts previousVersion with protocol zero', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  seedSnapshot(harness, 'tw-dev');
+  const machineForPoll = machineForHarness(harness);
+  let reportedMachine;
+  const api = await startApiStub({
+    machineForPoll: (poll) => {
+      reportedMachine = machineForPoll(poll);
+      return reportedMachine;
+    },
+  });
+  let result;
+  try {
+    result = await runHotUpdate(
+      baseOpts('tw-dev', api.url, { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    );
+  } finally {
+    await api.close();
+  }
+  assert.equal(result.ok, true);
+  assert.equal(reportedMachine?.capabilities?.runnerReleaseVersion, '0.1.1271');
+  assert.equal(reportedMachine?.capabilities?.runnerProtocolVersion, 0);
+});
+
+test('rollback readiness rejects a runner whose version does not match previousVersion', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  seedSnapshot(harness, 'tw-dev');
+  const api = await startApiStub({
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      lastSeenAt: harness.runnerLastSeenAt(),
+      capabilities: { runnerReleaseVersion: STAMP, runnerProtocolVersion: 0 },
+    }),
+  });
+  let result;
+  try {
+    result = await runHotUpdate(
+      baseOpts('tw-dev', api.url, {
+        rollback: true,
+        sha: undefined,
+        readyTimeoutSec: 0.01,
+      }),
+      hotDeps(harness),
+    );
+  } finally {
+    await api.close();
+  }
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.ok(result.error.includes(`version=${STAMP}`), result.error);
+  assert.match(result.error, /failing=version/);
+  assert.equal(result.error.includes('protocol='), false);
+});
+
+test('install dry-run fails clearly when either runner protocol constant is missing', async () => {
+  for (const [missing, source] of [
+    ['MIN_SUPPORTED_RUNNER_PROTOCOL', 'export const RUNNER_PROTOCOL_VERSION = 4;\n'],
+    ['RUNNER_PROTOCOL_VERSION', 'export const MIN_SUPPORTED_RUNNER_PROTOCOL = 3;\n'],
+  ]) {
+    const tempRepoRoot = realMkdtempSync(posix.join(tmpdir(), 'hot-update-repo-'));
+    try {
+      const recordsDir = posix.join(tempRepoRoot, 'packages/shared/src/records');
+      realMkdirSync(recordsDir, { recursive: true });
+      realWriteFileSync(posix.join(recordsDir, 'machine-capabilities.ts'), source);
+      const harness = makeHarness({ target: 'tw-dev' });
+      harness.fs.mkdirSync(posix.dirname(machineCapabilitiesPath(tempRepoRoot)), {
+        recursive: true,
+      });
+      harness.fs.writeFileSync(machineCapabilitiesPath(tempRepoRoot), source);
+      harness.effects.length = 0;
+      await assert.rejects(
+        runHotUpdate(
+          baseOpts('tw-dev', 'http://127.0.0.1:9', { dryRun: true }),
+          hotDeps(harness, { repoRoot: tempRepoRoot }),
+        ),
+        new RegExp(`Unable to read ${missing}.*expected export const ${missing} = <int>;`),
+      );
+      assert.deepEqual(
+        harness.effects.filter((effect) => effect.type !== 'exec' || effect.cmd !== 'git'),
+        [],
+      );
+    } finally {
+      realRmSync(tempRepoRoot, { recursive: true, force: true });
+    }
+  }
+});
+
 test('readiness caps the final poll sleep at the remaining timeout budget', async () => {
   const api = await startApiStub({
     machineForPoll: () => ({
@@ -1160,7 +1486,7 @@ test('readiness caps the final poll sleep at the remaining timeout budget', asyn
       name: 'tw-dev',
       online: false,
       lastSeenAt: 2_000,
-      capabilities: {},
+      capabilities: installCapabilities(),
     }),
   });
   let now = 0;
@@ -1174,6 +1500,8 @@ test('readiness caps the final poll sleep at the remaining timeout budget', asyn
           machineName: 'tw-dev',
           restartedAt: 1_000,
           timeoutSec: 1,
+          expectedVersion: STAMP,
+          protocolWindow: CURRENT_PROTOCOL_WINDOW,
         },
         {
           now: () => now,
@@ -1202,7 +1530,7 @@ test('install rolls back when the machine is online with a lastSeenAt older than
       name: 'tw-dev',
       online: true,
       lastSeenAt: FIXED_NOW - 60_000,
-      capabilities: { runnerReleaseVersion: STAMP },
+      capabilities: installCapabilities(),
     }),
   });
   let result;

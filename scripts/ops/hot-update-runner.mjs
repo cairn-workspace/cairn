@@ -342,6 +342,33 @@ function readOwnerToken(fs, tokenFile) {
   return token;
 }
 
+function readRunnerProtocolWindow(fs, repoRoot) {
+  const capabilitiesPath = resolve(repoRoot, 'packages/shared/src/records/machine-capabilities.ts');
+  let source;
+  try {
+    source = fs.readFileSync(capabilitiesPath, 'utf8');
+  } catch (error) {
+    throw new Error(
+      `Unable to read runner protocol constants from ${capabilitiesPath}: ${error.message}`,
+    );
+  }
+  const constantOf = (name) => {
+    const match = new RegExp(`^export\\s+const\\s+${name}\\s*=\\s*(\\d+)\\s*;\\s*$`, 'm').exec(
+      source,
+    );
+    if (match === null) {
+      throw new Error(
+        `Unable to read ${name} from ${capabilitiesPath}; expected export const ${name} = <int>;`,
+      );
+    }
+    return Number(match[1]);
+  };
+  return {
+    min: constantOf('MIN_SUPPORTED_RUNNER_PROTOCOL'),
+    max: constantOf('RUNNER_PROTOCOL_VERSION'),
+  };
+}
+
 function shellQuote(value) {
   const text = String(value);
   return `'${text.replaceAll("'", "'\\''")}'`;
@@ -542,7 +569,7 @@ function buildStepPlan(targetConfig, stamp) {
   ];
 }
 
-function dryRunPlan(opts, targetConfig, sha, stamp, deps) {
+function dryRunPlan(opts, targetConfig, sha, stamp, deps, protocolWindow) {
   const snapshotName = timestampUtc(deps.now());
   const snapshotDir = targetJoin(targetConfig.cairnHome, 'hot-update', 'snapshots', snapshotName);
   return {
@@ -578,7 +605,9 @@ function dryRunPlan(opts, targetConfig, sha, stamp, deps) {
       tokenFile: opts.tokenFile,
       machineName: opts.machineName ?? targetConfig.machineName,
       restartedAt: '<captured immediately after restart returns>',
-      condition: 'online === true && lastSeenAt >= restartedAt',
+      version: stamp,
+      condition: `online === true && lastSeenAt >= restartedAt && capabilities.runnerReleaseVersion === ${JSON.stringify(stamp)} && (capabilities.runnerProtocolVersion ?? 0) >= ${protocolWindow.min} && (capabilities.runnerProtocolVersion ?? 0) <= ${protocolWindow.max}`,
+      protocolWindow: { min: protocolWindow.min, max: protocolWindow.max },
       timeoutSec: opts.readyTimeoutSec,
       pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
     },
@@ -710,11 +739,50 @@ async function fetchJson(fetchImpl, serverUrl, path, token) {
   return response.json();
 }
 
-function machineIsReady(machine, machineName, restartedAt) {
-  if (machine === undefined || machine === null) return false;
-  if (machine.name !== machineName && machine.id !== machineName) return false;
-  if (machine.online !== true) return false;
-  return typeof machine.lastSeenAt === 'number' && machine.lastSeenAt >= restartedAt;
+function readinessExpectationOf(opts) {
+  return {
+    expectedVersion: typeof opts.expectedVersion === 'string' ? opts.expectedVersion : undefined,
+    protocolWindow: opts.protocolWindow ?? null,
+  };
+}
+
+function machineReadinessStatus(machine, machineName, restartedAt, expectation) {
+  const expectsVersion = expectation.expectedVersion !== undefined;
+  const window = expectation.protocolWindow;
+  const windowText = window === null ? '' : ` window=[${window.min},${window.max}]`;
+
+  if (machine === undefined || machine === null) {
+    const versionText = expectsVersion ? ' version=missing' : '';
+    const protocolText = window === null ? '' : ' protocol=0';
+    return {
+      ready: false,
+      reason: `machine ${machineName} is not enrolled online=missing lastSeenAt=missing${versionText}${protocolText}${windowText} failing=enrollment`,
+    };
+  }
+
+  const rawVersion = machine.capabilities?.runnerReleaseVersion;
+  const version = typeof rawVersion === 'string' ? rawVersion : undefined;
+  const rawProtocol = machine.capabilities?.runnerProtocolVersion;
+  const protocol =
+    typeof rawProtocol === 'number' && Number.isFinite(rawProtocol) ? rawProtocol : 0;
+  const failures = [];
+  if (machine.name !== machineName && machine.id !== machineName) failures.push('name');
+  if (machine.online !== true) failures.push('online');
+  if (typeof machine.lastSeenAt !== 'number' || machine.lastSeenAt < restartedAt) {
+    failures.push('lastSeenAt');
+  }
+  if (expectsVersion && version !== expectation.expectedVersion) failures.push('version');
+  if (window !== null && (protocol < window.min || protocol > window.max)) {
+    failures.push('protocol');
+  }
+
+  const versionText = expectsVersion ? ` version=${version ?? 'missing'}` : '';
+  const protocolText = window === null ? '' : ` protocol=${protocol}`;
+  const suffix = failures.length === 0 ? '' : ` failing=${failures.join(',')}`;
+  return {
+    ready: failures.length === 0,
+    reason: `machine ${machineName} is online=${machine.online} lastSeenAt=${machine.lastSeenAt ?? 'missing'}${versionText}${protocolText}${windowText}${suffix}`,
+  };
 }
 
 export async function waitForRunnerReady(opts, deps = {}) {
@@ -745,11 +813,14 @@ export async function waitForRunnerReady(opts, deps = {}) {
               (entry) => entry?.name === opts.machineName || entry?.id === opts.machineName,
             )
           : undefined;
-        if (machineIsReady(machine, opts.machineName, opts.restartedAt)) return machine;
-        lastReason =
-          machine === undefined
-            ? `machine ${opts.machineName} is not enrolled online=missing lastSeenAt=missing`
-            : `machine ${opts.machineName} is online=${machine.online} lastSeenAt=${machine.lastSeenAt ?? 'missing'}`;
+        const status = machineReadinessStatus(
+          machine,
+          opts.machineName,
+          opts.restartedAt,
+          readinessExpectationOf(opts),
+        );
+        if (status.ready) return machine;
+        lastReason = status.reason;
       }
     } catch (error) {
       lastReason = error.message;
@@ -831,6 +902,9 @@ async function performRollback(opts, deps, ownerToken, explicitSnapshotName = un
         machineName: opts.machineName ?? targetConfig.machineName,
         restartedAt,
         timeoutSec: opts.readyTimeoutSec,
+        expectedVersion:
+          typeof meta.previousVersion === 'string' ? meta.previousVersion : undefined,
+        protocolWindow: null,
       },
       deps,
     );
@@ -892,7 +966,7 @@ async function rollbackAfterFailedInstall(opts, deps, ownerToken, cause, snapsho
   }
 }
 
-async function installHotUpdate(opts, deps, sha, stamp, ownerToken) {
+async function installHotUpdate(opts, deps, sha, stamp, ownerToken, protocolWindow) {
   const targetConfig = TARGETS[opts.target];
   const ops = makeTargetOps(targetConfig, deps);
   const initialInspection = await inspectTarget(ops, targetConfig);
@@ -943,6 +1017,8 @@ async function installHotUpdate(opts, deps, sha, stamp, ownerToken) {
           machineName: opts.machineName ?? targetConfig.machineName,
           restartedAt,
           timeoutSec: opts.readyTimeoutSec,
+          expectedVersion: stamp,
+          protocolWindow,
         },
         deps,
       );
@@ -1000,7 +1076,9 @@ export async function runHotUpdate(rawOpts, rawDeps = {}) {
           tokenFile: opts.tokenFile,
           machineName: opts.machineName ?? targetConfig.machineName,
           restartedAt: '<captured immediately after restart returns>',
-          condition: 'online === true && lastSeenAt >= restartedAt',
+          condition:
+            "online === true && lastSeenAt >= restartedAt && (typeof snapshotMeta.previousVersion !== 'string' || capabilities.runnerReleaseVersion === snapshotMeta.previousVersion)",
+          protocolWindow: null,
           timeoutSec: opts.readyTimeoutSec,
           pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
         },
@@ -1012,8 +1090,11 @@ export async function runHotUpdate(rawOpts, rawDeps = {}) {
   const sha = await resolveCommitSha(opts.sha, deps);
   const stamp = stampVersion(sha);
   assertStampIsNewer(stamp, [FEED_LATEST_VERSION]);
-  if (opts.dryRun === true) return dryRunPlan(opts, targetConfig, sha, stamp, deps);
-  return installHotUpdate(opts, deps, sha, stamp, ownerToken);
+  const protocolWindow = readRunnerProtocolWindow(deps.fs, deps.repoRoot);
+  if (opts.dryRun === true) {
+    return dryRunPlan(opts, targetConfig, sha, stamp, deps, protocolWindow);
+  }
+  return installHotUpdate(opts, deps, sha, stamp, ownerToken, protocolWindow);
 }
 
 function printableResult(result) {
