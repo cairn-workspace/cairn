@@ -48,11 +48,7 @@ import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
-import {
-  CHROME_ROUND_BTN_CLS,
-  CHROME_ROUND_ICON_CLS,
-  IconTooltip,
-} from '../components/icon-tooltip.js';
+import { ICON_BTN, ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
 import { ListCard } from '../components/list-card.js';
 import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
 import type { QueryLike } from '../components/query-state.js';
@@ -1047,11 +1043,11 @@ export function HomeC({
                 onPointerEnter={prefetchRunTraceRoute}
                 onFocus={prefetchRunTraceRoute}
                 onClick={() => (tracing ? trace.close() : openTrace())}
-                className={CHROME_ROUND_BTN_CLS}
+                className={ICON_BTN}
               />
             }
           >
-            <ScrollText aria-hidden="true" className={CHROME_ROUND_ICON_CLS} strokeWidth={1.75} />
+            <ScrollText aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
             <span data-testid="trace-badge" className="sr-only">
               {traceProblems}
             </span>
@@ -1823,15 +1819,11 @@ export function HomeC({
                       onPointerEnter={prefetchRunTraceRoute}
                       onFocus={prefetchRunTraceRoute}
                       onClick={() => (tracing ? trace.close() : openTrace())}
-                      className={CHROME_ROUND_BTN_CLS}
+                      className={ICON_BTN}
                     />
                   }
                 >
-                  <ScrollText
-                    aria-hidden="true"
-                    className={CHROME_ROUND_ICON_CLS}
-                    strokeWidth={1.75}
-                  />
+                  <ScrollText aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
                   {traceProblems > 0 && (
                     <span data-testid="trace-badge" className="sr-only">
                       {traceProblems}
@@ -1850,11 +1842,11 @@ export function HomeC({
                       data-testid="side-panel-close"
                       aria-label={t('关闭')}
                       onClick={collapsePanel}
-                      className={CHROME_ROUND_BTN_CLS}
+                      className={ICON_BTN}
                     />
                   }
                 >
-                  <X aria-hidden="true" className={CHROME_ROUND_ICON_CLS} strokeWidth={1.75} />
+                  <X aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
                 </IconTooltip>
               </div>
             </div>

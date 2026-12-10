@@ -7,8 +7,10 @@ import { SegmentedTabs } from '../components/segmented.js';
 import type { FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 
+// A content sheet (L1) on the window (L0): Rex's edge (5% outside hairline, 0 4 12 shadow, white rim) from 640px up;
+// a phone sheet is the whole screen and draws no edge.
 export const SHEET_PANEL =
-  'relative isolate flex min-w-0 flex-1 overflow-hidden border-0 bg-background';
+  'relative isolate flex min-w-0 flex-1 overflow-hidden border-0 bg-background sm:shadow-(--sheet-edge)';
 
 export interface SettingsBreadcrumbTail {
   label: string;

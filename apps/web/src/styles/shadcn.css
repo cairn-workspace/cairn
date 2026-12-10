@@ -43,6 +43,7 @@
   --color-tint-fail-ink: var(--tint-fail-ink);
   --color-dialog-surface: var(--dialog-surface);
   --color-menu-hover: var(--menu-hover);
+  --color-tonal: var(--tonal);
   --color-pebble-waiting: var(--pebble-waiting);
   --color-danger-line: var(--danger-line);
   --radius-sm: 6px;
@@ -180,8 +181,8 @@
   --e1-lift: var(--top), 0 2px 6px var(--e1-drop), 0 0 0 1px var(--border);
   --e2: var(--top), var(--shadow-floating), 0 0 0 1px var(--elevated-ring);
   --e3: var(--top), var(--shadow-dialog), 0 0 0 1px var(--dialog-ring);
-  --shadow-popover: var(--e2);
-  --dialog-shadow: var(--e3);
+  --shadow-popover: var(--popover-edge);
+  --dialog-shadow: var(--popover-edge);
   --floating-shadow: var(--shadow-floating);
   --chief-launcher-size: 40px;
   --chief-launcher-inset: 8px;
@@ -274,7 +275,6 @@
   --col-dot-done: #7fa3cc;
   --badge-attention: #e0a838;
   --waiting-ink: #ebb550;
-  --seg-active: var(--popover);
   --diff-add-bg: #1f2b1f;
   --diff-add-fg: #9cc78b;
   --fail-fg: var(--destructive);
@@ -362,6 +362,10 @@
   --menu-press: rgb(255 255 255 / 0.15);
   --raised-hover: rgb(255 255 255 / 0.04);
   --raised-press: rgb(255 255 255 / 0.08);
+  --tonal: rgb(255 255 255 / 0.05);
+  --tonal-hover: rgb(255 255 255 / 0.02);
+  --primary-hover: rgb(0 0 0 / 0.12);
+  --primary-press: rgb(0 0 0 / 0.24);
   --select-fill: #45494d;
   --field-fill: var(--card);
   --field-hover: #25282b;
@@ -445,7 +449,6 @@
   --col-dot-done: #5379a0;
   --badge-attention: #d49a1c;
   --waiting-ink: #7a5000;
-  --seg-active: var(--popover);
   --diff-add-bg: #e8f0e2;
   --diff-add-fg: #2f5427;
   --fail-fg: var(--destructive);
@@ -521,6 +524,10 @@
   --menu-press: rgb(0 0 0 / 0.15);
   --raised-hover: rgb(0 0 0 / 0.04);
   --raised-press: rgb(0 0 0 / 0.08);
+  --tonal: rgb(0 0 0 / 0.07);
+  --tonal-hover: rgb(0 0 0 / 0.04);
+  --primary-hover: rgb(0 0 0 / 0.1);
+  --primary-press: rgb(0 0 0 / 0.2);
   --select-fill: #f5f6f7;
   --field-fill: var(--card);
   --field-hover: var(--field-fill);

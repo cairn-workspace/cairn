@@ -91,7 +91,7 @@ export function ScheduleFields({
           options={(
             ['once', 'hourly', 'daily', 'weekdays', 'weekly', 'custom', 'event', 'webhook'] as const
           ).map((trigger) => ({ value: trigger, label: t(TRIGGER_LABELS[trigger]), disabled }))}
-          className="grid h-auto w-full grid-cols-3 pointer-coarse:h-auto dark:[--seg-active:color-mix(in_srgb,var(--popover),white_10%)] [&_button]:w-full [&_button]:px-2 pointer-coarse:[&_button]:h-11"
+          className="grid h-auto w-full grid-cols-3 pointer-coarse:h-auto [&_button]:w-full [&_button]:px-2 pointer-coarse:[&_button]:h-11"
         />
       </div>
       {isTriggerSchedule(value.trigger) ? (

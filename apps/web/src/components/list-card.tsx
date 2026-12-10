@@ -15,7 +15,7 @@ export function ListCard({
       data-slot="list-card"
       data-outlined={outlined || undefined}
       className={cn(
-        'flex flex-col divide-y divide-border-subtle overflow-hidden rounded-(--radius-card)',
+        'flex flex-col overflow-hidden rounded-(--radius-card)',
         outlined ? 'bg-background shadow-(--e1-lift) dark:bg-card' : 'bg-card shadow-(--e1)',
         className,
       )}

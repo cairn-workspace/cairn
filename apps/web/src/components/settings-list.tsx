@@ -12,7 +12,7 @@ import { Separator } from './ui/separator.js';
 export const CARD_RADIUS_CLS = 'rounded-(--radius-card)';
 
 const SETTINGS_CARD_CLS = cn(
-  'settings-card gap-0 divide-y divide-border-subtle overflow-visible py-0 ring-border',
+  'settings-card gap-0 overflow-visible py-0 ring-border',
   CARD_RADIUS_CLS,
 );
 
@@ -82,7 +82,7 @@ const SettingsMatchContext = createContext<string | null>(null);
 
 export const SettingsMatchProvider = SettingsMatchContext.Provider;
 
-const SETTINGS_ROWS_CLS = 'settings-card flex flex-col divide-y divide-border-subtle';
+const SETTINGS_ROWS_CLS = 'settings-card flex flex-col';
 
 export function SettingsRows({ children }: { children: ReactNode }) {
   return <SettingsRowsContext.Provider value>{children}</SettingsRowsContext.Provider>;

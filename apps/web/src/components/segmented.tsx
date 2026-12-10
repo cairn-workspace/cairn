@@ -35,16 +35,16 @@ interface SegmentedProps<T extends string> {
 }
 
 const TRACK_CLS =
-  'inline-flex h-8 w-fit items-center justify-center gap-0.5 rounded-md bg-secondary p-0.5 text-foreground group-data-horizontal/tabs:h-8 pointer-coarse:h-12 pointer-coarse:group-data-horizontal/tabs:h-12';
+  'inline-flex h-8 w-fit items-center justify-center gap-0.5 rounded-(--radius-button) bg-tonal p-0.5 text-foreground group-data-horizontal/tabs:h-8 pointer-coarse:h-12 pointer-coarse:group-data-horizontal/tabs:h-12';
 
 const OPTION_CLS =
-  "relative inline-flex h-7 flex-none pointer-coarse:h-11 items-center justify-center gap-1.5 rounded-(--cds-radius-sm) border-0 px-3 py-0 text-ui font-normal whitespace-nowrap text-foreground transition-[color,background-color] duration-(--dur-fast) ease-out dark:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+  "relative inline-flex h-7 flex-none pointer-coarse:h-11 items-center justify-center gap-1.5 rounded-(--radius-button) border-0 px-3 py-0 text-ui font-normal whitespace-nowrap text-foreground dark:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 const QUIET_TRACK_CLS =
   'inline-flex h-7 w-fit items-center gap-1 bg-transparent p-0 text-foreground group-data-horizontal/tabs:h-7 pointer-coarse:h-11 pointer-coarse:group-data-horizontal/tabs:h-11';
 
 const QUIET_OPTION_CLS =
-  'rounded-(--cds-radius-md) px-2.5 text-ui data-active:bg-(--sidebar-active) dark:data-active:border-transparent dark:data-active:bg-(--sidebar-active) group-data-[variant=default]/tabs-list:data-active:shadow-none hover:bg-(--hover-1)';
+  'rounded-(--radius-button) px-3 text-ui data-active:bg-(--select-fill) data-active:shadow-(--select-edge) dark:data-active:border-transparent dark:data-active:bg-(--select-fill) group-data-[variant=default]/tabs-list:data-active:shadow-(--select-edge)';
 
 const OPTION_ICON_CLS = 'w-7 px-0 pointer-coarse:w-11';
 
@@ -53,22 +53,22 @@ const RADIO_BUTTON_NEUTRAL_CLS = 'hover:bg-transparent dark:hover:bg-transparent
 const OPTION_SELECTED_CLS = 'data-active:font-medium';
 
 const OPTION_SELECTED_FACE_CLS =
-  'data-active:bg-(--seg-active) data-active:shadow-xs data-active:ring-1 data-active:ring-border dark:data-active:bg-(--seg-active) group-data-[variant=default]/tabs-list:data-active:shadow-xs';
+  'data-active:bg-(--select-fill) data-active:shadow-(--select-edge) dark:data-active:bg-(--select-fill) group-data-[variant=default]/tabs-list:data-active:shadow-(--select-edge)';
 
 const OPTION_UNDER_PILL_CLS =
   'z-[1] data-active:bg-transparent data-active:shadow-none dark:data-active:bg-transparent group-data-[variant=default]/tabs-list:data-active:shadow-none';
 
 const PILL_BASE_CLS =
-  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-(--cds-radius-sm)';
+  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-(--radius-button)';
 
 const PILL_TRANSITION_CLS =
   '[transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)] motion-reduce:[transition:none]';
 
 const RADIO_PILL_CLS =
-  'pointer-events-none absolute top-0 left-0 z-0 rounded-(--cds-radius-sm) transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong) motion-reduce:transition-none';
+  'pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-button) transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong) motion-reduce:transition-none';
 
 const PILL_SURFACE_CLS =
-  'block size-full rounded-[inherit] bg-(--seg-active) shadow-xs ring-1 ring-border';
+  'block size-full rounded-[inherit] bg-(--select-fill) shadow-(--select-edge)';
 
 function optionClass(option: SegmentedOption<string>) {
   return cn(OPTION_CLS, option.label === undefined && OPTION_ICON_CLS, OPTION_SELECTED_CLS);

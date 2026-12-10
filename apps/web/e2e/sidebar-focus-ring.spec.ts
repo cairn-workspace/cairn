@@ -18,7 +18,18 @@ test('mouse click then Escape on a sidebar row paints no focus ring', async ({ p
   await page.keyboard.press('Escape');
   await settleTransitions(page);
   expect(await readRing(board)).toEqual({ focused: true, outline: 'none', clippedBy: [] });
-  expect(await boxRing(board)).not.toMatch(/rgba?\((?!0, 0, 0, 0\))/);
+  // The current row wears the selection capsule's own edge (--select-edge); nothing else may paint a ring.
+  const edge = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.boxShadow = 'var(--select-edge)';
+    document.body.append(probe);
+    const value = getComputedStyle(probe).boxShadow;
+    probe.remove();
+    return value;
+  });
+  const shadow = await boxRing(board);
+  expect(shadow.endsWith(edge)).toBe(true);
+  expect(shadow.slice(0, -edge.length)).not.toMatch(/rgba?\((?!0, 0, 0, 0\))/);
 });
 
 test('keyboard focus rings on sidebar rows stay whole', async ({ page }) => {

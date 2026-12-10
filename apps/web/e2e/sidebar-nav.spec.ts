@@ -107,14 +107,14 @@ test('hover tints the row — dark default + light theme', async ({ page }) => {
   await expect.poll(() => pillBg(lightRow)).toBe('rgba(105, 109, 113, 0.08)');
 });
 
-test('selected row keeps its sheet fill under hover', async ({ page }) => {
+test('selected row keeps its selection capsule under hover', async ({ page }) => {
   await page.goto('/app?scenario=01');
   const board = page
     .getByRole('complementary')
     .locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' });
   await expect(board).toHaveAttribute('aria-current', 'page');
 
-  const sheet = await tokenBg(page, '--sidebar-active');
+  const sheet = await tokenBg(page, '--select-fill');
   await board.hover();
 
   await page.waitForTimeout(250);

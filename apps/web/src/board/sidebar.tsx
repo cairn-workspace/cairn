@@ -27,7 +27,7 @@ import { useSidebarActiveFlip } from '../components/continuity-motion.js';
 import { Disclosure } from '../components/disclosure.js';
 import { FeedbackDialog } from '../components/feedback-dialog.js';
 import { createdHere, useArrivals } from '../components/growth.js';
-import { CHROME_ROUND_BTN_CLS, CHROME_ROUND_ICON_CLS } from '../components/icon-tooltip.js';
+import { ICON_BTN, ICON_BTN_ICON } from '../components/icon-tooltip.js';
 import { DelayedGate } from '../components/loading-frames.js';
 import { SidebarNavRow } from '../components/shell/sidebar-nav-row.js';
 import {
@@ -474,9 +474,9 @@ const FOCUS =
   'outline-none focus-visible:[outline:var(--focus-width)_solid_var(--focus-ring)] focus-visible:outline-offset-0';
 
 const SEARCH_OPEN_DIM_CURRENT =
-  '[html[data-search-open]_&_[aria-current=page]]:bg-transparent [html[data-search-open]_&_[aria-current=page]]:text-content-secondary';
+  '[html[data-search-open]_&_[aria-current=page]]:bg-transparent [html[data-search-open]_&_[aria-current=page]]:shadow-none [html[data-search-open]_&_[aria-current=page]]:text-content-secondary';
 
-const ICON_BTN = `size-7 flex-none pointer-coarse:size-11 cursor-pointer rounded-(--cds-radius-md) border-none bg-transparent p-0 text-sidebar-ink hover:bg-sidebar-hover hover:text-foreground dark:hover:bg-sidebar-hover active:bg-sidebar-hover dark:active:bg-sidebar-hover aria-expanded:bg-transparent ${FOCUS}`;
+const FOOTER_ICON_BTN = `${ICON_BTN} text-sidebar-ink ${FOCUS}`;
 
 function SidebarTip({
   label,
@@ -1041,14 +1041,14 @@ export function BoardSidebar({
                         size="icon"
                         data-testid="sidebar-place-switcher"
                         aria-label={t('切换执行机')}
-                        className={CHROME_ROUND_BTN_CLS}
+                        className={ICON_BTN}
                       />
                     }
                   >
                     {activePlace?.kind === 'local' ? (
-                      <Laptop className={CHROME_ROUND_ICON_CLS} strokeWidth={STROKE} />
+                      <Laptop className={ICON_BTN_ICON} strokeWidth={STROKE} />
                     ) : (
-                      <Server className={CHROME_ROUND_ICON_CLS} strokeWidth={STROKE} />
+                      <Server className={ICON_BTN_ICON} strokeWidth={STROKE} />
                     )}
                   </DropdownMenuTrigger>
                 </SidebarTip>
@@ -1107,11 +1107,11 @@ export function BoardSidebar({
                   variant="ghost"
                   size="icon"
                   data-testid="sidebar-search-btn"
-                  className={cn('sidebar-search', CHROME_ROUND_BTN_CLS)}
+                  className={cn('sidebar-search', ICON_BTN)}
                   aria-label={t('搜索')}
                   onClick={onSearch}
                 >
-                  <Search className={CHROME_ROUND_ICON_CLS} strokeWidth={STROKE} />
+                  <Search className={ICON_BTN_ICON} strokeWidth={STROKE} />
                 </Button>
               </SidebarTip>
 
@@ -1122,9 +1122,9 @@ export function BoardSidebar({
                   aria-label={t('新建项目')}
                   onPointerEnter={prefetchNewProjectRoute}
                   onFocus={prefetchNewProjectRoute}
-                  className={cn(CHROME_ROUND_BTN_CLS, 'no-underline')}
+                  className={cn(ICON_BTN, 'no-underline')}
                 >
-                  <Plus className={CHROME_ROUND_ICON_CLS} strokeWidth={STROKE} />
+                  <Plus className={ICON_BTN_ICON} strokeWidth={STROKE} />
                 </Link>
               </SidebarTip>
             </div>
@@ -1360,8 +1360,8 @@ export function BoardSidebar({
               <SidebarAccount onSearch={onSearch} onFeedback={() => setFeedbackOpen(true)} />
             </div>
             <div className="flex flex-none items-center gap-0.5">
-              <WebDeployRefreshButton iconClassName={ICON} idleClassName={ICON_BTN} />
-              <DesktopUpdateButton iconClassName={ICON} idleClassName={ICON_BTN} />
+              <WebDeployRefreshButton iconClassName={ICON} idleClassName={FOOTER_ICON_BTN} />
+              <DesktopUpdateButton iconClassName={ICON} idleClassName={FOOTER_ICON_BTN} />
               <FooterIcon
                 label={t('设置')}
                 testId="sidebar-settings"

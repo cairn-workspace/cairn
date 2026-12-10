@@ -18,14 +18,46 @@ describe('ghost icon buttons', () => {
       const cls = buttonVariants({ variant: 'ghost', size });
       expect(cls).toContain('shadow-none');
       expect(cls).toContain('focus-visible:ring-0');
-      expect(cls).toContain('hover:bg-muted');
+      expect(cls).toContain('hover:bg-(--menu-hover)');
     },
   );
+
+  it.each(['icon', 'icon-sm', 'icon-lg'] as const)('%s is a rounded-square plate', (size) => {
+    expect(buttonVariants({ variant: 'ghost', size })).toContain('rounded-(--radius-plate)');
+  });
 
   it('keeps the focus halo on text ghost buttons', () => {
     expect(buttonVariants({ variant: 'ghost', size: 'default' })).not.toContain(
       'focus-visible:ring-0',
     );
+  });
+});
+
+describe('Rex faces (plan D1, D4)', () => {
+  it.each(['primary', 'secondary', 'ghost', 'destructive'] as const)(
+    'a labelled %s button is a capsule',
+    (variant) => {
+      for (const size of ['default', 'xs', 'sm', 'lg'] as const) {
+        const cls = buttonVariants({ variant, size });
+        expect(cls).toContain('rounded-(--radius-button)');
+        expect(cls).not.toMatch(/rounded-\[min/);
+      }
+    },
+  );
+
+  it('secondary is the Rex tonal capsule with no hairline; primary is the accent', () => {
+    const secondary = buttonVariants({ variant: 'secondary' });
+    expect(secondary).toContain('bg-tonal');
+    expect(secondary.split(' ')).not.toContain('border-border');
+    expect(buttonVariants({ variant: 'primary' })).toContain('bg-primary');
+  });
+
+  it('hover and press come from the shared rules, never a per-variant transition or scale', () => {
+    for (const variant of ['primary', 'secondary', 'ghost', 'destructive', 'link'] as const) {
+      const cls = buttonVariants({ variant });
+      expect(cls).not.toMatch(/transition|active:scale|scale-9/);
+      expect(cls).not.toContain('hover:bg-primary/');
+    }
   });
 });
 

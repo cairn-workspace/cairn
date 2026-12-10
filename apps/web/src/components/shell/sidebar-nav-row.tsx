@@ -2,7 +2,7 @@ import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { KeyHint } from '../key-hint.js';
 import { Button } from '../ui/button.js';
-import { SIDEBAR_ROW, SidebarRowActions } from './sidebar-project.js';
+import { SIDEBAR_ROW, SIDEBAR_ROW_CURRENT, SidebarRowActions } from './sidebar-project.js';
 
 export interface SidebarNavRowProps {
   icon: ReactNode;
@@ -40,7 +40,7 @@ export function SidebarNavRow({
             ? 'h-auto min-h-14.5 gap-3 rounded-xl px-2 py-2 text-foreground'
             : 'pr-2 pl-1.5 text-foreground',
           active
-            ? 'bg-(--sidebar-active) hover:bg-(--sidebar-active) dark:hover:bg-(--sidebar-active)'
+            ? SIDEBAR_ROW_CURRENT
             : 'hover:bg-sidebar-hover group-hover/row:bg-sidebar-hover group-has-aria-expanded/row:bg-sidebar-hover dark:hover:bg-sidebar-hover',
           actions != null &&
             (actionsPinned

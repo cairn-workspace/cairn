@@ -20,7 +20,7 @@ export function HeaderIconButton({
       aria-pressed={active}
       className={cn(
         'relative size-7.5 text-content-secondary hover:text-foreground',
-        active && 'bg-muted text-foreground',
+        active && 'text-foreground',
         className,
       )}
       {...props}

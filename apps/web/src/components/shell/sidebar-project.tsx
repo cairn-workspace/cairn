@@ -46,11 +46,16 @@ export interface SidebarProjectRowProps {
   rename?: SidebarRename | null;
 }
 
+// A sidebar row is Rex's capsule: 32px tall on a 34px pitch, fully round. Hover is a flat 8% fill; the current row is
+// the selection capsule (--select-fill, --select-edge); the press step comes from the shared rules in styles/app.css.
 export const SIDEBAR_ROW =
-  'h-8.5 w-full justify-start gap-3 rounded-(--cds-radius-md) border-none text-ui font-normal pointer-coarse:h-11';
+  'my-px h-(--row-h) w-full justify-start gap-3 rounded-(--radius-button) border-none text-ui font-normal pointer-coarse:h-11';
+
+export const SIDEBAR_ROW_CURRENT =
+  'bg-(--select-fill) text-foreground shadow-(--select-edge) hover:bg-(--select-fill) dark:bg-(--select-fill) dark:hover:bg-(--select-fill)';
 
 export const SIDEBAR_ROW_ACTION =
-  'size-5.5 rounded-(--cds-radius-md) p-0 text-foreground hover:bg-(--sidebar-press) aria-expanded:bg-(--sidebar-press) dark:hover:bg-(--sidebar-press) pointer-coarse:size-11 [&_svg:not([class*=size-])]:size-4 pointer-coarse:[&_svg:not([class*=size-])]:size-5';
+  'size-5.5 rounded-full p-0 text-foreground pointer-coarse:size-11 [&_svg:not([class*=size-])]:size-4 pointer-coarse:[&_svg:not([class*=size-])]:size-5';
 
 const ACTION_SLOT =
   'absolute top-1/2 right-1 -translate-y-1/2 items-center gap-1 group-focus-within/row:inline-flex group-hover/row:inline-flex has-aria-expanded:inline-flex [@media(hover:none)]:inline-flex';
@@ -244,7 +249,7 @@ export function SidebarProjectRow({
             ? 'pr-2 pl-1.5'
             : 'pr-2 pl-2.5',
         active
-          ? 'bg-(--sidebar-active) text-foreground hover:bg-(--sidebar-active) dark:hover:bg-(--sidebar-active)'
+          ? SIDEBAR_ROW_CURRENT
           : cn(
               archived != null ? 'text-content-secondary' : 'text-foreground',
               'hover:bg-sidebar-hover hover:text-foreground dark:hover:bg-sidebar-hover',

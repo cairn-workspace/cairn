@@ -672,49 +672,216 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-@media (prefers-reduced-motion: no-preference) and (pointer: fine) {
-  [data-slot="button"]:is(
-    [data-variant="primary"],
-    [data-variant="secondary"],
-    [data-variant="destructive"]
-  ):not(
-    [data-size^="icon"],
-    [role="option"],
-    [role="menuitem"],
-    [role="switch"],
-    [role="tab"],
-    [data-row-kind],
+/* Press (plan D7; claude.ai feel, Rex one-frame hover): a control answers in the frame the pointer goes down, with one ink
+   step over its own face, and lets go in the frame it comes up. Nothing moves (no scale, no translate) and no colour
+   eases. These rules are unlayered so they win over each site's hover utilities: every control of a kind looks and
+   presses alike. A site opts a control out of the plate with hover:bg-transparent (a full-row hit area, a face drawn on
+   an inner span). Alphas live in shadcn.css: plate --menu-hover / --menu-press, row --sidebar-hover / --sidebar-press,
+   raised and tonal faces --raised-hover / --raised-press, the accent --primary-hover / --primary-press. */
+:is(
+  button,
+  a,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"]
+):is(
+  [data-variant],
+  [data-slot$="-row"],
+  [data-slot$="-item"],
+  [data-slot$="-trigger"],
+  [data-segmented="option"],
+  [role="tab"],
+  .icon-plate,
+  .chat-head-pill
+):not(
+  [class*="transition-[opacity"],
+  [class*="transition-opacity"],
+  [class*="transition-transform"]
+) {
+  transition: none;
+}
+
+/* Plates: ghost and icon buttons. Rest has no plate; hover 8 %, pressed, menu-open and toggled-on 15 %. */
+@media (hover: hover) {
+  :is(:is(button, a, [role="button"])[data-variant="ghost"], .icon-plate):not(
+    [data-slot$="-row"],
+    [data-segmented],
+    [class*="hover:bg-transparent"],
     :disabled,
-    [aria-disabled="true"],
-    :where(.tray-pop *)
-  ) {
-    transition:
-      color var(--dur-fast) var(--ease-standard),
-      background-color var(--dur-fast) var(--ease-standard),
-      border-color var(--dur-fast) var(--ease-standard),
-      outline-color var(--dur-fast) var(--ease-standard),
-      text-decoration-color var(--dur-fast) var(--ease-standard),
-      fill var(--dur-fast) var(--ease-standard),
-      stroke var(--dur-fast) var(--ease-standard);
+    [aria-disabled="true"]
+  ):hover {
+    background-color: var(--menu-hover);
+  }
+}
+
+:is(:is(button, a, [role="button"])[data-variant="ghost"], .icon-plate):not(
+  [data-slot$="-row"],
+  [data-segmented],
+  [class*="hover:bg-transparent"],
+  :disabled,
+  [aria-disabled="true"]
+):is(:active, [data-pressed], [data-popup-open], [aria-pressed="true"]):not(
+  :has(:is(button, a, [role="button"]):active)
+) {
+  background-color: var(--menu-press);
+}
+
+/* A face drawn on an inner span (the narrow composer's round buttons) takes the press on that span. */
+[class*="group/round"]:is(:active, [data-popup-open]) > span {
+  background-color: var(--menu-press);
+}
+
+/* Raised and tonal faces (secondary, the drawer toggle, the jump button): one small veil over their own fill. The
+   tonal hover is its own step so ink-2 text on a hovered capsule keeps 4.5:1 on a dark dialog (N4). */
+@media (hover: hover) {
+  :is(button, a, [role="button"])[data-variant="secondary"]:not(
+    [data-slot$="-row"],
+    [data-segmented],
+    :disabled,
+    [aria-disabled="true"]
+  ):hover {
+    background-image: linear-gradient(var(--tonal-hover), var(--tonal-hover));
   }
 
-  [data-slot="button"]:is(
-    [data-variant="primary"],
-    [data-variant="secondary"],
-    [data-variant="destructive"]
-  ):not(
-    [data-size^="icon"],
-    [role="option"],
-    [role="menuitem"],
-    [role="switch"],
-    [role="tab"],
-    [data-row-kind],
-    :disabled,
-    [aria-disabled="true"],
-    :where(.tray-pop *)
-  ):active {
-    transition-duration: 0s;
+  .chat-head-pill:not(:disabled):hover {
+    background-image: linear-gradient(var(--raised-hover), var(--raised-hover));
   }
+}
+
+:is(:is(button, a, [role="button"])[data-variant="secondary"], .chat-head-pill):not(
+  [data-slot$="-row"],
+  [data-segmented],
+  :disabled,
+  [aria-disabled="true"]
+):is(:active, [data-pressed], [data-popup-open]):not(:has(:is(button, a, [role="button"]):active)) {
+  background-image: linear-gradient(var(--raised-press), var(--raised-press));
+}
+
+/* The accent: a darker veil over its own fill, so the white label keeps its contrast. The danger role takes the raised
+   veil over its tint or its solid fill. */
+@media (hover: hover) {
+  :is(button, a, [role="button"])[data-variant="primary"]:not(
+    [data-segmented],
+    :disabled,
+    [aria-disabled="true"]
+  ):hover {
+    background-image: linear-gradient(var(--primary-hover), var(--primary-hover));
+  }
+}
+
+:is(button, a, [role="button"])[data-variant="primary"]:not(
+  [data-segmented],
+  :disabled,
+  [aria-disabled="true"]
+):is(:active, [data-pressed], [data-popup-open]) {
+  background-image: linear-gradient(var(--primary-press), var(--primary-press));
+}
+
+:is(button, a, [role="button"])[data-variant="destructive"]:not(
+  :disabled,
+  [aria-disabled="true"]
+):is(:active, [data-pressed]) {
+  background-image: linear-gradient(var(--raised-press), var(--raised-press));
+}
+
+/* Rows (sidebar rows, drawer tabs): hover 8 %, pressed 13 %. The current row is the selection capsule; pressed, it
+   takes the raised veil inside its own shape. A press inside the row (its menu button) belongs to that button. */
+@media (hover: hover) {
+  :is(
+    [data-slot="sidebar-project-row"],
+    [data-slot="sidebar-nav-row"],
+    [role="tab"]:not([data-segmented])
+  ):not(
+    [aria-current="page"],
+    [aria-current="true"],
+    [aria-selected="true"],
+    [data-active],
+    :disabled,
+    [aria-disabled="true"]
+  ):hover {
+    background-color: var(--sidebar-hover);
+  }
+}
+
+:is(
+  [data-slot="sidebar-project-row"],
+  [data-slot="sidebar-nav-row"],
+  [role="tab"]:not([data-segmented])
+):not(
+  [aria-current="page"],
+  [aria-current="true"],
+  [aria-selected="true"],
+  [data-active],
+  :disabled,
+  [aria-disabled="true"]
+):active:not(:has(:is(button, a, [role="button"]):active)) {
+  background-color: var(--sidebar-press);
+}
+
+:is(
+  [data-slot="sidebar-project-row"],
+  [data-slot="sidebar-nav-row"],
+  [role="tab"]:not([data-segmented])
+):is(
+  [aria-current="page"],
+  [aria-current="true"],
+  [aria-selected="true"],
+  [data-active]
+):active:not(:has(:is(button, a, [role="button"]):active)) {
+  background-image: linear-gradient(var(--raised-press), var(--raised-press));
+}
+
+/* Segments: an unselected one tints inside its own shape; the selected one darkens its capsule. */
+@media (hover: hover) {
+  [data-segmented="option"]:not(
+    [data-active],
+    [aria-selected="true"],
+    [aria-checked="true"],
+    :disabled
+  ):hover {
+    background-color: var(--sidebar-hover);
+  }
+}
+
+[data-segmented="option"]:not(
+  [data-active],
+  [aria-selected="true"],
+  [aria-checked="true"],
+  :disabled
+):active {
+  background-color: var(--sidebar-press);
+}
+
+[data-segmented="option"]:is([data-active], [aria-selected="true"], [aria-checked="true"]):active,
+[data-segmented="track"]:has(
+    > [data-segmented="option"]:is([data-active], [aria-checked="true"]):active
+  )
+  [data-segmented="indicator"]
+  > span {
+  background-image: linear-gradient(var(--raised-press), var(--raised-press));
+}
+
+/* Menu items: highlighted 8 %, pressed 15 %; the danger item deepens its own tint. */
+:is(
+  [data-slot="dropdown-menu-item"],
+  [data-slot="dropdown-menu-checkbox-item"],
+  [data-slot="dropdown-menu-radio-item"],
+  [data-slot="dropdown-menu-sub-trigger"],
+  [data-slot="context-menu-item"],
+  [data-slot="select-item"]
+):not([data-disabled], [aria-disabled="true"]):active {
+  background-color: var(--menu-press);
+}
+
+:is(
+  [data-slot="dropdown-menu-item"],
+  [data-slot="context-menu-item"]
+)[data-variant="destructive"]:not([data-disabled]):active {
+  background-color: var(--danger-soft);
+  background-image: linear-gradient(var(--danger-soft), var(--danger-soft));
 }
 
 @utility grow-pop {

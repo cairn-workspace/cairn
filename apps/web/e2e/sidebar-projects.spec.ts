@@ -187,7 +187,7 @@ test('移到分组 in the drawer files a project under a new group, then back ou
 });
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`a disabled Save is a pale pill with dim text beside the grey Cancel pill (${theme})`, async ({
+  test(`a disabled Save is a pale capsule with dim text beside the tonal Cancel capsule (${theme})`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: theme });
@@ -218,13 +218,13 @@ for (const theme of ['light', 'dark'] as const) {
         saveFill: save!.backgroundColor,
         saveInk: save!.color,
         saveOpacity: save!.opacity,
-        secondary: token('--secondary'),
+        tonal: token('--tonal'),
         foreground: token('--foreground'),
         paleSecondary: token('--secondary', '50%'),
         faintInk: token('--text-faint'),
       };
     });
-    expect(look.cancelFill).toBe(look.secondary);
+    expect(look.cancelFill).toBe(look.tonal);
     expect(look.cancelInk).toBe(look.foreground);
     expect(look.saveFill).toBe(look.paleSecondary);
     expect(look.saveInk).toBe(look.faintInk);

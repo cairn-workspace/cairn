@@ -81,39 +81,51 @@ describe('pick 2: RingSpinner is the loading.dev Ring', () => {
   });
 });
 
-describe('pick 3: a press tints in the same frame and never moves the control', () => {
-  const finePointerBlock = (css: string) =>
-    css.match(
-      /@media \(prefers-reduced-motion: no-preference\) and \(pointer: fine\) \{([\s\S]*?)\n\}\n/,
-    )?.[1] ?? '';
-  const pressBlock = finePointerBlock(appCss);
-  const sharedPressBlock = finePointerBlock(motionCss);
+describe('pick 3: a press tints in the same frame and never moves the control (plan D7)', () => {
+  const at = appCss.indexOf('/* Press (plan D7');
+  const pressBlock = at < 0 ? '' : appCss.slice(at, appCss.indexOf('@utility grow-pop {', at));
+  const pressCode = pressBlock.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = (selectorPart: string) => {
+    const i = pressBlock.indexOf(selectorPart);
+    if (i < 0) return '';
+    return pressBlock.slice(i, pressBlock.indexOf('}', i) + 1);
+  };
 
-  test('the labelled press rule covers the three labelled variants only', () => {
-    expect(pressBlock).toContain('[data-variant="primary"]');
-    expect(pressBlock).toContain('[data-variant="secondary"]');
-    expect(pressBlock).toContain('[data-variant="destructive"]');
-    expect(pressBlock).not.toContain('[data-variant="ghost"]');
-    expect(pressBlock).not.toContain('[data-variant="link"]');
-    expect(pressBlock).toContain('[data-size^="icon"]');
-    expect(pressBlock).toContain('[data-row-kind]');
-    expect(pressBlock).toContain('[aria-disabled="true"]');
-    expect(pressBlock).toContain(':where(.tray-pop *)');
+  test('one shared, unlayered press block lives in app.css and no colour transition is left on controls', () => {
+    expect(pressBlock).not.toBe('');
+    expect(rule('[data-segmented="option"],\n  [role="tab"],\n  .icon-plate,')).toMatch(/transition: none;/);
+    expect(motionCss).not.toMatch(/\[data-slot="button"\]:not\(:disabled\)[^{]*\{\s*transition:/);
+    expect(motionCss).not.toContain('110ms');
+    expect(appCss).not.toMatch(/\.panel-round-btn::before|\.chat-head-pill::before/);
+    expect(motionCss).not.toMatch(/\.panel-round-btn::before|\.chat-head-pill::before/);
   });
 
-  test('no press rule scales or transforms a control', () => {
-    for (const block of [pressBlock, sharedPressBlock]) {
-      expect(block).not.toBe('');
-      expect(block).not.toMatch(/\bscale\b/);
-      expect(block).not.toMatch(/\btransform\b|\btranslate\b/);
+  test('no press rule scales, translates or transforms a control', () => {
+    expect(pressCode).not.toMatch(/(?<![\w-])(?:scale|transform|translate|rotate)\s*:/);
+  });
+
+  test('every face steps by a token: plate, raised veil, accent veil, row and menu', () => {
+    expect(pressBlock).toContain('background-color: var(--menu-hover);');
+    expect(pressBlock).toContain('background-color: var(--menu-press);');
+    expect(pressBlock).toContain('linear-gradient(var(--raised-hover), var(--raised-hover))');
+    expect(pressBlock).toContain('linear-gradient(var(--tonal-hover), var(--tonal-hover))');
+    expect(pressBlock).toContain('linear-gradient(var(--raised-press), var(--raised-press))');
+    expect(pressBlock).toContain('linear-gradient(var(--primary-hover), var(--primary-hover))');
+    expect(pressBlock).toContain('linear-gradient(var(--primary-press), var(--primary-press))');
+    expect(pressBlock).toContain('background-color: var(--sidebar-hover);');
+    expect(pressBlock).toContain('background-color: var(--sidebar-press);');
+    expect(pressCode).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
+  });
+
+  test('hover lives behind (hover: hover); the press answers :active and an open menu', () => {
+    expect(pressBlock).toMatch(/@media \(hover: hover\) \{\s*:is\(:is\(button, a, \[role="button"\]\)\[data-variant="ghost"\]/);
+    expect(pressBlock).toMatch(/:is\(:active, \[data-pressed\], \[data-popup-open\], \[aria-pressed="true"\]\)/);
+  });
+
+  test('the press tokens exist in both themes', () => {
+    for (const name of ['--tonal', '--tonal-hover', '--primary-hover', '--primary-press', '--raised-hover', '--raised-press', '--menu-hover', '--menu-press', '--sidebar-hover', '--sidebar-press']) {
+      expect(shadcnCss.match(new RegExp(`\\n\\s*${name}:`, 'g'))?.length, name).toBe(2);
     }
-  });
-
-  test('the tint lands in the same frame while pressed', () => {
-    expect(pressBlock).toMatch(/:active \{\s*transition-duration: 0s;\s*\}/);
-    expect(sharedPressBlock).toMatch(
-      /\[data-slot="button"\]:not\(:disabled\):is\(:active, \[data-pressed\]\)[^{]*\{\s*transition-duration: 0s;\s*\}/,
-    );
   });
 });
 

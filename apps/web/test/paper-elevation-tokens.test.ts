@@ -33,6 +33,12 @@ describe('elevation, Rex edge and crisp hairline tokens', () => {
     expect(value(dark, '--popover-edge')).toMatch(/^0 0 0 0\.5px #050607/);
   });
 
+  test('every menu, popover, select, toast and dialog draws the Rex popover edge through the two aliases', () => {
+    const css = readFileSync(SHADCN_CSS, 'utf8');
+    expect(css).toContain('--shadow-popover: var(--popover-edge);');
+    expect(css).toContain('--dialog-shadow: var(--popover-edge);');
+  });
+
   test('keeps --hairline at 1px without retina half-pixel downscaling', () => {
     const css = readFileSync(SHADCN_CSS, 'utf8');
     expect(css).toContain('--hairline: 1px;');

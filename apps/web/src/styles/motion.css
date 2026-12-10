@@ -559,41 +559,6 @@
   animation: none;
 }
 
-@media (prefers-reduced-motion: no-preference) and (pointer: fine) {
-  [data-slot="button"]:not(:disabled),
-  .chat-head-pill:not(:disabled),
-  .panel-round-btn:not(:disabled) {
-    transition:
-      background-color 110ms var(--ease-standard),
-      color 110ms var(--ease-standard),
-      border-color 110ms var(--ease-standard),
-      box-shadow 110ms var(--ease-standard),
-      opacity 110ms var(--ease-standard);
-  }
-
-  [data-slot="button"]:not(:disabled):is(:active, [data-pressed]),
-  .chat-head-pill:not(:disabled):active,
-  .panel-round-btn:not(:disabled):active {
-    transition-duration: 0s;
-  }
-
-  [data-slot="dropdown-menu-item"]:not([data-disabled]) {
-    transition:
-      background-color 100ms var(--ease-standard),
-      color 100ms var(--ease-standard),
-      border-color 100ms var(--ease-standard);
-  }
-
-  [data-slot="dropdown-menu-item"]:not([data-disabled]):active {
-    transition-duration: 0s;
-  }
-
-  [data-slot="sidebar-project-row"],
-  [data-slot="sidebar-nav-row"] {
-    transition: none;
-  }
-}
-
 @keyframes panel-tab-swap {
   from {
     opacity: 0;
@@ -701,30 +666,6 @@
   box-shadow: var(--shadow-head-pill);
 }
 
-.chat-head-pill::before,
-.panel-round-btn::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease-out;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .chat-head-pill:not([aria-expanded="true"]):hover::before,
-  .panel-round-btn:hover::before {
-    opacity: 1;
-  }
-}
-
-.chat-head-pill > *,
-.panel-round-btn > * {
-  position: relative;
-}
-
 @keyframes settings-sheet-in {
   from {
     opacity: 0;
@@ -776,8 +717,6 @@
 @media (prefers-reduced-motion: reduce) {
   [data-slot="docked-panel-slot"],
   [data-slot="docked-panel-inner"],
-  .chat-head-pill::before,
-  .panel-round-btn::before,
   .settings-sheet-backdrop,
   .settings-sheet-panel {
     transition: none;

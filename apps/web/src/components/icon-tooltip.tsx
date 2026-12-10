@@ -1,10 +1,13 @@
 import type { ReactElement, ReactNode } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.js';
 
-export const CHROME_ROUND_BTN_CLS =
-  'panel-round-btn relative grid size-10 flex-none cursor-pointer place-items-center rounded-full border border-(--chrome-pill-border) bg-(--chrome-pill-fill) p-0 text-foreground shadow-none hover:bg-(--chrome-pill-fill) aria-expanded:bg-(--chrome-pill-fill) dark:hover:bg-(--chrome-pill-fill) dark:aria-expanded:bg-(--chrome-pill-fill)';
+// A chrome icon button (plan D4): no plate at rest; a 28px rounded-square plate on hover, press, menu-open and
+// toggled-on, painted by the shared press rules (`.icon-plate` in styles/app.css). The after: inset keeps the hit area
+// at 36px, and 44px on touch (A8).
+export const ICON_BTN =
+  'icon-plate relative grid size-7 flex-none cursor-pointer place-items-center rounded-(--radius-plate) border-0 bg-transparent p-0 text-content-secondary shadow-none hover:text-foreground aria-expanded:text-foreground after:absolute after:-inset-1 pointer-coarse:after:-inset-2';
 
-export const CHROME_ROUND_ICON_CLS = 'size-4';
+export const ICON_BTN_ICON = 'size-4';
 
 export function IconTooltip({
   label,

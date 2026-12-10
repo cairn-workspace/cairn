@@ -63,7 +63,7 @@ test('`Coordinator` opens the home view and keeps the scenario', async ({ page }
   await expect(page.getByTestId('home-c')).toBeVisible();
 });
 
-test('L7: active row = sidebar-active fill, no ring', async ({ page }) => {
+test('L7: active row = the selection capsule (--select-fill under --select-edge)', async ({ page }) => {
   await page.goto('/app?scenario=01');
   await expect(
     page.locator('aside [data-slot="sidebar-nav-row"]').first(),
@@ -74,19 +74,23 @@ test('L7: active row = sidebar-active fill, no ring', async ({ page }) => {
     if (!row || !main) throw new Error('active row missing');
     const cs = getComputedStyle(row);
     const tokenProbe = document.createElement('span');
-    tokenProbe.style.backgroundColor = 'var(--sidebar-active)';
+    tokenProbe.style.backgroundColor = 'var(--select-fill)';
+    tokenProbe.style.boxShadow = 'var(--select-edge)';
     document.body.append(tokenProbe);
-    const hover = getComputedStyle(tokenProbe).backgroundColor;
+    const probe = getComputedStyle(tokenProbe);
+    const fill = probe.backgroundColor;
+    const edge = probe.boxShadow;
     tokenProbe.remove();
     return {
       bg: cs.backgroundColor,
-      hover,
+      fill,
+      edge,
       sheet: getComputedStyle(main).backgroundColor,
       ring: cs.boxShadow,
     };
   });
-  expect(m.bg).toBe(m.hover);
-  expect(m.ring).toBe('none');
+  expect(m.bg).toBe(m.fill);
+  expect(m.ring.endsWith(m.edge)).toBe(true);
 });
 
 test('L2 L3: project rows carry a neutral glyph, no colored tile and no count', async ({ page }) => {

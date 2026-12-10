@@ -90,9 +90,10 @@ function classListForSlot(html: string, attr: string, value: string): string[] {
 }
 
 describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
-  it('renders standard floating cards with bg-popover, shadow-(--e3), ring-0, and 24px side padding while keeping bare on bg-dialog-surface', () => {
+  it('renders standard floating cards with bg-popover, the Rex popover edge (--dialog-shadow), ring-0, and 24px side padding while keeping bare on bg-dialog-surface', () => {
     expect(DIALOG_PANEL_CLS).toContain('bg-popover');
-    expect(DIALOG_PANEL_CLS).toContain('shadow-(--e3)');
+    expect(DIALOG_PANEL_CLS).toContain('shadow-(--dialog-shadow)');
+    expect(DIALOG_PANEL_CLS).not.toContain('shadow-(--e3)');
     expect(DIALOG_PANEL_CLS).toContain('ring-0');
     expect(DIALOG_FACE).toContain('bg-dialog-surface');
     expect(DIALOG_FACE).toContain('shadow-(--dialog-shadow)');
@@ -120,7 +121,7 @@ describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
     );
     const panelClasses = classListForSlot(floatingHtml, 'data-slot', 'dialog-content');
     expect(panelClasses).toContain('bg-popover');
-    expect(panelClasses).toContain('shadow-(--e3)');
+    expect(panelClasses).toContain('shadow-(--dialog-shadow)');
     expect(panelClasses).toContain('ring-0');
     expect(panelClasses).not.toContain('ring-1');
     expect(panelClasses).not.toContain('bg-dialog-surface');
