@@ -1,17 +1,6 @@
-import {
-  type AvailableInstallation,
-  antigravityRuntime,
-  type ControlOutcome,
-  type Cursor,
-  type DeliverOptions,
-  type DeliverResult,
-  type InstallationSnapshot,
-  type RawEvent,
-  type Runtime,
-  type SessionOptions,
-  UnsupportedOptionError,
-} from '@botiverse/oar';
+import type { Cursor } from '@botiverse/oar';
 import type {
+  HarnessRuntime,
   MachineOarSessionStatusBody,
   MachineOarWorkerEvent,
   StreamRecordInput,
@@ -40,6 +29,22 @@ import {
   type OarPumpSleep,
   OarStreamRecordPump,
 } from './record-pump.js';
+import {
+  type AvailableInstallation,
+  antigravityRuntime,
+  type ControlOutcome,
+  claudeRuntime,
+  codexRuntime,
+  createPiRuntime,
+  type DeliverOptions,
+  type DeliverResult,
+  devinRuntime,
+  type InstallationSnapshot,
+  type RawEvent,
+  type Runtime,
+  type SessionOptions,
+  UnsupportedOptionError,
+} from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import { mapOarRawEvent, type OarStreamRecordPart } from './stream-mapper.js';
 
@@ -171,13 +176,14 @@ export interface OarRuntimeClient {
   ): Promise<OarRuntimeSession>;
 }
 
-export function createBotiverseAntigravityClient(
-  runtime: Pick<Runtime, 'installation' | 'session'> = antigravityRuntime,
+function wrapOarRuntime(
+  runtime: Pick<Runtime, 'installation' | 'session'>,
+  label: string,
 ): OarRuntimeClient {
   return {
     async probeInstallation() {
       if (!runtime.installation) {
-        throw new Error('the antigravity runtime has no installation probe');
+        throw new Error(`the ${label} runtime has no installation probe`);
       }
       return runtime.installation();
     },
@@ -185,6 +191,35 @@ export function createBotiverseAntigravityClient(
       return runtime.session(installation, options);
     },
   };
+}
+
+export function createBotiverseAntigravityClient(
+  runtime: Pick<Runtime, 'installation' | 'session'> = antigravityRuntime,
+): OarRuntimeClient {
+  return wrapOarRuntime(runtime, 'antigravity');
+}
+
+export function createOarRuntimeClientFor(
+  runtime: HarnessRuntime = 'antigravity',
+  opts?: { readonly piRuntime?: Runtime },
+): OarRuntimeClient {
+  switch (runtime) {
+    case 'antigravity':
+      return wrapOarRuntime(antigravityRuntime, runtime);
+    case 'claude':
+      return wrapOarRuntime(claudeRuntime, runtime);
+    case 'codex':
+      return wrapOarRuntime(codexRuntime, runtime);
+    case 'devin':
+      return wrapOarRuntime(devinRuntime, runtime);
+    case 'pi':
+      return wrapOarRuntime(
+        opts?.piRuntime ?? createPiRuntime({ execution: 'subprocess' }),
+        runtime,
+      );
+    case 'acp':
+      throw new Error("OAR runtime 'acp' is not supported by createOarRuntimeClientFor");
+  }
 }
 
 export type OarWorkerLifecycleBindingOptions = Omit<
@@ -246,7 +281,9 @@ export function createOarWorkerLifecycle(
   });
 }
 
-export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'>;
+export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'> & {
+  readonly runtime?: HarnessRuntime;
+};
 
 export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Promise<unknown>;
 
@@ -310,7 +347,7 @@ export interface OarWorkerLifecycleAdapterOptions {
 }
 
 export interface OarWorkerAdapterOptions {
-  readonly createClient?: () => OarRuntimeClient;
+  readonly createClient?: (runtime?: HarnessRuntime) => OarRuntimeClient;
   readonly append: OarAppendRecords;
   readonly reportStatus: OarReportSessionStatus;
   readonly mcpServers?: readonly CredentialFreeMcpServerSpec[];
@@ -406,20 +443,25 @@ async function openOarRuntimeSession(
   }
 }
 
-function unavailableInstallationMessage(snapshot: InstallationSnapshot): string {
-  if (snapshot.kind === 'not_found')
-    return 'antigravity is not installed or unavailable: not_found';
-  if (snapshot.kind === 'unsupported') return `antigravity is unavailable: ${snapshot.code}`;
-  return 'antigravity is unavailable';
+function unavailableInstallationMessage(
+  snapshot: InstallationSnapshot,
+  runtime: HarnessRuntime = 'antigravity',
+): string {
+  if (snapshot.kind === 'not_found') return `${runtime} is not installed or unavailable: not_found`;
+  if (snapshot.kind === 'unsupported') return `${runtime} is unavailable: ${snapshot.code}`;
+  return `${runtime} is unavailable`;
 }
 
-function turnFailureMessage(outcome: {
-  readonly kind: 'aborted' | 'failed';
-  readonly failure?: string;
-  readonly reason?: string;
-}): string {
-  if (outcome.kind === 'aborted') return 'the antigravity turn was aborted';
-  return `${outcome.failure ?? 'unknown'}: ${outcome.reason ?? 'the antigravity turn failed'}`;
+function turnFailureMessage(
+  outcome: {
+    readonly kind: 'aborted' | 'failed';
+    readonly failure?: string;
+    readonly reason?: string;
+  },
+  runtime: HarnessRuntime = 'antigravity',
+): string {
+  if (outcome.kind === 'aborted') return `the ${runtime} turn was aborted`;
+  return `${outcome.failure ?? 'unknown'}: ${outcome.reason ?? `the ${runtime} turn failed`}`;
 }
 
 type TerminalRace<T> =
@@ -488,7 +530,10 @@ export async function runOarWorkerSession(
   input: OarWorkerRunInput,
   options: OarWorkerAdapterOptions,
 ): Promise<OarWorkerRunResult> {
-  const client = (options.createClient ?? createBotiverseAntigravityClient)();
+  const runtime = input.runtime ?? 'antigravity';
+  const client = options.createClient
+    ? options.createClient(runtime)
+    : createOarRuntimeClientFor(runtime);
 
   let lifecycle: OarWorkerLifecycle | undefined;
   let pump: OarStreamRecordPump | undefined;
@@ -543,7 +588,10 @@ export async function runOarWorkerSession(
           if (event.outcome.kind === 'completed') {
             signalRuntimeTerminal({ status: 'completed' });
           } else {
-            signalRuntimeTerminal({ status: 'failed', error: turnFailureMessage(event.outcome) });
+            signalRuntimeTerminal({
+              status: 'failed',
+              error: turnFailureMessage(event.outcome, runtime),
+            });
           }
         } else if (event.kind === 'input_dropped' && record.agentPath.length === 0) {
           signalRuntimeTerminal({
@@ -575,7 +623,7 @@ export async function runOarWorkerSession(
       const reason = record.body.reason !== undefined ? `: ${record.body.reason}` : '';
       signalRuntimeTerminal({
         status: 'failed',
-        error: `the antigravity runtime exited before completion (${code})${reason}`,
+        error: `the ${runtime} runtime exited before completion (${code})${reason}`,
       });
     }
   }
@@ -583,7 +631,7 @@ export async function runOarWorkerSession(
   try {
     const installation = await client.probeInstallation();
     if (installation.kind !== 'available') {
-      throw new Error(unavailableInstallationMessage(installation));
+      throw new Error(unavailableInstallationMessage(installation, runtime));
     }
     const mcpServers = buildCredentialFreeMcpServers(options.mcpServers ?? []);
     const bridgeOptions = options.hostToolsBridge;
@@ -610,7 +658,14 @@ export async function runOarWorkerSession(
         }),
       );
     }
-    const sessionOptions = oarWorkerSessionOptions(input, mcpServers);
+    const sessionOptions = oarWorkerSessionOptions(
+      {
+        ...input,
+        runtime,
+        ...(runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
+      },
+      mcpServers,
+    );
     openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
       openDropParts.push(...parts),
     );
@@ -771,7 +826,7 @@ export async function runOarWorkerSession(
       try {
         await lifecycle.drain();
       } catch (error) {
-        failureOverride ??= `disposing the antigravity session failed: ${messageOf(error)}`;
+        failureOverride ??= `disposing the ${runtime} session failed: ${messageOf(error)}`;
       }
     } else {
       const fallback = currentSession ?? openedSession;
@@ -779,7 +834,7 @@ export async function runOarWorkerSession(
         try {
           await fallback.dispose();
         } catch (error) {
-          failureOverride ??= `disposing the antigravity session failed: ${messageOf(error)}`;
+          failureOverride ??= `disposing the ${runtime} session failed: ${messageOf(error)}`;
         }
       }
     }
@@ -797,7 +852,7 @@ export async function runOarWorkerSession(
 
     const terminal = runtimeTerminal ?? {
       status: 'failed' as const,
-      error: 'the antigravity runtime produced no terminal signal',
+      error: `the ${runtime} runtime produced no terminal signal`,
     };
     const terminalStatus = failureOverride !== undefined ? 'failed' : terminal.status;
     const terminalError = failureOverride ?? terminal.error;

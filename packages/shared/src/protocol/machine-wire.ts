@@ -442,6 +442,7 @@ export const machineOarWorkerEventSchema = z.object({
   appendSystemPrompt: z.string().min(1).optional(),
   env: z.record(z.string(), z.string()).optional(),
   secretNames: z.array(z.string().min(1).max(200)).optional(),
+  model: z.string().min(1).optional(),
 });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
 
