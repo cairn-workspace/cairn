@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
@@ -558,6 +558,64 @@ describe('oar zero-stale scan', () => {
     const tracked = json(root, ['--strict']);
     assert.equal(tracked.status, 0);
     assert.equal(tracked.body.pathIntegrity.ok, true);
+  });
+
+  test('git path integrity ignores gitignored AGENTS.md files and basenames', () => {
+    const root = fixture({
+      '.gitignore': '.claude/\n',
+      'AGENTS.md': 'See `orphan.ts` and `deleted-indexed.ts`.\n',
+      '.claude/worktrees/sibling/AGENTS.md': 'See `docs/ignored-stale.md`.\n',
+      '.claude/worktrees/sibling/orphan.ts': 'export const ignored = true;\n',
+      'deleted-indexed.ts': 'export const deleted = true;\n',
+    });
+    execFileSync('git', ['init'], { cwd: root, stdio: 'ignore' });
+    execFileSync('git', ['add', '.gitignore', 'AGENTS.md', 'deleted-indexed.ts'], {
+      cwd: root,
+      stdio: 'ignore',
+    });
+    rmSync(join(root, 'deleted-indexed.ts'));
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    assert.deepEqual(body.pathIntegrity.violations, [
+      {
+        kind: 'agents-md-path',
+        sourceFile: 'AGENTS.md',
+        path: 'orphan.ts',
+      },
+      {
+        kind: 'agents-md-path',
+        sourceFile: 'AGENTS.md',
+        path: 'deleted-indexed.ts',
+      },
+    ]);
+  });
+
+  test('the scan script itself is checked for missing docs citations', () => {
+    const root = fixture({
+      'scripts/oar-zero-stale-scan.mjs': '// See docs/missing-scan-header.md for usage.\n',
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    assert.deepEqual(body.pathIntegrity.violations, [
+      {
+        kind: 'scripts-stale-reference',
+        sourceFile: 'scripts/oar-zero-stale-scan.mjs',
+        path: 'docs/missing-scan-header.md',
+      },
+    ]);
+  });
+
+  test('the scan script itself is exempt only from the retired route self-match', () => {
+    const root = fixture({
+      'scripts/oar-zero-stale-scan.mjs': "const route = '/api/builds/:id/steps';\n",
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 0);
+    assert.equal(body.pathIntegrity.ok, true);
+    assert.equal(body.pathIntegrity.scanned.scriptFiles, 1);
   });
 
   test('--strict fails on retired build-steps routes and missing docs citations under scripts', () => {

@@ -390,14 +390,14 @@ function collectAllFiles(root) {
   return out.sort();
 }
 
-function collectTrackedFiles(root, fallback) {
+function collectGitFiles(root, args) {
   try {
     const topLevel = execFileSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    if (realpathSync(topLevel) !== realpathSync(root)) return fallback;
-    return execFileSync('git', ['-C', root, 'ls-files'], {
+    if (realpathSync(topLevel) !== realpathSync(root)) return null;
+    return execFileSync('git', ['-C', root, 'ls-files', ...args], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     })
@@ -405,8 +405,17 @@ function collectTrackedFiles(root, fallback) {
       .filter((file) => file.length > 0)
       .sort();
   } catch {
-    return fallback;
+    return null;
   }
+}
+
+function collectTrackedFiles(root, fallback) {
+  return collectGitFiles(root, []) ?? fallback;
+}
+
+function collectUnignoredFiles(root) {
+  const files = collectGitFiles(root, ['--cached', '--others', '--exclude-standard']);
+  return files?.filter((file) => existsSync(join(root, file))) ?? null;
 }
 
 function collectAgentsFiles(allFiles) {
@@ -515,7 +524,8 @@ function extractScriptDocReferences(file, text) {
 function scanPathIntegrity(root) {
   const allFiles = collectAllFiles(root);
   const trackedFiles = collectTrackedFiles(root, allFiles);
-  const basenames = new Set(allFiles.map((file) => basename(file)));
+  const unignoredFiles = collectUnignoredFiles(root) ?? allFiles;
+  const basenames = new Set(unignoredFiles.map((file) => basename(file)));
   const violations = [];
   const scanned = {
     agentsMdFiles: 0,
@@ -524,7 +534,7 @@ function scanPathIntegrity(root) {
     scriptFiles: 0,
   };
 
-  for (const agentsFile of collectAgentsFiles(allFiles)) {
+  for (const agentsFile of collectAgentsFiles(unignoredFiles)) {
     scanned.agentsMdFiles += 1;
     const text = readFileSync(join(root, agentsFile), 'utf8');
     const reported = new Set();
@@ -579,12 +589,15 @@ function scanPathIntegrity(root) {
   }
 
   const scriptFiles = allFiles.filter(
-    (file) => file.startsWith('scripts/') && !/^scripts\/oar-zero-stale-scan[^/]*\.mjs$/.test(file),
+    (file) => file.startsWith('scripts/') && file !== 'scripts/oar-zero-stale-scan.test.mjs',
   );
   for (const scriptFile of scriptFiles) {
     scanned.scriptFiles += 1;
     const text = readFileSync(join(root, scriptFile), 'utf8');
-    if (text.includes(RETIRED_BUILD_STEPS_ROUTE)) {
+    if (
+      scriptFile !== 'scripts/oar-zero-stale-scan.mjs' &&
+      text.includes(RETIRED_BUILD_STEPS_ROUTE)
+    ) {
       violations.push({
         kind: 'scripts-stale-reference',
         sourceFile: scriptFile,
