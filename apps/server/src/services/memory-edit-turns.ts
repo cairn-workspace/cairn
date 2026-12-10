@@ -1,12 +1,10 @@
-import type { StepKind } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, machine, memoryEdit, memoryEditReceipt } from '../db/schema.js';
+import { chiefMessage, memoryEdit, memoryEditReceipt } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { stepActivityAt } from './dispatch-timeouts.js';
-import { CHIEF_ABANDONED_STEP_MS, turnProvenance } from './turn-provenance.js';
+import { turnProvenance } from './turn-provenance.js';
 
-export const MEMORY_EDIT_PROVENANCE_PREFIX = 'memory-edit:';
+const MEMORY_EDIT_PROVENANCE_PREFIX = 'memory-edit:';
 export const MEMORY_EDIT_CLARIFY_PREFIX = 'CLARIFY:';
 
 export const memoryEditProvenance = (editId: string) => `${MEMORY_EDIT_PROVENANCE_PREFIX}${editId}`;
@@ -22,11 +20,6 @@ type ReceiptRow = typeof memoryEditReceipt.$inferSelect;
 type StepRow = {
   id: string;
   prompt: string | null;
-  kind: StepKind;
-  machineId: string | null;
-  lastHeartbeatAt: number | null;
-  claimedAt: number | null;
-  createdAt: number;
 };
 
 export function memoryEditReceipts(db: Pick<Db, 'select'>, editId: string): ReceiptRow[] {
@@ -38,7 +31,7 @@ export function memoryEditReceipts(db: Pick<Db, 'select'>, editId: string): Rece
     .all();
 }
 
-export function assistantReplyText(content: unknown): string {
+function assistantReplyText(content: unknown): string {
   if (typeof content === 'string') return content.trim();
   if (!Array.isArray(content)) return '';
   return content
@@ -104,30 +97,4 @@ export function settleMemoryEditTurn(
       .where(eq(memoryEdit.id, row.id))
       .run();
   });
-}
-
-export function abandonMemoryEditStep(db: Db, stepRow: StepRow, reason: string): void {
-  // The legacy `step` table is retired; only the memory-edit record settles.
-  settleMemoryEditTurn(db, stepRow, 'failed', reason);
-}
-
-export function sweepAbandonedMemoryEditSteps(
-  deps: { db: Db; machineHub?: { silentSinceDrop: (id: string) => boolean } },
-  now: number = nowMs(),
-): void {
-  // The legacy `step` table is retired, so there are no claimed memory-edit
-  // steps left to sweep.
-  void now;
-  const candidates: StepRow[] = [];
-  for (const row of candidates) {
-    const stale = now - stepActivityAt(row) > CHIEF_ABANDONED_STEP_MS;
-    if (!stale) continue;
-    const machineRow =
-      row.machineId === null
-        ? undefined
-        : deps.db.select().from(machine).where(eq(machine.id, row.machineId)).get();
-    const live = machineRow?.online === true && !deps.machineHub?.silentSinceDrop(machineRow.id);
-    if (live) continue;
-    abandonMemoryEditStep(deps.db, row, 'executor lost');
-  }
 }

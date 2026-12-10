@@ -5,7 +5,7 @@ import { project } from '../db/schema.js';
 import { listMemoryEntries } from './memory.js';
 import { listedProjects } from './project-scope.js';
 
-export const RECALL_MAX_ENTRIES = 4;
+const RECALL_MAX_ENTRIES = 4;
 const RECALL_MIN_TERMS = 2;
 const RECALL_MIN_SCORE = 0.15;
 const SUPPRESS_MAX = 512;

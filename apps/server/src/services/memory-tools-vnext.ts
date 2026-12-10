@@ -5,7 +5,6 @@ import {
   MEMORY_TRAILING_LINE_BREAK_RE,
   type MemoryDiskFile,
   type MemoryScope,
-  memoryDocKey,
   memoryLineRef,
   normalizeMemoryDocumentPath,
   splitMemoryLines,
@@ -29,7 +28,7 @@ export interface MemoryToolDeps {
   projectId?: string | null;
 }
 
-export const memorySearchParamsSchema = z.object({
+const memorySearchParamsSchema = z.object({
   action: z.enum(['search', 'list', 'read', 'versions']),
   query: z.string().optional(),
   path: z.string().optional(),
@@ -42,9 +41,8 @@ export const memorySearchParamsSchema = z.object({
   cursor: z.string().optional(),
   limit: z.number().int().positive().max(100).optional(),
 });
-export type MemorySearchParams = z.infer<typeof memorySearchParamsSchema>;
 
-export const memoryWriteParamsSchema = z.object({
+const memoryWriteParamsSchema = z.object({
   op: z.enum([
     'append_index',
     'create_file',
@@ -67,7 +65,7 @@ export const memoryWriteParamsSchema = z.object({
   projectId: z.string().nullable().optional(),
   version: z.string().optional(),
 });
-export type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
+type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
 
 const CURSOR_PREFIX = 'memory-cursor:';
 
@@ -472,29 +470,4 @@ export function memoryDocumentStableId(scope: MemoryScope, relPath: string): str
     ]),
     'utf8',
   ).toString('base64url')}`;
-}
-
-export function parseMemoryDocumentStableId(
-  id: string,
-): MemoryScope & { relPath: string; docKey: string } {
-  if (!id.startsWith('mem_')) throw new HttpError(404, `memory ${id}`);
-  try {
-    const parsed = JSON.parse(Buffer.from(id.slice(4), 'base64url').toString('utf8')) as unknown;
-    if (!Array.isArray(parsed) || parsed.length !== 4) throw new Error('bad id');
-    const [teamId, projectId, agentId, relPath] = parsed as [
-      string,
-      string | null,
-      string | null,
-      string,
-    ];
-    const scope = { teamId, projectId, agentId };
-    return {
-      ...scope,
-      relPath: normalizeMemoryDocumentPath(relPath),
-      docKey: memoryDocKey(scope, relPath),
-    };
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(404, `memory ${id}`);
-  }
 }

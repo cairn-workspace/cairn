@@ -45,7 +45,6 @@ import { projectOfTodo, repoDirFor } from './git.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
-import { sweepAbandonedMemoryEditSteps } from './memory-edit-turns.js';
 import { sweepFailedRetries } from './needs-you.js';
 import {
   notificationAwayEventId,
@@ -662,7 +661,6 @@ export function createScheduler(
     fireDueChiefWakes(deps, now);
     releaseBlockedSteps(deps);
     if (!hostSettling) sweepStaleMachines(deps);
-    sweepAbandonedMemoryEditSteps(deps, now);
     sweepOverlongChiefTurns(deps, now, sleptSince);
     if (!hostSettling) {
       sweepAbandonedChiefSteps(deps, now);

@@ -50,7 +50,7 @@ function ftsTableState(sqlite: BetterSqlite3.Database): 'missing' | 'fts5' | 'wr
   return row.sql.toLowerCase().includes('using fts5') ? 'fts5' : 'wrong';
 }
 
-export function ensureMemoryFts(db: Db): void {
+function ensureMemoryFts(db: Db): void {
   const sqlite = sqliteOf(db);
   sqlite.exec(`CREATE TABLE IF NOT EXISTS memory_fts_meta (
     docKey text PRIMARY KEY NOT NULL,
@@ -87,7 +87,7 @@ export function ensureMemoryFts(db: Db): void {
   ensureCjkDualFts(sqlite);
 }
 
-export function memoryFtsTerms(text: string): string {
+function memoryFtsTerms(text: string): string {
   return tokenizeCjkBigrams(text).join(' ');
 }
 

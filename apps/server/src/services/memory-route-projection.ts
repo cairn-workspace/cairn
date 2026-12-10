@@ -2,7 +2,6 @@ import type { MemoryRecord } from '@cairn/shared';
 import type { Db } from '../db/client.js';
 import { listAllMemoryFiles, type MemoryDiskFile, type MemoryScope } from './memory-file-layout.js';
 import { reconcileMemoryFts } from './memory-index.js';
-import { migratedMemoryRowIds } from './memory-migrate-files.js';
 import { memoryDocumentStableId } from './memory-tools-vnext.js';
 
 export function memoryFileRecord(file: MemoryDiskFile): MemoryRecord {
@@ -32,10 +31,6 @@ export function listProjectedMemoryFiles(db: Db, dataDir: string, teamId: string
     .filter((file) => file.scope !== 'agent' && file.kind !== 'journal')
     .sort((a, b) => b.updatedAt - a.updatedAt || a.relPath.localeCompare(b.relPath))
     .map(memoryFileRecord);
-}
-
-export function unmigratedMemoryIds(dataDir: string, teamId: string): Set<string> {
-  return migratedMemoryRowIds(dataDir, teamId);
 }
 
 export function decodeProjectedMemoryId(

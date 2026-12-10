@@ -399,7 +399,7 @@ const FORBIDDEN_ONLINE_SCOPES: readonly string[] = ['system', 'prompt', 'system-
 
 const FORBIDDEN_ONLINE_PATH_RE = /(?:^|\/)(?:apps\/|packages\/|eval\/)|\.\./;
 
-export function assertOnlineCorrectionBoundary(scope: string, file?: string): void {
+function assertOnlineCorrectionBoundary(scope: string, file?: string): void {
   const normalizedScope = String(scope ?? '')
     .trim()
     .toLowerCase();

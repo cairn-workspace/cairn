@@ -82,8 +82,8 @@ export function listStoredMemoryEntries(
     .all();
 }
 
-export const MEMORY_INDEX_MAX_LINES = 200;
-export const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
+const MEMORY_INDEX_MAX_LINES = 200;
+const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 
 export interface InjectedMemory {
   id: string;

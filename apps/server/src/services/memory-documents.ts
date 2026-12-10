@@ -30,7 +30,7 @@ export type MemoryDocumentOwner = Pick<Row, 'teamId' | 'agentId' | 'projectId'> 
     teamScoped?: boolean;
     workerScope?: boolean;
   };
-export const MEMORY_DOCUMENT_OUTPUT_BYTES = 30 * 1024;
+const MEMORY_DOCUMENT_OUTPUT_BYTES = 30 * 1024;
 
 function namespace(db: Db | Tx, owner: MemoryDocumentOwner, scope: string, write = false) {
   const projectId = scope === 'team' ? null : scope;

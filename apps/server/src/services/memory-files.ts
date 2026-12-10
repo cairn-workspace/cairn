@@ -35,10 +35,7 @@ const fileMutexes = new Map<string, Promise<void>>();
 /**
  * Serialize async read-modify-write operations on the same memory file path (eta#1257).
  */
-export async function withMemoryFileMutex<T>(
-  fileKey: string,
-  fn: () => Promise<T> | T,
-): Promise<T> {
+async function withMemoryFileMutex<T>(fileKey: string, fn: () => Promise<T> | T): Promise<T> {
   const key = resolve(fileKey);
   const prev = fileMutexes.get(key) ?? Promise.resolve();
   let release!: () => void;
@@ -58,7 +55,7 @@ export async function withMemoryFileMutex<T>(
   }
 }
 
-export function memoryFileMutexKey(dataDir: string, scope: MemoryScope, relPath: string): string {
+function memoryFileMutexKey(dataDir: string, scope: MemoryScope, relPath: string): string {
   return resolve(memoryScopeRoot(dataDir, scope), relPath);
 }
 
