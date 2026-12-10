@@ -381,6 +381,31 @@ test('the decide step diffs shipped sources against the paginated stable-release
   assert.equal(first.changed, true);
 });
 
+test('shippedSourcesChanged treats a packages/oar-runtime/src-only diff as a shipped change', async (t) => {
+  const { shippedSourcesChanged } = await import('./ops/release-decide.mjs');
+  const root = makeTestTempDir('desktop-oar-diff-');
+  t.after(() => releaseTestTempDir(root));
+  const git = (...args) =>
+    execFileSync('git', Array.isArray(args[0]) ? args[0] : args, { cwd: root, encoding: 'utf8' });
+  git('init', '--quiet');
+  git('config', 'user.name', 'Release Test');
+  git('config', 'user.email', 'release@example.com');
+  mkdirSync(join(root, 'packages/oar-runtime/src'), { recursive: true });
+  writeFileSync(join(root, 'packages/oar-runtime/src/adapter.ts'), 'export const v = 1;\n');
+  git('add', 'packages/oar-runtime/src/adapter.ts');
+  git('commit', '--quiet', '-m', 'Initial OAR runtime');
+  git('tag', 'desktop-v0.1.1');
+
+  writeFileSync(join(root, 'packages/oar-runtime/src/adapter.ts'), 'export const v = 2;\n');
+  git('add', 'packages/oar-runtime/src/adapter.ts');
+  git('commit', '--quiet', '-m', 'OAR runtime fix only');
+  const sha = git('rev-parse', 'HEAD').trim();
+
+  const outcome = shippedSourcesChanged({ lastTag: 'desktop-v0.1.1', sha, git });
+  assert.equal(outcome.changed, true);
+  assert.deepEqual(outcome.files, ['packages/oar-runtime/src/adapter.ts']);
+});
+
 test('the migration smoke downloads the previous release through the same query', () => {
   const step = migrationJob.steps.find(
     (entry) => entry.name === 'Download the previous release for the migration smoke',

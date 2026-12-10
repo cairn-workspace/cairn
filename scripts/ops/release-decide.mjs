@@ -13,6 +13,7 @@ const SHIPPED_PATHS = [
   'apps/desktop',
   'apps/tsnet-sidecar',
   'packages/shared',
+  'packages/oar-runtime',
   'package.json',
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
