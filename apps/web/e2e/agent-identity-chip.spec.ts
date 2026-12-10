@@ -31,7 +31,7 @@ test.describe('agent mention in an old message (fixture, #741 gap 2)', () => {
     await stubDicebear(page);
   });
 
-  test('F-E5: a Coordinator agent mention is plain text, with no chip and no link', async ({ page }) => {
+  test('C16 F-E5: a Coordinator agent mention is plain text, with no chip and no link', async ({ page }) => {
     await page.goto(SCENARIO);
     await expect(page.getByTestId('home-c')).toBeVisible();
     const stream = page.getByTestId('chief-stream');

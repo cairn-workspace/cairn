@@ -27,7 +27,7 @@ spacing:
 
 # Cairn web design
 
-The single entry for UI work. `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide rendering this frontmatter on the real tokens (`src/styles/shadcn.css`); run `node scripts/design-rules-for.mjs <paths>` to print all applicable rules (`DESIGN.md` plus the touched surface files). Procedures live in three runbooks: `.agents/skills/design-cairn/SKILL.md` (UI brief & build workflow), `.agents/skills/options-prototype-cairn/SKILL.md` (grayscale options for owner pick), and `.agents/skills/cairn-design-review/SKILL.md` (read-only surface, diff & motion review). The machine-checked primitive manifest lives at `src/components/ui/INVENTORY.md`.
+The single entry for UI work. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Grayscale layout options for an owner pick: `.agents/skills/options-prototype-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
 
 ## Surfaces
 
@@ -47,17 +47,13 @@ The single entry for UI work. `/design.html` (`pnpm --filter @cairn/web dev`) is
 
 Scope: `apps/web/`
 
-Short, checkable rules for any change under `apps/web/`; name the ids you checked. Check: `M` an assertion or measurement, `G` an existing gate or test, `H` a human check against reference shots. A rule enters from a real audit finding or measured value and stays only while it changes output. Process rows live below; surface and shared rows live in `## Rules` under `apps/web/design/surfaces/` and print via `node scripts/design-rules-for.mjs <paths>`.
+A row stays only while it changes output. Its check names the test that carries its id, or `H` for a human check against screenshots.
 
 | Id | Rule | Check |
 |---|---|---|
-| P1 | Start from a reference: name the product/surface being matched and inspect it in the signed-in browser before code; the wrap-up shows a reference-versus-ours row per state. | H |
-| P2 | A feature touching a main surface (first run, Coordinator chat, thread list and sidebar, thread and review, settings) needs a page draft before code; backend-only and single-setting changes exempt. | H |
-| P3 | List component x state before coding: empty, loading, error, offline, slow network, rapid repeated input, long content, pending question, 390px, dark, transition; seed what the stack cannot produce. | H |
-| P4 | Drafts and fixtures use real copy and real-looking data, never lorem ipsum or `Item 1`. | H |
-| P5 | Fixture screenshots (`?scenario=`) are labelled as fixture evidence and never stand in for the live stack. | H |
-| P6 | Before code, the brief answers the design-cairn craft questions: what grows, which states, which finishing rules, which spec measures each answer. | H |
-| P7 | Accept visual changes by real rendered pixels (before/after screenshots and `test/anti-slop-foundations.test.ts`), never by computed styles or source reading alone. | M `test/anti-slop-foundations.test.ts`; G `visual-baseline-gate`; H |
+| P2 | A feature that changes a main surface (first run, Coordinator chat, sidebar, Worker view, inbox, settings) starts as a grayscale prototype the owner picks from; fixes and single settings are exempt. | H |
+| P3 | Acceptance covers every state a touched component can reach: empty, loading, failure, offline, rate-limited, long content, pending question, 390px and dark; seed what the stack cannot produce and label it fixture. Nothing scrolls sideways at 390px. | H |
+| P7 | Visual changes are accepted by real rendered pixels: before/after screenshots of the P3 states at 1440px and 390px in light and dark, never by computed styles or source reading alone. | H |
 
 ## Which component to use
 
@@ -80,25 +76,3 @@ Short, checkable rules for any change under `apps/web/`; name the ids you checke
 | Hover info bubble / divider | `components/ui/tooltip.tsx` / `components/ui/separator.tsx` | Do not use `<hr>` / `border-t` divs for a divider |
 | Shortcut hint chip | `tooltip.tsx` + `kbd.tsx` (`Kbd` inside `TooltipContent`) | Do not hand-write absolute positioning + show/hide; key caps in body text use `kbd.tsx` |
 | Toast / lightweight failure feedback | `toast.*` (`components/ui/toaster.tsx` at App root) | Do not swallow mutation errors; surfaces with an in-surface error canon keep going in-surface and do not stack toast |
-
-## Performance
-
-Cairn adopts [Core Web Vitals](https://web.dev/articles/vitals) per surface on the fixture stack, with `CLS = 0` on transient status/hints/validation/loading (`C34`) and zero main-thread long tasks `> 50 ms` while typing at reference CPU speed (`C36`), plus supporting `FCP` and `TTFB` reporting:
-
-| Metric | Cairn threshold | Spec |
-|---|---|---|
-| [LCP](https://web.dev/articles/lcp) | ≤ 2.5 s per surface & thread switch (`C37`) | `e2e/web-vitals-perf.spec.ts` |
-| [INP](https://web.dev/articles/inp) | ≤ 200 ms p98; pending state paints ≤ 200 ms on 400 ms slow network (`C35`); 0 typing tasks > 50 ms at reference CPU speed (`C36`); both budgets scale with the page's measured script throughput so a shared, slower runner does not report its own scheduling | `e2e/web-vitals-perf.spec.ts` |
-| [CLS](https://web.dev/articles/cls) | ≤ 0.1 per surface load (`C37`); `= 0` on transient hints/status (`C34`) | `e2e/web-vitals-perf.spec.ts`, `e2e/no-layout-shift.spec.ts` |
-
-## Adopted standards
-
-Prefer newcomer calm when standards conflict:
-
-| Standard | Surface scope | Enforcement |
-|---|---|---|
-| Vercel Web Interface Guidelines & Rauno `interfaces.rauno.me` | `foundation.md` (`C38`–`C42`, `C44`, `A7`, `T6`, `V31`) | `test/design-vocabulary-rules.test.ts`, `test/anti-slop-foundations.test.ts` |
-| W3C WCAG 2.2 AA (`target-size`, `focus`, dragging, `error`, `labels`) | `foundation.md` (`A3`, `A8`–`A10`), `settings.md` | `e2e/a11y-axe.spec.ts`, `e2e/providers-order.spec.ts`, `test/anti-slop-foundations.test.ts` |
-| Apple macOS HIG (window, menu, tray, notifications, offline) | `computers.md` (`V26`, `C45`) | `test/design-vocabulary-rules.test.ts`, `apps/desktop/scripts/app-menu.test.mjs` |
-| W3C `clreq` & Chinese Copywriting Guidelines (`T1`, `T7`) | `foundation.md`, `apps/web/src/i18n/en.ts` | `test/design-vocabulary-rules.test.ts`, `test/anti-slop-foundations.test.ts` |
-| Emil Kowalski & Jakub Krehel craft skills | `motion.md` (`V24`), `apps/web/src/` | `test/anti-slop-foundations.test.ts` |

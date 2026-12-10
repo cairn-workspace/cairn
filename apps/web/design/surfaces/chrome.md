@@ -2,14 +2,6 @@
 
 The global furniture every surface shares: buttons, the `SidePanel`, empty states, dialogs, menus, the ⌘K palette and the composer pickers. Rows, tabs, menus and empty states inside a side panel come from the tasks/sidebar family (`apps/web/design/surfaces/tasks.md`, `apps/web/design/surfaces/sidebar.md`).
 
-## Rules
-
-Scope: `apps/web/src/components/`, `apps/web/src/overlay/`, `apps/web/src/board/sidebar-project-menu`, `apps/web/src/board/task-move-menu`, `apps/web/e2e/menu-`
-
-| Id | Rule | Check |
-|---|---|---|
-| C48 | Desktop submenus use `DropdownMenuSub` with open/close hover delay and a pointer safe triangle so diagonal travel to the submenu does not dismiss it. | H |
-
 ## Buttons
 
 - Primary button: shadcn Button default tier, `primary` background, 8px radius (`rounded-lg` = `--radius-control`), 32px tall. `DIALOG_PRIMARY_BUTTON` in dialogs, forms and empty states uses the same 8px (`rounded-md`). Ochre is never the primary-button background (V5); one screen has one primary action (V6).

@@ -181,7 +181,7 @@ test('clicking a chip sends exactly its text as an owner message and the chips g
   await expectDraft(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBe('');
 });
 
-test('a pending question hides the suggested replies: the question card wins, even after the composer is typed in and cleared', async ({ page }) => {
+test('C33: a pending question hides the suggested replies: the question card wins, even after the composer is typed in and cleared', async ({ page }) => {
   await mockLive(page, state({ messages: [...TURN, pendingQuestion] }));
   await page.goto('/app');
   await expect(page.getByTestId('chief-stream').getByTestId('chief-question')).toBeVisible();

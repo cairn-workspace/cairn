@@ -202,7 +202,7 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('Rename edits the name in the row: Enter saves, Escape and an unchanged name do not', async ({
+test('C53: Rename edits the name in the row: Enter saves, Escape and an unchanged name do not', async ({
   page,
 }) => {
   const projects = [PROJECT, project('proj-2', 'dogfood-sandbox')];

@@ -15,41 +15,37 @@ const ids = (blocks) => blocks.flatMap((block) => block.rows.map((row) => row.id
 test('a Coordinator chat file gets the conversation, shared and process rows only', () => {
   const blocks = selectBlocks(['apps/web/src/chief/chief-question.tsx']);
   const got = ids(blocks);
-  for (const id of ['P1', 'P7', 'V3', 'V33', 'T8', 'C14', 'C11', 'A3', 'R1', 'T1']) {
+  for (const id of ['P2', 'P7', 'V3', 'V33', 'T4', 'C14', 'C11', 'A3', 'P3', 'T1']) {
     assert.ok(got.includes(id), `${id} should apply to apps/web/src/chief/`);
   }
-  for (const id of ['C20', 'C22', 'C48', 'L1', 'L9', 'C9', 'V26']) {
+  for (const id of ['C20', 'C22', 'L2', 'L9', 'C9']) {
     assert.ok(!got.includes(id), `${id} should not apply to apps/web/src/chief/`);
   }
 });
 
 test('a settings file gets the settings rows and not the conversation ones', () => {
   const got = ids(selectBlocks(['apps/web/src/resources/providers-page.tsx']));
-  for (const id of ['C20', 'C22', 'V5', 'T4', 'P3', 'P7', 'T8', 'V33']) {
+  for (const id of ['C20', 'C22', 'V5', 'T4', 'P3', 'P7', 'V33']) {
     assert.ok(got.includes(id), `${id} missing`);
   }
-  for (const id of ['C8', 'C14', 'C16', 'C48', 'L1', 'C9']) {
+  for (const id of ['C14', 'C16', 'L2', 'C9']) {
     assert.ok(!got.includes(id), `${id} leaked`);
   }
 });
 
-test('menu and overlay files get chrome rule C48', () => {
-  for (const file of [
-    'apps/web/src/components/menu-keys.tsx',
-    'apps/web/src/board/sidebar-project-menu.tsx',
-  ]) {
-    const got = ids(selectBlocks([file]));
-    assert.ok(got.includes('C48'), `C48 should apply to ${file}`);
-  }
+test('menu and overlay files get the shared rows and no surface rows', () => {
+  const got = ids(selectBlocks(['apps/web/src/components/menu-keys.tsx']));
+  assert.ok(got.includes('V3') && got.includes('A3'));
+  assert.ok(!got.includes('C14') && !got.includes('L2') && !got.includes('C20'));
 });
 
-test('a sidebar file gets the L rows; a tray file gets V26', () => {
+test('a sidebar file gets the L rows; a tray file gets only the shared rows', () => {
   const sidebar = ids(selectBlocks(['apps/web/src/board/sidebar.tsx']));
-  assert.ok(sidebar.includes('L1') && sidebar.includes('L9'));
+  assert.ok(sidebar.includes('L2') && sidebar.includes('L9'));
   assert.ok(!sidebar.includes('C14'));
   const tray = ids(selectBlocks(['apps/web/src/tray/tray-page.tsx']));
-  assert.ok(tray.includes('V26'));
-  assert.ok(!tray.includes('L1') && !tray.includes('C14'));
+  assert.ok(tray.includes('V3'));
+  assert.ok(!tray.includes('L2') && !tray.includes('C14'));
 });
 
 test('a file outside apps/web selects nothing', () => {
@@ -71,7 +67,7 @@ test('every Scope prefix is live and the CLI prints rows for a chief path', () =
   const out = run('apps/web/src/chief/chief-question.tsx');
   assert.match(out, /C14/);
   assert.match(out, /V3/);
-  assert.doesNotMatch(out, /\| C20 \||\| C22 \||\| L1 \|/);
+  assert.doesNotMatch(out, /\| C20 \||\| C22 \||\| L2 \|/);
   const empty = run('apps/daemon/src/runner.ts');
   assert.match(empty, /No design rules scoped to/);
 });

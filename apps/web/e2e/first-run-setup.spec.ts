@@ -207,7 +207,7 @@ async function open(page: Page, world: World, path = '/app') {
 
 const fresh = (): World => ({ projects: [], bound: true, rules: [], patches: [] });
 
-test('a team with no projects lands on the setup page, and confirming saves the Coordinator rule only and opens the conversation', async ({ page }) => {
+test('C9: a team with no projects lands on the setup page, and confirming saves the Coordinator rule only and opens the conversation', async ({ page }) => {
   const world = fresh();
   await open(page, world);
   const setup = page.getByTestId('first-run-setup');

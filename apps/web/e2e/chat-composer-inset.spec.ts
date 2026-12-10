@@ -168,7 +168,7 @@ for (const mask of MASK_CASES) {
         deviceScaleFactor: mask.dpr,
       });
 
-      test('the list fades softly at both edges and shares the composer column', async ({ page }) => {
+      test('C50: the list fades softly at both edges and shares the composer column', async ({ page }) => {
         const { state, scope } = await open(page, surface);
         await sendAndReply(page, scope, state, REPLY);
         await expect(scope.getByText(REPLY, { exact: true })).toBeVisible();

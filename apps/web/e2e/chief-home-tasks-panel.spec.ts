@@ -976,7 +976,7 @@ test('a schedule deleted while its editor is open says so and cannot be saved', 
   await expect(panel(page).locator('[data-slot="schedule-row"]')).toHaveCount(0);
 });
 
-test('the loading skeleton has the shape of the list, so nothing moves when the tasks arrive', async ({ page }) => {
+test('A4: the loading skeleton has the shape of the list, so nothing moves when the tasks arrive', async ({ page }) => {
   const tasks = ['A', 'B', 'C'].map((title, n) =>
     taskEntry({ id: `todo-${n}`, title, seqNum: n + 1, section: 'working' }),
   );
@@ -1012,7 +1012,7 @@ test('the Made skeleton cards sit where the cards land', async ({ page }) => {
 });
 
 for (const outcome of ['lands', 'fails'] as const) {
-  test(`Mark done moves the row before the server answers, and ${outcome === 'lands' ? 'keeps it there' : 'puts it back with an error when the request fails'}`, async ({
+  test(`C24: Mark done moves the row before the server answers, and ${outcome === 'lands' ? 'keeps it there' : 'puts it back with an error when the request fails'}`, async ({
     page,
   }) => {
     const review = taskEntry({ id: 'todo-1', title: 'Fold finished turns', phase: 'confirm', section: 'needs_input' });

@@ -8,7 +8,6 @@ description: Spin up an isolated scratch live stack (ephemeral ports in ports.js
 Spins up an isolated Hono + Vite dev stack (ephemeral loopback ports in `<worktree>/.claude/verify-run/ports.json`, fresh scratch SQLite DB, auto-logged-in owner), runs Playwright probes without `?scenario=`, and writes evidence under the main checkout `.claude/verify-evidence/`.
 
 - Feature entry points and states live in `features/` recipes and `vp-registry.json`.
-- Control Glass journeys: `.cursor/skills/verify-cairn/RUNBOOK.md` and `node .cursor/skills/verify-cairn/scripts/glass.mjs`.
 - Released desktop regressions: [post-install-regressions.md](post-install-regressions.md) (checked by `scripts/smoke/post-install.mjs`).
 
 ## Stack & worktree discipline
@@ -50,7 +49,7 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
 
 ## UI reference comparison
 
-Rules: `node scripts/design-rules-for.mjs <paths>`; brief/table: `.claude/skills/design-cairn/RUNBOOK.md`.
+Rules: `node scripts/design-rules-for.mjs <paths>`; the state matrix is `P3` in `apps/web/DESIGN.md`.
 Capture live/seeded states at 1440 and 390 (light and dark), include ~400ms slow-network and 50ms rapid-repeat checks, montage side-by-side (`magick montage <ref> <ours> -tile 2x1 -geometry 1000x+8+8 <state>-compare.png`), and judge each pair in one sentence.
 
 ## Production checks
@@ -60,4 +59,4 @@ Production (`tw-dev`) is read-only: confirm deployed SHA via `node scripts/ops/a
 ## Helpers
 
 `scripts/vp.mjs` (CLI entry) | `scripts/launch.mjs` | `scripts/doctor.mjs` | `scripts/drive.mjs` | `scripts/drive-agent-passages.mjs` | `scripts/cleanup.mjs`.
-For fixture/visual regression, run targeted specs under `apps/web` e2e instead of this skill.
+For fixture UI checks, run targeted specs under `apps/web` e2e instead of this skill.

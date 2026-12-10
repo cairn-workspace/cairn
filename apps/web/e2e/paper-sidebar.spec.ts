@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn-theme', 'light'));
 });
 
-test('brand row, Coordinator, projects and footer stack top to bottom in a 220px sidebar', async ({ page }) => {
+test('L9: brand row, Coordinator, projects and footer stack top to bottom in a 220px sidebar', async ({ page }) => {
   await page.goto('/app?scenario=01');
   const aside = sidebar(page);
   expect(await aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(220);
@@ -69,7 +69,7 @@ test('`Coordinator` opens the home view and keeps the scenario', async ({ page }
   await expect(page.getByTestId('home-c')).toBeVisible();
 });
 
-test('active row = sidebar-active fill, no ring', async ({ page }) => {
+test('L7: active row = sidebar-active fill, no ring', async ({ page }) => {
   await page.goto('/app?scenario=01');
   await expect(
     page.locator('aside [data-slot="sidebar-nav-row"]').first(),
@@ -95,7 +95,7 @@ test('active row = sidebar-active fill, no ring', async ({ page }) => {
   expect(m.ring).toBe('none');
 });
 
-test('project rows carry a neutral glyph, no colored tile and no count', async ({ page }) => {
+test('L2 L3: project rows carry a neutral glyph, no colored tile and no count', async ({ page }) => {
   await page.goto('/app?scenario=board-repos');
   const rows = page.locator('[data-slot="sidebar-project-row"]');
   await expect(rows).toHaveCount(3);

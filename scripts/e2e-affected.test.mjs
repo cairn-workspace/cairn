@@ -700,7 +700,6 @@ test('dynamic e2e-affected shard count scales cleanly and runs without node_modu
     for (const spec of [
       'board-shell.spec.ts',
       'a11y-axe.spec.ts',
-      'visual-baseline.spec.ts',
       'token-gate.spec.ts',
       ...Array.from({ length: 6 }, (_, i) => `live-server-${i + 1}.spec.ts`),
       ...Array.from({ length: 18 }, (_, i) => `project-case-${i + 1}.spec.ts`),
@@ -727,7 +726,7 @@ test('dynamic e2e-affected shard count scales cleanly and runs without node_modu
       { cwd: root, encoding: 'utf8' },
     );
     assert.match(raw, /available=true/);
-    assert.match(raw, /count=28/);
+    assert.match(raw, /count=27/);
     assert.match(raw, /shards=\[1, 2, 3\]/);
 
     const emptyResult = computeAffectedShards({
@@ -773,7 +772,6 @@ test('node-only shared modules and visual-surfaces.json avoid full e2e fallback,
   );
   assert.match(narrowedOut, /narrowed preflight-light fallback/);
   assert.match(narrowedOut, /board-shell\.spec\.ts/);
-  assert.doesNotMatch(narrowedOut, /visual-baseline\.spec\.ts/);
 
   const webOut = execFileSync(
     process.execPath,

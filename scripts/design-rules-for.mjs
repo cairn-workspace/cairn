@@ -5,8 +5,7 @@
 //        node scripts/design-rules-for.mjs C14 V3         (look up ids)
 // A rule row lives in the `## Rules` section of `apps/web/DESIGN.md` or one
 // `apps/web/design/surfaces/*.md`; the section's `Scope:` line lists the
-// repo-relative path prefixes that load it. Terms live in
-// Paste the output into UI briefs.
+// repo-relative path prefixes that load it.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';

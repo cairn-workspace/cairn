@@ -21,7 +21,7 @@ for (const viewport of [
   test.describe(`narrow shell at ${viewport.width}`, () => {
     test.use({ viewport });
 
-    test('floating top controls replace the header bar', async ({ page }) => {
+    test('C13: floating top controls replace the header bar', async ({ page }) => {
       await page.goto(HOME);
       await expect(page.getByTestId('home-c-pane-buttons')).toHaveCount(0);
       const menu = await box(page, 'narrow-menu');

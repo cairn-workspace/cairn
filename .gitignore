@@ -104,8 +104,6 @@ apps/web/.design-sync/.cache/
 apps/web/.design-sync/learnings/
 apps/web/.design-sync/node_modules
 
-apps/web/e2e/*-snapshots/*-darwin.png
-apps/web/e2e/*-snapshots/*-win32.png
 
 # PR screenshot job artefacts
 .astro

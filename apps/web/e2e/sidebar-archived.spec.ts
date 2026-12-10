@@ -42,7 +42,7 @@ async function chooseFilter(page: Page, label: '进行中' | '已归档' | '全�
   await expect(page.getByRole('menu')).toHaveCount(0);
 }
 
-test('the filter starts on active and lists archived projects, groups included', async ({
+test('L5: the filter starts on active and lists archived projects, groups included', async ({
   page,
 }) => {
   await open(page);

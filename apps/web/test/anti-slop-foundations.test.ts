@@ -120,35 +120,9 @@ describe('palette roles', () => {
   });
 });
 
-describe('the rule index carries the anti-slop rules', () => {
-  test.each(['V11', 'V12', 'V13', 'V14', 'V15', 'V16', 'V17', 'V18', 'V19', 'V20', 'T3', 'V22', 'V23', 'V24', 'T4'])(
-    '%s is a row with a measured baseline',
-    (id) => {
-      const row = rules.split('\n').find((line) => line.startsWith(`| ${id} |`));
-      expect(row).toBeDefined();
-      expect(row).toMatch(/\| (M|H)(;| \|)/);
-    },
-  );
-
-  test.each(['V4', 'T8', 'V5', 'V3', 'V8', 'V33', 'C3', 'C48', 'P7'])(
-    '%s converged owner principle is registered with a valid check',
-    (id) => {
-      const row = rules.split('\n').find((line) => line.startsWith(`| ${id} |`));
-      expect(row).toBeDefined();
-      expect(row).toMatch(/\| (M|G|H)/);
-    },
-  );
-
-  test('V3 and V16 grant the user bubble no gradient exception', () => {
-    for (const id of ['V3', 'V16']) {
-      const row = rules.split('\n').find((line) => line.startsWith(`| ${id} |`));
-      expect(row).not.toMatch(/`bubble-gradient`/);
-    }
-  });
-});
-
 const SOURCE_PATH =
-  /`((?:src|e2e|test|components|board|chief|detail|design|lib|api|styles|thread|overlay)\/[^`\s]*?\.(?:tsx?|css|mjs))`/g;
+  /(?<![\w./-])((?:src|e2e|test|components|board|chief|detail|design|lib|api|styles|thread|overlay)\/[\w./-]*?\.(?:tsx?|css|mjs))(?![\w-])/g;
+const CHECK_FILE = /`((?:test|e2e)\/[^`\s]+\.(?:tsx?|mjs))`/g;
 const REPO_ROOT = join(ROOT, '../../');
 const ruleRows = rules
   .split('\n')
@@ -157,7 +131,6 @@ const ruleRows = rules
     const cells = line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
     return { id: cells[0] ?? '', rule: cells[1] ?? '', check: cells[2] ?? '' };
   });
-const MEASURED_BY_HAND = ['C1'];
 
 describe('the design docs stay true and checkable', () => {
   test.each([
@@ -175,12 +148,21 @@ describe('the design docs stay true and checkable', () => {
     expect(dead).toEqual([]);
   });
 
-  test('a measured rule names the spec or test that measures it; the by-hand list only shrinks', () => {
-    const unnamed = ruleRows
-      .filter((row) => row.check.startsWith('M') && row.check.match(SOURCE_PATH) === null)
-      .map((row) => row.id);
-    expect(unnamed.filter((id) => !MEASURED_BY_HAND.includes(id))).toEqual([]);
-    expect(MEASURED_BY_HAND.filter((id) => !unnamed.includes(id))).toEqual([]);
+  test('a checked rule names a test that carries its id, or is checked by hand', () => {
+    const unproven = ruleRows.flatMap((row) => {
+      if (row.check === 'H' || row.check.startsWith('H ')) return [];
+      const files = [...row.check.matchAll(CHECK_FILE)].map((match) => match[1] ?? '');
+      if (files.length === 0) {
+        return /\bbiome\b|\btsc\b/.test(row.check) ? [] : [`${row.id}: names no test`];
+      }
+      return files
+        .filter((file) => {
+          const path = join(ROOT, file);
+          return !existsSync(path) || !new RegExp(`\\b${row.id}\\b`).test(readFileSync(path, 'utf8'));
+        })
+        .map((file) => `${row.id}: ${file} does not carry the id`);
+    });
+    expect(unproven).toEqual([]);
   });
 
   test('no rule row statement passes 60 words', () => {

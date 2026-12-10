@@ -2,7 +2,7 @@
 
 `apps/web` is the shared user interface for browser/PWA and the desktop shell. It is a React SPA backed by the server API and realtime invalidation; it is not a separate product with its own business state.
 
-Before editing `src/`: read `apps/web/DESIGN.md` and run `node scripts/design-rules-for.mjs <paths>`; check `CONTEXT.md` for copy register. `/design.html` is the living style guide.
+Before editing `src/`: read `apps/web/DESIGN.md` (tokens, component table, process rows `P2`/`P3`/`P7`) and run `node scripts/design-rules-for.mjs <paths>` for the rows that apply. Copy uses the `CONTEXT.md` words; `test/design-vocabulary-rules.test.ts` fails on its Avoid terms.
 
 ## Loading model
 
@@ -22,5 +22,3 @@ State ownership:
 ## Performance and accessibility
 
 Performance is part of the surface contract. Keep the initial bundle small, lazy-load heavy viewers, avoid layout shift, and preserve typing responsiveness. Accessibility is not a post-pass: semantic controls, focus visibility, keyboard paths, target size and reduced-motion behavior are required when the component is built.
-
-Visual acceptance uses real rendered pixels. Unit tests and computed-style assertions can support that, but they do not replace before/after screenshots for visual changes.

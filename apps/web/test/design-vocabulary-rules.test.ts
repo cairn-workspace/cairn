@@ -136,3 +136,31 @@ describe('C55 citation label', () => {
     expect(citationLabel('https://example.com/a')).toBe('example.com/a');
   });
 });
+
+describe('T5 copy register', () => {
+  const context = readFileSync(join(WEB, '..', '..', 'CONTEXT.md'), 'utf8');
+  const avoid = context
+    .split('\n')
+    .filter((line) => line.startsWith('| ') && !line.startsWith('|---'))
+    .flatMap((line) => {
+      const cells = line.split('|').map((cell) => cell.trim());
+      const last = cells.at(-2) ?? '';
+      return [...last.matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? '');
+    })
+    .filter((term) => /[\u4e00-\u9fff]/.test(term));
+  const pattern = (term: string) =>
+    term.startsWith('/')
+      ? new RegExp(term.slice(1, term.lastIndexOf('/')))
+      : new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+  test('no Chinese UI string uses a term the CONTEXT.md Avoid columns list', () => {
+    expect(avoid.length).toBeGreaterThan(20);
+    const hits = sources
+      .filter(({ path }) => /\.tsx?$/.test(path) && !path.includes('/fixtures/'))
+      .flatMap(({ path, text }) =>
+        avoid.filter((term) => pattern(term).test(text)).map((term) => `${path}: ${term}`),
+      );
+    expect(hits).toEqual([]);
+  });
+});
+

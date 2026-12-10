@@ -322,8 +322,8 @@ function instrument(require) {
   }
 
   // Only `to.have.css` (toHaveCSS) needs the _expect channel: it is the one
-  // web-first matcher whose received value — the current computed CSS — is the
-  // "new measured" side of a visual baseline and is not visible to the
+  // web-first matcher whose received value — the current computed CSS — is
+  // the measured side of the assertion and is not visible to the
   // assertion wrapper (which sees the Locator, not the resolved style). The
   // other web-first matchers (toBeVisible, toHaveCount, toHaveText, …) are
   // behavioral and already captured pass/fail by the assertion layer, so

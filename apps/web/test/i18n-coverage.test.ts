@@ -153,7 +153,7 @@ const files = sourceFiles(SRC).filter(
 );
 const all = files.flatMap((f) => scanFile(f, SRC));
 
-describe('CJK coverage against the en dict', () => {
+describe('T1 CJK coverage against the en dict', () => {
   it('no CJK survives in JSX text (unwrapped render sites)', () => {
     const jsx = all.filter((f) => f.kind === 'jsx-text');
     expect(jsx.map((f) => `${f.rel}: ${f.text}`)).toEqual([]);

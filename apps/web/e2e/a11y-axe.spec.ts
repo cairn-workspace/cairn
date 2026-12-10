@@ -8,7 +8,7 @@ test.describe.configure({ mode: 'parallel' });
 
 for (const theme of ['light', 'dark'] as const) {
   for (const p of PAGES) {
-    test(`axe: ${p.name} (${theme})`, async ({ page }) => {
+    test(`A3 axe: ${p.name} (${theme})`, async ({ page }) => {
       await page.addInitScript((t) => localStorage.setItem('cairn-theme', t), theme);
       // Reduced motion ends the dialog fade/zoom keyframes at once (motion.css),
       // so color-contrast reads final colours; settleTransitions below covers

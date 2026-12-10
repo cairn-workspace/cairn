@@ -70,7 +70,7 @@ test('with no group set the projects are flat and no group header exists', () =>
   expect(names(layout.ungrouped)).toEqual(['cairn', 'dogfood-sandbox']);
 });
 
-test('ungrouped projects come first, then each group in name order', () => {
+test('L5: ungrouped projects come first, then each group in name order', () => {
   const layout = sidebarProjects([
     project('site', { group: 'Side' }),
     project('cairn'),

@@ -8,7 +8,7 @@ Scope: `apps/web/src/board/first-run-`, `apps/web/e2e/first-run-`
 
 | Id | Rule | Check |
 |---|---|---|
-| C9 | First run is a setup page before the first project: two live-status steps (models, confirm settings) that cannot be skipped, plus on a Mac app a skippable third (allow this Mac), closing into the conversation. | G `e2e/first-run-setup.spec.ts`, `e2e/first-run-checklist.spec.ts` |
+| C9 | First run is a setup page before the first project: two live-status steps (models, confirm settings) that cannot be skipped, plus on a Mac app a skippable third (allow this Mac), closing into the conversation. | G `e2e/first-run-setup.spec.ts` |
 
 Two steps with live status, and a third on a Mac:
 

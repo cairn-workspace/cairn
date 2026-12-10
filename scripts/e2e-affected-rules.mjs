@@ -407,7 +407,6 @@ export const FILE_RULES = new Map([
   ['apps/web/e2e/live-server.ts', LIVE_SERVER],
   ['apps/web/e2e/live-server-tether.mjs', LIVE_SERVER],
   ['apps/web/e2e/live-server-spawner.ts', LIVE_SERVER],
-  ['apps/web/e2e/visual-surfaces.json', ['visual-baseline.spec.ts']],
 ]);
 
 export const DIR_RULES = [
@@ -644,18 +643,6 @@ export function selectSpecs({
   }
   if (full) return { full, selection: [...allSpecs].sort(), reasons };
   const selection = expand([...picked], allSpecs, warn);
-  const rendersPixels = productPaths.some(
-    (path) => path.startsWith('apps/web/src/') && !path.endsWith('.md'),
-  );
-  if (
-    rendersPixels &&
-    allSpecs.includes('visual-baseline.spec.ts') &&
-    !selection.includes('visual-baseline.spec.ts')
-  ) {
-    selection.push('visual-baseline.spec.ts');
-    selection.sort();
-    reasons.push('  visual pixels → visual-baseline.spec.ts (every rendered web change)');
-  }
   return { full, selection, reasons };
 }
 

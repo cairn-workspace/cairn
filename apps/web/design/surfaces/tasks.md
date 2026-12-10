@@ -1,6 +1,6 @@
 # Tasks panel and task thread
 
-The right-hand Tasks panel (the `任务` button), the task thread panel it opens, and the task detail page. Reference shots: t3code and Amp and the Claude Duet frames in Claude.ai and Claude Duet.
+The right-hand Tasks panel (the `任务` button) and the Worker view it opens. Reference shots: t3code and Amp and the Claude Duet frames in Claude.ai and Claude Duet.
 
 ## Rules
 
@@ -16,14 +16,7 @@ Scope: `apps/web/src/board/tasks-`, `apps/web/src/board/task-`, `apps/web/src/bo
 - Tabs & schedules: plain ink labels 进行中, 接下来, 定时, 已完成 without counts (/app?pane=tasks&tab=scheduled); scheduled row menu offers 打开任务, 立即运行, 暂停定时, 编辑, 删除…, plus 新建定时.
 - Inline add (board/tasks-add-input.tsx): + toggles inline --radius-tile composer (添加任务…, 添加并开始 / 添加到待开始 / 先放待开始, tasks-add-defer), posting to POST /api/projects/:id/todos.
 
-## Task thread panel
+## Task (Worker) view
 
-- Shell & Head (board/side-chat.tsx): 68px single-row head with 36px back chevron, 24px project tile, title, taskStatusInk summary (· n 条更新, 准备开工, 运行中), and … menu (完成, 重命名, 计划, 决定与更新, 移到项目, 路由覆盖, 运行记录).
-- Docking (>1100px): opens docked beside conversation instead of replacing Tasks panel (SidePanel docked, collapse via ChevronsRight / 收起, dockedThreadLayout).
-- Body & WorkTrace: reuses Coordinator bubble & markdown system (来源 Coordinator 编排会话, 在主对话中查看, ThreadUpdatesBlock, C14, 13:26 · 运行在 studioMac 上). Tool steps fold into WorkTrace; while running (>= 5s), TaskLiveRow shows monochrome typing-dot + timer (or queue-blocked NoticeLine). Background subagents summarize in agent-todo rows (后台 <description>).
-- Code changes & Composer: diffs stay behind 更多操作… -> 看代码改动 (TraceCard, 改动 n 个文件 +n -n, 全部展开, never auto-appended under every reply). Bottom composer (detail/composer.tsx, chief/composer-surface.tsx) offers model picker (PUT /api/todos/:id/model) and context actions (board/thread-actions.tsx: 批准计划, 查看计划, 开始, 重试, or archived bar 这个任务已归档。取消归档后才能发消息。).
-
-## Task detail & Engine run
-
-- Detail header: 44px Amp-style single line (back, project tile + name + #seq in ink-3, 15px/600 title). Split right pane (RightPane, DocPane, PaneTitle, PaneViewButtons, PaneSections) uses flat --background separated by a left --border hairline.
-- Engine run (board/engine-run-view.tsx, board/engine-run.ts, apps/daemon/AGENTS.md): live engine transcript view (之前的 n 步, 允许这一次 / 拒绝, 原始输出, 接管 / 交还, metadata 引擎, 时长, 花费) using text-code and DialogShell.
+- An opened task replaces the Tasks list in the right pane (`?pane=tasks&task=<id>`): `board/task-stream-view.tsx` shows back, title, status chip and the run-trace link, then the Worker stream (`oar/worker-stream-panel.tsx`, `displayMode="worker"`) and its composer, which steers the live run (`POST /api/oar/sessions/:id/input`).
+- The full-page Worker view is `/oar/sessions/:sessionId` (`oar/worker-stream-page.tsx`).

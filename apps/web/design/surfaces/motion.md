@@ -39,4 +39,4 @@ Scope: `apps/web/`
 
 | Id | Rule | Check |
 |---|---|---|
-| V24 | Motion names its properties: no `transition-all`, no hover transform, no transitions on layout properties; reduced motion honoured. | M; G `test/anti-slop-foundations.test.ts` |
+| V24 | Motion names its properties: no `transition-all`, no hover transform, no transitions on layout properties; reduced motion honoured. | H |

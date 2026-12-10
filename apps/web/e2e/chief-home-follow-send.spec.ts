@@ -62,7 +62,7 @@ const messageOf = (page: Page, text: string) =>
     .getByTestId('chief-msg')
     .filter({ has: page.getByText(text, { exact: true }) });
 
-test('a sent message scrolls into view even when the reader was scrolled up', async ({ page }) => {
+test('C18: a sent message scrolls into view even when the reader was scrolled up', async ({ page }) => {
   const history = await mockSlowSend(page);
   await page.goto('/app');
   await expect(row(page, 'answer 249')).toBeInViewport();
