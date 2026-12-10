@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 // What an OAR runner loads from its own tree at run time. @botiverse/oar is the runner's OAR
 // dependency: deploying it brings in the runtime SDKs that OAR ships as optional dependencies.
@@ -36,7 +36,15 @@ export function resolveRunnerRuntime(runnerDir) {
     ['--input-type=module', '-e', RESOLVE_LIKE_CLI, JSON.stringify(RUNNER_RUNTIME_ENTRIES)],
     { cwd: dirname(cli), encoding: 'utf8' },
   );
-  if (child.status !== 0) throw new Error(`resolving from ${cli} failed: ${child.stderr.trim()}`);
+  if (child.error) {
+    throw new Error(`resolving from ${cli} failed: ${child.error.message}`);
+  }
+  if (child.status !== 0) {
+    const detail =
+      (child.stderr ?? '').trim() ||
+      (child.signal ? `terminated by ${child.signal}` : `exit ${child.status}`);
+    throw new Error(`resolving from ${cli} failed: ${detail}`);
+  }
   const answers = JSON.parse(child.stdout);
   const entries = {};
   const problems = [];
@@ -60,7 +68,16 @@ export function resolveRunnerRuntime(runnerDir) {
   return entries;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return import.meta.filename === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   const args = process.argv.slice(2);
   if (args.length !== 1) {
     console.error('usage: check-runner-runtime.mjs <runner dir>');

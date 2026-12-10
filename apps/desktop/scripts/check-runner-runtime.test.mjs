@@ -102,6 +102,21 @@ test('the runtime gate accepts a staged OAR runner reached through a symlink', (
   assert.equal(result.status, 0, `a symlinked OAR runner failed: ${result.stderr.trim()}`);
 });
 
+test('the runtime gate runs and fails non-zero when invoked through a symlinked script path', (t) => {
+  const gate = join(import.meta.dirname, 'check-runner-runtime.mjs');
+  const runner = stageOarRunner(t);
+  rmSync(join(runner, 'node_modules/@botiverse/oar'), { recursive: true });
+  const scriptLink = join(dirname(runner), 'check-runner-runtime-link.mjs');
+  symlinkSync(gate, scriptLink);
+  const result = runGate(scriptLink, runner);
+  assert.equal(
+    result.status,
+    1,
+    `symlinked check-runner-runtime.mjs did not reject a runner missing @botiverse/oar: status=${result.status} stdout=${result.stdout}`,
+  );
+  assert.ok(result.stderr.includes('@botiverse/oar'), result.stderr);
+});
+
 test('the runtime gate rejects a runner without OAR or without the Pi entry OAR spawns', (t) => {
   const gate = join(import.meta.dirname, 'check-runner-runtime.mjs');
   for (const [entry, removed] of [
