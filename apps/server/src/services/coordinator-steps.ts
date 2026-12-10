@@ -19,6 +19,7 @@ import {
   TURN_STATE_OPEN,
   turnStateDelta,
 } from '@cairn/shared';
+import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, asc, desc, eq, inArray, isNull, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { runAfterCommit } from '../db/commit-effects.js';
@@ -35,7 +36,7 @@ import {
   tokenUsage,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { emitRuntimeStepSpan } from '../runtime-otel.js';
+import { emitLangfuseScore, emitRuntimeStepSpan } from '../runtime-otel.js';
 import {
   antigravitySubscriptionAllowsRunner,
   enabledAntigravitySubscriptionId,
@@ -777,6 +778,24 @@ export function finishCoordinatorTurn(
   runAfterCommit(deps, 'emitRuntimeStepSpan', () =>
     emitRuntimeStepSpan(db, stepRow.id, process.env, observation),
   );
+  if (outcome.status === 'success') {
+    runAfterCommit(deps, 'emitLangfuseScore', () =>
+      emitLangfuseScore({
+        traceId: otlpTraceIdOfStep({ kind: 'chief', buildId: stepRow.buildId, stepId: stepRow.id }),
+        name: 'turn_completed',
+        value: 1,
+      }),
+    );
+  } else if (outcome.status === 'stopped' && !endedToReadMessage) {
+    runAfterCommit(deps, 'emitLangfuseScore', () =>
+      emitLangfuseScore({
+        traceId: otlpTraceIdOfStep({ kind: 'chief', buildId: stepRow.buildId, stepId: stepRow.id }),
+        name: 'user_interrupt',
+        value: 0,
+        ...(outcome.errorMessage ? { comment: outcome.errorMessage } : {}),
+      }),
+    );
+  }
 }
 
 function turnErrorFacts(

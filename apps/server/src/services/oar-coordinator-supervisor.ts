@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { McpServer, RawEvent, Runtime } from '@cairn/oar-runtime';
 import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
+import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { PromptReanchorTracker, splitCoordinatorPrompt } from '../coordinator/prompt-split.js';
@@ -8,6 +9,7 @@ import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, chiefTurnUsage, session, tokenUsage } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { emitLangfuseScore } from '../runtime-otel.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
 import { readMemoryDocument } from './memory-files.js';
@@ -639,6 +641,18 @@ export class OarCoordinatorSupervisor {
             },
             'Anthropic thinking signature mismatch on resumed session; opening fresh native session with bounded handoff',
           );
+          if (input.messageId !== undefined) {
+            emitLangfuseScore({
+              traceId: otlpTraceIdOfStep({
+                kind: 'chief',
+                buildId: managed.threadId,
+                stepId: input.messageId,
+              }),
+              name: 'turn_retry',
+              value: 0,
+              ...(terminalError !== undefined ? { comment: terminalError } : {}),
+            });
+          }
           await managed.live.dispose().catch(() => {});
           const appendSystemPrompt = await this.loadAppendSystemPrompt({
             teamId: managed.teamId,

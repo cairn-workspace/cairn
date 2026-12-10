@@ -9,6 +9,7 @@ import {
   redactSecrets,
   THREAD_REPORT_LINE_MAX,
 } from '@cairn/shared';
+import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
+import { emitLangfuseScore } from '../../runtime-otel.js';
 import { deadEndBlocker } from '../blockers.js';
 import { existingCoordinatorThread } from '../chief-rows.js';
 import {
@@ -477,6 +479,16 @@ export function recoverGateWake(
   )
     return;
   if (match[4] === '0') {
+    emitLangfuseScore({
+      traceId: otlpTraceIdOfStep({
+        kind: 'chief',
+        buildId: failedStep.buildId,
+        stepId: failedStep.id,
+      }),
+      name: 'turn_retry',
+      value: 0,
+      comment: `gate_wake_retry:${record.phase}`,
+    });
     deps.db.transaction(() => {
       const retryId = enqueueGateWake(deps, thread.id, record, true, newRecordId(), report);
       const row = deps.db.select().from(todo).where(eq(todo.id, record.id)).get();
