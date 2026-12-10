@@ -1,0 +1,976 @@
+#!/usr/bin/env node
+
+// Hot runner installs are stamped above the published self-update feed. The runner has no
+// service-neutral env switch to disable self-update; because 0.2.0-hot.<sha7> is newer than
+// the feed's 0.1.1271, syncBaseBinaryOverride clears the old slot at boot and keeps this base.
+import { spawn } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, posix, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const FEED_LATEST_VERSION = '0.1.1271';
+const DEFAULT_SERVER_URL = 'http://127.0.0.1:8787';
+const DEFAULT_READY_TIMEOUT_SEC = 180;
+const DEFAULT_POLL_INTERVAL_MS = 3_000;
+
+export const TARGETS = Object.freeze({
+  'tw-dev': Object.freeze({
+    installDir: '/home/xmon/cairn-runner',
+    cairnHome: '/home/xmon/.cairn',
+    machineName: 'tw-dev',
+    platform: 'linux',
+    arch: 'x64',
+    sshHost: null,
+    restartCommand: ['systemctl', '--user', 'restart', 'cairn-daemon'],
+  }),
+  macmini: Object.freeze({
+    installDir: '/Users/ian/.cairn-runner',
+    cairnHome: '/Users/ian/.cairn',
+    machineName: 'Ians-Mac-mini.local',
+    platform: 'darwin',
+    arch: 'arm64',
+    sshHost: 'macmini',
+    restartCommand: [
+      'ssh',
+      'macmini',
+      'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
+    ],
+  }),
+});
+
+const VALUE_FLAGS = new Set([
+  '--target',
+  '--sha',
+  '--machine-name',
+  '--server-url',
+  '--token-file',
+  '--ready-timeout-sec',
+]);
+const BOOL_FLAGS = new Set(['--dry-run', '--rollback', '--help']);
+
+const USAGE = `hot-update-runner: node scripts/ops/hot-update-runner.mjs --target tw-dev|macmini [options]
+
+Options:
+  --target <tw-dev|macmini>   Runner machine to update (required)
+  --sha <commit-ish>          Commit to build; default: integration/local
+  --dry-run                   Print the full plan without mutating either machine
+  --rollback                  Restore the newest hot-update snapshot
+  --machine-name <name>       Server machine name override
+  --server-url <url>          Control-plane URL (default: ${DEFAULT_SERVER_URL})
+  --token-file <path>         Owner token file (default: ~/.cairn-server/token)
+  --ready-timeout-sec <sec>   Readiness timeout (default: ${DEFAULT_READY_TIMEOUT_SEC})
+  --help                      Show this help`;
+
+class ArgumentError extends Error {}
+class ShaResolutionError extends Error {
+  constructor(message) {
+    super(message);
+    this.exitCode = 2;
+  }
+}
+
+const nodeFs = {
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  copyFileSync,
+  renameSync,
+  rmSync,
+};
+
+function stdoutOf(result) {
+  if (typeof result === 'string') return result;
+  return String(result?.stdout ?? '');
+}
+
+function defaultExec(cmd, args, opts = {}) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn(cmd, args, {
+      cwd: opts.cwd,
+      env: { ...process.env, ...(opts.env ?? {}) },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', rejectPromise);
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolvePromise({ stdout, stderr });
+      } else {
+        const detail = stderr.trim() || stdout.trim() || `exit code ${code}`;
+        rejectPromise(new Error(`${cmd} ${args.join(' ')} failed: ${detail}`));
+      }
+    });
+    if (opts.input !== undefined) child.stdin.write(opts.input);
+    child.stdin.end();
+  });
+}
+
+function depsWithDefaults(deps) {
+  return {
+    exec: deps.exec ?? defaultExec,
+    fs: deps.fs ?? nodeFs,
+    makeTempDir: deps.makeTempDir ?? (() => mkdtempSync(posix.join(tmpdir(), 'cairn-hot-update-'))),
+    now: deps.now ?? (() => Date.now()),
+    sleep:
+      deps.sleep ??
+      ((ms) =>
+        new Promise((resolveSleep) => {
+          setTimeout(resolveSleep, ms);
+        })),
+    pollIntervalMs: deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
+    platform: deps.platform ?? process.platform,
+    env: deps.env ?? process.env,
+    fetch: deps.fetch ?? globalThis.fetch,
+    repoRoot: deps.repoRoot ?? REPO_ROOT,
+  };
+}
+
+export function parseArgs(argv) {
+  const opts = {
+    target: undefined,
+    sha: undefined,
+    dryRun: false,
+    rollback: false,
+    machineName: undefined,
+    serverUrl: DEFAULT_SERVER_URL,
+    tokenFile: expandUserPath('~/.cairn-server/token'),
+    readyTimeoutSec: DEFAULT_READY_TIMEOUT_SEC,
+    help: false,
+  };
+  let shaProvided = false;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const raw = argv[i];
+    if (!raw.startsWith('-')) throw new ArgumentError(`Unexpected argument: ${raw}`);
+    const eq = raw.indexOf('=');
+    const flag = eq === -1 ? raw : raw.slice(0, eq);
+    let value = eq === -1 ? undefined : raw.slice(eq + 1);
+
+    if (BOOL_FLAGS.has(flag)) {
+      if (value !== undefined) throw new ArgumentError(`Flag ${flag} does not take a value`);
+      if (flag === '--dry-run') opts.dryRun = true;
+      else if (flag === '--rollback') opts.rollback = true;
+      else opts.help = true;
+      continue;
+    }
+    if (!VALUE_FLAGS.has(flag)) throw new ArgumentError(`Unknown option: ${flag}`);
+    if (value === undefined) {
+      if (i + 1 >= argv.length || argv[i + 1].startsWith('--')) {
+        throw new ArgumentError(`Option ${flag} requires a value`);
+      }
+      value = argv[i + 1];
+      i += 1;
+    }
+    if (value === '') throw new ArgumentError(`Option ${flag} requires a value`);
+
+    switch (flag) {
+      case '--target':
+        if (value !== 'tw-dev' && value !== 'macmini') {
+          throw new ArgumentError(`Invalid --target ${value}; expected tw-dev or macmini`);
+        }
+        opts.target = value;
+        break;
+      case '--sha':
+        opts.sha = value;
+        shaProvided = true;
+        break;
+      case '--machine-name':
+        opts.machineName = value;
+        break;
+      case '--server-url': {
+        let parsed;
+        try {
+          parsed = new URL(value);
+        } catch {
+          throw new ArgumentError(`Invalid --server-url ${value}`);
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          throw new ArgumentError(`Invalid --server-url ${value}; expected http or https`);
+        }
+        opts.serverUrl = parsed.toString().replace(/\/+$/, '');
+        break;
+      }
+      case '--token-file':
+        opts.tokenFile = expandUserPath(value);
+        break;
+      case '--ready-timeout-sec': {
+        const parsed = Number(value);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          throw new ArgumentError(
+            `Invalid --ready-timeout-sec ${value}; expected a positive number`,
+          );
+        }
+        opts.readyTimeoutSec = parsed;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  if (opts.rollback && shaProvided) {
+    throw new ArgumentError('--rollback and --sha cannot be used together');
+  }
+  if (!opts.help && opts.target === undefined) {
+    throw new ArgumentError('Missing required --target tw-dev|macmini');
+  }
+  return opts;
+}
+
+const SEMVER_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+
+function parseSemver(version) {
+  const match = SEMVER_RE.exec(version);
+  if (match === null) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: match[4] === undefined ? [] : match[4].split('.'),
+  };
+}
+
+export function isValidSemver(version) {
+  return typeof version === 'string' && parseSemver(version) !== null;
+}
+
+function comparePrereleaseIdentifier(left, right) {
+  const leftNumeric = /^\d+$/.test(left);
+  const rightNumeric = /^\d+$/.test(right);
+  if (leftNumeric && rightNumeric) {
+    const diff = Number(left) - Number(right);
+    return diff === 0 ? 0 : diff < 0 ? -1 : 1;
+  }
+  if (leftNumeric) return -1;
+  if (rightNumeric) return 1;
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+export function compareSemver(left, right) {
+  const a = parseSemver(left);
+  const b = parseSemver(right);
+  if (a === null || b === null)
+    throw new Error(`Cannot compare invalid semver: ${left} vs ${right}`);
+  for (const key of ['major', 'minor', 'patch']) {
+    if (a[key] !== b[key]) return a[key] < b[key] ? -1 : 1;
+  }
+  if (a.prerelease.length === 0 && b.prerelease.length === 0) return 0;
+  if (a.prerelease.length === 0) return 1;
+  if (b.prerelease.length === 0) return -1;
+  const length = Math.max(a.prerelease.length, b.prerelease.length);
+  for (let i = 0; i < length; i += 1) {
+    if (a.prerelease[i] === undefined) return -1;
+    if (b.prerelease[i] === undefined) return 1;
+    const compared = comparePrereleaseIdentifier(a.prerelease[i], b.prerelease[i]);
+    if (compared !== 0) return compared;
+  }
+  return 0;
+}
+
+export function stampVersion(sha) {
+  return `0.2.0-hot.${String(sha).slice(0, 7)}`;
+}
+
+export function assertStampIsNewer(stamp, versions) {
+  if (!isValidSemver(stamp)) throw new Error(`Hot-update stamp is not valid semver: ${stamp}`);
+  for (const version of versions) {
+    if (version === null || version === undefined || version === '') continue;
+    if (!isValidSemver(version) || compareSemver(stamp, version) <= 0) {
+      throw new Error(`Hot-update stamp ${stamp} must be semver-newer than ${version}`);
+    }
+  }
+}
+
+export function parseAccessTokenContent(content) {
+  let bareFallback = null;
+  for (const rawLine of String(content ?? '').split('\n')) {
+    const line = rawLine.trim();
+    if (line === '' || line.startsWith('#') || line.startsWith(';')) continue;
+    const eq = line.indexOf('=');
+    if (eq < 0) {
+      bareFallback ??= line;
+      continue;
+    }
+    if (line.slice(0, eq).trim() !== 'CAIRN_TOKEN') continue;
+    let value = line.slice(eq + 1).trim();
+    if (value.length >= 2) {
+      const quote = value[0];
+      if ((quote === '"' || quote === "'") && value[value.length - 1] === quote) {
+        value = value.slice(1, -1);
+      }
+    }
+    return value === '' ? null : value;
+  }
+  return bareFallback;
+}
+
+function shellQuote(value) {
+  const text = String(value);
+  return `'${text.replaceAll("'", "'\\''")}'`;
+}
+
+function expandUserPath(path) {
+  if (path === '~') return homedir();
+  if (path.startsWith('~/')) return posix.join(homedir(), path.slice(2));
+  return path;
+}
+
+function targetJoin(...parts) {
+  return posix.join(...parts);
+}
+
+function makeLocalTargetOps({ fs, exec }) {
+  return {
+    exists: async (path) => fs.existsSync(path),
+    readFile: async (path) => fs.readFileSync(path, 'utf8'),
+    writeFile: async (path, contents) => fs.writeFileSync(path, contents),
+    mkdir: async (path) => fs.mkdirSync(path, { recursive: true }),
+    copyFile: async (source, destination) => fs.copyFileSync(source, destination),
+    rename: async (source, destination) => fs.renameSync(source, destination),
+    rm: async (path) => fs.rmSync(path, { recursive: true, force: true }),
+    copyTreeFromLocal: async (source, destination) => {
+      await exec('cp', ['-a', source, destination]);
+    },
+    restart: async (restartCommand) => {
+      await exec(restartCommand[0], restartCommand.slice(1));
+    },
+  };
+}
+
+function makeSshTargetOps({ exec, host }) {
+  const ssh = async (script, input) => {
+    return exec('ssh', [host, script], input === undefined ? {} : { input });
+  };
+  return {
+    exists: async (path) => {
+      const result = await ssh(
+        `if [ -e ${shellQuote(path)} ]; then printf yes; else printf no; fi`,
+      );
+      return stdoutOf(result).trim() === 'yes';
+    },
+    readFile: async (path) => stdoutOf(await ssh(`cat ${shellQuote(path)}`)),
+    writeFile: async (path, contents) => {
+      await ssh(`cat > ${shellQuote(path)}`, contents);
+    },
+    mkdir: async (path) => {
+      await ssh(`mkdir -p ${shellQuote(path)}`);
+    },
+    copyFile: async (source, destination) => {
+      await ssh(`cp -p ${shellQuote(source)} ${shellQuote(destination)}`);
+    },
+    rename: async (source, destination) => {
+      await ssh(`mv ${shellQuote(source)} ${shellQuote(destination)}`);
+    },
+    rm: async (path) => {
+      await ssh(`rm -rf ${shellQuote(path)}`);
+    },
+    copyTreeFromLocal: async (source, destination) => {
+      const remoteCommand = `mkdir -p ${shellQuote(destination)} && tar -C ${shellQuote(destination)} -xf -`;
+      await exec('bash', [
+        '-o',
+        'pipefail',
+        '-c',
+        `tar -C ${shellQuote(source)} -cf - . | ssh ${shellQuote(host)} ${shellQuote(remoteCommand)}`,
+      ]);
+    },
+    restart: async () => {
+      await ssh('launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon');
+    },
+  };
+}
+
+function makeTargetOps(targetConfig, deps) {
+  if (targetConfig.sshHost === null) return makeLocalTargetOps(deps);
+  return makeSshTargetOps({ exec: deps.exec, host: targetConfig.sshHost });
+}
+
+function statePathOf(targetConfig) {
+  return targetJoin(targetConfig.cairnHome, 'self-update', 'state.json');
+}
+
+function extractRunnerReleaseVersion(contents) {
+  const match = /DAEMON_BUILD_RELEASE_VERSION\s*=\s*["']([^"']+)["']/.exec(contents);
+  return match?.[1] ?? null;
+}
+
+async function inspectTarget(ops, targetConfig) {
+  const statePath = statePathOf(targetConfig);
+  const stateJsonPresent = await ops.exists(statePath);
+  let state = null;
+  if (stateJsonPresent) {
+    try {
+      state = JSON.parse(await ops.readFile(statePath));
+    } catch {
+      state = null;
+    }
+  }
+  const installDirPresent = await ops.exists(targetConfig.installDir);
+  let previousVersion =
+    typeof state?.activeVersion === 'string' && state.activeVersion !== ''
+      ? state.activeVersion
+      : null;
+  if (previousVersion === null && installDirPresent) {
+    const cliPath = targetJoin(targetConfig.installDir, 'dist', 'cli.mjs');
+    if (await ops.exists(cliPath)) {
+      try {
+        previousVersion = extractRunnerReleaseVersion(await ops.readFile(cliPath));
+      } catch {
+        previousVersion = null;
+      }
+    }
+  }
+  return { state, stateJsonPresent, installDirPresent, previousVersion };
+}
+
+export async function resolveCommitSha(input, deps) {
+  const spec = input ?? 'integration/local';
+  let result;
+  try {
+    result = await deps.exec('git', ['rev-parse', '--verify', `${spec}^{commit}`], {
+      cwd: deps.repoRoot,
+    });
+  } catch (error) {
+    throw new ShaResolutionError(
+      `${spec} did not resolve to a full 40-hex commit: ${error.message}`,
+    );
+  }
+  const sha = stdoutOf(result).trim();
+  if (!/^[0-9a-f]{40}$/.test(sha)) {
+    throw new ShaResolutionError(`${spec} did not resolve to a full 40-hex commit`);
+  }
+  return sha;
+}
+
+function timestampUtc(nowMs) {
+  return new Date(nowMs).toISOString().replaceAll('-', '').replaceAll(':', '').replaceAll('.', '');
+}
+
+function buildStepPlan(targetConfig, stamp) {
+  return [
+    {
+      cmd: 'pnpm',
+      args: ['install', '--frozen-lockfile', '--ignore-scripts'],
+      cwd: '<worktree>',
+    },
+    {
+      cmd: 'pnpm',
+      args: ['--filter', '@xiechimon/cairn-cli', 'build'],
+      cwd: '<worktree>',
+      env: { CAIRN_BUILD_VERSION: stamp },
+    },
+    {
+      cmd: 'pnpm',
+      args: ['--filter', '@cairn/desktop', 'stage-runner'],
+      cwd: '<worktree>',
+      env: { PLATFORM: targetConfig.platform, ARCH: targetConfig.arch },
+    },
+  ];
+}
+
+function dryRunPlan(opts, targetConfig, sha, stamp, deps) {
+  const snapshotName = timestampUtc(deps.now());
+  const snapshotDir = targetJoin(targetConfig.cairnHome, 'hot-update', 'snapshots', snapshotName);
+  return {
+    ok: true,
+    dryRun: true,
+    target: opts.target,
+    machineName: opts.machineName ?? targetConfig.machineName,
+    sha,
+    version: stamp,
+    installDir: targetConfig.installDir,
+    snapshot: {
+      dir: snapshotDir,
+      stateJson: targetJoin(snapshotDir, 'state.json'),
+      metaJson: targetJoin(snapshotDir, 'meta.json'),
+      runner: targetJoin(snapshotDir, 'runner'),
+      pointer: targetJoin(targetConfig.cairnHome, 'hot-update', 'last-snapshot'),
+    },
+    build: {
+      worktree: `<tmp>/hot-${sha.slice(0, 7)}`,
+      steps: buildStepPlan(targetConfig, stamp),
+    },
+    transfer:
+      targetConfig.sshHost === null
+        ? { type: 'local-copy', destination: `${targetConfig.installDir}.hot-new` }
+        : {
+            type: 'tar-over-ssh',
+            host: targetConfig.sshHost,
+            destination: `${targetConfig.installDir}.hot-new`,
+          },
+    restartCommand: targetConfig.restartCommand,
+    readiness: {
+      serverUrl: opts.serverUrl,
+      tokenFile: opts.tokenFile,
+      machineName: opts.machineName ?? targetConfig.machineName,
+      expectedVersion: stamp,
+      timeoutSec: opts.readyTimeoutSec,
+      pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+    },
+  };
+}
+
+async function cleanupBuildWorktree(build, deps) {
+  if (build === null || build.cleaned) return;
+  build.cleaned = true;
+  let cleanupError = null;
+  if (build.worktreeAdded) {
+    try {
+      await deps.exec('git', ['worktree', 'remove', '--force', build.worktree], {
+        cwd: deps.repoRoot,
+      });
+    } catch (error) {
+      cleanupError = error;
+    }
+  }
+  try {
+    deps.fs.rmSync(build.tempDir, { recursive: true, force: true });
+  } catch (error) {
+    cleanupError ??= error;
+  }
+  if (cleanupError !== null) throw cleanupError;
+}
+
+async function buildRunner({ sha, stamp, targetConfig, deps }) {
+  const tempDir = deps.makeTempDir();
+  const worktree = targetJoin(tempDir, `hot-${sha.slice(0, 7)}`);
+  const stagedRunner = targetJoin(worktree, 'apps', 'desktop', 'runner');
+  const stagedCli = targetJoin(stagedRunner, 'dist', 'cli.mjs');
+  const build = {
+    tempDir,
+    worktree,
+    stagedRunner,
+    stagedCli,
+    worktreeAdded: false,
+    cleaned: false,
+  };
+  try {
+    await deps.exec('git', ['worktree', 'add', '--detach', worktree, sha], { cwd: deps.repoRoot });
+    build.worktreeAdded = true;
+    await deps.exec('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], {
+      cwd: worktree,
+      env: deps.env,
+    });
+    await deps.exec('pnpm', ['--filter', '@xiechimon/cairn-cli', 'build'], {
+      cwd: worktree,
+      env: { ...deps.env, CAIRN_BUILD_VERSION: stamp },
+    });
+    await deps.exec('pnpm', ['--filter', '@cairn/desktop', 'stage-runner'], {
+      cwd: worktree,
+      env: {
+        ...deps.env,
+        CAIRN_BUILD_VERSION: stamp,
+        PLATFORM: targetConfig.platform,
+        ARCH: targetConfig.arch,
+      },
+    });
+    if (targetConfig.platform === deps.platform) {
+      await deps.exec('node', [stagedCli, '--version'], { cwd: worktree });
+    }
+    const bundled = deps.fs.readFileSync(stagedCli, 'utf8');
+    if (!bundled.includes(stamp)) {
+      throw new Error(`staged runner ${stagedCli} does not contain build stamp ${stamp}`);
+    }
+    const transferRunner = targetJoin(tempDir, 'runner-staged');
+    deps.fs.renameSync(stagedRunner, transferRunner);
+    build.stagedRunner = transferRunner;
+    return build;
+  } catch (error) {
+    try {
+      await cleanupBuildWorktree(build, deps);
+    } catch {}
+    throw error;
+  }
+}
+
+async function createSnapshot({ ops, targetConfig, inspection, sha, stamp, deps, target }) {
+  const snapshotName = timestampUtc(deps.now());
+  const snapshotDir = targetJoin(targetConfig.cairnHome, 'hot-update', 'snapshots', snapshotName);
+  const snapshotState = targetJoin(snapshotDir, 'state.json');
+  const metaPath = targetJoin(snapshotDir, 'meta.json');
+  const runnerBackup = targetJoin(snapshotDir, 'runner');
+  await ops.mkdir(snapshotDir);
+  if (inspection.stateJsonPresent) {
+    await ops.copyFile(statePathOf(targetConfig), snapshotState);
+  }
+  const meta = {
+    target,
+    createdAt: new Date(deps.now()).toISOString(),
+    installDir: targetConfig.installDir,
+    installDirPresent: inspection.installDirPresent,
+    previousVersion: inspection.previousVersion,
+    sha,
+    version: stamp,
+    stateJsonPresent: inspection.stateJsonPresent,
+  };
+  await ops.writeFile(metaPath, `${JSON.stringify(meta, null, 2)}\n`);
+  return { snapshotName, snapshotDir, snapshotState, metaPath, runnerBackup, meta };
+}
+
+async function fetchJson(fetchImpl, serverUrl, path, token) {
+  const base = `${serverUrl.replace(/\/+$/, '')}/`;
+  const response = await fetchImpl(new URL(path.slice(1), base), {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`GET ${path} returned HTTP ${response.status}`);
+  return response.json();
+}
+
+function machineIsReady(machine, machineName, expectedVersion) {
+  if (machine === undefined || machine === null) return false;
+  if (machine.name !== machineName && machine.id !== machineName) return false;
+  if (machine.online !== true) return false;
+  return (
+    expectedVersion === null ||
+    expectedVersion === undefined ||
+    machine.capabilities?.runnerReleaseVersion === expectedVersion
+  );
+}
+
+export async function waitForRunnerReady(opts, deps = {}) {
+  const effective = depsWithDefaults(deps);
+  const tokenFile = expandUserPath(opts.tokenFile);
+  const token = parseAccessTokenContent(effective.fs.readFileSync(tokenFile, 'utf8'));
+  if (token === null || token === '') {
+    throw new Error(`No Cairn owner token found in ${opts.tokenFile}`);
+  }
+  const timeoutMs = opts.timeoutSec * 1000;
+  const started = effective.now();
+  let lastReason = 'machine has not been polled yet';
+
+  for (;;) {
+    try {
+      const teams = await fetchJson(effective.fetch, opts.serverUrl, '/api/teams', token);
+      const teamId = Array.isArray(teams) ? teams[0]?.id : undefined;
+      if (typeof teamId !== 'string' || teamId === '') {
+        lastReason = '/api/teams did not return a team id';
+      } else {
+        const machines = await fetchJson(
+          effective.fetch,
+          opts.serverUrl,
+          `/api/teams/${encodeURIComponent(teamId)}/machines`,
+          token,
+        );
+        const machine = Array.isArray(machines)
+          ? machines.find(
+              (entry) => entry?.name === opts.machineName || entry?.id === opts.machineName,
+            )
+          : undefined;
+        if (machineIsReady(machine, opts.machineName, opts.expectedVersion)) return machine;
+        lastReason =
+          machine === undefined
+            ? `machine ${opts.machineName} is not enrolled`
+            : `machine ${opts.machineName} is online=${machine.online} version=${machine.capabilities?.runnerReleaseVersion ?? 'missing'}`;
+      }
+    } catch (error) {
+      lastReason = error.message;
+    }
+
+    const elapsed = effective.now() - started;
+    if (elapsed >= timeoutMs) {
+      throw new Error(
+        `Timed out waiting for ${opts.machineName} to become ready after ${opts.timeoutSec}s: ${lastReason}`,
+      );
+    }
+    await effective.sleep(Math.min(effective.pollIntervalMs, timeoutMs - elapsed));
+  }
+}
+
+async function restartTarget(ops, targetConfig) {
+  await ops.restart(targetConfig.restartCommand);
+}
+
+async function performRollback(opts, deps, explicitSnapshotName = undefined) {
+  const targetConfig = TARGETS[opts.target];
+  if (targetConfig === undefined) throw new Error(`Invalid target ${opts.target}`);
+  const ops = makeTargetOps(targetConfig, deps);
+  const hotUpdateDir = targetJoin(targetConfig.cairnHome, 'hot-update');
+  const pointerPath = targetJoin(hotUpdateDir, 'last-snapshot');
+  let snapshotName = explicitSnapshotName;
+  if (snapshotName === undefined) {
+    if (!(await ops.exists(pointerPath))) {
+      throw new Error(`No hot-update snapshot pointer exists at ${pointerPath}`);
+    }
+    snapshotName = (await ops.readFile(pointerPath)).trim();
+  }
+  if (!/^\d{8}T\d{9}Z$/.test(snapshotName)) {
+    throw new Error(`Refusing invalid hot-update snapshot name: ${snapshotName}`);
+  }
+  const snapshotDir = targetJoin(hotUpdateDir, 'snapshots', snapshotName);
+  const meta = JSON.parse(await ops.readFile(targetJoin(snapshotDir, 'meta.json')));
+  if (meta.installDir !== targetConfig.installDir) {
+    throw new Error(
+      `Snapshot install dir ${meta.installDir ?? 'missing'} does not match ${targetConfig.installDir}`,
+    );
+  }
+  const runnerBackup = targetJoin(snapshotDir, 'runner');
+  if (meta.installDirPresent === true && !(await ops.exists(runnerBackup))) {
+    throw new Error(`Hot-update snapshot runner is missing at ${runnerBackup}`);
+  }
+
+  const failedDir = `${targetConfig.installDir}.hot-failed-${timestampUtc(deps.now())}`;
+  if (await ops.exists(targetConfig.installDir)) {
+    await ops.rename(targetConfig.installDir, failedDir);
+  }
+  if (meta.installDirPresent === true) {
+    await ops.rename(targetJoin(snapshotDir, 'runner'), targetConfig.installDir);
+  }
+
+  const statePath = statePathOf(targetConfig);
+  if (meta.stateJsonPresent === true) {
+    const stateParent = dirname(statePath);
+    if (!(await ops.exists(stateParent))) await ops.mkdir(stateParent);
+    await ops.copyFile(targetJoin(snapshotDir, 'state.json'), statePath);
+  } else if (await ops.exists(statePath)) {
+    await ops.rm(statePath);
+  }
+
+  await restartTarget(ops, targetConfig);
+  const expectedVersion = typeof meta.previousVersion === 'string' ? meta.previousVersion : null;
+  let machine = null;
+  let readinessError = null;
+  try {
+    machine = await waitForRunnerReady(
+      {
+        serverUrl: opts.serverUrl,
+        tokenFile: opts.tokenFile,
+        machineName: opts.machineName ?? targetConfig.machineName,
+        expectedVersion,
+        timeoutSec: opts.readyTimeoutSec,
+      },
+      deps,
+    );
+  } catch (error) {
+    readinessError = error;
+  }
+  if (readinessError !== null) {
+    return {
+      ok: false,
+      rollback: true,
+      rolledBack: true,
+      target: opts.target,
+      version: expectedVersion,
+      error: readinessError.message,
+      exitCode: 1,
+    };
+  }
+  if (await ops.exists(pointerPath)) await ops.rm(pointerPath);
+  return {
+    ok: true,
+    rollback: true,
+    rolledBack: true,
+    target: opts.target,
+    version: expectedVersion,
+    machine: machine?.name ?? opts.machineName ?? targetConfig.machineName,
+    exitCode: 0,
+  };
+}
+
+async function rollbackAfterFailedInstall(opts, deps, cause, snapshotName) {
+  try {
+    const rollback = await performRollback(opts, deps, snapshotName);
+    return {
+      ok: false,
+      rolledBack: true,
+      target: opts.target,
+      error: cause.message,
+      rollback,
+      exitCode: 1,
+    };
+  } catch (rollbackError) {
+    return {
+      ok: false,
+      rolledBack: false,
+      target: opts.target,
+      error: cause.message,
+      rollbackError: rollbackError.message,
+      exitCode: 1,
+    };
+  }
+}
+
+async function installHotUpdate(opts, deps, sha, stamp) {
+  const targetConfig = TARGETS[opts.target];
+  const ops = makeTargetOps(targetConfig, deps);
+  const initialInspection = await inspectTarget(ops, targetConfig);
+  assertStampIsNewer(stamp, [
+    FEED_LATEST_VERSION,
+    initialInspection.state?.activeVersion,
+    initialInspection.state?.previousVersion,
+  ]);
+
+  const build = await buildRunner({ sha, stamp, targetConfig, deps });
+  let buildCleaned = false;
+  try {
+    const inspection = await inspectTarget(ops, targetConfig);
+    assertStampIsNewer(stamp, [
+      FEED_LATEST_VERSION,
+      inspection.state?.activeVersion,
+      inspection.state?.previousVersion,
+    ]);
+    const snapshot = await createSnapshot({
+      ops,
+      targetConfig,
+      inspection,
+      sha,
+      stamp,
+      deps,
+      target: opts.target,
+    });
+    const hotNew = `${targetConfig.installDir}.hot-new`;
+    await ops.rm(hotNew);
+    await ops.copyTreeFromLocal(build.stagedRunner, hotNew);
+    await cleanupBuildWorktree(build, deps);
+    buildCleaned = true;
+
+    try {
+      await ops.writeFile(
+        targetJoin(targetConfig.cairnHome, 'hot-update', 'last-snapshot'),
+        `${snapshot.snapshotName}\n`,
+      );
+      if (inspection.installDirPresent) {
+        await ops.rename(targetConfig.installDir, snapshot.runnerBackup);
+      }
+      await ops.rename(hotNew, targetConfig.installDir);
+      await restartTarget(ops, targetConfig);
+      const machine = await waitForRunnerReady(
+        {
+          serverUrl: opts.serverUrl,
+          tokenFile: opts.tokenFile,
+          machineName: opts.machineName ?? targetConfig.machineName,
+          expectedVersion: stamp,
+          timeoutSec: opts.readyTimeoutSec,
+        },
+        deps,
+      );
+      return {
+        ok: true,
+        target: opts.target,
+        sha,
+        version: stamp,
+        machine: machine?.name ?? opts.machineName ?? targetConfig.machineName,
+        exitCode: 0,
+      };
+    } catch (error) {
+      return await rollbackAfterFailedInstall(opts, deps, error, snapshot.snapshotName);
+    }
+  } finally {
+    if (!buildCleaned) {
+      try {
+        await cleanupBuildWorktree(build, deps);
+      } catch {}
+    }
+  }
+}
+
+export async function runHotUpdate(rawOpts, rawDeps = {}) {
+  const deps = depsWithDefaults(rawDeps);
+  const opts = {
+    serverUrl: DEFAULT_SERVER_URL,
+    tokenFile: expandUserPath('~/.cairn-server/token'),
+    readyTimeoutSec: DEFAULT_READY_TIMEOUT_SEC,
+    ...rawOpts,
+  };
+  opts.tokenFile = expandUserPath(opts.tokenFile);
+  const targetConfig = TARGETS[opts.target];
+  if (targetConfig === undefined) throw new Error(`Invalid target ${opts.target}`);
+
+  if (opts.rollback === true) {
+    if (opts.dryRun === true) {
+      return {
+        ok: true,
+        dryRun: true,
+        rollback: true,
+        target: opts.target,
+        installDir: targetConfig.installDir,
+        snapshotDir: targetJoin(
+          targetConfig.cairnHome,
+          'hot-update',
+          'snapshots',
+          '<last-snapshot>',
+        ),
+        restartCommand: targetConfig.restartCommand,
+        readiness: {
+          serverUrl: opts.serverUrl,
+          tokenFile: opts.tokenFile,
+          machineName: opts.machineName ?? targetConfig.machineName,
+          expectedVersion: '<snapshot previousVersion, or online-only when unknown>',
+          timeoutSec: opts.readyTimeoutSec,
+          pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+        },
+      };
+    }
+    return performRollback(opts, deps);
+  }
+
+  const sha = await resolveCommitSha(opts.sha, deps);
+  const stamp = stampVersion(sha);
+  assertStampIsNewer(stamp, [FEED_LATEST_VERSION]);
+  if (opts.dryRun === true) return dryRunPlan(opts, targetConfig, sha, stamp, deps);
+  return installHotUpdate(opts, deps, sha, stamp);
+}
+
+function printableResult(result) {
+  if (result.dryRun === true || result.rollback === true || result.ok !== true) {
+    const { exitCode, ...printable } = result;
+    return printable;
+  }
+  return {
+    ok: true,
+    target: result.target,
+    sha: result.sha,
+    version: result.version,
+    machine: result.machine,
+  };
+}
+
+export async function main(argv = process.argv.slice(2), deps = {}, io = {}) {
+  const stdout = io.stdout ?? ((line) => console.log(line));
+  const stderr = io.stderr ?? ((line) => console.error(line));
+  let opts;
+  try {
+    opts = parseArgs(argv);
+  } catch (error) {
+    stderr(`hot-update-runner: ${error.message}`);
+    return 2;
+  }
+  if (opts.help) {
+    stdout(USAGE);
+    return 0;
+  }
+  try {
+    const result = await runHotUpdate(opts, deps);
+    stdout(JSON.stringify(printableResult(result)));
+    return result.exitCode ?? (result.ok === true ? 0 : 1);
+  } catch (error) {
+    stdout(JSON.stringify({ ok: false, rolledBack: false, error: error.message }));
+    return error.exitCode === 2 ? 2 : 1;
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main().then((code) => {
+    process.exitCode = code;
+  });
+}

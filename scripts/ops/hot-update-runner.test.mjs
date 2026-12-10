@@ -1,0 +1,1113 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { posix } from 'node:path';
+import test from 'node:test';
+import {
+  assertStampIsNewer,
+  compareSemver,
+  isValidSemver,
+  parseAccessTokenContent,
+  parseArgs,
+  runHotUpdate,
+  stampVersion,
+  waitForRunnerReady,
+} from './hot-update-runner.mjs';
+
+const SHA = 'abcdef1234567890abcdef1234567890abcdef12';
+const OTHER_SHA = '123456abcdef7890123456abcdef7890123456ab';
+const STAMP = '0.2.0-hot.abcdef1';
+const TOKEN = 'fixture-owner-token';
+const FIXED_NOW = Date.UTC(2026, 11, 10, 12, 34, 56, 789);
+const SNAPSHOT = '20261210T123456789Z';
+
+function joinImportMetaPath(name) {
+  return posix.join(import.meta.dirname, name);
+}
+
+const TARGET_PATHS = {
+  'tw-dev': {
+    installDir: '/home/xmon/cairn-runner',
+    cairnHome: '/home/xmon/.cairn',
+    machineName: 'tw-dev',
+  },
+  macmini: {
+    installDir: '/Users/ian/.cairn-runner',
+    cairnHome: '/Users/ian/.cairn',
+    machineName: 'Ians-Mac-mini.local',
+  },
+};
+
+function parentOf(path) {
+  return posix.dirname(path);
+}
+
+class MemoryFs {
+  constructor(effects) {
+    this.effects = effects;
+    this.files = new Map();
+    this.dirs = new Set(['/']);
+    this.quiet = false;
+  }
+
+  effect(op, path, extra = undefined) {
+    if (!this.quiet) this.effects.push({ type: 'fs', op, path, ...extra });
+  }
+
+  mkdirSync(path, opts = {}) {
+    if (opts.recursive === true) {
+      let current = path.startsWith('/') ? '/' : '';
+      for (const part of path.split('/').filter(Boolean)) {
+        current = current === '/' ? `/${part}` : `${current}/${part}`;
+        this.dirs.add(current);
+      }
+    } else {
+      if (!this.dirs.has(parentOf(path))) throw new Error(`missing parent: ${path}`);
+      this.dirs.add(path);
+    }
+    this.effect('mkdir', path);
+  }
+
+  writeFileSync(path, contents) {
+    if (!this.dirs.has(parentOf(path))) throw new Error(`missing parent for write: ${path}`);
+    this.files.set(path, String(contents));
+    this.effect('writeFile', path);
+  }
+
+  readFileSync(path, encoding = 'utf8') {
+    void encoding;
+    if (!this.files.has(path)) throw new Error(`missing file: ${path}`);
+    return this.files.get(path);
+  }
+
+  existsSync(path) {
+    return this.files.has(path) || this.dirs.has(path);
+  }
+
+  copyFileSync(source, destination) {
+    if (!this.files.has(source)) throw new Error(`missing copy source: ${source}`);
+    if (!this.dirs.has(parentOf(destination))) {
+      throw new Error(`missing copy destination parent: ${destination}`);
+    }
+    this.files.set(destination, this.files.get(source));
+    this.effect('copyFile', destination, { source });
+  }
+
+  renameSync(source, destination) {
+    if (!this.existsSync(source)) throw new Error(`missing rename source: ${source}`);
+    if (!this.dirs.has(parentOf(destination))) {
+      throw new Error(`missing rename destination parent: ${destination}`);
+    }
+    if (this.files.has(source)) {
+      this.files.set(destination, this.files.get(source));
+      this.files.delete(source);
+    } else {
+      const prefix = `${source}/`;
+      const movedDirs = [...this.dirs].filter(
+        (entry) => entry === source || entry.startsWith(prefix),
+      );
+      for (const entry of movedDirs) {
+        this.dirs.delete(entry);
+        this.dirs.add(
+          entry === source ? destination : `${destination}/${entry.slice(prefix.length)}`,
+        );
+      }
+      for (const [entry, contents] of [...this.files.entries()]) {
+        if (entry === source || entry.startsWith(prefix)) {
+          this.files.delete(entry);
+          this.files.set(
+            entry === source ? destination : `${destination}/${entry.slice(prefix.length)}`,
+            contents,
+          );
+        }
+      }
+    }
+    this.effect('rename', destination, { source });
+  }
+
+  rmSync(path, opts = {}) {
+    void opts;
+    this.effect('rm', path);
+    if (!this.existsSync(path)) return;
+    const prefix = `${path}/`;
+    for (const entry of [...this.files.keys()]) {
+      if (entry === path || entry.startsWith(prefix)) this.files.delete(entry);
+    }
+    for (const entry of [...this.dirs]) {
+      if (entry !== '/' && (entry === path || entry.startsWith(prefix))) this.dirs.delete(entry);
+    }
+  }
+
+  copyTree(source, destination) {
+    if (!this.existsSync(source)) throw new Error(`missing tree source: ${source}`);
+    this.mkdirSync(destination, { recursive: true });
+    const prefix = `${source}/`;
+    for (const entry of [...this.dirs]) {
+      if (entry.startsWith(prefix)) {
+        this.mkdirSync(`${destination}/${entry.slice(prefix.length)}`, { recursive: true });
+      }
+    }
+    for (const [entry, contents] of [...this.files.entries()]) {
+      if (entry.startsWith(prefix)) {
+        this.writeFileSync(`${destination}/${entry.slice(prefix.length)}`, contents);
+      }
+    }
+  }
+}
+
+function quotedTokens(command) {
+  return [...command.matchAll(/'([^']*)'/g)].map((match) => match[1]);
+}
+
+function makeHarness({
+  target = 'tw-dev',
+  sha = SHA,
+  restartFails = false,
+  restartFailures = 0,
+  skipLocalCopy = false,
+} = {}) {
+  const effects = [];
+  const fs = new MemoryFs(effects);
+  const paths = TARGET_PATHS[target];
+  fs.mkdirSync(paths.cairnHome, { recursive: true });
+  fs.mkdirSync(posix.join(paths.cairnHome, 'self-update'), { recursive: true });
+  fs.writeFileSync(
+    posix.join(paths.cairnHome, 'self-update', 'state.json'),
+    `${JSON.stringify({ activeVersion: '0.1.1271', previousVersion: null })}\n`,
+  );
+  fs.mkdirSync(posix.join(paths.installDir, 'dist'), { recursive: true });
+  fs.writeFileSync(
+    posix.join(paths.installDir, 'dist', 'cli.mjs'),
+    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+  );
+  fs.mkdirSync('/', { recursive: true });
+  fs.writeFileSync('/token', `CAIRN_TOKEN="${TOKEN}"\n`);
+  effects.length = 0;
+
+  const silently = (fn) => {
+    fs.quiet = true;
+    try {
+      return fn();
+    } finally {
+      fs.quiet = false;
+    }
+  };
+  let remainingRestartFailures = restartFailures;
+  const restartShouldFail = () => {
+    if (remainingRestartFailures > 0) {
+      remainingRestartFailures -= 1;
+      return true;
+    }
+    return restartFails;
+  };
+  const exec = async (cmd, args, opts = {}) => {
+    effects.push({
+      type: 'exec',
+      cmd,
+      args: [...args],
+      input: opts.input,
+      cwd: opts.cwd,
+      env: opts.env,
+    });
+    if (cmd === 'git' && args[0] === 'rev-parse') return { stdout: `${sha}\n`, stderr: '' };
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
+      silently(() => fs.mkdirSync(args[3], { recursive: true }));
+      return { stdout: '', stderr: '' };
+    }
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove') {
+      silently(() => fs.rmSync(args[3], { recursive: true, force: true }));
+      return { stdout: '', stderr: '' };
+    }
+    if (cmd === 'pnpm' && args.includes('stage-runner')) {
+      const staged = posix.join(opts.cwd, 'apps/desktop/runner/dist/cli.mjs');
+      silently(() => fs.mkdirSync(posix.dirname(staged), { recursive: true }));
+      silently(() => fs.writeFileSync(staged, `var DAEMON_BUILD_RELEASE_VERSION = "${STAMP}";\n`));
+      return { stdout: '', stderr: '' };
+    }
+    if (cmd === 'pnpm' || cmd === 'node') return { stdout: '', stderr: '' };
+    if (cmd === 'cp') {
+      if (!skipLocalCopy) silently(() => fs.copyTree(args[1], args[2]));
+      return { stdout: '', stderr: '' };
+    }
+    if (cmd === 'systemctl') {
+      if (restartShouldFail()) throw new Error('restart failed');
+      return { stdout: '', stderr: '' };
+    }
+    if (cmd === 'bash') {
+      const source = /tar -C '([^']+)' -cf -/.exec(args[3])?.[1];
+      if (source === undefined) throw new Error(`cannot parse tar pipeline: ${args[3]}`);
+      silently(() => fs.copyTree(source, `${paths.installDir}.hot-new`));
+      return { stdout: '', stderr: '' };
+    }
+    if (cmd === 'ssh') {
+      const remote = args[1];
+      if (remote.startsWith('if [ -e ')) {
+        const path = quotedTokens(remote)[0];
+        return { stdout: fs.existsSync(path) ? 'yes' : 'no', stderr: '' };
+      }
+      if (remote.startsWith('cat > ')) {
+        const path = quotedTokens(remote)[0];
+        silently(() => fs.writeFileSync(path, opts.input ?? ''));
+        return { stdout: '', stderr: '' };
+      }
+      if (remote.startsWith('cat ')) {
+        const path = quotedTokens(remote)[0];
+        return { stdout: fs.readFileSync(path, 'utf8'), stderr: '' };
+      }
+      if (remote.startsWith('mkdir -p ')) {
+        silently(() => fs.mkdirSync(quotedTokens(remote)[0], { recursive: true }));
+        return { stdout: '', stderr: '' };
+      }
+      if (remote.startsWith('cp -p ')) {
+        const [source, destination] = quotedTokens(remote);
+        silently(() => fs.copyFileSync(source, destination));
+        return { stdout: '', stderr: '' };
+      }
+      if (remote.startsWith('mv ')) {
+        const [source, destination] = quotedTokens(remote);
+        silently(() => fs.renameSync(source, destination));
+        return { stdout: '', stderr: '' };
+      }
+      if (remote.startsWith('rm -rf ')) {
+        silently(() => fs.rmSync(quotedTokens(remote)[0], { recursive: true, force: true }));
+        return { stdout: '', stderr: '' };
+      }
+      if (remote.startsWith('launchctl ')) {
+        if (restartShouldFail()) throw new Error('restart failed');
+        return { stdout: '', stderr: '' };
+      }
+      throw new Error(`unexpected ssh command: ${remote}`);
+    }
+    throw new Error(`unexpected exec: ${cmd} ${args.join(' ')}`);
+  };
+
+  let now = FIXED_NOW;
+  return {
+    effects,
+    fs,
+    paths,
+    exec,
+    now: () => now,
+    sleep: async (ms) => {
+      now += ms;
+    },
+  };
+}
+
+function hotDeps(harness, overrides = {}) {
+  return {
+    exec: harness.exec,
+    fs: harness.fs,
+    makeTempDir: () => {
+      harness.fs.mkdirSync('/tmp/cairn-hot-test', { recursive: true });
+      return '/tmp/cairn-hot-test';
+    },
+    now: harness.now,
+    sleep: harness.sleep,
+    pollIntervalMs: 1,
+    platform: 'linux',
+    env: { PATH: '/usr/bin:/bin' },
+    ...overrides,
+  };
+}
+
+function baseOpts(target, serverUrl, extra = {}) {
+  return {
+    target,
+    sha: SHA,
+    serverUrl,
+    tokenFile: '/token',
+    readyTimeoutSec: 1,
+    ...extra,
+  };
+}
+
+async function startApiStub({ machineForPoll }) {
+  const requests = [];
+  let polls = 0;
+  const server = createServer((req, res) => {
+    requests.push({ url: req.url, authorization: req.headers.authorization });
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/teams') {
+      res.end(JSON.stringify([{ id: 'team-1', name: 'team' }]));
+      return;
+    }
+    if (req.url === '/api/teams/team-1/machines') {
+      polls += 1;
+      res.end(JSON.stringify([machineForPoll(polls)]));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+  const { port } = server.address();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    requests,
+    close: () => new Promise((resolveClose) => server.close(resolveClose)),
+  };
+}
+
+function mutationEffects(harness) {
+  const labels = [];
+  for (const effect of harness.effects) {
+    if (effect.type === 'fs') {
+      if (!effect.path.startsWith('/tmp/cairn-hot-test'))
+        labels.push(`fs:${effect.op}:${effect.path}`);
+      continue;
+    }
+    if (effect.cmd === 'cp') labels.push(`exec:cp:${effect.args[1]}->${effect.args[2]}`);
+    if (effect.cmd === 'systemctl') labels.push(`exec:systemctl:${effect.args.join(' ')}`);
+    if (effect.cmd === 'bash') labels.push('exec:tar-ssh-pipeline');
+    if (effect.cmd === 'ssh') {
+      const remote = effect.args[1];
+      if (remote.startsWith('cat > ')) labels.push(`ssh:write:${quotedTokens(remote)[0]}`);
+      else if (remote.startsWith('mkdir -p ')) labels.push(`ssh:mkdir:${quotedTokens(remote)[0]}`);
+      else if (remote.startsWith('cp -p ')) {
+        const [source, destination] = quotedTokens(remote);
+        labels.push(`ssh:cp:${source}->${destination}`);
+      } else if (remote.startsWith('mv ')) {
+        const [source, destination] = quotedTokens(remote);
+        labels.push(`ssh:mv:${source}->${destination}`);
+      } else if (remote.startsWith('rm -rf ')) labels.push(`ssh:rm:${quotedTokens(remote)[0]}`);
+      else if (remote.startsWith('launchctl ')) labels.push(`ssh:${remote}`);
+    }
+  }
+  return labels;
+}
+
+function seedSnapshot(harness, target, name = SNAPSHOT) {
+  const paths = TARGET_PATHS[target];
+  const snapshotDir = posix.join(paths.cairnHome, 'hot-update', 'snapshots', name);
+  harness.fs.mkdirSync(posix.join(snapshotDir, 'runner', 'dist'), { recursive: true });
+  harness.fs.writeFileSync(
+    posix.join(snapshotDir, 'runner', 'dist', 'cli.mjs'),
+    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+  );
+  harness.fs.writeFileSync(
+    posix.join(snapshotDir, 'state.json'),
+    `${JSON.stringify({ activeVersion: '0.1.1271', previousVersion: null })}\n`,
+  );
+  harness.fs.writeFileSync(
+    posix.join(snapshotDir, 'meta.json'),
+    `${JSON.stringify({
+      target,
+      installDir: paths.installDir,
+      previousVersion: '0.1.1271',
+      sha: SHA,
+      version: STAMP,
+      stateJsonPresent: true,
+      installDirPresent: true,
+    })}\n`,
+  );
+  harness.fs.mkdirSync(posix.join(paths.cairnHome, 'hot-update'), { recursive: true });
+  harness.fs.writeFileSync(posix.join(paths.cairnHome, 'hot-update', 'last-snapshot'), `${name}\n`);
+  harness.effects.length = 0;
+  return snapshotDir;
+}
+
+test('parseArgs accepts valid forms and defaults, and rejects invalid arguments', () => {
+  const parsed = parseArgs(['--target', 'tw-dev']);
+  assert.equal(parsed.target, 'tw-dev');
+  assert.equal(parsed.sha, undefined);
+  assert.equal(parsed.dryRun, false);
+  assert.equal(parsed.rollback, false);
+  assert.equal(parsed.serverUrl, 'http://127.0.0.1:8787');
+  assert.equal(parsed.readyTimeoutSec, 180);
+
+  const full = parseArgs([
+    '--target=macmini',
+    '--sha',
+    SHA,
+    '--dry-run',
+    '--machine-name',
+    'other-machine',
+    '--server-url',
+    'http://example.test:8787',
+    '--token-file',
+    '/tmp/token',
+    '--ready-timeout-sec',
+    '9',
+  ]);
+  assert.equal(full.target, 'macmini');
+  assert.equal(full.sha, SHA);
+  assert.equal(full.dryRun, true);
+  assert.equal(full.machineName, 'other-machine');
+  assert.equal(full.readyTimeoutSec, 9);
+  assert.equal(parseArgs(['--help']).help, true);
+
+  assert.throws(() => parseArgs([]), /--target/);
+  assert.throws(() => parseArgs(['--target', 'windows']), /Invalid --target/);
+  assert.throws(() => parseArgs(['--target', 'tw-dev', '--rollback', '--sha', SHA]), /together/);
+  assert.throws(() => parseArgs(['--target', 'tw-dev', '--wat']), /Unknown option/);
+  assert.throws(
+    () => parseArgs(['--target', 'tw-dev', '--ready-timeout-sec', '0']),
+    /ready-timeout-sec/,
+  );
+  assert.throws(() => parseArgs(['--target', 'tw-dev', '--sha']), /requires a value/);
+});
+
+test('resolveCommitSha rejects values that do not resolve to a full commit', async () => {
+  const harness = makeHarness();
+  await assert.rejects(
+    runHotUpdate(baseOpts('tw-dev', 'http://127.0.0.1:9', { sha: 'not-a-sha', dryRun: true }), {
+      ...hotDeps(harness),
+      exec: async () => {
+        throw new Error('unknown revision');
+      },
+    }),
+    /did not resolve to a full 40-hex commit/,
+  );
+  await assert.rejects(
+    runHotUpdate(baseOpts('tw-dev', 'http://127.0.0.1:9', { sha: 'abcdef1', dryRun: true }), {
+      ...hotDeps(harness),
+      exec: async () => ({ stdout: 'abcdef1\n', stderr: '' }),
+    }),
+    /did not resolve to a full 40-hex commit/,
+  );
+});
+
+test('CLI exits 2 for a bad sha value', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      joinImportMetaPath('hot-update-runner.mjs'),
+      '--target',
+      'tw-dev',
+      '--sha',
+      'not-a-sha',
+      '--dry-run',
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 2);
+  assert.match(result.stdout, /did not resolve to a full 40-hex commit/);
+});
+
+test('stampVersion is strict semver, above the published feed, and commit-specific', () => {
+  assert.equal(stampVersion(SHA), STAMP);
+  assert.equal(isValidSemver(STAMP), true);
+  assert.ok(compareSemver(STAMP, '0.1.1271') > 0);
+  assert.notEqual(stampVersion(SHA), stampVersion(OTHER_SHA));
+  assert.match(stampVersion(OTHER_SHA), /^0\.2\.0-hot\.123456a$/);
+});
+
+test('the stamp guard rejects the rare numeric-leading-zero sha7 instead of producing invalid semver', () => {
+  const invalid = '0.2.0-hot.0123456';
+  assert.equal(isValidSemver(invalid), false);
+  assert.throws(() => assertStampIsNewer(invalid, ['0.1.1271']), /not valid semver/);
+});
+
+test('parseAccessTokenContent accepts assignment, quoted assignment, and bare token forms', () => {
+  assert.equal(parseAccessTokenContent(`# comment\nCAIRN_TOKEN=${TOKEN}\n`), TOKEN);
+  assert.equal(parseAccessTokenContent(`CAIRN_TOKEN="${TOKEN}"\n`), TOKEN);
+  assert.equal(parseAccessTokenContent(`CAIRN_TOKEN='${TOKEN}'\n`), TOKEN);
+  assert.equal(parseAccessTokenContent(`# comment\n${TOKEN}\n`), TOKEN);
+});
+
+test('dry-run prints a complete plan while performing no mutating effect', async () => {
+  const harness = makeHarness();
+  const result = await runHotUpdate(
+    baseOpts('tw-dev', 'http://127.0.0.1:9', { dryRun: true }),
+    hotDeps(harness),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.dryRun, true);
+  assert.equal(result.sha, SHA);
+  assert.equal(result.version, STAMP);
+  assert.equal(result.installDir, '/home/xmon/cairn-runner');
+  assert.deepEqual(result.restartCommand, ['systemctl', '--user', 'restart', 'cairn-daemon']);
+  assert.equal(result.readiness.machineName, 'tw-dev');
+  assert.equal(result.readiness.expectedVersion, STAMP);
+  assert.equal(result.build.steps.length, 3);
+  assert.deepEqual(
+    harness.effects.filter((effect) => effect.type !== 'exec' || effect.cmd !== 'git'),
+    [],
+  );
+});
+
+test('tw-dev install performs snapshot, local copy, atomic rename swap, pointer write, and systemctl restart in order', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      capabilities: { runnerReleaseVersion: STAMP },
+    }),
+  });
+  try {
+    const result = await runHotUpdate(baseOpts('tw-dev', api.url), hotDeps(harness));
+    assert.equal(result.ok, true);
+    assert.equal(result.version, STAMP);
+    const buildEffect = harness.effects.find(
+      (effect) => effect.cmd === 'pnpm' && effect.args.includes('build'),
+    );
+    const stageEffect = harness.effects.find(
+      (effect) => effect.cmd === 'pnpm' && effect.args.includes('stage-runner'),
+    );
+    assert.equal(buildEffect?.env?.CAIRN_BUILD_VERSION, STAMP);
+    assert.equal(stageEffect?.env?.PLATFORM, 'linux');
+    assert.equal(stageEffect?.env?.ARCH, 'x64');
+  } finally {
+    await api.close();
+  }
+
+  const snapshotDir = `/home/xmon/.cairn/hot-update/snapshots/${SNAPSHOT}`;
+  assert.deepEqual(mutationEffects(harness), [
+    `fs:mkdir:${snapshotDir}`,
+    `fs:copyFile:${snapshotDir}/state.json`,
+    `fs:writeFile:${snapshotDir}/meta.json`,
+    `fs:rm:/home/xmon/cairn-runner.hot-new`,
+    'exec:cp:/tmp/cairn-hot-test/runner-staged->/home/xmon/cairn-runner.hot-new',
+    'fs:writeFile:/home/xmon/.cairn/hot-update/last-snapshot',
+    `fs:rename:${snapshotDir}/runner`,
+    'fs:rename:/home/xmon/cairn-runner',
+    'exec:systemctl:--user restart cairn-daemon',
+  ]);
+  const meta = JSON.parse(harness.fs.readFileSync(`${snapshotDir}/meta.json`, 'utf8'));
+  assert.equal(meta.previousVersion, '0.1.1271');
+  assert.equal(meta.version, STAMP);
+  assert.equal(meta.installDirPresent, true);
+  assert.equal(api.requests[0].authorization, `Bearer ${TOKEN}`);
+});
+
+test('macmini install uses the real install dir, tar-over-ssh transfer, and launchctl kickstart in order', async () => {
+  const harness = makeHarness({ target: 'macmini' });
+  const api = await startApiStub({
+    machineName: 'Ians-Mac-mini.local',
+    machineForPoll: () => ({
+      id: 'machine-mac',
+      name: 'Ians-Mac-mini.local',
+      online: true,
+      capabilities: { runnerReleaseVersion: STAMP },
+    }),
+  });
+  try {
+    const result = await runHotUpdate(baseOpts('macmini', api.url), hotDeps(harness));
+    assert.equal(result.ok, true);
+    const stageEffect = harness.effects.find(
+      (effect) => effect.cmd === 'pnpm' && effect.args.includes('stage-runner'),
+    );
+    const tarEffect = harness.effects.find((effect) => effect.cmd === 'bash');
+    assert.equal(stageEffect?.env?.PLATFORM, 'darwin');
+    assert.equal(stageEffect?.env?.ARCH, 'arm64');
+    assert.deepEqual(tarEffect?.args.slice(0, 3), ['-o', 'pipefail', '-c']);
+    const tarPipeline = tarEffect?.args[3] ?? '';
+    assert.match(tarPipeline, /ssh 'macmini' /);
+    assert.ok(
+      tarPipeline.includes("tar -C '\\''/Users/ian/.cairn-runner.hot-new'\\'' -xf -"),
+      tarPipeline,
+    );
+  } finally {
+    await api.close();
+  }
+
+  const snapshotDir = `/Users/ian/.cairn/hot-update/snapshots/${SNAPSHOT}`;
+  assert.deepEqual(mutationEffects(harness), [
+    `ssh:mkdir:${snapshotDir}`,
+    `ssh:cp:/Users/ian/.cairn/self-update/state.json->${snapshotDir}/state.json`,
+    `ssh:write:${snapshotDir}/meta.json`,
+    'ssh:rm:/Users/ian/.cairn-runner.hot-new',
+    'exec:tar-ssh-pipeline',
+    'ssh:write:/Users/ian/.cairn/hot-update/last-snapshot',
+    `ssh:mv:/Users/ian/.cairn-runner->${snapshotDir}/runner`,
+    'ssh:mv:/Users/ian/.cairn-runner.hot-new->/Users/ian/.cairn-runner',
+    'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
+  ]);
+});
+
+test('tw-dev rollback moves the hot install aside, restores snapshot runner and state, restarts, and waits for the old version', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  const snapshotDir = seedSnapshot(harness, 'tw-dev');
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
+    }),
+  });
+  try {
+    const result = await runHotUpdate(
+      baseOpts('tw-dev', api.url, { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.rollback, true);
+  } finally {
+    await api.close();
+  }
+
+  const failedDir = `/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`;
+  assert.deepEqual(mutationEffects(harness), [
+    `fs:rename:${failedDir}`,
+    'fs:rename:/home/xmon/cairn-runner',
+    'fs:copyFile:/home/xmon/.cairn/self-update/state.json',
+    'exec:systemctl:--user restart cairn-daemon',
+    'fs:rm:/home/xmon/.cairn/hot-update/last-snapshot',
+  ]);
+  const restore = harness.effects.find(
+    (effect) => effect.op === 'rename' && effect.source === `${snapshotDir}/runner`,
+  );
+  assert.equal(restore?.path, '/home/xmon/cairn-runner');
+  assert.equal(harness.fs.existsSync(posix.join(snapshotDir, 'runner')), false);
+  assert.equal(
+    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+  );
+});
+
+test('macmini rollback uses ssh moves, restores state, and restarts through launchctl', async () => {
+  const harness = makeHarness({ target: 'macmini' });
+  seedSnapshot(harness, 'macmini');
+  const api = await startApiStub({
+    machineName: 'Ians-Mac-mini.local',
+    machineForPoll: () => ({
+      id: 'machine-mac',
+      name: 'Ians-Mac-mini.local',
+      online: true,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
+    }),
+  });
+  try {
+    const result = await runHotUpdate(
+      baseOpts('macmini', api.url, { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    );
+    assert.equal(result.ok, true);
+  } finally {
+    await api.close();
+  }
+
+  const failedDir = `/Users/ian/.cairn-runner.hot-failed-${SNAPSHOT}`;
+  assert.deepEqual(mutationEffects(harness), [
+    `ssh:mv:/Users/ian/.cairn-runner->${failedDir}`,
+    'ssh:mv:/Users/ian/.cairn/hot-update/snapshots/20261210T123456789Z/runner->/Users/ian/.cairn-runner',
+    'ssh:cp:/Users/ian/.cairn/hot-update/snapshots/20261210T123456789Z/state.json->/Users/ian/.cairn/self-update/state.json',
+    'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
+    'ssh:rm:/Users/ian/.cairn/hot-update/last-snapshot',
+  ]);
+});
+
+test('rollback refuses a snapshot whose runner backup is missing before touching the install', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  const snapshotDir = seedSnapshot(harness, 'tw-dev');
+  harness.fs.rmSync(posix.join(snapshotDir, 'runner'), { recursive: true, force: true });
+  harness.effects.length = 0;
+  const originalContents = harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8');
+
+  await assert.rejects(
+    runHotUpdate(
+      baseOpts('tw-dev', 'http://127.0.0.1:9', { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    ),
+    /runner/,
+  );
+  assert.deepEqual(mutationEffects(harness), []);
+  assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner'), true);
+  assert.equal(
+    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    originalContents,
+  );
+});
+
+test('a successful rollback removes the snapshot pointer so a repeated rollback is inert', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  seedSnapshot(harness, 'tw-dev');
+  const api = await startApiStub({
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
+    }),
+  });
+  try {
+    const first = await runHotUpdate(
+      baseOpts('tw-dev', api.url, { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    );
+    assert.equal(first.ok, true);
+    assert.equal(harness.fs.existsSync('/home/xmon/.cairn/hot-update/last-snapshot'), false);
+
+    harness.effects.length = 0;
+    await assert.rejects(
+      runHotUpdate(
+        baseOpts('tw-dev', api.url, { rollback: true, sha: undefined }),
+        hotDeps(harness),
+      ),
+      /No hot-update snapshot pointer/,
+    );
+    assert.deepEqual(harness.effects, []);
+  } finally {
+    await api.close();
+  }
+});
+
+test('failure moving the old install aside does not move it through an automatic rollback', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  const originalContents = harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8');
+  const renameSync = harness.fs.renameSync.bind(harness.fs);
+  const runnerBackup = posix.join(
+    harness.paths.cairnHome,
+    'hot-update',
+    'snapshots',
+    SNAPSHOT,
+    'runner',
+  );
+  harness.fs.renameSync = (source, destination) => {
+    if (source === harness.paths.installDir && destination === runnerBackup) {
+      throw new Error('cannot move old install aside');
+    }
+    return renameSync(source, destination);
+  };
+
+  const result = await runHotUpdate(baseOpts('tw-dev', 'http://127.0.0.1:9'), hotDeps(harness));
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, false);
+  assert.equal(result.exitCode, 1);
+  assert.equal(
+    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    originalContents,
+  );
+  assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), false);
+});
+
+test('rollback of a snapshot without a previous install moves the hot install aside without restoring a runner', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  const snapshotDir = seedSnapshot(harness, 'tw-dev');
+  const metaPath = posix.join(snapshotDir, 'meta.json');
+  const meta = JSON.parse(harness.fs.readFileSync(metaPath, 'utf8'));
+  meta.installDirPresent = false;
+  meta.previousVersion = null;
+  harness.fs.writeFileSync(metaPath, `${JSON.stringify(meta)}\n`);
+  harness.fs.rmSync(posix.join(snapshotDir, 'runner'), { recursive: true, force: true });
+  harness.effects.length = 0;
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      capabilities: { runnerReleaseVersion: null },
+    }),
+  });
+  try {
+    const result = await runHotUpdate(
+      baseOpts('tw-dev', api.url, { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    );
+    assert.equal(result.ok, true);
+  } finally {
+    await api.close();
+  }
+  assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner'), false);
+  assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), true);
+  assert.equal(
+    harness.effects.some(
+      (effect) =>
+        effect.op === 'rename' &&
+        typeof effect.source === 'string' &&
+        effect.source.endsWith('/runner'),
+    ),
+    false,
+  );
+});
+
+test('rollback dry-run produces a plan and performs no mutating effect', async () => {
+  const harness = makeHarness({ target: 'macmini' });
+  const result = await runHotUpdate(
+    baseOpts('macmini', 'http://127.0.0.1:9', {
+      rollback: true,
+      sha: undefined,
+      dryRun: true,
+    }),
+    hotDeps(harness),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.dryRun, true);
+  assert.equal(result.rollback, true);
+  assert.equal(result.installDir, '/Users/ian/.cairn-runner');
+  assert.deepEqual(result.restartCommand, [
+    'ssh',
+    'macmini',
+    'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
+  ]);
+  assert.deepEqual(harness.effects, []);
+});
+
+test('explicit rollback restores files but returns exit code 1 when the old version never becomes ready', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  seedSnapshot(harness, 'tw-dev');
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      capabilities: { runnerReleaseVersion: STAMP },
+    }),
+  });
+  let result;
+  try {
+    result = await runHotUpdate(
+      baseOpts('tw-dev', api.url, { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    );
+  } finally {
+    await api.close();
+  }
+  assert.equal(result.ok, false);
+  assert.equal(result.rollback, true);
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.error, /Timed out waiting/);
+  assert.equal(
+    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+  );
+});
+
+test('readiness waits for online plus exact runnerReleaseVersion and sends the bearer token', async () => {
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: (poll) =>
+      poll === 1
+        ? { id: 'm', name: 'tw-dev', online: false, capabilities: { runnerReleaseVersion: STAMP } }
+        : poll === 2
+          ? {
+              id: 'm',
+              name: 'tw-dev',
+              online: true,
+              capabilities: { runnerReleaseVersion: '0.1.1271' },
+            }
+          : {
+              id: 'm',
+              name: 'tw-dev',
+              online: true,
+              capabilities: { runnerReleaseVersion: STAMP },
+            },
+  });
+  let now = 0;
+  try {
+    const machine = await waitForRunnerReady(
+      {
+        serverUrl: api.url,
+        tokenFile: '/token',
+        machineName: 'tw-dev',
+        expectedVersion: STAMP,
+        timeoutSec: 10,
+      },
+      {
+        fs: { readFileSync: () => `${TOKEN}\n` },
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+        pollIntervalMs: 1,
+      },
+    );
+    assert.equal(machine.id, 'm');
+    assert.equal(api.requests.filter((request) => request.url?.endsWith('/machines')).length, 3);
+    assert.ok(api.requests.every((request) => request.authorization === `Bearer ${TOKEN}`));
+  } finally {
+    await api.close();
+  }
+});
+
+test('readiness times out while the machine remains stale or offline', async () => {
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'm',
+      name: 'tw-dev',
+      online: false,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
+    }),
+  });
+  let now = 0;
+  try {
+    await assert.rejects(
+      waitForRunnerReady(
+        {
+          serverUrl: api.url,
+          tokenFile: '/token',
+          machineName: 'tw-dev',
+          expectedVersion: STAMP,
+          timeoutSec: 1,
+        },
+        {
+          fs: { readFileSync: () => TOKEN },
+          now: () => now,
+          sleep: async (ms) => {
+            now += ms;
+          },
+          pollIntervalMs: 500,
+        },
+      ),
+      /Timed out waiting/,
+    );
+  } finally {
+    await api.close();
+  }
+});
+
+test('readiness caps the final poll sleep at the remaining timeout budget', async () => {
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'm',
+      name: 'tw-dev',
+      online: false,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
+    }),
+  });
+  let now = 0;
+  const sleeps = [];
+  try {
+    await assert.rejects(
+      waitForRunnerReady(
+        {
+          serverUrl: api.url,
+          tokenFile: '/token',
+          machineName: 'tw-dev',
+          expectedVersion: STAMP,
+          timeoutSec: 1,
+        },
+        {
+          fs: { readFileSync: () => TOKEN },
+          now: () => now,
+          sleep: async (ms) => {
+            sleeps.push(ms);
+            now += ms;
+          },
+          pollIntervalMs: 600,
+        },
+      ),
+      /Timed out waiting/,
+    );
+  } finally {
+    await api.close();
+  }
+  assert.deepEqual(sleeps, [600, 400]);
+  assert.equal(now, 1000);
+});
+
+test('install readiness timeout automatically rolls back and returns exit code 1', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
+    }),
+  });
+  let result;
+  try {
+    result = await runHotUpdate(baseOpts('tw-dev', api.url), hotDeps(harness));
+  } finally {
+    await api.close();
+  }
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.exitCode, 1);
+
+  const labels = mutationEffects(harness);
+  const failedMove = labels.findIndex((label) => label.includes('.hot-failed-'));
+  const restoreMove = labels.findIndex(
+    (label, index) => index > failedMove && label === 'fs:rename:/home/xmon/cairn-runner',
+  );
+  const rollbackRestart = labels.lastIndexOf('exec:systemctl:--user restart cairn-daemon');
+  assert.ok(failedMove > 0, labels.join('\n'));
+  assert.ok(restoreMove > failedMove, labels.join('\n'));
+  assert.ok(rollbackRestart > restoreMove, labels.join('\n'));
+});
+
+test('a swap failure after the old install is moved aside automatically restores that install', async () => {
+  const harness = makeHarness({ target: 'tw-dev', skipLocalCopy: true });
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
+    }),
+  });
+  let result;
+  try {
+    result = await runHotUpdate(baseOpts('tw-dev', api.url), hotDeps(harness));
+  } finally {
+    await api.close();
+  }
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.exitCode, 1);
+  assert.equal(
+    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+  );
+});
+
+test('restart failure automatically rolls back and runs the rollback restart path', async () => {
+  const harness = makeHarness({ target: 'tw-dev', restartFailures: 1 });
+  const api = await startApiStub({
+    machineName: 'tw-dev',
+    machineForPoll: () => ({
+      id: 'machine-1',
+      name: 'tw-dev',
+      online: true,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
+    }),
+  });
+  let result;
+  try {
+    result = await runHotUpdate(baseOpts('tw-dev', api.url), hotDeps(harness));
+  } finally {
+    await api.close();
+  }
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.error, /restart failed/);
+  const restarts = mutationEffects(harness).filter(
+    (label) => label === 'exec:systemctl:--user restart cairn-daemon',
+  );
+  assert.equal(restarts.length, 2);
+  assert.ok(
+    mutationEffects(harness).some((label) => label.includes('.hot-failed-')),
+    mutationEffects(harness).join('\n'),
+  );
+});
+
+test('build failure still removes the temporary worktree and does not touch the target install', async () => {
+  const harness = makeHarness();
+  const failingExec = async (cmd, args, opts = {}) => {
+    if (cmd === 'pnpm' && args.includes('build')) throw new Error('build exploded');
+    return harness.exec(cmd, args, opts);
+  };
+  await assert.rejects(
+    runHotUpdate(baseOpts('tw-dev', 'http://127.0.0.1:9'), hotDeps(harness, { exec: failingExec })),
+    /build exploded/,
+  );
+  assert.ok(
+    harness.effects.some(
+      (effect) =>
+        effect.type === 'exec' &&
+        effect.cmd === 'git' &&
+        effect.args[0] === 'worktree' &&
+        effect.args[1] === 'remove',
+    ),
+  );
+  assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner.hot-new'), false);
+  assert.equal(
+    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+  );
+});

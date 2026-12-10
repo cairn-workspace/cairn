@@ -8,7 +8,7 @@ import { countFiles, pruneStagedRunner } from './prune-staged-runner.mjs';
 const desktopDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const daemonDir = resolve(desktopDir, '..', 'daemon');
 const target = join(desktopDir, 'runner');
-const platform = process.platform;
+const platform = process.env.PLATFORM ?? process.platform;
 const arch = process.env.ARCH ?? process.arch;
 
 if (!existsSync(join(daemonDir, 'dist', 'cli.mjs'))) {
