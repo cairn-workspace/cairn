@@ -1,11 +1,20 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { sanitizeWorkerEnvironment } from '@cairn/shared/shell-env';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { machine } from '../../apps/server/src/db/schema.js';
 import { installVirtualClock, manualDueClock } from '../harness/virtual-clock.js';
 import {
@@ -37,6 +46,28 @@ import {
   runStatus,
   startProviderTap,
 } from './harness.js';
+
+let failNextRunnerDispose = false;
+vi.mock('../../apps/daemon/src/machine-oar-runner.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../../apps/daemon/src/machine-oar-runner.js')>();
+  return {
+    ...actual,
+    connectOarMachineRunner: async (...args: Parameters<typeof actual.connectOarMachineRunner>) => {
+      const handle = await actual.connectOarMachineRunner(...args);
+      if (!failNextRunnerDispose) return handle;
+      failNextRunnerDispose = false;
+      const realDispose = handle.dispose.bind(handle);
+      return {
+        ...handle,
+        dispose: async () => {
+          await realDispose();
+          throw new Error('runner dispose failed');
+        },
+      };
+    },
+  };
+});
 
 const HAIKU = 'claude-haiku-5-5';
 const SONNET = ASSIGNED_MODELS.task;
@@ -490,6 +521,93 @@ describe('the stack and its runner', () => {
     }
     expect(homedir()).toBe(ownerHome);
   });
+
+  it('removes SELF_USE_* variables from process.env while a stack is open and restores them after close and failed open', async () => {
+    const prevKey = process.env[CREDENTIAL_ENV];
+    const prevExtra = process.env.SELF_USE_X;
+    process.env[CREDENTIAL_ENV] = 'sk-ant-eval-secret';
+    process.env.SELF_USE_X = 'extra-val';
+    try {
+      const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+      try {
+        expect(process.env[CREDENTIAL_ENV]).toBeUndefined();
+        expect(process.env.SELF_USE_X).toBeUndefined();
+        const overlay = sanitizeWorkerEnvironment(process.env);
+        const childEnv = { ...process.env, ...overlay };
+        expect(childEnv[CREDENTIAL_ENV]).toBeUndefined();
+        expect(childEnv.SELF_USE_X).toBeUndefined();
+      } finally {
+        await stack.close();
+      }
+      expect(process.env[CREDENTIAL_ENV]).toBe('sk-ant-eval-secret');
+      expect(process.env.SELF_USE_X).toBe('extra-val');
+
+      await expect(
+        openStack({ apiKey: 'sk-ant-never-sent' }, { CAIRN_HOME: tmpdir() }),
+      ).rejects.toThrow(HarnessRefusal);
+      expect(process.env[CREDENTIAL_ENV]).toBe('sk-ant-eval-secret');
+      expect(process.env.SELF_USE_X).toBe('extra-val');
+    } finally {
+      if (prevKey === undefined) delete process.env[CREDENTIAL_ENV];
+      else process.env[CREDENTIAL_ENV] = prevKey;
+      if (prevExtra === undefined) delete process.env.SELF_USE_X;
+      else process.env.SELF_USE_X = prevExtra;
+    }
+  });
+
+  it('restores HOME and finishes stack teardown even when coordinator.close rejects', async () => {
+    const prevHome = process.env.HOME;
+    const prevKey = process.env[CREDENTIAL_ENV];
+    process.env[CREDENTIAL_ENV] = 'sk-ant-eval-secret';
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    const realClose = stack.coordinator.close.bind(stack.coordinator);
+    stack.coordinator.close = async () => {
+      await realClose();
+      throw new Error('coordinator close failed');
+    };
+    try {
+      await expect(stack.close()).rejects.toThrow('coordinator close failed');
+      expect(process.env.HOME).toBe(prevHome);
+      expect(process.env[CREDENTIAL_ENV]).toBe('sk-ant-eval-secret');
+      expect(existsSync(stack.homeDir)).toBe(false);
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevKey === undefined) delete process.env[CREDENTIAL_ENV];
+      else process.env[CREDENTIAL_ENV] = prevKey;
+      stack.clock.restore();
+      stack.shellClock.restore();
+      await stack.tap.close().catch(() => {});
+      try {
+        stack.s.dispose();
+      } catch {}
+      rmSync(stack.homeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('restores AGENT_BROWSER_* and stops the loopback server even when runner dispose rejects', async () => {
+    const toolsHome = temp('self-use-tools-');
+    managedInstall(join(toolsHome, 'tools', 'agent-browser'), 'agent-browser');
+    managedInstall(join(toolsHome, 'tools', 'chrome-for-testing'), 'chrome');
+    const prevBinary = process.env.AGENT_BROWSER_BINARY;
+    const prevChrome = process.env.AGENT_BROWSER_EXECUTABLE_PATH;
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    failNextRunnerDispose = true;
+    try {
+      const daemon = await attachDaemon(stack, { toolsHome, waitMs: 30_000 });
+      await expect(daemon.close()).rejects.toThrow('runner dispose failed');
+      expect(process.env.AGENT_BROWSER_BINARY).toBe(prevBinary);
+      expect(process.env.AGENT_BROWSER_EXECUTABLE_PATH).toBe(prevChrome);
+      await expect(fetch(daemon.serverUrl)).rejects.toThrow();
+    } finally {
+      failNextRunnerDispose = false;
+      if (prevBinary === undefined) delete process.env.AGENT_BROWSER_BINARY;
+      else process.env.AGENT_BROWSER_BINARY = prevBinary;
+      if (prevChrome === undefined) delete process.env.AGENT_BROWSER_EXECUTABLE_PATH;
+      else process.env.AGENT_BROWSER_EXECUTABLE_PATH = prevChrome;
+      await stack.close();
+    }
+  }, 60_000);
 });
 
 describe('virtual clock', () => {

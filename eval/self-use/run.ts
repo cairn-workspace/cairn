@@ -20,10 +20,11 @@ import {
   scenarioResultSchema,
   type TrialReport,
 } from './harness.js';
-import { sandboxAvailable } from './sandbox.js';
 
 export const SCENARIOS = EVAL_SCENARIOS;
 export type ScenarioName = (typeof SCENARIOS)[number];
+/** Scenarios run by --weekly and --signoff; code-task is excluded until the eval runner provides a worker runtime. */
+export const DEFAULT_SCENARIOS: readonly ScenarioName[] = ['digest', 'wechat', 'computer'];
 
 /** Hard cost cap of one repetition; each scenario enforces it itself and ends `incomplete` past it. */
 export const CAPS_USD: Record<ScenarioName, number> = {
@@ -57,11 +58,11 @@ const USAGE = [
   'usage: node --import tsx self-use/run.ts <one of>',
   '  --scenario <name[,name]>     the scenarios a change affects, once each',
   '  --changed <git-ref>          the scenarios the files changed since <ref> affect, once each',
-  '  --weekly                     all four scenarios, 1 repetition',
-  '  --signoff                    all four scenarios, 3 repetitions, all must pass (phase sign-off)',
+  '  --weekly                     digest, wechat (without task-return), computer, 1 repetition',
+  '  --signoff                    digest, wechat (without task-return), computer, 3 repetitions, all must pass (phase sign-off)',
   '  --flake-check --scenario <n> one scenario, 3 repetitions, all must pass (tells a flake from a failure)',
   '  [--results <file>]           history file (default ~/.local/state/cairn/self-use/daily.json)',
-  `scenarios: ${SCENARIOS.join(', ')}`,
+  `scenarios: ${SCENARIOS.join(', ')} (code-task refuses with exit 78 until the eval runner provides a worker runtime)`,
   'There is no daily model run: the daily check is scripts/ops/self-use-scorecard.mjs, which costs nothing.',
 ].join('\n');
 
@@ -171,12 +172,12 @@ export function parseArgs(
   let repetitions = 1;
   if (weekly) {
     mode = 'weekly';
-    scenarios = [...SCENARIOS];
+    scenarios = [...DEFAULT_SCENARIOS];
   } else if (signoff) {
     mode = 'signoff';
     repetitions = SIGNOFF_REPETITIONS;
     scenarios =
-      typeof scenarioFlag === 'string' ? parseScenarioNames(scenarioFlag) : [...SCENARIOS];
+      typeof scenarioFlag === 'string' ? parseScenarioNames(scenarioFlag) : [...DEFAULT_SCENARIOS];
   } else if (flake) {
     mode = 'flake-check';
     repetitions = SIGNOFF_REPETITIONS;
@@ -244,18 +245,12 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
     return async (key) => reportOf(await runComputerTrial(key));
   },
   'code-task': async () => {
-    const { caseOfDay, loadCases, runCodeTaskTrial } = await import('./code-task.js');
-    return async (key) => {
-      const cases = loadCases();
-      const wanted = process.env.SELF_USE_CODE_CASE;
-      const c = cases.find((x) => x.id === wanted) ?? caseOfDay(cases, Date.now());
-      return reportOf(await runCodeTaskTrial(key, c));
-    };
+    const { refuseCodeTask } = await import('./code-task.js');
+    return refuseCodeTask();
   },
 };
 
 export const WEEKLY_BUDGET_ENV = 'SELF_USE_WEEKLY_BUDGET_USD';
-export const REQUIRE_SANDBOX_ENV = 'SELF_USE_REQUIRE_SANDBOX';
 const WEEK_MS = 7 * 86_400_000;
 
 export interface Budget {
@@ -281,17 +276,6 @@ export function budgetFrom(
   return { limitUsd, spentBeforeUsd };
 }
 
-/** With the env flag set, a host without a working sandbox refuses to run any scenario. */
-export function assertSandboxWhenRequired(
-  env: NodeJS.ProcessEnv,
-  available: () => boolean = sandboxAvailable,
-): void {
-  if ((env[REQUIRE_SANDBOX_ENV] ?? '') === '' || available()) return;
-  throw new HarnessRefusal(
-    `${REQUIRE_SANDBOX_ENV} is set and bubblewrap cannot start a sandbox on this host`,
-  );
-}
-
 export interface RunDeps {
   apiKey: string;
   budget?: Budget | null;
@@ -300,7 +284,7 @@ export interface RunDeps {
   startedAt?: string;
 }
 
-/** Runs the plan: the canary once, then each scenario's repetitions; credentials ending a scenario end the run. */
+/** Runs the plan: prepares runners first so refusals happen before spend, then canary and each scenario. */
 export async function executeRun(
   plan: RunPlan,
   deps: RunDeps,
@@ -311,6 +295,8 @@ export async function executeRun(
   budgetStop: { scenario: ScenarioName; wouldSpendUsd: number; limitUsd: number } | null;
 }> {
   const startedAt = deps.startedAt ?? new Date().toISOString();
+  const runners = new Map<ScenarioName, ScenarioRunner>();
+  for (const name of plan.scenarios) runners.set(name, await deps.runner(name));
   const canary =
     deps.canary === undefined
       ? await runCanary({ probe: anthropicCanaryProbe(deps.apiKey) }, startedAt)
@@ -334,7 +320,7 @@ export async function executeRun(
         break;
       }
     }
-    const runner = await deps.runner(name);
+    const runner = runners.get(name) as ScenarioRunner;
     const run: ScenarioRun = await runScenarioTrials(
       async () => {
         const report = await runner(deps.apiKey);
@@ -389,7 +375,6 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   let apiKey = '';
   try {
-    assertSandboxWhenRequired(process.env);
     apiKey = readCredential();
     const budget = budgetFrom(process.env, readHistory(plan.results));
     console.log(

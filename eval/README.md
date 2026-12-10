@@ -4,12 +4,12 @@ Protected path holding Cairn's evaluation code. The headline is the four self-us
 
 | Scenario | Command (`pnpm --filter @cairn/eval ...`) | Cap per repetition |
 |---|---|---|
-| 1 code task: a verified historical Cairn bug fixed, landed and checked by hidden regression files | `eval:self-use-code-task` | 1 USD |
+| 1 code task: a verified historical Cairn bug fixed, landed and checked by hidden regression files (currently refuses with exit 78 until the eval runner provides a worker runtime) | `eval:self-use-code-task` | 1 USD |
 | 2 scheduled daily digest | `eval:self-use-digest` | 0.30 USD |
-| 3 the Coordinator from WeChat | `eval:self-use-wechat` | 1 USD |
+| 3 the Coordinator from WeChat (`burst`, `single`, `named-project`; `task-return` is not run until the eval runner provides a worker runtime) | `eval:self-use-wechat` | 1 USD |
 | 4 computer and browser: matching a resume to job posts | `eval:self-use-computer` | 2 USD |
 
-`self-use/run.ts` is the one runner. The owner's schedule: no model run daily (the daily check is the free `scripts/ops/self-use-scorecard.mjs`, which also prints the last 7 results of each scenario); one repetition of the affected scenario on a change (`run.ts --scenario <name>` or `--changed <ref>`); one repetition of all four weekly (`eval:self-use-weekly`); three repetitions, all of which must pass, only for sign-off (`eval:self-use-signoff`) or to tell a flake from a failure (`run.ts --flake-check --scenario <name>`). The runner needs the key in `SELF_USE_ANTHROPIC_API_KEY` and `bwrap` (the eval shell runs sandboxed). The old exam (scripted Coordinator replays, canaries, the Devin coding-task lane and its arm runner) was retired on 2026-12-04, and so was the headless-browser product task.
+`self-use/run.ts` is the one runner. The owner's schedule: no model run daily (the daily check is the free `scripts/ops/self-use-scorecard.mjs`, which also prints the last 7 results of each scenario); one repetition of the affected scenario on a change (`run.ts --scenario <name>` or `--changed <ref>`); one repetition of the three active scenarios (`digest`, `wechat`, `computer`) weekly (`eval:self-use-weekly`); three repetitions, all of which must pass, only for sign-off (`eval:self-use-signoff`, same three scenarios by default) or to tell a flake from a failure (`run.ts --flake-check --scenario <name>`). The runner needs the key in `SELF_USE_ANTHROPIC_API_KEY`; the eval shell is not sandboxed (it runs as the eval user in a throwaway `HOME`, with every `SELF_USE_*` environment variable removed while the stack is open). The old exam (scripted Coordinator replays, canaries, the Devin coding-task lane and its arm runner) was retired on 2026-12-04, and so was the headless-browser product task.
 
 - `harness/` — boots the stack under test, materializes isolated `parentCommit` snapshots (`snapshot.ts`), and runs journeys (`journey.ts`).
 - `scorers/` — deterministic check functions only; no LLM judge.

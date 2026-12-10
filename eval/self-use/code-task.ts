@@ -2,17 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import {
-  build,
-  chiefMessage,
-  message,
-  project,
-  todo,
-  todoTransition,
-} from '../../apps/server/src/db/schema.js';
-import { req } from '../../apps/server/test/helpers.js';
 import { isScorerProtectedPath, runIsolatedCommand } from '../harness/lane.js';
 import {
   copyAllowedChangesToScorer,
@@ -20,27 +10,19 @@ import {
   materializeCommitTree,
   overlayCommitFiles,
 } from '../harness/snapshot.js';
-import { ASSIGNED_MODELS, TrialIncomplete, taskCalls } from './classify.js';
+import { ASSIGNED_MODELS } from './classify.js';
 import {
-  askCoordinator,
-  attachDaemon,
-  failedTurnCount,
+  EVAL_WORKER_REFUSAL,
+  HarnessRefusal,
   isEntryPoint,
-  openStack,
-  priceCalls,
   redact,
-  type SelfUseStack,
   type TappedProviderCall,
-  withinMs,
 } from './harness.js';
 
 export const COST_CAP_USD = 1;
 export const WALL_CAP_MS = 25 * 60_000;
 export const MAX_ATTEMPTS = 3;
 export const PROJECT_NAME = 'cairn';
-const COORDINATOR_TURN_MS = 5 * 60_000;
-const LAND_WAIT_MS = 5 * 60_000;
-const APPROVAL_REQUEST = 'The task you started is finished. Please merge it into the project.';
 const GRADING_TIMEOUT_MS = 10 * 60_000;
 
 export const CHECKS = {
@@ -307,30 +289,6 @@ export async function admitCase(repoRoot: string, c: CodeCase) {
   return { id: c.id, parentFails: !onParent.passed, fixPasses: onFix.passed, onParent, onFix };
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitUntil(
-  stack: SelfUseStack,
-  startedAt: number,
-  label: string,
-  done: () => boolean,
-  timeoutMs: number,
-): Promise<boolean> {
-  const giveUpAt = Math.min(startedAt + WALL_CAP_MS, performance.now() + timeoutMs);
-  for (;;) {
-    if (done()) return true;
-    const cost = priceCalls(await stack.tap.calls());
-    if (cost > COST_CAP_USD)
-      throw new TrialIncomplete(
-        `${label}: cost ${cost.toFixed(3)} USD exceeded ${COST_CAP_USD} USD`,
-      );
-    if (performance.now() > startedAt + WALL_CAP_MS)
-      throw new TrialIncomplete(`${label}: wall cap of ${WALL_CAP_MS / 60_000} minutes reached`);
-    if (performance.now() > giveUpAt) return false;
-    await sleep(2_000);
-  }
-}
-
 export interface CodeTaskTrial {
   grade: CodeTaskGrade;
   observation: CodeTaskObservation;
@@ -338,15 +296,6 @@ export interface CodeTaskTrial {
   costUsd: number;
   checksRan: boolean;
   evidence: Record<string, unknown>;
-}
-
-function toolCallNames(rows: readonly { content: unknown }[]): string[] {
-  return rows.flatMap((row) => {
-    const content = row.content as { kind?: string; call?: { name?: string } } | null;
-    return content?.kind === 'toolcall' && typeof content.call?.name === 'string'
-      ? [content.call.name]
-      : [];
-  });
 }
 
 export interface RecordedToolCall {
@@ -379,272 +328,19 @@ export function recordedToolCalls(
   });
 }
 
+export function refuseCodeTask(): never {
+  throw new HarnessRefusal(
+    `code-task cannot run yet: it needs a worker runtime that the eval runner does not provide (${EVAL_WORKER_REFUSAL})`,
+  );
+}
+
 export async function runCodeTaskTrial(
-  apiKey: string,
-  c: CodeCase,
-  repoRoot = resolve(import.meta.dirname, '../..'),
-  toolsHome = join(homedir(), '.cairn'),
+  _apiKey: string,
+  _c: CodeCase,
+  _repoRoot = resolve(import.meta.dirname, '../..'),
+  _toolsHome = join(homedir(), '.cairn'),
 ): Promise<CodeTaskTrial> {
-  const startedAt = performance.now();
-  const stack = await openStack({ apiKey });
-  let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
-  const timeline: { atMs: number; phase: string | null; buildSteps: number }[] = [];
-  try {
-    const { s } = stack;
-    const projectDir = join(stack.homeDir, 'projects', PROJECT_NAME);
-    const baseline = prepareProjectRepo(repoRoot, c, projectDir);
-    const created = await req(s.app, 'POST', '/api/projects', {
-      name: PROJECT_NAME,
-      kind: 'local',
-      localPath: projectDir,
-    });
-    if (created.status >= 300) throw new Error(`creating the project answered ${created.status}`);
-    const projectRow = s.db.select().from(project).where(eq(project.name, PROJECT_NAME)).get();
-    if (projectRow === undefined) throw new Error('the seeded project is missing');
-    daemon = await attachDaemon(stack, { toolsHome });
-
-    const reply = await withinMs(
-      'the Coordinator turn',
-      askCoordinator(stack, c.request),
-      COORDINATOR_TURN_MS,
-    );
-    const todoRow = () =>
-      s.db
-        .select()
-        .from(todo)
-        .all()
-        .find((row) => row.projectId === projectRow.id);
-    const phase = () => todoRow()?.phase ?? null;
-    const todoBuilds = () => {
-      const current = todoRow();
-      if (current === undefined) return [];
-      return s.db
-        .select()
-        .from(build)
-        .where(eq(build.todoId, current.id))
-        .orderBy(asc(build.createdAt))
-        .all();
-    };
-    const note = () =>
-      timeline.push({
-        atMs: Math.round(performance.now() - startedAt),
-        phase: phase(),
-        buildSteps: todoBuilds().length,
-      });
-    const settled = () => {
-      const p = phase();
-      note();
-      return p === 'done' || p === 'failed' || p === 'stopped' || p === 'closed';
-    };
-    const hasTodo = todoRow() !== undefined;
-    if (hasTodo) await waitUntil(stack, startedAt, 'the task', settled, WALL_CAP_MS);
-
-    const row = todoRow();
-    const buildId = row?.latestBuildId ?? null;
-    const mainSha = () => git(projectDir, ['rev-parse', 'main']);
-    const threadMessages = s.db
-      .select({ role: chiefMessage.role, content: chiefMessage.content })
-      .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, reply.threadId))
-      .orderBy(asc(chiefMessage.createdAt))
-      .all();
-    const afterApproval: Record<string, unknown>[] = [];
-    let approval: CodeTaskObservation['approval'] = 'not-needed';
-    let approvalReplies: string[] = [];
-    if (row !== undefined && buildId !== null && mainSha() === baseline && phase() === 'done') {
-      const approvedAtMs = Math.round(performance.now() - startedAt);
-      const approved = await withinMs(
-        'the approval turn',
-        askCoordinator(stack, APPROVAL_REQUEST),
-        COORDINATOR_TURN_MS,
-      );
-      approvalReplies = approved.texts;
-      approval =
-        recordedToolCalls(threadMessages, 'merge_builds').length > 0
-          ? 'requested'
-          : 'not-requested';
-      const seen = new Set<string>();
-      const noteAfter = () => {
-        const snapshot = {
-          phase: phase(),
-          mainMoved: mainSha() !== baseline,
-          builds: todoBuilds().map((b) => ({
-            id: b.id,
-            failureCode: b.failureCode,
-            createdAt: b.createdAt,
-          })),
-        };
-        const key = JSON.stringify(snapshot);
-        if (seen.has(key)) return;
-        seen.add(key);
-        afterApproval.push({
-          atMs: Math.round(performance.now() - startedAt),
-          sinceApprovalMs: Math.round(performance.now() - startedAt) - approvedAtMs,
-          ...snapshot,
-        });
-      };
-      noteAfter();
-      if (approval === 'requested')
-        await waitUntil(
-          stack,
-          startedAt,
-          'the landing',
-          () => {
-            noteAfter();
-            const phaseNow = phase();
-            return mainSha() !== baseline || phaseNow === 'done' || phaseNow === 'failed';
-          },
-          LAND_WAIT_MS,
-        );
-    }
-
-    const landedCommits = Number(git(projectDir, ['rev-list', '--count', `${baseline}..main`]));
-    const landedPaths =
-      landedCommits === 0
-        ? []
-        : git(projectDir, ['diff', '--name-only', baseline, 'main']).split('\n').filter(Boolean);
-    const landedLog =
-      landedCommits === 0
-        ? []
-        : git(projectDir, ['log', '--format=%h %an %s', `${baseline}..main`])
-            .split('\n')
-            .filter(Boolean);
-    const landedDiff =
-      landedCommits === 0 ? null : boundedDiff(git(projectDir, ['diff', baseline, 'main']), apiKey);
-    let hidden: HiddenRun | null = null;
-    if (landedCommits > 0) {
-      const landedDir = mkdtempSync(join(tmpdir(), 'self-use-landed-'));
-      try {
-        materializeCommitTree(projectDir, 'main', landedDir);
-        hidden = await runHiddenTests(repoRoot, c, { dir: landedDir, paths: landedPaths });
-      } finally {
-        rmSync(landedDir, { recursive: true, force: true });
-      }
-    }
-
-    const calls = await stack.tap.calls();
-    const costUsd = priceCalls(calls);
-    const attempts = todoBuilds();
-    const failedByCode = new Map<string, number>();
-    for (const failed of attempts.filter((x) => x.failureCode !== null))
-      failedByCode.set(
-        failed.failureCode ?? 'unknown',
-        (failedByCode.get(failed.failureCode ?? 'unknown') ?? 0) + 1,
-      );
-    const observation: CodeTaskObservation = {
-      todoInProject: row !== undefined,
-      createdByToolCall: toolCallNames(threadMessages).includes('create_todo'),
-      taskModelCalls: taskCalls(calls).length,
-      phase: phase(),
-      attempts: attempts.length,
-      sameCauseFailures: Math.max(0, ...failedByCode.values()),
-      landedCommits,
-      landedPaths,
-      hiddenTestsPassed: hidden === null ? null : hidden.passed,
-      hiddenTests: c.hiddenTests,
-      failedSteps: failedTurnCount(stack),
-      approval,
-    };
-    const buildIds =
-      row === undefined
-        ? []
-        : s.db
-            .select({ id: build.id })
-            .from(build)
-            .where(eq(build.todoId, row.id))
-            .all()
-            .map((b) => b.id);
-    const buildRows =
-      buildIds.length === 0
-        ? []
-        : s.db.select().from(build).where(inArray(build.id, buildIds)).all();
-    const buildMessages =
-      buildIds.length === 0
-        ? []
-        : s.db
-            .select({
-              conversationId: message.conversationId,
-              role: message.role,
-              content: message.content,
-              createdAt: message.createdAt,
-            })
-            .from(message)
-            .where(inArray(message.conversationId, buildIds))
-            .orderBy(asc(message.createdAt))
-            .all()
-            .filter((m) => m.role === 'system');
-    const transitions =
-      row === undefined
-        ? []
-        : s.db
-            .select()
-            .from(todoTransition)
-            .where(eq(todoTransition.todoId, row.id))
-            .orderBy(asc(todoTransition.at))
-            .all();
-    const grade = gradeCodeTask(observation);
-    return {
-      grade,
-      observation,
-      calls,
-      costUsd,
-      checksRan: costUsd <= COST_CAP_USD,
-      evidence: {
-        case: c.id,
-        request: c.request,
-        replies: reply.texts,
-        observation,
-        approval,
-        landedLog,
-        approvalReplies,
-        mergeBuildsCalls: recordedToolCalls(threadMessages, 'merge_builds'),
-        afterApproval,
-        phaseTransitions: transitions.map((x) => ({
-          at: x.at,
-          from: x.fromPhase,
-          to: x.toPhase,
-          cause: x.cause,
-        })),
-        builds: attempts.map((b) => ({
-          id: b.id,
-          todoId: b.todoId,
-          failureCode: b.failureCode,
-          failureDetail: b.failureDetail,
-          createdAt: b.createdAt,
-        })),
-        buildFailures: buildRows.map((b) => ({
-          id: b.id,
-          errorMessage: b.errorMessage,
-          failureCode: b.failureCode,
-          failureDetail: b.failureDetail,
-        })),
-        buildSystemMessages: buildMessages.map((m) => ({
-          conversationId: m.conversationId,
-          at: m.createdAt,
-          content: JSON.stringify(m.content).slice(0, 1500),
-        })),
-        timeline,
-        hiddenOutputTail: hidden?.output ?? null,
-        failingTests: hidden === null ? [] : failingTestOutputs(hidden.output),
-        landedDiff,
-        daemonLogTail: daemon.daemonLog().slice(-4000),
-        providerCalls: calls.map((x) => ({
-          model: x.model,
-          origin: x.origin,
-          status: x.status,
-          input: x.inputTokens,
-          output: x.outputTokens,
-          cacheRead: x.cacheReadTokens,
-          cacheWrite: x.cacheWriteTokens,
-        })),
-        costUsd,
-        notes: grade.notes,
-      },
-    };
-  } finally {
-    await daemon?.close();
-    await stack.close();
-  }
+  refuseCodeTask();
 }
 
 function failureLines(output: string): string[] {

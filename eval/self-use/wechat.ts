@@ -40,6 +40,8 @@ const RESULT_GRACE_MS = 6_000;
 
 export const CASES = ['burst', 'single', 'task-return', 'named-project'] as const;
 export type CaseId = (typeof CASES)[number];
+// task-return needs a worker runtime that attachDaemon does not provide yet.
+export const TRIAL_CASES: readonly CaseId[] = ['burst', 'single', 'named-project'];
 
 export const CHECKS = {
   secondShownAfterFirstAnswer: 'second-message-shown-after-first-answer',
@@ -485,7 +487,7 @@ export async function runWechatTrial(
   const calls: TappedProviderCall[] = [];
   const evidence: Record<string, unknown> = {};
   let costUsd = 0;
-  for (const caseId of CASES) {
+  for (const caseId of TRIAL_CASES) {
     if (costUsd > COST_CAP_USD) break;
     const w = await openImWorld({ apiKey, withDaemon: caseId === 'task-return', toolsHome });
     try {

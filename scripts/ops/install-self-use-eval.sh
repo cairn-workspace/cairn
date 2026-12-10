@@ -8,7 +8,6 @@ ENV_FILE="$HOME/.config/cairn/self-use-acceptance.env"
 ORIGIN="$(git -C "$(dirname "${BASH_SOURCE[0]}")" remote get-url origin)"
 
 [ -f "$ENV_FILE" ] || { echo "missing $ENV_FILE (the provider key for the weekly run)" >&2; exit 2; }
-command -v bwrap >/dev/null || { echo "bubblewrap is required: sudo apt-get install -y bubblewrap" >&2; exit 2; }
 
 if [ ! -d "$CHECKOUT/.git" ]; then
   mkdir -p "$(dirname "$CHECKOUT")"

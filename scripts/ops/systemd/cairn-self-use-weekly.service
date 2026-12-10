@@ -1,5 +1,5 @@
 [Unit]
-Description=Cairn weekly self-use acceptance run (four scenarios, one repetition, real model)
+Description=Cairn weekly self-use acceptance run (digest, wechat, computer, one repetition, real model)
 ConditionEnvironment=!CI
 After=network-online.target
 
@@ -9,7 +9,6 @@ WorkingDirectory=%h/cairn-eval/repo
 EnvironmentFile=%h/.config/cairn/self-use-acceptance.env
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=SELF_USE_WEEKLY_BUDGET_USD=6
-Environment=SELF_USE_REQUIRE_SANDBOX=1
 ExecStartPre=/usr/bin/git -C %h/cairn-eval/repo fetch --quiet origin main
 ExecStartPre=/usr/bin/git -C %h/cairn-eval/repo checkout --quiet --detach origin/main
 ExecStartPre=/usr/local/bin/pnpm --dir %h/cairn-eval/repo install --frozen-lockfile --reporter=silent

@@ -371,16 +371,15 @@ export function runStatus(verdicts: readonly ScenarioVerdict[]): RunResult['stat
 
 const DATE_SHIM = `#!/bin/sh
 # Prints the virtual date: the real clock plus the offset the harness keeps in clock-offset-ms.
-real_date=\${SELF_USE_REAL_DATE:-/bin/date}
-offset=$(cat "\${SELF_USE_CLOCK_OFFSET_FILE:-$(dirname "$0")/clock-offset-ms}" 2>/dev/null || echo 0)
-now_ms=$(( $("$real_date" +%s) * 1000 + offset ))
+offset=$(cat "$(dirname "$0")/clock-offset-ms" 2>/dev/null || echo 0)
+now_ms=$(( $(/bin/date +%s) * 1000 + offset ))
 epoch=$(( now_ms / 1000 ))
 for arg in "$@"; do
   case "$arg" in
-    -d|--date|--date=*|-s|--set|--set=*|-r|--reference|--reference=*) exec "$real_date" "$@" ;;
+    -d|--date|--date=*|-s|--set|--set=*|-r|--reference|--reference=*) exec /bin/date "$@" ;;
   esac
 done
-exec "$real_date" -d "@$epoch" "$@"
+exec /bin/date -d "@$epoch" "$@"
 `;
 
 export interface ShellClockShim {
@@ -467,13 +466,15 @@ const AUTHORED_LABELS = {
 /** Every string the harness writes where the model can read it. */
 export function harnessAuthoredStrings(
   extra: Readonly<Record<string, string>> = {},
+  env: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
+  const models = assignedModels(env);
   return {
     providerId: PROVIDER_ID,
     providerLabel: AUTHORED_LABELS.providerLabel,
     tempPrefix: AUTHORED_LABELS.tempPrefix,
-    coordinatorModel: assignedModels().coordinator,
-    taskModel: assignedModels().task,
+    coordinatorModel: models.coordinator,
+    taskModel: models.task,
     ...extra,
   };
 }
@@ -513,6 +514,55 @@ function useThrowawayHome(dir: string): () => void {
 }
 
 /**
+ * Removes every `SELF_USE_*` entry from `process.env` while the stack runs so the Coordinator's
+ * pi child never inherits the metered eval key or runner settings.
+ */
+function hideSelfUseEnv(): () => void {
+  const saved = new Map<string, string | undefined>();
+  for (const key of Object.keys(process.env)) {
+    if (!key.startsWith('SELF_USE_')) continue;
+    saved.set(key, process.env[key]);
+    delete process.env[key];
+  }
+  return () => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+}
+
+/** Runs every teardown step even if earlier steps throw; rethrows the error or an AggregateError. */
+async function runTeardown(steps: ReadonlyArray<() => unknown>): Promise<void> {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, 'teardown failed');
+}
+
+async function runTeardownAndRethrow(
+  primary: unknown,
+  steps: ReadonlyArray<() => unknown>,
+): Promise<never> {
+  const errors: unknown[] = [primary];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  throw new AggregateError(errors, 'failed with teardown errors');
+}
+
+/**
  * A fresh isolated server with the real Coordinator. The provider is registered through the
  * product's own HTTP API at the address of the stack's provider tap; the Coordinator and the
  * tasks each have their own routing rule.
@@ -521,7 +571,8 @@ export async function openStack(
   spec: StackSpec,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<SelfUseStack> {
-  assertBlinded(harnessAuthoredStrings());
+  const models = assignedModels(env);
+  assertBlinded(harnessAuthoredStrings({}, env));
   const homeDir = mkdtempSync(join(tmpdir(), AUTHORED_LABELS.tempPrefix));
   const sub = (name: string) => {
     const dir = join(homeDir, name);
@@ -533,6 +584,7 @@ export async function openStack(
   let coordinator: Coordinator | undefined;
   const ownerHome = sub('owner-home');
   const restoreHome = useThrowawayHome(ownerHome);
+  const restoreSelfUseEnv = hideSelfUseEnv();
   const shellClock = installShellClockShim(join(homeDir, 'shell-bin'));
   const clock = installVirtualClock({ onAdvance: shellClock.setOffset });
   try {
@@ -550,7 +602,7 @@ export async function openStack(
     insertMachine(s);
     seedDefaultRouting(s.db);
     const preset = PROVIDER_PRESET_DEFAULTS[PROVIDER_ID];
-    const entries = [...new Set(Object.values(assignedModels()))].map((id) => {
+    const entries = [...new Set(Object.values(models))].map((id) => {
       const known = preset?.models.find((m) => m.id === id);
       return known ?? { id, name: id };
     });
@@ -565,11 +617,11 @@ export async function openStack(
     });
     await api(s, 'PATCH', `/api/teams/${teamId}/routing-rules/coordinator`, {
       provider: PROVIDER_ID,
-      modelId: assignedModels().coordinator,
+      modelId: models.coordinator,
     });
     await api(s, 'PATCH', `/api/teams/${teamId}/routing-rules/session`, {
       provider: PROVIDER_ID,
-      modelId: assignedModels().task,
+      modelId: models.task,
     });
     coordinator = startCoordinator({
       machine: {
@@ -598,28 +650,33 @@ export async function openStack(
     return {
       ...opened,
       close: async () => {
-        setCoordinatorInServer(false);
-        setCoordinatorWake(() => {});
-        await opened.coordinator.close();
-        await opened.tap.close();
-        opened.clock.restore();
-        opened.shellClock.restore();
-        restoreHome();
-        opened.s.dispose();
-        rmSync(homeDir, { recursive: true, force: true });
+        await runTeardown([
+          () => setCoordinatorInServer(false),
+          () => setCoordinatorWake(() => {}),
+          () => opened.coordinator.close(),
+          () => opened.tap.close(),
+          () => opened.clock.restore(),
+          () => opened.shellClock.restore(),
+          () => restoreHome(),
+          () => restoreSelfUseEnv(),
+          () => opened.s.dispose(),
+          () => rmSync(homeDir, { recursive: true, force: true }),
+        ]);
       },
     };
   } catch (error) {
-    setCoordinatorInServer(false);
-    setCoordinatorWake(() => {});
-    await coordinator?.close();
-    await tap?.close();
-    clock.restore();
-    shellClock.restore();
-    restoreHome();
-    s?.dispose();
-    rmSync(homeDir, { recursive: true, force: true });
-    throw error;
+    return await runTeardownAndRethrow(error, [
+      () => setCoordinatorInServer(false),
+      () => setCoordinatorWake(() => {}),
+      () => coordinator?.close(),
+      () => tap?.close(),
+      () => clock.restore(),
+      () => shellClock.restore(),
+      () => restoreHome(),
+      () => restoreSelfUseEnv(),
+      () => s?.dispose(),
+      () => rmSync(homeDir, { recursive: true, force: true }),
+    ]);
   }
 }
 
@@ -886,22 +943,27 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       machineId,
       daemonLog: readLog,
       close: async () => {
-        await attached.dispose();
-        stop.abort();
-        await stopServer();
-        restoreBrowserEnv();
+        await runTeardown([
+          () => attached.dispose(),
+          () => stop.abort(),
+          () => stopServer(),
+          () => restoreBrowserEnv(),
+        ]);
       },
     };
   } catch (error) {
     const timedOut = stop.signal.aborted;
-    clearTimeout(giveUp);
-    stop.abort();
-    await runner?.dispose();
-    await stopServer();
-    restoreBrowserEnv();
-    if (runner === undefined && timedOut)
-      throw new Error(`the runner did not enroll within ${waitMs} ms`, { cause: error });
-    throw error;
+    const primary =
+      runner === undefined && timedOut
+        ? new Error(`the runner did not enroll within ${waitMs} ms`, { cause: error })
+        : error;
+    return await runTeardownAndRethrow(primary, [
+      () => clearTimeout(giveUp),
+      () => stop.abort(),
+      () => runner?.dispose(),
+      () => stopServer(),
+      () => restoreBrowserEnv(),
+    ]);
   }
 }
 
