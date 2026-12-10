@@ -16,6 +16,7 @@ import {
 } from '../external-effects.js';
 import { asSendError } from './errors.js';
 import { sanitizeOutbound } from './formatting.js';
+import { hasOwnerAccess } from './pairing.js';
 import type { ImCardMessageRef, ImEnv, ImLiveSession, ImOutboundMessage } from './types.js';
 
 type ConnectionRow = typeof imConnection.$inferSelect;
@@ -52,6 +53,7 @@ export interface ImDeliveryDeps {
   activeStatusByChat: Map<string, ImCardMessageRef>;
   pendingStatusTimers: Map<string, ReturnType<typeof setTimeout>>;
   connRow(connId: string): ConnectionRow | undefined;
+  ownerAllowlist: ReadonlySet<string>;
   recordDiagnostic(
     row: Pick<ConnectionRow, 'id' | 'teamId' | 'platform'> | undefined,
     kind: ImDiagnosticEventKind,
@@ -208,7 +210,9 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
         if (!ctx.live.has(row.id)) return [];
         const recipient = row.pairedSenders.find(
           (candidate): candidate is typeof candidate & { chatKey: string } =>
-            candidate.chatKey !== null && candidate.chatKey !== '',
+            candidate.chatKey !== null &&
+            candidate.chatKey !== '' &&
+            hasOwnerAccess(candidate, candidate.id, ctx.ownerAllowlist),
         );
         return recipient === undefined ? [] : [{ connId: row.id, chatKey: recipient.chatKey }];
       });

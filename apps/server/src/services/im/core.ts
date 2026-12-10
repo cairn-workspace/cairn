@@ -30,7 +30,7 @@ import { awaySubjectSeen, createImDelivery } from './delivery.js';
 import { questionCard, storeInboundFile } from './formatting.js';
 import {
   generatePairingCode,
-  hasAdminCommandAccess,
+  hasOwnerAccess,
   isOwnerAllowlisted,
   isPairingExpired,
   isValidPairingCode,
@@ -147,6 +147,13 @@ export function createImService(deps: ImServiceDeps): ImService {
   const connRow = (connId: string): ConnectionRow | undefined =>
     deps.db.select().from(imConnection).where(eq(imConnection.id, connId)).get();
 
+  const pairedSenderOf = (row: ConnectionRow, senderId: string) =>
+    row.pairedSenders.find((sender) => sender.id === senderId);
+  const knownSender = (row: ConnectionRow, senderId: string): boolean =>
+    pairedSenderOf(row, senderId) !== undefined || isOwnerAllowlisted(senderId, ownerAllowlist);
+  const ownerAccessFor = (row: ConnectionRow, senderId: string): boolean =>
+    hasOwnerAccess(pairedSenderOf(row, senderId), senderId, ownerAllowlist);
+
   const requireConn = (teamId: string, connId: string): ConnectionRow => {
     const row = connRow(connId);
     if (row === undefined || row.teamId !== teamId) {
@@ -200,6 +207,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     activeStatusByChat,
     pendingStatusTimers,
     connRow,
+    ownerAllowlist,
     recordDiagnostic,
     markStatus,
   });
@@ -228,6 +236,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     live,
     enqueueSend: delivery.enqueueSend,
     attachOrigin: routing.attachOrigin,
+    hasOwnerAccess: ownerAccessFor,
   });
 
   const openFields = (row: ConnectionRow): Record<string, string> => {
@@ -416,9 +425,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     if (session === undefined || row === undefined) return;
     persistPollOffset(connId, row);
     if (!rememberInbound(connId, msg.messageId)) return;
-    const pairedSender = row.pairedSenders.find((sender) => sender.id === msg.sender.id);
-    const allowlisted = isOwnerAllowlisted(msg.sender.id, ownerAllowlist);
-    const paired = pairedSender !== undefined || allowlisted;
+    const paired = knownSender(row, msg.sender.id);
     recordDiagnostic(
       row,
       'inbound',
@@ -428,7 +435,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       recordPairingRequest(row, msg);
       return;
     }
-    const canRunAdminCommands = hasAdminCommandAccess(pairedSender, msg.sender.id, ownerAllowlist);
+    const ownerAccess = ownerAccessFor(row, msg.sender.id);
     if (msg.images.length === 0 && msg.files.length === 0 && msg.text.trim() !== '') {
       const cardChoice = findPendingCardChoice(deps.db, connId, msg.chat.key, msg.text);
       if (cardChoice !== null) {
@@ -441,12 +448,12 @@ export function createImService(deps: ImServiceDeps): ImService {
         return;
       }
       if (/^(stop|cancel)$/i.test(msg.text.trim())) {
-        if (!canRunAdminCommands) {
+        if (!ownerAccess) {
           delivery.enqueueSend(
             connId,
             {
               chatKey: msg.chat.key,
-              text: 'Admin commands require owner access.',
+              text: serverText(imLocale(), 'im_owner_access_required'),
               replyToMessageId: msg.messageId,
             },
             { kind: 'imConnection', id: connId, dedupe: `admin-denied:${msg.messageId}` },
@@ -460,12 +467,12 @@ export function createImService(deps: ImServiceDeps): ImService {
         /^\/to\s+#?(\d+)\s+([\s\S]+)$/i.exec(msg.text.trim()) ??
         /^#(\d+)\s+([\s\S]+)$/.exec(msg.text.trim());
       if (directMatch !== null) {
-        if (!canRunAdminCommands) {
+        if (!ownerAccess) {
           delivery.enqueueSend(
             connId,
             {
               chatKey: msg.chat.key,
-              text: 'Admin commands require owner access.',
+              text: serverText(imLocale(), 'im_owner_access_required'),
               replyToMessageId: msg.messageId,
             },
             { kind: 'imConnection', id: connId, dedupe: `admin-denied:${msg.messageId}` },
@@ -503,7 +510,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     if (session === undefined || row === undefined) return;
     persistPollOffset(connId, row);
     if (!rememberInbound(connId, action.messageId)) return;
-    const paired = row.pairedSenders.some((sender) => sender.id === action.sender.id);
+    const paired = knownSender(row, action.sender.id);
     recordDiagnostic(row, 'action', `kind=${action.chat.kind} paired=${paired ? 'yes' : 'no'}`);
     if (!paired) return;
     answerCard(connId, row, action);

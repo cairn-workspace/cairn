@@ -37,6 +37,7 @@ export interface ImCardHandlerDeps {
   live: Map<string, ImLiveSession>;
   enqueueSend(connId: string, rawMsg: ImOutboundMessage, scope?: ImSendScope): void;
   attachOrigin(connId: string, action: ImInboundAction, threadId: string, stepId: string): void;
+  hasOwnerAccess(row: ConnectionRow, senderId: string): boolean;
 }
 
 export function findPendingCardChoice(
@@ -112,6 +113,22 @@ export function createImCardHandler(ctx: ImCardHandlerDeps) {
   return function answerCard(connId: string, row: ConnectionRow, action: ImInboundAction): void {
     const parsed = imCallback(action.value);
     if (parsed === null) return;
+    if (!ctx.hasOwnerAccess(row, action.sender.id)) {
+      ctx.enqueueSend(
+        connId,
+        {
+          chatKey: action.chat.key,
+          text: serverText(ctx.imLocale(), 'im_owner_access_required'),
+          replyToMessageId: action.messageId,
+        },
+        {
+          kind: 'imConnection',
+          id: connId,
+          dedupe: `card-owner-denied:${parsed.requestId}:${action.sender.id}:${action.messageId}`,
+        },
+      );
+      return;
+    }
     const delivered = deps.db
       .select({ id: externalEffect.id, payload: externalEffect.payload })
       .from(externalEffect)
