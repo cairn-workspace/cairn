@@ -6,7 +6,6 @@
     "packages/*/src/**",
     "packages/*/test/**",
     "integration/test/**",
-    "docs/verify/**",
     "docs/**/*.md"
   ],
   "protected": [
@@ -20,10 +19,7 @@
     "**/.ckignore",
     "**/CLAUDE*.md",
     "**/AGENTS*.md",
-    "docs/pr-review.md",
-    "docs/lessons.md",
     "docs/lessons/**",
-    "docs/agent-dispatch-prompts.md",
     "docs/spec/**",
     "**/scripts/**",
     "**/*.config.*",
@@ -45,7 +41,6 @@
     "apps/server/src/lib/attachments-token.ts",
     "apps/server/src/services/secrets.ts",
     "apps/server/src/services/credentials.ts",
-    "apps/server/src/services/api-keys.ts",
     "apps/server/src/services/oauth.ts",
     "apps/server/src/services/github-connection.ts",
     "apps/server/src/services/github-connection-device.ts",
@@ -55,8 +50,6 @@
     "apps/server/src/routes-machine.ts",
     "apps/server/src/services/machine*.ts",
     "apps/daemon/src/machine-client.ts",
-    "apps/daemon/src/computer/host.ts",
-    "apps/server/src/services/mcp-face.ts",
     "apps/server/src/services/mcp-servers.ts",
     "apps/server/src/services/composio.ts",
     "apps/server/src/services/composio-connectors.ts",
@@ -64,7 +57,6 @@
     "apps/server/src/lib/webhook-token.ts",
     "apps/server/src/services/schedule-webhook.ts",
     "apps/server/src/routes-schedule-webhook.ts",
-    "apps/server/src/routes-design-share.ts",
     "apps/server/src/db/client.ts",
     "eval/**"
   ],
@@ -78,7 +70,6 @@
       "apps/server/src/lib/attachments-token.ts",
       "apps/server/src/services/secrets.ts",
       "apps/server/src/services/credentials.ts",
-      "apps/server/src/services/api-keys.ts",
       "apps/server/src/services/oauth.ts",
       "apps/server/src/services/github-connection.ts",
       "apps/server/src/services/github-connection-device.ts",
@@ -89,19 +80,16 @@
     ],
     "machineAndCommandBoundary": [
       "apps/server/src/routes-machine.ts",
-      "apps/server/src/services/machine*.ts",
-      "apps/daemon/src/computer/host.ts"
+      "apps/server/src/services/machine*.ts"
     ],
     "externalEntryAuth": [
-      "apps/server/src/services/mcp-face.ts",
       "apps/server/src/services/mcp-servers.ts",
       "apps/server/src/services/composio.ts",
       "apps/server/src/services/composio-connectors.ts",
       "apps/server/src/services/connector-broker.ts",
       "apps/server/src/lib/webhook-token.ts",
       "apps/server/src/services/schedule-webhook.ts",
-      "apps/server/src/routes-schedule-webhook.ts",
-      "apps/server/src/routes-design-share.ts"
+      "apps/server/src/routes-schedule-webhook.ts"
     ],
     "dataDestruction": [
       "**/drizzle/**",

@@ -30,7 +30,7 @@ const workerSession = (id, status, createdAt) => ({
 });
 
 /**
- * Production after OAR: the retired `/api/builds/:id/steps` route answers 404 like every other
+ * Production after OAR: the retired build-steps route answers 404 like every other
  * unknown path, one task run is an OAR worker session and one is a pre-OAR build row.
  */
 function oarProdApi() {

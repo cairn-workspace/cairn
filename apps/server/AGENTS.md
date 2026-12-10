@@ -86,27 +86,27 @@ Review outcomes belong in product state. When a task is part of a landing flow, 
 
 Retries should be explicit and bounded. Preserve the relationship between an original run and its retry/follow-up so the user can understand why work restarted. Do not silently loop failed workers.
 
-## Future DAG execution
+## Task orchestration
 
-The dependency-stacked multi-node execution model is an active direction, not yet the whole current system. The current target and migration rules are documented in `docs/oar-vnext.md`; avoid adding another parallel task-orchestration model outside that path.
+The static database-backed Task DAG design is retired. `docs/oar-vnext.md` Decision 1B keeps decomposition, ordering and verification in the model through flat harness primitives; avoid adding another parallel task-orchestration model outside that path.
 
 ## Channels and notifications
 
-Cairn meets the owner where they already are: web/desktop UI, IM, mail, schedules and push notifications. These are entry and notification channels, not separate agents.
+Cairn meets the owner where they already are: web/desktop UI, IM, schedules and push notifications. These are entry and notification channels, not separate agents.
 
 ## Inbound channels
 
-IM/mail/webhook routes live in `apps/server/src/routes-im.ts`, `routes-mail.ts`, `routes-schedule-webhook.ts` and related services. Every inbound message must be authenticated/validated at the boundary, normalized into product state, and then handed to the Coordinator or task system. Do not let channel-specific payload shapes leak deep into orchestration logic.
+IM/webhook routes live in `apps/server/src/routes-im.ts`, `apps/server/src/routes-schedule-webhook.ts` and related services. Every inbound message must be authenticated/validated at the boundary, normalized into product state, and then handed to the Coordinator or task system. Do not let channel-specific payload shapes leak deep into orchestration logic.
 
 ## Presence-aware outbound routing
 
-`notification-router.ts` decides where a user-visible event should go based on presence and channel configuration. Use it for events such as needs-you, task completion/failure, approval requests and important errors. Do not bypass it with one-off direct sends unless the event is genuinely channel-specific.
+`apps/server/src/services/notification-router.ts` decides where a user-visible event should go based on presence and channel configuration. Use it for events such as needs-you, task completion/failure, approval requests and important errors. Do not bypass it with one-off direct sends unless the event is genuinely channel-specific.
 
-Routing should prefer the active desktop/web surface when the owner is present and use IM/mail/push when away. Duplicate notifications are a product bug; if retries are needed, make them idempotent.
+Routing should prefer the active desktop/web surface when the owner is present and use IM/push when away. Duplicate notifications are a product bug; if retries are needed, make them idempotent.
 
 ## Worker questions and approvals
 
-`worker-question-forward.ts` carries worker questions toward the owner and returns answers to the waiting worker. A question is part of the worker/session state machine: unanswered, answered, expired or superseded. The UI should show the question where the work lives and, when presence routing requires it, forward a concise actionable copy to the owner.
+`apps/server/src/services/worker-question-forward.ts` carries worker questions toward the owner and returns answers to the waiting worker. A question is part of the worker/session state machine: unanswered, answered, expired or superseded. The UI should show the question where the work lives and, when presence routing requires it, forward a concise actionable copy to the owner.
 
 ## Schedules
 
