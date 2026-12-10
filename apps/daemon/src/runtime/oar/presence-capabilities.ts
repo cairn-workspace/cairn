@@ -25,6 +25,7 @@ const MAX_VERSION_LENGTH = 64;
 const MAX_MODEL_TEXT_LENGTH = 256;
 const MAX_ACCOUNT_NAME_LENGTH = 200;
 const MAX_ANTIGRAVITY_MODELS = 500;
+const MAX_DEVIN_MODELS = 500;
 export type OarPresenceCapabilities = Pick<
   MachineCapabilities,
   'antigravity' | 'codexLogin' | 'devin'
@@ -37,6 +38,7 @@ export interface OarPresenceCapabilitiesOptions {
   readonly cacheTtlMs?: number;
   readonly probeTimeoutMs?: number;
   readonly now?: () => number;
+  readonly signal?: AbortSignal;
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
@@ -58,9 +60,17 @@ function mapThinkingLevels(
   effortLevels: readonly string[] | undefined,
 ): ThinkingLevel[] | undefined {
   if (effortLevels === undefined || effortLevels.length === 0) return undefined;
-  const mapped = effortLevels.filter((level): level is ThinkingLevel =>
-    (THINKING_LEVELS as readonly string[]).includes(level),
-  );
+  const seen = new Set<ThinkingLevel>();
+  const mapped: ThinkingLevel[] = [];
+  for (const level of effortLevels) {
+    if ((THINKING_LEVELS as readonly string[]).includes(level)) {
+      const thinkingLevel = level as ThinkingLevel;
+      if (!seen.has(thinkingLevel)) {
+        seen.add(thinkingLevel);
+        mapped.push(thinkingLevel);
+      }
+    }
+  }
   return mapped.length > 0 ? mapped : undefined;
 }
 
@@ -110,8 +120,10 @@ function mapAntigravityInventory(
       const rawAccount =
         inventory.auth.value.account?.displayName ?? inventory.auth.value.account?.email;
       if (rawAccount !== undefined) {
-        const trimmed = rawAccount.trim().slice(0, MAX_ACCOUNT_NAME_LENGTH);
-        if (trimmed !== '') accountName = trimmed;
+        const trimmed = rawAccount.trim();
+        if (trimmed !== '' && !trimmed.includes('[REDACTED_')) {
+          accountName = trimmed.slice(0, MAX_ACCOUNT_NAME_LENGTH);
+        }
       }
     } else if (inventory.auth.value.kind === 'logged_out') {
       authenticated = false;
@@ -175,7 +187,7 @@ function mapDevinReport(
     installed && installation.kind === 'ok'
       ? boundedVersion(installation.value.version)
       : undefined;
-  const mappedModels = models.kind === 'ok' ? mapModels(models.value) : undefined;
+  const mappedModels = models.kind === 'ok' ? mapModels(models.value, MAX_DEVIN_MODELS) : undefined;
 
   return {
     installed,
@@ -196,18 +208,35 @@ async function probeAntigravity(
   runtime: SessionlessRuntime,
   timeoutMs: number,
 ): Promise<AntigravityReport> {
-  const { installation, auth, models } = await probeGenericRuntime(runtime, timeoutMs);
-  return mapAntigravityInventory({ installation, auth, models });
-}
-
-async function probeGenericRuntime(runtime: SessionlessRuntime, timeoutMs: number) {
   const ops = createAgySessionlessOperations(runtime);
   const [installation, auth, models] = await Promise.all([
     withTimeout(ops.installation(), timeoutMs, timedOutResult('installation')),
     withTimeout(ops.authStatus(), timeoutMs, timedOutResult('authStatus')),
     withTimeout(ops.listModels(), timeoutMs, timedOutResult('listModels')),
   ]);
-  return { installation, auth, models };
+  return mapAntigravityInventory({ installation, auth, models });
+}
+
+async function probeCodex(
+  runtime: SessionlessRuntime,
+  timeoutMs: number,
+  now: () => number,
+): Promise<NonNullable<MachineCapabilities['codexLogin']>> {
+  const ops = createAgySessionlessOperations(runtime);
+  const [installation, auth] = await Promise.all([
+    withTimeout(ops.installation(), timeoutMs, timedOutResult('installation')),
+    withTimeout(ops.authStatus(), timeoutMs, timedOutResult('authStatus')),
+  ]);
+  return mapCodexLogin(installation, auth, now());
+}
+
+async function probeDevin(runtime: SessionlessRuntime, timeoutMs: number): Promise<DevinReport> {
+  const ops = createAgySessionlessOperations(runtime);
+  const [installation, models] = await Promise.all([
+    withTimeout(ops.installation(), timeoutMs, timedOutResult('installation')),
+    withTimeout(ops.listModels(), timeoutMs, timedOutResult('listModels')),
+  ]);
+  return mapDevinReport(installation, models);
 }
 
 export function withOarPresenceProbeGrace<T>(probe: Promise<T>): Promise<T | undefined> {
@@ -233,35 +262,45 @@ export function createOarPresenceCapabilitiesCollector(
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CAPABILITIES_CACHE_TTL_MS;
   const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
   const now = options.now ?? (() => Date.now());
+  const signal = options.signal;
 
   let cached: { value: OarPresenceCapabilities; expiresAt: number } | undefined;
   let inFlight: Promise<OarPresenceCapabilities> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const clearRefreshTimer = (): void => {
+    if (refreshTimer !== undefined) {
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    }
+  };
+
+  if (signal !== undefined && !signal.aborted) {
+    signal.addEventListener('abort', clearRefreshTimer, { once: true });
+  }
+
   const probeAll = async (): Promise<OarPresenceCapabilities> => {
-    const [antigravity, codexSnap, devinSnap] = await Promise.all([
+    const [antigravity, codexLogin, devin] = await Promise.all([
       probeAntigravity(antigravityRt, probeTimeoutMs),
-      probeGenericRuntime(codexRt, probeTimeoutMs),
-      probeGenericRuntime(devinRt, probeTimeoutMs),
+      probeCodex(codexRt, probeTimeoutMs, now),
+      probeDevin(devinRt, probeTimeoutMs),
     ]);
-    return {
-      antigravity,
-      codexLogin: mapCodexLogin(codexSnap.installation, codexSnap.auth, now()),
-      devin: mapDevinReport(devinSnap.installation, devinSnap.models),
-    };
+    return { antigravity, codexLogin, devin };
   };
 
   const scheduleRefresh = (): void => {
-    if (cacheTtlMs <= 0) return;
-    if (refreshTimer !== undefined) clearTimeout(refreshTimer);
+    if (cacheTtlMs <= 0 || signal?.aborted) return;
+    clearRefreshTimer();
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
+      if (signal?.aborted) return;
       void startProbe();
     }, cacheTtlMs);
     refreshTimer.unref?.();
   };
 
   const startProbe = (): Promise<OarPresenceCapabilities> => {
+    if (signal?.aborted) return Promise.resolve(cached?.value ?? {});
     if (inFlight !== undefined) return inFlight;
     const probe = probeAll().then(
       (value) => {
@@ -269,8 +308,9 @@ export function createOarPresenceCapabilitiesCollector(
         return value;
       },
       () => {
-        cached = { value: {}, expiresAt: now() + cacheTtlMs };
-        return {};
+        const value = cached?.value ?? {};
+        cached = { value, expiresAt: now() + cacheTtlMs };
+        return value;
       },
     );
     inFlight = probe.finally(() => {
@@ -280,13 +320,14 @@ export function createOarPresenceCapabilitiesCollector(
     return inFlight;
   };
 
-  void startProbe();
+  if (!signal?.aborted) void startProbe();
 
   return async () => {
     if (cached !== undefined) {
-      if (now() >= cached.expiresAt) void startProbe();
+      if (!signal?.aborted && now() >= cached.expiresAt) void startProbe();
       return cached.value;
     }
+    if (signal?.aborted) return {};
     const probed = await withOarPresenceProbeGrace(startProbe());
     return probed ?? {};
   };

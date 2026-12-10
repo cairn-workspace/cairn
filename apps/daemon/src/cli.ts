@@ -54,7 +54,6 @@ import {
 } from './runtime/oar/worker-adapter.js';
 import {
   classifyRunnerInstall,
-  idleRunnerAutoUpdateReport,
   readRunnerReleaseVersion,
   readSelfUpdateState,
 } from './self-update.js';
@@ -352,15 +351,11 @@ export interface ForegroundRunnerOptionsInput {
   readonly probeCapabilities?: OarMachineRunnerOptions['probeCapabilities'];
 }
 
-function runnerRelease(home: string): OarRunnerRelease {
-  const install = classifyRunnerInstall({
-    cairnHome: home,
-    scriptPath: process.argv[1] ?? '',
-    env: process.env,
-  });
+function runnerRelease(): OarRunnerRelease {
   return {
     version: readRunnerReleaseVersion(),
-    autoUpdate: () => idleRunnerAutoUpdateReport(home, install),
+    // The OAR runner does not act on update offers yet.
+    autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'blocked' }),
   };
 }
 
@@ -374,8 +369,9 @@ export function foregroundRunnerOptions(
     paths: input.paths,
     logger: input.logger,
     signal: input.signal,
-    release: runnerRelease(input.config.home),
-    probeCapabilities: input.probeCapabilities ?? createOarPresenceCapabilitiesCollector(),
+    release: runnerRelease(),
+    probeCapabilities:
+      input.probeCapabilities ?? createOarPresenceCapabilitiesCollector({ signal: input.signal }),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
       runnerCommand: runner.command,

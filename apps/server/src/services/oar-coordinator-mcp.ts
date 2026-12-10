@@ -12,8 +12,10 @@ import {
 } from '@cairn/oar-runtime';
 import {
   derivePlaceholderTitle,
+  MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineOarWorkerEventSchema,
   PLACEHOLDER_TITLE_FALLBACK,
+  runnerOutOfWindow,
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
@@ -285,7 +287,11 @@ function onlineRunnerForTeam(deps: Pick<CoordinatorMcpDeps, 'db' | 'machineHub' 
     )
     .orderBy(asc(machine.id))
     .all()
-    .find((row) => deps.machineHub.isConnected(row.id));
+    .find(
+      (row) =>
+        deps.machineHub.isConnected(row.id) &&
+        !runnerOutOfWindow(row.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL),
+    );
 }
 
 function resolveDispatchProject(

@@ -526,7 +526,7 @@ describe('foreground runner presence', () => {
     expect(reported).toMatchObject({
       runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
       runnerReleaseVersion: '0.1.1300',
-      runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'desktop-bundled' },
+      runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'blocked' },
       osPlatform: osPlatformOf(process.platform),
       antigravity: { installed: true, version: '1.5.27', authenticated: true, source: 'local' },
       codexLogin: { state: 'absent' },
@@ -537,5 +537,109 @@ describe('foreground runner presence', () => {
     expect(parsed?.runnerProtocolVersion).toBe(RUNNER_PROTOCOL_VERSION);
     expect(parsed?.arch).toBeDefined();
     expect(runnerOutOfWindow(parsed, MIN_SUPPORTED_RUNNER_PROTOCOL)).toBe(false);
+  });
+
+  test('reports runnerAutoUpdate.supported=false even on a managed-looking install', async () => {
+    const home = testTempDir('oar-cli-presence-managed-');
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: 'http://server' })}\n`,
+    );
+    const prevVitest = process.env.VITEST;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevDesktop = process.env.CAIRN_DESKTOP_BUNDLED;
+    const prevDocker = process.env.CAIRN_DOCKER;
+    const prevReadOnly = process.env.CAIRN_RUNNER_READ_ONLY;
+    const prevWritable = process.env.CAIRN_SELF_UPDATE_WRITABLE;
+    const prevRelease = process.env.CAIRN_RUNNER_RELEASE_VERSION;
+    const prevArgv1 = process.argv[1];
+    delete process.env.VITEST;
+    process.env.NODE_ENV = 'production';
+    delete process.env.CAIRN_DESKTOP_BUNDLED;
+    delete process.env.CAIRN_DOCKER;
+    delete process.env.CAIRN_RUNNER_READ_ONLY;
+    process.env.CAIRN_SELF_UPDATE_WRITABLE = '1';
+    process.env.CAIRN_RUNNER_RELEASE_VERSION = '0.1.1300';
+    process.argv[1] = join(home, 'self-update', 'versions', '0.1.1300', 'cli.mjs');
+
+    try {
+      const presenceBodies: Array<{ capabilities?: Record<string, unknown> }> = [];
+      const fetchImpl: typeof fetch = async (input, init) => {
+        const url = new URL(String(input));
+        if (url.pathname.startsWith('/api/machine/credential/')) {
+          return new Response('not implemented', { status: 404 });
+        }
+        if (url.pathname === '/api/machine/presence') {
+          presenceBodies.push(
+            JSON.parse(String(init?.body)) as { capabilities?: Record<string, unknown> },
+          );
+          return Response.json({ ok: true });
+        }
+        if (url.pathname === '/api/machine/offline') return Response.json({ applied: true });
+        if (url.pathname === '/api/machine/stream') {
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                new TextEncoder().encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+              );
+              init?.signal?.addEventListener(
+                'abort',
+                () => {
+                  try {
+                    controller.close();
+                  } catch {}
+                },
+                { once: true },
+              );
+            },
+          });
+          return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+        }
+        throw new Error(`unexpected request ${url.pathname}`);
+      };
+      const paths = statePaths(home, join(home, 'workspaces'));
+      const options = foregroundRunnerOptions({
+        config: testConfig(home),
+        paths,
+        logger: noopLogger(),
+        signal: new AbortController().signal,
+        probeCapabilities: async () => ({}),
+      });
+
+      const runner = await connectOarMachineRunner({
+        ...options,
+        fetchImpl,
+      });
+      try {
+        await vi.waitFor(() => expect(presenceBodies.length).toBeGreaterThanOrEqual(1), {
+          timeout: 5_000,
+          interval: 10,
+        });
+      } finally {
+        await runner.dispose();
+      }
+
+      expect(presenceBodies[0]?.capabilities?.runnerAutoUpdate).toEqual({
+        supported: false,
+        state: 'unsupported',
+        reason: 'blocked',
+      });
+    } finally {
+      if (prevVitest === undefined) delete process.env.VITEST;
+      else process.env.VITEST = prevVitest;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevDesktop === undefined) delete process.env.CAIRN_DESKTOP_BUNDLED;
+      else process.env.CAIRN_DESKTOP_BUNDLED = prevDesktop;
+      if (prevDocker === undefined) delete process.env.CAIRN_DOCKER;
+      else process.env.CAIRN_DOCKER = prevDocker;
+      if (prevReadOnly === undefined) delete process.env.CAIRN_RUNNER_READ_ONLY;
+      else process.env.CAIRN_RUNNER_READ_ONLY = prevReadOnly;
+      if (prevWritable === undefined) delete process.env.CAIRN_SELF_UPDATE_WRITABLE;
+      else process.env.CAIRN_SELF_UPDATE_WRITABLE = prevWritable;
+      if (prevRelease === undefined) delete process.env.CAIRN_RUNNER_RELEASE_VERSION;
+      else process.env.CAIRN_RUNNER_RELEASE_VERSION = prevRelease;
+      if (prevArgv1 !== undefined) process.argv[1] = prevArgv1;
+    }
   });
 });

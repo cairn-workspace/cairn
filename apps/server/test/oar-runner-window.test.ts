@@ -3,6 +3,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, session as sessionTable, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { dispatchOarWorkerSession } from '../src/services/queued-send.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -105,5 +107,32 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
     expect(refusal).toMatchObject({ status: 409, reason: 'runner_out_of_window' });
     expect(old.events).toEqual([]);
     expect(workerSessions(s)).toEqual([]);
+  });
+
+  test('coordinator MCP remote runner proxy skips an earlier-sorted protocol-1 runner for an in-window runner', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const old = connectedRunner(s, 'a-legacy', LEGACY_RUNNER);
+    const current = connectedRunner(s, 'z-current', CURRENT_RUNNER);
+    expect(old.id < current.id).toBe(true);
+
+    const proxiedMachineIds: string[] = [];
+    const tools = buildCoordinatorMcpTools({
+      db: s.db,
+      store: oarStreamStoreOf(s.ctx),
+      machineHub: s.machineHub,
+      teamId: s.team.id,
+      sessionId: 'coord-session-window',
+      attachmentsDir: s.attachmentsDir,
+      remoteRunnerProxy: async (args) => {
+        proxiedMachineIds.push(args.machineId);
+        return { ok: true };
+      },
+    });
+
+    const cua = tools.find((tool) => tool.name === 'cua_driver');
+    expect(cua).toBeDefined();
+    await cua?.invoke({ action: 'screenshot' });
+    expect(proxiedMachineIds).toEqual([current.id]);
   });
 });

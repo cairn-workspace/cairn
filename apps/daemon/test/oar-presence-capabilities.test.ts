@@ -106,7 +106,6 @@ describe('OAR presence capabilities collector', () => {
       version: '1.5.25',
       authenticated: true,
       source: 'local',
-      accountName: '[REDACTED_EMAIL]',
       models: [
         {
           id: 'gemini-4-neon',
@@ -288,15 +287,15 @@ describe('OAR presence capabilities collector', () => {
 
     const [first, second] = await Promise.all([collector(), collector()]);
     expect(first).toEqual(second);
-    expect(codexInstall).toHaveBeenCalledTimes(3); // installation + authStatus + listModels once
+    expect(codexInstall).toHaveBeenCalledTimes(2); // installation + authStatus once
 
     clock += DEFAULT_CAPABILITIES_CACHE_TTL_MS - 1;
     await collector();
-    expect(codexInstall).toHaveBeenCalledTimes(3);
+    expect(codexInstall).toHaveBeenCalledTimes(2);
 
     clock += 1;
     await collector();
-    expect(codexInstall).toHaveBeenCalledTimes(6);
+    expect(codexInstall).toHaveBeenCalledTimes(4);
   });
 
   test('never throws when probes reject or exceed the per-probe timeout', async () => {
@@ -358,7 +357,195 @@ describe('OAR presence capabilities collector', () => {
       version: '1.5.27',
       authenticated: true,
       source: 'local',
-      accountName: '[REDACTED_EMAIL]',
     });
+  });
+
+  test('passes through a real account display name while omitting redacted markers', async () => {
+    const realNameCollector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        authStatus: async () => ({
+          kind: 'logged_in',
+          source: 'agy auth status',
+          account: { email: 'Alice Workspace' },
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+    });
+
+    const realName = await realNameCollector();
+    expect(antigravityReportSchema.parse(realName.antigravity)).toMatchObject({
+      installed: true,
+      authenticated: true,
+      accountName: 'Alice Workspace',
+    });
+
+    const redactedPathCollector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        authStatus: async () => ({
+          kind: 'logged_in',
+          source: 'agy auth status',
+          account: { email: 'Alice /home/alice/profile' },
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+    });
+
+    const redactedPath = await redactedPathCollector();
+    expect(redactedPath.antigravity).not.toHaveProperty('accountName');
+  });
+
+  test('skips redundant probes: codex never calls listModels and devin never calls authStatus', async () => {
+    const codexListModels = vi.fn(async () => ({ kind: 'ok' as const, models: [] }));
+    const devinAuthStatus = vi.fn(async () => ({ kind: 'logged_out' as const, source: 'devin' }));
+
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({ installation: async () => AGY_INSTALL }),
+      codex: makeRuntime({
+        installation: async () => CODEX_INSTALL,
+        authStatus: async () => ({ kind: 'logged_in', source: 'codex' }),
+        listModels: codexListModels,
+      }),
+      devin: makeRuntime({
+        installation: async () => DEVIN_INSTALL,
+        authStatus: devinAuthStatus,
+        listModels: async () => ({ kind: 'ok', models: [] }),
+      }),
+    });
+
+    await collector();
+    expect(codexListModels).not.toHaveBeenCalled();
+    expect(devinAuthStatus).not.toHaveBeenCalled();
+  });
+
+  test('aborting the collector signal stops scheduled refreshes and further probes while serving cache', async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = 1_000;
+      const controller = new AbortController();
+      const agyInstall = vi.fn(async () => AGY_INSTALL);
+
+      const collector = createOarPresenceCapabilitiesCollector({
+        now: () => clock,
+        cacheTtlMs: 1_000,
+        signal: controller.signal,
+        antigravity: makeRuntime({ installation: agyInstall }),
+        codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+        devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      });
+
+      const initial = await collector();
+      expect(initial.antigravity).toMatchObject({ installed: true, version: '1.5.25' });
+      expect(agyInstall).toHaveBeenCalledTimes(3);
+
+      controller.abort();
+
+      clock += 5_000;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(agyInstall).toHaveBeenCalledTimes(3);
+
+      const afterAbort = await collector();
+      expect(afterAbort).toEqual(initial);
+      expect(agyInstall).toHaveBeenCalledTimes(3);
+
+      const alreadyAborted = new AbortController();
+      alreadyAborted.abort();
+      const neverCalled = vi.fn(async () => AGY_INSTALL);
+      const abortedCollector = createOarPresenceCapabilitiesCollector({
+        signal: alreadyAborted.signal,
+        antigravity: makeRuntime({ installation: neverCalled }),
+        codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+        devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      });
+      expect(await abortedCollector()).toEqual({});
+      expect(neverCalled).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('keeps the previous cached capabilities when a background refresh rejects', async () => {
+    let clock = 1_000;
+    let shouldFailRefresh = false;
+    const devinListModels = vi.fn(async () => ({
+      kind: 'ok' as const,
+      models: shouldFailRefresh
+        ? [{ id: undefined as unknown as string }]
+        : [{ id: 'devin-1', displayName: 'Devin 1' }],
+    }));
+
+    const collector = createOarPresenceCapabilitiesCollector({
+      now: () => clock,
+      cacheTtlMs: 1_000,
+      antigravity: makeRuntime({ installation: async () => AGY_INSTALL }),
+      codex: makeRuntime({
+        installation: async () => CODEX_INSTALL,
+        authStatus: async () => ({ kind: 'logged_in', source: 'codex' }),
+      }),
+      devin: makeRuntime({
+        installation: async () => DEVIN_INSTALL,
+        listModels: devinListModels,
+      }),
+    });
+
+    const initial = await collector();
+    expect(initial.antigravity).toMatchObject({ installed: true, version: '1.5.25' });
+    expect(initial.devin).toMatchObject({
+      installed: true,
+      models: [{ id: 'devin-1', name: 'Devin 1' }],
+    });
+    expect(devinListModels).toHaveBeenCalledTimes(1);
+
+    shouldFailRefresh = true;
+    clock += 1_000;
+    // Trigger refresh and let the rejecting refresh promise settle.
+    expect(await collector()).toEqual(initial);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(devinListModels).toHaveBeenCalledTimes(2);
+
+    // The stale cache must remain intact and its expiry extended instead of being replaced with {}.
+    clock += 500;
+    expect(await collector()).toEqual(initial);
+    expect(devinListModels).toHaveBeenCalledTimes(2);
+  });
+
+  test('caps Devin models at 500 and deduplicates thinking levels in first-occurrence order', async () => {
+    const sixHundredModels = Array.from({ length: 600 }, (_, index) => ({
+      id: `devin-model-${index}`,
+      displayName: `Devin Model ${index}`,
+      ...(index === 0 ? { effortLevels: ['high', 'high', 'low'] } : {}),
+    }));
+
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        listModels: async () => ({
+          kind: 'ok',
+          models: [
+            {
+              id: 'agy-1',
+              displayName: 'AGY 1',
+              effortLevels: ['high', 'high', 'low'],
+            },
+          ],
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({
+        installation: async () => DEVIN_INSTALL,
+        listModels: async () => ({ kind: 'ok', models: sixHundredModels }),
+      }),
+    });
+
+    const result = await collector();
+    expect(devinReportSchema.parse(result.devin).models).toHaveLength(500);
+    expect(result.devin?.models?.[0]?.thinkingLevels).toEqual(['high', 'low']);
+    expect(antigravityReportSchema.parse(result.antigravity).models?.[0]?.thinkingLevels).toEqual([
+      'high',
+      'low',
+    ]);
   });
 });
