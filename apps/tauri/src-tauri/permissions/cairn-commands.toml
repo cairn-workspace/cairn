@@ -18,5 +18,6 @@ commands.allow = [
   "get_boot_error",
   "retry_boot",
   "set_window_controls_visible",
+  "set_tray_menu",
   "quit_app",
 ]

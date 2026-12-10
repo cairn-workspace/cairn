@@ -87,7 +87,7 @@
       resize: () => {},
       hide: () => {},
       quit: () => invoke('quit_app'),
-      publish: () => {},
+      publish: (items) => invoke('set_tray_menu', { items: Array.isArray(items) ? items : [] }),
       onOpened: () => () => {},
     },
     host: {

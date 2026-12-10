@@ -87,6 +87,7 @@ pub fn run() {
             get_boot_error,
             retry_boot,
             set_window_controls_visible,
+            tray::set_tray_menu,
             quit_app,
         ])
         .setup(|app| {
