@@ -108,6 +108,10 @@ export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly 
     },
     {
       paths: [
+        /^apps\/server\/src\/lib\/noop\.ts$/,
+        /^apps\/server\/src\/services\/automation-pipeline\.ts$/,
+        /^apps\/server\/src\/coordinator\/index\.ts$/,
+        /^apps\/server\/src\/services\/chief\/(?:wakes|steps)\.ts$/,
         /^apps\/server\/src\/services\/oar-coordinator-supervisor\.ts$/,
         /^eval\/self-use\/coordinator-voice/,
       ],

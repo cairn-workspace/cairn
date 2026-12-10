@@ -677,7 +677,13 @@ export function finishCoordinatorTurn(
   stepRow: StepRow,
   outcome: MachineDoneBody,
   observation?: OtelObservation,
-  { endedToReadMessage = false }: { endedToReadMessage?: boolean } = {},
+  {
+    endedToReadMessage = false,
+    assistantText,
+  }: {
+    endedToReadMessage?: boolean;
+    assistantText?: string;
+  } = {},
 ): void {
   const { db } = deps;
   // `schedule.lastRunStepId` is the live link written when the scheduler enqueued this turn.
@@ -737,6 +743,7 @@ export function finishCoordinatorTurn(
         : outcome.status === 'stopped'
           ? { status: 'stopped' }
           : { status: 'failed', error: outcome.errorMessage ?? 'Coordinator turn failed' },
+      { ...(assistantText !== undefined ? { assistantText } : {}) },
     );
   }
   settleMemoryEditTurn(

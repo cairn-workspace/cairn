@@ -151,6 +151,7 @@ export function settleCoordinatorTurn(
     chiefAgent?: RouteProfile | null;
     stopComputer?: boolean;
     endedToReadMessage?: boolean;
+    assistantText?: string;
   },
 ): { fellBack: boolean } {
   if (opts?.recordUsage) recordStepUsage(deps, stepRow, outcome.usage ?? []);
@@ -170,6 +171,7 @@ export function settleCoordinatorTurn(
   }
   finishCoordinatorTurn(deps, stepRow, outcome, opts?.observation, {
     endedToReadMessage: opts?.endedToReadMessage ?? false,
+    ...(opts?.assistantText !== undefined ? { assistantText: opts.assistantText } : {}),
   });
   if (opts?.stopComputer) {
     // stopStepComputer removed with VNC/desktop computer stack

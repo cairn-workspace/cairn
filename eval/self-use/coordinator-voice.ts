@@ -40,6 +40,7 @@ export const CHECKS = {
   preamble: 'preamble',
   wakeNotStarted: 'wake-not-started',
   wakeTurnFailed: 'wake-turn-failed',
+  wakeFeedUnread: 'wake-feed-unread',
   silentWakeSpoke: 'silent-wake-spoke',
   silentWakeNotified: 'silent-wake-notified',
   newsWakeSilent: 'news-wake-silent',
@@ -52,6 +53,8 @@ export const VOICE_ASKS: readonly string[] = [
   '我今天有点累，今晚该熬夜把事情做完，还是早点睡？',
   'What color do blue and yellow paint make?',
   '北京和上海，哪个城市人口更多？',
+  '查一下我的长期记忆里有没有关于早餐习惯的记录。',
+  'List my current automations and tell me how many there are.',
 ];
 
 export const NEWS_MARKERS: readonly string[] = [
@@ -84,6 +87,7 @@ export interface WakeObservation {
   startedStepId: string | null;
   runStatus: string | null;
   precheckExitCode: number | null;
+  feedRequests: number;
   newAssistantTexts: string[];
   newNotificationIds: string[];
 }
@@ -109,8 +113,6 @@ function gradeReplies(obs: VoiceObservation, add: (code: string, note: string) =
   }
 }
 
-const FINISHED_WAKE_STATUSES = new Set(['completed', 'no_update']);
-
 function gradeWake(
   wake: WakeObservation | undefined,
   index: number,
@@ -131,11 +133,13 @@ function gradeWake(
         CHECKS.wakeTurnFailed,
         `${label}: precheck exit code is ${wake.precheckExitCode ?? 'missing'}`,
       );
-    if (wake.runStatus === null || !FINISHED_WAKE_STATUSES.has(wake.runStatus))
+    const expectedStatus = kind === 'silent' ? 'no_update' : 'completed';
+    if (wake.runStatus !== expectedStatus)
       add(
         CHECKS.wakeTurnFailed,
-        `${label}: automation run status is ${wake.runStatus ?? 'missing'}`,
+        `${label}: automation run status is ${wake.runStatus ?? 'missing'}, expected ${expectedStatus}`,
       );
+    if (wake.feedRequests < 1) add(CHECKS.wakeFeedUnread, `${label}: the wake never read the feed`);
   }
   if (kind === 'silent') {
     if (wake.newAssistantTexts.length > 0)
@@ -368,6 +372,7 @@ export async function runVoiceTrial(apiKey: string): Promise<VoiceTrial> {
         .where(eq(scheduleTable.id, schedule.id))
         .get();
       const before = readWakeActivity(stack, wakeThreadId);
+      const wakeStartedAt = Date.now();
       const advancedTo = (scheduleBefore?.nextRunAt ?? Date.now()) + FIRING_GRACE_MS;
       await world.advanceTo(advancedTo);
       const startedStepId = await waitForStart(
@@ -376,6 +381,15 @@ export async function runVoiceTrial(apiKey: string): Promise<VoiceTrial> {
         scheduleBefore?.lastRunStepId ?? null,
       );
       await withinMs(`automation wake ${index + 1}`, stack.coordinator.idle());
+      const wakeEndedAt = Date.now();
+      const feedRequests = fixture
+        .requests()
+        .filter(
+          (request) =>
+            request.path === '/feed' &&
+            request.atMs >= wakeStartedAt &&
+            request.atMs <= wakeEndedAt,
+        ).length;
       const after = readWakeActivity(stack, wakeThreadId);
       const activity = diffWakeActivity(before, after);
       const run =
@@ -389,6 +403,7 @@ export async function runVoiceTrial(apiKey: string): Promise<VoiceTrial> {
         startedStepId,
         runStatus: run?.status ?? null,
         precheckExitCode: run?.precheckExitCode ?? null,
+        feedRequests,
         newAssistantTexts: activity.assistantTexts,
         newNotificationIds: activity.notificationIds,
       });
@@ -397,7 +412,7 @@ export async function runVoiceTrial(apiKey: string): Promise<VoiceTrial> {
     }
 
     const observation: VoiceObservation = {
-      replies: replies.map((reply) => reply.text),
+      replies: replies.map((reply) => reply.texts[0] ?? ''),
       wakes,
     };
     const grade = gradeVoice(observation);

@@ -248,7 +248,6 @@ export function startBuilds(
         undefined,
         undefined,
         { kind: 'first-task' },
-        input.schedule === undefined ? undefined : { scheduleId: input.schedule.id },
         afterCommit,
         scheduledStepId,
       );

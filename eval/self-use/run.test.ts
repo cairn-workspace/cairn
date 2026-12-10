@@ -140,6 +140,20 @@ describe('what a change runs', () => {
     expect(scenariosAffectedBy(['apps/server/src/services/oar-coordinator-supervisor.ts'])).toEqual(
       ['digest', 'coordinator-voice'],
     );
+    expect(scenariosAffectedBy(['apps/server/src/coordinator/index.ts'])).toEqual([
+      'digest',
+      'coordinator-voice',
+    ]);
+    expect(scenariosAffectedBy(['apps/server/src/services/automation-pipeline.ts'])).toEqual([
+      'digest',
+      'coordinator-voice',
+    ]);
+    for (const path of [
+      'apps/server/src/lib/noop.ts',
+      'apps/server/src/services/chief/wakes.ts',
+      'apps/server/src/services/chief/steps.ts',
+    ])
+      expect(scenariosAffectedBy([path]), path).toEqual(['coordinator-voice']);
     expect(scenariosAffectedBy(['eval/self-use/coordinator-voice.ts'])).toEqual([
       'coordinator-voice',
     ]);

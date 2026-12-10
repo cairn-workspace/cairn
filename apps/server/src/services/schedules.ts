@@ -1185,6 +1185,7 @@ export function finishScheduledStep(
   outcome: { status: 'completed' | 'stopped' } | { status: 'failed'; error: string } = {
     status: 'completed',
   },
+  options: { assistantText?: string } = {},
 ): void {
   // Legacy schedule tracking is retired; resolve the schedule by the live
   // `schedule.lastRunStepId` marker instead.
@@ -1207,7 +1208,13 @@ export function finishScheduledStep(
     settleScheduledStepOutcome(deps.db, stepRow, 'stopped');
     return;
   }
-  const snippet = extractScheduleSummary(deps.db, stepRow);
+  const assistantText = options.assistantText?.trim();
+  const snippet =
+    options.assistantText === undefined
+      ? extractScheduleSummary(deps.db, stepRow)
+      : assistantText
+        ? assistantText.slice(0, 240)
+        : null;
   const settlement = settleAutomationRun(deps.db, {
     sessionId: stepRow.id,
     text: snippet ?? '',

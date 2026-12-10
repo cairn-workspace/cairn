@@ -20,15 +20,19 @@ import {
   chief,
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   designVersion,
+  notification,
   project,
   provider as providerTable,
+  schedule as scheduleTable,
   session as sessionTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { sendChiefMessage } from '../src/services/chief.js';
+import { latestAutomationRun } from '../src/services/automation-pipeline.js';
+import { extractText, sendChiefMessage } from '../src/services/chief.js';
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
@@ -46,6 +50,8 @@ import {
 } from '../src/services/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
+import { createScheduler } from '../src/services/scheduler.js';
+import { createSchedule } from '../src/services/schedules.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-coordinator-supervisor';
@@ -1650,11 +1656,11 @@ describe('OAR Coordinator Supervisor', () => {
     });
   }
 
-  function queueInServerUserTurn(s: TestServer, threadId: string, content: string): string {
+  function seedInServerCoordinatorProvider(s: TestServer, key: string): void {
     s.db
       .insert(providerTable)
       .values({
-        id: `provider-${threadId}`,
+        id: `provider-${key}`,
         teamId: s.team.id,
         kind: 'custom',
         providerId: 'stub-gw',
@@ -1670,6 +1676,10 @@ describe('OAR Coordinator Supervisor', () => {
       })
       .run();
     seedRoute(s, 'coordinator', { provider: 'stub-gw', modelId: 'stub-model' });
+  }
+
+  function queueInServerUserTurn(s: TestServer, threadId: string, content: string): string {
+    seedInServerCoordinatorProvider(s, threadId);
     return sendChiefMessage(
       { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
       s.team.id,
@@ -1691,6 +1701,120 @@ describe('OAR Coordinator Supervisor', () => {
       await capture.close();
     }
   }
+
+  test('a scheduled automation wake is an automation_wake turn whose exact noop stays silent', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'chief-scheduled-automation-wake');
+    seedInServerCoordinatorProvider(s, 'scheduled-automation-wake');
+    const prompts: string[] = [];
+    const fake = createFakeOarRuntime({
+      onPrompt: (input, emit, { sessionId, seq }) => {
+        prompts.push(input);
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: '<noop/>' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const prompt = 'Check the bulletin and stay quiet when nothing changed.';
+    const created = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'once',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt,
+      createdBy: s.user.id,
+    });
+    const dueAt = Date.now() - 1;
+    s.db
+      .update(scheduleTable)
+      .set({ nextRunAt: dueAt })
+      .where(eq(scheduleTable.id, created.id))
+      .run();
+    const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+    await scheduler.tick(dueAt + 1);
+
+    setCoordinatorInServer(true);
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+      setCoordinatorInServer(false);
+    });
+    await coordinator.idle();
+
+    const scheduleRow = s.db
+      .select()
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, created.id))
+      .get();
+    const stepId = scheduleRow?.lastRunStepId ?? null;
+    expect(stepId).not.toBeNull();
+    if (stepId === null) throw new Error('schedule did not start a Coordinator turn');
+    expect(
+      s.db
+        .select({ ownerMessageIds: coordinatorInput.ownerMessageIds })
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.stepId, stepId))
+        .get()?.ownerMessageIds,
+    ).toEqual([]);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('[automation_wake]');
+    expect(prompts[0]).toContain('reply with exact `<noop/>`');
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, threadId))
+        .all()
+        .some((row) => row.role === 'user' && extractText(row.content) === prompt),
+    ).toBe(true);
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${stepId}`))
+        .get(),
+    ).toBeUndefined();
+    expect(
+      s.db
+        .select()
+        .from(notification)
+        .all()
+        .filter((row) => row.entityId === threadId && row.type === 'schedule_run'),
+    ).toEqual([]);
+    expect(latestAutomationRun(s.db, { sessionId: stepId })?.status).toBe('no_update');
+
+    const userStepId = sendChiefMessage(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      s.team.id,
+      { threadId, content: prompt },
+    ).message.id;
+    coordinator.tick();
+    await coordinator.idle();
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toBe(prompt);
+    expect(prompts[1]).not.toContain('[automation_wake]');
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${userStepId}`))
+        .get(),
+    ).toBeDefined();
+  });
 
   test('a completed in-server Coordinator turn emits exactly one Langfuse turn_completed score', async () => {
     await withScoreEndpoint(async (_endpoint, received) => {

@@ -65,8 +65,6 @@ export function enqueueChiefStep(
     ownerMessageIds: string[];
     turnOrigin?: TurnOrigin;
     deferWake?: boolean;
-    scheduleId?: string | null;
-    scheduledBy?: string | null;
     createdAt?: number;
   } & ChiefStepTrigger,
 ): string {

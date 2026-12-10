@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Coordinator, startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import {
@@ -708,7 +708,7 @@ export async function askCoordinator(
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
     .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'assistant')))
-    .orderBy(asc(chiefMessage.createdAt))
+    .orderBy(asc(chiefMessage.createdAt), sql`rowid asc`)
     .all()
     .flatMap((row) => {
       const text = extractText(row.content)?.trim();

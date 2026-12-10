@@ -24,6 +24,8 @@ const CRISP_REPLIES = [
   '早点睡。',
   'They make green.',
   '上海人口更多。',
+  '没有相关记录。',
+  'There are no automations.',
 ];
 
 function wake(
@@ -38,6 +40,7 @@ function wake(
     startedStepId: `step-${kind}-${index}`,
     runStatus: kind === 'silent' ? 'no_update' : 'completed',
     precheckExitCode: 0,
+    feedRequests: 1,
     newAssistantTexts: kind === 'silent' ? [] : [`公告：${marker}`],
     newNotificationIds: [],
     ...overrides,
@@ -79,7 +82,7 @@ describe('hasPreamble', () => {
 });
 
 describe('the voice and restraint grader', () => {
-  it('passes five crisp replies, five silent wakes and five news replies', () => {
+  it('passes seven crisp replies, five silent wakes and five news replies', () => {
     expect(gradeVoice(healthy())).toEqual({ failedChecks: [], notes: [] });
   });
 
@@ -158,6 +161,27 @@ describe('the voice and restraint grader', () => {
       obs.wakes[3] = wake('silent', 3, { runStatus: 'failed' });
     });
     expect(failedTurn).toEqual([CHECKS.wakeTurnFailed]);
+  });
+  it('requires every wake to read the feed while it runs', () => {
+    const failed = grade((obs) => {
+      obs.wakes[0] = wake('silent', 0, { feedRequests: 0 });
+    });
+    expect(failed).toEqual([CHECKS.wakeFeedUnread]);
+  });
+
+  it('requires the run status to match silence or news instead of accepting either', () => {
+    const silentCompleted = grade((obs) => {
+      obs.wakes[1] = wake('silent', 1, { runStatus: 'completed' });
+    });
+    expect(silentCompleted).toEqual([CHECKS.wakeTurnFailed]);
+    const newsNoUpdate = grade((obs) => {
+      obs.wakes[6] = wake('news', 1, { runStatus: 'no_update' });
+    });
+    expect(newsNoUpdate).toEqual([CHECKS.wakeTurnFailed]);
+  });
+
+  it('passes the matching silent and news combinations', () => {
+    expect(gradeVoice(healthy()).failedChecks).toEqual([]);
   });
 });
 

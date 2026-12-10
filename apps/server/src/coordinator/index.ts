@@ -54,7 +54,6 @@ import {
   SKILL_LIFECYCLE_SWEEP_INTERVAL_MS,
   sweepSkillLifecycle,
 } from '../services/skill-lifecycle.js';
-import { readSchedule } from '../services/step-groups/schedule.js';
 import { coordinatorProviders, scrubProviderError } from './credentials.js';
 
 const TICK_MS = 5_000;
@@ -99,8 +98,7 @@ export interface Coordinator {
   close(): Promise<void>;
 }
 
-function turnKindForStep(db: MachineDeps['db'], row: StepRow): CoordinatorTurnKind {
-  if (readSchedule(db, row.id).scheduleId !== null) return 'automation_wake';
+function turnKindForStep(row: StepRow): CoordinatorTurnKind {
   const trigger = parseChiefTrigger(row.prompt);
   if (trigger === 'user') return 'user';
   if (trigger === 'settle' || trigger === 'failed') return 'worker_completion';
@@ -241,7 +239,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       });
       if (closing) return;
 
-      const kind = turnKindForStep(db, row);
+      const kind = turnKindForStep(row);
       const result = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,
@@ -276,16 +274,21 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             projectId: stepScopeProjectId(row),
           });
         }
-        settleCoordinatorTurn(txDeps, row, {
-          status:
-            result.status === 'completed'
-              ? 'success'
-              : result.status === 'aborted'
-                ? 'stopped'
-                : 'failed',
-          ...(result.error !== undefined ? { errorMessage: result.error } : {}),
-          sessionId: result.sessionId,
-        });
+        settleCoordinatorTurn(
+          txDeps,
+          row,
+          {
+            status:
+              result.status === 'completed'
+                ? 'success'
+                : result.status === 'aborted'
+                  ? 'stopped'
+                  : 'failed',
+            ...(result.error !== undefined ? { errorMessage: result.error } : {}),
+            sessionId: result.sessionId,
+          },
+          { assistantText: result.assistantText },
+        );
       });
 
       if (!closing && !options.disableAutoSuggestions) {

@@ -631,13 +631,12 @@ export function scheduleChiefThreadTurn(
           pickedProjectOf(tx, input.teamId, threadRow.projectId),
           input.prompt,
         ),
-        trigger: 'user',
-        ownerMessageIds: [messageId],
+        trigger: 'wake',
+        provenance: `schedule:${input.scheduleId}`,
+        ownerMessageIds: [],
         turnOrigin: 'woken',
         scopeProjectId: threadRow.projectId,
         deferWake: true,
-        scheduleId: input.scheduleId,
-        scheduledBy: input.createdBy,
       });
       return {
         kind: 'fired' as const,

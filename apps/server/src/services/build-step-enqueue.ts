@@ -1,7 +1,6 @@
 import type { StepPromptOrigin, StepRecord } from '@cairn/shared';
 import { HttpError } from '../lib/errors.js';
 import type { BuildDeps } from './build-core.js';
-import type { StepSchedulePatch } from './step-groups/schedule.js';
 
 export function enqueueStep(
   _deps: BuildDeps,
@@ -12,7 +11,6 @@ export function enqueueStep(
   _freshSession?: boolean,
   _byPerson?: boolean,
   _promptOrigin?: StepPromptOrigin,
-  _scheduleAttribution?: StepSchedulePatch,
   _afterCommit?: (() => void)[],
   _stepId?: string,
 ): StepRecord {
