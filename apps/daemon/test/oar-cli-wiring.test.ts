@@ -690,14 +690,14 @@ function fakeSessionRecord(input: {
 }
 
 describe('foreground runner self-update drain wiring', () => {
-  test('a presence update offer pauses new claims, waits for the active worker, persists its disposed snapshot, and exits 75', async () => {
-    const home = testTempDir('oar-cli-self-update-drain-');
-    const sessionId = 'session-self-update-drain';
+  function writeMachine(home: string): void {
     writeFileSync(
       join(home, 'machine.json'),
       `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: 'http://server' })}\n`,
     );
+  }
 
+  function makeArchive(home: string): { archive: string; meta: { sha256: string; size: number } } {
     const pkgSrc = testTempDir('oar-cli-self-update-pkg-');
     mkdirSync(join(pkgSrc, 'dist'), { recursive: true });
     writeFileSync(
@@ -705,8 +705,10 @@ describe('foreground runner self-update drain wiring', () => {
       'if (process.argv.includes("--version")) { console.log("0.3.0"); process.exit(0); }\n',
     );
     const archive = join(home, 'runner.tar.gz');
-    const meta = createTarGz(pkgSrc, archive);
+    return { archive, meta: createTarGz(pkgSrc, archive) };
+  }
 
+  function useManagedInstallEnv(home: string): () => void {
     const previous = {
       vitest: process.env.VITEST,
       nodeEnv: process.env.NODE_ENV,
@@ -727,14 +729,29 @@ describe('foreground runner self-update drain wiring', () => {
     process.env.CAIRN_RUNNER_RELEASE_VERSION = '0.2.3';
     process.env.CAIRN_UPDATE_FEED_URL = 'http://feed';
     process.argv[1] = join(home, 'self-update', 'versions', '0.2.3', 'dist', 'cli.mjs');
-
-    const sessions: InstantOarSession[] = [];
-    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
-    const encoder = new TextEncoder();
-    const sendStreamEvent = (event: unknown) => {
-      streamController?.enqueue(encoder.encode(sseFrame(event)));
+    return () => {
+      if (previous.vitest === undefined) delete process.env.VITEST;
+      else process.env.VITEST = previous.vitest;
+      if (previous.nodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous.nodeEnv;
+      if (previous.desktop === undefined) delete process.env.CAIRN_DESKTOP_BUNDLED;
+      else process.env.CAIRN_DESKTOP_BUNDLED = previous.desktop;
+      if (previous.docker === undefined) delete process.env.CAIRN_DOCKER;
+      else process.env.CAIRN_DOCKER = previous.docker;
+      if (previous.readOnly === undefined) delete process.env.CAIRN_RUNNER_READ_ONLY;
+      else process.env.CAIRN_RUNNER_READ_ONLY = previous.readOnly;
+      if (previous.writable === undefined) delete process.env.CAIRN_SELF_UPDATE_WRITABLE;
+      else process.env.CAIRN_SELF_UPDATE_WRITABLE = previous.writable;
+      if (previous.release === undefined) delete process.env.CAIRN_RUNNER_RELEASE_VERSION;
+      else process.env.CAIRN_RUNNER_RELEASE_VERSION = previous.release;
+      if (previous.feed === undefined) delete process.env.CAIRN_UPDATE_FEED_URL;
+      else process.env.CAIRN_UPDATE_FEED_URL = previous.feed;
+      if (previous.argv1 !== undefined) process.argv[1] = previous.argv1;
     };
-    const workerEvent = (id: string, clientMessageId: string) => ({
+  }
+
+  function workerEvent(id: string, clientMessageId: string) {
+    return {
       type: 'oar.worker',
       sessionId: id,
       runtime: 'antigravity',
@@ -742,11 +759,38 @@ describe('foreground runner self-update drain wiring', () => {
       cwd: '/tmp/project',
       runEpoch: 1,
       clientMessageId,
-    });
+    };
+  }
+
+  function manualSessionClient(sessions: InstantOarSession[]): OarRuntimeClient {
+    return {
+      probeInstallation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/opt/agy',
+        version: '1.5.25',
+      }),
+      openSession: async () => {
+        const session = new InstantOarSession(`native-self-update-${sessions.length + 1}`, {
+          autoComplete: false,
+        });
+        sessions.push(session);
+        return session;
+      },
+    };
+  }
+
+  function selfUpdateFeedFetch(input: {
+    archive: string;
+    meta: { sha256: string; size: number };
+    presence: (body: unknown) => Promise<Response> | Response;
+    stream: (signal?: AbortSignal) => Response;
+    reclaimable?: () => Promise<Response> | Response;
+    onStatus?: (status: { sessionId: string; status: string }) => void;
+  }): typeof fetch {
     let globalSeq = 0;
-    const statuses: Array<{ sessionId: string; status: string }> = [];
-    const fetchImpl: typeof fetch = async (input, init) => {
-      const url = new URL(String(input));
+    return (async (rawInput, init) => {
+      const url = new URL(String(rawInput));
       if (url.hostname === 'feed') {
         const key = runnerPlatformKey(process.platform, process.arch);
         if (url.pathname.endsWith('/runner-latest.json')) {
@@ -755,14 +799,14 @@ describe('foreground runner self-update drain wiring', () => {
             files: {
               [key]: {
                 name: 'cairn-runner-0.3.0.tar.gz',
-                size: meta.size,
-                sha256: meta.sha256,
+                size: input.meta.size,
+                sha256: input.meta.sha256,
               },
             },
           });
         }
         if (url.pathname.endsWith('/cairn-runner-0.3.0.tar.gz')) {
-          return new Response(readFileSync(archive), { status: 200 });
+          return new Response(readFileSync(input.archive), { status: 200 });
         }
         return new Response('not found', { status: 404 });
       }
@@ -770,29 +814,12 @@ describe('foreground runner self-update drain wiring', () => {
         return new Response('not implemented', { status: 404 });
       }
       if (url.pathname === '/api/machine/presence') {
-        return Response.json({ ok: true, update: { targetVersion: '0.3.0' } });
+        return input.presence(JSON.parse(String(init?.body)));
       }
       if (url.pathname === '/api/machine/offline') return Response.json({ applied: true });
-      if (url.pathname === '/api/machine/stream') {
-        const body = new ReadableStream<Uint8Array>({
-          start(controller) {
-            streamController = controller;
-            controller.enqueue(
-              encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
-            );
-            controller.enqueue(encoder.encode(sseFrame(workerEvent(sessionId, 'client-1'))));
-            init?.signal?.addEventListener(
-              'abort',
-              () => {
-                try {
-                  controller.close();
-                } catch {}
-              },
-              { once: true },
-            );
-          },
-        });
-        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      if (url.pathname === '/api/machine/stream') return input.stream(init?.signal ?? undefined);
+      if (/^\/api\/machines\/machine-1\/workspaces\/reclaimable/.test(url.pathname)) {
+        return input.reclaimable?.() ?? Response.json({ conversationIds: [] });
       }
       const appendMatch = /^\/api\/machine\/oar\/sessions\/([^/]+)\/append$/.exec(url.pathname);
       if (appendMatch !== null) {
@@ -817,7 +844,7 @@ describe('foreground runner self-update drain wiring', () => {
           status: string;
           runtimeSessionId?: string;
         };
-        statuses.push({ sessionId: body.sessionId, status: body.status });
+        input.onStatus?.({ sessionId: body.sessionId, status: body.status });
         return Response.json(
           fakeSessionRecord({
             sessionId: body.sessionId,
@@ -828,7 +855,61 @@ describe('foreground runner self-update drain wiring', () => {
         );
       }
       throw new Error(`unexpected request ${url}`);
+    }) as typeof fetch;
+  }
+
+  async function disposeAndFinishSessions(
+    runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined,
+    sessions: InstantOarSession[],
+  ): Promise<void> {
+    if (runner === undefined) return;
+    const disposing = runner.dispose();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    for (const session of sessions) session.complete();
+    await disposing;
+  }
+
+  test('a worker pushed while draining still runs to completion before exit 75', async () => {
+    const home = testTempDir('oar-cli-self-update-drain-');
+    writeMachine(home);
+    const { archive, meta } = makeArchive(home);
+    const restoreEnv = useManagedInstallEnv(home);
+    const firstSessionId = 'session-self-update-drain';
+    const secondSessionId = 'session-pushed-during-drain';
+    const sessions: InstantOarSession[] = [];
+    const statuses: Array<{ sessionId: string; status: string }> = [];
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const encoder = new TextEncoder();
+    const sendStreamEvent = (event: unknown) => {
+      streamController?.enqueue(encoder.encode(sseFrame(event)));
     };
+    const fetchImpl = selfUpdateFeedFetch({
+      archive,
+      meta,
+      presence: () => Response.json({ ok: true, update: { targetVersion: '0.3.0' } }),
+      onStatus: (status) => statuses.push(status),
+      stream: (signal) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(
+              encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            );
+            controller.enqueue(encoder.encode(sseFrame(workerEvent(firstSessionId, 'client-1'))));
+            signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
 
     let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
     try {
@@ -841,21 +922,7 @@ describe('foreground runner self-update drain wiring', () => {
         probeCapabilities: async () => ({}),
         fetchImpl,
       });
-      const client: OarRuntimeClient = {
-        probeInstallation: async () => ({
-          kind: 'available',
-          via: 'executable',
-          command: '/opt/agy',
-          version: '1.5.25',
-        }),
-        openSession: async () => {
-          const session = new InstantOarSession(`native-self-update-${sessions.length + 1}`, {
-            autoComplete: false,
-          });
-          sessions.push(session);
-          return session;
-        },
-      };
+      const client = manualSessionClient(sessions);
       runner = await connectOarMachineRunner({
         ...options,
         fetchImpl,
@@ -874,12 +941,33 @@ describe('foreground runner self-update drain wiring', () => {
         interval: 10,
       });
 
-      sendStreamEvent(workerEvent('session-paused-by-update', 'client-2'));
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      expect(sessions).toHaveLength(1);
-      expect(readSelfUpdateState(home).pending).toBeNull();
+      sendStreamEvent(workerEvent(secondSessionId, 'client-2'));
+      await vi.waitFor(() => expect(sessions).toHaveLength(2), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      await vi.waitFor(() => expect(sessions[1]?.promptCalls.length).toBe(1), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      sendStreamEvent({
+        type: 'oar.worker.input',
+        sessionId: secondSessionId,
+        runEpoch: 1,
+        text: 'follow up while draining',
+        clientMessageId: 'input-2',
+      });
+      await vi.waitFor(() => expect(sessions[1]?.promptCalls.length).toBe(2), {
+        timeout: 5_000,
+        interval: 10,
+      });
 
       sessions[0]?.complete();
+      await options.selfUpdate!.updater.tickDrain();
+      expect(runner.selfUpdateExitCode).toBeNull();
+      expect(readSelfUpdateState(home).pending).toBeNull();
+
+      sessions[1]?.complete();
       await vi.waitFor(() => expect(readSelfUpdateState(home).pending).toBe('0.3.0'), {
         timeout: 5_000,
         interval: 10,
@@ -890,43 +978,333 @@ describe('foreground runner self-update drain wiring', () => {
       });
       await runner.done;
 
-      const snapshotPath = join(
-        home,
-        'oar',
-        'lifecycle',
-        `worker-${encodeURIComponent(sessionId)}.json`,
+      for (const [sessionId, nativeSessionId] of [
+        [firstSessionId, 'native-self-update-1'],
+        [secondSessionId, 'native-self-update-2'],
+      ] as const) {
+        const snapshotPath = join(
+          home,
+          'oar',
+          'lifecycle',
+          `worker-${encodeURIComponent(sessionId)}.json`,
+        );
+        expect(existsSync(snapshotPath)).toBe(true);
+        expect(
+          JSON.parse(readFileSync(snapshotPath, 'utf8')) as WorkerPersistedState,
+        ).toMatchObject({
+          sessionId,
+          nativeSessionId,
+          runEpoch: 1,
+          phase: 'disposed',
+          cleanupPending: false,
+        });
+      }
+      expect(statuses).toEqual(
+        expect.arrayContaining([
+          { sessionId: firstSessionId, status: 'active' },
+          { sessionId: firstSessionId, status: 'completed' },
+          { sessionId: secondSessionId, status: 'active' },
+          { sessionId: secondSessionId, status: 'completed' },
+        ]),
       );
-      expect(existsSync(snapshotPath)).toBe(true);
-      expect(JSON.parse(readFileSync(snapshotPath, 'utf8')) as WorkerPersistedState).toMatchObject({
-        sessionId,
-        nativeSessionId: 'native-self-update-1',
-        runEpoch: 1,
-        phase: 'disposed',
-        cleanupPending: false,
-      });
-      expect(statuses).toContainEqual({ sessionId, status: 'active' });
-      expect(statuses).toContainEqual({ sessionId, status: 'completed' });
-      expect(sessions).toHaveLength(1);
     } finally {
+      await disposeAndFinishSessions(runner, sessions);
+      restoreEnv();
+    }
+  }, 20_000);
+
+  test('dispose during waiting-idle does not start additional worker sessions', async () => {
+    const home = testTempDir('oar-cli-update-shutdown-');
+    writeMachine(home);
+    const { archive, meta } = makeArchive(home);
+    const restoreEnv = useManagedInstallEnv(home);
+    const sessions: InstantOarSession[] = [];
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const encoder = new TextEncoder();
+    const fetchImpl = selfUpdateFeedFetch({
+      archive,
+      meta,
+      presence: () => Response.json({ ok: true, update: { targetVersion: '0.3.0' } }),
+      stream: (signal) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(
+              encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            );
+            signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+
+    let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
+    try {
+      const paths = statePaths(home, join(home, 'workspaces'));
+      const options = foregroundRunnerOptions({
+        config: testConfig(home),
+        paths,
+        logger: noopLogger(),
+        signal: new AbortController().signal,
+        probeCapabilities: async () => ({}),
+        fetchImpl,
+      });
+      const client = manualSessionClient(sessions);
+      runner = await connectOarMachineRunner({
+        ...options,
+        fetchImpl,
+        worker: {
+          ...options.worker,
+          adapter: { ...options.worker?.adapter, createClient: () => client },
+        },
+      });
+      await vi.waitFor(() => expect(options.release.autoUpdate().state).toBe('waiting-idle'), {
+        timeout: 5_000,
+        interval: 10,
+      });
+
+      streamController?.enqueue(
+        encoder.encode(sseFrame(workerEvent('session-shutdown-race', 'client-shutdown'))),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      const beforeDispose = sessions.length;
+      const disposing = runner.dispose();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(sessions).toHaveLength(beforeDispose);
       for (const session of sessions) session.complete();
+      await disposing;
+    } finally {
+      await disposeAndFinishSessions(runner, sessions);
+      restoreEnv();
+    }
+  }, 20_000);
+
+  test('a session blocked inside the disk guard keeps the runner non-idle', async () => {
+    const home = testTempDir('oar-cli-update-diskguard-');
+    writeMachine(home);
+    const { archive, meta } = makeArchive(home);
+    const restoreEnv = useManagedInstallEnv(home);
+    const sessions: InstantOarSession[] = [];
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let freeMb = 100_000;
+    let releaseReclaim: (() => void) | undefined;
+    let reclaimRequests = 0;
+    const reclaimRequested = new Promise<void>((resolve) => {
+      releaseReclaim = resolve;
+    });
+    const workspaceId = '12345678-1234-1234-1234-123456789abc';
+    mkdirSync(join(home, 'workspaces', workspaceId, '.git'), { recursive: true });
+    const fetchImpl = selfUpdateFeedFetch({
+      archive,
+      meta,
+      presence: () => Response.json({ ok: true, update: { targetVersion: '0.3.0' } }),
+      reclaimable: async () => {
+        reclaimRequests += 1;
+        await reclaimRequested;
+        return Response.json({ conversationIds: [] });
+      },
+      stream: (signal) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(
+              encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            );
+            signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+
+    let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
+    try {
+      const paths = statePaths(home, join(home, 'workspaces'));
+      const options = foregroundRunnerOptions({
+        config: testConfig(home),
+        paths,
+        logger: noopLogger(),
+        signal: new AbortController().signal,
+        probeCapabilities: async () => ({}),
+        fetchImpl,
+      });
+      const client = manualSessionClient(sessions);
+      runner = await connectOarMachineRunner({
+        ...options,
+        fetchImpl,
+        freeDiskMb: () => freeMb,
+        diskFloorMb: 10,
+        worker: {
+          ...options.worker,
+          adapter: { ...options.worker?.adapter, createClient: () => client },
+        },
+      });
+      await vi.waitFor(() => expect(options.release.autoUpdate().state).toBe('waiting-idle'), {
+        timeout: 5_000,
+        interval: 10,
+      });
+
+      freeMb = 0;
+      streamController?.enqueue(
+        encoder.encode(sseFrame(workerEvent('session-blocked-in-diskguard', 'client-diskguard'))),
+      );
+      await vi.waitFor(() => expect(runner?.stream.dispatcher.inFlightCount).toBe(1), {
+        timeout: 5_000,
+        interval: 5,
+      });
+      await options.selfUpdate!.updater.tickDrain();
+      expect(runner.selfUpdateExitCode).toBeNull();
+      expect(readSelfUpdateState(home).pending).toBeNull();
+      expect(reclaimRequests).toBe(1);
+
+      freeMb = 100_000;
+      releaseReclaim?.();
+      await vi.waitFor(() => expect(sessions[0]?.promptCalls.length).toBe(1), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      sessions[0]?.complete();
+      await vi.waitFor(() => expect(runner?.selfUpdateExitCode).toBe(75), {
+        timeout: 5_000,
+        interval: 10,
+      });
+    } finally {
+      releaseReclaim?.();
+      await disposeAndFinishSessions(runner, sessions);
+      restoreEnv();
+    }
+  }, 20_000);
+
+  test('waiting-idle is coalesced into a presence sent while another presence is in flight', async () => {
+    const home = testTempDir('oar-cli-update-presence-coalesce-');
+    writeMachine(home);
+    const { archive, meta } = makeArchive(home);
+    const restoreEnv = useManagedInstallEnv(home);
+    const encoder = new TextEncoder();
+    const presenceBodies: Array<{
+      capabilities?: { runnerAutoUpdate?: { state?: string } };
+    }> = [];
+    const pendingPresence: Array<(response: Response) => void> = [];
+    let archiveResolve: ((response: Response) => void) | undefined;
+    let archiveRequested!: () => void;
+    const archiveRequest = new Promise<void>((resolve) => {
+      archiveRequested = resolve;
+    });
+    let streamCount = 0;
+    const fetchImpl = selfUpdateFeedFetch({
+      archive,
+      meta,
+      presence: (body) => {
+        presenceBodies.push(body as (typeof presenceBodies)[number]);
+        if (presenceBodies.length === 1) {
+          return Response.json({ ok: true, update: { targetVersion: '0.3.0' } });
+        }
+        return new Promise<Response>((resolve) => pendingPresence.push(resolve));
+      },
+      stream: (signal) => {
+        streamCount += 1;
+        if (streamCount === 1) {
+          return new Response(
+            encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            {
+              headers: { 'content-type': 'text/event-stream' },
+            },
+          );
+        }
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                sseFrame({ type: 'hello', connectionId: `connection-${streamCount}` }),
+              ),
+            );
+            signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+    const baseFetchImpl = fetchImpl;
+    const controlledFetchImpl: typeof fetch = (async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'feed' && url.pathname.endsWith('/cairn-runner-0.3.0.tar.gz')) {
+        archiveRequested();
+        return new Promise<Response>((resolve) => {
+          archiveResolve = resolve;
+        });
+      }
+      return baseFetchImpl(input, init);
+    }) as typeof fetch;
+
+    let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
+    try {
+      const paths = statePaths(home, join(home, 'workspaces'));
+      const options = foregroundRunnerOptions({
+        config: testConfig(home),
+        paths,
+        logger: noopLogger(),
+        signal: new AbortController().signal,
+        probeCapabilities: async () => ({}),
+        fetchImpl: controlledFetchImpl,
+      });
+      runner = await connectOarMachineRunner({
+        ...options,
+        fetchImpl: controlledFetchImpl,
+        worker: {
+          ...options.worker,
+          initialBackoffMs: 1,
+          maxBackoffMs: 1,
+        },
+      });
+
+      await vi.waitFor(() => expect(presenceBodies.length).toBe(2), {
+        timeout: 5_000,
+        interval: 5,
+      });
+      await archiveRequest;
+      archiveResolve?.(new Response(readFileSync(archive), { status: 200 }));
+      await vi.waitFor(() => expect(options.release.autoUpdate().state).toBe('waiting-idle'), {
+        timeout: 5_000,
+        interval: 5,
+      });
+      for (const resolve of pendingPresence.splice(0)) {
+        resolve(Response.json({ ok: true, update: { targetVersion: '0.3.0' } }));
+      }
+      await vi.waitFor(() => expect(presenceBodies.length).toBeGreaterThanOrEqual(3), {
+        timeout: 700,
+        interval: 5,
+      });
+      expect(presenceBodies[2]?.capabilities?.runnerAutoUpdate?.state).toBe('waiting-idle');
+    } finally {
+      for (const resolve of pendingPresence.splice(0)) resolve(Response.json({ ok: true }));
       if (runner !== undefined) await runner.dispose();
-      if (previous.vitest === undefined) delete process.env.VITEST;
-      else process.env.VITEST = previous.vitest;
-      if (previous.nodeEnv === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = previous.nodeEnv;
-      if (previous.desktop === undefined) delete process.env.CAIRN_DESKTOP_BUNDLED;
-      else process.env.CAIRN_DESKTOP_BUNDLED = previous.desktop;
-      if (previous.docker === undefined) delete process.env.CAIRN_DOCKER;
-      else process.env.CAIRN_DOCKER = previous.docker;
-      if (previous.readOnly === undefined) delete process.env.CAIRN_RUNNER_READ_ONLY;
-      else process.env.CAIRN_RUNNER_READ_ONLY = previous.readOnly;
-      if (previous.writable === undefined) delete process.env.CAIRN_SELF_UPDATE_WRITABLE;
-      else process.env.CAIRN_SELF_UPDATE_WRITABLE = previous.writable;
-      if (previous.release === undefined) delete process.env.CAIRN_RUNNER_RELEASE_VERSION;
-      else process.env.CAIRN_RUNNER_RELEASE_VERSION = previous.release;
-      if (previous.feed === undefined) delete process.env.CAIRN_UPDATE_FEED_URL;
-      else process.env.CAIRN_UPDATE_FEED_URL = previous.feed;
-      if (previous.argv1 !== undefined) process.argv[1] = previous.argv1;
+      restoreEnv();
     }
   }, 20_000);
 });

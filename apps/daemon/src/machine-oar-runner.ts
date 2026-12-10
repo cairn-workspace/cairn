@@ -3,8 +3,6 @@ import { join } from 'node:path';
 import {
   archOf,
   type MachineCapabilities,
-  type MachineOarWorkerEvent,
-  type MachineOarWorkerInputEvent,
   type MachineWorkspaceDisk,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
@@ -31,7 +29,6 @@ import {
 } from './runtime/oar/presence-capabilities.js';
 import { runOarWorkerSession } from './runtime/oar/worker-adapter.js';
 import {
-  type OarWorkerMachineStreamClient,
   type OarWorkerMachineStreamHandle,
   type OarWorkerMachineStreamOptions,
   startOarWorkerMachineStream,
@@ -318,6 +315,7 @@ export async function connectOarMachineRunner(
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
   let presenceInFlight = false;
+  let presenceQueuedConnectionId: string | undefined;
   let serverShutdown = false;
   const workspaces = new WorkspaceManager({ logger: options.logger });
   const activeSessionIds = new Set<string>();
@@ -357,12 +355,11 @@ export async function connectOarMachineRunner(
   };
 
   const sendPresence = async (connectionId: string): Promise<void> => {
-    if (
-      presenceInFlight ||
-      options.signal.aborted ||
-      serverShutdown ||
-      activeConnectionId !== connectionId
-    ) {
+    if (options.signal.aborted || serverShutdown || activeConnectionId !== connectionId) {
+      return;
+    }
+    if (presenceInFlight) {
+      presenceQueuedConnectionId = connectionId;
       return;
     }
     presenceInFlight = true;
@@ -407,6 +404,16 @@ export async function connectOarMachineRunner(
       }
     } finally {
       presenceInFlight = false;
+      const queuedConnectionId = presenceQueuedConnectionId;
+      presenceQueuedConnectionId = undefined;
+      if (
+        queuedConnectionId !== undefined &&
+        !options.signal.aborted &&
+        !serverShutdown &&
+        activeConnectionId === queuedConnectionId
+      ) {
+        void sendPresence(queuedConnectionId);
+      }
     }
   };
 
@@ -435,36 +442,8 @@ export async function connectOarMachineRunner(
     }
   };
 
-  let claimsPaused = false;
-  const pausedEvents: Array<MachineOarWorkerEvent | MachineOarWorkerInputEvent> = [];
-  const pausedSessionIds = new Set<string>();
-  const machineStreamClient: OarWorkerMachineStreamClient = {
-    stream: (streamSignal, onEvent, onConnected) =>
-      authenticated.client.stream(
-        streamSignal,
-        (event) => {
-          if (event.type === 'oar.worker' && claimsPaused) {
-            pausedEvents.push(event);
-            pausedSessionIds.add(event.sessionId);
-            return;
-          }
-          if (event.type === 'oar.worker.input' && pausedSessionIds.has(event.sessionId)) {
-            pausedEvents.push(event);
-            return;
-          }
-          onEvent(event);
-        },
-        onConnected,
-      ),
-    appendOarSessionRecords: (sessionId, body) =>
-      authenticated.client.appendOarSessionRecords(sessionId, body),
-    reportOarSessionStatus: (sessionId, body) =>
-      authenticated.client.reportOarSessionStatus(sessionId, body),
-    computerFrames: (callId, body, computerSignal) =>
-      authenticated.client.computerFrames(callId, body, computerSignal),
-  };
   const stream = startOarWorkerMachineStream({
-    client: machineStreamClient,
+    client: authenticated.client,
     signal: options.signal,
     log: (line) => options.logger.wake(line),
     onHello: (connectionId) => {
@@ -552,25 +531,10 @@ export async function connectOarMachineRunner(
   });
   let selfUpdateExitCode: number | null = null;
   if (options.selfUpdate !== undefined) {
-    const enqueueClaim = stream.dispatcher.enqueue.bind(stream.dispatcher);
-    const inputClaim = stream.dispatcher.input.bind(stream.dispatcher);
     options.selfUpdate.wireControls({
-      isIdle: () => activeSessionIds.size === 0,
-      pauseClaims: () => {
-        claimsPaused = true;
-      },
-      resumeClaims: () => {
-        claimsPaused = false;
-        for (const event of pausedEvents.splice(0)) {
-          try {
-            if (event.type === 'oar.worker') enqueueClaim(event);
-            else inputClaim(event);
-          } catch (error) {
-            options.logger.machine(`OAR worker claim could not resume: ${messageOf(error)}`);
-          }
-        }
-        pausedSessionIds.clear();
-      },
+      isIdle: () => stream.dispatcher.inFlightCount === 0,
+      pauseClaims: () => undefined,
+      resumeClaims: () => undefined,
       exitForSwap: (code) => {
         selfUpdateExitCode = code;
         void stream.dispose();

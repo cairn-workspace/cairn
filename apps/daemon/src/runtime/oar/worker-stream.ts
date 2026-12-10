@@ -109,6 +109,10 @@ export class OarWorkerSessionDispatcher {
 
   constructor(private readonly options: OarWorkerDispatcherOptions) {}
 
+  get inFlightCount(): number {
+    return this.tails.size;
+  }
+
   enqueue(event: MachineOarWorkerEvent): void {
     if (!this.accepting) throw new Error('the OAR worker dispatcher is disposed');
     const queue = new OarWorkerInputQueue();
