@@ -35,19 +35,6 @@ describe('pruneStagedRunner', () => {
       writeTreeFile(root, 'node_modules/pkg/tests/spec.js', 'test');
       writeTreeFile(root, 'node_modules/pkg/docs/guide.md', 'doc');
       writeTreeFile(root, 'node_modules/pkg/examples/demo.js', 'demo');
-      writeTreeFile(
-        root,
-        'node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',
-        'binary',
-      );
-      writeTreeFile(root, 'node_modules/@anthropic-ai/claude-agent-sdk/cli.js', 'cli');
-      writeTreeFile(root, 'node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts', 'export {};');
-      writeTreeFile(root, 'node_modules/@anthropic-ai/claude-agent-sdk/vendor/ripgrep/rg', 'rg');
-      writeTreeFile(
-        root,
-        'node_modules/@anthropic-ai/claude-agent-sdk/vendor/ripgrep/docs/README.md',
-        '# rg',
-      );
 
       const stats = pruneStagedRunner(root);
       expect(stats.removedFiles).toBeGreaterThan(0);
@@ -57,20 +44,6 @@ describe('pruneStagedRunner', () => {
       expect(existsSync(join(root, 'node_modules/pkg/LICENSE'))).toBe(true);
       expect(existsSync(join(root, 'node_modules/pkg/native.node'))).toBe(true);
       expect(existsSync(join(root, 'node_modules/pkg/worker.wasm'))).toBe(true);
-      expect(
-        existsSync(join(root, 'node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude')),
-      ).toBe(true);
-      expect(existsSync(join(root, 'node_modules/@anthropic-ai/claude-agent-sdk/cli.js'))).toBe(
-        true,
-      );
-      expect(
-        existsSync(join(root, 'node_modules/@anthropic-ai/claude-agent-sdk/vendor/ripgrep/rg')),
-      ).toBe(true);
-      expect(
-        existsSync(
-          join(root, 'node_modules/@anthropic-ai/claude-agent-sdk/vendor/ripgrep/docs/README.md'),
-        ),
-      ).toBe(true);
 
       expect(existsSync(join(root, 'dist/cli.d.ts'))).toBe(false);
       expect(existsSync(join(root, 'dist/cli.mjs.map'))).toBe(false);
@@ -86,9 +59,6 @@ describe('pruneStagedRunner', () => {
       expect(existsSync(join(root, 'node_modules/pkg/tests'))).toBe(false);
       expect(existsSync(join(root, 'node_modules/pkg/docs'))).toBe(false);
       expect(existsSync(join(root, 'node_modules/pkg/examples'))).toBe(false);
-      expect(existsSync(join(root, 'node_modules/@anthropic-ai/claude-agent-sdk/sdk.d.ts'))).toBe(
-        false,
-      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

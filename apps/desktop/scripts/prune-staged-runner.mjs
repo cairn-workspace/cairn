@@ -13,15 +13,10 @@ const PRUNE_SUFFIXES = [
   '.markdown',
   '.tsbuildinfo',
 ];
-const SDK_VENDOR_SEGMENT = join('@anthropic-ai', 'claude-agent-sdk', 'vendor');
 
 function shouldPruneFile(name) {
   const lower = name.toLowerCase();
   return PRUNE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
-}
-
-function isProtectedVendorDir(fullPath) {
-  return fullPath.endsWith(SDK_VENDOR_SEGMENT);
 }
 
 export function countFiles(rootDir) {
@@ -57,7 +52,6 @@ export function pruneStagedRunner(bundleDir) {
   const stack = [root];
   while (stack.length > 0) {
     const current = stack.pop();
-    if (isProtectedVendorDir(current)) continue;
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const full = join(current, entry.name);
       if (entry.isDirectory()) {
