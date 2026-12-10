@@ -22,11 +22,11 @@ import {
   DEFAULT_CLAUDE_CODE_MODELS,
   extractJwtAccountName,
 } from '@cairn/shared';
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { claudeSubscription, machine } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { newRecordId, nowMs } from '../lib/ids.js';
+import { nowMs } from '../lib/ids.js';
 import {
   CLAUDE_CHECK_COMMAND,
   CLAUDE_MODEL_TEST_COMMAND,
@@ -36,16 +36,20 @@ import {
   probeClaudeSubscriptionModel,
   verifyClaudeSubscription,
 } from './claude-subscription-verification.js';
-import { CliSubscriptionService, expiresPatch } from './cli-subscriptions.js';
+import {
+  buildTokenPatchChanges,
+  CliSubscriptionService,
+  fetchTokenUpstreamModels,
+  verifyTokenCredentials,
+} from './cli-subscriptions.js';
 import { timedCheck } from './subscription-check.js';
 import {
   assertLabelHidesToken,
   claimRateWindow,
   hasFreshQuotaObservation,
   isActiveQuotaWindow,
-  type QuotaProbeEntry,
-  runCachedQuotaProbe,
 } from './subscription-helpers.js';
+import { modelTurnFailure } from './subscription-model-turn.js';
 import { fetchAnthropicOAuthModels } from './upstream-models.js';
 
 type Deps = { db: Db; box: SecretBox };
@@ -127,20 +131,17 @@ export function updateClaudeSubscription(
     patch.models === undefined || patch.models === null
       ? patch.models
       : canonicalClaudeModels(patch.models);
-  const changes = {
-    ...(patch.label !== undefined ? { label: patch.label } : {}),
-    ...(models !== undefined ? { models } : {}),
-    ...(patch.token !== undefined
-      ? {
-          tokenCipher: deps.box.seal(patch.token),
-          accountName: extractJwtAccountName(patch.token),
-          lastCheck: null,
-          quotaWindows: null,
-        }
-      : {}),
-    ...expiresPatch(patch.expiresAt, patch.token !== undefined, null),
-  };
-  deps.db.update(claudeSubscription).set(changes).where(eq(claudeSubscription.id, id)).run();
+  const changes = buildTokenPatchChanges({
+    box: deps.box,
+    label: patch.label,
+    models,
+    token: patch.token,
+    expiresAt: patch.expiresAt,
+    defaultExpiresOnTokenChange: null,
+    accountNameOnTokenChange: extractJwtAccountName,
+    clearQuotaOnTokenChange: true,
+  });
+  subscriptions.updateRow(deps.db, teamId, id, changes);
   return toRecord({ ...row, ...changes });
 }
 
@@ -157,20 +158,17 @@ export async function claudeSubscriptionUpstreamModels(
     models: DEFAULT_CLAUDE_CODE_MODELS.map(({ id, name }) => ({ id, name })),
   });
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return fallback('auth', null);
-  let token: string;
-  try {
-    token = deps.box.open(row.tokenCipher);
-  } catch {
-    return fallback('auth', null);
-  }
-  const listed = await fetchAnthropicOAuthModels({
-    oauthToken: token,
-    fetch: deps.fetch ?? globalThis.fetch,
-    timeoutMs: deps.timeoutMs ?? UPSTREAM_TIMEOUT_MS,
-  });
-  if (!listed.ok) return fallback(listed.failure, listed.httpStatus);
-  if (listed.models.length === 0) return fallback('no-model', null);
-  return { status: 'ok', models: listed.models };
+  return fetchTokenUpstreamModels(
+    deps.box,
+    row.tokenCipher,
+    (oauthToken) =>
+      fetchAnthropicOAuthModels({
+        oauthToken,
+        fetch: deps.fetch ?? globalThis.fetch,
+        timeoutMs: deps.timeoutMs ?? UPSTREAM_TIMEOUT_MS,
+      }),
+    fallback,
+  );
 }
 
 export function enabledClaudeSubscriptionModels(
@@ -186,20 +184,17 @@ export async function enableClaudeSubscription(
   id: string,
 ): Promise<ClaudeSubscription> {
   return subscriptions.enable(deps.db, teamId, id, {
-    verify: async (target) => {
-      let token: string;
-      try {
-        token = deps.box.open(target.tokenCipher);
-      } catch {
-        return { ok: false, reason: 'failed' };
-      }
-      const outcome = await verifyClaudeSubscription(token, {
-        fetch: deps.fetch,
-        ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
-      }).catch((): ClaudeSubscriptionVerifyResult => ({ ok: false, reason: 'failed' }));
-      if (outcome.ok) await persistClaudeAccountName(deps, target, token);
-      return outcome;
-    },
+    verify: (target) =>
+      verifyTokenCredentials(
+        deps.box,
+        target.tokenCipher,
+        (token) =>
+          verifyClaudeSubscription(token, {
+            fetch: deps.fetch,
+            ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+          }),
+        (token) => persistClaudeAccountName(deps, target, token),
+      ),
     onEnableInTx: (tx) => {
       tx.update(machine).set({ claudeRateLimits: null }).where(eq(machine.teamId, teamId)).run();
       return undefined;
@@ -229,18 +224,14 @@ export function claudeQuotaWindow(
 }
 
 export function listClaudeSubscriptions(deps: Deps, teamId: string): ClaudeSubscriptionListEntry[] {
-  return subscriptions.list(deps.db, teamId, (row, stats, now) => {
+  return subscriptions.listEntries(deps.db, teamId, (row, now) => {
     const stored = row.quotaWindows ?? [];
     const block = claudeRateBlock(stored, now);
     return {
-      ...toRecord(row),
       windows: stored
         .map((window) => claudeQuotaWindow(window, now))
         .filter((window) => window !== null),
-      lastCheck: row.lastCheck,
       ...(block !== null ? { state: 'exhausted' as const, cooldownUntil: block.until } : {}),
-      lastUsedAt: stats?.lastUsedAt ?? null,
-      stepsLast24h: stats?.stepsLast24h ?? null,
     };
   });
 }
@@ -248,7 +239,6 @@ export function listClaudeSubscriptions(deps: Deps, teamId: string): ClaudeSubsc
 export const CLAUDE_QUOTA_REFRESH_MS = 60_000;
 export const CLAUDE_QUOTA_OBSERVED_MS = 10 * 60_000;
 
-const quotaProbes = new WeakMap<Db, Map<string, QuotaProbeEntry>>();
 const usageEndpointRefusals = new WeakMap<Db, Set<string>>();
 
 function observedFresh(row: Row, now: number): boolean {
@@ -372,24 +362,12 @@ export async function refreshClaudeQuota(
   deps: UpstreamDeps,
   teamId: string,
 ): Promise<ClaudeSubscriptionListEntry[]> {
-  const row = subscriptions.enabledRow(deps.db, teamId);
-  const now = nowMs();
-  if (
-    row !== undefined &&
-    (row.expiresAt === null || row.expiresAt > now) &&
-    !observedFresh(row, now)
-  ) {
-    await runCachedQuotaProbe(
-      quotaProbes,
-      deps.db,
-      row.id,
-      now,
-      CLAUDE_QUOTA_REFRESH_MS,
-      false,
-      () => probeAndStoreQuota(deps, row),
-    );
-  }
-  return listClaudeSubscriptions(deps, teamId);
+  return subscriptions.refreshQuota(deps.db, teamId, {
+    refreshMs: CLAUDE_QUOTA_REFRESH_MS,
+    isFresh: observedFresh,
+    probe: (row) => probeAndStoreQuota(deps, row),
+    list: () => listClaudeSubscriptions(deps, teamId),
+  });
 }
 
 export function createClaudeSubscription(
@@ -397,25 +375,10 @@ export function createClaudeSubscription(
   teamId: string,
   body: CreateClaudeSubscription,
 ): ClaudeSubscription {
-  assertLabelHidesToken(body.label, body.token);
-  return subscriptions.create(
-    deps.db,
-    teamId,
-    (_tx, now) => ({
-      id: newRecordId(),
-      teamId,
-      label: body.label,
-      accountName: extractJwtAccountName(body.token),
-      tokenCipher: deps.box.seal(body.token),
-      expiresAt: body.expiresAt ?? null,
-      enabledAt: null,
-      quotaWindows: null,
-      models: null,
-      lastCheck: null,
-      createdAt: now,
-    }),
-    { allowExpiredAutoEnable: true },
-  );
+  return subscriptions.createTokenSubscription(deps.db, deps.box, teamId, body, {
+    quotaWindows: null,
+    models: null,
+  });
 }
 
 export async function verifySubscriptionConnection(
@@ -426,20 +389,17 @@ export async function verifySubscriptionConnection(
   return subscriptions.verify(deps.db, teamId, id, {
     command: CLAUDE_CHECK_COMMAND,
     via: 'api',
-    run: async (row) => {
-      let token: string;
-      try {
-        token = deps.box.open(row.tokenCipher);
-      } catch {
-        return { ok: false, reason: 'failed' };
-      }
-      const outcome = await verifyClaudeSubscription(token, {
-        fetch: deps.fetch,
-        ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
-      }).catch((): ClaudeSubscriptionVerifyResult => ({ ok: false, reason: 'failed' }));
-      if (outcome.ok) await persistClaudeAccountName(deps, row, token);
-      return outcome;
-    },
+    run: (row) =>
+      verifyTokenCredentials(
+        deps.box,
+        row.tokenCipher,
+        (token) =>
+          verifyClaudeSubscription(token, {
+            fetch: deps.fetch,
+            ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+          }),
+        (token) => persistClaudeAccountName(deps, row, token),
+      ),
   });
 }
 
@@ -460,17 +420,9 @@ export async function testClaudeSubscriptionModel(
   id: string,
   model: string,
 ): Promise<ProviderTestResult> {
-  const row = subscriptions.requireRow(deps.db, teamId, id);
-  if (row.expiresAt !== null && row.expiresAt <= nowMs()) {
-    return {
-      status: 'failed',
-      reason: 'auth',
-      failure: 'auth',
-      httpStatus: null,
-      detail: null,
-      latencyMs: null,
-    };
-  }
+  const prepared = subscriptions.prepareModelTest(deps.db, teamId, id);
+  if (!prepared.ok) return prepared.result;
+  const row = prepared.row;
   const known = await claudeSubscriptionUpstreamModels(deps, teamId, id);
   if (known.status === 'failed' || !known.models.some((entry) => entry.id === model)) {
     throw new HttpError(400, 'Unknown model for this subscription');
@@ -478,14 +430,12 @@ export async function testClaudeSubscriptionModel(
   claimRateWindow(modelTestWindows, deps.db, `${row.id}:${model}`, 'tests of this model', 30_000);
   const result = await timedCheck(
     () =>
-      Promise.resolve()
-        .then(() =>
-          probeClaudeSubscriptionModel(deps.box.open(row.tokenCipher), model, {
-            fetch: deps.fetch,
-            ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
-          }),
-        )
-        .catch((): ClaudeSubscriptionVerifyResult => ({ ok: false, reason: 'failed' })),
+      verifyTokenCredentials(deps.box, row.tokenCipher, (token) =>
+        probeClaudeSubscriptionModel(token, model, {
+          fetch: deps.fetch,
+          ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+        }),
+      ),
     { check: 'model-request', command: CLAUDE_MODEL_TEST_COMMAND, via: 'api', model },
   );
   return result.ok
@@ -497,14 +447,7 @@ export async function testClaudeSubscriptionModel(
         detail: null,
         latencyMs: result.check.durationMs,
       }
-    : {
-        status: 'failed',
-        reason: result.reason ?? 'failed',
-        failure: TEST_FAILURE[result.reason ?? 'failed'],
-        httpStatus: null,
-        detail: null,
-        latencyMs: null,
-      };
+    : modelTurnFailure(TEST_FAILURE[result.reason ?? 'failed'], result.reason ?? 'failed');
 }
 
 export function openClaudeSubscription(
@@ -513,19 +456,14 @@ export function openClaudeSubscription(
   provider: string | null | undefined,
   boundSubscriptionId: string | null | undefined,
 ): string | undefined {
-  if (provider !== 'claude-code' || !boundSubscriptionId) return undefined;
-  const row = deps.db
-    .select()
-    .from(claudeSubscription)
-    .where(
-      and(
-        eq(claudeSubscription.teamId, teamId),
-        eq(claudeSubscription.id, boundSubscriptionId),
-        or(isNull(claudeSubscription.expiresAt), gt(claudeSubscription.expiresAt, nowMs())),
-      ),
-    )
-    .get();
-  return row ? deps.box.open(row.tokenCipher) : undefined;
+  return subscriptions.openBoundToken(
+    deps.db,
+    deps.box,
+    teamId,
+    provider,
+    'claude-code',
+    boundSubscriptionId,
+  );
 }
 
 export function enabledSubscriptionId(

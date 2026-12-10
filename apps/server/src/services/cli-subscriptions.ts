@@ -1,4 +1,11 @@
-import type { SubscriptionCheck } from '@cairn/shared';
+import type {
+  ProviderFailure,
+  ProviderTestResult,
+  SecretBox,
+  SubscriptionCheck,
+  UpstreamModelsResult,
+} from '@cairn/shared';
+import { extractJwtAccountName } from '@cairn/shared';
 import { and, desc, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../db/client.js';
@@ -8,9 +15,16 @@ import type {
   devinSubscription,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { nowMs } from '../lib/ids.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
 import { timedCheck } from './subscription-check.js';
-import { claimRateWindow, refuseWhileRunning } from './subscription-helpers.js';
+import {
+  assertLabelHidesToken,
+  claimRateWindow,
+  type QuotaProbeEntry,
+  refuseWhileRunning,
+  runCachedQuotaProbe,
+} from './subscription-helpers.js';
+import { modelTurnFailure } from './subscription-model-turn.js';
 import { type SubscriptionUsage, subscriptionUsageStats } from './subscription-usage.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -48,6 +62,7 @@ export interface CliSubscriptionTableAdapter<TRow extends CliSubscriptionRow> {
   setEnabledAt: (db: DbTx, teamId: string, id: string, enabledAt: number | null) => void;
   expireEnabledBefore: (db: DbTx, teamId: string, now: number) => void;
   setLastCheck: (db: Pick<Db, 'update'>, id: string, check: SubscriptionCheck) => void;
+  updateRow: (db: Pick<Db, 'update'>, teamId: string, id: string, changes: Partial<TRow>) => void;
   deleteRow: (db: DbTx, teamId: string, id: string) => boolean;
 }
 
@@ -117,6 +132,12 @@ export function createTableAdapter<
     setLastCheck: (db, id, check) => {
       updateOn(db).set({ lastCheck: check }).where(eq(cols.id, id)).run();
     },
+    updateRow: (db, teamId, id, changes) => {
+      updateOn(db)
+        .set(changes as Record<string, unknown>)
+        .where(and(eq(cols.teamId, teamId), eq(cols.id, id)))
+        .run();
+    },
     deleteRow: (db, teamId, id) =>
       deleteFrom(db)
         .where(and(eq(cols.teamId, teamId), eq(cols.id, id)))
@@ -132,6 +153,78 @@ export function expiresPatch(
   if (expiresAt !== undefined) return { expiresAt };
   if (tokenChanged) return { expiresAt: defaultOnTokenChange };
   return {};
+}
+
+export function buildTokenPatchChanges<TModels>(opts: {
+  box: SecretBox;
+  label?: string | undefined;
+  models?: TModels;
+  token?: string | undefined;
+  expiresAt?: number | null | undefined;
+  defaultExpiresOnTokenChange: number | null;
+  accountNameOnTokenChange?: ((token: string) => string | null) | undefined;
+  clearQuotaOnTokenChange?: boolean;
+}) {
+  const tokenChanged = opts.token !== undefined;
+  return {
+    ...(opts.label !== undefined ? { label: opts.label } : {}),
+    ...(opts.models !== undefined ? { models: opts.models } : {}),
+    ...(tokenChanged && opts.token !== undefined
+      ? {
+          tokenCipher: opts.box.seal(opts.token),
+          accountName: opts.accountNameOnTokenChange
+            ? opts.accountNameOnTokenChange(opts.token)
+            : null,
+          lastCheck: null,
+          ...(opts.clearQuotaOnTokenChange ? { quotaWindows: null } : {}),
+        }
+      : {}),
+    ...expiresPatch(opts.expiresAt, tokenChanged, opts.defaultExpiresOnTokenChange),
+  };
+}
+
+export async function verifyTokenCredentials<TResult extends { ok: boolean; reason?: string }>(
+  box: SecretBox,
+  tokenCipher: string | null,
+  verify: (token: string) => Promise<TResult>,
+  onSuccess?: (token: string, result: TResult) => Promise<void> | void,
+): Promise<TResult> {
+  if (tokenCipher === null) return { ok: false, reason: 'failed' } as TResult;
+  let token: string;
+  try {
+    token = box.open(tokenCipher);
+  } catch {
+    return { ok: false, reason: 'failed' } as TResult;
+  }
+  const outcome = await verify(token).catch(
+    (): TResult => ({ ok: false, reason: 'failed' }) as TResult,
+  );
+  if (outcome.ok && onSuccess) await onSuccess(token, outcome);
+  return outcome;
+}
+
+export async function fetchTokenUpstreamModels(
+  box: SecretBox,
+  tokenCipher: string | null,
+  fetchModels: (
+    token: string,
+  ) => Promise<
+    | { ok: true; models: { id: string; name: string }[] }
+    | { ok: false; failure: ProviderFailure; httpStatus: number | null }
+  >,
+  onFailure: (failure: ProviderFailure, httpStatus: number | null) => UpstreamModelsResult,
+): Promise<UpstreamModelsResult> {
+  if (tokenCipher === null) return onFailure('auth', null);
+  let token: string;
+  try {
+    token = box.open(tokenCipher);
+  } catch {
+    return onFailure('auth', null);
+  }
+  const listed = await fetchModels(token);
+  if (!listed.ok) return onFailure(listed.failure, listed.httpStatus);
+  if (listed.models.length === 0) return onFailure('no-model', null);
+  return { status: 'ok', models: listed.models };
 }
 
 export interface EnableSubscriptionOptions<
@@ -171,6 +264,7 @@ export class CliSubscriptionService<
   readonly toRecord: (row: TRow) => TRecord;
   readonly adapter: CliSubscriptionTableAdapter<TRow>;
   private readonly verificationWindows = new WeakMap<Db, Map<string, number>>();
+  private readonly quotaProbes = new WeakMap<Db, Map<string, QuotaProbeEntry>>();
 
   constructor(options: {
     table: CliSubscriptionTable;
@@ -216,6 +310,164 @@ export class CliSubscriptionService<
   // legacy worker-step surface, so no subscription can have a running step.
   runningStepCount(_db: DbSelect, _subscriptionId: string): number {
     return 0;
+  }
+
+  updateRow(db: Pick<Db, 'update'>, teamId: string, id: string, changes: Partial<TRow>): void {
+    this.adapter.updateRow(db, teamId, id, changes);
+  }
+
+  clearQuotaProbeCache(db: Db, id: string): void {
+    this.quotaProbes.get(db)?.delete(id);
+  }
+
+  listEntries<TExtra extends Record<string, unknown> = Record<string, never>>(
+    db: DbSelect,
+    teamId: string,
+    mapExtras?: (row: TRow, now: number) => TExtra,
+  ): (TRecord & {
+    lastUsedAt: number | null;
+    stepsLast24h: number | null;
+    lastCheck: SubscriptionCheck | null;
+  } & TExtra)[] {
+    return this.list(db, teamId, (row, stats, now) => ({
+      ...this.toRecord(row),
+      lastUsedAt: stats?.lastUsedAt ?? null,
+      stepsLast24h: stats?.stepsLast24h ?? null,
+      lastCheck: row.lastCheck,
+      ...(mapExtras ? mapExtras(row, now) : ({} as TExtra)),
+    }));
+  }
+
+  createTokenSubscription(
+    db: Db,
+    box: SecretBox,
+    teamId: string,
+    body: { label: string; token: string; expiresAt?: number | null },
+    defaults: Omit<
+      TRow,
+      | 'id'
+      | 'teamId'
+      | 'label'
+      | 'accountName'
+      | 'tokenCipher'
+      | 'expiresAt'
+      | 'enabledAt'
+      | 'lastCheck'
+      | 'createdAt'
+    >,
+  ): TRecord {
+    assertLabelHidesToken(body.label, body.token);
+    return this.create(
+      db,
+      teamId,
+      (_tx, now) =>
+        ({
+          id: newRecordId(),
+          teamId,
+          label: body.label,
+          accountName: extractJwtAccountName(body.token),
+          tokenCipher: box.seal(body.token),
+          expiresAt: body.expiresAt ?? null,
+          enabledAt: null,
+          lastCheck: null,
+          createdAt: now,
+          ...defaults,
+        }) as unknown as TRow,
+      { allowExpiredAutoEnable: true },
+    );
+  }
+
+  async refreshQuota<TListEntry>(
+    db: Db,
+    teamId: string,
+    options: {
+      force?: boolean;
+      refreshMs: number;
+      isEligible?: (row: TRow, now: number) => boolean;
+      isFresh: (row: TRow, now: number) => boolean;
+      probe: (row: TRow) => Promise<void>;
+      list: () => TListEntry[];
+    },
+  ): Promise<TListEntry[]> {
+    const now = nowMs();
+    const row = this.activeRow(db, teamId, now);
+    if (
+      row !== undefined &&
+      (options.isEligible?.(row, now) ?? true) &&
+      (options.force === true || !options.isFresh(row, now))
+    ) {
+      await runCachedQuotaProbe(
+        this.quotaProbes,
+        db,
+        row.id,
+        now,
+        options.refreshMs,
+        options.force === true,
+        () => options.probe(row),
+      );
+    }
+    return options.list();
+  }
+
+  openBoundToken(
+    db: DbSelect,
+    box: SecretBox,
+    teamId: string,
+    provider: string | null | undefined,
+    expectedProvider: string,
+    boundSubscriptionId: string | null | undefined,
+    opts?: {
+      missingBoundMessage?: string;
+      missingRowMessage?: string;
+      expiredMessage?: string;
+      skipRow?: (row: TRow) => boolean;
+    },
+  ): string | undefined {
+    if (provider !== expectedProvider) return undefined;
+    if (!boundSubscriptionId) {
+      if (opts?.missingBoundMessage) throw new HttpError(409, opts.missingBoundMessage);
+      return undefined;
+    }
+    const row = this.row(db, teamId, boundSubscriptionId);
+    if (row === undefined) {
+      if (opts?.missingRowMessage) throw new HttpError(409, opts.missingRowMessage);
+      return undefined;
+    }
+    if (row.expiresAt !== null && row.expiresAt <= nowMs()) {
+      if (opts?.expiredMessage) throw new HttpError(409, opts.expiredMessage);
+      return undefined;
+    }
+    if (opts?.skipRow?.(row)) return undefined;
+    const cipher = (row as TRow & { tokenCipher?: string | null }).tokenCipher;
+    return cipher ? box.open(cipher) : undefined;
+  }
+
+  prepareModelTest(
+    db: DbSelect,
+    teamId: string,
+    id: string,
+  ): { ok: true; row: TRow } | { ok: false; result: ProviderTestResult } {
+    const row = this.requireRow(db, teamId, id);
+    if (row.expiresAt !== null && row.expiresAt <= nowMs()) {
+      return { ok: false, result: modelTurnFailure('auth') };
+    }
+    return { ok: true, row };
+  }
+
+  isFreshModelTestRow(
+    db: DbSelect,
+    teamId: string,
+    id: string,
+    expectedTokenCipher: string | null,
+    extraCheck?: (fresh: TRow) => boolean,
+  ): boolean {
+    const fresh = this.row(db, teamId, id) as (TRow & { tokenCipher?: string | null }) | undefined;
+    return (
+      fresh !== undefined &&
+      fresh.tokenCipher === expectedTokenCipher &&
+      (fresh.expiresAt === null || fresh.expiresAt > nowMs()) &&
+      (extraCheck === undefined || extraCheck(fresh))
+    );
   }
 
   list<TEntry>(
