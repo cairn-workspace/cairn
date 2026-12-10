@@ -690,6 +690,72 @@ test('local deploy observes the min-interval and --now bypasses it', async () =>
   }
 });
 
+test('interrupted building recovery does not replace the requested local target', async () => {
+  const f = await fixture();
+  try {
+    const interrupted = integrationLocalTarget(f, 'interrupted-local-build');
+    const requested = integrationLocalTarget(f, 'requested-local-build');
+    mkdirSync(f.state, { recursive: true });
+    writeFileSync(
+      join(f.state, 'in-progress'),
+      [
+        'phase=building',
+        `target=${interrupted}`,
+        `previous=${f.previous}`,
+        'snapshot=',
+        'release=',
+        `previous_release=${realpathSync(f.previousRelease)}`,
+        'local=1',
+        '',
+      ].join('\n'),
+    );
+
+    const result = await runLocal(f, ['--local', requested]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), requested);
+    assert.equal(
+      readFileSync(join(f.state, 'hold'), 'utf8').split('\n')[0],
+      `local-deploy ${requested}`,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test('switched recovery of a local deploy writes the missing local hold', async () => {
+  const f = await fixture();
+  try {
+    const target = integrationLocalTarget(f, 'crashed-local-switched');
+    const targetRelease = writeRelease(f.releases, target, 'target');
+    rmSync(f.root, { force: true });
+    symlinkSync(targetRelease, f.root, 'dir');
+    mkdirSync(f.state, { recursive: true });
+    writeFileSync(
+      join(f.state, 'in-progress'),
+      [
+        'phase=switched',
+        `target=${target}`,
+        `previous=${f.previous}`,
+        'snapshot=',
+        `release=${targetRelease}`,
+        `previous_release=${realpathSync(f.previousRelease)}`,
+        'local=1',
+        '',
+      ].join('\n'),
+    );
+
+    const result = await f.run(DEPLOY, ['--recover']);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(JSON.parse(readFileSync(join(f.data, 'deploy.json'), 'utf8')).sha, target);
+    assert.equal(
+      readFileSync(join(f.state, 'hold'), 'utf8').split('\n')[0],
+      `local-deploy ${target}`,
+    );
+  } finally {
+    f.close();
+  }
+});
+
 test('insufficient free disk space blocks deployment before snapshot or restart', async () => {
   const f = await fixture();
   try {
@@ -978,6 +1044,21 @@ test('watcher rolls forward a held database without waiting for a stale lease', 
       f.log('probe.log').trim().split('\n').length,
       probesBefore.trim().split('\n').length + 2,
     );
+  } finally {
+    f.close();
+  }
+});
+
+test('repair roll-forward clears a stale local deploy hold', async () => {
+  const { f } = await heldFixture();
+  try {
+    const local = integrationLocalTarget(f, 'local build before repair');
+    writeFileSync(join(f.state, 'hold'), `local-deploy ${local}\n`);
+    const fix = pushTarget(f, 'compatible fix clearing local hold', { [MARKER_FILE]: MARKER_SQL });
+    const result = await f.run(WATCH, []);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), fix);
+    assert.ok(!existsSync(join(f.state, 'hold')));
   } finally {
     f.close();
   }

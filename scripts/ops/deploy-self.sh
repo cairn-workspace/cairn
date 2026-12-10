@@ -299,9 +299,9 @@ restore_app_link() {
 }
 
 set_in_progress() {
-  printf 'phase=%s\ntarget=%s\nprevious=%s\nsnapshot=%s\nrelease=%s\nprevious_release=%s\nreason=%s\nretried=%s\ncandidate=%s\ncandidate_release=%s\n' \
+  printf 'phase=%s\ntarget=%s\nprevious=%s\nsnapshot=%s\nrelease=%s\nprevious_release=%s\nreason=%s\nretried=%s\ncandidate=%s\ncandidate_release=%s\nlocal=%s\n' \
     "$1" "${HELD_TARGET:-$TARGET}" "$PREVIOUS" "${2:-}" "${3:-}" "${4:-}" \
-    "$REASON" "$REPAIR_RETRIED" "$CANDIDATE" "$CANDIDATE_RELEASE" >"$IN_PROGRESS.tmp"
+    "$REASON" "$REPAIR_RETRIED" "$CANDIDATE" "$CANDIDATE_RELEASE" "$LOCAL_MODE" >"$IN_PROGRESS.tmp"
   mv "$IN_PROGRESS.tmp" "$IN_PROGRESS"
 }
 
@@ -325,10 +325,14 @@ write_record() {
   printf '%s' "$record" >"$DATA_DIR/deploy.json.tmp" && mv "$DATA_DIR/deploy.json.tmp" "$DATA_DIR/deploy.json"
 }
 
+write_local_deploy_hold_for() {
+  printf 'local-deploy %s\n' "$1" >"$STATE/hold.tmp"
+  mv "$STATE/hold.tmp" "$STATE/hold"
+}
+
 write_local_deploy_hold() {
   [ "$LOCAL_MODE" = 1 ] || return 0
-  printf 'local-deploy %s\n' "$TARGET" >"$STATE/hold.tmp"
-  mv "$STATE/hold.tmp" "$STATE/hold"
+  write_local_deploy_hold_for "$TARGET"
 }
 
 CLAIMED_STEP_SCOPE="status='claimed' and machineId is null"
@@ -710,7 +714,7 @@ prune_old() {
 
 recover_interrupted() {
   [ -e "$IN_PROGRESS" ] || return 0
-  local phase="" snapshot="" release="" previous_release="" key value
+  local phase="" snapshot="" release="" previous_release="" key value interrupted_local=0
   while IFS='=' read -r key value; do
     case "$key" in
       phase) phase="$value" ;;
@@ -723,6 +727,7 @@ recover_interrupted() {
       retried) REPAIR_RETRIED="$value" ;;
       candidate) CANDIDATE="$value" ;;
       candidate_release) CANDIDATE_RELEASE="$value" ;;
+      local) interrupted_local="$value" ;;
     esac
   done <"$IN_PROGRESS"
   SNAPSHOT="$snapshot"
@@ -755,6 +760,9 @@ recover_interrupted() {
   if [ -n "$RELEASE_DIR" ] && [ "$(real_path "$APP_ROOT" 2>/dev/null || echo missing)" = "$(real_path "$RELEASE_DIR" 2>/dev/null || echo none)" ]; then
     if service_start && server_healthy; then
       write_record "$TARGET" "$PREVIOUS" deployed "" "$SNAPSHOT"
+      if [ "$interrupted_local" = 1 ]; then
+        write_local_deploy_hold_for "$TARGET"
+      fi
       clear_in_progress
       return 0
     fi
@@ -823,6 +831,11 @@ repair_succeeded() {
   RELEASE_DIR="$CANDIDATE_RELEASE"
   TARGET="$CANDIDATE"
   write_record "$CANDIDATE" "$HELD_TARGET" deployed "" "${SNAPSHOT:-}" || hold_repair "could not release the frozen lease after repair"
+  if [ -e "$STATE/hold" ]; then
+    case "$(head -n1 "$STATE/hold")" in
+      "local-deploy "*) rm -f "$STATE/hold" ;;
+    esac
+  fi
   clear_in_progress
   prune_old
   log "rolled forward to $CANDIDATE after $HELD_TARGET held the step storage"
@@ -868,7 +881,12 @@ repair_forward() {
   repair_failed "candidate $CANDIDATE did not attest its commit and step marker"
 }
 
+REQUESTED_TARGET="$TARGET"
+REQUESTED_LOCAL_MODE="$LOCAL_MODE"
+LOCAL_MODE=0
 recover_interrupted
+TARGET="$REQUESTED_TARGET"
+LOCAL_MODE="$REQUESTED_LOCAL_MODE"
 [ "$RECOVER_ONLY" = 0 ] || exit 0
 
 if [ "$LOCAL_MODE" = 1 ]; then
