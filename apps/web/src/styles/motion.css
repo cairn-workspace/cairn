@@ -561,7 +561,6 @@
 
 @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
   [data-slot="button"]:not(:disabled),
-  .dusk-press:not(:disabled),
   .chat-head-pill:not(:disabled),
   .panel-round-btn:not(:disabled) {
     transition:
@@ -569,51 +568,29 @@
       color 110ms var(--ease-standard),
       border-color 110ms var(--ease-standard),
       box-shadow 110ms var(--ease-standard),
-      opacity 110ms var(--ease-standard),
-      scale 160ms var(--ease-release);
+      opacity 110ms var(--ease-standard);
   }
 
   [data-slot="button"]:not(:disabled):is(:active, [data-pressed]),
-  .dusk-press:not(:disabled):active,
   .chat-head-pill:not(:disabled):active,
   .panel-round-btn:not(:disabled):active {
-    scale: 0.97;
-    transition:
-      background-color 90ms var(--ease-standard),
-      color 90ms var(--ease-standard),
-      border-color 90ms var(--ease-standard),
-      box-shadow 90ms var(--ease-standard),
-      opacity 90ms var(--ease-standard),
-      scale 80ms var(--ease-dusk-out);
+    transition-duration: 0s;
   }
 
-  [data-slot="dropdown-menu-item"]:not([data-disabled]),
-  .dusk-press-soft:not(:disabled) {
+  [data-slot="dropdown-menu-item"]:not([data-disabled]) {
     transition:
       background-color 100ms var(--ease-standard),
       color 100ms var(--ease-standard),
-      border-color 100ms var(--ease-standard),
-      scale 150ms var(--ease-release);
+      border-color 100ms var(--ease-standard);
   }
 
-  [data-slot="dropdown-menu-item"]:not([data-disabled]):active,
-  .dusk-press-soft:not(:disabled):active {
-    scale: 0.99;
-    transition:
-      background-color 80ms var(--ease-standard),
-      color 80ms var(--ease-standard),
-      border-color 80ms var(--ease-standard),
-      scale 70ms var(--ease-dusk-out);
+  [data-slot="dropdown-menu-item"]:not([data-disabled]):active {
+    transition-duration: 0s;
   }
 
   [data-slot="sidebar-project-row"],
   [data-slot="sidebar-nav-row"] {
     transition: none;
-  }
-
-  [data-slot="sidebar-project-row"]:is(:active, [data-pressed]),
-  [data-slot="sidebar-nav-row"]:is(:active, [data-pressed]) {
-    scale: none;
   }
 }
 
@@ -661,15 +638,15 @@
 @media (prefers-reduced-motion: no-preference) {
   .panel-tab-swap,
   .settings-pane-swap {
-    animation: panel-tab-swap 120ms var(--ease-dusk-out) both;
+    animation: panel-tab-swap 120ms var(--ease-out-strong) both;
   }
 
   .panel-subpage-push {
-    animation: panel-subpage-push 180ms var(--ease-dusk-out) both;
+    animation: panel-subpage-push 180ms var(--ease-out-strong) both;
   }
 
   .panel-subpage-pop {
-    animation: panel-subpage-pop 160ms var(--ease-dusk-out) both;
+    animation: panel-subpage-pop 160ms var(--ease-out-strong) both;
   }
 
   .popover-enter {
@@ -677,11 +654,11 @@
   }
 
   .composer-glyph-in {
-    animation: composer-glyph-in 200ms var(--ease-dusk-out) both;
+    animation: composer-glyph-in 200ms var(--ease-out-strong) both;
   }
 
   .composer-stop-in {
-    animation: composer-stop-in 260ms var(--ease-dusk-out) both;
+    animation: composer-stop-in 260ms var(--ease-out-strong) both;
   }
 }
 
@@ -788,7 +765,7 @@
   }
 
   [data-slot="dialog-content"].settings-sheet-panel[data-open] {
-    animation: settings-sheet-in 200ms var(--ease-dusk-out) both;
+    animation: settings-sheet-in 200ms var(--ease-out-strong) both;
   }
 
   [data-slot="dialog-content"].settings-sheet-panel[data-closed] {

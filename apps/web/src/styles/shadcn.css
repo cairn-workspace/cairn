@@ -61,7 +61,6 @@
 }
 
 :root {
-  --dur-press: 50ms;
   --dur-fast: 150ms;
   --dur-overlay: 200ms;
   --dur-panel: 340ms;
@@ -71,8 +70,6 @@
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-dusk-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-release: cubic-bezier(0.28, 1.4, 0.36, 1);
   --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-check-spring: linear(
     0,

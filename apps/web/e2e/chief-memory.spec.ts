@@ -225,19 +225,31 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
   };
 }
 
-async function openMemoryDialog(page: Page) {
-  const narrow = (page.viewportSize()?.width ?? 1440) < 640;
-  if (narrow) await page.getByTestId('narrow-menu').click();
-  const nav = narrow ? page.getByRole('dialog', { name: '侧边栏' }) : page.locator('aside');
-  await nav.getByText('Coordinator', { exact: true }).first().hover();
-  await nav.getByTestId('sidebar-coordinator-memory').click();
-  await expect(page.getByRole('dialog', { name: '记忆' })).toBeVisible();
+const memoryPanel = (page: Page) => page.getByTestId('memory-side-panel');
+
+/** Team memory lives in the drawer: 高级 → 记忆 (the phone opens the drawer from the 任务 tab). */
+async function openMemoryPanel(page: Page) {
+  const drawer = page.locator('aside.side-panel');
+  if ((await drawer.count()) === 0) {
+    const narrow = (page.viewportSize()?.width ?? 1440) < 640;
+    if (narrow) {
+      await page
+        .getByRole('navigation', { name: '对话、任务和成果' })
+        .getByRole('link', { name: /任务/ })
+        .click();
+    } else {
+      await page.getByTestId('drawer-toggle').click();
+    }
+  }
+  await drawer.getByTestId('drawer-tab-advanced').click();
+  await drawer.getByTestId('advanced-row-memory').click();
+  await expect(memoryPanel(page)).toBeVisible();
 }
 
 async function openMemory(page: Page, options: MockOptions = {}) {
   const control = await mockMemory(page, options);
   await page.goto('/app');
-  await openMemoryDialog(page);
+  await openMemoryPanel(page);
   return control;
 }
 
@@ -258,13 +270,10 @@ const settled = (page: Page) =>
       ),
   );
 
-const memoryDialog = (page: Page) =>
-  page.locator('[data-slot="dialog-content"][aria-label="记忆"]');
-
 const memoryRow = (page: Page, title: string) =>
   page.getByRole('button', { name: `打开记忆：${title}` });
 
-test('the memory dialog lists team memory only, with no scope headings or count', async ({
+test('the drawer memory page lists team memory only, with no scope headings or count', async ({
   page,
 }) => {
   await openMemory(page);
@@ -411,7 +420,7 @@ test('a failed delete keeps the row and says so in the confirmation', async ({ p
   await expect(confirm.getByRole('alert')).toHaveText('没有删除成功，记忆保持原样，请重试。');
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(page.getByRole('dialog', { name: '代码风格' })).toBeVisible();
-  await expect(memoryDialog(page)).toHaveAttribute('data-nested-dialog-open', '');
+  await expect(memoryPanel(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '代码风格' })).toBeHidden();
   await expect(memoryRow(page, '代码风格')).toBeVisible();
@@ -649,7 +658,7 @@ test('memory edit composer submits an instruction and shows the applied result',
   const control = await openMemory(page);
   const input = page.getByPlaceholder('告诉 Coordinator 要记住或改什么');
   await input.fill('把验证命令改成只跑 vitest');
-  await page.getByRole('button', { name: '发送' }).click();
+  await memoryPanel(page).getByRole('button', { name: '发送' }).click();
   await expect.poll(() => control.editPosts).toHaveLength(1);
   expect(control.editPosts[0].text).toBe('把验证命令改成只跑 vitest');
   await expect(page.getByText('已按你的话改了 1 处')).toBeVisible();
@@ -673,9 +682,9 @@ test('a one-line change to a long memory file keeps the composer one line and sh
   await openMemory(page, {
     editReceipt: { before: `${rules.join('\n')}\n`, after: `${after.join('\n')}\n` },
   });
-  const dialog = page.getByRole('dialog', { name: '记忆' });
+  const dialog = memoryPanel(page);
   await page.getByPlaceholder('告诉 Coordinator 要记住或改什么').fill('记一条：发布前先跑 lint');
-  await page.getByRole('button', { name: '发送' }).click();
+  await memoryPanel(page).getByRole('button', { name: '发送' }).click();
   await expect(dialog.getByText('已按你的话改了 1 处')).toBeVisible();
   const dialogBox = await dialog.boundingBox();
   const composerBox = await dialog.getByTestId('memory-edit-composer').boundingBox();
@@ -700,7 +709,7 @@ test('opening from a 已记住 receipt lands on that memory with only its change
   });
   await mockMemory(page, { memories });
   await page.goto('/app?memories=1&memoryId=m-verify');
-  const dialog = page.getByRole('dialog', { name: '记忆' });
+  const dialog = memoryPanel(page);
   const changed = dialog.locator('li[data-memory-id="m-verify"]');
   await expect(changed).toHaveAttribute('data-revealed', '');
   await expect(changed.getByText('- 推送代码前跑全部测试。')).toBeVisible();
@@ -715,7 +724,7 @@ test('memory edit composer keeps the draft when the post fails', async ({ page }
   await openMemory(page, { editReply: 'fail' });
   const input = page.getByPlaceholder('告诉 Coordinator 要记住或改什么');
   await input.fill('这条会失败');
-  await page.getByRole('button', { name: '发送' }).click();
+  await memoryPanel(page).getByRole('button', { name: '发送' }).click();
   await expect(page.getByText('未能发送，内容仍在输入框里，请重试。')).toBeVisible();
   await expect(input).toHaveValue('这条会失败');
 });
@@ -725,7 +734,7 @@ test('memory edit composer shows a clarification request', async ({ page }) => {
   await openMemory(page, { editReply: 'clarify' });
   const input = page.getByPlaceholder('告诉 Coordinator 要记住或改什么');
   await input.fill('改一下端口');
-  await page.getByRole('button', { name: '发送' }).click();
+  await memoryPanel(page).getByRole('button', { name: '发送' }).click();
   await expect(page.getByText('要改哪一条？')).toBeVisible();
   await evidenceShot(page, 'memory-edit-clarify.png');
 });
@@ -763,7 +772,7 @@ test('import card dismisses itself and stays dismissed', async ({ page }) => {
   await page.getByRole('button', { name: '以后再说' }).click();
   await expect(page.getByText('从仓库导入记忆')).toHaveCount(0);
   await page.reload();
-  await openMemoryDialog(page);
+  await openMemoryPanel(page);
   await expect(page.getByTestId('memory-list')).toBeVisible();
   await expect(page.getByText('从仓库导入记忆')).toHaveCount(0);
   await expect
@@ -812,28 +821,30 @@ for (const memories of [[], MANY]) {
 const MANY_TEAM = MANY.map((memory) => ({ ...memory, projectId: null }));
 
 for (const memories of [[], MANY_TEAM]) {
-  test(`sidebar memory dialog has one composer pinned to the bottom, memories=${memories.length}`, async ({ page }) => {
+  test(`the drawer memory page has one composer pinned to the drawer bottom, memories=${memories.length}`, async ({ page }) => {
     await openMemory(page, { memories });
-    const body = page.getByRole('dialog', { name: '记忆' }).getByTestId('dialog-body');
-    await expect(body.getByRole('textbox')).toHaveCount(1);
-    await expect(body.getByRole('textbox', { name: '告诉 Coordinator 要记住或改什么' })).toBeVisible();
+    const panel = memoryPanel(page);
+    await expect(panel.getByRole('textbox')).toHaveCount(1);
+    await expect(panel.getByRole('textbox', { name: '告诉 Coordinator 要记住或改什么' })).toBeVisible();
     await settled(page);
     const surface = (selector: string) =>
       page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(await surface('[data-testid="memory-edit-composer"]')).toBe(
-      await surface('[data-slot="dialog-content"]'),
+      await surface('aside.side-panel'),
     );
     const box = async () => {
       const [outer, field, inner] = await Promise.all([
-        body.boundingBox(),
+        page.locator('aside.side-panel').boundingBox(),
         page.getByTestId('memory-edit-composer').locator('> div').boundingBox(),
         page.getByTestId('memory-list').boundingBox(),
       ]);
       return { outer: outer!, field: field!, inner: inner! };
     };
     const bottomGap = ({ outer, field }: Awaited<ReturnType<typeof box>>) =>
-      Math.abs(outer.y + outer.height - 16 - (field.y + field.height));
-    await expect.poll(async () => bottomGap(await box())).toBeLessThan(2);
+      outer.y + outer.height - (field.y + field.height);
+    const resting = bottomGap(await box());
+    expect(resting).toBeGreaterThanOrEqual(0);
+    expect(resting).toBeLessThanOrEqual(48);
     await expect
       .poll(async () => {
         const top = await box();
@@ -843,7 +854,11 @@ for (const memories of [[], MANY_TEAM]) {
         );
       })
       .toBeLessThan(2);
-    await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-    await expect.poll(async () => bottomGap(await box())).toBeLessThan(2);
+    await panel.evaluate((el) => {
+      let node: HTMLElement | null = el;
+      while (node !== null && node.scrollHeight <= node.clientHeight) node = node.parentElement;
+      node?.scrollTo(0, node.scrollHeight);
+    });
+    await expect.poll(async () => Math.abs(bottomGap(await box()) - resting)).toBeLessThan(2);
   });
 }

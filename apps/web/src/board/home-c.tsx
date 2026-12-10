@@ -664,7 +664,7 @@ export function HomeC({
   }, [convKey, location.search, urlArtifact, urlPane, lifecycleCtx, navigateToPanelState]);
   const collapsePanel = useCallback(() => {
     const keepThread = activePane === 'artifact' && artifactFromOf(searchParams) !== null;
-    if (activePane === 'browser') {
+    if (activePane === 'browser' || activePane === 'machines') {
       sidePanelStore.closePane(convKey, 'browser', { lifecycle: lifecycleCtx });
     }
     sidePanelStore.collapse();
@@ -1007,7 +1007,7 @@ export function HomeC({
       {heading}
       <button
         type="button"
-        data-testid="chat-head-pill"
+        data-testid="drawer-toggle"
         aria-expanded={sidePanelVisible && activePane !== 'artifact'}
         aria-label={sidePanelVisible && activePane !== 'artifact' ? t('收起面板') : t('展开面板')}
         onClick={toggleRightDrawer}
@@ -1200,7 +1200,7 @@ export function HomeC({
         <Link
           to={settingsHref('routing')}
           data-testid="panel-model-row"
-          className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-ui text-foreground no-underline hover:bg-(--menu-hover)"
+          className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-ui text-foreground no-underline hover:bg-(--menu-hover)"
         >
           <span>{t('模型')}</span>
           <span className="flex items-center gap-1 text-content-secondary">
@@ -1446,7 +1446,7 @@ export function HomeC({
               type="button"
               data-testid="advanced-back"
               onClick={popToAdvancedOverview}
-              className="dusk-press flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-(--hover-1) px-2.5 text-ui text-foreground hover:bg-(--menu-hover)"
+              className="flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-(--hover-1) px-2.5 text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <ChevronLeft className="size-3.5" />
               <span>{t('高级')}</span>
@@ -1462,7 +1462,10 @@ export function HomeC({
             </span>
           </div>
           {advancedSubPane === 'memory-detail' ? (
-            <div data-testid="memory-side-panel" className="flex flex-col px-4 pt-1 pb-6">
+            <div
+              data-testid="memory-side-panel"
+              className="flex flex-col px-4 pt-1 pb-6 [--dialog-surface:var(--background)]"
+            >
               <MemoryPanel
                 live={live}
                 teamId={teamId}
@@ -1523,7 +1526,7 @@ export function HomeC({
                 setAdvancedNavMotion('push');
                 setAdvancedExtraPage('memory-detail');
               }}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{t('记忆')}</span>
               <span className="flex items-center gap-1 text-content-secondary tabular-nums">
@@ -1538,7 +1541,7 @@ export function HomeC({
                 setAdvancedNavMotion('push');
                 setAdvancedExtraPage('schedules');
               }}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{t('定时')}</span>
               <span className="flex items-center gap-1 text-content-secondary">
@@ -1553,7 +1556,7 @@ export function HomeC({
                 setAdvancedExtraPage(null);
                 openSidePane('made');
               }}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{t('成果')}</span>
               <span className="flex items-center gap-1 text-content-secondary tabular-nums">
@@ -1571,7 +1574,7 @@ export function HomeC({
                 setAdvancedExtraPage(null);
                 openSidePane('trace');
               }}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{t('运行记录')}</span>
               <span className="flex items-center gap-1 text-content-secondary">
@@ -1594,7 +1597,7 @@ export function HomeC({
                 else prefetchSettingsShell();
               }}
               onClick={openSupervisorSettings}
-              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
             >
               <span>{projectId !== null ? t('项目设置') : t('设置')}</span>
               <ChevronRight className="size-3.5 text-content-secondary" />
@@ -1607,7 +1610,7 @@ export function HomeC({
                       <button
                         type="button"
                         data-testid="advanced-row-group"
-                        className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+                        className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
                       />
                     }
                   >
@@ -1666,7 +1669,7 @@ export function HomeC({
                   type="button"
                   data-testid="advanced-row-archive"
                   onClick={toggleArchiveCurrentProject}
-                  className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+                  className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
                 >
                   <span>{archived !== null ? t('取消归档') : t('归档')}</span>
                 </button>

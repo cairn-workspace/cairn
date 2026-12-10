@@ -46,9 +46,7 @@ test.describe('live', () => {
         projects: [{ id: 'p1', name: 'cairn' }],
       });
     });
-    await page.goto('/app');
-    await page.getByTestId('sidebar-usage').click();
-    await expect(page).toHaveURL(/\/app\/usage/);
+    await page.goto('/app/usage');
     await expect(page.getByRole('dialog', { name: 'Usage' })).toBeVisible();
     await expect.poll(() => asked.at(-1)?.get('tz')).toBe('Asia/Shanghai');
     expect(asked.at(-1)?.get('days')).toBe('371');

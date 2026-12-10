@@ -1,8 +1,8 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { pressAndExpect } from './helpers.js';
+import { foldSidebar, pressAndExpect } from './helpers.js';
 import { expectDraft } from './plain-field';
 
-const SCHEDULES = '/app?scenario=01&pane=tasks&tab=scheduled';
+const TASKS = '/app?scenario=01&pane=tasks';
 
 
 const MACHINE_DETAIL = '/app/resources/machines/Kd8fG2hJ4mN9pQ1rStUvWx3?scenario=06';
@@ -30,7 +30,7 @@ async function pressesStayClosed(
 }
 
 test('⌘C and the retired N and C do nothing away from the plain home', async ({ page }) => {
-  await page.goto(SCHEDULES);
+  await page.goto(TASKS);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
   await expect(tasksPanel(page)).toBeVisible();
   await page.keyboard.press('Meta+c');
@@ -38,18 +38,18 @@ test('⌘C and the retired N and C do nothing away from the plain home', async (
   await pressesStayClosed(page, 'n', dialog(page));
   await pressesStayClosed(page, 'c', dialog(page));
   await expect(tasksPanel(page)).toBeVisible();
-  await expect(page).toHaveURL(/[?&]tab=scheduled/);
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
 });
 
 test('Space no longer opens the Coordinator; ⌘J navigates home, composer focused, default consumed', async ({
   page,
 }) => {
-  await page.goto(SCHEDULES);
+  await page.goto(TASKS);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
   await expect(tasksPanel(page)).toBeVisible();
   await page.keyboard.press('Space');
   await expect(page.getByTestId('chief-composer-input')).not.toBeFocused();
-  await expect(page).toHaveURL(/[?&]tab=scheduled/);
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
 
   await page.evaluate(() => {
     const probe = window as unknown as { cmdJConsumed?: boolean };
@@ -69,7 +69,7 @@ test('Space no longer opens the Coordinator; ⌘J navigates home, composer focus
 });
 
 test('editable focus swallows C and ⌘J — the c lands IN the input', async ({ page }) => {
-  await page.goto(SCHEDULES);
+  await page.goto(TASKS);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
 
   await pressAndExpect(page, 'Meta+k', page.getByRole('dialog', { name: '搜索' }));
@@ -79,12 +79,12 @@ test('editable focus swallows C and ⌘J — the c lands IN the input', async ({
   await page.keyboard.press('c');
   await expect(dialog(page)).toHaveCount(0);
   await page.keyboard.press('Meta+j');
-  await expect(page).toHaveURL(/[?&]tab=scheduled/);
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
   await expect(field).toHaveValue('c');
 });
 
 test('composer focus (Coordinator composer) swallows C', async ({ page }) => {
-  await page.goto(SCHEDULES);
+  await page.goto(TASKS);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
   await pressAndExpect(page, 'Meta+j', tasksPanel(page), 'hidden');
   const composer = page.getByTestId('chief-composer-input');
@@ -97,7 +97,7 @@ test('composer focus (Coordinator composer) swallows C', async ({ page }) => {
 test('Space on a focused button activates it natively; ⌘J fires past button focus', async ({
   page,
 }) => {
-  await page.goto(SCHEDULES);
+  await page.goto(TASKS);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
   const searchRow = page.getByRole('button', { name: '搜索' });
   await expect(searchRow).toBeVisible();
@@ -105,7 +105,7 @@ test('Space on a focused button activates it natively; ⌘J fires past button fo
   await searchRow.focus();
   await page.keyboard.press('Space');
   await expect(page.getByRole('dialog', { name: '搜索' })).toBeVisible();
-  await expect(page).toHaveURL(/[?&]tab=scheduled/);
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '搜索' })).toBeHidden();
@@ -114,29 +114,25 @@ test('Space on a focused button activates it natively; ⌘J fires past button fo
   await expect(page.getByTestId('chief-composer-input')).toBeFocused();
 });
 
-test('the collapsed sidebar peek search icon hovers the ⌘K hint', async ({ page }) => {
+test('the collapsed sidebar rail search icon hovers the ⌘K hint', async ({ page }) => {
   await page.goto('/app?scenario=01');
-  await page.locator('button[aria-label="收起侧边栏"]').click();
-  await expect(page.getByRole('button', { name: '搜索' })).toBeHidden();
+  await foldSidebar(page);
+  await expect(page.getByTestId('sidebar-search-btn')).toHaveCount(0);
 
   const hint = page.locator('[data-slot="tooltip-content"]');
   await page.mouse.move(700, 400);
   await expect(hint).toHaveCount(0);
-  await page.getByTestId('sidebar-reopen').hover();
-  const peek = page.getByTestId('sidebar-peek');
-  await expect(peek).toHaveAttribute('data-open', '');
-  const peekSearch = peek.getByRole('button', { name: '搜索' });
-  await peekSearch.hover();
+  await page.getByTestId('sidebar-rail-search').hover();
   await expect(hint.filter({ has: page.locator('[data-slot="kbd"]') })).toBeVisible();
   await expect(hint.locator('[data-slot="kbd"]')).toHaveText('⌘K');
 });
 
 test('N stays retired — no dialog opens and the panel stays put', async ({ page }) => {
-  await page.goto(SCHEDULES);
+  await page.goto(TASKS);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
   await expect(tasksPanel(page)).toBeVisible();
   await pressesStayClosed(page, 'n', dialog(page));
-  await expect(page).toHaveURL(/[?&]tab=scheduled/);
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
 });
 
 test.describe('⌘J leaves overlay routes for the Coordinator page', () => {
@@ -170,7 +166,7 @@ test.describe('⌘J leaves overlay routes for the Coordinator page', () => {
   });
 });
 
-test('the Mac app menu opens search, settings and a new task in the Tasks panel', async ({ page }) => {
+test('the Mac app menu opens search, settings and the Tasks panel', async ({ page }) => {
   await page.addInitScript(() => {
     const listeners = new Set<(command: string) => void>();
     const shell = window as unknown as {
@@ -197,7 +193,7 @@ test('the Mac app menu opens search, settings and a new task in the Tasks panel'
   const search = page.getByRole('dialog', { name: '搜索' });
   const settings = page.getByRole('dialog', { name: '设置' });
 
-  await page.goto(SCHEDULES);
+  await page.goto(TASKS);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
   await expect(tasksPanel(page)).toBeVisible();
   await send('search');
@@ -212,11 +208,10 @@ test('the Mac app menu opens search, settings and a new task in the Tasks panel'
   await send('new-task');
   await expect(settings).toBeHidden();
   await expect(tasksPanel(page)).toBeVisible();
-  await expect(page.getByTestId('tasks-new')).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(/\/app\?scenario=01&pane=tasks$/);
 
   await page.goto('/app?scenario=01');
   await expect(tasksPanel(page)).toHaveCount(0);
   await send('new-task');
-  await expect(page.getByTestId('tasks-new')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tasksPanel(page)).toBeVisible();
 });

@@ -45,7 +45,7 @@ export function QuickReplies({
             data-testid="chief-quick-reply"
             title={text}
             style={{ '--chip-i': index } as CSSProperties}
-            className={`${REPLY_CHIP_CLS} min-w-0`}
+            className={`${REPLY_CHIP_CLS} chip-enter min-w-0`}
             disabled={sending}
             onClick={() => send(text)}
             onPointerEnter={() => onPreview(text)}

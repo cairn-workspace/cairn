@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type FrameLocator, type Locator, type Page } from '@playwright/test';
 
 declare global {
   interface Window {
@@ -163,4 +163,25 @@ export async function stubCoordinatorChief(page: Page, teamId: string, userId: s
       },
     }),
   );
+}
+
+/** The docked sidebar; it folds to its icon rail (`data-collapsed`) rather than hiding. */
+export const dockedSidebar = (scope: Page | FrameLocator): Locator =>
+  scope.locator('aside.board-sidebar');
+
+/** Folds the docked sidebar from its resize edge, its fold control: Arrow Left at the narrowest width. */
+export async function foldSidebar(scope: Page | FrameLocator): Promise<void> {
+  const sidebar = dockedSidebar(scope);
+  const edge = scope.getByTestId('sidebar-resize-handle');
+  for (let press = 0; press < 12; press += 1) {
+    if ((await sidebar.getAttribute('data-collapsed')) === 'true') break;
+    await edge.press('ArrowLeft');
+  }
+  await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+}
+
+/** Unfolds the rail from the same edge with Arrow Right. */
+export async function unfoldSidebar(scope: Page | FrameLocator): Promise<void> {
+  await scope.getByTestId('sidebar-resize-handle').press('ArrowRight');
+  await expect(dockedSidebar(scope)).not.toHaveAttribute('data-collapsed');
 }

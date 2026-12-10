@@ -6,31 +6,34 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置' });
 const navItem = (page: Page, id: string) =>
   settings(page).locator(`[data-settings-section="${id}"]`);
 
-test('sidebar footer: settings and usage icons, no user chip and no computers link; the header chip carries the offline machine', async ({
+test('sidebar footer: account and settings, no user chip and no computers link; the drawer 电脑 tab carries the offline machine', async ({
   page,
 }) => {
   await page.goto(`/app?${FLEET}`);
   const footer = page.getByTestId('sidebar-footer');
   await expect(footer.getByTestId('sidebar-settings')).toBeVisible();
-  await expect(footer.getByTestId('sidebar-usage')).toBeVisible();
+  await expect(footer.getByTestId('sidebar-account')).toBeVisible();
   await expect(page.getByTestId('sidebar-user-menu')).toHaveCount(0);
   await expect(page.locator('[data-slot="sidebar-user"]')).toHaveCount(0);
   await expect(footer.getByTestId('sidebar-attention')).toHaveCount(0);
-  await expect(page.getByTestId('machines-button')).toHaveAccessibleName(/· 1 台离线（old-laptop）$/);
-  await expect(page.getByTestId('machines-button').locator('[data-slot="fleet-badge"]')).toHaveAttribute('data-fleet', 'offline');
+  await expect(footer.getByRole('link', { name: /电脑|执行机/ })).toHaveCount(0);
+  await page.getByTestId('drawer-toggle').click();
+  const drawer = page.locator('aside.side-panel');
+  await drawer.getByTestId('drawer-tab-computer').click();
+  await expect(drawer.getByTestId('machine-list-row').filter({ hasText: 'old-laptop' })).toContainText('离线');
 });
 
 test('the settings icon opens the window on Account; Escape returns to the page it came from', async ({
   page,
 }) => {
-  await page.goto(`/app?${FLEET}&pane=tasks&tab=scheduled`);
+  await page.goto(`/app?${FLEET}&pane=memory`);
   await page.getByTestId('sidebar-settings').click();
   await expect(page).toHaveURL(/\/app\/settings\/account\?/);
   await expect(settings(page)).toBeVisible();
   await expect(navItem(page, 'account')).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
   await expect(settings(page)).toHaveCount(0);
-  await expect(page).toHaveURL(/\/app\?scenario=providers-fleet&pane=tasks&tab=scheduled$/);
+  await expect(page).toHaveURL(/\/app\?scenario=providers-fleet&pane=memory$/);
 });
 
 test('closing settings does not frame a mouse-focused message scroller after the settings shortcut', async ({
@@ -78,14 +81,14 @@ test('Escape inside a text field is the field\'s; the window stays open', async 
 test('section and scope changes keep the page settings will return to', async ({
   page,
 }) => {
-  await page.goto('/app?scenario=model-routing&pane=tasks&tab=scheduled');
+  await page.goto('/app?scenario=model-routing&pane=memory');
   await page.getByTestId('sidebar-settings').click();
   await navItem(page, 'routing').click();
   await expect(page).toHaveURL(/\/app\/settings\/routing\?scenario=model-routing/);
   await settings(page).getByRole('button', { name: '关闭设置' }).click();
-  await expect(page).toHaveURL(/\/app\?scenario=model-routing&pane=tasks&tab=scheduled$/);
+  await expect(page).toHaveURL(/\/app\?scenario=model-routing&pane=memory$/);
 
-  await page.goto(`/app?${FLEET}&pane=tasks&tab=scheduled`);
+  await page.goto(`/app?${FLEET}&pane=memory`);
   await page.getByTestId('sidebar-settings').click();
   await navItem(page, 'routing').click();
   await settings(page)
@@ -95,7 +98,7 @@ test('section and scope changes keep the page settings will return to', async ({
     .click();
   await expect(page).toHaveURL(/item=provider%3Aprov-relay/);
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL(/\/app\?scenario=providers-fleet&pane=tasks&tab=scheduled$/);
+  await expect(page).toHaveURL(/\/app\?scenario=providers-fleet&pane=memory$/);
 });
 
 test('sections switch in place, keep their own params, and close goes back to where it started', async ({

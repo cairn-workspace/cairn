@@ -54,7 +54,7 @@ test('a sent attachment is a 122px card with its type icon that opens the artifa
   await expect(panel.getByTestId('file-preview-text')).toContainText('1');
   await expect(panel.getByTestId('artifact-name')).toHaveText('test· TXT');
   await expect(page.getByTestId('chief-composer-input')).toBeVisible();
-  await expect(page.getByTestId('tasks-toggle')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('drawer-toggle')).toHaveAttribute('aria-expanded', 'false');
 
   await page.goBack();
   await expect(panel).toHaveCount(0);

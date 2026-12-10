@@ -36,7 +36,7 @@ The single entry for UI work. The frontmatter holds the tokens; `/design.html` (
 | Foundation | `apps/web/design/surfaces/foundation.md` | — | direction, colors, type, spacing, icons, brand, copy, a11y, dark |
 | Coordinator chat | `apps/web/design/surfaces/conversation.md` | Claude.ai, Claude Duet | home shell, status mark, channels, bubbles, composer, trace, questions, approvals, narrow |
 | Tasks & thread | `apps/web/design/surfaces/tasks.md` | t3code, Amp | Tasks panel, task thread panel, task detail, engine run |
-| Sidebar & shell | `apps/web/design/surfaces/sidebar.md` | t3code, Amp, Claude.ai, Linear | sidebar tree, rows, menus, archived page, peek, shell |
+| Sidebar & shell | `apps/web/design/surfaces/sidebar.md` | t3code, Amp, Linear, Rex | sidebar tree, rows, top row, archived section, rail, shell |
 | Settings & models | `apps/web/design/surfaces/settings.md` | Amp, t3code | settings list, forms, segmented controls, routing, pickers, diagnostics |
 | Computers & tray | `apps/web/design/surfaces/computers.md` | Amp settings, macOS tray | computers panel, fleet badge, `/tray` |
 | First run | `apps/web/design/surfaces/first-run.md` | Amp | two-step setup before first project (C9) |

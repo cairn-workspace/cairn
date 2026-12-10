@@ -33,7 +33,7 @@ for (const viewport of [
       expect(markBox!.width).toBe(62);
       expect(Math.abs(markBox!.x + markBox!.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
       expect(menu.y).toBe(12);
-      await expect(page.getByTestId('tasks-toggle')).toHaveCount(0);
+      await expect(page.getByTestId('drawer-toggle')).toHaveCount(0);
       const shadow = (testId: string) =>
         page.getByTestId(testId).first().evaluate((node) => getComputedStyle(node).boxShadow);
       expect(await shadow('machines-button')).toBe(await shadow('narrow-menu'));
@@ -59,7 +59,7 @@ for (const viewport of [
       page,
     }) => {
       await page.goto(HOME);
-      await expect(page.getByTestId('tasks-toggle')).toHaveCount(0);
+      await expect(page.getByTestId('drawer-toggle')).toHaveCount(0);
       await expect(top(page).getByRole('button')).toHaveCount(2);
       await expect(top(page).getByRole('button', { name: 'Coordinator 运行记录' })).toHaveCount(1);
       await expect(top(page).getByRole('button', { name: '账号' })).toHaveCount(0);
@@ -121,9 +121,7 @@ for (const viewport of [
         await page.goto(`${HOME}&pane=${pane}`);
         const panel = page.getByRole('complementary', { name });
         await expect(panel).toBeVisible();
-        const head = await panel
-          .locator(pane === 'tasks' ? '[data-testid="tasks-merged-head"]' : '[data-panel-head]')
-          .boundingBox();
+        const head = await panel.locator('[data-panel-head]').boundingBox();
         const menu = await box(page, 'narrow-menu');
         expect(head!.y, pane).toBeGreaterThanOrEqual(menu.y + menu.height);
         const bar = await tabs(page).boundingBox();
@@ -183,19 +181,13 @@ for (const viewport of [
       await expect(drawer).toBeHidden();
     });
 
-    test('settings, language and usage stay reachable from the drawer footer', async ({
-      page,
-    }) => {
+    test('settings and language stay reachable from the drawer footer', async ({ page }) => {
       await page.goto(HOME);
       await page.getByTestId('narrow-menu').click();
       const drawer = page.getByRole('dialog', { name: '侧边栏' });
-      await expect(drawer.getByTestId('sidebar-usage')).toBeVisible();
+      await expect(drawer.getByTestId('sidebar-account')).toBeVisible();
       await expect(drawer.getByTestId('sidebar-settings')).toBeVisible();
-      await drawer.getByTestId('sidebar-usage').click();
-      await expect(page).toHaveURL(/\/app\/usage/);
-      await page.goto(HOME);
-      await page.getByTestId('narrow-menu').click();
-      await page.getByRole('dialog', { name: '侧边栏' }).getByTestId('sidebar-settings').click();
+      await drawer.getByTestId('sidebar-settings').click();
       await expect(page).toHaveURL(/\/app\/settings/);
       await page.goto('/app/settings/account?scenario=home-c');
       await expect(page.getByRole('combobox', { name: '语言' })).toBeVisible();
@@ -243,9 +235,6 @@ test('wide screens keep the header controls and draw no narrow chrome', async ({
   await expect(page.getByTestId('narrow-menu')).toHaveCount(0);
   await expect(page.locator('[data-slot="phone-bar"]')).toHaveCount(0);
   await expect(page.locator('html')).not.toHaveAttribute('data-narrow-chrome', '');
-  await expect(
-    page.getByTestId('home-c-pane-buttons').locator('[data-slot="needs-you-dot"]'),
-  ).toHaveCSS('background-color', BADGE_BLUE);
 });
 
 test.describe('dark theme', () => {

@@ -109,7 +109,7 @@ function setupMock(page: Page) {
 test.describe('unified side panel lifecycle and persistence', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('persists pane per conversation, shares geometry, renders single title without tabs and releases browser resources on close', async ({
+  test('the drawer keeps its pane and width across tabs, close and conversations, and releases the browser on close', async ({
     page,
   }) => {
     const env = setupMock(page);
@@ -117,22 +117,29 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await page.addInitScript(() => localStorage.setItem('cairn.locale', 'zh'));
 
     await page.goto('/app');
-    const home = page.getByTestId('home-c');
-    await expect(home).toBeVisible();
+    await expect(page.getByTestId('home-c')).toBeVisible();
 
-    await page.getByTestId('tasks-toggle').click();
+    const toggle = page.getByTestId('drawer-toggle');
+    await toggle.click();
     const sidePanel = page.locator('aside.side-panel');
-    await expect(sidePanel).toBeVisible();
-    // OAR vNext hides the head on the tasks pane; the panel's accessible name
-      // carries the pane title while the tablist acts as its heading.
-      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
-    await expect(sidePanel.getByTestId('side-panel-add')).toHaveCount(0);
-    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
+    await expect(sidePanel).toHaveAttribute('aria-label', '任务');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(sidePanel.getByRole('tab')).toHaveText(['详情', '电脑', '高级']);
+    await expect(page).toHaveURL(/pane=tasks/);
 
-    await page.getByTestId('machines-button').click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
+    await sidePanel.getByTestId('drawer-tab-advanced').click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '记忆');
+    await expect(page).toHaveURL(/pane=memory/);
 
+    await page.waitForFunction(() =>
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState !== 'running' ||
+            animation.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+        ),
+    );
     const resizeHandle = sidePanel.getByRole('separator', { name: '调整面板宽度' });
     const handleBox = await resizeHandle.boundingBox();
     const initialPanelBox = await sidePanel.boundingBox();
@@ -145,70 +152,38 @@ test.describe('unified side panel lifecycle and persistence', () => {
     const resizedBox = await sidePanel.boundingBox();
     expect(resizedBox!.width).toBeGreaterThan(initialPanelBox!.width + 40);
 
-    // Head controls (maximize / close) only render on panes without a hidden
-    // head, so exercise them while the machines pane is active.
-    await page.getByTestId('side-panel-maximize').click();
-    const maxBox = await sidePanel.boundingBox();
-    expect(maxBox!.width).toBeGreaterThan(900);
-    await page.getByTestId('side-panel-maximize').click();
-    const restoredBox = await sidePanel.boundingBox();
-    expect(Math.abs(restoredBox!.width - resizedBox!.width)).toBeLessThanOrEqual(4);
-
-    await page.getByTestId('tasks-toggle').click();
+    await sidePanel.getByTestId('drawer-tab-tasks').click();
     await expect(sidePanel).toHaveAttribute('aria-label', '任务');
     const afterSwitchBox = await sidePanel.boundingBox();
-    expect(Math.abs(afterSwitchBox!.width - restoredBox!.width)).toBeLessThanOrEqual(2);
+    expect(Math.abs(afterSwitchBox!.width - resizedBox!.width)).toBeLessThanOrEqual(2);
 
-    await page.getByTestId('machines-button').click();
-    await page.getByTestId('side-panel-close').click();
+    await sidePanel.getByTestId('side-panel-close').click();
     await expect(sidePanel).toHaveCount(0);
-    await page.getByTestId('tasks-toggle').click();
-    await expect(sidePanel).toBeVisible();
-    // OAR vNext hides the head on the tasks pane; the panel's accessible name
-      // carries the pane title while the tablist acts as its heading.
-      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
-
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '任务');
     await expect(page).toHaveURL(/pane=tasks/);
+    const reopenedBox = await sidePanel.boundingBox();
+    expect(Math.abs(reopenedBox!.width - resizedBox!.width)).toBeLessThanOrEqual(2);
+
     const sidebar = page.locator('.board-shell > .board-sidebar');
     await expect(sidebar).toBeVisible();
     await sidebar.locator('[data-slot="sidebar-project-row"]').filter({ hasText: 'cairn' }).click();
     await expect(page).toHaveURL(/project=proj-1/);
     await expect(sidePanel).toBeVisible();
-    await expect(page.getByTestId('side-panel-launcher')).toBeVisible();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
+    await expect(sidePanel.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
 
-    await page.getByTestId('side-panel-launch-machines').click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
-
-    await expect(page).toHaveURL(/pane=machines/);
-    await expect(sidebar).toBeVisible();
-    await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
-    // OAR vNext hides the head on the tasks pane; the panel's accessible name
-      // carries the pane title while the tablist acts as its heading.
-      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
+    await sidebar.locator('[data-slot="sidebar-nav-row"]').filter({ hasText: 'Coordinator' }).click();
+    await expect(page).not.toHaveURL(/project=/);
+    await expect(sidePanel).toHaveAttribute('aria-label', '任务');
 
     await page.reload();
-    await expect(sidePanel).toBeVisible();
-    // OAR vNext hides the head on the tasks pane; the panel's accessible name
-      // carries the pane title while the tablist acts as its heading.
-      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
-
+    await expect(sidePanel).toHaveAttribute('aria-label', '任务');
     await expect(page).toHaveURL(/pane=tasks/);
-    await expect(sidebar).toBeVisible();
-    await sidebar.locator('[data-slot="sidebar-project-row"]').filter({ hasText: 'cairn' }).click();
-    await expect(page).toHaveURL(/project=proj-1/);
+
+    await sidePanel.getByTestId('drawer-tab-computer').click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '执行机');
     await expect(page).toHaveURL(/pane=machines/);
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
-
-    await expect(sidebar).toBeVisible();
-    await expect(page.getByTestId('sidebar-reopen')).toHaveCount(0);
-    await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
-    // OAR vNext hides the head on the tasks pane; the panel's accessible name
-      // carries the pane title while the tablist acts as its heading.
-      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
-
-    await page.getByTestId('browser-toggle').click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('Coordinator 的浏览器');
 
     const takeOver = page.getByRole('button', { name: '接管' });
     if (await takeOver.isVisible()) {
@@ -216,7 +191,7 @@ test.describe('unified side panel lifecycle and persistence', () => {
       await expect.poll(() => env.controlCalls).toContain('POST');
     }
 
-    await page.getByTestId('side-panel-close').click();
+    await sidePanel.getByTestId('side-panel-close').click();
     await expect(sidePanel).toHaveCount(0);
     await expect.poll(() => env.isStreamClosed()).toBe(true);
     if (env.controlCalls.includes('POST')) {
@@ -224,31 +199,22 @@ test.describe('unified side panel lifecycle and persistence', () => {
     }
   });
 
-  test('a file opened after panels keeps one clean head row without tab icons or files counter', async ({
+  test('a file opened over the drawer keeps one clean head row, and the head toggle brings the drawer back', async ({
     page,
   }) => {
     const env = setupMock(page);
     await env.install();
     await page.addInitScript(() => localStorage.setItem('cairn.locale', 'zh'));
 
-    await page.goto('/app?pane=tasks');
+    await page.goto('/app?pane=machines');
     const sidePanel = page.locator('aside.side-panel');
-    // OAR vNext hides the head on the tasks pane; the panel's accessible name
-      // carries the pane title while the tablist acts as its heading.
-      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
-    await page.getByTestId('machines-button').click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
-    await expect(sidePanel.getByTestId('side-panel-add')).toHaveCount(0);
-    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
+    await expect(sidePanel).toHaveAttribute('aria-label', '执行机');
+    await expect(sidePanel.getByTestId('drawer-tab-computer')).toHaveAttribute('aria-selected', 'true');
 
     await page.goto('/app?artifact=team-files/att-notes.log&artifactName=notes.log');
     const title = sidePanel.getByTestId('artifact-name');
     await expect(title).toHaveAttribute('data-name', 'notes.log');
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveCount(0);
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
-    await expect(sidePanel.getByTestId('side-panel-add')).toHaveCount(0);
-    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
+    await expect(sidePanel.getByRole('tab')).toHaveCount(0);
     const head = sidePanel.locator('[data-panel-head]');
     const rows = () =>
       head.evaluate(
@@ -266,20 +232,10 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(head.getByTestId('artifact-name')).toHaveCount(1);
     expect(await head.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 
-    await page.getByTestId('machines-button').click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
+    await page.getByTestId('drawer-toggle').click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '任务');
     await expect(title).toHaveCount(0);
-    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
-    expect(await rows()).toBe(1);
-
-    await page.goto('/app?artifact=team-files/att-notes.log&artifactName=notes.log');
-    await expect(title).toHaveAttribute('data-name', 'notes.log');
-    await title.click();
-    await page.getByTestId('artifact-close-file').click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
-    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
+    await expect(sidePanel.getByRole('tab')).toHaveCount(3);
   });
 
   test('works cleanly in dark mode and narrow 390px phone tabs without horizontal overflow', async ({

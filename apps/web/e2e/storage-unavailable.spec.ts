@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { foldSidebar, unfoldSidebar } from './helpers';
 
 /** Same-origin responses get ACAO so the sandboxed frame can load the app. */
 const allowSandboxedSubresources = (page: Page, baseURL: string) =>
@@ -72,10 +73,10 @@ test('sandboxed boot survives a persistence interaction (writes silently dropped
   await expect(frame.locator('#root')).not.toBeEmpty({ timeout: 20_000 });
 
   // F13: a persistence interaction in a dead-storage environment must be a
-  // silent no-op, not a throw — toggle the sidebar collapse (the toggle
-  // writes cairn.sidebar-collapsed on every click).
-  await frame.locator('[aria-label="收起侧边栏"]').first().click();
-  await expect(frame.locator('[aria-label="展开侧边栏"]').first()).toBeVisible();
+  // silent no-op, not a throw — fold the sidebar from its edge (each press
+  // writes its width, and the fold writes cairn.sidebar-collapsed).
+  await foldSidebar(frame);
+  await unfoldSidebar(frame);
 
   expect((await frameErrors(frame)).filter((m) => m.includes('SecurityError'))).toEqual([]);
   await page.unrouteAll({ behavior: 'ignoreErrors' });

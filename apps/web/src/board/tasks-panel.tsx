@@ -648,7 +648,7 @@ export function TasksPanel({
               data-testid="details-fold-next-toggle"
               aria-expanded={foldNextOpen}
               onClick={() => setFoldNextOpen((prev) => !prev)}
-              className="dusk-press-soft flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+              className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
             >
               <span className="flex items-center gap-1.5">
                 <ChevronRight
@@ -683,7 +683,7 @@ export function TasksPanel({
               data-testid="details-fold-done-toggle"
               aria-expanded={foldDoneOpen}
               onClick={() => setFoldDoneOpen((prev) => !prev)}
-              className="dusk-press-soft flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+              className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
             >
               <span className="flex items-center gap-1.5">
                 <ChevronRight

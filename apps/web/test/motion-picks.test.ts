@@ -81,14 +81,15 @@ describe('pick 2: RingSpinner is the loading.dev Ring', () => {
   });
 });
 
-describe('pick 3: labelled Button press dips to 0.97', () => {
-  const pressBlock =
-    appCss.match(
+describe('pick 3: a press tints in the same frame and never moves the control', () => {
+  const finePointerBlock = (css: string) =>
+    css.match(
       /@media \(prefers-reduced-motion: no-preference\) and \(pointer: fine\) \{([\s\S]*?)\n\}\n/,
     )?.[1] ?? '';
+  const pressBlock = finePointerBlock(appCss);
+  const sharedPressBlock = finePointerBlock(motionCss);
 
-  test('the press rule scales the three labelled variants only', () => {
-    expect(pressBlock).toContain('scale: 0.97');
+  test('the labelled press rule covers the three labelled variants only', () => {
     expect(pressBlock).toContain('[data-variant="primary"]');
     expect(pressBlock).toContain('[data-variant="secondary"]');
     expect(pressBlock).toContain('[data-variant="destructive"]');
@@ -100,14 +101,19 @@ describe('pick 3: labelled Button press dips to 0.97', () => {
     expect(pressBlock).toContain(':where(.tray-pop *)');
   });
 
-  test('scale runs on the strong ease-out over --dur-fast, gated on fine pointers and full motion', () => {
-    expect(pressBlock).toContain('scale var(--dur-fast) var(--ease-out-strong)');
-    expect(shadcnCss).toMatch(/--ease-out-strong:\s*cubic-bezier\(0\.23, 1, 0\.32, 1\)/);
-    expect(shadcnCss).toMatch(/--dur-fast:\s*150ms/);
+  test('no press rule scales or transforms a control', () => {
+    for (const block of [pressBlock, sharedPressBlock]) {
+      expect(block).not.toBe('');
+      expect(block).not.toMatch(/\bscale\b/);
+      expect(block).not.toMatch(/\btransform\b|\btranslate\b/);
+    }
   });
 
-  test('the tint still lands in the same frame while pressed', () => {
-    expect(pressBlock).toContain('transition-duration: 0s, 0s, 0s, 0s, 0s, 0s, 0s, var(--dur-fast)');
+  test('the tint lands in the same frame while pressed', () => {
+    expect(pressBlock).toMatch(/:active \{\s*transition-duration: 0s;\s*\}/);
+    expect(sharedPressBlock).toMatch(
+      /\[data-slot="button"\]:not\(:disabled\):is\(:active, \[data-pressed\]\)[^{]*\{\s*transition-duration: 0s;\s*\}/,
+    );
   });
 });
 

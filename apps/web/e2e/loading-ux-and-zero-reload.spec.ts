@@ -87,9 +87,7 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
     expect(restored).toBe(beforeReturnScroll);
 
     await page.keyboard.press('Escape');
-    await page.getByTestId('sidebar-usage').click();
-    await expect(page.getByRole('dialog', { name: '用量' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     const navAfter = await page.evaluate(() => performance.getEntriesByType('navigation').length);
     expect(navAfter).toBe(navBefore);

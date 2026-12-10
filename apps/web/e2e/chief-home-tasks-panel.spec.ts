@@ -741,42 +741,33 @@ test('the composer has no in-progress pill above it', async ({ page }) => {
   await expect(page.getByTestId('in-progress-pill')).toHaveCount(0);
 });
 
-test('Schedules is a labelled row pinned above 新建项目, not a tree row or a footer icon', async ({ page }) => {
-  await page.goto(HOME);
+test('Schedules live under the drawer 高级 tab, not in the sidebar', async ({ page }) => {
+  await page.goto(`${HOME}&pane=tasks`);
   const aside = page.locator('.board-sidebar');
-  await expect(aside.locator('nav').getByRole('link', { name: '定时' })).toHaveCount(0);
-  await expect(page.getByTestId('sidebar-footer').getByRole('link', { name: '定时' })).toHaveCount(0);
-  const pinned = page.getByTestId('sidebar-pinned');
-  const schedules = pinned.getByRole('link', { name: '定时', exact: true });
-  await expect(schedules).toHaveText('定时');
-  const rowTop = await schedules.evaluate((el) => el.getBoundingClientRect().top);
-  const newTop = await pinned.locator('[data-slot="sidebar-new-project"]').evaluate((el) => el.getBoundingClientRect().top);
-  expect(rowTop).toBeLessThan(newTop);
-  await expect(schedules).not.toHaveAttribute('aria-current');
-  await schedules.click();
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
-  await expect(panel(page).getByRole('tab', { name: '定时' })).toHaveAttribute('aria-selected', 'true');
-  await expect(schedules).toHaveAttribute('aria-current', 'page');
+  await expect(aside.getByRole('link', { name: '定时' })).toHaveCount(0);
+  await expect(aside.getByRole('button', { name: '定时' })).toHaveCount(0);
+  const drawer = page.locator('aside.side-panel');
+  await drawer.getByTestId('drawer-tab-advanced').click();
+  await drawer.getByTestId('advanced-row-schedules').click();
+  await expect(drawer.getByTestId('schedule-new')).toBeVisible();
+  await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
   await expect(
     aside.locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }),
-  ).not.toHaveAttribute('aria-current');
+  ).toHaveAttribute('aria-current', 'page');
+  await drawer.getByTestId('advanced-back').click();
+  await expect(drawer.getByTestId('advanced-row-schedules')).toBeVisible();
+  await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(0);
 });
 
-test('the old schedules URL opens the Tasks panel on 定时, and picking another tab drops the link and the sidebar highlight', async ({
+test('the old schedules URL opens 定时 under the drawer 高级 tab, and the Coordinator stays current', async ({
   page,
 }) => {
   await page.goto('/app/schedules?scenario=home-c');
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
-  const scheduledTab = panel(page).getByRole('tab', { name: '定时' });
-  await expect(scheduledTab).toHaveAttribute('aria-selected', 'true');
-  await expect(panel(page).locator('[data-slot="schedule-row"]')).toHaveCount(3);
-  const row = page.getByTestId('sidebar-schedules');
-  await expect(row).toHaveAttribute('aria-current', 'page');
-
-  await panel(page).getByRole('tab', { name: '接下来' }).click();
-  await expect(panel(page).getByRole('tab', { name: '接下来' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks');
-  await expect(row).not.toHaveAttribute('aria-current');
+  await expect(page).toHaveURL('/app?scenario=home-c&pane=memory');
+  const drawer = page.locator('aside.side-panel');
+  await expect(drawer.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(drawer.locator('[data-slot="schedule-row"]')).toHaveCount(3);
+  await expect(drawer.getByTestId('schedule-new')).toBeVisible();
   await expect(
     page.locator('.board-sidebar [data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }),
   ).toHaveAttribute('aria-current', 'page');

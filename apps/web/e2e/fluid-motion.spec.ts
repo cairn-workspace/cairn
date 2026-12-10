@@ -11,8 +11,7 @@ test.describe('fluid motion system', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/app?scenario=home-c');
 
-    const toggle = page.getByTestId('tasks-toggle');
-    await toggle.hover();
+    await page.getByTestId('sidebar-search-btn').hover();
     const tooltip = page.locator('[data-slot="tooltip-content"]');
     await expect(tooltip).toBeVisible();
     const ttTiming = await tooltip.evaluate((el) => getComputedStyle(el).animationTimingFunction);
@@ -31,7 +30,8 @@ test.describe('fluid motion system', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/app?scenario=providers-fleet');
 
-    await page.getByTestId('sidebar-feedback').click();
+    await page.getByTestId('sidebar-account').click();
+    await page.getByTestId('sidebar-account-feedback').click();
     const feedbackDialog = page.locator('[data-slot="dialog-content"]').first();
     await expect(feedbackDialog).toBeVisible();
     const timing = await feedbackDialog.evaluate((el) => getComputedStyle(el).animationTimingFunction);

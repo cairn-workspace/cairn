@@ -132,22 +132,6 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('closing the add field returns focus to the button that opened it', async ({ page }) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  const plus = panel(page).getByTestId('tasks-new');
-  const input = panel(page).getByTestId('tasks-add-input');
-  await plus.click();
-  await expect(input).toBeFocused();
-  await input.press('Escape');
-  await expect(input).toHaveCount(0);
-  await expect(plus).toBeFocused();
-  await plus.click();
-  await input.fill('Check the relay probe');
-  await input.press('Enter');
-  await expect(input).toHaveCount(0);
-  await expect(plus).toBeFocused();
-});
-
 test('the panel close and the chief send show their names on hover', async ({ page }) => {
   await page.goto('/app?scenario=01&pane=made');
   await expectTip(
@@ -203,7 +187,7 @@ test('icon-only buttons on the swept pages carry a name and a tooltip', async ({
       'home tasks pane',
       `${HOME}&pane=tasks`,
       async () => {
-        await expect(page.getByTestId('tasks-toggle')).toBeVisible();
+        await expect(page.getByTestId('drawer-tab-tasks')).toHaveAttribute('aria-selected', 'true');
       },
     ],
     [

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { unfoldSidebar } from './helpers';
 
 const sidebar = (page: Page) => page.getByRole('complementary').and(page.locator('.board-sidebar'));
 
@@ -9,35 +10,27 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn-theme', 'light'));
 });
 
-test('L9: brand row, Coordinator, projects and footer stack top to bottom in a 220px sidebar', async ({ page }) => {
+test('L9: top row, Coordinator, projects and footer stack top to bottom in a 280px sidebar', async ({ page }) => {
   await page.goto('/app?scenario=01');
   const aside = sidebar(page);
-  expect(await aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(220);
+  expect(await aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(280);
 
   const team = page.getByTestId('team-row');
   await expect(team.getByTestId('brand-mark')).toHaveCount(0);
-  await expect(team.getByText('Cairn', { exact: true })).toBeVisible();
-  await expect(team.getByRole('link')).toHaveCount(0);
-  await expect(team.getByRole('button', { name: '搜索' })).toBeVisible();
-  await expect(team.getByRole('button', { name: '收起侧边栏' })).toBeVisible();
-  const nameFont = await team
-    .getByText('Cairn', { exact: true })
-    .evaluate((el) => getComputedStyle(el).fontFamily);
-  expect(nameFont).toContain('sourceSerif4');
-
-  const headOrder = await team.evaluate((row) =>
-    [
-      row.querySelector('button[aria-label="收起侧边栏"]'),
-      row.querySelector('.sidebar-team-name'),
-      row.querySelector('button[aria-label="搜索"]'),
-    ].map((el) => {
-      if (!el) throw new Error('sidebar head part missing');
-      const r = el.getBoundingClientRect();
-      return { left: r.left, right: r.right };
-    }),
-  );
-  expect(headOrder[0].right).toBeLessThanOrEqual(headOrder[1].left);
-  expect(headOrder[1].right).toBeLessThanOrEqual(headOrder[2].left);
+  await expect(team.locator('.sidebar-team-name')).toHaveClass(/\bsr-only\b/);
+  const controls = [
+    team.getByRole('button', { name: '切换执行机' }),
+    team.getByRole('button', { name: '搜索' }),
+    team.getByRole('link', { name: '新建项目' }),
+  ];
+  const lefts: number[] = [];
+  for (const control of controls) {
+    await expect(control).toBeVisible();
+    const box = await control.boundingBox();
+    if (box === null) throw new Error('sidebar top control has no box');
+    lefts.push(box.x);
+  }
+  expect([...lefts].sort((a, b) => a - b)).toEqual(lefts);
 
   const order = [
     await top(page, '[data-testid="team-row"]'),
@@ -55,8 +48,9 @@ test('L9: brand row, Coordinator, projects and footer stack top to bottom in a 2
 });
 
 test('`Coordinator` opens the home view and keeps the scenario', async ({ page }) => {
-  await page.goto('/app?scenario=01&pane=tasks&tab=scheduled');
-  await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
+  await page.goto('/app?scenario=01');
+  await sidebar(page).locator('[data-slot="sidebar-project-row"]').first().click();
+  await expect(page).toHaveURL(/\/app\?scenario=01&project=/);
   const home = sidebar(page).locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' });
   await expect(home).not.toHaveAttribute('aria-current');
 
@@ -110,39 +104,45 @@ test('L2 L3: project rows carry a neutral glyph, no colored tile and no count', 
   expect(probe.some((r) => r.tile || r.count)).toBe(false);
 });
 
-test('long project names truncate to one 34px line', async ({ page }) => {
+test('long project names truncate to one line without growing the row', async ({ page }) => {
   await page.goto('/app?scenario=board-repos');
   const m = await page
     .locator('[data-slot="sidebar-project-row"]')
     .first()
     .evaluate((row) => {
       const label = row.querySelector('span.truncate') as HTMLElement;
+      const before = row.getBoundingClientRect().height;
       label.textContent = '一个非常非常非常长的项目名字用来压测侧栏截断行为-with-latin-tail';
-      const r = row.getBoundingClientRect();
       return {
         overflow: label.scrollWidth > label.clientWidth,
         ellipsis: getComputedStyle(label).textOverflow,
-        rowHeight: r.height,
+        before,
+        after: row.getBoundingClientRect().height,
       };
     });
   expect(m.overflow).toBe(true);
   expect(m.ellipsis).toBe('ellipsis');
-  expect(m.rowHeight).toBe(34);
+  expect(m.after).toBe(m.before);
 });
 
-test('collapsed leaves only the expand toggle; the peek opens `Coordinator` and expands', async ({ page }) => {
+test('collapsed folds to the 84px rail; its Coordinator tile opens home and the edge unfolds it', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.sidebar-collapsed', '1'));
-  await page.goto('/app?scenario=01&pane=tasks&tab=scheduled');
-  await expect(sidebar(page)).toHaveCount(0);
-  await page.getByTestId('sidebar-reopen').hover();
-  const peek = page.getByTestId('sidebar-peek');
-  const home = peek.locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' });
+  await page.goto('/app?scenario=01');
+  const aside = sidebar(page);
+  await expect(aside).toHaveAttribute('data-collapsed', 'true');
+  await expect.poll(() => aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(84);
+  await expect(aside.getByTestId('sidebar-search-btn')).toHaveCount(0);
+
+  await aside.locator('[data-slot="sidebar-project-row"]').first().click();
+  await expect(page).toHaveURL(/\/app\?scenario=01&project=/);
+  const home = aside.getByRole('button', { name: 'Coordinator', exact: true });
+  await expect(home).not.toHaveAttribute('aria-current');
   await home.click();
   await expect(page).toHaveURL(/\/app\?scenario=01$/);
   await expect(page.getByTestId('home-c')).toBeVisible();
-  await page.mouse.move(700, 400);
-  await page.getByTestId('sidebar-reopen').hover();
   await expect(home).toHaveAttribute('aria-current', 'page');
-  await page.getByTestId('sidebar-reopen').click();
-  expect(await sidebar(page).evaluate((el) => el.getBoundingClientRect().width)).toBe(220);
+  await expect(aside).toHaveAttribute('data-collapsed', 'true');
+
+  await unfoldSidebar(page);
+  await expect.poll(() => aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(280);
 });

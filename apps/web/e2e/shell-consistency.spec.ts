@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { pressOpenCoordinator } from './helpers.js';
+import { dockedSidebar, foldSidebar, pressOpenCoordinator } from './helpers.js';
 
 const THEME_KEY = 'cairn-theme'; // apps/web/src/theme.ts THEME_STORAGE_KEY
 const SIDEBAR_KEY = 'cairn.sidebar-collapsed'; // apps/web/src/board/app-sidebar.tsx
@@ -51,12 +51,12 @@ const headContentX = (page: Page) =>
   page.evaluate(() => {
 
     const row = document.querySelector('[data-testid="team-row"]');
-    const name = row?.querySelector('.sidebar-team-name');
-    const toggle = row?.querySelector('button[aria-label="收起侧边栏"]');
-    if (!row || !name || !toggle) throw new Error('sidebar brand head missing');
+    const search = row?.querySelector('[data-testid="sidebar-search-btn"]');
+    const add = row?.querySelector('[data-testid="sidebar-new-top"]');
+    if (!row || !search || !add) throw new Error('sidebar top row missing');
     return {
-      nameX: name.getBoundingClientRect().x,
-      toggleX: toggle.getBoundingClientRect().x,
+      searchX: search.getBoundingClientRect().x,
+      newX: add.getBoundingClientRect().x,
     };
   });
 
@@ -115,33 +115,25 @@ test.describe('sidebar form is route-invariant', () => {
     }, SIDEBAR_KEY);
     for (const route of ['/app?scenario=03', '/app?scenario=03&project=ZAQczKCu0MOAzC1ZqcFlX&chat=1']) {
       await page.goto(route);
-      await expect(page.getByTestId('sidebar-reopen')).toBeVisible();
-      await expect(page.getByRole('complementary')).toHaveCount(0);
+      await expect(dockedSidebar(page)).toHaveAttribute('data-collapsed', 'true');
+      await expect(page.getByTestId('sidebar-search-btn')).toHaveCount(0);
     }
   });
 
-  test('the collapse toggle works on a project and the state rides back', async ({ page }) => {
+  test('the fold works on a project and the state rides back', async ({ page }) => {
     await page.goto('/app?scenario=12');
     await page.getByRole('complementary').locator('[data-slot="sidebar-project-row"]').first().click();
     await expect(page.locator(ROUTE_ANCHOR.project)).toBeVisible();
-    await page.getByRole('button', { name: '收起侧边栏' }).click();
-    await expect(page.getByTestId('sidebar-reopen')).toBeVisible();
-    // the toggle writes storage synchronously before its state flip; poll
-    // keeps the read conditional regardless of commit ordering
+    await foldSidebar(page);
     await expect
       .poll(() => page.evaluate((k) => localStorage.getItem(k), SIDEBAR_KEY))
       .toBe('1');
 
-    await page.mouse.move(700, 400);
-    await page.getByTestId('sidebar-reopen').hover();
-    await page
-      .getByTestId('sidebar-peek')
-      .locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' })
-      .click();
+    await dockedSidebar(page).getByRole('button', { name: 'Coordinator', exact: true }).click();
     await expect(page).toHaveURL('/app?scenario=12');
     await expect(page.locator('[data-route="board"]')).toBeVisible();
 
-    await expect(page.getByTestId('sidebar-reopen')).toBeVisible();
+    await expect(dockedSidebar(page)).toHaveAttribute('data-collapsed', 'true');
   });
 });
 

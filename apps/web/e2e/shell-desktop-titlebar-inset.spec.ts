@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { dockedSidebar, foldSidebar } from './helpers';
 
 const DESKTOP_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/136.0.0.0 Safari/537.36 CairnDesktop/mac';
@@ -76,14 +77,14 @@ test.describe('mac-desktop titlebar inset', () => {
 
       await expectClearsTrafficLights(
         page,
-        page.locator('[data-testid="team-row"] button[aria-label="收起侧边栏"]'),
-        'Sidebar collapse toggle',
+        page.getByTestId('sidebar-place-switcher'),
+        'Sidebar top row',
       );
-      await page.locator('[data-testid="team-row"] button[aria-label="收起侧边栏"]').click();
+      await foldSidebar(page);
       await expectClearsTrafficLights(
         page,
-        page.getByTestId('sidebar-reopen'),
-        'Sidebar peek trigger',
+        dockedSidebar(page).getByRole('button', { name: 'Coordinator', exact: true }),
+        'Sidebar rail Coordinator tile',
       );
     });
 
@@ -95,7 +96,7 @@ test.describe('mac-desktop titlebar inset', () => {
 
       const pane = page.getByTestId('artifact-panel');
       await expect(pane).toBeVisible();
-      await page.locator('[data-testid="team-row"] button[aria-label="收起侧边栏"]').click();
+      await foldSidebar(page);
       await pane.getByTestId('artifact-full').click();
       await expectClearsTrafficLights(
         page,
@@ -112,7 +113,7 @@ test.describe('mac-desktop titlebar inset', () => {
 
       const pane = page.getByTestId('artifact-panel');
       await expect(pane).toBeVisible();
-      await page.locator('[data-testid="team-row"] button[aria-label="收起侧边栏"]').click();
+      await foldSidebar(page);
       await expectClearsTrafficLights(
         page,
         pane.getByTestId('artifact-focus-artifact'),
@@ -262,7 +263,7 @@ test.describe('mac-desktop titlebar inset', () => {
       const teamRowPadding = await page
         .getByTestId('team-row')
         .evaluate((el) => getComputedStyle(el).paddingLeft);
-      expect(Number.parseFloat(teamRowPadding)).toBeLessThanOrEqual(4);
+      expect(Number.parseFloat(teamRowPadding)).toBeLessThanOrEqual(16);
       await expect(page.locator('.sidebar-team-name')).toBeVisible();
     });
   });
@@ -273,9 +274,10 @@ test.describe('mac-desktop titlebar inset', () => {
       await page.goto('/app/settings?scenario=providers-fleet');
 
       await expect(page.locator('html')).not.toHaveAttribute('data-shell', 'mac-desktop');
-      const headerBox = await page.getByTestId('settings-title').boundingBox();
-      expect(headerBox).not.toBeNull();
-      expect(headerBox!.y).toBe(0);
+      const header = page.getByTestId('settings-title');
+      await expect
+        .poll(async () => (await header.boundingBox())?.y ?? -1)
+        .toBe(0);
     });
   });
 });

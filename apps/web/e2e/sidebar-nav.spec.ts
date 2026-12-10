@@ -63,13 +63,13 @@ test('settings sections hop client-side', async ({ page }) => {
   expect(await page.evaluate(() => window.__spaCanary)).toBe('alive');
 });
 
-test('peek rows hop client-side', async ({ page }) => {
+test('rail rows hop client-side', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.sidebar-collapsed', '1'));
   await page.goto('/app?scenario=03');
   await plantCanary(page);
 
-  await page.getByTestId('sidebar-reopen').hover();
-  await page.getByTestId('sidebar-peek').locator('[data-slot="sidebar-project-row"]').first().click();
+  const rail = page.locator('aside.board-sidebar[data-collapsed="true"]');
+  await rail.locator('[data-slot="sidebar-project-row"]').first().click();
   await expect(page).toHaveURL(/\/app\?scenario=03&project=/);
   expect(await page.evaluate(() => window.__spaCanary)).toBe('alive');
 });
@@ -123,24 +123,18 @@ test('selected row keeps its sheet fill under hover', async ({ page }) => {
 });
 
 for (const locale of ['zh', 'en']) {
-  for (const layout of ['expanded', 'peek', 'phone']) {
+  for (const layout of ['expanded', 'rail', 'phone']) {
     test(`navigation names match page titles: ${locale} ${layout}`, async ({ page }) => {
       const home = 'Coordinator';
       await page.addInitScript(({ locale, layout }) => {
         localStorage.setItem('cairn.locale', locale);
-        localStorage.setItem('cairn.sidebar-collapsed', layout === 'peek' ? '1' : '0');
+        localStorage.setItem('cairn.sidebar-collapsed', layout === 'rail' ? '1' : '0');
       }, { locale, layout });
       if (layout === 'phone') await page.setViewportSize({ width: 390, height: 844 });
       const reveal = async () => {
         if (layout === 'phone') await page.getByRole('button', { name: locale === 'zh' ? '展开侧边栏' : 'Expand sidebar' }).click();
-        if (layout === 'peek') {
-          await page.mouse.move(700, 400);
-          await expect(page.getByTestId('sidebar-peek')).not.toHaveAttribute('data-open', '');
-          await page.getByTestId('sidebar-reopen').hover();
-          await expect(page.getByTestId('sidebar-peek')).toHaveAttribute('data-open', '');
-        }
       };
-      await page.goto('/app?scenario=01');
+      await page.goto('/app?scenario=home-c');
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(home);
       await reveal();
       const sidebar = page.locator('.board-sidebar');
@@ -150,17 +144,18 @@ for (const locale of ['zh', 'en']) {
         exact: true,
       })).toBeVisible();
       await expect(sidebar.getByRole('button', { name: locale === 'zh' ? '项目' : 'Project', exact: true })).toHaveCount(0);
-      await sidebar.getByTestId('sidebar-schedules').click();
-      await expect(page).toHaveURL('/app?scenario=01&pane=tasks&tab=scheduled');
-      await expect(
-        page
-          .getByRole('complementary', { name: locale === 'zh' ? '任务' : 'Tasks', exact: true })
-          .getByRole('tab', { name: locale === 'zh' ? '定时' : 'Schedules' }),
-      ).toHaveAttribute('aria-selected', 'true');
+      const project = sidebar.locator('[data-slot="sidebar-project-row"]').first();
+      const projectName = layout === 'rail'
+        ? await project.getAttribute('aria-label')
+        : await project.locator('span.truncate').first().innerText();
+      if (projectName === null) throw new Error('project row has no name');
+      await project.click();
+      await expect(page).toHaveURL(/\/app\?scenario=home-c&project=/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(projectName.trim());
       await reveal();
       await expect(sidebar.locator('[aria-current="page"]')).toHaveCount(1);
-      await expect(sidebar.locator('[aria-current="page"]')).toHaveAccessibleName(locale === 'zh' ? '定时' : 'Schedules');
-      await sidebar.locator('[data-slot="sidebar-nav-row"]').filter({ hasText: home }).click();
+      await expect(sidebar.locator('[aria-current="page"]')).toHaveAccessibleName(new RegExp(projectName.trim()));
+      await sidebar.locator('[data-slot="sidebar-nav-row"]').filter({ hasText: home }).or(sidebar.getByRole('button', { name: home, exact: true })).first().click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(home);
       await reveal();
       await expect(sidebar.locator('[aria-current="page"]')).toHaveAccessibleName(new RegExp(home));

@@ -71,7 +71,6 @@ test('categories put every plan under 订阅, render 3 groups, and say what each
   await expect(dialog.getByRole('group', { name: '订阅' })).toBeVisible();
   await expect(dialog.getByRole('group', { name: '模型厂商' })).toBeVisible();
   await expect(dialog.getByRole('group', { name: '自定义' })).toBeVisible();
-  await expect(dialog.getByTestId('claude-subscription-prereq')).toHaveCount(0);
 
   const subscriptions = dialog.getByRole('group', { name: '订阅' });
   for (const id of [

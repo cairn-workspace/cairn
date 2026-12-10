@@ -43,7 +43,7 @@ function DropdownMenuContent({
           data-slot="dropdown-menu-content"
           className={cn(
             MENU_SURFACE_CLS,
-            'z-(--z-dialog) max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto duration-110 ease-(--ease-dusk-out) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-96 data-closed:animate-out data-closed:duration-75 data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-97',
+            'z-(--z-dialog) max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto duration-100 ease-(--ease-out-expo) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-96 data-closed:animate-out data-closed:duration-75 data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-97',
             className,
           )}
           {...props}

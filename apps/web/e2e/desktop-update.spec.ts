@@ -101,8 +101,7 @@ test.describe('desktop shell', () => {
     const x = async (id: string) => (await footer.getByTestId(id).boundingBox())?.x ?? -1;
     const accountX = (await account.boundingBox())?.x ?? -1;
     expect(accountX).toBeLessThan(await x('desktop-update'));
-    expect(await x('desktop-update')).toBeLessThan(await x('sidebar-usage'));
-    expect(await x('sidebar-usage')).toBeLessThan(await x('sidebar-settings'));
+    expect(await x('desktop-update')).toBeLessThan(await x('sidebar-settings'));
   });
 
   test('Settings Account About surfaces desktop update status and actions for every state', async ({

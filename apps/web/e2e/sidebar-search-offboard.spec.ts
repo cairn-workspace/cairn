@@ -8,7 +8,7 @@ for (const [name, url] of [
   test(`${name}: search row opens the shared panel, Esc closes it`, async ({ page }) => {
     await page.goto(url);
     await expect(panel(page)).toBeHidden();
-    await expect(page.getByTestId('sidebar-schedules')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('schedule-new')).toBeVisible();
 
     await page.getByRole('complementary').getByRole('button', { name: '搜索' }).click();
     await expect(panel(page)).toBeVisible();
