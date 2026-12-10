@@ -228,7 +228,7 @@ export function ComposerSurface({
                   size="icon"
                   aria-label={t('更多')}
                   data-testid="composer-plus"
-                  className={narrow ? ROUND_HIT_CLS : cn(TOOL_BTN_CLS, 'text-foreground')}
+                  className={narrow ? ROUND_HIT_CLS : cn(TOOL_BTN_CLS, 'flex-none text-foreground')}
                 />
               }
             />
@@ -241,7 +241,7 @@ export function ComposerSurface({
               <Plus className="size-5" />
             </span>
           ) : (
-            <Plus className="size-5" />
+            <Plus className="size-4.5" />
           )}
         </TooltipTrigger>
         <TooltipContent side="top" sideOffset={8}>
@@ -306,7 +306,7 @@ export function ComposerSurface({
           onDismissSeeded={(index) => setSeeded((current) => current.filter((_, i) => i !== index))}
         />
         <div className="flex items-end gap-2">
-          {narrow && showPlus && plusMenu}
+          {showPlus && plusMenu}
           <div className="relative min-w-0 flex-1">
             <PlainEditor
               ref={attachComposer}
@@ -382,6 +382,9 @@ export function ComposerSurface({
             />
           </div>
           {trailing}
+          {!narrow && showMeter && (
+            <ContextMeterRing context={meterContext} running={running} loading={contextLoading} />
+          )}
           <IconTooltip
             label={send?.label ?? t('发送')}
             trigger={
@@ -436,23 +439,6 @@ export function ComposerSurface({
           />
         )}
       </div>
-      {!narrow && (showPlus || showMeter || modelParts.chip !== null) && (
-        <div className="mt-1.5 flex items-center gap-0 px-1.5">
-          {showPlus && plusMenu}
-          {(showMeter || modelParts.chip !== null) && (
-            <span className="ml-auto flex items-center">
-              {showMeter && (
-                <ContextMeterRing
-                  context={meterContext}
-                  running={running}
-                  loading={contextLoading}
-                />
-              )}
-              {modelParts.chip}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

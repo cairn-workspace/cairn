@@ -60,14 +60,19 @@
 }
 
 :root {
+  --dur-press: 50ms;
   --dur-fast: 150ms;
   --dur-overlay: 200ms;
+  --dur-panel: 340ms;
   --dur-enter: 400ms;
   --dur-spring: 600ms;
   --dur-spin: 800ms;
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-dusk-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-release: cubic-bezier(0.28, 1.4, 0.36, 1);
+  --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
   --ease-check-spring: linear(
     0,
     0.122,
@@ -158,8 +163,8 @@
   --voice-title-weight: 600;
   --voice-response-weight: 400;
   --rem-scale: calc(16 / 17);
-  --sidebar-w: 220px;
-  --sidebar-surface: var(--background);
+  --sidebar-w: 256px;
+  --sidebar-surface: var(--canvas);
   --chat-max-w: 768px;
   --composer-max-h: 384px;
   --composer-bottom-gap: 16px;
@@ -192,11 +197,14 @@
   --shadow-floating: 0 8px 24px rgb(0 0 0 / 0.45);
   --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.52), 0 2px 8px rgb(0 0 0 / 0.3);
   --shadow-jump: var(--top), 0 4px 14px rgb(0 0 0 / 0.45), 0 0 0 1px var(--elevated-ring);
+  --head-pill-ring: rgb(255 255 255 / 0.1);
+  --chrome-pill-fill: var(--card);
+  --chrome-pill-border: rgb(255 255 255 / 0.1);
+  --shadow-head-pill: 0 6px 18px -2px rgb(0 0 0 / 0.44), 0 2px 6px rgb(0 0 0 / 0.28);
   --composer-fill: var(--reply-bubble-fill);
-  --composer-ring: rgb(255 255 255 / 0.12);
-  --composer-ring-focus: rgb(255 255 255 / 0.22);
-  --composer-drop:
-    0 0 14px rgb(0 0 0 / 0.16), 0 4px 16px rgb(0 0 0 / 0.32), 0 1px 3px rgb(0 0 0 / 0.24);
+  --composer-ring: rgb(255 255 255 / 0.11);
+  --composer-ring-focus: rgb(255 255 255 / 0.2);
+  --composer-drop: 0 1px 3px rgb(0 0 0 / 0.2);
   --shadow-composer: inset 0 0 0 1px var(--composer-ring), var(--top), var(--composer-drop);
   --shadow-composer-focus:
     inset 0 0 0 1px var(--composer-ring-focus), var(--top), var(--composer-drop);
@@ -347,14 +355,15 @@
   --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.04);
   --shadow-floating: 0 4px 12px rgb(24 24 24 / 0.09), 0 1px 3px rgb(24 24 24 / 0.05);
   --shadow-dialog: 0 10px 28px rgb(24 24 24 / 0.12), 0 2px 6px rgb(24 24 24 / 0.06);
-  --shadow-jump:
-    var(--top), 0 2px 6px rgb(24 24 24 / 0.08), 0 8px 20px rgb(24 24 24 / 0.1),
-    0 0 0 1px var(--elevated-ring);
+  --shadow-jump: var(--top), 0 1px 3px rgb(24 24 24 / 0.08), 0 0 0 1px var(--chrome-pill-border);
+  --head-pill-ring: rgb(24 24 24 / 0.09);
+  --chrome-pill-fill: var(--card);
+  --chrome-pill-border: rgb(24 24 24 / 0.09);
+  --shadow-head-pill: 0 4px 14px -2px rgb(24 24 24 / 0.1), 0 1px 3px rgb(24 24 24 / 0.06);
   --composer-fill: var(--popover);
-  --composer-ring: rgb(24 24 24 / 0.14);
-  --composer-ring-focus: rgb(24 24 24 / 0.26);
-  --composer-drop:
-    0 0 12px rgb(24 24 24 / 0.04), 0 2px 6px rgb(24 24 24 / 0.06), 0 8px 20px rgb(24 24 24 / 0.07);
+  --composer-ring: rgb(24 24 24 / 0.1);
+  --composer-ring-focus: rgb(24 24 24 / 0.22);
+  --composer-drop: 0 2px 8px -1px rgb(0 0 0 / 0.04), 0 1px 2px rgb(0 0 0 / 0.03);
   --prose-code-fill: rgb(0 0 0 / 0.05);
   --canvas: #e7e6e1;
   --background: #ecebe6;

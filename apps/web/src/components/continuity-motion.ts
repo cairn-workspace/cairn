@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 export interface FlipPoint {
   left: number;
@@ -17,7 +17,6 @@ export interface MorphBox {
 
 const EASE_OUT_EXPO = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const FLIP_DURATION_MS = 240;
-const SIDEBAR_FLIP_MS = 220;
 const STAGE_ENTER_MS = 200;
 const TYPING_MORPH_MS = 240;
 const TYPING_MORPH_GHOST_MS = 110;
@@ -84,27 +83,10 @@ export function animateStageEnter(
 }
 
 export function useStageEnterTransition(
-  stageRef: RefObject<HTMLElement | null>,
-  transitionKey: string,
+  _stageRef: RefObject<HTMLElement | null>,
+  _transitionKey: string,
 ): void {
-  const prevKeyRef = useRef<string | null>(null);
-  const animRef = useRef<Animation | null>(null);
-
-  useEffect(() => {
-    return () => {
-      animRef.current?.cancel();
-      animRef.current = null;
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    const el = stageRef.current;
-    if (prevKeyRef.current !== null && prevKeyRef.current !== transitionKey && el !== null) {
-      animRef.current?.cancel();
-      animRef.current = animateStageEnter(el);
-    }
-    prevKeyRef.current = transitionKey;
-  }, [stageRef, transitionKey]);
+  // Channel / project switches render anchored in-place without bouncing the conversation stage.
 }
 
 export function useListFlip(containerRef: RefObject<HTMLElement | null>, signature: string): void {
@@ -152,84 +134,10 @@ export function useListFlip(containerRef: RefObject<HTMLElement | null>, signatu
 }
 
 export function useSidebarActiveFlip(
-  navRef: RefObject<HTMLElement | null>,
-  activeKey: string,
+  _navRef: RefObject<HTMLElement | null>,
+  _activeKey: string,
 ): void {
-  const prevRectRef = useRef<DOMRect | null>(null);
-  const prevKeyRef = useRef<string | null>(null);
-
-  useLayoutEffect(() => {
-    const nav = navRef.current;
-    if (nav === null) return;
-    const aside = nav.closest('aside') ?? nav;
-    const current = aside.querySelector<HTMLElement>('[aria-current="page"]');
-    const nextRect = current?.getBoundingClientRect() ?? null;
-
-    if (
-      prevKeyRef.current !== null &&
-      prevKeyRef.current !== activeKey &&
-      prevRectRef.current !== null &&
-      nextRect !== null &&
-      current !== null &&
-      nextRect.width > 0 &&
-      nextRect.height > 0 &&
-      !prefersReducedMotion() &&
-      typeof current.animate === 'function'
-    ) {
-      const asideRect = aside.getBoundingClientRect();
-      const fromTop = prevRectRef.current.top - asideRect.top;
-      const toTop = nextRect.top - asideRect.top;
-      const fromLeft = prevRectRef.current.left - asideRect.left;
-      const toLeft = nextRect.left - asideRect.left;
-      if (Math.hypot(fromLeft - toLeft, fromTop - toTop) >= 2) {
-        const ghost = document.createElement('span');
-        ghost.setAttribute('aria-hidden', 'true');
-        ghost.dataset.slot = 'sidebar-active-flip';
-        ghost.style.position = 'absolute';
-        ghost.style.pointerEvents = 'none';
-        ghost.style.left = `${toLeft}px`;
-        ghost.style.top = `${toTop}px`;
-        ghost.style.width = `${nextRect.width}px`;
-        ghost.style.height = `${nextRect.height}px`;
-        ghost.style.borderRadius = 'var(--cds-radius-md)';
-        ghost.style.backgroundColor = 'var(--sidebar-active)';
-        ghost.style.zIndex = '0';
-        aside.append(ghost);
-
-        const dx = fromLeft - toLeft;
-        const dy = fromTop - toTop;
-        const sx = prevRectRef.current.width / nextRect.width;
-        const sy = prevRectRef.current.height / nextRect.height;
-        const anim = ghost.animate(
-          [
-            {
-              transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`,
-              opacity: 0.72,
-            },
-            {
-              transform: `translate3d(${dx * 0.2}px, ${dy * 0.2}px, 0) scale(1.02, 0.9)`,
-              opacity: 0.52,
-            },
-            {
-              transform: 'translate3d(0, 0, 0) scale(1, 1)',
-              opacity: 0,
-            },
-          ],
-          {
-            duration: SIDEBAR_FLIP_MS,
-            easing: EASE_OUT_EXPO,
-            fill: 'forwards',
-          },
-        );
-        const cleanup = () => ghost.remove();
-        anim.addEventListener('finish', cleanup, { once: true });
-        anim.addEventListener('cancel', cleanup, { once: true });
-      }
-    }
-
-    prevRectRef.current = nextRect;
-    prevKeyRef.current = activeKey;
-  }, [navRef, activeKey]);
+  // Sidebar item selection switches cleanly and immediately without ghost pill flashing.
 }
 
 export function computeTypingMorphClip(

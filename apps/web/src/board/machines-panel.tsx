@@ -90,14 +90,16 @@ function StatusDot({ online, className }: { online: boolean; className?: string 
   );
 }
 
-function MachineGlyph({ machine }: { machine: MachineRow }) {
+function MachineGlyph({ machine, clean = false }: { machine: MachineRow; clean?: boolean }) {
   return (
     <span className="relative flex flex-none text-content-secondary">
-      <MachineIcon machine={machine} className="size-5.5" />
-      <StatusDot
-        online={machine.online === true}
-        className="absolute -right-0.5 -bottom-0.5 ring-2 ring-background"
-      />
+      <MachineIcon machine={machine} className="size-5" />
+      {!clean && (
+        <StatusDot
+          online={machine.online === true}
+          className="absolute -right-0.5 -bottom-0.5 ring-2 ring-background"
+        />
+      )}
     </span>
   );
 }
@@ -490,7 +492,7 @@ function MachineCard({
             }
           />
         ) : (
-          <MachineGlyph machine={machine} />
+          <MachineGlyph machine={machine} clean />
         )}
         <span data-testid="machine-list-row" className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-ui text-foreground" title={name}>
@@ -579,11 +581,13 @@ export function MachinesPanel({
   onClose,
   query,
   hosted = false,
+  embedded = false,
 }: {
   machines: readonly MachineRow[];
   onClose: () => void;
   query?: QueryLike;
   hosted?: boolean;
+  embedded?: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -620,11 +624,13 @@ export function MachinesPanel({
   const listBody = (
     <div
       className={cn(
-        'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-6',
-        hosted ? 'pt-3' : 'pt-1',
+        embedded
+          ? 'flex flex-col gap-3'
+          : 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-6',
+        !embedded && (hosted ? 'pt-3' : 'pt-1'),
       )}
     >
-      {!auth.gateOpen && (
+      {!embedded && !auth.gateOpen && (
         <ListCard outlined className="flex-none">
           <div className="flex flex-col gap-2 px-4 py-3">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

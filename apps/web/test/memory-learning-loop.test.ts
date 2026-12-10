@@ -163,9 +163,13 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       resolve(import.meta.dirname, '../src/board/sidebar.tsx'),
       'utf8',
     );
-    expect(sidebarSrc).toContain('sidebar-coordinator-memory');
-    expect(sidebarSrc).toContain('SIDEBAR_ROW_ACTION');
-    expect(sidebarSrc).toContain("searchParams.get('memories') === '1'");
+    const homeSrc = readFileSync(
+      resolve(import.meta.dirname, '../src/board/home-c.tsx'),
+      'utf8',
+    );
+    expect(sidebarSrc).not.toContain('sidebar-coordinator-memory');
+    expect(homeSrc).toContain('advanced-row-memory');
+    expect(homeSrc).toContain("searchParams.get('memories') === '1'");
 
     const panelHtml = renderWithQuery(
       qc,

@@ -10,9 +10,14 @@ import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle } from '../components/ui/dialog.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import {
+  applySidebarProjectOrder,
   fixtureProjects,
   setFixtureProjectArchived,
+  setFixtureProjectGroup,
   useFixtureArchiveEdits,
+  useFixtureGroupEdits,
+  useSidebarProjectOrder,
+  writeSidebarProjectOrder,
 } from '../fixtures/project-archive-edits.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -34,7 +39,7 @@ import { projectStatuses, waitingProjectIds } from './sidebar-projects.js';
 import { setSidebarRailed } from './sidebar-state.js';
 import { needsYouBadge } from './tasks-sections.js';
 import { THREAD_PARAM } from './thread-copy.js';
-import { useNarrow } from './use-narrow.js';
+import { useMediaQuery, useNarrow } from './use-narrow.js';
 import { useTasksView } from './use-tasks-view.js';
 import { PANE_PARAM, paneOf } from './work-panel.js';
 
@@ -131,9 +136,11 @@ export function AppSidebar({
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const [fixtureEdits, setFixtureEdits] = useState<Record<string, Partial<SidebarProject>>>({});
   const archiveEdits = useFixtureArchiveEdits();
+  const groupEdits = useFixtureGroupEdits();
+  const projectOrder = useSidebarProjectOrder();
   const projects: SidebarProject[] | undefined = useMemo(() => {
     if (live) {
-      return (projectsQ.data ?? []).map((p) => ({
+      const mapped = (projectsQ.data ?? []).map((p) => ({
         id: p.id,
         name: p.name,
         icon: p.icon,
@@ -141,15 +148,19 @@ export function AppSidebar({
         group: p.group,
         archivedAt: p.archivedAt,
       }));
+      return applySidebarProjectOrder(mapped, projectOrder);
     }
     if (fixture.projectNames == null && fixture.archivedProjects == null) return undefined;
-    return fixtureProjects(fixture, archiveEdits).map((project) => ({
+    const mapped = fixtureProjects(fixture, archiveEdits).map((project) => ({
       ...project,
-      group: fixture.projectGroups?.[project.id] ?? null,
+      group: groupEdits.has(project.id)
+        ? (groupEdits.get(project.id) ?? null)
+        : (fixture.projectGroups?.[project.id] ?? null),
       ...fixture.projectAvatars?.[project.id],
       ...fixtureEdits[project.id],
     }));
-  }, [live, projectsQ.data, fixture, fixtureEdits, archiveEdits]);
+    return applySidebarProjectOrder(mapped, projectOrder);
+  }, [live, projectsQ.data, fixture, fixtureEdits, archiveEdits, groupEdits, projectOrder]);
   const projectsPhase = live
     ? queryPhase(withTeamsFailure(projectsQ, teamsQuery), (projectsQ.data ?? []).length === 0)
     : undefined;
@@ -166,12 +177,35 @@ export function AppSidebar({
     setDrawerOpen(false);
   }, [locationKey]);
   const [collapsedByHand, setCollapsedByHand] = useState(false);
+  const [expandedInMedium, setExpandedInMedium] = useState(false);
+  const mediumViewport = useMediaQuery('(max-width: 1280px)');
+  const panelOpenNow = useSidePanelOpen(location.pathname, location.search);
+  const autoRetreat = !narrow && mediumViewport && panelOpenNow;
+  useEffect(() => {
+    if (!autoRetreat) setExpandedInMedium(false);
+  }, [autoRetreat]);
+  const effectiveCollapsed = collapsed || (autoRetreat && !expandedInMedium);
+  const setCollapsedExplicit = useCallback(
+    (next: boolean) => {
+      if (autoRetreat) {
+        setExpandedInMedium(!next);
+      }
+      setCollapsed(next);
+      setCollapsedByHand(next);
+      safeSetItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
+    },
+    [autoRetreat],
+  );
   const toggle = useCallback(() => {
+    if (autoRetreat && !collapsed) {
+      setExpandedInMedium((prev) => !prev);
+      return;
+    }
     const next = !collapsed;
     setCollapsed(next);
     setCollapsedByHand(next);
     safeSetItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
-  }, [collapsed]);
+  }, [autoRetreat, collapsed]);
   const resolvedTodos = useMemo(
     () => todos ?? (live ? (todosQ.data ?? []).map(toDisplayTodo) : fixture.todos),
     [todos, live, todosQ.data, fixture.todos],
@@ -180,9 +214,9 @@ export function AppSidebar({
   const waiting = useMemo(() => waitingProjectIds(tasks), [tasks]);
   const statuses = useMemo(() => projectStatuses(tasks), [tasks]);
   useEffect(() => {
-    setSidebarRailed(!narrow && collapsed);
+    setSidebarRailed(!narrow && effectiveCollapsed);
     return () => setSidebarRailed(false);
-  }, [narrow, collapsed]);
+  }, [narrow, effectiveCollapsed]);
   const paramsProjectId = new URLSearchParams(location.search).get('project');
   const projectSettingsMatch = /^\/app\/project\/([^/]+)\/settings$/.exec(location.pathname);
   const titledProjectId =
@@ -211,6 +245,9 @@ export function AppSidebar({
   const nameOf = (id: string) => projects?.find((project) => project.id === id)?.name;
   const inGroup = (group: string) => (projects ?? []).filter((project) => project.group === group);
   const liveActions: SidebarProjectActions = {
+    reorder: (orderedIds) => {
+      writeSidebarProjectOrder(orderedIds);
+    },
     move: (id, group) =>
       mutations.patchProject.mutate(
         { id, body: { group } },
@@ -277,7 +314,13 @@ export function AppSidebar({
     },
   };
   const fixtureActions: SidebarProjectActions = {
-    move: (id, group) => editFixture(id, { group }),
+    reorder: (orderedIds) => {
+      writeSidebarProjectOrder(orderedIds);
+    },
+    move: (id, group) => {
+      setFixtureProjectGroup(id, group);
+      editFixture(id, { group });
+    },
     archive: (id) => {
       setFixtureProjectArchived(id, Date.now());
       const name = nameOf(id);
@@ -285,28 +328,73 @@ export function AppSidebar({
       leaveIfOpen(id);
     },
     unarchive: (id) => setFixtureProjectArchived(id, null),
-    rename: async (id, name) => editFixture(id, { name }),
+    rename: async (id, name) => {
+      editFixture(id, { name });
+    },
     renameGroup: async (from, to) => {
-      for (const project of inGroup(from)) editFixture(project.id, { group: to });
+      for (const project of inGroup(from)) {
+        setFixtureProjectGroup(project.id, to);
+        editFixture(project.id, { group: to });
+      }
     },
     ungroup: (group) => {
       const ids = inGroup(group).map((p) => p.id);
       if (ids.length === 0) return;
-      for (const id of ids) editFixture(id, { group: null });
+      for (const id of ids) {
+        setFixtureProjectGroup(id, null);
+        editFixture(id, { group: null });
+      }
       toastSuccess(t('已解散分组「{group}」', { group }), {
         label: t('撤销'),
         onClick: () => {
-          for (const id of ids) editFixture(id, { group });
+          for (const id of ids) {
+            setFixtureProjectGroup(id, group);
+            editFixture(id, { group });
+          }
         },
       });
     },
   };
+  const previews = useMemo(() => {
+    const map = new Map<string, string>();
+    const strip = (raw: string) =>
+      raw
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const latestOf = (
+      items: readonly import('../fixtures/records.js').ChiefStreamItem[] | undefined,
+    ) => {
+      if (!items) return null;
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        const item = items[i];
+        if (!item) continue;
+        if (item.kind === 'robot' && (item.markdown ?? '').trim() !== '') {
+          return strip(item.markdown ?? '');
+        }
+        if (item.kind === 'streaming' && (item.text ?? '').trim() !== '') {
+          return strip(item.text ?? '');
+        }
+        if (item.kind === 'user' && item.text.trim() !== '') return strip(item.text);
+      }
+      return null;
+    };
+    const coordLine = latestOf(fixture.chief?.stream);
+    if (coordLine) map.set('coordinator', coordLine);
+    for (const [id, ch] of Object.entries(fixture.chiefChannels ?? {})) {
+      const line = latestOf(ch.stream);
+      if (line) map.set(id, line);
+    }
+    return map;
+  }, [fixture.chief?.stream, fixture.chiefChannels]);
   const sidebarProps = {
     waiting,
     onSearch: onSearch ?? (() => search.setOpen(true)),
     selected,
     projects,
     statuses,
+    previews,
     actions: live ? liveActions : projects === undefined ? undefined : fixtureActions,
     projectsState:
       projectsPhase === 'loading' || projectsPhase === 'error' ? projectsPhase : undefined,
@@ -359,12 +447,20 @@ export function AppSidebar({
             </DialogContent>
           </Dialog>
         </>
-      ) : collapsed ? (
-        <SidebarPeek armed={!collapsedByHand} onExpand={toggle}>
-          <BoardSidebar collapsed onToggle={toggle} {...sidebarProps} />
-        </SidebarPeek>
       ) : (
-        <BoardSidebar onToggle={toggle} {...sidebarProps} />
+        <>
+          {effectiveCollapsed && (
+            <SidebarPeek armed={!collapsedByHand} onExpand={toggle}>
+              {null}
+            </SidebarPeek>
+          )}
+          <BoardSidebar
+            collapsed={effectiveCollapsed}
+            onToggle={toggle}
+            onSetCollapsed={setCollapsedExplicit}
+            {...sidebarProps}
+          />
+        </>
       )}
       {searchPanel && (
         <SearchPanel

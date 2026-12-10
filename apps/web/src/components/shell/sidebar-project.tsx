@@ -1,7 +1,13 @@
 import { type ProjectIcon, projectIconOrAuto } from '@cairn/shared';
 import { cn } from 'cn';
 import { Archive, Box, ChevronRight, Folder } from 'lucide-react';
-import { type ReactNode, useEffect, useRef } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+} from 'react';
 import { PROJECT_ICON_COMPONENTS } from '../../board/project-icon-map.js';
 import { GrowText } from '../growth.js';
 import { Button } from '../ui/button.js';
@@ -18,6 +24,10 @@ export interface SidebarRename {
 }
 
 export interface SidebarProjectRowProps {
+  rowId?: string;
+  dragging?: boolean;
+  onRowPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onRowKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   grow?: boolean;
   name: string;
   icon?: ProjectIcon | null | undefined;
@@ -25,6 +35,8 @@ export interface SidebarProjectRowProps {
   place?: TreePlace;
   waiting?: string | null;
   status?: string | null;
+  subtitle?: string | null;
+  tile?: boolean;
   archived?: string | null;
   flat?: boolean;
   onClick?: () => void;
@@ -175,12 +187,18 @@ export function SidebarRowActions({
 }
 
 export function SidebarProjectRow({
+  rowId,
+  dragging = false,
+  onRowPointerDown,
+  onRowKeyDown,
   name,
   icon,
   active = false,
   place = 'only',
   waiting = null,
   status = null,
+  subtitle = null,
+  tile = false,
   archived = null,
   flat = false,
   onClick,
@@ -190,24 +208,28 @@ export function SidebarProjectRow({
   rename = null,
   grow = false,
 }: SidebarProjectRowProps) {
+  const effectiveFlat = flat || tile;
   if (rename !== null) {
     return (
-      <div className={cn('group/row relative flex flex-none', !flat && 'ml-5.5')}>
-        {!flat && <TreeGuide place={place} />}
+      <div className={cn('group/row relative flex flex-none', !effectiveFlat && 'ml-5.5')}>
+        {!effectiveFlat && <TreeGuide place={place} />}
         <SidebarNameField
           name={name}
           rename={rename}
-          className={flat ? 'pr-2 pl-1.5' : 'pr-2 pl-2.5'}
+          className={effectiveFlat ? 'pr-2 pl-1.5' : 'pr-2 pl-2.5'}
         >
           <ProjectGlyph icon={icon} name={name} />
         </SidebarNameField>
       </div>
     );
   }
+  const subline = subtitle ?? status;
   const button = (
     <Button
       variant="ghost"
       onClick={onClick}
+      onPointerDown={onRowPointerDown}
+      onKeyDown={onRowKeyDown}
       onPointerEnter={onPointerEnter}
       onFocus={onFocus}
       aria-current={active ? 'page' : undefined}
@@ -216,7 +238,11 @@ export function SidebarProjectRow({
       data-archived={archived != null ? '' : undefined}
       className={cn(
         SIDEBAR_ROW,
-        flat ? 'pr-2 pl-1.5' : 'pr-2 pl-2.5',
+        tile
+          ? 'h-auto min-h-14.5 gap-3 rounded-xl px-2 py-2'
+          : effectiveFlat
+            ? 'pr-2 pl-1.5'
+            : 'pr-2 pl-2.5',
         active
           ? 'bg-(--sidebar-active) text-foreground hover:bg-(--sidebar-active) dark:hover:bg-(--sidebar-active)'
           : cn(
@@ -227,12 +253,45 @@ export function SidebarProjectRow({
         menu != null && REVEAL_PAD,
       )}
     >
-      <span className={cn('flex flex-none', grow && 'grow-pop')}>
-        <ProjectGlyph icon={icon} name={name} />
-      </span>
-      <span className="min-w-0 flex-1 truncate text-left" title={name}>
-        {grow ? <GrowText text={name} /> : name}
-      </span>
+      {tile ? (
+        <span
+          className={cn(
+            'relative grid size-10 flex-none place-items-center rounded-xl inset-ring-1 inset-ring-border',
+            active ? 'bg-card shadow-(--shadow-lift)' : 'bg-(--hover-1)',
+            grow && 'grow-pop',
+          )}
+        >
+          <ProjectGlyph icon={icon} name={name} className="size-5 text-foreground" />
+          {waiting != null && (
+            <span
+              role="img"
+              aria-label={waiting}
+              data-slot="needs-you-dot"
+              className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-(--card-button) ring-2 ring-(--sidebar-surface)"
+            />
+          )}
+        </span>
+      ) : (
+        <span className={cn('flex flex-none', grow && 'grow-pop')}>
+          <ProjectGlyph icon={icon} name={name} />
+        </span>
+      )}
+      {tile ? (
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
+          <span className="truncate text-ui leading-5 font-medium text-foreground" title={name}>
+            {grow ? <GrowText text={name} /> : name}
+          </span>
+          {subline != null && subline !== '' && (
+            <span className="truncate text-caption leading-4 text-content-secondary">
+              {subline}
+            </span>
+          )}
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate text-left" title={name}>
+          {grow ? <GrowText text={name} /> : name}
+        </span>
+      )}
       {archived != null && (
         <span
           aria-hidden
@@ -246,7 +305,7 @@ export function SidebarProjectRow({
           <Archive className="size-4" strokeWidth={1.75} />
         </span>
       )}
-      {waiting != null && (
+      {!tile && waiting != null && (
         <span
           role="img"
           aria-label={waiting}
@@ -261,11 +320,17 @@ export function SidebarProjectRow({
   );
   return (
     <div
+      data-sidebar-project-id={rowId}
+      data-dragging={dragging ? 'true' : undefined}
       data-grow={grow ? '' : undefined}
-      className={cn('group/row relative flex flex-none', !flat && 'ml-5.5')}
+      className={cn(
+        'group/row relative flex flex-none',
+        !effectiveFlat && 'ml-5.5',
+        dragging && 'z-20 rounded-xl bg-(--composer-fill) shadow-(--shadow-popover)',
+      )}
     >
-      {!flat && <TreeGuide place={place} grow={grow} />}
-      {(status ?? archived) === null ? (
+      {!effectiveFlat && <TreeGuide place={place} grow={grow} />}
+      {tile || (status ?? archived) === null ? (
         button
       ) : (
         <Tooltip>

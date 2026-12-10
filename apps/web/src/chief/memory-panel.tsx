@@ -506,7 +506,7 @@ export function MemoryPanel({
   return (
     <div ref={listRef} data-testid="memory-list" className="flex flex-auto flex-col">
       {project !== null && live && (
-        <div className="mt-6">
+        <div className="mt-4">
           <h3 className={HEAD_CLS}>{t('项目说明')}</h3>
           <p className={HINT_CLS}>
             {t('像 AGENTS.md：本项目的每个对话和 Coordinator 都会读到并遵守。')}

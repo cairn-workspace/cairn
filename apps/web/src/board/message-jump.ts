@@ -47,6 +47,8 @@ function landHref(
   const current = new URLSearchParams(currentSearch);
   const scenario = current.get('scenario');
   if (scenario !== null) params.set('scenario', scenario);
+  const sim = current.get('sim');
+  if (sim !== null) params.set('sim', sim);
   for (const key of keep) {
     const value = current.get(key);
     if (value !== null) params.set(key, value);
@@ -64,8 +66,14 @@ function landHref(
 export function messageJumpStep(targetId: string | null, view: MessageJumpView): MessageJumpStep {
   if (targetId === null || targetId === '') return { kind: 'idle' };
   if (!view.loaded) return { kind: 'wait' };
-  if (view.stream.some((item) => 'id' in item && item.id === targetId)) {
-    return { kind: 'focus', messageId: targetId };
+  const matched = view.stream.find(
+    (item) =>
+      ('id' in item && item.id === targetId) ||
+      ('requestId' in item && item.requestId === targetId),
+  );
+  if (matched !== undefined) {
+    const resolvedId = 'id' in matched && matched.id !== undefined ? matched.id : targetId;
+    return { kind: 'focus', messageId: resolvedId };
   }
   if (!view.hasEarlier || view.failedEarlier || view.pagesLoaded >= MAX_MESSAGE_JUMP_PAGES) {
     return { kind: 'missing' };

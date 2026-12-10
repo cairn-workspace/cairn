@@ -49,6 +49,7 @@ import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Separator } from '../components/ui/separator.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
+import { useFixtureArchiveEdits } from '../fixtures/project-archive-edits.js';
 import type { ModelOption, ProjectContent } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -150,6 +151,8 @@ export function ProjectSettingsPage() {
   const { t } = useI18n();
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+  const { live, teamId } = useLiveData();
+  const archiveEdits = useFixtureArchiveEdits();
   const fixture = resolveScenario(searchParams);
   const asked = searchParams.get('tab');
   const section: SectionId = asked === 'memory' ? 'memory' : 'general';
@@ -162,7 +165,6 @@ export function ProjectSettingsPage() {
   const [repoDraft, setRepoDraft] = useState<string | null>(null);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [repoInputEl, setRepoInputEl] = useState<HTMLInputElement | null>(null);
-  const { live, teamId } = useLiveData();
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const mutations = useApiMutations(teamId);
   const wireProject = live ? (projectsQ.data ?? []).find((p) => p.id === id) : undefined;
@@ -191,7 +193,9 @@ export function ProjectSettingsPage() {
       : { id, description: project?.description ?? undefined };
   const memoryProject = live ? wireProject : { id: id ?? '', name: project?.name ?? '' };
   const repoKind = live ? wireProject?.repoKind : project?.hosted ? 'hosted' : project?.repoKind;
-  const archived = wireProject?.archivedAt != null;
+  const archived = live
+    ? wireProject?.archivedAt != null
+    : id !== undefined && archiveEdits.get(id) != null;
   const patch = (
     body: Parameters<typeof mutations.patchProject.mutate>[0]['body'],
     options?: { onSuccess?: () => void },

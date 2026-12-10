@@ -60,7 +60,9 @@ function renderPanel(options: {
         desktopHostAvailable: options.desktopHostAvailable ?? false,
         hosts: options.hosts,
         switchingHost: false,
-        onAccountSettings: noop,
+        onCommandPalette: noop,
+        onOpenDocs: noop,
+        onFeedback: noop,
         onSwitchHost: noop,
       }),
     }),
@@ -82,14 +84,17 @@ describe('SidebarAccount', () => {
     expect(html).toContain('Local Ian');
   });
 
-  test('renders upward popover with local mode, account settings, and no cloud billing actions', () => {
+  test('renders upward popover with local mode, docs/help utilities, and zero duplicate settings or cloud billing actions', () => {
     const html = renderPanel({
       displayName: 'Local Ian',
     });
     expect(html).toContain('Local Ian');
     expect(html).toContain('本机模式');
-    expect(html).toContain('账号设置');
-    expect(html).toContain('data-testid="sidebar-account-settings"');
+    expect(html).toContain('命令面板');
+    expect(html).toContain('使用文档');
+    expect(html).toContain('发送反馈');
+    expect(html).toContain('data-testid="sidebar-account-docs"');
+    expect(html).not.toContain('data-testid="sidebar-account-settings"');
     expect(html).not.toContain('登录 Cairn 账号');
     expect(html).not.toContain('开通 Cairn 云端');
     expect(html).not.toContain('$12/月');
@@ -128,7 +133,7 @@ describe('SidebarAccount', () => {
     expect(hostRowIsDisabled(html, 'remote-1')).toBe(true);
     expect(hostRowTag(html, 'remote-1')).toContain('data-host-active="true"');
     expect(html).toContain('data-testid="account-host-hint"');
-    expect(html).toContain('账号设置');
+    expect(html).toContain('使用文档');
   });
 
   test('shows no host list when this computer is the only host or in a browser tab', () => {

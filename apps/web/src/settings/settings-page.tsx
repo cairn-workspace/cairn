@@ -322,9 +322,11 @@ const SECTION_BY_ID = new Map(SECTIONS.map((entry) => [entry.id, entry]));
 
 export function SettingsDialog({
   section: sectionParam,
+  open = true,
   onClose,
 }: {
   section: string;
+  open?: boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -355,6 +357,8 @@ export function SettingsDialog({
   const panelRefs = useRef<Map<SettingsSectionId, HTMLDivElement | null>>(new Map());
   const scrollOffsetsRef = useRef<Map<string, number>>(new Map());
   const shownId = shown?.id;
+  const openedOnSectionRef = useRef(shownId);
+  const paneSwapped = shownId !== undefined && shownId !== openedOnSectionRef.current;
   useEffect(() => {
     lastShown.current = shownId ?? null;
     setBreadcrumbTail(null);
@@ -404,10 +408,16 @@ export function SettingsDialog({
   useTypeToFocus(searchNow, layerAbove);
   const hrefFor = (id: string): To => ({ pathname: `${SETTINGS_HREF}/${id}`, search });
   const sectionRootHref = (id: string): To => {
-    const scenario = new URLSearchParams(search).get('scenario');
+    const cur = new URLSearchParams(search);
+    const kept = new URLSearchParams();
+    const scenario = cur.get('scenario');
+    if (scenario !== null) kept.set('scenario', scenario);
+    const sim = cur.get('sim');
+    if (sim !== null) kept.set('sim', sim);
+    const qs = kept.toString();
     return {
       pathname: `${SETTINGS_HREF}/${id}`,
-      search: scenario === null ? '' : `?scenario=${encodeURIComponent(scenario)}`,
+      search: qs === '' ? '' : `?${qs}`,
     };
   };
   const hasSectionSubView = (() => {
@@ -491,7 +501,13 @@ export function SettingsDialog({
               }
               captureSectionScrollTop(scrollOffsetsRef.current, entry.id, event.currentTarget);
             }}
-            className={active ? 'contents' : 'hidden'}
+            className={
+              active
+                ? paneSwapped && !tabs
+                  ? 'settings-pane-swap flex min-h-0 min-w-0 flex-1'
+                  : 'contents'
+                : 'hidden'
+            }
           >
             <EmbeddedShell.Provider
               value={active ? { titleMetaSlot, setBreadcrumbTail } : HIDDEN_EMBEDDED_SHELL}
@@ -506,17 +522,18 @@ export function SettingsDialog({
   return (
     <DialogShell
       bare
-      open
+      open={open}
       title={t('设置')}
       zIndex="var(--z-panel-low)"
       initialFocus={focusRef}
       returnFocusTo={opener}
       width={tabs ? 'auto' : 'var(--settings-w)'}
       height={tabs ? '100dvh' : 'var(--settings-h)'}
+      backdropClassName="settings-sheet-backdrop"
       className={
         tabs
-          ? 'desktop-titlebar-overlay inset-0! top-0! left-0! max-h-none! translate-x-0! translate-y-0! animate-none! rounded-none! pb-[env(safe-area-inset-bottom)] text-foreground shadow-none! duration-0!'
-          : 'animate-none! rounded-(--radius-sheet)! text-foreground shadow-(--e3)! duration-0!'
+          ? 'settings-sheet-panel desktop-titlebar-overlay inset-0! top-0! left-0! max-h-none! translate-x-0! translate-y-0! rounded-none! pb-[env(safe-area-inset-bottom)] text-foreground shadow-none!'
+          : 'settings-sheet-panel rounded-(--radius-sheet)! text-foreground shadow-(--e3)!'
       }
       onBackdropClick={onClose}
       onClose={(details) => {

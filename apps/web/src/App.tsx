@@ -58,24 +58,31 @@ const ProjectNewPage = retryableLazy(() =>
 const ProjectSettingsPage = retryableLazy(() =>
   import('./pages/project-settings-page.js').then((m) => ({ default: m.ProjectSettingsPage })),
 );
-const MachineAuthorizePage = retryableLazy(() =>
-  import('./routes/machine-authorize-page.js').then((m) => ({
-    default: m.MachineAuthorizePage,
-  })),
+const MachineAuthorizePage = retryableLazy(
+  () =>
+    import('./routes/machine-authorize-page.js').then((m) => ({
+      default: m.MachineAuthorizePage,
+    })),
+  { warmup: false },
 );
-const OarWorkerStreamPage = retryableLazy(() =>
-  import('./oar/worker-stream-page.js').then((m) => ({ default: m.OarWorkerStreamPage })),
+const OarWorkerStreamPage = retryableLazy(
+  () => import('./oar/worker-stream-page.js').then((m) => ({ default: m.OarWorkerStreamPage })),
+  { warmup: false },
 );
-const OarCoordinatorStreamPage = retryableLazy(() =>
-  import('./oar/coordinator-stream-page.js').then((m) => ({
-    default: m.CoordinatorStreamPage,
-  })),
+const OarCoordinatorStreamPage = retryableLazy(
+  () =>
+    import('./oar/coordinator-stream-page.js').then((m) => ({
+      default: m.CoordinatorStreamPage,
+    })),
+  { warmup: false },
 );
-const OarSessionsPage = retryableLazy(() =>
-  import('./oar/sessions-list-panel.js').then((m) => ({ default: m.OarSessionsPage })),
+const OarSessionsPage = retryableLazy(
+  () => import('./oar/sessions-list-panel.js').then((m) => ({ default: m.OarSessionsPage })),
+  { warmup: false },
 );
-const TrayPage = retryableLazy(() =>
-  import('./tray/tray-page.js').then((m) => ({ default: m.TrayPage })),
+const TrayPage = retryableLazy(
+  () => import('./tray/tray-page.js').then((m) => ({ default: m.TrayPage })),
+  { warmup: false },
 );
 
 const DIALOG_ROUTES = withBoundary([

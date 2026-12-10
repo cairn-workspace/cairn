@@ -58,6 +58,15 @@ export function useRunList(
   const { live, teamId } = useLiveData();
   const [params] = useSearchParams();
   const fixture = resolveScenario(params);
+  const syncFixtureRows = !live
+    ? todoId === null
+      ? (fixture.runs ?? [])
+      : (fixture.runs ?? []).filter((row) => fixture.runTraces?.[row.id]?.todoId === todoId)
+    : null;
+  const fixtureRunStamp =
+    syncFixtureRows !== null
+      ? `${syncFixtureRows.length}:${syncFixtureRows[0]?.id ?? ''}:${syncFixtureRows[0]?.status ?? ''}`
+      : 'live';
   return useInfiniteQuery<RunListPage, Error, InfiniteData<RunListPage>, unknown[], string | null>({
     queryKey: [
       'run-list',
@@ -66,23 +75,22 @@ export function useRunList(
       todoId,
       problems,
       includeCounts,
+      fixtureRunStamp,
     ],
     initialPageParam: null,
     getNextPageParam: (page) => page.nextCursor,
+    ...(syncFixtureRows !== null
+      ? {
+          initialData: {
+            pages: [fixtureRunPage(syncFixtureRows, threadId, problems, null)],
+            pageParams: [null],
+          },
+          initialDataUpdatedAt: 0,
+        }
+      : {}),
     queryFn: ({ pageParam, signal }) => {
-      if (!live)
-        return Promise.resolve(
-          fixtureRunPage(
-            todoId === null
-              ? (fixture.runs ?? [])
-              : (fixture.runs ?? []).filter(
-                  (row) => fixture.runTraces?.[row.id]?.todoId === todoId,
-                ),
-            threadId,
-            problems,
-            pageParam,
-          ),
-        );
+      if (syncFixtureRows !== null)
+        return Promise.resolve(fixtureRunPage(syncFixtureRows, threadId, problems, pageParam));
       const query = new URLSearchParams({ problems: problems ? '1' : '0' });
       if (threadId !== null) query.set('thread', threadId);
       if (todoId !== null) query.set('todo', todoId);
@@ -114,9 +122,18 @@ export function useRunTrace(runId: string | null) {
   const fixture = resolveScenario(params);
   const queryClient = useQueryClient();
   const scopeKey = live ? teamId : `fixture:${params.get('scenario') ?? ''}`;
-  const queryKey = ['run-trace', scopeKey, runId];
+  const syncTrace = !live && runId !== null ? fixture.runTraces?.[runId] : undefined;
+  const fixtureTraceStamp =
+    syncTrace !== undefined ? `${syncTrace.status}:${syncTrace.items.length}` : 'live';
+  const queryKey = ['run-trace', scopeKey, runId, fixtureTraceStamp];
   return useQuery<RunTrace>({
     queryKey,
+    ...(syncTrace !== undefined
+      ? {
+          initialData: syncTrace,
+          initialDataUpdatedAt: 0,
+        }
+      : {}),
     queryFn: async ({ signal }) => {
       if (runId === null) throw new ApiError(404, 'not found');
       if (!live) {

@@ -1,6 +1,11 @@
 import type { ReactElement, ReactNode } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.js';
 
+export const CHROME_ROUND_BTN_CLS =
+  'panel-round-btn dusk-press relative grid size-10 flex-none cursor-pointer place-items-center rounded-full border border-(--chrome-pill-border) bg-(--chrome-pill-fill) p-0 text-foreground shadow-none hover:bg-(--chrome-pill-fill) aria-expanded:bg-(--chrome-pill-fill) dark:hover:bg-(--chrome-pill-fill) dark:aria-expanded:bg-(--chrome-pill-fill)';
+
+export const CHROME_ROUND_ICON_CLS = 'size-4';
+
 export function IconTooltip({
   label,
   trigger,

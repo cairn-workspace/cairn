@@ -47,10 +47,16 @@ export function useSettingsOverlay(dialogRoutes: RouteObject[]) {
     undoneRedirect.current = location;
     lastPage.current = pageBeforeLast.current;
   }
-  const scenario = new URLSearchParams(location.search).get('scenario');
+  const curParams = new URLSearchParams(location.search);
+  const fallbackParams = new URLSearchParams();
+  const scenario = curParams.get('scenario');
+  if (scenario !== null) fallbackParams.set('scenario', scenario);
+  const sim = curParams.get('sim');
+  if (sim !== null) fallbackParams.set('sim', sim);
+  const fallbackQs = fallbackParams.toString();
   const pageLocation: Partial<Location> = lastPage.current?.location ?? {
     pathname: '/app',
-    search: scenario === null ? '' : `?scenario=${encodeURIComponent(scenario)}`,
+    search: fallbackQs === '' ? '' : `?${fallbackQs}`,
     hash: '',
   };
   const close = () => {

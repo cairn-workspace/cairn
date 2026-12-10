@@ -3,6 +3,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -57,8 +58,11 @@ const OPTION_SELECTED_FACE_CLS =
 const OPTION_UNDER_PILL_CLS =
   'z-[1] data-active:bg-transparent data-active:shadow-none dark:data-active:bg-transparent group-data-[variant=default]/tabs-list:data-active:shadow-none';
 
-const PILL_CLS =
-  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-(--cds-radius-sm) [transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)] motion-reduce:[transition:none]';
+const PILL_BASE_CLS =
+  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-(--cds-radius-sm)';
+
+const PILL_TRANSITION_CLS =
+  '[transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)] motion-reduce:[transition:none]';
 
 const RADIO_PILL_CLS =
   'pointer-events-none absolute top-0 left-0 z-0 rounded-(--cds-radius-sm) transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong) motion-reduce:transition-none';
@@ -99,6 +103,15 @@ export function SegmentedTabs<T extends string>({
   const indicatorRef = useRef<HTMLSpanElement | null>(null);
   const stretchRef = useRef<HTMLSpanElement | null>(null);
   const prevSelectionRef = useRef<{ index: number; width: number } | null>(null);
+  const [pillReady, setPillReady] = useState(false);
+  useEffect(() => {
+    if (!sliding) {
+      setPillReady(false);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => setPillReady(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [sliding]);
   useLayoutEffect(() => {
     const el = indicatorRef.current;
     const stretchEl = stretchRef.current;
@@ -131,7 +144,11 @@ export function SegmentedTabs<T extends string>({
         className={cn(quiet ? QUIET_TRACK_CLS : TRACK_CLS, sliding && 'relative', className)}
       >
         {sliding && (
-          <TabsIndicator ref={indicatorRef} data-segmented="indicator" className={PILL_CLS}>
+          <TabsIndicator
+            ref={indicatorRef}
+            data-segmented="indicator"
+            className={cn(PILL_BASE_CLS, pillReady && PILL_TRANSITION_CLS)}
+          >
             <span ref={stretchRef} aria-hidden="true" className={PILL_SURFACE_CLS} />
           </TabsIndicator>
         )}

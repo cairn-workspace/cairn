@@ -49,8 +49,13 @@ export function threadHref(id: string, homeSearch: string): string {
 }
 
 export function threadHrefFrom(id: string, search: string): string {
-  const scenario = new URLSearchParams(search).get('scenario');
-  return threadHref(id, scenario === null ? '' : new URLSearchParams({ scenario }).toString());
+  const cur = new URLSearchParams(search);
+  const kept = new URLSearchParams();
+  const scenario = cur.get('scenario');
+  if (scenario !== null) kept.set('scenario', scenario);
+  const sim = cur.get('sim');
+  if (sim !== null) kept.set('sim', sim);
+  return threadHref(id, kept.toString());
 }
 
 export interface ThreadCopy {

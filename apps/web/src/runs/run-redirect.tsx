@@ -13,6 +13,8 @@ export function RunRedirect() {
   const next = new URLSearchParams();
   const scenario = params.get('scenario');
   if (scenario !== null) next.set('scenario', scenario);
+  const sim = params.get('sim');
+  if (sim !== null) next.set('sim', sim);
   if (params.get('thread') !== null) next.set('thread', params.get('thread') ?? '');
   // A task trace and a Coordinator trace open the same global RunTrace dialog:
   // the dialog resolves whichever record the id names.
@@ -32,6 +34,7 @@ export function RunRedirect() {
   if (detail.isError) {
     const fallback = new URLSearchParams();
     if (scenario !== null) fallback.set('scenario', scenario);
+    if (sim !== null) fallback.set('sim', sim);
     return <Navigate to={{ pathname: '/app', search: `?${fallback.toString()}` }} replace />;
   }
   if (runId !== undefined && detail.data === undefined) return null;

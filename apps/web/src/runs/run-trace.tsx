@@ -16,7 +16,16 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useSearchParams } from 'react-router';
 import { useChiefThreads, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -207,7 +216,13 @@ function useScopeEntries(): { general: ScopeEntry; projects: ScopeEntry[] } {
     const threadId = live
       ? ((threads.data ?? []).find((thread) => (thread.projectId ?? null) === projectId)?.id ??
         null)
-      : (rows.find((row) => row.kind === 'coordinator' && row.source === name)?.threadId ?? null);
+      : projectId === null
+        ? (fixture.chief?.threadId ??
+          rows.find((row) => row.kind === 'coordinator' && row.source === null)?.threadId ??
+          null)
+        : (fixture.chiefChannels?.[projectId]?.threadId ??
+          rows.find((row) => row.kind === 'coordinator' && row.source === name)?.threadId ??
+          null);
     const owned = rows.filter((row) =>
       row.kind === 'task' ? name !== null && row.source === name : row.threadId === threadId,
     );
@@ -246,25 +261,25 @@ function ScopeIcon({ entry, className = 'size-4' }: { entry: ScopeEntry; classNa
 
 function ScopePicker({
   scope,
-  onOpen,
+  onSelectScope,
 }: {
   scope: TraceScope;
-  onOpen: ((projectId: string | null) => void) | undefined;
+  onSelectScope: ((nextScope: TraceScope, projectId: string | null) => void) | undefined;
 }) {
-  if (scope.kind !== 'coordinator' || onOpen === undefined) return null;
-  return <CoordinatorScopePicker scope={scope} onOpen={onOpen} />;
+  if (scope.kind !== 'coordinator' || onSelectScope === undefined) return null;
+  return <CoordinatorScopePicker scope={scope} onSelectScope={onSelectScope} />;
 }
 
 function ScopePickerList({
   general,
   projects,
   activeThreadId,
-  onSelect,
+  onSelectEntry,
 }: {
   general: ScopeEntry;
   projects: ScopeEntry[];
   activeThreadId: string | null;
-  onSelect: (projectId: string | null) => void;
+  onSelectEntry: (entry: ScopeEntry) => void;
 }) {
   const { t } = useI18n();
   const listRef = useRef<HTMLDivElement>(null);
@@ -279,7 +294,7 @@ function ScopePickerList({
           aria-current={selected ? 'true' : undefined}
           data-rail-entry={entry.key}
           className="h-8 min-h-8 pointer-coarse:h-11 w-full justify-start gap-2 rounded-(--radius-menu-item) px-2.5 text-ui font-normal text-foreground hover:bg-menu-hover dark:hover:bg-menu-hover aria-[current=true]:bg-menu-hover aria-[current=true]:font-medium aria-[current=true]:text-foreground"
-          onClick={() => onSelect(entry.projectId)}
+          onClick={() => onSelectEntry(entry)}
         >
           <ScopeIcon entry={entry} className={cn('size-4', selected && 'text-foreground')} />
           <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
@@ -344,10 +359,10 @@ function ScopePickerList({
 
 function CoordinatorScopePicker({
   scope,
-  onOpen,
+  onSelectScope,
 }: {
   scope: Extract<TraceScope, { kind: 'coordinator' }>;
-  onOpen: (projectId: string | null) => void;
+  onSelectScope: (nextScope: TraceScope, projectId: string | null) => void;
 }) {
   const { t } = useI18n();
   const { general, projects } = useScopeEntries();
@@ -395,9 +410,9 @@ function CoordinatorScopePicker({
           general={general}
           projects={projects}
           activeThreadId={scope.threadId}
-          onSelect={(projectId) => {
+          onSelectEntry={(entry) => {
             setOpen(false);
-            onOpen(projectId);
+            onSelectScope({ kind: 'coordinator', threadId: entry.threadId }, entry.projectId);
           }}
         />
       </PopoverContent>
@@ -878,11 +893,11 @@ export function RunTraceExportButton({ trace }: { trace: RunTrace | null }) {
 }
 
 export function RunTraceView({
-  scope,
-  runId,
-  stepId,
+  scope: propScope,
+  runId: propRunId,
+  stepId: propStepId,
   onSelect,
-  onOpenConversation,
+  onOpenConversation: _onOpenConversation,
   onLoadedTrace,
   scopeInHeader = false,
   compact = false,
@@ -898,6 +913,19 @@ export function RunTraceView({
 }) {
   const { t, locale } = useI18n();
   const narrow = useNarrow() || compact;
+  const [localScopeOverride, setLocalScopeOverride] = useState<TraceScope | null>(null);
+  const [localRunOverride, setLocalRunOverride] = useState<string | null | undefined>(undefined);
+  const [localStepOverride, setLocalStepOverride] = useState<string | null | undefined>(undefined);
+  const propScopeKey =
+    propScope.kind === 'coordinator' ? `c:${propScope.threadId ?? ''}` : `t:${propScope.todoId}`;
+  useEffect(() => {
+    setLocalScopeOverride(null);
+    setLocalRunOverride(undefined);
+    setLocalStepOverride(undefined);
+  }, [propScopeKey]);
+  const scope = localScopeOverride ?? propScope;
+  const runId = localRunOverride !== undefined ? localRunOverride : propRunId;
+  const stepId = localStepOverride !== undefined ? localStepOverride : propStepId;
   const [trigger, setTrigger] = useState<TriggerFilter>('all');
   const [problems, setProblems] = useState(false);
   const [search, setSearch] = useState('');
@@ -917,7 +945,7 @@ export function RunTraceView({
   // scope when the link points at an OAR session or another task's record.
   const trace = detail.data !== undefined && detail.data.id === activeId ? detail.data : null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onLoadedTrace?.(trace);
   }, [onLoadedTrace, trace]);
 
@@ -958,11 +986,23 @@ export function RunTraceView({
 
   const selectRun = (id: string) => {
     setInspecting(true);
-    onSelect(id, null);
+    if (localScopeOverride !== null) {
+      setLocalRunOverride(id);
+      setLocalStepOverride(null);
+    } else {
+      onSelect(id, null);
+    }
   };
 
   const selectStep = (id: string) => {
-    if (activeId !== null) onSelect(activeId, id);
+    if (activeId !== null) {
+      if (localScopeOverride !== null) {
+        setLocalRunOverride(activeId);
+        setLocalStepOverride(id);
+      } else {
+        onSelect(activeId, id);
+      }
+    }
     setInspecting(true);
   };
 
@@ -1059,7 +1099,17 @@ export function RunTraceView({
         >
           <div className="flex flex-none flex-col gap-2 border-b border-border px-3 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              {!scopeInHeader && <ScopePicker scope={scope} onOpen={onOpenConversation} />}
+              {!scopeInHeader && (
+                <ScopePicker
+                  scope={scope}
+                  onSelectScope={(nextScope) => {
+                    setLocalScopeOverride(nextScope);
+                    setLocalRunOverride(null);
+                    setLocalStepOverride(null);
+                    setInspecting(false);
+                  }}
+                />
+              )}
               <SegmentedTabs
                 quiet
                 value={trigger}
@@ -1347,7 +1397,7 @@ export function RunTraceView({
 }
 
 export function RunTraceDialog({
-  scope,
+  scope: propScope,
   nav,
   onOpenConversation,
 }: {
@@ -1357,11 +1407,35 @@ export function RunTraceDialog({
 }) {
   const { t } = useI18n();
   const [activeTrace, setActiveTrace] = useState<RunTrace | null>(null);
+  const [dialogScopeOverride, setDialogScopeOverride] = useState<TraceScope | null>(null);
+  const [dialogRunOverride, setDialogRunOverride] = useState<string | null | undefined>(undefined);
+  const [dialogStepOverride, setDialogStepOverride] = useState<string | null | undefined>(
+    undefined,
+  );
+  const propScopeKey =
+    propScope.kind === 'coordinator' ? `c:${propScope.threadId ?? ''}` : `t:${propScope.todoId}`;
+  useEffect(() => {
+    setDialogScopeOverride(null);
+    setDialogRunOverride(undefined);
+    setDialogStepOverride(undefined);
+  }, [propScopeKey]);
+  const effectiveScope = dialogScopeOverride ?? propScope;
+  const effectiveRunId = dialogRunOverride !== undefined ? dialogRunOverride : nav.runId;
+  const effectiveStepId = dialogStepOverride !== undefined ? dialogStepOverride : nav.stepId;
   return (
     <RouteDialogCloseProvider value={nav.close}>
       <RouteDialog
         title={t('运行记录')}
-        titleExtra={<ScopePicker scope={scope} onOpen={onOpenConversation} />}
+        titleExtra={
+          <ScopePicker
+            scope={effectiveScope}
+            onSelectScope={(nextScope) => {
+              setDialogScopeOverride(nextScope);
+              setDialogRunOverride(null);
+              setDialogStepOverride(null);
+            }}
+          />
+        }
         size="page"
         actions={<RunTraceExportButton trace={activeTrace} />}
         bleed
@@ -1369,10 +1443,17 @@ export function RunTraceDialog({
       >
         <div className="flex h-full min-h-0">
           <RunTraceView
-            scope={scope}
-            runId={nav.runId}
-            stepId={nav.stepId}
-            onSelect={nav.select}
+            scope={effectiveScope}
+            runId={effectiveRunId}
+            stepId={effectiveStepId}
+            onSelect={(nextRun, nextStep) => {
+              if (dialogScopeOverride !== null) {
+                setDialogRunOverride(nextRun);
+                setDialogStepOverride(nextStep);
+              } else {
+                nav.select(nextRun, nextStep);
+              }
+            }}
             onOpenConversation={onOpenConversation}
             onLoadedTrace={setActiveTrace}
             scopeInHeader

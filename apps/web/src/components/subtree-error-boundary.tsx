@@ -14,22 +14,54 @@ import { useConnectionOutage } from '../api/connection-state.js';
 import { useI18n } from '../i18n/provider.js';
 import { EmptyState } from './empty-state.js';
 
-/** Wraps React.lazy so a rejected dynamic import resets and retries on remount. */
+const registeredLazyPreloaders = new Set<() => Promise<unknown>>();
+
+/**
+ * Pre-resolves all registered `retryableLazy` wrappers (including newly registered nested lazy
+ * chunks such as Settings sub-pages) so their very first render mounts synchronously in 0ms
+ * without throwing a microtask Promise to `<Suspense>`.
+ */
+export async function warmAllRetryableLazy(): Promise<void> {
+  for (let pass = 0; pass < 2; pass += 1) {
+    const batch = [...registeredLazyPreloaders];
+    await Promise.allSettled(batch.map((preload) => preload()));
+  }
+}
+
+/** Wraps React.lazy so preloaded modules render synchronously and rejected imports reset on remount. */
 // biome-ignore lint/suspicious/noExplicitAny: React.lazy requires ComponentType<any> as its generic constraint
 export function retryableLazy<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>,
+  options?: { warmup?: boolean },
 ): T {
-  const loadFresh = (): Promise<{ default: T }> =>
-    load().catch((error: unknown) => {
-      LazyComponent = lazy(loadFresh);
-      throw error;
-    });
+  let resolved: T | null = null;
+  let inflight: Promise<{ default: T }> | null = null;
+  const loadFresh = (): Promise<{ default: T }> => {
+    if (resolved !== null) return Promise.resolve({ default: resolved });
+    if (inflight !== null) return inflight;
+    const pending = load()
+      .then((mod) => {
+        resolved = mod.default;
+        return mod;
+      })
+      .catch((error: unknown) => {
+        inflight = null;
+        LazyComponent = lazy(loadFresh);
+        throw error;
+      });
+    inflight = pending;
+    return pending;
+  };
   let LazyComponent = lazy(loadFresh);
-  return ((props: Record<string, never>) =>
-    createElement(
-      LazyComponent as unknown as ComponentType<Record<string, never>>,
-      props,
-    )) as unknown as T;
+  if (options?.warmup !== false) {
+    registeredLazyPreloaders.add(loadFresh);
+  }
+  return ((props: Record<string, never>) => {
+    if (resolved !== null) {
+      return createElement(resolved as unknown as ComponentType<Record<string, never>>, props);
+    }
+    return createElement(LazyComponent as unknown as ComponentType<Record<string, never>>, props);
+  }) as unknown as T;
 }
 
 interface BoundaryProps {

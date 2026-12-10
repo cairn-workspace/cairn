@@ -1,49 +1,37 @@
 import { BRAND, type ProjectColor, type ProjectIcon } from '@cairn/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import { cn } from 'cn';
+import { ChevronRight, Laptop, Plus, RotateCcw, Search, Server, Settings } from 'lucide-react';
 import {
-  Archive,
-  Brain,
-  ChartNoAxesColumn,
-  ChevronLeft,
-  Clock,
-  Flag,
-  PanelLeft,
-  Plus,
-  Search,
-  Settings,
-} from 'lucide-react';
-import {
+  type CSSProperties,
   memo,
   type ReactElement,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import {
-  Link,
-  type NavigateFunction,
-  type To,
-  useLocation,
-  useNavigate,
-  useSearchParams,
-} from 'react-router';
+import { flushSync } from 'react-dom';
+import { Link, type NavigateFunction, type To, useLocation, useNavigate } from 'react-router';
+import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { CoordinatorGlyph } from '../chief/chief-status-mark.js';
-import { ChiefMemoryDialog } from '../chief/memory-dialog.js';
 import { useSidebarActiveFlip } from '../components/continuity-motion.js';
 import { Disclosure } from '../components/disclosure.js';
 import { FeedbackDialog } from '../components/feedback-dialog.js';
 import { createdHere, useArrivals } from '../components/growth.js';
-import { InfoTip } from '../components/info-tip.js';
+import { CHROME_ROUND_BTN_CLS, CHROME_ROUND_ICON_CLS } from '../components/icon-tooltip.js';
 import { DelayedGate } from '../components/loading-frames.js';
 import { SidebarNavRow } from '../components/shell/sidebar-nav-row.js';
 import {
+  ProjectGlyph,
   SIDEBAR_ROW_ACTION,
   SidebarProjectGroupHeader,
   SidebarProjectRow,
@@ -52,11 +40,17 @@ import {
   type TreePlace,
 } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
-import { Empty } from '../components/ui/empty.js';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu.js';
 import { Kbd } from '../components/ui/kbd.js';
-import { Separator } from '../components/ui/separator.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
+import { writeSidebarProjectOrder } from '../fixtures/project-archive-edits.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
 import {
@@ -64,27 +58,15 @@ import {
   prefetchProjectChannel,
   prefetchProjectSettingsRoute,
   prefetchSettingsShell,
-  prefetchUsageRoute,
 } from '../lib/route-prefetch.js';
-import { USAGE_PATH } from '../resources/hrefs.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
-import { SETTINGS_HREF } from '../settings/settings-href.js';
+import { SETTINGS_HREF, settingsHref } from '../settings/settings-href.js';
 import { DesktopUpdateButton } from './desktop-update.js';
 import { coordinatorSearch } from './open-composer.js';
 import { isArchivedProject } from './project-archive.js';
 import { SidebarAccount } from './sidebar-account.js';
-import {
-  ProjectFilterMenu,
-  SidebarArchivedProjectMenu,
-  SidebarGroupMenu,
-  SidebarProjectMenu,
-} from './sidebar-project-menu.js';
-import {
-  isProjectFilter,
-  type ProjectFilter,
-  type ProjectStatus,
-  sidebarProjects,
-} from './sidebar-projects.js';
+import { SidebarGroupMenu } from './sidebar-project-menu.js';
+import { type ProjectStatus, sidebarProjects } from './sidebar-projects.js';
 import { WebDeployRefreshButton } from './web-deploy-refresh-button.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from './work-panel.js';
 
@@ -108,6 +90,7 @@ export interface SidebarProject {
 }
 
 export interface SidebarProjectActions {
+  reorder?: (orderedIds: readonly string[]) => void;
   move: (id: string, group: string | null) => void;
   archive: (id: string) => void;
   unarchive: (id: string) => void;
@@ -121,11 +104,13 @@ const CANON_PROJECTS: readonly SidebarProject[] = [{ id: PROJECT_ID, name: PROJE
 interface BoardSidebarProps {
   collapsed?: boolean;
   onToggle?: () => void;
+  onSetCollapsed?: (collapsed: boolean) => void;
   onSearch?: () => void;
   selected?: SidebarSelected;
   projects?: SidebarProject[];
   waiting?: ReadonlySet<string>;
   statuses?: ReadonlyMap<string, ProjectStatus>;
+  previews?: ReadonlyMap<string, string>;
   actions?: SidebarProjectActions;
   projectsState?: 'loading' | 'error';
   onRetryProjects?: () => void;
@@ -135,15 +120,333 @@ export const GROUP_STORAGE_KEYS = {
   groups: 'cairn.sidebarGroupsCollapsed',
 } as const;
 
-export const PROJECT_FILTER_STORAGE_KEY = 'cairn.sidebarProjectFilter';
+export const ARCHIVED_SECTION_OPEN_KEY = 'cairn.sidebarArchivedOpen';
 
-function readProjectFilter(storage: Storage | null): ProjectFilter {
+function readArchivedSectionOpen(storage: Storage | null): boolean {
   try {
-    const stored = storage?.getItem(PROJECT_FILTER_STORAGE_KEY);
-    return isProjectFilter(stored) ? stored : 'active';
-  } catch {
-    return 'active';
+    return storage?.getItem(ARCHIVED_SECTION_OPEN_KEY) === '1';
+  } catch (error) {
+    console.debug('cairn: failed reading archived open preference', error);
+    return false;
   }
+}
+
+const DRAG_THRESHOLD_PX = 5;
+const SLIDE_MS = 180;
+const SLIDE_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
+const LIFT_SCALE = '1.02';
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function swallowNextClick(held: boolean): void {
+  const swallow = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const release = () => {
+    window.setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+  };
+  window.addEventListener('click', swallow, true);
+  if (!held) {
+    release();
+    return;
+  }
+  const up = () => {
+    window.removeEventListener('pointerup', up, true);
+    release();
+  };
+  window.addEventListener('pointerup', up, true);
+}
+
+interface RowDragSession {
+  projectId: string;
+  wrapper: HTMLElement;
+  listEl: HTMLElement;
+  pointerId: number;
+  startIndex: number;
+  targetIndex: number;
+  originTop: number;
+  rowHeight: number;
+  stepPitch: number;
+  grabOffset: number;
+  minTop: number;
+  maxTop: number;
+  clientY: number;
+  items: { id: string; el: HTMLElement; top: number; height: number }[];
+  frame: number;
+  held: boolean;
+  restore: () => void;
+}
+
+function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) => void) {
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const commitRef = useRef(onCommitListOrder);
+  commitRef.current = onCommitListOrder;
+  const sessionRef = useRef<RowDragSession | null>(null);
+  const pendingCleanupRef = useRef<(() => void) | null>(null);
+  const settlingRef = useRef(false);
+
+  useEffect(
+    () => () => {
+      pendingCleanupRef.current?.();
+      sessionRef.current?.restore();
+    },
+    [],
+  );
+
+  const paintSiblings = (s: RowDragSession, animate: boolean) => {
+    const slide =
+      animate && !prefersReducedMotion() ? `transform ${SLIDE_MS}ms ${SLIDE_EASE}` : 'none';
+    for (let i = 0; i < s.items.length; i += 1) {
+      const entry = s.items[i];
+      if (!entry || entry.id === s.projectId) continue;
+      let shift = 0;
+      if (s.targetIndex > s.startIndex && i > s.startIndex && i <= s.targetIndex) {
+        shift = -s.stepPitch;
+      } else if (s.targetIndex < s.startIndex && i >= s.targetIndex && i < s.startIndex) {
+        shift = s.stepPitch;
+      }
+      entry.el.style.transition = slide;
+      entry.el.style.transform = shift !== 0 ? `translate3d(0, ${shift}px, 0)` : '';
+    }
+  };
+
+  const stepKeyboard = useCallback((projectId: string, listIds: readonly string[], dir: -1 | 1) => {
+    const idx = listIds.indexOf(projectId);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= listIds.length) return;
+    const reordered = [...listIds];
+    const [picked] = reordered.splice(idx, 1);
+    if (picked === undefined) return;
+    reordered.splice(nextIdx, 0, picked);
+    commitRef.current(reordered);
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(
+          `[data-sidebar-project-id="${CSS.escape(projectId)}"] [data-slot="sidebar-project-row"]`,
+        )
+        ?.focus();
+    });
+  }, []);
+
+  const onRowPointerDown = useCallback(
+    (projectId: string, event: ReactPointerEvent<HTMLButtonElement>) => {
+      if (event.button !== 0 || settlingRef.current || sessionRef.current !== null) return;
+      if ((event.target as Element | null)?.closest('[data-sidebar-no-drag]') !== null) return;
+      const wrapper = event.currentTarget.closest<HTMLElement>('[data-sidebar-project-id]');
+      if (wrapper === null) return;
+      const listEl = wrapper.parentElement;
+      if (listEl === null) return;
+      const pointerId = event.pointerId;
+      const startY = event.clientY;
+      let lifted = false;
+
+      const cleanupPending = () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+        window.removeEventListener('keydown', onKey, true);
+        window.removeEventListener('blur', onWindowBlur);
+        if (pendingCleanupRef.current === cleanupPending) {
+          pendingCleanupRef.current = null;
+        }
+      };
+
+      const settle = (cancelled: boolean) => {
+        const s = sessionRef.current;
+        if (s === null) return;
+        cancelAnimationFrame(s.frame);
+        sessionRef.current = null;
+        settlingRef.current = true;
+        cleanupPending();
+        swallowNextClick(s.held);
+        const moved = !cancelled && s.targetIndex !== s.startIndex;
+        if (!moved) {
+          s.targetIndex = s.startIndex;
+        }
+        const animate = !prefersReducedMotion();
+        paintSiblings(s, true);
+        const landingDelta = (s.targetIndex - s.startIndex) * s.stepPitch;
+        s.wrapper.style.transition = animate
+          ? `transform ${SLIDE_MS}ms ${SLIDE_EASE}, scale ${SLIDE_MS}ms ${SLIDE_EASE}`
+          : 'none';
+        s.wrapper.style.transform =
+          landingDelta !== 0 ? `translate3d(0, ${landingDelta}px, 0)` : '';
+        s.wrapper.style.scale = '';
+        const finish = () => {
+          const ordered = s.items.map((item) => item.id);
+          if (moved) {
+            const [picked] = ordered.splice(s.startIndex, 1);
+            if (picked !== undefined) ordered.splice(s.targetIndex, 0, picked);
+          }
+          flushSync(() => {
+            if (moved) commitRef.current(ordered);
+            setDraggingId(null);
+          });
+          s.restore();
+          settlingRef.current = false;
+        };
+        if (animate) window.setTimeout(finish, SLIDE_MS);
+        else finish();
+      };
+
+      const tick = () => {
+        const s = sessionRef.current;
+        if (s === null) return;
+        const rawTop = s.clientY - s.grabOffset;
+        const clampedTop = Math.max(s.minTop, Math.min(s.maxTop, rawTop));
+        const midY = clampedTop + s.rowHeight / 2;
+        let nextTarget = s.items.length - 1;
+        for (let i = 0; i < s.items.length; i += 1) {
+          const item = s.items[i];
+          if (item && midY < item.top + item.height / 2) {
+            nextTarget = i;
+            break;
+          }
+        }
+        if (nextTarget !== s.targetIndex) {
+          s.targetIndex = nextTarget;
+          paintSiblings(s, true);
+        }
+        s.wrapper.style.transform = `translate3d(0, ${clampedTop - s.originTop}px, 0)`;
+        s.frame = requestAnimationFrame(tick);
+      };
+
+      const lift = (currentY: number) => {
+        const rowNodes = [
+          ...listEl.querySelectorAll<HTMLElement>(':scope > [data-sidebar-project-id]'),
+        ];
+        if (rowNodes.length <= 1) {
+          cleanupPending();
+          return;
+        }
+        const items = rowNodes.map((el) => {
+          const rect = el.getBoundingClientRect();
+          return {
+            id: el.dataset.sidebarProjectId ?? '',
+            el,
+            top: rect.top,
+            height: rect.height,
+          };
+        });
+        const startIndex = items.findIndex((item) => item.id === projectId);
+        const startEntry = items[startIndex];
+        const firstEntry = items[0];
+        const lastEntry = items[items.length - 1];
+        if (startIndex < 0 || !startEntry || !firstEntry || !lastEntry) {
+          cleanupPending();
+          return;
+        }
+        const secondEntry = items[1];
+        const stepPitch =
+          secondEntry && firstEntry
+            ? Math.max(startEntry.height, secondEntry.top - firstEntry.top)
+            : startEntry.height + 2;
+        lifted = true;
+        const prevCursor = document.body.style.cursor;
+        const prevSelect = document.body.style.userSelect;
+        document.body.style.cursor = 'grabbing';
+        document.body.style.userSelect = 'none';
+        if (!prefersReducedMotion()) {
+          wrapper.style.scale = LIFT_SCALE;
+        }
+        wrapper.style.transition = 'scale 120ms cubic-bezier(0.2, 0, 0, 1)';
+        const restore = () => {
+          document.body.style.cursor = prevCursor;
+          document.body.style.userSelect = prevSelect;
+          for (const item of items) {
+            item.el.style.transition = '';
+            item.el.style.transform = '';
+            item.el.style.scale = '';
+          }
+        };
+        const session: RowDragSession = {
+          projectId,
+          wrapper,
+          listEl,
+          pointerId,
+          startIndex,
+          targetIndex: startIndex,
+          originTop: startEntry.top,
+          rowHeight: startEntry.height,
+          stepPitch,
+          grabOffset: startY - startEntry.top,
+          minTop: firstEntry.top - 4,
+          maxTop: lastEntry.top + 4,
+          clientY: currentY,
+          items,
+          frame: 0,
+          held: true,
+          restore,
+        };
+        sessionRef.current = session;
+        setDraggingId(projectId);
+        session.frame = requestAnimationFrame(tick);
+      };
+
+      const onMove = (moveEvt: PointerEvent) => {
+        if (moveEvt.pointerId !== pointerId) return;
+        if (!lifted) {
+          if (Math.abs(moveEvt.clientY - startY) < DRAG_THRESHOLD_PX) return;
+          lift(moveEvt.clientY);
+          return;
+        }
+        if (sessionRef.current !== null) {
+          sessionRef.current.clientY = moveEvt.clientY;
+        }
+      };
+
+      const onUp = (upEvt: PointerEvent) => {
+        if (upEvt.pointerId !== pointerId) return;
+        if (!lifted) {
+          cleanupPending();
+          return;
+        }
+        if (sessionRef.current !== null) sessionRef.current.held = false;
+        settle(false);
+      };
+
+      const onCancel = (cancelEvt: PointerEvent) => {
+        if (cancelEvt.pointerId !== pointerId) return;
+        if (!lifted) {
+          cleanupPending();
+          return;
+        }
+        if (sessionRef.current !== null) sessionRef.current.held = false;
+        settle(true);
+      };
+
+      const onKey = (keyEvt: KeyboardEvent) => {
+        if (keyEvt.key === 'Escape' && lifted && sessionRef.current !== null) {
+          keyEvt.preventDefault();
+          keyEvt.stopPropagation();
+          settle(true);
+        }
+      };
+
+      const onWindowBlur = () => {
+        if (!lifted) {
+          cleanupPending();
+          return;
+        }
+        if (sessionRef.current !== null) sessionRef.current.held = false;
+        settle(true);
+      };
+
+      pendingCleanupRef.current = cleanupPending;
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onCancel, true);
+      window.addEventListener('keydown', onKey, true);
+      window.addEventListener('blur', onWindowBlur);
+    },
+    [],
+  );
+
+  return { draggingId, onRowPointerDown, stepKeyboard };
 }
 
 const NOTHING_WAITING: ReadonlySet<string> = new Set();
@@ -169,8 +472,6 @@ const STROKE = 1.75;
 
 const FOCUS =
   'outline-none focus-visible:[outline:var(--focus-width)_solid_var(--focus-ring)] focus-visible:outline-offset-0';
-
-const SIDEBAR_FOOT_ROW = `flex h-8.5 flex-none items-center justify-start gap-3 rounded-(--cds-radius-md) pr-2 pl-1.5 text-ui text-sidebar-ink no-underline hover:bg-sidebar-hover hover:text-foreground pointer-coarse:h-11 ${FOCUS}`;
 
 const SEARCH_OPEN_DIM_CURRENT =
   '[html[data-search-open]_&_[aria-current=page]]:bg-transparent [html[data-search-open]_&_[aria-current=page]]:text-content-secondary';
@@ -290,35 +591,40 @@ const ProjectRowItem = memo(function ProjectRowItem({
   row,
   place,
   flat,
+  tile,
   waiting,
   status,
+  subtitle,
   archived,
   active,
-  groups,
   plain,
   navigate,
   actionsRef,
   grow,
+  dragging,
+  onRowPointerDown,
+  onRowKeyDown,
   onPrefetch,
 }: {
   grow: boolean;
   row: SidebarProject;
   place: TreePlace;
   flat: boolean;
+  tile: boolean;
   waiting: string | null;
   status: string | null;
+  subtitle: string | null;
   archived: string | null;
   active: boolean;
-  groups: readonly string[];
   plain: string;
   navigate: NavigateFunction;
   actionsRef: RefObject<SidebarProjectActions | undefined> | null;
+  dragging?: boolean;
+  onRowPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onRowKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   onPrefetch?: (projectId: string) => void;
 }) {
   const { t } = useI18n();
-  const { rename, pending, start } = useRowRename(t('项目名称'), (next) =>
-    actionsRef?.current?.rename(row.id, next),
-  );
   const appSearch = (set: Record<string, string>) => {
     const next = new URLSearchParams(plain);
     next.delete(PANE_PARAM);
@@ -328,32 +634,40 @@ const ProjectRowItem = memo(function ProjectRowItem({
     for (const [key, value] of Object.entries(set)) next.set(key, value);
     return `?${next}`;
   };
+  const archivedRow = isArchivedProject(row);
   const menu =
-    actionsRef === null ? undefined : isArchivedProject(row) ? (
-      <SidebarArchivedProjectMenu
-        name={row.name}
-        onUnarchive={() => actionsRef.current?.unarchive(row.id)}
-      />
-    ) : (
-      <SidebarProjectMenu
-        name={row.name}
-        group={row.group ?? null}
-        groups={groups}
-        onMove={(group) => actionsRef.current?.move(row.id, group)}
-        onArchive={() => actionsRef.current?.archive(row.id)}
-        onRename={start}
-        onSettings={() => navigate({ pathname: `/app/project/${row.id}/settings`, search: plain })}
-      />
-    );
+    actionsRef !== null && archivedRow ? (
+      <SidebarTip label={t('取消归档')}>
+        <Button
+          type="button"
+          variant="ghost"
+          data-sidebar-no-drag=""
+          data-testid={`sidebar-unarchive-${row.id}`}
+          aria-label={t('取消归档')}
+          onClick={(event) => {
+            event.stopPropagation();
+            actionsRef.current?.unarchive(row.id);
+          }}
+          className={SIDEBAR_ROW_ACTION}
+        >
+          <RotateCcw strokeWidth={STROKE} />
+        </Button>
+      </SidebarTip>
+    ) : undefined;
   return (
     <SidebarProjectRow
-      name={pending ?? row.name}
-      rename={rename}
+      rowId={archivedRow ? undefined : row.id}
+      dragging={dragging}
+      onRowPointerDown={archivedRow ? undefined : onRowPointerDown}
+      onRowKeyDown={archivedRow ? undefined : onRowKeyDown}
+      name={row.name}
       icon={row.icon}
       place={place}
       flat={flat}
+      tile={tile}
       waiting={waiting}
       status={status}
+      subtitle={subtitle}
       archived={archived}
       active={active}
       onClick={() =>
@@ -370,11 +684,13 @@ const ProjectRowItem = memo(function ProjectRowItem({
 export function BoardSidebar({
   collapsed = false,
   onToggle,
+  onSetCollapsed,
   onSearch,
   selected = 'board',
   projects,
   waiting = NOTHING_WAITING,
   statuses = NO_STATUSES,
+  previews,
   actions,
   projectsState,
   onRetryProjects,
@@ -384,9 +700,6 @@ export function BoardSidebar({
   const qc = useContext(QueryClientContext) ?? undefined;
   const navigate = useNavigate();
   const { search, pathname } = useLocation();
-  const [searchParams] = useSearchParams();
-  const memoriesParamOpen = searchParams.get('memories') === '1';
-  const memoryIdParam = searchParams.get('memoryId');
   const baseParams = new URLSearchParams(search);
   const projectParam = pathname === '/app' ? baseParams.get('project') : null;
   const schedulesActive =
@@ -401,22 +714,20 @@ export function BoardSidebar({
   const newProjectTarget = { pathname: '/app/project/new', search: plain };
   const coordinatorTarget = { pathname: '/app', search: coordinatorSearch(search) };
   const allProjects = projects ?? CANON_PROJECTS;
-  const [filter, setFilter] = useState(() => readProjectFilter(safeLocalStorage()));
-  const chooseFilter = useCallback((next: ProjectFilter) => {
-    setFilter(next);
-    safeSetItem(PROJECT_FILTER_STORAGE_KEY, next);
-  }, []);
-  const layout = useMemo(() => sidebarProjects(allProjects, filter), [allProjects, filter]);
-  const activeLayout = useMemo(() => sidebarProjects(allProjects), [allProjects]);
-  const groupNames = useMemo(() => activeLayout.groups.map((group) => group.name), [activeLayout]);
-  const [memoryOpen, setMemoryOpen] = useState(false);
+  const layout = useMemo(() => sidebarProjects(allProjects, 'active'), [allProjects]);
+  const activeLayout = layout;
   const [feedbackOpen, setFeedbackOpen] = useState(false);
-  const archivedPage = filter === 'archived';
-  const archivedRows = useMemo(
-    () => (archivedPage ? [...layout.ungrouped, ...layout.groups.flatMap((g) => g.projects)] : []),
-    [archivedPage, layout],
+  const [archivedSectionOpen, setArchivedSectionOpen] = useState(() =>
+    readArchivedSectionOpen(safeLocalStorage()),
   );
-  const archivedCount = useMemo(() => allProjects.filter(isArchivedProject).length, [allProjects]);
+  const toggleArchivedSection = useCallback(() => {
+    setArchivedSectionOpen((prev) => {
+      const next = !prev;
+      safeSetItem(ARCHIVED_SECTION_OPEN_KEY, next ? '1' : '0');
+      return next;
+    });
+  }, []);
+  const archivedRows = useMemo(() => allProjects.filter(isArchivedProject), [allProjects]);
   const activeProject = allProjects.some((row) => row.id === projectParam) ? projectParam : null;
   const waitingLabel = t('有任务在等你');
   const archivedLabel = t('已归档');
@@ -431,36 +742,75 @@ export function BoardSidebar({
   useLayoutEffect(() => {
     actionsRef.current = actions;
   });
+  const commitListOrder = useCallback(
+    (reorderedSubset: readonly string[]) => {
+      const subsetSet = new Set(reorderedSubset);
+      let cursor = 0;
+      const merged = allProjects.map((proj) => {
+        if (!subsetSet.has(proj.id)) return proj.id;
+        const replacement = reorderedSubset[cursor];
+        cursor += 1;
+        return replacement ?? proj.id;
+      });
+      if (actionsRef.current?.reorder !== undefined) {
+        actionsRef.current.reorder(merged);
+      } else {
+        writeSidebarProjectOrder(merged);
+      }
+    },
+    [allProjects],
+  );
+  const { draggingId, onRowPointerDown, stepKeyboard } = useSidebarProjectDrag(commitListOrder);
   const arrived = useArrivals(
     allProjects.map((row) => row.id),
     projectsState === undefined,
   );
-  const projectRows = (rows: readonly SidebarProject[], flat = false) =>
-    rows.map((row, index) => (
-      <ProjectRowItem
-        key={row.id}
-        row={row}
-        place={treePlace(index, rows.length)}
-        flat={flat}
-        waiting={waiting.has(row.id) ? waitingLabel : null}
-        status={isArchivedProject(row) ? null : statusText(row.id)}
-        archived={isArchivedProject(row) ? archivedLabel : null}
-        active={activeProject === row.id}
-        groups={groupNames}
-        plain={plain}
-        navigate={navigate}
-        actionsRef={actions === undefined ? null : actionsRef}
-        grow={arrived.has(row.id) && !createdHere(row.id)}
-        onPrefetch={
-          live && qc !== undefined && teamId !== undefined
-            ? (projectId) => {
-                prefetchProjectChannel(qc, teamId, projectId);
-                prefetchProjectSettingsRoute(qc, teamId);
-              }
-            : undefined
-        }
-      />
-    ));
+  const projectRows = (rows: readonly SidebarProject[], flat = false) => {
+    const listIds = rows.map((item) => item.id);
+    return rows.map((row, index) => {
+      const rowStatus = isArchivedProject(row) ? null : statusText(row.id);
+      const rowPreview = previews?.get(row.id) ?? null;
+      const draggable = !collapsed && !isArchivedProject(row) && rows.length > 1;
+      return (
+        <ProjectRowItem
+          key={row.id}
+          row={row}
+          place={treePlace(index, rows.length)}
+          flat={flat}
+          tile={!collapsed && !isArchivedProject(row)}
+          waiting={null}
+          status={rowStatus}
+          subtitle={rowPreview ?? rowStatus}
+          archived={isArchivedProject(row) ? archivedLabel : null}
+          active={activeProject === row.id}
+          plain={plain}
+          navigate={navigate}
+          actionsRef={actions === undefined ? null : actionsRef}
+          grow={arrived.has(row.id) && !createdHere(row.id)}
+          dragging={draggingId === row.id}
+          onRowPointerDown={draggable ? (event) => onRowPointerDown(row.id, event) : undefined}
+          onRowKeyDown={
+            draggable
+              ? (event) => {
+                  if (!event.altKey) return;
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  stepKeyboard(row.id, listIds, event.key === 'ArrowUp' ? -1 : 1);
+                }
+              : undefined
+          }
+          onPrefetch={
+            live && qc !== undefined && teamId !== undefined
+              ? (projectId) => {
+                  prefetchProjectChannel(qc, teamId, projectId);
+                  prefetchProjectSettingsRoute(qc, teamId);
+                }
+              : undefined
+          }
+        />
+      );
+    });
+  };
   const [groupsCollapsed, setGroupsCollapsed] = useState(() =>
     readGroupsCollapsed(safeLocalStorage()),
   );
@@ -476,282 +826,598 @@ export function BoardSidebar({
   useScrollFade(navRef);
   const coordinatorActive = selected === 'board' && activeProject === null && !schedulesActive;
   useSidebarActiveFlip(navRef, `${pathname}:${activeProject ?? ''}:${schedulesActive ? '1' : '0'}`);
-  const schedulesParams = new URLSearchParams(baseParams);
-  schedulesParams.set(PANE_PARAM, 'tasks');
-  schedulesParams.set(TASKS_TAB_PARAM, 'scheduled');
 
   const settingsTarget = { pathname: SETTINGS_HREF, search: plain };
-  const usageTarget = { pathname: USAGE_PATH, search: plain };
-  const toggleLabel = collapsed ? t('展开侧边栏') : t('收起侧边栏');
+  const machinesQ = useMachines(teamId, live);
+  const machines = machinesQ.data ?? [];
+  const activePlace = machines.find((m) => m.online) ?? machines[0] ?? null;
+
+  const SIDEBAR_W_KEY = 'cairn.sidebar-width';
+  const SIDEBAR_RAIL_W = 80;
+  const SIDEBAR_DEFAULT_W = 280;
+  const SIDEBAR_MIN_W = 240;
+  const SIDEBAR_MAX_W = 400;
+  const AVATARS_BELOW = 160;
+
+  interface EdgeDrag {
+    avatars: boolean;
+    following: boolean;
+  }
+
+  const nextEdgeDrag = (drag: EdgeDrag, wanted: number, from: number): EdgeDrag => {
+    if (wanted < AVATARS_BELOW) return { avatars: true, following: false };
+    if (drag.avatars) return { avatars: false, following: false };
+    return { avatars: false, following: drag.following || wanted >= from };
+  };
+
+  const holdPageCursor = useCallback((held: boolean) => {
+    if (typeof document === 'undefined') return;
+    document.body.style.cursor = held ? 'col-resize' : '';
+    document.body.style.userSelect = held ? 'none' : '';
+  }, []);
+
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const raw = Number(safeLocalStorage()?.getItem(SIDEBAR_W_KEY) ?? Number.NaN);
+    return Number.isFinite(raw)
+      ? Math.min(SIDEBAR_MAX_W, Math.max(SIDEBAR_MIN_W, Math.round(raw)))
+      : SIDEBAR_DEFAULT_W;
+  });
+  const sidebarWidthRef = useRef(sidebarWidth);
+  sidebarWidthRef.current = sidebarWidth;
+  const [resizing, setResizing] = useState(false);
+  const [snapping, setSnapping] = useState(false);
+  const snapTimerRef = useRef<number | null>(null);
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const dragSidebarRef = useRef<{
+    pointerId: number;
+    state: EdgeDrag;
+    from: number;
+  } | null>(null);
+
+  const triggerSnapTransition = useCallback(() => {
+    if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+    setSnapping(true);
+    snapTimerRef.current = window.setTimeout(() => {
+      snapTimerRef.current = null;
+      setSnapping(false);
+    }, 300);
+  }, []);
+
+  const applyCollapsedChange = useCallback(
+    (nextCollapsed: boolean) => {
+      if (onSetCollapsed !== undefined) {
+        onSetCollapsed(nextCollapsed);
+      } else if (nextCollapsed !== collapsed) {
+        onToggle?.();
+      }
+    },
+    [collapsed, onSetCollapsed, onToggle],
+  );
+
+  const triggerRailExpand = useCallback(() => {
+    triggerSnapTransition();
+    applyCollapsedChange(false);
+  }, [applyCollapsedChange, triggerSnapTransition]);
+
+  useEffect(
+    () => () => {
+      if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+      holdPageCursor(false);
+    },
+    [holdPageCursor],
+  );
+
+  useEffect(() => {
+    if (!resizing) return;
+    const onWindowBlur = () => {
+      if (dragSidebarRef.current === null) return;
+      dragSidebarRef.current = null;
+      setResizing(false);
+      holdPageCursor(false);
+    };
+    window.addEventListener('blur', onWindowBlur);
+    return () => window.removeEventListener('blur', onWindowBlur);
+  }, [holdPageCursor, resizing]);
+
+  const onSidebarResizeDown = (event: ReactPointerEvent<HTMLHRElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const startFrom = sidebarWidthRef.current;
+    dragSidebarRef.current = {
+      pointerId: event.pointerId,
+      state: { avatars: collapsed, following: !collapsed },
+      from: startFrom,
+    };
+    setResizing(true);
+    holdPageCursor(true);
+  };
+
+  const onSidebarResizeMove = (event: ReactPointerEvent<HTMLHRElement>) => {
+    const current = dragSidebarRef.current;
+    if (
+      current === null ||
+      current.pointerId !== event.pointerId ||
+      !event.currentTarget.hasPointerCapture(event.pointerId)
+    ) {
+      return;
+    }
+    const left = sidebarRef.current?.getBoundingClientRect().left ?? 0;
+    const wanted = event.clientX - left;
+    const next = nextEdgeDrag(current.state, wanted, current.from);
+
+    if (next.avatars !== current.state.avatars) {
+      triggerSnapTransition();
+      if (next.avatars) {
+        sidebarWidthRef.current = current.from;
+        setSidebarWidth(current.from);
+      }
+      applyCollapsedChange(next.avatars);
+    }
+    current.state = next;
+
+    if (next.following) {
+      const viewportCap =
+        typeof window === 'undefined'
+          ? SIDEBAR_MAX_W
+          : Math.min(SIDEBAR_MAX_W, Math.max(SIDEBAR_MIN_W, window.innerWidth - 320));
+      const clamped = Math.max(SIDEBAR_MIN_W, Math.min(viewportCap, Math.round(wanted)));
+      if (clamped !== sidebarWidthRef.current) {
+        sidebarWidthRef.current = clamped;
+        sidebarRef.current?.style.setProperty('--sidebar-w', `${clamped}px`);
+        setSidebarWidth(clamped);
+        event.currentTarget.setAttribute('aria-valuenow', String(clamped));
+      }
+    }
+  };
+
+  const onSidebarResizeEnd = (event: ReactPointerEvent<HTMLHRElement>) => {
+    const ended = dragSidebarRef.current;
+    if (ended === null || ended.pointerId !== event.pointerId) return;
+    dragSidebarRef.current = null;
+    setResizing(false);
+    holdPageCursor(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    safeSetItem(SIDEBAR_W_KEY, String(sidebarWidthRef.current));
+  };
 
   const ungroupedSpaced = layout.ungrouped.length > 0 || projectsState !== undefined;
+  const railProjects = useMemo(
+    () => [...activeLayout.ungrouped, ...activeLayout.groups.flatMap((g) => g.projects)],
+    [activeLayout],
+  );
 
   return (
     <aside
-      className={`board-sidebar relative z-(--z-docked) flex w-(--sidebar-w) flex-none flex-col overflow-hidden bg-(--sidebar-surface) ${SEARCH_OPEN_DIM_CURRENT}`}
+      ref={sidebarRef}
+      data-collapsed={collapsed ? 'true' : undefined}
+      data-sidebar-resizing={resizing && !snapping ? 'true' : undefined}
+      style={
+        {
+          '--sidebar-w': `${collapsed ? SIDEBAR_RAIL_W : sidebarWidth}px`,
+        } as CSSProperties
+      }
+      className={cn(
+        'board-sidebar relative z-(--z-docked) flex w-(--sidebar-w) flex-none flex-col border-0 bg-(--sidebar-surface)',
+        resizing && !snapping
+          ? 'transition-none'
+          : 'transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+        SEARCH_OPEN_DIM_CURRENT,
+      )}
     >
-      <div
-        data-testid="team-row"
-        className="sidebar-team-row mx-2 flex h-12 flex-none items-center border-b border-border pl-0.5 text-foreground"
-      >
-        <SidebarTip label={toggleLabel} side="bottom">
-          <Button
-            variant="ghost"
-            className={cn(
-              'sidebar-team-collapse',
-              ICON_BTN,
-              'text-content-tertiary pointer-coarse:-ml-2',
-            )}
-            aria-label={toggleLabel}
-            onClick={onToggle}
-          >
-            <PanelLeft className="size-5.5" strokeWidth={STROKE} />
-          </Button>
-        </SidebarTip>
-        <span className="sidebar-team-name ml-0.75 min-w-0 flex-1 truncate voice-title text-brand text-foreground">
-          {BRAND.manifestName}
-        </span>
-        <SidebarTip label={<Kbd>⌘K</Kbd>} side="bottom">
-          <Button
-            variant="ghost"
-            className={`sidebar-search ${ICON_BTN}`}
-            aria-label={t('搜索')}
-            onClick={onSearch}
-          >
-            <Search className={ICON} strokeWidth={STROKE} />
-          </Button>
-        </SidebarTip>
-      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          data-testid="team-row"
+          className={cn(
+            'sidebar-team-row flex flex-none items-center text-foreground',
+            collapsed ? 'h-14 justify-center px-0' : 'h-15 justify-between pr-3.5 pl-4',
+          )}
+        >
+          <span className="sr-only sidebar-team-name voice-title text-brand">
+            {BRAND.manifestName}
+          </span>
 
-      <nav
-        ref={navRef}
-        className={`flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pt-1 pb-1 ${scrollFadeClassName()}`}
-      >
-        <SidebarNavRow
-          icon={<CoordinatorGlyph />}
-          label={t('Coordinator')}
-          active={coordinatorActive}
-          onClick={() => navigate(coordinatorTarget)}
-          actionsPinned={filter === 'all'}
-          actions={
-            archivedPage ? undefined : (
-              <>
-                <ProjectFilterMenu filter={filter} onFilter={chooseFilter} className="size-6" />
-                <SidebarTip label={t('记忆')}>
-                  <Button
-                    variant="ghost"
-                    aria-label={t('记忆')}
-                    data-testid="sidebar-coordinator-memory"
-                    onClick={() => setMemoryOpen(true)}
-                    className={cn('grid place-items-center', SIDEBAR_ROW_ACTION, 'size-6', FOCUS)}
+          {/* macOS 3-button traffic-light space reservation (16..76px horizontally, top 56px vertically) */}
+          <div
+            aria-hidden="true"
+            data-testid="traffic-light-space"
+            className={collapsed ? 'h-full w-full flex-none' : 'h-5 w-18 flex-none'}
+          />
+
+          {!collapsed && (
+            <div className="flex flex-none items-center gap-2">
+              <DropdownMenu>
+                <SidebarTip
+                  label={activePlace !== null ? activePlace.name : t('切换执行机')}
+                  side="bottom"
+                >
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        data-testid="sidebar-place-switcher"
+                        aria-label={t('切换执行机')}
+                        className={CHROME_ROUND_BTN_CLS}
+                      />
+                    }
                   >
-                    <Brain strokeWidth={STROKE} />
+                    {activePlace?.kind === 'local' ? (
+                      <Laptop className={CHROME_ROUND_ICON_CLS} strokeWidth={STROKE} />
+                    ) : (
+                      <Server className={CHROME_ROUND_ICON_CLS} strokeWidth={STROKE} />
+                    )}
+                  </DropdownMenuTrigger>
+                </SidebarTip>
+                <DropdownMenuContent
+                  align="start"
+                  sideOffset={8}
+                  data-testid="sidebar-place-menu"
+                  className="w-72 rounded-2xl p-1.5"
+                >
+                  {machines.map((machine) => (
+                    <DropdownMenuItem
+                      key={machine.id ?? machine.name}
+                      data-testid={`place-option-${machine.id ?? machine.name}`}
+                      onClick={() => {
+                        navigate({ pathname: settingsHref('machines'), search: plain });
+                      }}
+                      className="h-auto min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2"
+                    >
+                      <span className="flex min-w-0 items-center gap-3">
+                        <span className="grid size-8 flex-none place-items-center rounded-lg bg-(--hover-1) text-content-secondary">
+                          {machine.kind === 'local' ? (
+                            <Laptop className="size-4 flex-none text-content-secondary" />
+                          ) : (
+                            <Server className="size-4 flex-none text-content-secondary" />
+                          )}
+                        </span>
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span className="truncate text-ui leading-4.5 font-medium text-foreground">
+                            {machine.name}
+                          </span>
+                          {machine.hostname && (
+                            <span className="truncate text-caption leading-4 text-content-tertiary">
+                              {machine.hostname}
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                    </DropdownMenuItem>
+                  ))}
+                  {machines.length > 0 && <DropdownMenuSeparator className="mx-1.5 my-1" />}
+                  <DropdownMenuItem
+                    data-testid="sidebar-connect-server"
+                    onClick={() => navigate({ pathname: settingsHref('machines'), search: plain })}
+                    className="h-9.5 cursor-pointer items-center gap-3 rounded-xl px-2.5 whitespace-nowrap"
+                  >
+                    <span className="grid size-8 flex-none place-items-center rounded-lg bg-(--hover-1) text-content-secondary">
+                      <Plus className="size-4 flex-none text-content-secondary" />
+                    </span>
+                    <span className="whitespace-nowrap text-ui">{t('连接电脑或服务器…')}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <SidebarTip label={<Kbd>⌘K</Kbd>} side="bottom">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-testid="sidebar-search-btn"
+                  className={cn('sidebar-search', CHROME_ROUND_BTN_CLS)}
+                  aria-label={t('搜索')}
+                  onClick={onSearch}
+                >
+                  <Search className={CHROME_ROUND_ICON_CLS} strokeWidth={STROKE} />
+                </Button>
+              </SidebarTip>
+
+              <SidebarTip label={t('新建项目')} side="bottom">
+                <Link
+                  to={newProjectTarget}
+                  data-testid="sidebar-new-top"
+                  aria-label={t('新建项目')}
+                  onPointerEnter={prefetchNewProjectRoute}
+                  onFocus={prefetchNewProjectRoute}
+                  className={cn(CHROME_ROUND_BTN_CLS, 'no-underline')}
+                >
+                  <Plus className={CHROME_ROUND_ICON_CLS} strokeWidth={STROKE} />
+                </Link>
+              </SidebarTip>
+            </div>
+          )}
+        </div>
+
+        {collapsed ? (
+          <nav
+            ref={navRef}
+            className={`flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 pt-1 pb-2 ${scrollFadeClassName()}`}
+          >
+            <SidebarTip label={t('Coordinator')} side="right">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-slot="sidebar-nav-row"
+                aria-label={t('Coordinator')}
+                aria-current={coordinatorActive ? 'page' : undefined}
+                onClick={() => navigate(coordinatorTarget)}
+                className={cn(
+                  'grid size-10 flex-none cursor-pointer place-items-center rounded-xl border-0 p-0',
+                  coordinatorActive
+                    ? 'bg-(--sidebar-active) text-foreground inset-ring-1 inset-ring-border hover:bg-(--sidebar-active)'
+                    : 'bg-transparent text-sidebar-ink hover:bg-sidebar-hover hover:text-foreground',
+                )}
+              >
+                <CoordinatorGlyph className="size-5" />
+              </Button>
+            </SidebarTip>
+            {railProjects.map((row) => {
+              const active = activeProject === row.id;
+              const nextSearch = new URLSearchParams(plain);
+              nextSearch.delete(PANE_PARAM);
+              nextSearch.delete('artifact');
+              nextSearch.delete('artifactName');
+              nextSearch.delete('artifactFrom');
+              nextSearch.set('project', row.id);
+              nextSearch.set('chat', '1');
+              return (
+                <SidebarTip key={row.id} label={row.name} side="right">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    data-slot="sidebar-project-row"
+                    aria-label={row.name}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => navigate({ pathname: '/app', search: `?${nextSearch}` })}
+                    className={cn(
+                      'grid size-10 flex-none cursor-pointer place-items-center rounded-xl border-0 p-0',
+                      active
+                        ? 'bg-(--sidebar-active) text-foreground inset-ring-1 inset-ring-border hover:bg-(--sidebar-active)'
+                        : 'bg-transparent text-sidebar-ink hover:bg-sidebar-hover hover:text-foreground',
+                    )}
+                  >
+                    <ProjectGlyph icon={row.icon} name={row.name} className="size-5 text-current" />
                   </Button>
                 </SidebarTip>
-                <SidebarTip label={t('新建项目')}>
-                  <Link
-                    to={newProjectTarget}
-                    aria-label={t('新建项目')}
-                    className={cn('grid place-items-center', SIDEBAR_ROW_ACTION, 'size-6', FOCUS)}
-                  >
-                    <Plus strokeWidth={STROKE} />
-                  </Link>
-                </SidebarTip>
-              </>
-            )
-          }
-        />
-        {archivedPage && projectsState === undefined && (
-          <div data-testid="sidebar-archived-page" className="flex flex-none flex-col">
-            <Separator className="mx-2 mt-3 w-auto" />
-            <div className="mx-2 pt-2.5">
-              <div className="flex h-7 items-center justify-between">
-                <div className="flex min-w-0 items-center gap-1">
-                  <h2 className="m-0 text-[calc(1.25rem*var(--type-scale))] leading-7 font-normal text-foreground">
-                    {t('已归档的项目')}
-                  </h2>
-                  <InfoTip info={t('已归档的项目和它们的对话会一直保留，取消归档就能放回列表。')} />
-                </div>
-                <ProjectFilterMenu
-                  filter={filter}
-                  onFilter={chooseFilter}
-                  className="size-7 bg-transparent pointer-coarse:-mr-2 [&_svg:not([class*=size-])]:size-5"
-                />
-              </div>
-            </div>
-            {archivedCount === 0 && (
-              <Empty
-                data-testid="sidebar-archived-empty"
-                className="flex-none items-start justify-start px-2 py-1 text-left text-meta text-content-secondary"
+              );
+            })}
+          </nav>
+        ) : (
+          <nav
+            ref={navRef}
+            className={`flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pt-1 pb-1 ${scrollFadeClassName()}`}
+          >
+            <SidebarNavRow
+              icon={<CoordinatorGlyph />}
+              label={t('Coordinator')}
+              largeIcon={!collapsed}
+              subtitle={previews?.get('coordinator') ?? null}
+              active={coordinatorActive}
+              onClick={() => navigate(coordinatorTarget)}
+            />
+            {projectsState === 'loading' && (
+              <div
+                data-testid="sidebar-projects-loading"
+                aria-busy="true"
+                className="flex min-h-26 flex-col gap-0.5"
               >
-                {t('没有已归档的项目')}
-              </Empty>
+                <span className="sr-only">{t('正在加载项目')}</span>
+                <DelayedGate active>
+                  {(['first', 'middle', 'last'] as const).map((place) => (
+                    <SidebarProjectRowSkeleton key={place} place={place} />
+                  ))}
+                </DelayedGate>
+              </div>
             )}
-            <div className="flex flex-col gap-0.5">{projectRows(archivedRows, true)}</div>
-          </div>
-        )}
-        {projectsState === 'loading' && (
-          <div
-            data-testid="sidebar-projects-loading"
-            aria-busy="true"
-            className="flex min-h-26 flex-col gap-0.5"
-          >
-            <span className="sr-only">{t('正在加载项目')}</span>
-            <DelayedGate active>
-              {(['first', 'middle', 'last'] as const).map((place) => (
-                <SidebarProjectRowSkeleton key={place} place={place} />
-              ))}
-            </DelayedGate>
-          </div>
-        )}
-        {projectsState === 'error' && (
-          <div
-            data-testid="sidebar-projects-error"
-            className="ml-5.5 flex items-center gap-2 py-1 pr-1 pl-2.5 text-meta text-content-secondary"
-          >
-            <span className="min-w-0 flex-1">{t('项目未能加载')}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-meta"
-              onClick={onRetryProjects}
-            >
-              {t('重试')}
-            </Button>
-          </div>
-        )}
-        {!archivedPage && projectRows(layout.ungrouped)}
-        {!archivedPage &&
-          layout.groups.map((group, index) => {
-            const expanded = !groupsCollapsed.has(group.name);
-            const previous = layout.groups[index - 1];
-            const spaced =
-              previous === undefined
-                ? ungroupedSpaced
-                : !groupsCollapsed.has(previous.name) && previous.projects.length > 0;
-            const groupWaiting = group.projects.some((row) => waiting.has(row.id));
-            return (
-              <div key={group.name} className="flex flex-col">
-                <GroupHeaderItem
-                  name={group.name}
-                  expanded={expanded}
-                  count={group.projects.length}
-                  waiting={groupWaiting ? waitingLabel : null}
-                  spaced={spaced}
-                  onToggle={() => toggleGroup(group.name)}
-                  actions={actions}
-                />
-                <Disclosure open={expanded} contentClassName="flex flex-col gap-0.5 pt-0.5">
-                  {projectRows(group.projects)}
+            {projectsState === 'error' && (
+              <div
+                data-testid="sidebar-projects-error"
+                className="ml-5.5 flex items-center gap-2 py-1 pr-1 pl-2.5 text-meta text-content-secondary"
+              >
+                <span className="min-w-0 flex-1">{t('项目未能加载')}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-meta"
+                  onClick={onRetryProjects}
+                >
+                  {t('重试')}
+                </Button>
+              </div>
+            )}
+            {layout.ungrouped.length > 0 && (
+              <div data-testid="sidebar-projects-list" className="flex flex-col gap-0.5">
+                {projectRows(layout.ungrouped)}
+              </div>
+            )}
+            {layout.groups.map((group, index) => {
+              const expanded = !groupsCollapsed.has(group.name);
+              const previous = layout.groups[index - 1];
+              const spaced =
+                previous === undefined
+                  ? ungroupedSpaced
+                  : !groupsCollapsed.has(previous.name) && previous.projects.length > 0;
+              return (
+                <div key={group.name} className="flex flex-col">
+                  <GroupHeaderItem
+                    name={group.name}
+                    expanded={expanded}
+                    count={group.projects.length}
+                    waiting={null}
+                    spaced={spaced}
+                    onToggle={() => toggleGroup(group.name)}
+                    actions={actions}
+                  />
+                  <Disclosure open={expanded} contentClassName="flex flex-col gap-0.5 pt-0.5">
+                    {projectRows(group.projects)}
+                  </Disclosure>
+                </div>
+              );
+            })}
+            {archivedRows.length > 0 && projectsState === undefined && (
+              <div data-testid="sidebar-archived-section" className="mt-2 flex flex-none flex-col">
+                <button
+                  type="button"
+                  data-testid="sidebar-archived-toggle"
+                  aria-expanded={archivedSectionOpen}
+                  onClick={toggleArchivedSection}
+                  className={cn(
+                    'flex h-7 w-full cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2 text-left text-caption font-medium text-content-tertiary hover:bg-sidebar-hover hover:text-content-secondary',
+                    FOCUS,
+                  )}
+                >
+                  <span>{t('已归档')}</span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className={cn(
+                      'size-3.5 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                      archivedSectionOpen && 'rotate-90',
+                    )}
+                    strokeWidth={STROKE}
+                  />
+                  {!archivedSectionOpen && (
+                    <span className="text-content-tertiary tabular-nums">
+                      {archivedRows.length}
+                    </span>
+                  )}
+                </button>
+                <Disclosure
+                  open={archivedSectionOpen}
+                  contentClassName="flex flex-col gap-0.5 pt-0.5"
+                >
+                  {projectRows(archivedRows, true)}
                 </Disclosure>
               </div>
-            );
-          })}
-      </nav>
+            )}
+          </nav>
+        )}
 
-      <div data-testid="sidebar-pinned" className="flex flex-none flex-col gap-0.5 px-2 pb-2">
-        <Link
-          data-testid="sidebar-schedules"
-          aria-current={schedulesActive ? 'page' : undefined}
-          className={cn(
-            SIDEBAR_FOOT_ROW,
-            schedulesActive && 'bg-(--sidebar-active) text-foreground hover:bg-(--sidebar-active)',
-          )}
-          to={{ pathname: '/app', search: `?${schedulesParams}` }}
-        >
-          <Clock className={ICON} strokeWidth={STROKE} />
-          {t('定时')}
-        </Link>
-        {archivedPage ? (
-          <Button
-            variant="ghost"
-            data-slot="sidebar-filter-back"
-            className={cn(SIDEBAR_FOOT_ROW, 'border-none font-normal dark:hover:bg-sidebar-hover')}
-            onClick={() => chooseFilter('active')}
+        {collapsed ? (
+          <div
+            data-testid="sidebar-footer"
+            className="flex flex-none flex-col items-center gap-1.5 px-2 pt-1 pb-3"
           >
-            <ChevronLeft className={ICON} strokeWidth={STROKE} />
-            {t('进行中')}
-          </Button>
+            <SidebarTip label={t('新建项目')} side="right">
+              <Link
+                to={newProjectTarget}
+                data-testid="sidebar-rail-new"
+                aria-label={t('新建项目')}
+                onPointerEnter={prefetchNewProjectRoute}
+                onFocus={prefetchNewProjectRoute}
+                className={`grid size-9 place-items-center rounded-xl text-sidebar-ink no-underline hover:bg-sidebar-hover hover:text-foreground ${FOCUS}`}
+              >
+                <Plus className={ICON} strokeWidth={STROKE} />
+              </Link>
+            </SidebarTip>
+            <SidebarTip label={<Kbd>⌘K</Kbd>} side="right">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-testid="sidebar-rail-search"
+                aria-label={t('搜索')}
+                onClick={onSearch}
+                className={`sidebar-search grid size-9 place-items-center rounded-xl text-sidebar-ink hover:bg-sidebar-hover hover:text-foreground ${FOCUS}`}
+              >
+                <Search className={ICON} strokeWidth={STROKE} />
+              </Button>
+            </SidebarTip>
+            <SidebarTip label={t('设置')} side="right">
+              <Link
+                to={settingsTarget}
+                data-testid="sidebar-settings"
+                aria-label={t('设置')}
+                onPointerEnter={() => {
+                  void import('../settings/settings-page.js');
+                  prefetchSettingsShell(qc, live ? teamId : undefined);
+                }}
+                onFocus={() => {
+                  void import('../settings/settings-page.js');
+                  prefetchSettingsShell(qc, live ? teamId : undefined);
+                }}
+                className={`grid size-9 place-items-center rounded-xl text-sidebar-ink no-underline hover:bg-sidebar-hover hover:text-foreground ${FOCUS}`}
+              >
+                <Settings className={ICON} strokeWidth={STROKE} />
+              </Link>
+            </SidebarTip>
+            <SidebarAccount compact onSearch={onSearch} onFeedback={() => setFeedbackOpen(true)} />
+          </div>
         ) : (
-          <>
-            <Link
-              data-slot="sidebar-new-project"
-              className={SIDEBAR_FOOT_ROW}
-              to={newProjectTarget}
-              onPointerEnter={prefetchNewProjectRoute}
-              onFocus={prefetchNewProjectRoute}
-            >
-              <Plus className={ICON} strokeWidth={STROKE} />
-              {t('新建项目')}
-            </Link>
-            <Button
-              variant="ghost"
-              data-slot="sidebar-archived-entry"
-              className={cn(
-                SIDEBAR_FOOT_ROW,
-                'border-none font-normal dark:hover:bg-sidebar-hover',
-              )}
-              onClick={() => chooseFilter('archived')}
-            >
-              <Archive className={ICON} strokeWidth={STROKE} />
-              {archivedLabel}
-            </Button>
-          </>
+          <div
+            data-testid="sidebar-footer"
+            className="flex h-13 flex-none items-center gap-1 px-2.5 pb-1"
+          >
+            <div className="flex min-w-0 flex-1 items-center">
+              <SidebarAccount onSearch={onSearch} onFeedback={() => setFeedbackOpen(true)} />
+            </div>
+            <div className="flex flex-none items-center gap-0.5">
+              <WebDeployRefreshButton iconClassName={ICON} idleClassName={ICON_BTN} />
+              <DesktopUpdateButton iconClassName={ICON} idleClassName={ICON_BTN} />
+              <FooterIcon
+                label={t('设置')}
+                testId="sidebar-settings"
+                to={settingsTarget}
+                onIntent={() => {
+                  void import('../settings/settings-page.js');
+                  prefetchSettingsShell(qc, live ? teamId : undefined);
+                }}
+              >
+                <Settings className={ICON} strokeWidth={STROKE} />
+              </FooterIcon>
+            </div>
+          </div>
         )}
       </div>
 
-      <div
-        data-testid="sidebar-footer"
-        className="flex h-14 flex-none items-center gap-1 border-t border-border pr-2 pl-1"
-      >
-        <div className="flex min-w-0 flex-1 items-center">
-          <SidebarAccount />
-        </div>
-        <div className="flex flex-none items-center gap-0.5">
-          <WebDeployRefreshButton iconClassName={ICON} idleClassName={ICON_BTN} />
-          <DesktopUpdateButton iconClassName={ICON} idleClassName={ICON_BTN} />
-          <SidebarTip label={t('反馈')} side="top">
-            <Button
-              variant="ghost"
-              className={ICON_BTN}
-              aria-label={t('反馈')}
-              data-testid="sidebar-feedback"
-              onClick={() => setFeedbackOpen(true)}
-            >
-              <Flag className={ICON} strokeWidth={STROKE} />
-            </Button>
-          </SidebarTip>
-          <FooterIcon
-            label={t('用量')}
-            testId="sidebar-usage"
-            to={usageTarget}
-            onIntent={() => prefetchUsageRoute(qc, live ? teamId : undefined)}
-          >
-            <ChartNoAxesColumn className={ICON} strokeWidth={STROKE} />
-          </FooterIcon>
-          <FooterIcon
-            label={t('设置')}
-            testId="sidebar-settings"
-            to={settingsTarget}
-            onIntent={() => prefetchSettingsShell(qc, live ? teamId : undefined)}
-          >
-            <Settings className={ICON} strokeWidth={STROKE} />
-          </FooterIcon>
-        </div>
-      </div>
-      <ChiefMemoryDialog
-        open={memoryOpen || memoriesParamOpen}
-        initialMemoryId={memoryIdParam}
-        onClose={() => {
-          setMemoryOpen(false);
-          if (memoriesParamOpen || memoryIdParam !== null) {
-            const next = new URLSearchParams(search);
-            next.delete('memories');
-            next.delete('memoryId');
-            const qs = next.toString();
-            navigate({ pathname, search: qs === '' ? '' : `?${qs}` }, { replace: true });
+      <hr
+        aria-orientation="vertical"
+        aria-label={t('拖动调宽')}
+        aria-valuemin={SIDEBAR_RAIL_W}
+        aria-valuemax={SIDEBAR_MAX_W}
+        aria-valuenow={collapsed ? SIDEBAR_RAIL_W : sidebarWidth}
+        tabIndex={0}
+        data-testid="sidebar-resize-handle"
+        onPointerDown={onSidebarResizeDown}
+        onPointerMove={onSidebarResizeMove}
+        onPointerUp={onSidebarResizeEnd}
+        onPointerCancel={onSidebarResizeEnd}
+        onDoubleClick={() => {
+          if (collapsed) {
+            triggerRailExpand();
+            return;
           }
+          triggerSnapTransition();
+          sidebarWidthRef.current = SIDEBAR_DEFAULT_W;
+          setSidebarWidth(SIDEBAR_DEFAULT_W);
+          safeSetItem(SIDEBAR_W_KEY, String(SIDEBAR_DEFAULT_W));
         }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          if (collapsed) {
+            if (event.key === 'ArrowRight') triggerRailExpand();
+            return;
+          }
+          if (event.key === 'ArrowLeft' && sidebarWidthRef.current <= SIDEBAR_MIN_W) {
+            triggerSnapTransition();
+            applyCollapsedChange(true);
+            return;
+          }
+          const delta = event.key === 'ArrowRight' ? 16 : -16;
+          const next = Math.min(
+            SIDEBAR_MAX_W,
+            Math.max(SIDEBAR_MIN_W, sidebarWidthRef.current + delta),
+          );
+          sidebarWidthRef.current = next;
+          setSidebarWidth(next);
+          safeSetItem(SIDEBAR_W_KEY, String(next));
+        }}
+        className="absolute inset-y-0 -right-1.5 z-30 m-0 h-auto w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 outline-none after:absolute after:inset-y-0 after:left-[5px] after:w-0.5 after:bg-transparent focus-visible:after:bg-(--focus-ring)"
       />
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} route={pathname} />
     </aside>

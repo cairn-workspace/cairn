@@ -49,7 +49,7 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            'z-(--z-dialog) flex w-72 origin-(--transform-origin) flex-col gap-2 rounded-(--radius-popover) bg-popover p-2.5 text-ui text-popover-foreground shadow-(--shadow-popover) outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+            'z-(--z-dialog) flex w-72 origin-(--transform-origin) flex-col gap-2 rounded-(--radius-popover) bg-popover p-2.5 text-ui text-popover-foreground shadow-(--shadow-popover) outline-hidden duration-110 ease-(--ease-dusk-out) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-96 data-closed:animate-out data-closed:duration-75 data-closed:fade-out-0 data-closed:zoom-out-97',
             className,
           )}
           {...props}

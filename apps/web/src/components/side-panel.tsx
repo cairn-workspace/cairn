@@ -69,7 +69,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function useSidePanelWidth(): number {
+export function useSidePanelWidth(): number {
   return useSyncExternalStore(subscribe, currentWidth, () => PANEL_WIDTH_DEFAULT);
 }
 
@@ -80,9 +80,11 @@ function useViewportWidth(): number {
 function ResizeHandle({
   width,
   panelRef,
+  onResizeWidth,
 }: {
   width: number;
   panelRef: { current: HTMLElement | null };
+  onResizeWidth?: ((next: number) => void) | undefined;
 }) {
   const { t } = useI18n();
   const drag = useRef<Drag | null>(null);
@@ -91,10 +93,20 @@ function ResizeHandle({
   const setLiveWidth = (next: number | null) => {
     const panel = panelRef.current;
     if (panel == null) return;
-    if (next === null) delete panel.dataset.resizing;
-    else panel.dataset.resizing = '';
+    const slot = panel.closest<HTMLElement>('[data-slot="docked-panel-slot"]');
+    if (next === null) {
+      delete panel.dataset.resizing;
+      if (slot !== null) delete slot.dataset.resizing;
+    } else {
+      panel.dataset.resizing = '';
+      if (slot !== null) slot.dataset.resizing = '';
+    }
     const shown = next === null ? width : clampPanelWidth(next, viewportWidth());
     panel.style.setProperty('--side-panel-w', `${shown}px`);
+    if (slot !== null && next !== null) {
+      slot.style.width = `${shown}px`;
+      slot.style.setProperty('--dock-inner-w', `${shown}px`);
+    }
     handleRef.current?.setAttribute('aria-valuenow', String(shown));
   };
   const setDragCursor = (active: boolean) => {
@@ -147,7 +159,10 @@ function ResizeHandle({
     if (ended.moved) {
       setLiveWidth(ended.to);
       delete panelRef.current?.dataset.resizing;
+      const slot = panelRef.current?.closest<HTMLElement>('[data-slot="docked-panel-slot"]');
+      if (slot != null) delete slot.dataset.resizing;
       commitWidth(ended.to);
+      onResizeWidth?.(ended.to);
     } else {
       setLiveWidth(null);
     }
@@ -168,7 +183,10 @@ function ResizeHandle({
       handle.releasePointerCapture(active.pointerId);
     setLiveWidth(next);
     delete panelRef.current?.dataset.resizing;
+    const slot = panelRef.current?.closest<HTMLElement>('[data-slot="docked-panel-slot"]');
+    if (slot != null) delete slot.dataset.resizing;
     commitWidth(next);
+    onResizeWidth?.(next);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLHRElement>) => {
     const next =
@@ -268,6 +286,8 @@ export function SidePanel({
   fullWidth = false,
   hidden = false,
   preferredWidth,
+  overrideWidth,
+  onResizeWidth,
   testId,
   children,
 }: {
@@ -282,6 +302,8 @@ export function SidePanel({
   fullWidth?: boolean;
   hidden?: boolean;
   preferredWidth?: number;
+  overrideWidth?: number;
+  onResizeWidth?: (next: number) => void;
   testId?: string;
   children: ReactNode;
 }) {
@@ -290,9 +312,11 @@ export function SidePanel({
   const hasSavedWidth =
     widthCommitted || (safeLocalStorage()?.getItem(PANEL_WIDTH_STORAGE_KEY) ?? null) !== null;
   const baseWidth =
-    hasSavedWidth || preferredWidth === undefined
-      ? committedWidth
-      : Math.max(committedWidth, preferredWidth);
+    overrideWidth !== undefined
+      ? overrideWidth
+      : hasSavedWidth || preferredWidth === undefined
+        ? committedWidth
+        : Math.max(committedWidth, preferredWidth);
   const width = clampPanelWidth(baseWidth, viewport);
   const [node, setNode] = useState<HTMLElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
@@ -357,7 +381,9 @@ export function SidePanel({
           hidden && 'hidden',
         )}
       >
-        {!expanded && <ResizeHandle width={width} panelRef={asideRef} />}
+        {!expanded && (
+          <ResizeHandle width={width} panelRef={asideRef} onResizeWidth={onResizeWidth} />
+        )}
         {children}
       </aside>
     </>

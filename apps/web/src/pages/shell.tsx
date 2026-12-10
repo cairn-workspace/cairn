@@ -8,7 +8,7 @@ import type { FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 
 export const SHEET_PANEL =
-  'relative isolate flex min-w-0 flex-1 overflow-hidden border-l border-border bg-background max-[640px]:border-0';
+  'relative isolate flex min-w-0 flex-1 overflow-hidden border-0 bg-background';
 
 export interface SettingsBreadcrumbTail {
   label: string;

@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import { type RouteObject, useLocation, useNavigate, useRoutes } from 'react-router';
 import { useLiveData } from '../api/provider.js';
@@ -20,6 +21,7 @@ import { useDesktopMenu } from '../desktop-shell.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { scheduleWorkbenchChunkWarmup } from '../lib/route-prefetch.js';
 import { isEditableTarget } from '../overlay/hotkeys.js';
 import { RouteDialogCloseProvider } from '../overlay/route-dialog.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
@@ -159,6 +161,32 @@ export function ChiefRoot({
     [surface, pendingQuestions],
   );
   const dialogMeta = routeDialogFallbackMeta(routeLocation.pathname, t);
+  const [closingSettingsSection, setClosingSettingsSection] = useState<string | null>(null);
+  const lastSettingsSectionRef = useRef<string | null>(settings.section);
+  if (settings.section !== null) {
+    lastSettingsSectionRef.current = settings.section;
+  }
+  useLayoutEffect(() => {
+    if (settings.section !== null || dialog !== null) {
+      if (dialog !== null) lastSettingsSectionRef.current = null;
+      setClosingSettingsSection(null);
+      return;
+    }
+    const prev = lastSettingsSectionRef.current;
+    if (prev === null) return;
+    lastSettingsSectionRef.current = null;
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return;
+    setClosingSettingsSection(prev);
+    const timer = window.setTimeout(() => setClosingSettingsSection(null), 105);
+    return () => window.clearTimeout(timer);
+  }, [dialog, settings.section]);
+  useEffect(() => {
+    return scheduleWorkbenchChunkWarmup();
+  }, []);
+  const renderedSettingsSection = settings.section ?? closingSettingsSection;
   return (
     <ChiefRootContext.Provider value={api}>
       <RemoteUpdateToasts />
@@ -166,9 +194,9 @@ export function ChiefRoot({
         <div className="contents" inert={settings.open}>
           <Suspense fallback={<DelayedRouteFrame />}>{page}</Suspense>
         </div>
-        {settings.section !== null ? (
+        {renderedSettingsSection !== null ? (
           <SubtreeErrorBoundary
-            resetKey={settings.section}
+            resetKey={renderedSettingsSection}
             frame={(fallback) => (
               <DialogShell title={t('设置')} size="m" onClose={settings.close}>
                 {fallback}
@@ -185,7 +213,11 @@ export function ChiefRoot({
                 />
               }
             >
-              <SettingsDialog section={settings.section} onClose={settings.close} />
+              <SettingsDialog
+                open={settings.section !== null}
+                section={renderedSettingsSection}
+                onClose={settings.close}
+              />
             </Suspense>
           </SubtreeErrorBoundary>
         ) : (

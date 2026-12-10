@@ -317,7 +317,7 @@
   }
 
   .composer [data-compose-target]:focus-visible {
-    outline: none;
+    outline: 0;
   }
 
   :root
@@ -589,13 +589,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 @keyframes message-enter {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.93);
+    transform: translateY(8px) scale(0.975);
   }
 }
 
 @utility message-enter {
   transform-origin: bottom right;
-  animation: message-enter 160ms var(--ease-out-expo) both;
+  animation: message-enter 200ms var(--ease-dusk-out) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
@@ -604,13 +604,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 @keyframes reply-enter {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.96);
+    transform: translateY(10px) scale(0.985);
   }
 }
 
 @utility reply-enter {
   transform-origin: top left;
-  animation: reply-enter 240ms var(--ease-out-expo) both;
+  animation: reply-enter 240ms var(--ease-out-strong) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
@@ -1238,7 +1238,7 @@ html:not(.light)
 }
 
 :is([data-slot="message-scroller"], [data-trace-card], [data-slot="trace"], .chat-interactions)
-  :is(button, a, [role="button"]),
+  :is(button, a, [role="button"]):not(.chat-head-pill, .panel-round-btn),
 .chat-interaction {
   box-shadow: none;
   transition-duration: 0s;

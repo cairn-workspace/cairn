@@ -95,7 +95,7 @@ export interface ChiefSurface {
     projectId: string | null,
     designCommentIds?: readonly string[],
   ) => void | Promise<void>;
-  onRewind?: (messageId: string) => void;
+  onRewind?: (messageId: string) => void | Promise<unknown>;
   onRetryGreeting?: () => void;
   onAnswerQuestion?: (input: {
     requestId: string;
@@ -202,12 +202,12 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const userId = useSession(live).data?.id;
   const mutations = useApiMutations(teamId);
 
-  const chief = fixture.chief;
+  const { pathname, search } = useLocation();
+  const activeFixture = fixture;
+  const chief = activeFixture.chief;
   useLayoutEffect(() => {
     ensureGestureKeys();
   }, []);
-
-  const { pathname, search } = useLocation();
   const place = placeOf(pathname, search);
   const [pinned, setPinned] = useState<{ threadId: string; place: string } | null>(null);
   const [deepMissing, setDeepMissing] = useState<{ threadId: string; place: string } | null>(null);
@@ -549,7 +549,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     : undefined;
 
   const fixtureChief = chief ?? chiefDefault;
-  const fixtureChannel = channel === null ? null : fixture.chiefChannels?.[channel];
+  const fixtureChannel = channel === null ? null : activeFixture.chiefChannels?.[channel];
   const fixtureData = useMemo(
     () =>
       channel === null
@@ -573,10 +573,10 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const liveUnread = live
     ? (notificationsQ.data?.unreadThreadIds ?? []).filter((id) => id.startsWith('chief-')).length
     : 0;
-  const chiefUnread = live ? liveUnread : (fixture.chiefUnread ?? 0);
+  const chiefUnread = live ? liveUnread : (activeFixture.chiefUnread ?? 0);
   const chiefBusy = live
     ? liveThreads.some((thread) => thread.activeRun != null)
-    : fixture.chiefBusy === true;
+    : activeFixture.chiefBusy === true;
   const chiefFresh =
     !live ||
     activeThread === null ||

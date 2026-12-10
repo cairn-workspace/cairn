@@ -1,48 +1,108 @@
-import { ListChecks, MessageSquareWarning, PackageCheck, Plus, ScrollText } from 'lucide-react';
+import { cn } from 'cn';
 import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  MessageSquareWarning,
+  Pencil,
+  Plus,
+  ScrollText,
+  X,
+} from 'lucide-react';
+import {
+  type CSSProperties,
   type ReactNode,
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { useApiMutations, useProjects } from '../api/hooks.js';
+import { useThreadModelControl } from '../api/conversation-model.js';
+import { useApiMutations, useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import {
   ChiefConversation,
   ChiefScrollProvider,
   useMentionGroups,
 } from '../chief/chief-conversation.js';
-import { ChiefStatusMark, CoordinatorGlyph } from '../chief/chief-status-mark.js';
+import {
+  ChiefStatusMark,
+  CoordinatorGlyph,
+  setCoordinatorIcon,
+  useCoordinatorIcon,
+} from '../chief/chief-status-mark.js';
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
+import { useComposerModel } from '../chief/composer-model-chip.js';
 import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
+import { memoriesByLayer } from '../chief/memory-list.js';
 import { MemoryPanel } from '../chief/memory-panel.js';
 import { QuestionScopeContext } from '../chief/question-pending.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
-import { IconTooltip } from '../components/icon-tooltip.js';
+import {
+  CHROME_ROUND_BTN_CLS,
+  CHROME_ROUND_ICON_CLS,
+  IconTooltip,
+} from '../components/icon-tooltip.js';
+import { ListCard } from '../components/list-card.js';
 import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
-import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
+import { ProjectGlyph } from '../components/shell/sidebar-project.js';
+import {
+  SidePanel,
+  SidePanelHead,
+  SidePanelTitle,
+  useSidePanelWidth,
+} from '../components/side-panel.js';
 import { resolveSidePanelLayout } from '../components/side-panel-width.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
-import { toastError } from '../components/ui/toaster.js';
+import {
+  DIALOG_PRIMARY_BUTTON,
+  DIALOG_TEXT_BUTTON,
+  DialogShell,
+} from '../components/ui/dialog-shell.js';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu.js';
+import { Input } from '../components/ui/input.js';
+import { toastError, toastSuccess } from '../components/ui/toaster.js';
+import {
+  fixtureProjects as listFixtureProjects,
+  setFixtureProjectArchived,
+  setFixtureProjectGroup,
+  useFixtureArchiveEdits,
+  useFixtureGroupEdits,
+} from '../fixtures/project-archive-edits.js';
 import type { ChiefStreamItem, MachineRow, TodoRecord } from '../fixtures/records.js';
+import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import {
+  prefetchProjectSettingsRoute,
+  prefetchRunTraceRoute,
+  prefetchSettingsShell,
+  scheduleWorkbenchChunkWarmup,
+} from '../lib/route-prefetch.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import type { TraceScope } from '../runs/run-items.js';
 import { useRunTrace } from '../runs/run-trace-api.js';
 import { TRACE_NONE, useTraceNav } from '../runs/trace-nav.js';
+import { settingsHref } from '../settings/settings-href.js';
+import { toastArchived } from './archive-toast.js';
 import {
   ARCHIVED_PROJECT_WRITE_REASON,
   ArchivedProjectBar,
@@ -55,7 +115,12 @@ import {
   artifactTargetOf,
   withArtifact,
 } from './artifact/artifact-route.js';
-import { BrowserGlobeButton, BrowserPane, useAgentBrowser, useBrowserDot } from './browser-pane.js';
+import {
+  BrowserGlobeButton,
+  InlineBrowserSection,
+  useAgentBrowser,
+  useBrowserDot,
+} from './browser-pane.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
 import { MachineChip, MachinesPanel } from './machines-panel.js';
@@ -71,18 +136,19 @@ import { composeRequest } from './open-composer.js';
 import { OpenTaskContext } from './open-task-context.js';
 import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
+import { ProjectIconPicker } from './project-icon-picker.js';
 import { SetupPrompt, useSetupStep } from './setup-prompt.js';
 import {
-  availableSidePanelPanes,
   SIDE_PANEL_PANES,
   type SidePanelLifecycleContext,
   type SidePanelPane,
 } from './side-panel-panes.js';
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
-import { SidePanelLauncher, SidePanelTabBar } from './side-panel-tab-bar.js';
+import { SidePanelTabBar } from './side-panel-tab-bar.js';
 import { channelIdentityLabel, useSidebarRailed } from './sidebar-state.js';
 import { TasksPaneBody } from './task-stream-view.js';
 import { resolveTargetProjectId } from './tasks-add-model.js';
+import { TasksScheduleList } from './tasks-schedule-list.js';
 import {
   needsYouBadge,
   type QuestionTarget,
@@ -214,6 +280,112 @@ function PanelBoundary({
   );
 }
 
+function DockedPanelSlideSlot({
+  open,
+  wide,
+  maximized,
+  fullWidth,
+  targetWidth,
+  children,
+}: {
+  open: boolean;
+  wide: boolean;
+  maximized: boolean;
+  fullWidth: boolean;
+  targetWidth: number;
+  children: ReactNode;
+}) {
+  const dockedAnimatable = wide && !maximized && !fullWidth;
+  const [mounted, setMounted] = useState(open);
+  const [settledOpen, setSettledOpen] = useState(open);
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const shownWidthRef = useRef<number | null>(null);
+  const instantRef = useRef(open);
+  const lastChildrenRef = useRef<ReactNode>(children);
+  if (open && children !== null && children !== false) {
+    lastChildrenRef.current = children;
+  }
+  if (open && !mounted && dockedAnimatable) {
+    setMounted(true);
+  }
+
+  useLayoutEffect(() => {
+    if (!dockedAnimatable) return;
+    const el = slotRef.current;
+    if (!el || el.dataset.resizing !== undefined) return;
+    if (instantRef.current) {
+      instantRef.current = false;
+      el.style.width = `${targetWidth}px`;
+      shownWidthRef.current = targetWidth;
+      return;
+    }
+    if (
+      open &&
+      shownWidthRef.current !== null &&
+      shownWidthRef.current !== targetWidth &&
+      el.style.width === `${shownWidthRef.current}px`
+    ) {
+      const widenFrame = requestAnimationFrame(() => {
+        el.style.width = `${targetWidth}px`;
+        shownWidthRef.current = targetWidth;
+      });
+      return () => cancelAnimationFrame(widenFrame);
+    }
+    if (open && el.style.width !== `${targetWidth}px`) {
+      el.style.width = '0px';
+      void el.offsetWidth;
+    }
+    const frame = requestAnimationFrame(() => {
+      el.style.width = `${open ? targetWidth : 0}px`;
+      shownWidthRef.current = open ? targetWidth : null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, mounted, targetWidth, dockedAnimatable]);
+
+  useEffect(() => {
+    if (!dockedAnimatable) {
+      setMounted(open);
+      setSettledOpen(open);
+      return;
+    }
+    if (open) {
+      const timer = window.setTimeout(() => setSettledOpen(true), 340);
+      return () => window.clearTimeout(timer);
+    }
+    setSettledOpen(false);
+    const timer = window.setTimeout(() => setMounted(false), 350);
+    return () => window.clearTimeout(timer);
+  }, [open, dockedAnimatable]);
+
+  if (!dockedAnimatable) {
+    return open ? children : null;
+  }
+  if (!mounted && !open) return null;
+
+  const content = open ? children : lastChildrenRef.current;
+  return (
+    <div
+      ref={slotRef}
+      data-slot="docked-panel-slot"
+      data-panel-state={open ? 'open' : 'closing'}
+      aria-hidden={!open || undefined}
+      inert={!open || undefined}
+      style={{ '--dock-inner-w': `${targetWidth}px` } as CSSProperties}
+      className={cn(
+        'relative flex h-full w-0 flex-none',
+        open && settledOpen ? 'overflow-visible' : 'overflow-hidden',
+      )}
+    >
+      <div
+        data-slot="docked-panel-inner"
+        className="absolute inset-y-0 left-0 flex h-full w-(--dock-inner-w) min-w-(--dock-inner-w)"
+      >
+        {content}
+      </div>
+    </div>
+  );
+}
+
 export function HomeC({
   surface,
   todos,
@@ -223,7 +395,7 @@ export function HomeC({
   projectName,
   banner,
   waitNotice,
-  machines,
+  machines = [],
   coordinatorMachineId = null,
   defaultMachineId = null,
   machinesQuery,
@@ -240,6 +412,7 @@ export function HomeC({
   const location = useLocation();
   const composeAt = composeRequest(location.state);
   const [searchParams, setSearchParams] = useSearchParams();
+  const dockedBaseWidth = useSidePanelWidth();
   const urlPane = paneOf(searchParams.get(PANE_PARAM));
   const urlArtifact = artifactTargetOf(searchParams);
   const convKey = conversationPanelKey(projectId);
@@ -292,8 +465,12 @@ export function HomeC({
     prevArtifactKeyRef.current = null;
   }
   const trace = useTraceNav();
-  const { createTodo } = useApiMutations(teamId);
-  const projectsQuery = useProjects(teamId, live);
+  const { createTodo, patchProject, setProjectArchived } = useApiMutations(teamId);
+  const projectsQuery = useProjects(teamId, live, { includeArchived: true });
+  const memoriesQuery = useMemories(teamId, live);
+  const archiveEdits = useFixtureArchiveEdits();
+  const groupEdits = useFixtureGroupEdits();
+  useEffect(() => scheduleWorkbenchChunkWarmup(), []);
   const mentionGroups = useMentionGroups();
   const liveSetupStep = useSetupStep();
   const setupStep = archived === null ? liveSetupStep : null;
@@ -388,18 +565,6 @@ export function HomeC({
   const { chiefData } = surface;
   const chiefThreadId = chiefData.threadId ?? null;
   const agentBrowser = useAgentBrowser();
-  const availabilityCtx = useMemo(
-    () => ({
-      hasBrowser: agentBrowser !== null,
-      hasTrace: chiefThreadId !== null || !live,
-      hasFiles: convPanel.files.length > 0 || urlArtifact !== null,
-    }),
-    [agentBrowser, chiefThreadId, live, convPanel.files.length, urlArtifact],
-  );
-  const launchablePanes = useMemo(
-    () => availableSidePanelPanes(availabilityCtx),
-    [availabilityCtx],
-  );
   const lifecycleCtx = useMemo<SidePanelLifecycleContext>(
     () => ({
       teamId,
@@ -485,7 +650,18 @@ export function HomeC({
       }
       return;
     }
-    if (prev.search !== location.search && sidePanelStore.isShown()) {
+    const stripOverlayParams = (raw: string) => {
+      const p = new URLSearchParams(raw);
+      p.delete('trace');
+      p.delete('run');
+      p.delete('step');
+      p.delete('jump');
+      return p.toString();
+    };
+    if (
+      stripOverlayParams(prev.search) !== stripOverlayParams(location.search) &&
+      sidePanelStore.isShown()
+    ) {
       sidePanelStore.collapse();
     }
   }, [convKey, location.search, urlArtifact, urlPane, lifecycleCtx, navigateToPanelState]);
@@ -767,102 +943,124 @@ export function HomeC({
         onToggle={() => togglePane('browser')}
       />
     );
+  const coordinatorIcon = useCoordinatorIcon();
+  const activeLiveProject =
+    projectId === null
+      ? null
+      : ((projectsQuery.data ?? []).find((item) => item.id === projectId) ?? null);
+  const activeProjectIcon = live
+    ? activeLiveProject?.icon
+    : projectId === null
+      ? null
+      : resolveScenario(searchParams).projectAvatars?.[projectId]?.icon;
+  const activeIdentityName = projectName ?? t('Coordinator');
+  const [renamingHero, setRenamingHero] = useState<string | null>(null);
+  const renamingProjectRef = useRef<{ id: string; originalName: string } | null>(null);
+  const [isBrowserWide, setIsBrowserWide] = useState(false);
+  const [customRestWidth, setCustomRestWidth] = useState<number>(360);
+  const [customWideWidth, setCustomWideWidth] = useState<number | null>(null);
+  const [advancedExtraPage, setAdvancedExtraPage] = useState<'schedules' | 'memory-detail' | null>(
+    () =>
+      searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null
+        ? 'memory-detail'
+        : searchParams.get('tab') === 'scheduled'
+          ? 'schedules'
+          : null,
+  );
+  const [advancedNavMotion, setAdvancedNavMotion] = useState<'push' | 'pop' | null>(null);
+  const [newGroupDialogOpen, setNewGroupDialogOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  useEffect(() => {
+    if (searchParams.get('memories') === '1' || searchParams.get('memoryId') !== null) {
+      setAdvancedExtraPage('memory-detail');
+      setAdvancedNavMotion('push');
+      if (activePane !== 'memory') {
+        openSidePane('memory');
+      }
+    } else if (searchParams.get('tab') === 'scheduled') {
+      setAdvancedExtraPage('schedules');
+      if (activePane !== 'memory') {
+        openSidePane('memory');
+      }
+    }
+  }, [searchParams, activePane, openSidePane]);
+  const toggleBrowserWide = () => {
+    setCustomWideWidth(null);
+    setIsBrowserWide((prev) => !prev);
+  };
+  const lastDrawerPaneRef = useRef<WorkPane>('tasks');
+  if (activePane !== null && activePane !== 'artifact') {
+    lastDrawerPaneRef.current = activePane;
+  }
+  const toggleRightDrawer = () => {
+    if (sidePanelVisible && activePane !== 'artifact') {
+      collapsePanel();
+      return;
+    }
+    openSidePane(lastDrawerPaneRef.current);
+  };
+
   const paneButtons = narrow ? (
     heading
   ) : (
     <header
       data-testid="home-c-pane-buttons"
-      className="relative z-10 flex h-12 flex-none items-center justify-end gap-1 pr-3.5 pl-(--head-inset) [--head-inset:1.25rem] in-data-[chat-top=under-header]:pointer-events-none in-data-[chat-top=under-header]:-mb-12 in-data-[chat-top=under-header]:*:pointer-events-auto"
+      className="chat-top-fade relative z-20 flex h-15 flex-none items-center justify-center px-5 pt-2.5 pb-2.5 in-data-[chat-top=under-header]:pointer-events-none in-data-[chat-top=under-header]:-mb-15 in-data-[chat-top=under-header]:*:pointer-events-auto"
     >
       {heading}
-      {desktopChannelIdentity !== null && (
+      <button
+        type="button"
+        data-testid="chat-head-pill"
+        aria-expanded={sidePanelVisible && activePane !== 'artifact'}
+        aria-label={sidePanelVisible && activePane !== 'artifact' ? t('收起面板') : t('展开面板')}
+        onClick={toggleRightDrawer}
+        className="chat-head-pill relative isolate mx-auto flex h-10 min-w-0 max-w-80 cursor-pointer items-center gap-2 rounded-full border-0 bg-(--chrome-pill-fill) py-1.5 pr-3.5 pl-2 text-foreground [box-shadow:var(--shadow-head-pill)] focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none"
+      >
+        <span className="relative grid size-6 flex-none place-items-center rounded-full bg-(--hover-1) text-foreground">
+          {projectId === null ? (
+            <CoordinatorGlyph className="size-4 text-foreground" />
+          ) : (
+            <ProjectGlyph
+              icon={activeProjectIcon}
+              name={projectName ?? undefined}
+              className="size-3.5 text-foreground"
+            />
+          )}
+        </span>
         <span
           data-testid="channel-identity"
-          className="pointer-events-none! mr-auto flex min-w-0 max-w-[calc(50%+(0.875rem-var(--head-inset))/2-2rem)] select-none items-center gap-1.5 pl-8 text-ui font-medium text-content-secondary"
+          className="min-w-0 truncate text-ui leading-5 font-medium text-foreground"
         >
-          {projectName === null && (
-            <CoordinatorGlyph className="size-4 flex-none text-content-tertiary" />
-          )}
-          <span className="truncate">{desktopChannelIdentity}</span>
+          {desktopChannelIdentity ?? activeIdentityName}
         </span>
-      )}
-      <IconTooltip
-        label={badge > 0 ? t('任务，{n} 件等你', { n: badge }) : t('任务')}
-        side="bottom"
-        trigger={
-          <Button
-            variant="ghost"
-            size="icon"
-            data-testid="tasks-toggle"
-            aria-pressed={pane === 'tasks' && paneShown}
-            onClick={() => togglePane('tasks')}
-            className="relative text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground"
-          />
-        }
-      >
-        <ListChecks aria-hidden="true" />
-        {badge > 0 && (
-          <>
-            <span
-              aria-hidden="true"
-              data-slot="needs-you-dot"
-              className="absolute top-1 right-1 size-1.75 rounded-full bg-(--count-badge)"
-            />
-            <span data-testid="tasks-badge" className="sr-only">
-              {badge}
-            </span>
-          </>
-        )}
-      </IconTooltip>
-      <IconTooltip
-        label={t('成果')}
-        side="bottom"
-        trigger={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-pressed={pane === 'made'}
-            onClick={() => togglePane('made')}
-            className="text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground"
-          />
-        }
-      >
-        <PackageCheck aria-hidden="true" />
-      </IconTooltip>
-      {browserGlobe(false)}
-      <IconTooltip
-        label={traceProblems > 0 ? t('运行记录，{n} 条异常', { n: traceProblems }) : t('运行记录')}
-        side="bottom"
-        trigger={
-          <Button
-            variant="ghost"
-            size="icon"
-            data-testid="trace-toggle"
-            aria-pressed={tracing}
-            onClick={() => (tracing ? trace.close() : openTrace())}
-            className="relative text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground"
-          />
-        }
-      >
-        <ScrollText aria-hidden="true" />
-        {traceProblems > 0 && (
-          <>
-            <span
-              aria-hidden="true"
-              data-slot="trace-problem-dot"
-              className="absolute top-1 right-1 size-1.75 rounded-full bg-destructive"
-            />
+      </button>
+      {!sidePanelVisible && traceProblems > 0 && (
+        <div className="absolute top-1/2 right-3.5 flex -translate-y-1/2 items-center gap-2">
+          <IconTooltip
+            label={t('运行记录，{n} 条异常', { n: traceProblems })}
+            side="bottom"
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                data-testid="trace-toggle"
+                aria-label={t('运行记录')}
+                aria-pressed={tracing}
+                onPointerEnter={prefetchRunTraceRoute}
+                onFocus={prefetchRunTraceRoute}
+                onClick={() => (tracing ? trace.close() : openTrace())}
+                className={CHROME_ROUND_BTN_CLS}
+              />
+            }
+          >
+            <ScrollText aria-hidden="true" className={CHROME_ROUND_ICON_CLS} strokeWidth={1.75} />
             <span data-testid="trace-badge" className="sr-only">
               {traceProblems}
             </span>
-          </>
-        )}
-      </IconTooltip>
-      <MachineChip
-        machines={computers}
-        open={pane === 'machines'}
-        onToggle={() => togglePane('machines')}
-      />
+          </IconTooltip>
+        </div>
+      )}
     </header>
   );
 
@@ -903,7 +1101,12 @@ export function HomeC({
   const memoryProject =
     projectId === null
       ? null
-      : ((projectsQuery.data ?? []).find((item) => item.id === projectId) ?? null);
+      : live
+        ? ((projectsQuery.data ?? []).find((item) => item.id === projectId) ?? null)
+        : {
+            id: projectId,
+            name: activeIdentityName,
+          };
   const focusSwitcher =
     !wide && activePane === 'artifact' ? (
       <ArtifactFocusSwitch
@@ -935,87 +1138,604 @@ export function HomeC({
         />
       </div>
     ) : null;
-  const panelBody = !sidePanelVisible ? null : activePane === 'browser' ? (
-    <BrowserPane hosted onClose={collapsePanel} onShowChat={collapsePanel} />
-  ) : activePane === 'machines' ? (
-    <MachinesPanel hosted machines={computers} onClose={collapsePanel} query={machinesQuery} />
-  ) : activePane === 'tasks' ? (
-    <TasksPaneBody
-      todos={todos}
-      openedTaskId={openedTaskId}
-      onOpenTask={openTaskView}
-      panel={{
-        hosted: true,
-        entries: scopedTasks.entries,
-        questions: scopedTasks.questions,
-        projectId,
-        now,
-        onClose: collapsePanel,
-        onOpenQuestion: openQuestion,
-        addBlocked: archived === null ? null : t(ARCHIVED_PROJECT_WRITE_REASON),
-        onAddTask: async (text, machineId, targetProjectId, start) => {
-          const chosenProjectId = resolveTargetProjectId(targetProjectId, saveProjectId);
-          if (live && chosenProjectId !== null) {
-            await createTodo.mutateAsync({
-              projectId: chosenProjectId,
-              spec: text,
-              machineId,
-              start,
-            });
-            return start ? 'started' : 'saved';
-          }
-          if (surface.onSend == null) setPrefill({ text, key: Date.now() });
-          else await surface.onSend(text, targetProjectId ?? projectId);
-          if (narrow) collapsePanel();
-          return 'sent';
-        },
-        machines: live && (saveProjectId !== null || activeProjects.length > 1) ? computers : [],
-        projects: live
-          ? activeProjects.map((project) => ({ id: project.id, name: project.name }))
-          : [],
-        defaultProjectId: saveProjectId,
-        query: tasksQuery,
-      }}
-    />
-  ) : activePane === 'made' ? (
-    <WorkPanel
-      hosted
-      todos={scoped}
-      projectId={projectId}
-      now={now}
-      onClose={collapsePanel}
-      onOpenThread={openTaskView}
-      todosQuery={todosQuery}
-    />
-  ) : activePane === 'trace' ? (
-    <Suspense fallback={<DelayedThreadSkeleton />}>
-      <RunTraceView
-        scope={traceScope}
-        runId={trace.runId}
-        stepId={trace.stepId}
-        onSelect={trace.select}
-        onOpenConversation={openConversation}
-        compact={!convPanel.maximized}
-      />
-    </Suspense>
-  ) : activePane === 'memory' ? (
-    <div
-      data-testid="memory-side-panel"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3"
-    >
-      <MemoryPanel live={live} teamId={teamId} project={memoryProject} />
-    </div>
-  ) : activePane === 'artifact' && activeFile !== null ? (
-    <ArtifactBody target={activeFile} active={!layout.panelHidden} closePanel={collapsePanel} />
-  ) : (
-    <SidePanelLauncher availablePanes={launchablePanes} onOpen={(next) => openSidePane(next)} />
+  const load =
+    live && teamId === undefined
+      ? teamsQuery?.isError === true
+        ? 'error'
+        : 'loading'
+      : surface.load;
+  const modelsBlocked = modelsMissing && !setupEmpty && !setupCoveredByOfflineCard;
+  const drawerModelControl = useThreadModelControl(chiefThreadId, modelsBlocked);
+  const drawerModelParts = useComposerModel(drawerModelControl, false);
+
+  const drawerSection: 'tasks' | 'computer' | 'advanced' =
+    activePane === 'machines' || activePane === 'browser'
+      ? 'computer'
+      : activePane === 'memory' || activePane === 'made' || activePane === 'trace'
+        ? 'advanced'
+        : 'tasks';
+
+  const [tabSwapped, setTabSwapped] = useState(false);
+  useEffect(() => {
+    if (!sidePanelVisible) setTabSwapped(false);
+  }, [sidePanelVisible]);
+  const prevProjectIdRef = useRef(projectId);
+  useEffect(() => {
+    if (prevProjectIdRef.current === projectId) return;
+    prevProjectIdRef.current = projectId;
+    setTabSwapped(false);
+    setAdvancedNavMotion(null);
+    setRenamingHero(null);
+    renamingProjectRef.current = null;
+    if (searchParams.get('tab') !== 'scheduled') {
+      setAdvancedExtraPage((prev) => (prev === 'schedules' ? null : prev));
+    }
+  }, [projectId, searchParams]);
+
+  const selectDrawerSection = (section: 'tasks' | 'computer' | 'advanced') => {
+    if (section !== drawerSection) setTabSwapped(true);
+    setAdvancedNavMotion(null);
+    setAdvancedExtraPage(null);
+    const nextPane = section === 'tasks' ? 'tasks' : section === 'computer' ? 'machines' : 'memory';
+    if (
+      searchParams.has('memories') ||
+      searchParams.has('memoryId') ||
+      searchParams.get('tab') === 'scheduled'
+    ) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('memories');
+      next.delete('memoryId');
+      if (next.get('tab') === 'scheduled') next.delete('tab');
+      next.set(PANE_PARAM, nextPane);
+      setSearchParams(next, { replace: true });
+      return;
+    }
+    openSidePane(nextPane);
+  };
+
+  const modelRoutingCard = (
+    <ListCard outlined className="mb-2.5 flex-none">
+      <div
+        data-testid="panel-model-row"
+        className="flex min-h-10 items-center justify-between gap-2 px-3 py-1.5"
+      >
+        <span className="text-meta text-foreground">{t('模型')}</span>
+        <div className="flex min-w-0 items-center">{drawerModelParts.chip}</div>
+      </div>
+    </ListCard>
   );
+
+  const tasksBodyNode = (
+    <div className="flex flex-col">
+      <div className="flex flex-col">
+        <TasksPaneBody
+          todos={todos}
+          openedTaskId={openedTaskId}
+          onOpenTask={openTaskView}
+          panel={{
+            hosted: true,
+            cleanDetails: true,
+            entries: scopedTasks.entries,
+            questions: scopedTasks.questions,
+            projectId,
+            now,
+            onClose: collapsePanel,
+            onOpenQuestion: openQuestion,
+            addBlocked: archived === null ? null : t(ARCHIVED_PROJECT_WRITE_REASON),
+            onAddTask: async (text, machineId, targetProjectId, start) => {
+              const chosenProjectId = resolveTargetProjectId(targetProjectId, saveProjectId);
+              if (live && chosenProjectId !== null) {
+                await createTodo.mutateAsync({
+                  projectId: chosenProjectId,
+                  spec: text,
+                  machineId,
+                  start,
+                });
+                return start ? 'started' : 'saved';
+              }
+              if (surface.onSend == null) setPrefill({ text, key: Date.now() });
+              else await surface.onSend(text, targetProjectId ?? projectId);
+              if (narrow) collapsePanel();
+              return 'sent';
+            },
+            machines:
+              live && (saveProjectId !== null || activeProjects.length > 1) ? computers : [],
+            projects: live
+              ? activeProjects.map((project) => ({ id: project.id, name: project.name }))
+              : [],
+            defaultProjectId: saveProjectId,
+            query: tasksQuery,
+          }}
+        />
+      </div>
+    </div>
+  );
+
+  const agentDisplayName = projectName ?? 'Coordinator';
+
+  const computerBodyNode = (
+    <div className="flex flex-col">
+      <InlineBrowserSection
+        wide={isBrowserWide}
+        onToggleWide={toggleBrowserWide}
+        agentName={agentDisplayName}
+        scopeKey={projectId ?? 'coordinator'}
+        after={
+          <MachinesPanel
+            machines={machines}
+            onClose={() => undefined}
+            query={machinesQuery}
+            hosted
+          />
+        }
+      />
+    </div>
+  );
+
+  const advancedSubPane: 'overview' | 'memory-detail' | 'made' | 'trace' | 'schedules' =
+    activePane === 'made'
+      ? 'made'
+      : activePane === 'trace'
+        ? 'trace'
+        : advancedExtraPage === 'schedules'
+          ? 'schedules'
+          : advancedExtraPage === 'memory-detail'
+            ? 'memory-detail'
+            : 'overview';
+
+  const doneScopedCount = useMemo(
+    () => scoped.filter((todo) => todo.hasChanges || todo.phase === 'done').length,
+    [scoped],
+  );
+
+  const scopedMemoryCount = useMemo(() => {
+    const rawList = memoriesQuery.data ?? [];
+    const { injected, lookup } = memoriesByLayer(rawList, projectId);
+    return injected.length + lookup.length;
+  }, [memoriesQuery.data, projectId]);
+
+  const activeScenarioFixture = resolveScenario(searchParams);
+  const currentProjectGroup = useMemo(() => {
+    if (projectId === null) return null;
+    if (live) return activeLiveProject?.group ?? null;
+    if (groupEdits.has(projectId)) return groupEdits.get(projectId) ?? null;
+    return activeScenarioFixture.projectGroups?.[projectId] ?? null;
+  }, [projectId, live, activeLiveProject?.group, groupEdits, activeScenarioFixture.projectGroups]);
+
+  const availableGroups = useMemo(() => {
+    const names = new Set<string>();
+    if (live) {
+      for (const proj of projectsQuery.data ?? []) {
+        if (proj.archivedAt == null && proj.group != null && proj.group !== '') {
+          names.add(proj.group);
+        }
+      }
+    } else {
+      for (const proj of listFixtureProjects(activeScenarioFixture, archiveEdits)) {
+        if (proj.archivedAt != null) continue;
+        const g = groupEdits.has(proj.id)
+          ? groupEdits.get(proj.id)
+          : (activeScenarioFixture.projectGroups?.[proj.id] ?? null);
+        if (g != null && g !== '') names.add(g);
+      }
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [live, projectsQuery.data, activeScenarioFixture, archiveEdits, groupEdits]);
+
+  const moveCurrentProjectToGroup = (nextGroup: string | null) => {
+    if (projectId === null) return;
+    if (live) {
+      patchProject.mutate(
+        { id: projectId, body: { group: nextGroup } },
+        { onError: (error) => toastError(t('无法移动项目。'), error) },
+      );
+      return;
+    }
+    setFixtureProjectGroup(projectId, nextGroup);
+  };
+
+  const toggleArchiveCurrentProject = () => {
+    if (projectId === null) return;
+    const isCurrentlyArchived = archived !== null;
+    if (isCurrentlyArchived) {
+      if (archived?.onUnarchive !== undefined) {
+        archived.onUnarchive();
+      } else if (!live) {
+        setFixtureProjectArchived(projectId, null);
+      }
+      return;
+    }
+    const returnParams = new URLSearchParams(location.search);
+    returnParams.delete('project');
+    returnParams.delete('chat');
+    const returnSearch = returnParams.toString();
+    if (live) {
+      setProjectArchived.mutate(
+        { id: projectId, archived: true },
+        {
+          onSuccess: () => {
+            toastArchived(t, activeIdentityName, (handlers) =>
+              setProjectArchived.mutate({ id: projectId, archived: false }, handlers),
+            );
+            navigate({
+              pathname: '/app',
+              search: returnSearch === '' ? '' : `?${returnSearch}`,
+            });
+          },
+          onError: (error) => toastError(t('无法归档项目。'), error),
+        },
+      );
+      return;
+    }
+    setFixtureProjectArchived(projectId, Date.now());
+    toastArchived(t, activeIdentityName, () => setFixtureProjectArchived(projectId, null));
+    navigate({
+      pathname: '/app',
+      search: returnSearch === '' ? '' : `?${returnSearch}`,
+    });
+  };
+
+  const openSupervisorSettings = () => {
+    const cleanParams = new URLSearchParams(location.search);
+    cleanParams.delete(PANE_PARAM);
+    cleanParams.delete('memories');
+    cleanParams.delete('memoryId');
+    const qs = cleanParams.toString();
+    if (projectId !== null) {
+      cleanParams.delete('project');
+      cleanParams.delete('chat');
+      const projectQs = cleanParams.toString();
+      navigate({
+        pathname: `/app/project/${projectId}/settings`,
+        search: projectQs === '' ? '' : `?${projectQs}`,
+      });
+      return;
+    }
+    navigate({
+      pathname: settingsHref('routing'),
+      search: qs === '' ? '' : `?${qs}`,
+    });
+  };
+
+  const popToAdvancedOverview = () => {
+    setAdvancedNavMotion('pop');
+    setAdvancedExtraPage(null);
+    if (
+      searchParams.has('memories') ||
+      searchParams.has('memoryId') ||
+      searchParams.get('tab') === 'scheduled'
+    ) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('memories');
+      next.delete('memoryId');
+      if (next.get('tab') === 'scheduled') next.delete('tab');
+      next.set(PANE_PARAM, 'memory');
+      setSearchParams(next, { replace: true });
+      return;
+    }
+    openSidePane('memory');
+  };
+
+  const advancedBodyNode = (
+    <div className="flex flex-col">
+      {advancedSubPane !== 'overview' ? (
+        <div
+          key={advancedSubPane}
+          className={cn(
+            'flex min-h-0 flex-1 flex-col',
+            advancedNavMotion === 'push' ? 'panel-subpage-push' : 'panel-tab-swap',
+          )}
+        >
+          <div className="flex flex-none items-center gap-2 border-b border-border px-3 py-2">
+            <button
+              type="button"
+              data-testid="advanced-back"
+              onClick={popToAdvancedOverview}
+              className="dusk-press flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-(--hover-1) px-2.5 text-meta text-foreground hover:bg-(--menu-hover)"
+            >
+              <ChevronLeft className="size-3.5" />
+              <span>{t('高级')}</span>
+            </button>
+            <span className="truncate text-meta font-medium text-foreground">
+              {advancedSubPane === 'memory-detail'
+                ? t('记忆')
+                : advancedSubPane === 'made'
+                  ? t('成果')
+                  : advancedSubPane === 'schedules'
+                    ? t('定时')
+                    : t('运行记录')}
+            </span>
+          </div>
+          {advancedSubPane === 'memory-detail' ? (
+            <div data-testid="memory-side-panel" className="flex flex-col px-4 pt-1 pb-6">
+              <MemoryPanel
+                live={live}
+                teamId={teamId}
+                project={memoryProject}
+                initialMemoryId={searchParams.get('memoryId')}
+              />
+            </div>
+          ) : advancedSubPane === 'made' ? (
+            <WorkPanel
+              hosted
+              todos={scoped}
+              projectId={projectId}
+              now={now}
+              onClose={collapsePanel}
+              onOpenThread={openTaskView}
+              todosQuery={todosQuery}
+            />
+          ) : advancedSubPane === 'schedules' ? (
+            <div className="px-3 py-3">
+              <TasksScheduleList
+                projectId={projectId}
+                now={now}
+                candidates={scopedTasks.entries
+                  .filter((entry) => entry.todo.archivedAt == null)
+                  .map((entry) => ({
+                    id: entry.todo.id,
+                    title: entry.todo.title,
+                    projectId: entry.todo.projectId,
+                  }))}
+              />
+            </div>
+          ) : (
+            <Suspense fallback={<DelayedThreadSkeleton />}>
+              <RunTraceView
+                scope={traceScope}
+                runId={trace.runId}
+                stepId={trace.stepId}
+                onSelect={trace.select}
+                onOpenConversation={openConversation}
+                compact={!convPanel.maximized}
+              />
+            </Suspense>
+          )}
+        </div>
+      ) : (
+        <div
+          className={cn(
+            'flex flex-col px-3 pt-1 pb-6',
+            advancedNavMotion === 'pop' && 'panel-subpage-pop',
+          )}
+        >
+          {modelRoutingCard}
+          <ListCard outlined className="flex-none">
+            <button
+              type="button"
+              data-testid="advanced-row-memory"
+              onClick={() => {
+                setAdvancedNavMotion('push');
+                setAdvancedExtraPage('memory-detail');
+              }}
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+            >
+              <span>{t('记忆')}</span>
+              <span className="flex items-center gap-1 text-content-secondary tabular-nums">
+                {scopedMemoryCount > 0 && <span>{scopedMemoryCount}</span>}
+                <ChevronRight className="size-3.5 text-content-tertiary" />
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="advanced-row-schedules"
+              onClick={() => {
+                setAdvancedNavMotion('push');
+                setAdvancedExtraPage('schedules');
+              }}
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+            >
+              <span>{t('定时')}</span>
+              <span className="flex items-center gap-1 text-content-secondary">
+                <ChevronRight className="size-3.5 text-content-tertiary" />
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="advanced-row-made"
+              onClick={() => {
+                setAdvancedNavMotion('push');
+                setAdvancedExtraPage(null);
+                openSidePane('made');
+              }}
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+            >
+              <span>{t('成果')}</span>
+              <span className="flex items-center gap-1 text-content-secondary tabular-nums">
+                <span>{doneScopedCount}</span>
+                <ChevronRight className="size-3.5 text-content-tertiary" />
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="advanced-row-trace"
+              onPointerEnter={prefetchRunTraceRoute}
+              onFocus={prefetchRunTraceRoute}
+              onClick={() => {
+                setAdvancedNavMotion('push');
+                setAdvancedExtraPage(null);
+                openSidePane('trace');
+              }}
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+            >
+              <span>{t('运行记录')}</span>
+              <span className="flex items-center gap-1 text-content-secondary">
+                <span>{traceProblems > 0 ? t('{n} 条异常', { n: traceProblems }) : t('查看')}</span>
+                <ChevronRight className="size-3.5 text-content-tertiary" />
+              </span>
+            </button>
+          </ListCard>
+
+          <ListCard outlined className="mt-2.5 flex-none">
+            <button
+              type="button"
+              data-testid="advanced-row-settings"
+              onPointerEnter={() => {
+                if (projectId !== null) prefetchProjectSettingsRoute();
+                else prefetchSettingsShell();
+              }}
+              onFocus={() => {
+                if (projectId !== null) prefetchProjectSettingsRoute();
+                else prefetchSettingsShell();
+              }}
+              onClick={openSupervisorSettings}
+              className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+            >
+              <span>{projectId !== null ? t('项目设置') : t('设置')}</span>
+              <ChevronRight className="size-3.5 text-content-tertiary" />
+            </button>
+            {projectId !== null && (
+              <>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <button
+                        type="button"
+                        data-testid="advanced-row-group"
+                        className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-foreground hover:bg-(--menu-hover)"
+                      />
+                    }
+                  >
+                    <span>{t('移到分组')}</span>
+                    <span className="flex min-w-0 items-center gap-1 text-content-secondary">
+                      {currentProjectGroup !== null && (
+                        <span className="max-w-32 truncate">{currentProjectGroup}</span>
+                      )}
+                      <ChevronRight className="size-3.5 flex-none text-content-tertiary" />
+                    </span>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={6}
+                    data-testid="advanced-group-menu"
+                    className="w-48 rounded-xl p-1"
+                  >
+                    {availableGroups.map((groupName) => (
+                      <DropdownMenuItem
+                        key={groupName}
+                        data-testid={`advanced-group-option-${groupName}`}
+                        onClick={() => moveCurrentProjectToGroup(groupName)}
+                        className="cursor-pointer justify-between gap-2 rounded-lg px-2.5 py-1.5 text-meta"
+                      >
+                        <span className="min-w-0 flex-1 truncate">{groupName}</span>
+                        {currentProjectGroup === groupName && (
+                          <Check className="size-3.5 flex-none text-foreground" />
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                    {currentProjectGroup !== null && (
+                      <DropdownMenuItem
+                        data-testid="advanced-group-remove"
+                        onClick={() => moveCurrentProjectToGroup(null)}
+                        className="cursor-pointer rounded-lg px-2.5 py-1.5 text-meta"
+                      >
+                        {t('移出分组')}
+                      </DropdownMenuItem>
+                    )}
+                    {(availableGroups.length > 0 || currentProjectGroup !== null) && (
+                      <DropdownMenuSeparator className="my-1" />
+                    )}
+                    <DropdownMenuItem
+                      data-testid="advanced-group-new"
+                      onClick={() => {
+                        setNewGroupName('');
+                        setNewGroupDialogOpen(true);
+                      }}
+                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-meta"
+                    >
+                      {t('新建分组')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <button
+                  type="button"
+                  data-testid="advanced-row-archive"
+                  onClick={toggleArchiveCurrentProject}
+                  className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-meta text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+                >
+                  <span>{archived !== null ? t('取消归档') : t('归档')}</span>
+                </button>
+              </>
+            )}
+          </ListCard>
+        </div>
+      )}
+      {newGroupDialogOpen && projectId !== null && (
+        <DialogShell
+          title={t('新建分组')}
+          open
+          onClose={() => setNewGroupDialogOpen(false)}
+          size="s"
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                className={DIALOG_TEXT_BUTTON}
+                onClick={() => setNewGroupDialogOpen(false)}
+              >
+                {t('取消')}
+              </Button>
+              <Button
+                type="button"
+                data-testid="advanced-group-new-submit"
+                className={DIALOG_PRIMARY_BUTTON}
+                disabled={newGroupName.trim() === ''}
+                onClick={() => {
+                  const trimmed = newGroupName.trim();
+                  if (trimmed === '') return;
+                  moveCurrentProjectToGroup(trimmed);
+                  setNewGroupDialogOpen(false);
+                  toastSuccess(t('已保存'));
+                }}
+              >
+                {t('保存')}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-2">
+            <label htmlFor="advanced-new-group-input" className="text-ui text-foreground">
+              {t('分组名称')}
+            </label>
+            <Input
+              id="advanced-new-group-input"
+              data-testid="advanced-group-new-input"
+              autoFocus
+              value={newGroupName}
+              onChange={(event) => setNewGroupName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  const trimmed = newGroupName.trim();
+                  if (trimmed === '') return;
+                  event.preventDefault();
+                  moveCurrentProjectToGroup(trimmed);
+                  setNewGroupDialogOpen(false);
+                  toastSuccess(t('已保存'));
+                }
+              }}
+            />
+          </div>
+        </DialogShell>
+      )}
+    </div>
+  );
+
+  const isArtifactPane = activePane === 'artifact' && activeFile !== null;
   const panelTitle = activePane === null ? t('侧边面板') : t(SIDE_PANEL_PANES[activePane].label);
-  const workPanel = sidePanelVisible && (
+  const browserExpandedWidth =
+    typeof window !== 'undefined'
+      ? Math.min(760, Math.max(540, Math.round((window.innerWidth - 264) * 0.56)))
+      : 620;
+  const resolvedDockSlotWidth = isArtifactPane
+    ? Math.max(dockedBaseWidth, 560)
+    : drawerSection === 'computer' && isBrowserWide
+      ? (customWideWidth ?? browserExpandedWidth)
+      : customRestWidth;
+  const rawWorkPanel = sidePanelVisible && (
     <PanelBoundary
       title={panelTitle}
       phoneTab={activePane !== null && SIDE_PANEL_PANES[activePane].phoneTab}
-      resetKey={`${activePane ?? 'launcher'}:${activeFile?.key ?? ''}:${projectId ?? ''}`}
+      resetKey={`${activePane ?? 'tasks'}:${activeFile?.key ?? ''}:${projectId ?? ''}`}
       onClose={collapsePanel}
     >
       <SidePanel
@@ -1025,42 +1745,270 @@ export function HomeC({
         maximized={panelMaximized}
         fullWidth={layout.fullWidth}
         hidden={layout.panelHidden}
-        preferredWidth={activePane === 'artifact' ? 560 : undefined}
+        overrideWidth={resolvedDockSlotWidth}
+        onResizeWidth={(next) => {
+          if (drawerSection === 'computer' && isBrowserWide) {
+            setCustomWideWidth(next);
+          } else {
+            setCustomRestWidth(next);
+          }
+        }}
         testId={
-          activePane === 'artifact'
-            ? 'artifact-panel'
-            : activePane === 'browser'
-              ? 'browser-pane'
-              : undefined
+          isArtifactPane ? 'artifact-panel' : activePane === 'browser' ? 'browser-pane' : undefined
         }
       >
-        <SidePanelTabBar
-          files={convPanel.files}
-          activePane={activePane}
-          activeFileKey={activeFile?.key ?? null}
-          maximized={panelMaximized}
-          narrow={narrow}
-          hideHead={activePane === 'tasks'}
-          focusSwitcher={layout.panelHidden ? null : focusSwitcher}
-          onSelectFile={selectSideFile}
-          onCloseFile={closeSideFile}
-          onCloseOtherFiles={(key) => closeOtherTabs({ kind: 'file', key })}
-          onToggleMaximized={toggleMaximized}
-          onCollapse={collapsePanel}
-        >
-          {panelBody}
-        </SidePanelTabBar>
+        {isArtifactPane ? (
+          <SidePanelTabBar
+            files={convPanel.files}
+            activePane={activePane}
+            activeFileKey={activeFile?.key ?? null}
+            maximized={panelMaximized}
+            narrow={narrow}
+            hideHead={false}
+            focusSwitcher={layout.panelHidden ? null : focusSwitcher}
+            onSelectFile={selectSideFile}
+            onCloseFile={closeSideFile}
+            onCloseOtherFiles={(key) => closeOtherTabs({ kind: 'file', key })}
+            onToggleMaximized={toggleMaximized}
+            onCollapse={collapsePanel}
+          >
+            <ArtifactBody
+              target={activeFile}
+              active={!layout.panelHidden}
+              closePanel={collapsePanel}
+            />
+          </SidePanelTabBar>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div
+              data-panel-head=""
+              data-testid="side-panel-head"
+              className="flex h-15 flex-none items-center gap-2 px-3.5 pt-2.5 pb-2.5"
+            >
+              <div className="ml-auto flex items-center gap-2">
+                <IconTooltip
+                  label={
+                    traceProblems > 0
+                      ? t('运行记录，{n} 条异常', { n: traceProblems })
+                      : t('运行记录')
+                  }
+                  side="bottom"
+                  trigger={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      data-testid="trace-toggle"
+                      aria-label={t('运行记录')}
+                      aria-pressed={tracing}
+                      onPointerEnter={prefetchRunTraceRoute}
+                      onFocus={prefetchRunTraceRoute}
+                      onClick={() => (tracing ? trace.close() : openTrace())}
+                      className={CHROME_ROUND_BTN_CLS}
+                    />
+                  }
+                >
+                  <ScrollText
+                    aria-hidden="true"
+                    className={CHROME_ROUND_ICON_CLS}
+                    strokeWidth={1.75}
+                  />
+                  {traceProblems > 0 && (
+                    <span data-testid="trace-badge" className="sr-only">
+                      {traceProblems}
+                    </span>
+                  )}
+                </IconTooltip>
+                <IconTooltip
+                  label={t('关闭')}
+                  side="bottom"
+                  trigger={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      data-panel-close=""
+                      data-testid="side-panel-close"
+                      aria-label={t('关闭')}
+                      onClick={collapsePanel}
+                      className={CHROME_ROUND_BTN_CLS}
+                    />
+                  }
+                >
+                  <X aria-hidden="true" className={CHROME_ROUND_ICON_CLS} strokeWidth={1.75} />
+                </IconTooltip>
+              </div>
+            </div>
+
+            <div
+              data-testid="side-panel-scroll"
+              className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pb-8"
+            >
+              {openedTaskId === null && (
+                <div className="flex flex-none flex-col items-center px-4 pt-1 pb-2 text-center">
+                  <div className="size-14">
+                    <ProjectIconPicker
+                      icon={projectId === null ? coordinatorIcon : activeProjectIcon}
+                      color={projectId === null ? null : (activeLiveProject?.color ?? null)}
+                      onChange={({ icon }) => {
+                        if (projectId === null) {
+                          setCoordinatorIcon(icon ?? null);
+                        } else if (live) {
+                          patchProject.mutate({ id: projectId, body: { icon } });
+                        }
+                      }}
+                      triggerClassName="group/hero-icon relative grid size-14 place-items-center rounded-2xl bg-(--hover-1) inset-ring-1 inset-ring-border text-foreground"
+                      trigger={
+                        <>
+                          <span className="transition-opacity duration-140 group-hover/hero-icon:opacity-25 group-aria-expanded/hero-icon:opacity-25">
+                            {projectId === null ? (
+                              <CoordinatorGlyph className="size-7 text-foreground" />
+                            ) : (
+                              <ProjectGlyph
+                                icon={activeProjectIcon}
+                                name={activeIdentityName}
+                                className="size-7 text-foreground"
+                              />
+                            )}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 grid place-items-center text-foreground opacity-0 transition-opacity duration-140 group-hover/hero-icon:opacity-100 group-aria-expanded/hero-icon:opacity-100"
+                          >
+                            <Pencil className="size-3.5" />
+                          </span>
+                        </>
+                      }
+                    />
+                  </div>
+
+                  <h2 className="m-0 mt-2.5 flex max-w-full justify-center text-card-title font-medium text-foreground">
+                    {projectId !== null && renamingHero !== null ? (
+                      <input
+                        ref={(node) => {
+                          if (node !== null && document.activeElement !== node) node.focus();
+                        }}
+                        data-testid="hero-rename-input"
+                        aria-label={t('项目名称')}
+                        maxLength={48}
+                        value={renamingHero}
+                        onChange={(event) => setRenamingHero(event.target.value)}
+                        onBlur={() => {
+                          const target = renamingProjectRef.current;
+                          renamingProjectRef.current = null;
+                          const trimmed = renamingHero.trim();
+                          if (
+                            target !== null &&
+                            target.id === projectId &&
+                            trimmed !== '' &&
+                            trimmed !== target.originalName
+                          ) {
+                            if (live)
+                              patchProject.mutate({ id: target.id, body: { name: trimmed } });
+                          }
+                          setRenamingHero(null);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            event.currentTarget.blur();
+                          } else if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            renamingProjectRef.current = null;
+                            setRenamingHero(null);
+                          }
+                        }}
+                        className="max-w-56 rounded-lg border border-ring bg-transparent px-2.5 py-0.5 text-center text-card-title font-medium text-foreground outline-none"
+                      />
+                    ) : projectId !== null ? (
+                      <button
+                        type="button"
+                        data-testid="hero-rename-btn"
+                        onClick={() => {
+                          renamingProjectRef.current = {
+                            id: projectId,
+                            originalName: activeIdentityName,
+                          };
+                          setRenamingHero(activeIdentityName);
+                        }}
+                        className="max-w-full cursor-text truncate rounded-lg border border-transparent bg-transparent px-2.5 py-0.5 text-card-title font-medium text-foreground transition-colors duration-120 hover:bg-(--hover-1) focus-visible:border-ring focus-visible:outline-none"
+                      >
+                        {activeIdentityName}
+                      </button>
+                    ) : (
+                      <span className="truncate px-2.5 py-0.5">{activeIdentityName}</span>
+                    )}
+                  </h2>
+
+                  <div className="hidden" />
+                </div>
+              )}
+
+              {openedTaskId === null && (
+                <div
+                  role="tablist"
+                  aria-label={t('面板分区')}
+                  className="sticky top-0 z-10 flex flex-none justify-center gap-1 bg-background px-4 pt-1 pb-2.5"
+                >
+                  {(
+                    [
+                      { value: 'tasks', label: t('详情'), testId: 'drawer-tab-tasks' },
+                      { value: 'computer', label: t('电脑'), testId: 'drawer-tab-computer' },
+                      { value: 'advanced', label: t('高级'), testId: 'drawer-tab-advanced' },
+                    ] as const
+                  ).map((item) => {
+                    const selected = drawerSection === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        data-testid={item.testId}
+                        onClick={() => selectDrawerSection(item.value)}
+                        className={cn(
+                          'h-7 cursor-pointer rounded-full border-0 px-3 text-meta transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none',
+                          selected
+                            ? 'bg-(--hover-1) font-medium text-foreground'
+                            : 'bg-transparent text-content-secondary hover:bg-(--hover-1)/70 hover:text-foreground',
+                        )}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div
+                key={drawerSection}
+                data-testid={`drawer-body-${drawerSection}`}
+                className={cn('flex flex-none flex-col', tabSwapped && 'panel-tab-swap')}
+              >
+                {drawerSection === 'computer'
+                  ? computerBodyNode
+                  : drawerSection === 'advanced'
+                    ? advancedBodyNode
+                    : tasksBodyNode}
+              </div>
+            </div>
+          </div>
+        )}
       </SidePanel>
     </PanelBoundary>
   );
-
-  const load =
-    live && teamId === undefined
-      ? teamsQuery?.isError === true
-        ? 'error'
-        : 'loading'
-      : surface.load;
-  const modelsBlocked = modelsMissing && !setupEmpty && !setupCoveredByOfflineCard;
+  const workPanel = (
+    <DockedPanelSlideSlot
+      open={sidePanelVisible && !layout.panelHidden}
+      wide={wide}
+      maximized={panelMaximized}
+      fullWidth={layout.fullWidth}
+      targetWidth={resolvedDockSlotWidth}
+    >
+      {rawWorkPanel}
+    </DockedPanelSlideSlot>
+  );
   const composerPlaceholder = modelsBlocked
     ? t('接入模型来源后就能发消息')
     : projectName != null
@@ -1154,13 +2102,6 @@ export function HomeC({
         >
           {artifactChatBar}
           {paneButtons}
-          {!narrow && banner == null && (
-            <ChiefStatusMark
-              chief={{ ...chiefData, stream }}
-              hiddenWhenIdle={setupEmpty}
-              onTrace={openTrace}
-            />
-          )}
           {shouldShowMobileEmptyNewProject({
             narrow,
             fallbackOnly,
@@ -1191,14 +2132,6 @@ export function HomeC({
             >
               <div className="mx-auto w-full max-w-chat">{banner}</div>
             </div>
-          )}
-          {!narrow && banner != null && (
-            <ChiefStatusMark
-              chief={{ ...chiefData, stream }}
-              className="relative z-10 mt-1 flex-none"
-              hiddenWhenIdle={setupEmpty}
-              onTrace={openTrace}
-            />
           )}
           {tracing && (
             <Suspense
@@ -1240,7 +2173,11 @@ export function HomeC({
               composerReplacement={archivedBar}
               hideComposer={setupEmpty}
               earlier={surface.earlier}
-              onSettings={() => navigate(COORDINATOR_ROUTING_HREF)}
+              onSettings={() => {
+                const hashIdx = COORDINATOR_ROUTING_HREF.indexOf('#');
+                const hash = hashIdx >= 0 ? COORDINATOR_ROUTING_HREF.slice(hashIdx) : '';
+                navigate({ pathname: settingsHref('routing'), search: location.search, hash });
+              }}
               todoGlances={todoGlances}
               draftScope={chiefDraftKeys(draftProjectId ?? projectId).scope}
               draftStorageKey={chiefDraftKeys(draftProjectId ?? projectId).localKey}

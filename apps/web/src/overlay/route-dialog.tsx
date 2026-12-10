@@ -54,7 +54,11 @@ export function RouteDialog({
       onBackdropClick={lightDismiss ? onClose : ignoreBackdropClick}
       initialFocus={initialFocus ?? (size === 'page' ? bodyRef : undefined)}
       width={size === 'page' ? 'var(--settings-w)' : dialogWidth('m')}
-      className={size === 'page' ? 'route-page-dialog h-(--settings-h)' : undefined}
+      backdropClassName="settings-sheet-backdrop"
+      className={cn(
+        'settings-sheet-panel rounded-(--radius-sheet)! text-foreground shadow-(--e3)!',
+        size === 'page' && 'route-page-dialog h-(--settings-h)',
+      )}
     >
       <header
         data-testid="route-dialog-head"

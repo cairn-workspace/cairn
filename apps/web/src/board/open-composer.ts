@@ -4,7 +4,7 @@ import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from './work-panel.js';
 
-const KEPT_PARAMS = ['scenario'];
+const KEPT_PARAMS = ['scenario', 'sim'];
 
 export interface ComposeState {
   compose: number;

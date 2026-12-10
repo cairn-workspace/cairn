@@ -14,6 +14,7 @@ import {
 } from '../api/hooks.js';
 import { routingSettingsQuery } from '../api/routing-settings.js';
 import { conversationUsageQuery, dailyUsageQuery } from '../api/usage-daily.js';
+import { warmAllRetryableLazy } from '../components/subtree-error-boundary.js';
 import { storedSettingsSection } from '../settings/settings-href.js';
 import { USAGE_FETCH_DAYS } from '../usage/usage-model.js';
 
@@ -42,8 +43,24 @@ function isSaveDataEnabled(): boolean {
 }
 
 export function prefetchSettingsShell(qc?: QueryClient, teamId?: string): void {
-  warmupChunk('settings-shell', () => import('../settings/settings-page.js'));
+  warmupChunk('settings-shell', () =>
+    import('../settings/settings-page.js').then(() => warmAllRetryableLazy()),
+  );
   prefetchSettingsSection(storedSettingsSection(), qc, teamId);
+  for (const section of [
+    'account',
+    'routing',
+    'machines',
+    'mcp',
+    'skills',
+    'secrets',
+    'im',
+    'remote',
+    'backup',
+  ]) {
+    prefetchSettingsSection(section);
+  }
+  void warmAllRetryableLazy();
   if (qc !== undefined && teamId !== undefined) {
     void qc.prefetchQuery(routingSettingsQuery(teamId));
     void qc.prefetchQuery(modelSourcesQuery(teamId));
@@ -116,6 +133,53 @@ export function prefetchProjectSettingsRoute(qc?: QueryClient, teamId?: string):
   }
 }
 
+export function prefetchRunTraceRoute(): void {
+  warmupChunk('route-run-trace', () =>
+    import('../runs/run-trace.js').then(() => warmAllRetryableLazy()),
+  );
+  void warmAllRetryableLazy();
+}
+
+let workbenchWarmupDone = false;
+
+export function scheduleWorkbenchChunkWarmup(): () => void {
+  if (workbenchWarmupDone || isSaveDataEnabled()) return () => {};
+  let cancelled = false;
+  let rafId: number | null = null;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+
+  const run = () => {
+    if (cancelled || workbenchWarmupDone || isSaveDataEnabled()) return;
+    workbenchWarmupDone = true;
+    prefetchRunTraceRoute();
+    prefetchSettingsShell();
+    prefetchNewProjectRoute();
+    prefetchProjectSettingsRoute();
+    void warmAllRetryableLazy();
+  };
+
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    rafId = window.requestAnimationFrame(() => {
+      rafId = null;
+      timerId = setTimeout(run, 32);
+    });
+  } else {
+    timerId = setTimeout(run, 32);
+  }
+
+  return () => {
+    cancelled = true;
+    if (
+      rafId !== null &&
+      typeof window !== 'undefined' &&
+      typeof window.cancelAnimationFrame === 'function'
+    ) {
+      window.cancelAnimationFrame(rafId);
+    }
+    if (timerId !== null) clearTimeout(timerId);
+  };
+}
+
 export function prefetchProjectChannel(qc: QueryClient, teamId: string, projectId: string): void {
   const channel = qc
     .getQueryData<ChiefThread[]>(['chiefThreads', teamId])
@@ -140,6 +204,7 @@ export function scheduleIdlePrefetch(_qc: QueryClient, _teamId: string): () => v
     prefetchUsageRoute();
     prefetchNewProjectRoute();
     prefetchProjectSettingsRoute();
+    prefetchRunTraceRoute();
   };
 
   if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {

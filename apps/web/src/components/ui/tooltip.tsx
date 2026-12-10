@@ -30,7 +30,7 @@ function TooltipContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
-        className="isolate z-(--z-dialog)"
+        className="pointer-events-none isolate z-(--z-dialog)"
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"

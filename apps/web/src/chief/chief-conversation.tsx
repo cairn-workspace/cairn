@@ -440,6 +440,38 @@ export function ChiefConversation({
       ? -1
       : rows.findIndex(({ item, i }) => chiefStreamRowKey(item, i) === keyAtSend);
   const latestUserPosition = latestUser == null ? -1 : rows.indexOf(latestUser);
+  const isNewSentRow =
+    followSentRef.current &&
+    latestUserPosition >= 0 &&
+    (keyAtSend == null || sentRowPosition >= 0) &&
+    latestUserPosition > sentRowPosition;
+  const activeEnteringKey = isNewSentRow ? latestUserKey : enteringKey;
+  const lastScrollSnapshotRef = useRef<{ top: number; max: number; thread: string }>({
+    top: 0,
+    max: 0,
+    thread: chief.threadId ?? chief.threadTitle ?? '',
+  });
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const threadKey = chief.threadId ?? chief.threadTitle ?? '';
+    const record = () => {
+      lastScrollSnapshotRef.current = {
+        top: vp.scrollTop,
+        max: Math.max(0, vp.scrollHeight - vp.clientHeight),
+        thread: threadKey,
+      };
+    };
+    record();
+    vp.addEventListener('scroll', record, { passive: true });
+    const ro = new ResizeObserver(record);
+    ro.observe(vp);
+    return () => {
+      vp.removeEventListener('scroll', record);
+      ro.disconnect();
+    };
+  }, [chief.threadId, chief.threadTitle]);
+
   useLayoutEffect(() => {
     if (!followSentRef.current || latestUserPosition < 0) return;
     if (keyAtSend != null && sentRowPosition < 0) {
@@ -449,9 +481,48 @@ export function ChiefConversation({
     if (latestUserPosition <= sentRowPosition) return;
     followSentRef.current = false;
     setEnteringKey(latestUserKey);
+    const vp = viewportRef.current;
+    const prev = lastScrollSnapshotRef.current;
+    const threadKey = chief.threadId ?? chief.threadTitle ?? '';
+    const wasTop = prev.thread === threadKey ? prev.top : (vp?.scrollTop ?? 0);
     reader.follow();
     scrollToEnd();
-  }, [latestUserKey, keyAtSend, sentRowPosition, latestUserPosition, scrollToEnd, reader]);
+    if (vp) {
+      const targetMax = Math.max(0, vp.scrollHeight - vp.clientHeight);
+      if (vp.scrollTop < targetMax) vp.scrollTop = targetMax;
+      const shift = Math.max(0, vp.scrollTop - wasTop);
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const streamEl = vp.querySelector<HTMLElement>('[data-testid="chief-stream"]');
+      if (
+        !reduced &&
+        streamEl &&
+        typeof streamEl.animate === 'function' &&
+        shift >= 4 &&
+        shift <= 360
+      ) {
+        streamEl.animate(
+          [{ transform: `translateY(${shift}px)` }, { transform: 'translateY(0px)' }],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        );
+      }
+      lastScrollSnapshotRef.current = {
+        top: vp.scrollTop,
+        max: targetMax,
+        thread: threadKey,
+      };
+    }
+  }, [
+    latestUserKey,
+    keyAtSend,
+    sentRowPosition,
+    latestUserPosition,
+    scrollToEnd,
+    reader,
+    chief.threadId,
+    chief.threadTitle,
+  ]);
   const queuedMessages: QueuedMessage[] = allRows.flatMap(({ item }) =>
     item.kind === 'user' && (item.pending === 'queued' || item.pending === 'held')
       ? [
@@ -699,7 +770,7 @@ export function ChiefConversation({
     <ChiefStreamRow
       item={item}
       entering={
-        (enteringKey !== null && chiefStreamRowKey(item, i) === enteringKey) ||
+        (activeEnteringKey !== null && chiefStreamRowKey(item, i) === activeEnteringKey) ||
         (item.kind === 'robot' && item.id !== undefined && arrivedReplies.has(item.id))
       }
       onWithdraw={onWithdraw != null ? withdrawSteer : undefined}
@@ -771,7 +842,7 @@ export function ChiefConversation({
                 ref={viewportRef}
                 {...reader.viewportProps}
                 data-testid="chief-body"
-                className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:32px] in-data-[chat-top=under-header]:[--scroll-fade-size-top:128px] in-data-[chat-top=under-header]:[--scroll-fade-inset-top:80px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
+                className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:1px] [--scroll-fade-size-bottom:1px] in-data-[chat-top=under-header]:[--scroll-fade-size-top:52px] in-data-[chat-top=under-header]:[--scroll-fade-inset-top:28px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
               >
                 <MessageScrollerContent className={SCROLLER_CONTENT_CLS} data-testid="chief-stream">
                   <TodoGlanceContext.Provider value={glances}>
@@ -822,7 +893,7 @@ export function ChiefConversation({
                 </MessageScrollerContent>
               </FadeScrollerViewport>
               <JumpToLatestButton label={t('滚动到最新')} onClick={reader.follow}>
-                <ArrowDown className="size-5" />
+                <ArrowDown className="size-4" />
               </JumpToLatestButton>
               {earlier != null && (
                 <EarlierLoader

@@ -1,10 +1,11 @@
 import { BRAND } from '@cairn/shared';
-import { Laptop, Monitor, Settings } from 'lucide-react';
+import { BookOpen, Laptop, MessageSquare, Monitor, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
 import { useLiveData } from '../api/provider.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
+import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { Kbd } from '../components/ui/kbd.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { SeededAvatar } from '../components/ui/seeded-avatar.js';
 import { Separator } from '../components/ui/separator.js';
@@ -31,7 +32,9 @@ export interface SidebarAccountPanelProps {
   desktopHostAvailable: boolean;
   hosts?: readonly AccountHostRow[];
   switchingHost: boolean;
-  onAccountSettings: () => void;
+  onCommandPalette?: () => void;
+  onOpenDocs?: () => void;
+  onFeedback?: () => void;
   onSwitchHost?: (id: string) => void;
 }
 
@@ -44,7 +47,9 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
     desktopHostAvailable,
     hosts,
     switchingHost,
-    onAccountSettings,
+    onCommandPalette,
+    onOpenDocs,
+    onFeedback,
     onSwitchHost,
   } = props;
   return (
@@ -108,28 +113,56 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
           <Separator className="my-1.5" />
         </>
       )}
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-0.5">
         <Button
           variant="ghost"
           size="sm"
           className="w-full justify-start gap-2 font-normal"
-          data-testid="sidebar-account-settings"
-          onClick={onAccountSettings}
+          data-testid="sidebar-account-command"
+          onClick={onCommandPalette}
         >
-          <Settings className={MENU_ICON_CLS} />
-          {t('账号设置')}
+          <Search className={MENU_ICON_CLS} />
+          <span className="truncate">{t('命令面板')}</span>
+          <Kbd className="ml-auto">⌘K</Kbd>
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-full justify-start gap-2 font-normal"
+          data-testid="sidebar-account-docs"
+          onClick={onOpenDocs}
+        >
+          <BookOpen className={MENU_ICON_CLS} />
+          <span className="truncate">{t('使用文档')}</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-full justify-start gap-2 font-normal"
+          data-testid="sidebar-account-feedback"
+          onClick={onFeedback}
+        >
+          <MessageSquare className={MENU_ICON_CLS} />
+          <span className="truncate">{t('发送反馈')}</span>
         </Button>
       </div>
     </>
   );
 }
 
-export function SidebarAccount() {
+export function SidebarAccount({
+  compact = false,
+  onSearch,
+  onFeedback,
+}: {
+  compact?: boolean;
+  onSearch?: () => void;
+  onFeedback?: () => void;
+} = {}) {
   const { t } = useI18n();
   const { user } = useLiveData();
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const [open, setOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [hostStatus, setHostStatus] = useState<DesktopHostStatus | null>(null);
   const [switchingHost, setSwitchingHost] = useState(false);
 
@@ -167,13 +200,25 @@ export function SidebarAccount() {
     };
   }, [hostBridge, open]);
 
-  const navigateSettingsAccount = () => {
+  const openCommandPalette = () => {
     setOpen(false);
-    const scenario = searchParams.get('scenario');
-    void navigate({
-      pathname: '/app/settings/account',
-      search: scenario ? `?scenario=${encodeURIComponent(scenario)}` : '',
-    });
+    if (onSearch !== undefined) {
+      onSearch();
+      return;
+    }
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', metaKey: true, ctrlKey: true, bubbles: true }),
+    );
+  };
+
+  const openDocsModal = () => {
+    setOpen(false);
+    setDocsOpen(true);
+  };
+
+  const openFeedbackModal = () => {
+    setOpen(false);
+    onFeedback?.();
   };
 
   const handleSwitchHost = async (id: string) => {
@@ -196,19 +241,24 @@ export function SidebarAccount() {
         render={
           <Button
             variant="ghost"
-            size="sm"
+            size={compact ? 'icon' : 'sm'}
             data-testid="sidebar-account"
-            className="h-8 max-w-full min-w-0 justify-start gap-2 rounded-md px-2 font-normal text-foreground hover:bg-sidebar-hover"
+            aria-label={compact ? displayName : undefined}
+            className={
+              compact
+                ? 'size-9 justify-center rounded-full p-0 text-foreground hover:bg-sidebar-hover'
+                : 'h-8 max-w-full min-w-0 justify-start gap-2 rounded-md px-2 font-normal text-foreground hover:bg-sidebar-hover'
+            }
           />
         }
       >
         <SeededAvatar
-          className={ACCOUNT_AVATAR_CLS}
+          className={compact ? 'size-7 flex-none rounded-full' : ACCOUNT_AVATAR_CLS}
           name={displayName}
           src={avatarSrc}
           fallback="/avatar-user.png"
         />
-        <span className="truncate text-ui">{displayName}</span>
+        {!compact && <span className="truncate text-ui">{displayName}</span>}
       </PopoverTrigger>
       <PopoverContent
         side="top"
@@ -224,10 +274,45 @@ export function SidebarAccount() {
           desktopHostAvailable={hostBridge !== null}
           hosts={hosts}
           switchingHost={switchingHost}
-          onAccountSettings={navigateSettingsAccount}
+          onCommandPalette={openCommandPalette}
+          onOpenDocs={openDocsModal}
+          onFeedback={openFeedbackModal}
           onSwitchHost={(id) => void handleSwitchHost(id)}
         />
       </PopoverContent>
+      {docsOpen && (
+        <DialogShell
+          title={t('快捷键与工作台指南')}
+          open
+          size="s"
+          onClose={() => setDocsOpen(false)}
+          footer={
+            <Button
+              type="button"
+              className={DIALOG_PRIMARY_BUTTON}
+              onClick={() => setDocsOpen(false)}
+            >
+              {t('关闭')}
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-3 text-ui text-content-secondary">
+            <p className="m-0">
+              {t('左栏切换执行机与项目频道，点击顶栏居中胶囊展开右侧详情、内嵌浏览器与高级面板。')}
+            </p>
+            <div className="flex flex-col gap-2 rounded-xl bg-card p-3 text-foreground">
+              <div className="flex items-center justify-between gap-2">
+                <span>{t('全局搜索与命令面板')}</span>
+                <Kbd>⌘K</Kbd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>{t('聚焦当前对话输入框')}</span>
+                <Kbd>⌘J</Kbd>
+              </div>
+            </div>
+          </div>
+        </DialogShell>
+      )}
     </Popover>
   );
 }

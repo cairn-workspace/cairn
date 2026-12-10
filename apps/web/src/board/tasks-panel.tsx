@@ -1,6 +1,6 @@
 import { IN_PROGRESS_PHASES } from '@cairn/shared';
 import { cn } from 'cn';
-import { CircleCheck, Plus, X } from 'lucide-react';
+import { ChevronRight, CircleCheck, Plus, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { useApiMutations, useProjects } from '../api/hooks.js';
@@ -365,6 +365,7 @@ export interface TasksPanelProps {
   addBlocked?: string | null;
   query?: QueryLike;
   hosted?: boolean;
+  cleanDetails?: boolean;
 }
 
 export function TasksPanel({
@@ -383,6 +384,7 @@ export function TasksPanel({
   addBlocked = null,
   query,
   hosted = false,
+  cleanDetails = false,
 }: TasksPanelProps) {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -615,6 +617,109 @@ export function TasksPanel({
       ]}
     />
   );
+  const [foldNextOpen, setFoldNextOpen] = useState(false);
+  const [foldDoneOpen, setFoldDoneOpen] = useState(false);
+
+  if (hosted && cleanDetails) {
+    return (
+      <div ref={listRef} className="flex flex-col gap-2 px-3 pt-1 pb-4">
+        <QueryBoundary
+          query={query}
+          isEmpty={false}
+          loadingLabel={t('正在加载任务')}
+          skeleton={<TasksSkeleton />}
+          errorTitle={t('任务未能加载')}
+          empty={null}
+        >
+          {activeCount > 0 ? (
+            active
+          ) : (
+            <p className="m-0 px-2 py-2 text-center text-meta text-content-tertiary">
+              {t('现在没有进行中的任务')}
+            </p>
+          )}
+
+          <section
+            data-testid="details-fold-next"
+            className="mt-1 flex flex-col rounded-xl border border-border bg-card/50"
+          >
+            <button
+              type="button"
+              data-testid="details-fold-next-toggle"
+              aria-expanded={foldNextOpen}
+              onClick={() => setFoldNextOpen((prev) => !prev)}
+              className="dusk-press-soft flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-meta text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+            >
+              <span className="flex items-center gap-1.5">
+                <ChevronRight
+                  className={cn(
+                    'size-3.5 transition-transform duration-150',
+                    foldNextOpen && 'rotate-90',
+                  )}
+                />
+                <span>{t('接下来')}</span>
+              </span>
+              <span className="tabular-nums text-content-tertiary">{groups.up_next.length}</span>
+            </button>
+            {foldNextOpen && (
+              <div className="flex flex-col gap-0.5 border-t border-border px-1 py-1.5">
+                {groups.up_next.length > 0 ? (
+                  groups.up_next.map(row)
+                ) : (
+                  <p className="m-0 px-2 py-1.5 text-meta text-content-tertiary">
+                    {t('接下来没有安排')}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section
+            data-testid="details-fold-done"
+            className="mt-0.5 flex flex-col rounded-xl border border-border bg-card/50"
+          >
+            <button
+              type="button"
+              data-testid="details-fold-done-toggle"
+              aria-expanded={foldDoneOpen}
+              onClick={() => setFoldDoneOpen((prev) => !prev)}
+              className="dusk-press-soft flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-meta text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+            >
+              <span className="flex items-center gap-1.5">
+                <ChevronRight
+                  className={cn(
+                    'size-3.5 transition-transform duration-150',
+                    foldDoneOpen && 'rotate-90',
+                  )}
+                />
+                <span>{t('已完成')}</span>
+              </span>
+              <span className="tabular-nums text-content-tertiary">{groups.resolved.length}</span>
+            </button>
+            {foldDoneOpen && (
+              <div className="flex flex-col gap-0.5 border-t border-border px-1 py-1.5">
+                {groups.resolved.length > 0 ? (
+                  groups.resolved.map(row)
+                ) : (
+                  <p className="m-0 px-2 py-1.5 text-meta text-content-tertiary">
+                    {t('暂无已完成的任务')}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        </QueryBoundary>
+        {selectedTodos.length > 0 && (
+          <SelectionBar
+            todos={selectedTodos}
+            onClear={clearPicked}
+            onKeepFailed={(ids) => setPicked(new Set(ids))}
+          />
+        )}
+      </div>
+    );
+  }
+
   const content = (
     <>
       {hosted ? (

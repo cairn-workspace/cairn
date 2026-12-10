@@ -119,7 +119,8 @@ export function ApiProvider({ children }: { children: ReactNode }) {
 
 export function LiveDataBridge() {
   const { pathname, search } = useLocation();
-  const live = useMemo(() => !isFixtureMode(new URLSearchParams(search)), [search]);
+  const searchParams = useMemo(() => new URLSearchParams(search), [search]);
+  const live = useMemo(() => !isFixtureMode(searchParams), [searchParams]);
   const [fixturesReady, setFixturesReady] = useState(false);
   useEffect(() => {
     if (live || fixturesReady) return;

@@ -1,5 +1,7 @@
+import type { ProjectIcon } from '@cairn/shared';
 import { cn } from 'cn';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { PROJECT_ICON_COMPONENTS } from '../board/project-icon-map.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { formatClock, useLiveSeconds } from '../components/chat/live-row.js';
 import { Button } from '../components/ui/button.js';
@@ -300,9 +302,73 @@ export function ChiefStatusMark({
   );
 }
 
+const COORDINATOR_ICON_STORAGE_KEY = 'cairn.coordinator-icon';
+const coordinatorIconListeners = new Set<() => void>();
+
+function readStoredCoordinatorIcon(): ProjectIcon | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(COORDINATOR_ICON_STORAGE_KEY);
+    if (raw && Object.hasOwn(PROJECT_ICON_COMPONENTS, raw)) {
+      return raw as ProjectIcon;
+    }
+  } catch (error) {
+    console.debug('cairn: coordinator icon storage unavailable', error);
+  }
+  return null;
+}
+
+let currentCoordinatorIcon: ProjectIcon | null | undefined;
+
+function getCoordinatorIconSnapshot(): ProjectIcon | null {
+  if (currentCoordinatorIcon === undefined) {
+    currentCoordinatorIcon = readStoredCoordinatorIcon();
+  }
+  return currentCoordinatorIcon;
+}
+
+function subscribeCoordinatorIcon(listener: () => void): () => void {
+  coordinatorIconListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== COORDINATOR_ICON_STORAGE_KEY) return;
+    const next = readStoredCoordinatorIcon();
+    if (currentCoordinatorIcon === next) return;
+    currentCoordinatorIcon = next;
+    listener();
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorage);
+  }
+  return () => {
+    coordinatorIconListeners.delete(listener);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorage);
+    }
+  };
+}
+
+export function useCoordinatorIcon(): ProjectIcon | null {
+  return useSyncExternalStore(subscribeCoordinatorIcon, getCoordinatorIconSnapshot, () => null);
+}
+
+export function setCoordinatorIcon(next: ProjectIcon | null): void {
+  const valid = next && Object.hasOwn(PROJECT_ICON_COMPONENTS, next) ? next : null;
+  currentCoordinatorIcon = valid;
+  try {
+    if (typeof window !== 'undefined') {
+      if (valid === null) window.localStorage.removeItem(COORDINATOR_ICON_STORAGE_KEY);
+      else window.localStorage.setItem(COORDINATOR_ICON_STORAGE_KEY, valid);
+    }
+  } catch (error) {
+    console.debug('cairn: coordinator icon storage unavailable', error);
+  }
+  for (const listener of coordinatorIconListeners) listener();
+}
+
 export function CoordinatorGlyph({ className = 'size-5' }: { className?: string }) {
   const root = useOptionalChiefRoot();
   const questionPending = useQuestionPending();
+  const customIcon = useCoordinatorIcon();
   const id =
     root == null ? 'idle' : statusMarkView({ chief: root.surface.chiefData, questionPending }).id;
   if (id === 'error')
@@ -317,15 +383,24 @@ export function CoordinatorGlyph({ className = 'size-5' }: { className?: string 
         />
       </svg>
     );
+  if (customIcon !== null) {
+    const CustomComp = PROJECT_ICON_COMPONENTS[customIcon];
+    return (
+      <span
+        className={cn('relative inline-grid flex-none place-items-center', className)}
+        data-mark={id}
+        data-coordinator-icon={customIcon}
+      >
+        <CustomComp className={cn('size-full', id === 'offline' && 'opacity-55')} />
+      </span>
+    );
+  }
   return (
     <span className={cn('relative inline-grid flex-none', className)} data-mark={id}>
       <BrandGlyph
         busy={isActiveMark(id)}
         className={cn('size-full', id === 'offline' && 'opacity-55')}
       />
-      {id === 'ask' && (
-        <span className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-(--waiting-ink)" />
-      )}
     </span>
   );
 }

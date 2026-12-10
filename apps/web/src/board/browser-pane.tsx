@@ -1,8 +1,19 @@
 import { AGENT_BROWSER_IDLE_HANDBACK_MS, type ComputerRecord } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { ArrowLeft, ArrowRight, Globe, Lock, Plus, RotateCw, Search, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Globe,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Plus,
+  RotateCw,
+  Search,
+  X,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
   acquireComputerControl,
@@ -642,5 +653,44 @@ export function BrowserGlobeButton({
         />
       )}
     </IconTooltip>
+  );
+}
+
+export function InlineBrowserSection({
+  wide,
+  onToggleWide,
+  after,
+}: {
+  wide: boolean;
+  onToggleWide: () => void;
+  agentName?: string;
+  scopeKey?: string;
+  after?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const computer = useAgentBrowser();
+  const noop = () => undefined;
+
+  return (
+    <div className="flex flex-col px-4 pt-1 pb-4">
+      {computer !== null && (
+        <div className="mb-1 flex items-center justify-end gap-1">
+          <button
+            type="button"
+            data-testid="browser-expand-wide"
+            aria-pressed={wide}
+            aria-label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
+            onClick={onToggleWide}
+            className={TOOLBAR_ICON_BTN}
+          >
+            {wide ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </button>
+        </div>
+      )}
+      <BrowserPane hosted onClose={noop} onShowChat={noop} />
+      {!wide && after !== undefined && (
+        <div className="mt-3 flex flex-col empty:hidden">{after}</div>
+      )}
+    </div>
   );
 }
