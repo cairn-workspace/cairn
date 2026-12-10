@@ -14,7 +14,7 @@ const MAX_BACKTRACK_COMMITS = 50;
 export const RUNNER_PATHS = [
   'apps/daemon/',
   'packages/shared/',
-  'packages/cli/',
+  'packages/oar-runtime/',
   'apps/desktop/scripts/stage-runner.mjs',
   'apps/desktop/scripts/check-runner-runtime.mjs',
   'apps/desktop/scripts/prune-staged-runner.mjs',
