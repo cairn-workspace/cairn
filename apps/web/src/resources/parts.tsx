@@ -25,7 +25,7 @@ export function ResourceNewButton({ onClick }: { onClick: () => void }) {
 export const RES_SEARCH_ROW_CLS = 'flex gap-2';
 
 export const FORM_TEXTAREA_CLS =
-  'rounded-md border-border bg-card text-ui shadow-xs focus-visible:border-border md:text-ui dark:bg-border-strong/30';
+  'rounded-md border-border bg-card text-ui shadow-xs focus-visible:border-border md:text-ui';
 
 export function ResourceList({ className, children }: { className?: string; children: ReactNode }) {
   return (

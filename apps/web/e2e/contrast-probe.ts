@@ -7,7 +7,13 @@ export interface LowContrast {
   need: number;
 }
 
-export function findLowContrast(page: Page, selector = 'body'): Promise<LowContrast[]> {
+export async function findLowContrast(page: Page, selector = 'body'): Promise<LowContrast[]> {
+  // Contrast is a property of the settled frame: an overlay still fading in multiplies every ink's alpha.
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.playState !== 'running' || !Number.isFinite(Number(a.effect?.getComputedTiming().endTime))),
+  );
   return page.evaluate((selector) => {
     const root = document.querySelector(selector);
     if (root === null) throw new Error(`contrast target not found: ${selector}`);

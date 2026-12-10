@@ -30,6 +30,10 @@ function markFill(selector: string): { token: string; share: number } {
 }
 
 for (const selector of ['::selection', '::highlight(cairn-quote)']) {
+  it(`C40: ${selector} paints the interactive accent, not the needs-you ochre`, () => {
+    expect(markFill(selector)).toEqual({ token: '--focus-ring', share: 0.32 });
+  });
+
   for (const [theme, block] of Object.entries(themes)) {
     for (const fill of ['--reply-bubble-fill', '--bubble-fill']) {
       it(`C40: ${selector} stands out on ${fill} in ${theme}`, () => {

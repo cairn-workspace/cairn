@@ -148,7 +148,7 @@ describe('P2-2 3-stage parallel desktop boot()', () => {
       prepareWindowShell: () => {
         events.push('t0:shell');
         return {
-          backgroundColor: '#1b1c1b',
+          backgroundColor: '#292c2f',
           reveal: () => {
             revealed += 1;
             events.push('t0:reveal');
@@ -188,7 +188,7 @@ describe('P2-2 3-stage parallel desktop boot()', () => {
       ],
     });
 
-    expect(result.shell.backgroundColor).toBe('#1b1c1b');
+    expect(result.shell.backgroundColor).toBe('#292c2f');
     expect(result.revealFallbackFired).toBe(false);
     expect(revealed).toBe(1);
     expect(events).toContain('t0:shell');
@@ -215,7 +215,7 @@ describe('P2-2 3-stage parallel desktop boot()', () => {
     const bootPromise = runParallelDesktopBoot({
       revealFallbackMs: 500,
       prepareWindowShell: () => ({
-        backgroundColor: '#e7e6e1',
+        backgroundColor: '#f4f4f4',
         reveal: () => {
           revealCount += 1;
         },

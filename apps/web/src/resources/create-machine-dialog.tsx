@@ -20,7 +20,7 @@ import { copyTextWithFeedback } from '../lib/clipboard.js';
 import { useTailnetRunnerWizardView } from './tailnet-runner-wizard.js';
 
 const CMD_CLS =
-  'flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 dark:bg-border-strong/30';
+  'flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2';
 
 const CMD_CODE_CLS = 'font-mono text-ui text-foreground [overflow-wrap:anywhere]';
 

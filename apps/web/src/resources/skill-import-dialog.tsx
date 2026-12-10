@@ -112,7 +112,7 @@ function CandidateList({
   return (
     <div
       data-testid="skill-candidates"
-      className="max-h-80 overflow-y-auto rounded-md border border-border bg-card dark:bg-border-strong/30"
+      className="max-h-80 overflow-y-auto rounded-md border border-border bg-card"
     >
       <label
         htmlFor="skill-candidate-all"

@@ -47,8 +47,8 @@ describe('offlinePageHtml', () => {
     expect(html).not.toContain('Switch host');
     expect(html).not.toContain('unreachable');
     expect(html).not.toContain('Error:');
-    expect(html).toContain('#e7e6e1');
-    expect(html).toContain('#1b1c1b');
+    expect(html).toContain('#f4f4f4');
+    expect(html).toContain('#292c2f');
   });
 
   test('renders en copy cleanly without contractions, unreachable, or switch-host buttons', () => {

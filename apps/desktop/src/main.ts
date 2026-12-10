@@ -154,7 +154,7 @@ function ensureBootSplashWindow(userData: string): BrowserWindow {
   const splash = new BrowserWindow({
     width: 400,
     height: 230,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1c1b' : '#e7e6e1',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#292c2f' : '#f4f4f4',
     resizable: false,
     maximizable: false,
     minimizable: false,
@@ -259,7 +259,7 @@ async function boot(): Promise<void> {
       BootServerContext | null
     >({
       prepareWindowShell: () => {
-        const backgroundColor = nativeTheme.shouldUseDarkColors ? '#1b1c1b' : '#e7e6e1';
+        const backgroundColor = nativeTheme.shouldUseDarkColors ? '#292c2f' : '#f4f4f4';
         if (!BACKGROUND_LAUNCH) {
           openBootSplash(userData);
           const splash = desktopRuntime.bootSplashWindow;

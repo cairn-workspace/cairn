@@ -15,7 +15,7 @@
       return;
     }
 
-    const page = theme === 'light' ? '#e7e6e1' : '#1b1c1b';
+    const page = theme === 'light' ? '#f4f4f4' : '#292c2f';
     let cached = false;
     try {
       cached = localStorage.getItem('cairn.query-cache.v1') !== null;
@@ -24,7 +24,7 @@
     }
     const isPrimaryBoot = path === '/' || path === '/app' || path.indexOf('/app/todo') === 0;
     if (!isPrimaryBoot || cached) {
-      const card = theme === 'light' ? '#f2f1ed' : '#242524';
+      const card = theme === 'light' ? '#fbfbfb' : '#12161c';
       const bar = theme === 'light' ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.09)';
       const border = theme === 'light' ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.1)';
       boot.style.cssText = `position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:${page};z-index:0;pointer-events:none;transition:opacity .16s ease`;
@@ -44,7 +44,7 @@
       return;
     }
     const ink = theme === 'light' ? '#343633' : '#bbbab7';
-    const meta = theme === 'light' ? '#4b4d4a' : '#9c9b98';
+    const meta = theme === 'light' ? '#5f6165' : '#b7bbc0';
     boot.style.cssText = `position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:32px;background:${page};z-index:0;transition:opacity .24s ease`;
 
     let locale = localStorage.getItem('cairn.locale') || localStorage.getItem('cairn-locale') || '';
@@ -74,7 +74,7 @@
       </svg>
       <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
         <span style="font-family:'Source Serif 4',Georgia,serif;font-size:20px;color:${ink}">Cairn</span>
-        <span style="font-family:'Instrument Sans',system-ui,sans-serif;font-size:13px;color:${meta}">${caption}</span>
+        <span style="font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-size:13px;color:${meta}">${caption}</span>
       </div>
       <style>
         @keyframes cairn-boot-draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }

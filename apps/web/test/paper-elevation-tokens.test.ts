@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 
 const SHADCN_CSS = resolve(import.meta.dirname, '../src/styles/shadcn.css');
 
-describe('paper-on-stone elevation and crisp hairline tokens', () => {
+describe('elevation, Rex edge and crisp hairline tokens', () => {
   test('enables non-zero top edge highlight in light theme and binds e1/e2/e3/composer/jump to --top', () => {
     const css = readFileSync(SHADCN_CSS, 'utf8');
     expect(css).toMatch(/\.light\s*\{[\s\S]*--top:\s*inset 0 1px 0 rgb\(255 255 255 \/ 0\.78\);/);
@@ -13,6 +13,24 @@ describe('paper-on-stone elevation and crisp hairline tokens', () => {
     expect(css).toContain('--e3: var(--top),');
     expect(css).toContain('--shadow-composer: inset 0 0 0 1px var(--composer-ring), var(--top),');
     expect(css).toContain('--shadow-jump: var(--top),');
+  });
+
+  test('draws Rex edges: the sheet a 5% outside hairline, a 0 4 12 shadow and a white rim top and bottom; dark a darker outline with a lighter inner rim', () => {
+    const css = readFileSync(SHADCN_CSS, 'utf8');
+    const dark = css.slice(css.indexOf(':root {'), css.indexOf('\n.light {'));
+    const light = css.slice(css.indexOf('\n.light {'));
+    const value = (block: string, name: string) =>
+      new RegExp(`${name}:\\s*([^;]+);`).exec(block)?.[1]?.replace(/\s+/g, ' ').trim();
+    expect(value(light, '--sheet-edge')).toBe(
+      '0 0 0 1px rgb(0 0 0 / 0.05), 0 4px 12px rgb(0 0 0 / 0.1), inset 0 1px 0 #ffffff, inset 0 -1px 0 #ffffff',
+    );
+    expect(value(dark, '--sheet-edge')).toBe(
+      '0 0 0 1px #1a1d20, 0 4px 4px rgb(0 0 0 / 0.3), inset 0 1px 0 #353b44, inset 0 0 0 1px #252930',
+    );
+    expect(value(light, '--select-edge')).toMatch(/^0 0 0 1px rgb\(0 0 0 \/ 0\.1\), 0 1px 3\.5px /);
+    expect(value(dark, '--select-edge')).toBe('inset 0 1px 0 #74797d, inset 0 -1px 0 #74797d');
+    expect(value(light, '--popover-edge')).toMatch(/^0 0 0 0\.5px rgb\(0 0 0 \/ 0\.34\)/);
+    expect(value(dark, '--popover-edge')).toMatch(/^0 0 0 0\.5px #050607/);
   });
 
   test('keeps --hairline at 1px without retina half-pixel downscaling', () => {

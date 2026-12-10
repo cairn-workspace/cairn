@@ -61,7 +61,7 @@ export function ThreadReply({ delivery, onSend, autoFocus, className }: ThreadRe
     <InputGroup
       data-slot="thread-reply"
       className={cn(
-        'h-auto has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:bg-border-strong/30',
+        'h-auto has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:bg-(--field-fill)',
         className,
       )}
     >

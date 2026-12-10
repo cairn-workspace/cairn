@@ -9,8 +9,8 @@ describe('bootSplashHtml', () => {
     expect(zh).toContain('lang="zh-CN"');
     expect(zh).toContain('Cairn');
     expect(zh).toContain('正在启动本机服务…');
-    expect(zh).toContain('--canvas: #e7e6e1');
-    expect(zh).toContain('--canvas: #1b1c1b');
+    expect(zh).toContain('--canvas: #f4f4f4');
+    expect(zh).toContain('--canvas: #292c2f');
     expect(zh).toContain('prefers-reduced-motion: reduce');
     expect(zh).not.toContain('Error:');
     expect(zh).not.toMatch(/\.starting,\s*\.recovery\s*\{[^}]*border:/);

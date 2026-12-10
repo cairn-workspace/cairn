@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 const NEW_PROJECT = '/app/project/new?scenario=01';
 const NEW_PROJECT_LIVE = '/app/project/new';
 
-const DANGER = 'rgb(240, 154, 136)';
+const DANGER = 'rgb(255, 163, 156)';
 
 async function openMenu(page: Page) {
   await page.goto(NEW_PROJECT);

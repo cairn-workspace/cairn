@@ -140,11 +140,12 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     expect(repeated).toEqual([...DISTINCT_ROLES_SHARING_A_VALUE].sort());
   });
 
-  test('keeps the warm paper canvas while raising .light cards and composers above it', () => {
+  test('keeps the Rex light layers: window, a whiter sheet on it, cards and composers above the sheet', () => {
     const shadcn = readFileSync(join(WEB_ROOT, 'src/styles/shadcn.css'), 'utf8');
     const lightBlock = /\.light\s*\{([\s\S]*?)\n\}/.exec(shadcn)?.[1] ?? '';
     const designDoc = parseFrontmatter(readFileSync(join(WEB_ROOT, 'DESIGN.md'), 'utf8'));
 
+    const canvas = cssVar(lightBlock, 'canvas');
     const bg = cssVar(lightBlock, 'background');
     const card = cssVar(lightBlock, 'card');
     const composerFill = cssVar(lightBlock, 'composer-fill');
@@ -152,13 +153,17 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     const borderSubtle = cssVar(lightBlock, 'border-subtle');
     const borderStrong = cssVar(lightBlock, 'border-strong');
 
-    expect(bg).toBe('#ecebe6');
-    expect(card).toBe('#f5f4f0');
+    expect(canvas).toBe('#f4f4f4');
+    expect(bg).toBe('#fbfbfb');
+    expect(card).toBe('#ffffff');
+    expect(relativeLuminance(bg!)).toBeGreaterThan(relativeLuminance(canvas!));
     expect(relativeLuminance(card!)).toBeGreaterThan(relativeLuminance(bg!));
     expect(composerFill).toBe('var(--popover)');
     expect(border).toBe('rgb(0 0 0 / 0.12)');
     expect(borderSubtle).toBe('rgb(0 0 0 / 0.07)');
-    expect(borderStrong).toBe('#b8b7b3');
+    expect(borderStrong).toBe('#8a8b8f');
+    expect(designDoc.colors?.canvas).toBe(canvas);
+    expect(designDoc.colors?.sheet).toBe(bg);
     expect(designDoc.colors?.card).toBe(card);
     expect(designDoc.colors?.line).toBe(border);
     expect(designDoc.colors?.divider).toBe(borderSubtle);

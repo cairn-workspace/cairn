@@ -478,7 +478,7 @@ export function CreateProviderDialog({
     view === 'picker' ? (
       <div className="flex flex-col gap-3">
         {lead}
-        <InputGroup className="h-8.5 rounded-md border-border bg-card shadow-xs dark:bg-border-strong/30">
+        <InputGroup className="h-8.5 rounded-md border-border bg-card shadow-xs">
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>

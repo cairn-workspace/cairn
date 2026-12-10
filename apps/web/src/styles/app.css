@@ -120,11 +120,11 @@
     scroll-margin-top: 4rem;
   }
   ::selection {
-    background: color-mix(in oklab, var(--card-button) 32%, transparent);
+    background: color-mix(in oklab, var(--focus-ring) 32%, transparent);
     color: inherit;
   }
   ::highlight(cairn-quote) {
-    background: color-mix(in oklab, var(--card-button) 32%, transparent);
+    background: color-mix(in oklab, var(--focus-ring) 32%, transparent);
     color: inherit;
   }
   [role="dialog"],

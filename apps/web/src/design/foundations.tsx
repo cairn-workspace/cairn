@@ -39,14 +39,14 @@ const STONES = [
     name: 'sheet',
     cssVar: '--background',
     width: '82%',
-    radius: 'var(--edge-radius)',
-    shadow: 'var(--e1)',
+    radius: 'var(--radius-sheet)',
+    shadow: 'var(--sheet-edge)',
   },
   {
     name: 'canvas',
     cssVar: '--canvas',
     width: '100%',
-    radius: 'var(--edge-radius)',
+    radius: 'var(--radius-sheet)',
     shadow: '0 0 0 1px var(--border)',
   },
 ];
@@ -66,15 +66,18 @@ const INK = [
     use: 'Disabled controls and decoration, never reading text',
     need: 3,
   },
-  { name: 'accent-text', cssVar: '--accent-text', use: 'Needs you: ochre text', need: 4.5 },
+  { name: 'link', cssVar: '--chat-link', use: 'Links and accent text', need: 4.5 },
+  { name: 'attention-text', cssVar: '--accent-text', use: 'Needs you: ochre text', need: 4.5 },
   { name: 'running-text', cssVar: '--running-text', use: 'Running agents', need: 4.5 },
   { name: 'destructive', cssVar: '--destructive', use: 'Danger', need: 4.5 },
 ];
 
 const SEMANTIC = [
-  ['accent', '--card-button'],
   ['primary', '--primary'],
-  ['accent-hover', '--accent-hover'],
+  ['focus', '--focus-ring'],
+  ['select', '--select-fill'],
+  ['attention', '--card-button'],
+  ['attention-hover', '--accent-hover'],
   ['spot-soft', '--spot-soft'],
   ['running', '--running'],
   ['running-bar', '--running-bar'],
@@ -186,9 +189,12 @@ export function FoundationsHero({ theme }: { theme: GalleryTheme }) {
     <div className="grid grid-cols-1 items-end gap-12 pt-6 lg:grid-cols-2">
       <div>
         <p className="m-0 max-w-100 text-body text-content-secondary">
-          Cairn: limestone paper, lichen ink, ochre for what waits on you. Surfaces stack like
-          stones, each layer a step {theme === 'dark' ? 'lighter' : 'whiter'} than the one below,
-          and each group on the trail carries one status mark.
+          Cairn: a neutral window with sheets laid on it and popovers floating above. Blue is what
+          you act on, ochre is what waits on you, green is what is working. In{' '}
+          {theme === 'dark'
+            ? 'dark the window is lighter than its sheets'
+            : 'light each layer is a step whiter than the one below'}
+          , and each group on the trail carries one status mark.
         </p>
         <a
           href="#doc-check"
@@ -207,8 +213,12 @@ export function FoundationsHero({ theme }: { theme: GalleryTheme }) {
       </div>
       <div className="flex flex-col items-center">
         <div className="mb-1 flex items-center gap-2">
+          <span className="h-6 w-11 rounded-full bg-primary shadow-(--e2)" />
+          <span className="text-ui text-content-secondary">accent {tokenHex('--primary')}</span>
           <span className="h-6 w-11 rounded-full bg-(--card-button) shadow-(--e2)" />
-          <span className="text-ui text-content-secondary">accent {tokenHex('--card-button')}</span>
+          <span className="text-ui text-content-secondary">
+            attention {tokenHex('--card-button')}
+          </span>
         </div>
         {STONES.map((stone) => (
           <div
@@ -236,7 +246,7 @@ export function ColorSection() {
     <Section
       id="color"
       title="Color"
-      lede="Two reading inks and a faint non-reading tier on three layers of stone; three border tiers. Ochre means it waits on you, green means it is working. Ratios are measured live against the card."
+      lede="Two reading inks and a faint non-reading tier on the window, sheet and popover layers; three border tiers. Blue is the interactive accent, ochre means it waits on you, green means it is working. Ratios are measured live against the card."
     >
       <Specimen
         id="ink-on-the-card"
@@ -322,7 +332,7 @@ export function TypeSection() {
     <Section
       id="type"
       title="Type"
-      lede="Display 32, title 18, body 16, UI 14, code 13, caption 12. Instrument Sans for everything but the greeting serif and JetBrains Mono for code and times."
+      lede="Display 32, title 18, body 16, UI 14, code 13, caption 12. The system UI font (SF Pro on macOS) for everything but the greeting serif and JetBrains Mono for code and times."
     >
       <Specimen
         id="scale"
@@ -580,7 +590,10 @@ const DOC_GROUPS: [string, (key: string) => boolean][] = [
   ['Overlay', (k) => k === 'backdrop'],
   [
     'Surfaces',
-    (k) => ['canvas', 'sheet', 'card', 'popover', 'hover', 'line', 'rule', 'divider'].includes(k),
+    (k) =>
+      ['canvas', 'sheet', 'card', 'popover', 'select', 'hover', 'line', 'rule', 'divider'].includes(
+        k,
+      ),
   ],
   ['Actions', () => true],
 ];

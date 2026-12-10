@@ -48,32 +48,32 @@ export function offlinePageHtml(input: OfflinePageInput): string {
 <style>
   :root {
     color-scheme: light;
-    --canvas: #e7e6e1;
-    --card: #e5e4df;
-    --ink: #1c1d1b;
-    --ink-2: #343633;
-    --ink-3: #4b4d4a;
+    --canvas: #f4f4f4;
+    --card: #fbfbfb;
+    --ink: #1f2328;
+    --ink-2: #5f6165;
+    --ink-3: #5f6165;
     --line: rgb(0 0 0 / 0.1);
     --secondary-bg: rgb(0 0 0 / 0.045);
     --secondary-line: rgb(0 0 0 / 0.24);
     --hover: rgb(0 0 0 / 0.08);
-    --primary: #1c1d1b;
-    --on-primary: #ecebe6;
+    --primary: #0062f6;
+    --on-primary: #ffffff;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --canvas: #1b1c1b;
-      --card: #1f201f;
-      --ink: #ecebe6;
-      --ink-2: #bbbab7;
-      --ink-3: #9c9b98;
+      --canvas: #292c2f;
+      --card: #12161c;
+      --ink: #e6edf3;
+      --ink-2: #b7bbc0;
+      --ink-3: #b7bbc0;
       --line: rgb(255 255 255 / 0.1);
       --secondary-bg: rgb(255 255 255 / 0.06);
       --secondary-line: rgb(255 255 255 / 0.22);
       --hover: rgb(255 255 255 / 0.11);
-      --primary: #ecebe6;
-      --on-primary: #151615;
+      --primary: #1c63c7;
+      --on-primary: #ffffff;
     }
   }
   * { box-sizing: border-box; }
@@ -85,7 +85,7 @@ export function offlinePageHtml(input: OfflinePageInput): string {
     padding: 24px;
     background: var(--canvas);
     color: var(--ink);
-    font: 14px/1.5 "Instrument Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
     -webkit-app-region: drag;
   }
   .card {

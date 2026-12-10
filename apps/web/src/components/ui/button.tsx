@@ -13,7 +13,7 @@ const buttonVariants = cva(
         primary:
           'bg-primary text-primary-foreground hover:bg-primary/80 disabled:bg-secondary/50 disabled:text-content-faint disabled:opacity-100 dark:disabled:border-border',
         secondary:
-          'border-border bg-secondary text-foreground hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-foreground disabled:text-content-faint disabled:opacity-100 dark:bg-(--menu-hover) dark:hover:bg-(--sidebar-press) dark:aria-expanded:bg-(--sidebar-press)',
+          'border-border bg-secondary text-foreground hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-foreground disabled:text-content-faint disabled:opacity-100 dark:bg-(--menu-hover) dark:hover:bg-(--sidebar-press) dark:aria-expanded:bg-(--sidebar-press) dark:disabled:bg-transparent',
         ghost:
           'hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50',
         destructive:

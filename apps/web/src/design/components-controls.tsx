@@ -196,8 +196,8 @@ export function BadgeSection() {
             <Badge variant={variant}>{variant === 'destructive' ? '2 failed' : '12'}</Badge>
           </Cell>
         ))}
-        <Cell label="count on accent">
-          <span className="inline-grid h-5 min-w-5 place-items-center rounded-full bg-(--card-button) px-1.5 text-caption font-semibold text-(--text-on-accent)">
+        <Cell label="count badge">
+          <span className="inline-grid h-5 min-w-5 place-items-center rounded-full bg-(--count-badge) px-1.5 text-caption font-semibold text-(--count-badge-ink)">
             3
           </span>
         </Cell>

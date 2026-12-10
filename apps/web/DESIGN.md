@@ -1,18 +1,18 @@
 ---
 colors:
-  canvas: '#e7e6e1'; sheet: '#ecebe6'; card: '#f5f4f0'; popover: '#f8f7f3'; hover: 'rgb(0 0 0 / 0.06)'; divider: 'rgb(0 0 0 / 0.07)'; line: 'rgb(0 0 0 / 0.12)'; field: '#b8b7b3'
-  ink: '#181818'; ink-2: '#545454'; ink-3: '#807f7a'; icon: '#545454'; accent: '#9a6500'; accent-text: '#855700'; primary: '#181818'; on-primary: '#ecebe6'
-  on-accent: '#ffffff'; count-badge: '#376dd6'; count-badge-ink: '#ffffff'; accent-hover: '#f7ecd2'; menu-hover: 'rgb(0 0 0 / 0.05)'; backdrop: 'rgb(0 0 0 / 0.4)'
-  running: '#5f8f4f'; running-text: '#3f6c35'; running-bar: '#55833f'; running-track: '#d9d9d4'; danger-line: '#d98c7d'; pebble-waiting: '#d49a1c'; pebble-review: '#5379a0'
-  pebble-working: '#5f8f4f'; pebble-idle: '#807f7a'; pebble-resolved: '#b8b7b3'; tint-working: '#d2e4ff'; tint-working-soft: '#e6eefb'; tint-working-ink: '#2f55a8'
-  tint-wait: '#f3e6c8'; tint-wait-soft: '#f8efdc'; tint-wait-ink: '#6e4900'; tint-quiet: '#dad9d5'; tint-quiet-soft: '#e0dfda'; tint-quiet-ink: '#545454'; tint-fail: '#f5ddd6'; tint-fail-soft: '#f9e8e3'; tint-fail-ink: '#9c3627'
+  canvas: '#f4f4f4'; sheet: '#fbfbfb'; card: '#ffffff'; popover: '#ffffff'; select: '#f5f6f7'; hover: 'rgb(105 109 113 / 0.08)'; divider: 'rgb(0 0 0 / 0.07)'; line: 'rgb(0 0 0 / 0.12)'; field: '#8a8b8f'
+  ink: '#1f2328'; ink-2: '#5f6165'; ink-3: '#848589'; icon: '#5f6165'; primary: '#0062f6'; on-primary: '#ffffff'; focus: '#0062f6'; link: '#0667d8'; danger: '#c41e2a'
+  attention: '#9a6500'; attention-text: '#855700'; on-attention: '#ffffff'; attention-hover: '#f7ecd2'; count-badge: '#0062f6'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(0 0 0 / 0.08)'; menu-press: 'rgb(0 0 0 / 0.15)'; backdrop: 'rgb(0 0 0 / 0.4)'
+  running: '#116329'; running-text: '#116329'; running-bar: '#116329'; running-track: '#e5e5e5'; danger-line: '#d98c7d'; pebble-waiting: '#d49a1c'; pebble-review: '#5379a0'
+  pebble-working: '#116329'; pebble-idle: '#848589'; pebble-resolved: '#c7c8cb'; tint-working: '#e6effc'; tint-working-soft: '#f2f7fd'; tint-working-ink: '#0667d8'
+  tint-wait: '#f3e6c8'; tint-wait-soft: '#f8efdc'; tint-wait-ink: '#6e4900'; tint-quiet: '#ebebec'; tint-quiet-soft: '#ededed'; tint-quiet-ink: '#5f6165'; tint-fail: '#fee9e7'; tint-fail-soft: '#fff3f2'; tint-fail-ink: '#c41e2a'
 colors-dark:
-  canvas: '#1b1c1b'; sheet: '#151615'; card: '#1f201f'; popover: '#2c2d2c'; hover: 'rgb(255 255 255 / 0.075)'; divider: 'rgb(255 255 255 / 0.06)'; line: 'rgb(255 255 255 / 0.1)'; field: '#676867'
-  ink: '#ededed'; ink-2: '#b0b0b0'; ink-3: '#777672'; icon: '#b0b0b0'; accent: '#ebb550'; accent-text: '#ebb550'; primary: '#ededed'; on-primary: '#151615'
-  on-accent: '#1a1404'; count-badge: '#376dd6'; count-badge-ink: '#ffffff'; accent-hover: '#33290f'; menu-hover: 'rgb(255 255 255 / 0.075)'; backdrop: 'rgb(0 0 0 / 0.5)'
-  running: '#82b46f'; running-text: '#9cc78b'; running-bar: '#6fa35c'; running-track: '#262726'; danger-line: '#8c4a3e'; pebble-waiting: '#e0a838'; pebble-review: '#7fa3cc'
-  pebble-working: '#82b46f'; pebble-idle: '#777672'; pebble-resolved: '#434443'; tint-working: '#223a5e'; tint-working-soft: '#1d2d49'; tint-working-ink: '#9cbcf2'
-  tint-wait: '#3d3014'; tint-wait-soft: '#2e2510'; tint-wait-ink: '#f2cf86'; tint-quiet: '#2a2b2a'; tint-quiet-soft: '#222322'; tint-quiet-ink: '#b0b0b0'; tint-fail: '#4a2a24'; tint-fail-soft: '#3a2420'; tint-fail-ink: '#f09a88'
+  canvas: '#292c2f'; sheet: '#12161c'; card: '#1e2023'; popover: '#373c41'; select: '#45494d'; hover: 'rgb(255 255 255 / 0.05)'; divider: 'rgb(255 255 255 / 0.06)'; line: 'rgb(255 255 255 / 0.1)'; field: '#84888d'
+  ink: '#e6edf3'; ink-2: '#b7bbc0'; ink-3: '#84888d'; icon: '#b7bbc0'; primary: '#1c63c7'; on-primary: '#ffffff'; focus: '#4cabff'; link: '#4cabff'; danger: '#ffa39c'
+  attention: '#ebb550'; attention-text: '#ebb550'; on-attention: '#1a1404'; attention-hover: '#33290f'; count-badge: '#1c63c7'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(255 255 255 / 0.08)'; menu-press: 'rgb(255 255 255 / 0.15)'; backdrop: 'rgb(0 0 0 / 0.5)'
+  running: '#3fb950'; running-text: '#3fb950'; running-bar: '#3fb950'; running-track: '#2e3135'; danger-line: '#8c4a3e'; pebble-waiting: '#e0a838'; pebble-review: '#7fa3cc'
+  pebble-working: '#3fb950'; pebble-idle: '#84888d'; pebble-resolved: '#424549'; tint-working: '#142134'; tint-working-soft: '#111a29'; tint-working-ink: '#4cabff'
+  tint-wait: '#3d3014'; tint-wait-soft: '#2e2510'; tint-wait-ink: '#f2cf86'; tint-quiet: '#2a2e33'; tint-quiet-soft: '#2a2d33'; tint-quiet-ink: '#b7bbc0'; tint-fail: '#2e2125'; tint-fail-soft: '#241a1d'; tint-fail-ink: '#ffa39c'
 typography:
   greeting: { fontFamily: serif, fontSize: 32px, fontWeight: '360', lineHeight: '38px' }; title: { fontFamily: display, fontSize: 18px, fontWeight: '600', lineHeight: '24px' }; body: { fontFamily: sans, fontSize: 16px, fontWeight: '400', lineHeight: '22px' }
   reply: { fontFamily: reply, fontSize: 16px, fontWeight: '400', lineHeight: '30px' }; ui: { fontFamily: sans, fontSize: 14px, fontWeight: '400', lineHeight: '20px' }; chat: { fontFamily: sans, fontSize: 14px, fontWeight: '400', lineHeight: '22px' }
@@ -20,9 +20,9 @@ typography:
 fonts:
   serif: var(--font-source-serif); display: var(--font-display); sans: var(--font-sans); mono: var(--font-mono); reply: var(--font-songti-serif)
 rounded:
-  compact: 6px; field: 8px; control: 8px; menu-item: 8px; card: 12px; sheet: 12px; menu: 14px; bubble: 18px; composer: 14px; full: 9999px
+  compact: 6px; tile: 6px; field: 8px; control: 8px; plate: 8px; menu-item: 8px; sheet: 10px; card: 12px; dialog: 12px; menu: 14px; composer: 14px; bubble: 18px; button: 9999px; full: 9999px
 spacing:
-  grid: 4px; card-padding: 12px 14px; column-gap: 16px; board-padding: 18px 24px; header-height: 56px; sidebar-width: 256px; nav-row-height: 34px; menu-row-height: 32px; dialog-s: 400px; dialog-m: 480px; dialog-l: 640px
+  grid: 4px; card-padding: 12px 14px; column-gap: 16px; board-padding: 18px 24px; header-height: 56px; sidebar-width: 240px; sheet-inset: 8px; sheet-gap: 8px; corner-line: 25px; row-height: 32px; row-pitch: 34px; menu-row-height: 32px; dialog-s: 400px; dialog-m: 480px; dialog-l: 640px
 ---
 
 # Cairn web design

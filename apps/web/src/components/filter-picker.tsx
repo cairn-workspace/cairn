@@ -188,7 +188,7 @@ export function FilterPicker({
         className={
           trigger === undefined
             ? cn(
-                "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border-strong bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-border-strong/30 dark:hover:bg-border-strong/50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+                "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border-strong bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-(--field-fill) dark:hover:bg-(--field-hover) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
                 triggerClassName,
               )
             : triggerClassName
