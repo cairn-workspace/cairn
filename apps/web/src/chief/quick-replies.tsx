@@ -4,8 +4,10 @@ import { MessageScrollerItem } from '../components/ui/message-scroller.js';
 import { useI18n } from '../i18n/provider.js';
 import { reportFailedSend } from '../lib/report-failed-send.js';
 
-export const REPLY_CHIP_CLS =
-  'h-7 min-h-7 pointer-coarse:h-11 pointer-coarse:min-h-11 max-w-full cursor-pointer rounded-full border border-border bg-transparent px-2.5 py-0 text-left text-ui font-normal whitespace-normal text-foreground hover:bg-(--menu-hover) dark:bg-transparent dark:hover:bg-(--menu-hover)';
+// Suggested replies are Rex secondary capsules (plan D4): the tonal fill, no outline; hover and press come from the
+// shared press rules.
+const REPLY_CHIP_CLS =
+  'min-h-7 pointer-coarse:h-11 pointer-coarse:min-h-11 max-w-full cursor-pointer py-0 text-left font-normal whitespace-normal';
 
 export function QuickReplies({
   replies,
@@ -41,7 +43,8 @@ export function QuickReplies({
         {replies.map((text, index) => (
           <Button
             key={text}
-            variant="ghost"
+            variant="secondary"
+            size="sm"
             data-testid="chief-quick-reply"
             title={text}
             style={{ '--chip-i': index } as CSSProperties}

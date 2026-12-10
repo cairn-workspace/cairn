@@ -5,14 +5,12 @@ import { describe, expect, test } from 'vitest';
 const SHADCN_CSS = resolve(import.meta.dirname, '../src/styles/shadcn.css');
 
 describe('elevation, Rex edge and crisp hairline tokens', () => {
-  test('enables non-zero top edge highlight in light theme and binds e1/e2/e3/composer/jump to --top', () => {
+  test('enables non-zero top edge highlight in light theme and binds e1/e2/e3 to --top', () => {
     const css = readFileSync(SHADCN_CSS, 'utf8');
     expect(css).toMatch(/\.light\s*\{[\s\S]*--top:\s*inset 0 1px 0 rgb\(255 255 255 \/ 0\.78\);/);
     expect(css).toContain('--e1: var(--top),');
     expect(css).toContain('--e2: var(--top),');
     expect(css).toContain('--e3: var(--top),');
-    expect(css).toContain('--shadow-composer: inset 0 0 0 1px var(--composer-ring), var(--top),');
-    expect(css).toContain('--shadow-jump: var(--top),');
   });
 
   test('draws Rex edges: the sheet a 5% outside hairline, a 0 4 12 shadow and a white rim top and bottom; dark a darker outline with a lighter inner rim', () => {
@@ -42,6 +40,9 @@ describe('elevation, Rex edge and crisp hairline tokens', () => {
     const css = readFileSync(SHADCN_CSS, 'utf8');
     expect(css).toContain('--shadow-popover: var(--popover-edge);');
     expect(css).toContain('--dialog-shadow: var(--popover-edge);');
+    // The composer and its stand-ins float in the same material in both themes.
+    expect(css).toContain('--composer-fill: var(--popover);');
+    expect(css).toContain('--shadow-composer: var(--popover-edge);');
   });
 
   test('keeps --hairline at 1px without retina half-pixel downscaling', () => {

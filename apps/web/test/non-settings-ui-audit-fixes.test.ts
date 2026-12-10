@@ -10,7 +10,7 @@ import { NoticeBanner } from '../src/components/notice-banner.js';
 const WEB_SRC = resolve(import.meta.dirname, '../src');
 
 describe('non-settings UI audit fixes', () => {
-  it('renders Separator in HeadRule and NoticeBanner footer', () => {
+  it('renders Separator in HeadRule; a NoticeBanner footer is grouped by space, with no rule (D3)', () => {
     const ruleHtml = renderToStaticMarkup(createElement(HeadRule));
     expect(ruleHtml).toContain('data-slot="separator"');
     expect(ruleHtml).toContain('data-orientation="vertical"');
@@ -23,7 +23,8 @@ describe('non-settings UI audit fixes', () => {
         footer: 'Footer text',
       }),
     );
-    expect(bannerHtml).toContain('data-slot="separator"');
+    expect(bannerHtml).toContain('Footer text');
+    expect(bannerHtml).not.toContain('data-slot="separator"');
   });
 
   it('migrates project-new C5 sites off raw server text', () => {

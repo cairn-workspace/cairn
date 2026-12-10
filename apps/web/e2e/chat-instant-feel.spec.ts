@@ -50,13 +50,9 @@ for (const width of [1440, 375]) {
         if ((await block.count()) > 0) await block.hover({ position: { x: 4, y: 4 } });
         await button.hover();
         await expect(button).toHaveCSS('transition-duration', '0s');
-        // The floating head pill keeps its lift; a press never changes it. Every other control stays flat.
-        const lift = (await button.evaluate((el) => el.classList.contains('chat-head-pill')))
-          ? await button.evaluate((el) => getComputedStyle(el).boxShadow)
-          : 'none';
-        await expect(button).toHaveCSS('box-shadow', lift);
+        await expect(button).toHaveCSS('box-shadow', 'none');
         await page.mouse.down();
-        await expect(button).toHaveCSS('box-shadow', lift);
+        await expect(button).toHaveCSS('box-shadow', 'none');
         await page.mouse.move(0, 0);
         await page.mouse.up();
       }

@@ -644,28 +644,6 @@
   transition: none;
 }
 
-.chat-top-fade {
-  isolation: isolate;
-}
-
-.chat-top-fade::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    var(--background) 0%,
-    color-mix(in srgb, var(--background) 60%, transparent) 48%,
-    transparent 100%
-  );
-}
-
-.chat-head-pill {
-  box-shadow: var(--shadow-head-pill);
-}
-
 @keyframes settings-sheet-in {
   from {
     opacity: 0;

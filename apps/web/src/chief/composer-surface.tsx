@@ -39,9 +39,11 @@ import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-
 export const TOOL_BTN_CLS =
   "size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
 
+// Send is a 28px plate (plan D4): a quiet glyph while there is nothing to send, the accent once there is (plan D1).
+// The fill comes from the Button variant (ghost or primary) so the shared press rules paint hover and press.
 export const SEND_BTN_CLS =
-  'ml-auto size-7 cursor-pointer rounded-(--radius-control) border-0 bg-transparent text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) aria-expanded:bg-transparent';
-export const SEND_ON_CLS = 'text-foreground hover:text-foreground dark:hover:text-foreground';
+  'ml-auto size-7 flex-none cursor-pointer rounded-(--radius-plate) border-0 p-0 aria-expanded:bg-transparent';
+const SEND_OFF_CLS = 'text-content-secondary hover:text-content-secondary';
 export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
   'group/round -mx-1.5 -mt-1 -mb-2 size-11 flex-none cursor-pointer rounded-full border-0 bg-transparent p-0 text-foreground hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent';
@@ -49,8 +51,8 @@ export const ROUND_FACE_CLS = 'grid size-8 place-items-center rounded-full';
 export const HOME_COMPOSER_CLS =
   'mx-auto mb-[max(var(--composer-bottom-gap),env(safe-area-inset-bottom))] w-[calc(100%-2rem)] max-w-chat flex-none';
 export const MENU_CONTENT_CLS = 'w-auto max-w-80 min-w-56';
-export const COMPOSER_FIELD_CLS =
-  'shadow-(--shadow-composer) focus-within:shadow-(--shadow-composer-focus)';
+// The composer's edge stays the popover edge while focused: focus shows the caret only (Rex's palette field).
+export const COMPOSER_FIELD_CLS = 'shadow-(--shadow-composer)';
 
 export function composerPlusVisible(input: {
   editable: boolean;
@@ -389,7 +391,7 @@ export function ComposerSurface({
             label={send?.label ?? t('发送')}
             trigger={
               <Button
-                variant="ghost"
+                variant={send?.text === undefined && !narrow && hasDraft ? 'primary' : 'ghost'}
                 size={send?.text !== undefined ? 'sm' : 'icon'}
                 data-testid={send?.testId ?? 'chief-composer-send'}
                 disabled={send !== undefined && !send.enabled}
@@ -401,7 +403,7 @@ export function ComposerSurface({
                       )
                     : narrow
                       ? cn(ROUND_HIT_CLS, 'ml-auto')
-                      : cn(SEND_BTN_CLS, hasDraft && SEND_ON_CLS)
+                      : cn(SEND_BTN_CLS, !hasDraft && SEND_OFF_CLS)
                 }
                 onClick={() => (send?.onClick ?? wire.send)()}
               />
@@ -416,8 +418,9 @@ export function ComposerSurface({
               <span
                 className={cn(
                   ROUND_FACE_CLS,
-                  'bg-(--hover-1)',
-                  hasDraft ? 'text-foreground' : 'text-content-secondary',
+                  hasDraft
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-(--hover-1) text-content-secondary',
                 )}
               >
                 <ArrowUp className={SEND_ICON_CLS} />

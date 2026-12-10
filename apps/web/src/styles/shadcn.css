@@ -184,6 +184,10 @@
   --e3: var(--top), var(--shadow-dialog), 0 0 0 1px var(--dialog-ring);
   --shadow-popover: var(--popover-edge);
   --dialog-shadow: var(--popover-edge);
+  /* The composer and the cards that stand in for it (question card, archived bar) float on the sheet in the popover
+     material (Rex L2); focus shows the caret only, as in Rex's palette field. */
+  --composer-fill: var(--popover);
+  --shadow-composer: var(--popover-edge);
   --floating-shadow: var(--shadow-floating);
   --chief-launcher-size: 40px;
   --chief-launcher-inset: 8px;
@@ -227,19 +231,6 @@
   --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.24);
   --shadow-floating: 0 8px 24px rgb(0 0 0 / 0.45);
   --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.52), 0 2px 8px rgb(0 0 0 / 0.3);
-  --shadow-jump: var(--top), 0 4px 14px rgb(0 0 0 / 0.45), 0 0 0 1px var(--elevated-ring);
-  --head-pill-ring: rgb(255 255 255 / 0.1);
-  --chrome-pill-fill: var(--card);
-  --chrome-pill-border: rgb(255 255 255 / 0.1);
-  --shadow-head-pill: 0 6px 18px -2px rgb(0 0 0 / 0.44), 0 2px 6px rgb(0 0 0 / 0.28);
-  --composer-fill: var(--reply-bubble-fill);
-  --composer-ring: rgb(255 255 255 / 0.11);
-  --composer-ring-focus: rgb(255 255 255 / 0.2);
-  --composer-drop:
-    0 0 14px rgb(0 0 0 / 0.16), 0 4px 16px rgb(0 0 0 / 0.32), 0 1px 3px rgb(0 0 0 / 0.24);
-  --shadow-composer: inset 0 0 0 1px var(--composer-ring), var(--top), var(--composer-drop);
-  --shadow-composer-focus:
-    inset 0 0 0 1px var(--composer-ring-focus), var(--top), var(--composer-drop);
   --canvas: #292c2f;
   --background: #12161c;
   --foreground: #e6edf3;
@@ -411,16 +402,6 @@
   --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.04);
   --shadow-floating: 0 4px 12px rgb(24 24 24 / 0.09), 0 1px 3px rgb(24 24 24 / 0.05);
   --shadow-dialog: 0 10px 28px rgb(24 24 24 / 0.12), 0 2px 6px rgb(24 24 24 / 0.06);
-  --shadow-jump: var(--top), 0 1px 3px rgb(24 24 24 / 0.08), 0 0 0 1px var(--chrome-pill-border);
-  --head-pill-ring: rgb(24 24 24 / 0.09);
-  --chrome-pill-fill: var(--card);
-  --chrome-pill-border: rgb(24 24 24 / 0.09);
-  --shadow-head-pill: 0 4px 14px -2px rgb(24 24 24 / 0.1), 0 1px 3px rgb(24 24 24 / 0.06);
-  --composer-fill: var(--popover);
-  --composer-ring: rgb(24 24 24 / 0.1);
-  --composer-ring-focus: rgb(24 24 24 / 0.22);
-  --composer-drop:
-    0 0 12px rgb(24 24 24 / 0.04), 0 2px 6px rgb(24 24 24 / 0.06), 0 8px 20px rgb(24 24 24 / 0.07);
   --prose-code-fill: rgb(0 0 0 / 0.05);
   --canvas: #f4f4f4;
   --background: #fbfbfb;

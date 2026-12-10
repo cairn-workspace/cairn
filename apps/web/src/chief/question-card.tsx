@@ -18,6 +18,7 @@ import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import { ApprovalCard } from './approval-card.js';
 import { approvalCardOf, approvalChoiceLabel, isApprovalRequest } from './approval-card-model.js';
+import { SEND_BTN_CLS } from './composer-surface.js';
 import {
   applyQuestionPick,
   emptyQuestionDrafts,
@@ -43,17 +44,21 @@ export interface QuestionCardProps {
   enter?: boolean;
 }
 
+// The go button is the composer's send in its enabled form: the accent plate.
+const GO_CLS = cn(SEND_BTN_CLS, 'ml-0 pointer-coarse:size-11');
+
+// The composer's material (Rex L2): options are rows grouped by space, with no lines between them or above the foot.
 const CARD_CLS =
-  'flex max-h-[min(60dvh,560px)] min-h-0 w-full flex-col overflow-hidden rounded-(--radius-composer) bg-popover shadow-[0_0_0_1px_var(--border),var(--composer-drop)] dark:bg-(--composer-fill) dark:shadow-(--composer-drop)';
+  'flex max-h-[min(60dvh,560px)] min-h-0 w-full flex-col overflow-hidden rounded-(--radius-composer) bg-(--composer-fill) shadow-(--shadow-composer)';
 
 const ICON_BTN_CLS =
   'size-6 rounded-md p-0 text-content-secondary hover:bg-(--menu-hover) hover:text-foreground disabled:opacity-40 pointer-coarse:size-11';
 
 const ROW_CLS =
-  'relative grid min-h-10 w-full grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 rounded-lg p-2 text-left before:pointer-events-none before:absolute before:inset-x-2 before:top-0 before:h-px [&+&]:before:bg-border hover:before:opacity-0 [&:hover+&]:before:opacity-0 focus-within:before:opacity-0 [&:focus-within+&]:before:opacity-0 pointer-coarse:min-h-11';
+  'relative grid min-h-10 w-full grid-cols-[24px_minmax(0,1fr)] items-center gap-x-3 rounded-lg p-2 text-left pointer-coarse:min-h-11';
 
 const ROW_BUTTON_CLS =
-  'h-auto cursor-pointer justify-items-stretch border-0 font-normal whitespace-normal select-auto hover:bg-(--menu-hover) disabled:cursor-default disabled:opacity-100 dark:hover:bg-(--menu-hover)';
+  'h-auto cursor-pointer justify-items-stretch border-0 font-normal whitespace-normal select-auto disabled:cursor-default disabled:opacity-100';
 
 const OTHER_INPUT_CLS =
   'h-6 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground shadow-none placeholder:text-content-secondary focus-visible:ring-0 disabled:bg-transparent disabled:opacity-100 md:text-ui dark:bg-transparent dark:disabled:bg-transparent';
@@ -61,11 +66,7 @@ const OTHER_INPUT_CLS =
 const KEY_CLS =
   'grid size-6 place-items-center rounded-md bg-secondary text-ui text-content-secondary tabular-nums';
 
-const SKIP_CLS =
-  'h-7 flex-none rounded-lg bg-secondary px-2.5 text-ui font-normal text-content-secondary hover:bg-secondary hover:text-foreground pointer-coarse:h-11';
-
-const GO_CLS =
-  'size-7 flex-none rounded-full bg-primary p-0 text-primary-foreground hover:bg-primary/90 disabled:bg-secondary disabled:text-content-secondary disabled:opacity-100 pointer-coarse:size-11';
+const SKIP_CLS = 'flex-none font-normal text-content-secondary pointer-coarse:h-11';
 
 function useQuestionDrafts(
   item: ChiefQuestionItem,
@@ -391,7 +392,8 @@ export function QuestionCard({
       label={submitLabel}
       trigger={
         <Button
-          variant="ghost"
+          variant="primary"
+          size="icon-sm"
           data-testid={testId}
           aria-label={submitLabel}
           disabled={!enabled}
@@ -405,7 +407,8 @@ export function QuestionCard({
   );
   const skipButton = onCancel !== undefined && (
     <Button
-      variant="ghost"
+      variant="secondary"
+      size="sm"
       data-testid="chief-question-skip"
       disabled={!pending}
       className={SKIP_CLS}
@@ -530,7 +533,7 @@ export function QuestionCard({
         </fieldset>
       </div>
       {multi && (
-        <div className="flex min-h-11 flex-none items-center gap-2 border-t border-border py-2 pr-3 pl-4">
+        <div className="flex min-h-11 flex-none items-center gap-2 py-2 pr-3 pl-4">
           <span
             data-testid="chief-question-count"
             className="mr-auto text-ui text-content-secondary tabular-nums"

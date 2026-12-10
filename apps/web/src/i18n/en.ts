@@ -2524,6 +2524,7 @@ export const EN: Record<string, string> = {
     'No online Runner is authorized to query this subscription. Check the Runner connection and model settings.',
   '筛选{noun}': 'Filter {noun}',
   '没有匹配「{query}」的{noun}': 'Nothing matches “{query}”',
+  '暂无可选的{noun}': 'Nothing to pick yet',
   输入可筛选: 'Type to filter',
   '{count} 个模型': '{count#1 model|# models}',
   '{count} 个任务': '{count#1 task|# tasks}',

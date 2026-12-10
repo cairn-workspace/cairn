@@ -761,7 +761,7 @@ for (const locale of ['zh', 'en'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`the composer is one raised field: a 1px ring on every side and a soft drop (${theme})`, async ({
+  test(`the composer floats in the popover material: the popover edge on every side, unchanged by focus (${theme})`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -772,22 +772,41 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(composer).toBeVisible();
     const read = () =>
       composer.evaluate((el) => {
+        const visible = (shadow: string) =>
+          shadow
+            .split(/,(?![^(]*\))/)
+            .map((layer) => layer.trim())
+            .filter((layer) => !layer.startsWith('rgba(0, 0, 0, 0)'));
+        const probe = document.createElement('div');
+        probe.style.boxShadow = 'var(--popover-edge)';
+        probe.style.backgroundColor = 'var(--popover)';
+        el.parentElement?.append(probe);
+        const material = getComputedStyle(probe);
+        const want = { edge: visible(material.boxShadow), fill: material.backgroundColor };
+        probe.remove();
         const style = getComputedStyle(el);
-        const layers = style.boxShadow.split(/,(?![^(]*\))/).map((layer) => layer.trim());
+        const edge = visible(style.boxShadow);
         return {
-          ring: layers.find((layer) => layer.endsWith('inset')) ?? '',
-          drops: layers.filter((layer) => !layer.endsWith('inset')).length,
+          edge: edge.join(', '),
+          popoverEdge: edge.join(', ') === want.edge.join(', '),
+          aroundEveryside: edge.some((layer) => / 0px 0px 0px 0\.5px$/.test(layer)),
+          popoverFill: style.backgroundColor === want.fill,
           radius: style.borderTopLeftRadius,
-          height: el.getBoundingClientRect().height,
+          height: Math.round(el.getBoundingClientRect().height),
         };
       });
     const resting = await read();
-    expect(resting.ring).toMatch(/ 0px 0px 0px 1px inset$/);
-    expect(resting.drops).toBeGreaterThanOrEqual(1);
-    expect(resting.radius).toBe('14px');
-    expect(Math.round(resting.height)).toBe(46);
+    expect({ ...resting, edge: undefined }).toEqual({
+      edge: undefined,
+      popoverEdge: true,
+      aroundEveryside: true,
+      popoverFill: true,
+      radius: '14px',
+      height: 46,
+    });
     await composer.locator('[data-compose-target]').focus();
-    await expect.poll(async () => (await read()).ring).not.toBe(resting.ring);
+    await expect(composer.locator('[data-compose-target]')).toBeFocused();
+    expect((await read()).edge).toBe(resting.edge);
   });
 }
 

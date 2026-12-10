@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   MessageSquareWarning,
+  PanelRight,
   Pencil,
   Plus,
   ScrollText,
@@ -48,7 +49,7 @@ import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
-import { ICON_BTN, ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
+import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { ListCard } from '../components/list-card.js';
 import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
 import type { QueryLike } from '../components/query-state.js';
@@ -994,42 +995,35 @@ export function HomeC({
     openSidePane(lastDrawerPaneRef.current);
   };
 
+  const drawerOpen = sidePanelVisible && activePane !== 'artifact';
+  // Rex's pane header: the thread's glyph and title on the corner line at the top left, icon buttons at the right, on
+  // the sheet itself (no band, no rule under it).
   const paneButtons = narrow ? (
     heading
   ) : (
     <header
       data-testid="home-c-pane-buttons"
-      className="chat-top-fade relative z-20 flex h-15 flex-none items-center justify-center px-5 pt-2.5 pb-2.5 in-data-[chat-top=under-header]:pointer-events-none in-data-[chat-top=under-header]:-mb-15 in-data-[chat-top=under-header]:*:pointer-events-auto"
+      className="relative z-20 flex h-8.5 flex-none items-center gap-1.5 pr-1 pl-3"
     >
-      {heading}
-      <button
-        type="button"
-        data-testid="drawer-toggle"
-        aria-expanded={sidePanelVisible && activePane !== 'artifact'}
-        aria-label={sidePanelVisible && activePane !== 'artifact' ? t('收起面板') : t('展开面板')}
-        onClick={toggleRightDrawer}
-        className="chat-head-pill relative isolate mx-auto flex h-10 min-w-0 max-w-80 cursor-pointer items-center gap-2 rounded-full border-0 bg-(--chrome-pill-fill) py-1.5 pr-3.5 pl-2 text-foreground [box-shadow:var(--shadow-head-pill)] focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none"
+      <span aria-hidden className="grid size-3.5 flex-none place-items-center text-foreground">
+        {projectId === null ? (
+          <CoordinatorGlyph className="size-3.5 text-foreground" />
+        ) : (
+          <ProjectGlyph
+            icon={activeProjectIcon}
+            name={projectName ?? undefined}
+            className="size-3.5 text-foreground"
+          />
+        )}
+      </span>
+      <h1
+        data-testid="channel-identity"
+        className="m-0 min-w-0 truncate text-ui leading-5 font-medium text-foreground"
       >
-        <span className="relative grid size-6 flex-none place-items-center rounded-full bg-(--hover-1) text-foreground">
-          {projectId === null ? (
-            <CoordinatorGlyph className="size-4 text-foreground" />
-          ) : (
-            <ProjectGlyph
-              icon={activeProjectIcon}
-              name={projectName ?? undefined}
-              className="size-3.5 text-foreground"
-            />
-          )}
-        </span>
-        <span
-          data-testid="channel-identity"
-          className="min-w-0 truncate text-ui leading-5 font-medium text-foreground"
-        >
-          {desktopChannelIdentity ?? activeIdentityName}
-        </span>
-      </button>
-      {!sidePanelVisible && traceProblems > 0 && (
-        <div className="absolute top-1/2 right-3.5 flex -translate-y-1/2 items-center gap-2">
+        {desktopChannelIdentity ?? activeIdentityName}
+      </h1>
+      <div className="ml-auto flex flex-none items-center">
+        {!sidePanelVisible && traceProblems > 0 && (
           <IconTooltip
             label={t('运行记录，{n} 条异常', { n: traceProblems })}
             side="bottom"
@@ -1044,7 +1038,7 @@ export function HomeC({
                 onPointerEnter={prefetchRunTraceRoute}
                 onFocus={prefetchRunTraceRoute}
                 onClick={() => (tracing ? trace.close() : openTrace())}
-                className={ICON_BTN}
+                className={PANE_ICON_BTN}
               />
             }
           >
@@ -1053,8 +1047,25 @@ export function HomeC({
               {traceProblems}
             </span>
           </IconTooltip>
-        </div>
-      )}
+        )}
+        <IconTooltip
+          label={drawerOpen ? t('收起面板') : t('展开面板')}
+          side="bottom"
+          trigger={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-testid="drawer-toggle"
+              aria-expanded={drawerOpen}
+              onClick={toggleRightDrawer}
+              className={PANE_ICON_BTN}
+            />
+          }
+        >
+          <PanelRight aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
+        </IconTooltip>
+      </div>
     </header>
   );
 
@@ -1820,7 +1831,7 @@ export function HomeC({
                       onPointerEnter={prefetchRunTraceRoute}
                       onFocus={prefetchRunTraceRoute}
                       onClick={() => (tracing ? trace.close() : openTrace())}
-                      className={ICON_BTN}
+                      className={PANE_ICON_BTN}
                     />
                   }
                 >
@@ -1843,7 +1854,7 @@ export function HomeC({
                       data-testid="side-panel-close"
                       aria-label={t('关闭')}
                       onClick={collapsePanel}
-                      className={ICON_BTN}
+                      className={PANE_ICON_BTN}
                     />
                   }
                 >
@@ -2107,7 +2118,6 @@ export function HomeC({
         <section
           ref={stageRef}
           data-testid="home-c"
-          data-chat-top={!narrow && banner == null ? 'under-header' : undefined}
           inert={layout.chatInert}
           aria-hidden={layout.chatInert || undefined}
           aria-label={t('与 Coordinator 的对话')}

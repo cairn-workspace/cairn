@@ -26,7 +26,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 ## Shell and top bar
 
-- 48px header (`h1` is screen-reader-only Coordinator or project name); right controls: 任务, 成果, computer button (apps/web/design/surfaces/computers.md), and trace trigger (ScrollText). 任务 and 成果 open SidePanel (任务 groups needs-you, in-progress, idle + schedules; 成果 lists generated deliverables).
+- Pane header (Rex's): 34px on the sheet itself, no band and no rule under it. The thread's 14px glyph sits 12px from the sheet's left edge and the `h1` title (Coordinator or the project name, `text-ui` 500 `ink`) follows it, centred 17px below the sheet top (the corner line). Right side: `PANE_ICON_BTN` icon buttons (`ink-3` at rest, `ink-2` on hover, press and open), the last one centred 18px from the sheet's right edge: the trace trigger (ScrollText, only while the run log has problems and the drawer is closed) and the drawer toggle (PanelRight, `aria-expanded`, the toggled-on 15% plate while the drawer is open). The conversation list starts under the header with a 24px top and bottom scroll fade (C50).
 - Status mark (chief/chief-status-mark.tsx): bare brush CoordinatorGlyph directly on the page (no disc/shadow), driving statusMarkView in --text-secondary / --waiting-ink.
 - Composer notices (ComposerNotice, components/chat/composer-notice.tsx): render at most one banner above composer in priority order (connection lost > Coordinator 暂时不可用 > queue-wait > setup/provider guides like 接入模型来源后就能发消息 / 连接一台执行机), using bg-card, --radius-card, --e1, --waiting-ink or destructive.
 
@@ -51,9 +51,9 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 ## Composer
 
-- Raised one-row composer (--composer-fill, --composer-ring, --composer-drop) with + tools menu and model chip (chief/composer-model-chip.tsx: 跟随项目默认, 常用模型, 只改这个对话，下一轮起生效). Stop and Send share button weight and bottom baseline alignment.
+- One-row composer in the popover material (Rex L2: `--composer-fill` = `--popover`, `--shadow-composer` = `--popover-edge`, radius 14); focus shows the caret only. + tools menu and model chip (chief/composer-model-chip.tsx: 跟随项目默认, 常用模型, 只改这个对话，下一轮起生效). Send is a 28px plate: a quiet `ink-2` glyph while there is nothing to send, the accent (primary) once there is; the narrow round face takes the accent too. Stop and Send share button weight and bottom baseline alignment.
 - Sending shows the user bubble immediately at reduced opacity with retry/withdraw (未发送 · 重试, 撤回) on failure.
-- Quick-reply chips sit above the composer when present and vanish behind active questions (C33). Toasts stack bottom-right 16px from edge using popover + text-ui.
+- Quick-reply chips are Rex secondary capsules (tonal fill, no outline, 28px) above the composer when present and vanish behind active questions (C33). Toasts stack bottom-right 16px from edge using popover + text-ui.
 
 ## Trace & Live run
 
@@ -63,8 +63,8 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 ## Questions and approvals
 
-- Coordinator questions (C11): QuestionCard (chief/question-card.tsx, chief/chief-question.tsx, popover, min(60dvh,560px), 40px rows, digit/arrow navigation, 推荐 badge, 跳过 with 5s undo, 输入你自己的回答…). Non-blocking: parked after 70s, closed by ordinary user message (已在对话里回复), settled into hairline QuestionReceipt (chief/question-answered-line.tsx). Deep-linked via questionHitHref (board/message-jump.ts, msg=<requestId>).
-- Approval card (chief/approval-card.tsx): NoticeBanner (waiting tone) with one-sentence title, 1-line context, 5-line clamped quote block (展开全文 · 共 N 行), 原始参数 toggle, and reversed action buttons (approve rightmost default). Collapses to NoticeLine layout="separator" receipt with 详情 link.
+- Coordinator questions (C11): QuestionCard (chief/question-card.tsx, chief/chief-question.tsx, the composer's material, min(60dvh,560px), 40px option rows grouped by space with no dividers and no rule above the foot, 跳过 as a secondary capsule, the go button the send's accent plate, digit/arrow navigation, 推荐 badge, 跳过 with 5s undo, 输入你自己的回答…). Non-blocking: parked after 70s, closed by ordinary user message (已在对话里回复), settled into hairline QuestionReceipt (chief/question-answered-line.tsx). Deep-linked via questionHitHref (board/message-jump.ts, msg=<requestId>).
+- Approval card (chief/approval-card.tsx): NoticeBanner (waiting tone; its footer is grouped by space, no rule) with one-sentence title, 1-line context, 5-line clamped quote block (展开全文 · 共 N 行), 原始参数 toggle, and reversed action buttons (approve rightmost default). Collapses to NoticeLine layout="separator" receipt with 详情 link.
 
 ## Live updates stay put (C23)
 

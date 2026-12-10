@@ -1,7 +1,6 @@
 import { cn } from 'cn';
 import type { ComponentProps, ComponentType, ReactNode, SVGProps } from 'react';
 import { CODE_PILL_CLS } from './code-pill.js';
-import { Separator } from './ui/separator.js';
 
 export type NoticeTone = 'info' | 'waiting' | 'warning' | 'danger';
 
@@ -24,6 +23,7 @@ export function withCodeSpans(text: string): ReactNode[] {
   );
 }
 
+// A banner groups its footer by space, with no rule above it (plan D3).
 const BANNER_CLS = 'rounded-(--radius-card) bg-card px-4 py-3 inset-ring-1 inset-ring-border';
 
 export function NoticeBanner({
@@ -65,7 +65,6 @@ export function NoticeBanner({
           {icon}
           {text}
         </div>
-        <Separator />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1 basis-48 text-ui leading-5 text-content-secondary">
             {footer}

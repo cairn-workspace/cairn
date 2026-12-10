@@ -31,7 +31,7 @@ const PILL_CLS =
 const PILL_BUTTON_CLS =
   'cursor-pointer gap-1.5 rounded-(--cds-radius-sm) border-0 text-ui font-medium text-foreground hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring) dark:hover:bg-menu-hover [&_svg]:text-content-secondary';
 const BOX_CLS =
-  'z-(--z-dialog) flex w-95 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-(--radius-composer) bg-(--composer-fill) px-3.5 pt-2.5 pb-2 shadow-(--shadow-composer-focus) outline-hidden';
+  'z-(--z-dialog) flex w-95 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-(--radius-composer) bg-(--composer-fill) px-3.5 pt-2.5 pb-2 shadow-(--shadow-composer) outline-hidden';
 
 function sourceOf(node: Node, container: HTMLElement): HTMLElement | null {
   const element = node instanceof HTMLElement ? node : node.parentElement;

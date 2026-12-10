@@ -27,7 +27,7 @@ export function easeAt(curve: readonly [number, number, number, number], t: numb
 }
 
 const JUMP_BTN_CLS =
-  'panel-round-btn absolute bottom-3 inset-s-1/2 z-10 size-8 -translate-x-1/2 rounded-full border border-(--chrome-pill-border) bg-(--chrome-pill-fill) text-foreground shadow-(--shadow-jump) transition-[opacity,transform] duration-(--dur-fast) ease-(--ease-out-expo) hover:bg-(--chrome-pill-fill) hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:translate-y-2 data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100 motion-reduce:transition-none rtl:translate-x-1/2';
+  'panel-round-btn absolute bottom-3 inset-s-1/2 z-10 size-8 -translate-x-1/2 rounded-full border-0 bg-popover text-foreground shadow-(--shadow-popover) transition-[opacity,transform] duration-(--dur-fast) ease-(--ease-out-expo) hover:bg-popover hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:translate-y-2 data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100 motion-reduce:transition-none rtl:translate-x-1/2';
 
 export function JumpToLatestButton({
   label,

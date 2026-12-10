@@ -687,8 +687,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   [data-slot$="-trigger"],
   [data-segmented="option"],
   [role="tab"],
-  .icon-plate,
-  .chat-head-pill
+  .icon-plate
 ):not(
   [class*="transition-[opacity"],
   [class*="transition-opacity"],
@@ -697,7 +696,8 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   transition: none;
 }
 
-/* Plates: ghost and icon buttons. Rest has no plate; hover 8 %, pressed, menu-open and toggled-on 15 %. */
+/* Plates: ghost and icon buttons. Rest has no plate; hover 8 %, pressed, menu-open and toggled-on 15 % (an icon toggle
+   whose panel is open, such as the chat's drawer toggle, counts as toggled on). */
 @media (hover: hover) {
   :is(:is(button, a, [role="button"])[data-variant="ghost"], .icon-plate):not(
     [data-slot$="-row"],
@@ -716,19 +716,29 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   [class*="hover:bg-transparent"],
   :disabled,
   [aria-disabled="true"]
-):is(:active, [data-pressed], [data-popup-open], [aria-pressed="true"]):not(
-  :has(:is(button, a, [role="button"]):active)
-) {
+):is(
+  :active,
+  [data-pressed],
+  [data-popup-open],
+  [aria-pressed="true"],
+  .icon-plate[aria-expanded="true"]
+):not(:has(:is(button, a, [role="button"]):active)) {
   background-color: var(--menu-press);
 }
 
-/* A face drawn on an inner span (the narrow composer's round buttons) takes the press on that span. */
-[class*="group/round"]:is(:active, [data-popup-open]) > span {
+/* A face drawn on an inner span (the narrow composer's round buttons) takes the press on that span; an accent face
+   (send with a draft) takes the accent's veil instead. */
+[class*="group/round"]:is(:active, [data-popup-open]) > span:not(.bg-primary) {
   background-color: var(--menu-press);
 }
 
-/* Raised and tonal faces (secondary, the drawer toggle, the jump button): one small veil over their own fill. The
-   tonal hover is its own step so ink-2 text on a hovered capsule keeps 4.5:1 on a dark dialog (N4). */
+[class*="group/round"]:active > span.bg-primary {
+  background-image: linear-gradient(var(--primary-press), var(--primary-press));
+}
+
+/* Raised and tonal faces (secondary, the jump button): one small veil over their own fill. The
+   tonal hover is its own step so ink-2 text on a hovered capsule keeps 4.5:1 on a dark dialog (N4); a raised face
+   (the jump button, in the popover material) takes the raised step. */
 @media (hover: hover) {
   :is(button, a, [role="button"])[data-variant="secondary"]:not(
     [data-slot$="-row"],
@@ -739,12 +749,12 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     background-image: linear-gradient(var(--tonal-hover), var(--tonal-hover));
   }
 
-  .chat-head-pill:not(:disabled):hover {
+  :is(button, a, [role="button"]).panel-round-btn:not(:disabled, [aria-disabled="true"]):hover {
     background-image: linear-gradient(var(--raised-hover), var(--raised-hover));
   }
 }
 
-:is(:is(button, a, [role="button"])[data-variant="secondary"], .chat-head-pill):not(
+:is(button, a, [role="button"])[data-variant="secondary"]:not(
   [data-slot$="-row"],
   [data-segmented],
   :disabled,
@@ -1404,7 +1414,7 @@ html:not(.light)
 }
 
 :is([data-slot="message-scroller"], [data-trace-card], [data-slot="trace"], .chat-interactions)
-  :is(button, a, [role="button"]):not(.chat-head-pill, .panel-round-btn),
+  :is(button, a, [role="button"]):not(.panel-round-btn),
 .chat-interaction {
   box-shadow: none;
   transition-duration: 0s;

@@ -85,7 +85,7 @@ import { CardFailureContext, QueueWaitCard, TurnFailureCard } from './turn-failu
 
 const SCROLLER_ROOT_CLS = 'h-auto min-h-0 min-w-0 flex-1 pointer-fine:overscroll-none';
 const SCROLLER_CONTENT_CLS =
-  'mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip pt-8 in-data-[chat-top=under-header]:pt-20 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4 [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]';
+  'mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip pt-8 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4 [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]';
 
 const VISIBLE_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
 
@@ -828,7 +828,7 @@ export function ChiefConversation({
             <div
               {...drop.bind}
               data-testid="chief-home-scroll"
-              className="min-h-0 min-w-0 flex-1 in-data-[chat-top=under-header]:pt-12 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
+              className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
             >
               {hero}
               {below}
@@ -842,7 +842,7 @@ export function ChiefConversation({
                 ref={viewportRef}
                 {...reader.viewportProps}
                 data-testid="chief-body"
-                className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:1px] [--scroll-fade-size-bottom:1px] in-data-[chat-top=under-header]:[--scroll-fade-size-top:52px] in-data-[chat-top=under-header]:[--scroll-fade-inset-top:28px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
+                className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:24px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
               >
                 <MessageScrollerContent className={SCROLLER_CONTENT_CLS} data-testid="chief-stream">
                   <TodoGlanceContext.Provider value={glances}>

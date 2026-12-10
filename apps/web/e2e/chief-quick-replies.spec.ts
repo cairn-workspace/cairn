@@ -78,7 +78,7 @@ for (const count of [1, 2, 3]) {
   });
 }
 
-test('shows the latest reply suggestions under the reply as outlined, keyboard-reachable pills', async ({
+test('shows the latest reply suggestions under the reply as filled, keyboard-reachable capsules', async ({
   page,
 }) => {
   await mockLive(page, state());
@@ -104,14 +104,20 @@ test('shows the latest reply suggestions under the reply as outlined, keyboard-r
   const first = chips(page).first();
   const look = await first.evaluate((el) => {
     const css = getComputedStyle(el);
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'var(--tonal)';
+    el.parentElement?.append(probe);
+    const tonal = getComputedStyle(probe).backgroundColor;
+    probe.remove();
     return {
       height: el.getBoundingClientRect().height,
-      border: css.borderTopWidth,
-      fill: css.backgroundColor,
+      outline: css.borderTopColor,
+      fill: css.backgroundColor === tonal ? 'tonal' : css.backgroundColor,
+      round: Number.parseFloat(css.borderTopLeftRadius) >= el.getBoundingClientRect().height / 2,
       weight: css.fontWeight,
     };
   });
-  expect(look).toEqual({ height: 28, border: '1px', fill: 'rgba(0, 0, 0, 0)', weight: '400' });
+  expect(look).toEqual({ height: 28, outline: 'rgba(0, 0, 0, 0)', fill: 'tonal', round: true, weight: '400' });
   const boxes = await chips(page).evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
   expect(Math.round(boxes[1]!.x - (boxes[0]!.x + boxes[0]!.width))).toBe(12);
   await first.focus();

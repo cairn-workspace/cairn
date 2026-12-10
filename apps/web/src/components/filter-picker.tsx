@@ -150,8 +150,8 @@ export function FilterPicker({
   const count = shown.reduce((sum, group) => sum + group.items.length, 0);
   const tally = pickCount(typed === '' ? options : options.filter((o) => matchesQuery(o, typed)));
   const picked = options.find((option) => option.value === value) ?? null;
-  const hasEmptyCopy =
-    !loading && (typed !== '' || (options.length === 0 && emptyText !== undefined));
+  // A picker always answers when it opens: an empty list says so instead of drawing an empty popup.
+  const hasEmptyCopy = !loading && (typed !== '' || options.length === 0);
   const hasBody = count > 0 || hasEmptyCopy;
   return (
     <Combobox.Root<PickOption>
@@ -273,7 +273,10 @@ export function FilterPicker({
             <Combobox.Empty>
               {hasEmptyCopy && (
                 <p className="m-0 px-3 py-5 text-center text-ui text-content-secondary">
-                  {emptyText ?? t('没有匹配「{query}」的{noun}', { query: typed, noun })}
+                  {emptyText ??
+                    (typed !== ''
+                      ? t('没有匹配「{query}」的{noun}', { query: typed, noun })
+                      : t('暂无可选的{noun}', { noun }))}
                 </p>
               )}
             </Combobox.Empty>

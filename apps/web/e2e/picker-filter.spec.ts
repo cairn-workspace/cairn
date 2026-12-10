@@ -109,6 +109,28 @@ test('C19: a long model list filters as you type, by model or provider, and Esca
   await expect.poll(() => patches).toEqual([{ provider: 'dclaude', modelId: 'claude-opus-4-6' }]);
 });
 
+test('a model picker with nothing to pick says so instead of opening an empty bar', async ({
+  page,
+}) => {
+  await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
+    if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
+    if (path === '/api/teams/t1/machines') return json([]);
+    return undefined;
+  });
+  await page.goto('/app/settings/routing?tab=routing');
+  const trigger = page
+    .getByRole('dialog', { name: '设置' })
+    .locator('.routing-rule-model-select')
+    .first();
+  await expect(trigger).toContainText('未设置模型');
+  await trigger.click();
+  const menu = page.locator('.routing-rule-model-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.locator('.routing-rule-model-row')).toHaveCount(0);
+  await expect(menu).toContainText('暂无可选的模型');
+  expect((await menu.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
+});
+
 test('the trigger shows its open state with a neutral fill, not a mouse focus box', async ({
   page,
 }) => {

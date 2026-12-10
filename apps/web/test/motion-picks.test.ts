@@ -93,7 +93,7 @@ describe('pick 3: a press tints in the same frame and never moves the control (p
 
   test('one shared, unlayered press block lives in app.css and no colour transition is left on controls', () => {
     expect(pressBlock).not.toBe('');
-    expect(rule('[data-segmented="option"],\n  [role="tab"],\n  .icon-plate,')).toMatch(/transition: none;/);
+    expect(rule('[data-segmented="option"],\n  [role="tab"],\n  .icon-plate\n')).toMatch(/transition: none;/);
     expect(motionCss).not.toMatch(/\[data-slot="button"\]:not\(:disabled\)[^{]*\{\s*transition:/);
     expect(motionCss).not.toContain('110ms');
     expect(appCss).not.toMatch(/\.panel-round-btn::before|\.chat-head-pill::before/);
@@ -119,7 +119,9 @@ describe('pick 3: a press tints in the same frame and never moves the control (p
 
   test('hover lives behind (hover: hover); the press answers :active and an open menu', () => {
     expect(pressBlock).toMatch(/@media \(hover: hover\) \{\s*:is\(:is\(button, a, \[role="button"\]\)\[data-variant="ghost"\]/);
-    expect(pressBlock).toMatch(/:is\(:active, \[data-pressed\], \[data-popup-open\], \[aria-pressed="true"\]\)/);
+    expect(pressBlock).toMatch(
+      /:is\(\s*:active,\s*\[data-pressed\],\s*\[data-popup-open\],\s*\[aria-pressed="true"\],\s*\.icon-plate\[aria-expanded="true"\]\s*\)/,
+    );
   });
 
   test('the press tokens exist in both themes', () => {
