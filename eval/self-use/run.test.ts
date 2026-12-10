@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -7,7 +8,9 @@ import {
   evalSection,
   formatEvalSection,
 } from '../../scripts/ops/self-use-eval-section.mjs';
-import type { TrialReport } from './harness.js';
+import { ASSIGNED_MODELS } from './classify.js';
+import { runComputerTrial } from './computer.js';
+import { HarnessRefusal, reportOf, startProviderTap, type TrialReport } from './harness.js';
 import {
   appendRun,
   assertSandboxWhenRequired,
@@ -17,6 +20,7 @@ import {
   DEFAULT_RESULTS_PATH,
   executeRun,
   exitCodeOf,
+  exitCodeOfThrow,
   HISTORY_LIMIT,
   parseArgs,
   REQUIRE_SANDBOX_ENV,
@@ -89,7 +93,7 @@ describe('what a change runs', () => {
   it('selects the scenario a path belongs to and never all four', () => {
     expect(scenariosAffectedBy(['apps/server/src/services/schedules.ts'])).toEqual(['digest']);
     expect(scenariosAffectedBy(['apps/server/src/services/im/core.ts'])).toEqual(['wechat']);
-    expect(scenariosAffectedBy(['apps/daemon/src/computer/host.ts'])).toEqual(['computer']);
+    expect(scenariosAffectedBy(['apps/daemon/src/browser/agent-browser.ts'])).toEqual(['computer']);
     expect(scenariosAffectedBy(['apps/daemon/src/workspace.ts'])).toEqual(['code-task']);
     expect(scenariosAffectedBy(['apps/server/src/coordinator/turn.ts'])).toEqual(['digest']);
     const everything = scenariosAffectedBy([
@@ -97,6 +101,19 @@ describe('what a change runs', () => {
       'apps/server/src/services/im/core.ts',
     ]);
     expect(everything.length).toBeLessThan(SCENARIOS.length);
+  });
+
+  it('selects the code task for the OAR runner and worker paths that replaced the step loop', () => {
+    for (const path of [
+      'apps/daemon/src/machine-oar-runner.ts',
+      'apps/daemon/src/runtime/oar/worker-stream.ts',
+      'packages/oar-runtime/src/adapter.ts',
+      'apps/server/src/services/oar-worker-dispatch.ts',
+    ])
+      expect(scenariosAffectedBy([path]), path).toContain('code-task');
+    expect(scenariosAffectedBy(['apps/server/src/services/oar-coordinator-supervisor.ts'])).toEqual(
+      ['digest'],
+    );
   });
 
   it('selects nothing for a change no scenario covers', () => {
@@ -218,6 +235,58 @@ const spentRun = (startedAt: string, costUsd: number): RunEntry => ({
   scenarios: [{ scenario: 'wechat', verdict: 'pass', repetitions: [], costUsd }],
 });
 
+describe('a harness gap and a trial that threw', () => {
+  it('refuses with exit 78 when the runner has no agent browser to attach, instead of filing infra', async () => {
+    const toolsHome = mkdtempSync(join(tmpdir(), 'self-use-no-tools-'));
+    try {
+      const done = await executeRun(plan('--scenario', 'computer'), {
+        apiKey: 'sk-ant-never-sent',
+        canary: noCanary,
+        startedAt: '2026-12-10T10:00:00.000Z',
+        runner: async () => async (key) => reportOf(await runComputerTrial(key, toolsHome)),
+      }).then(
+        ({ entry }) => ({ exit: exitCodeOf(entry), verdict: entry.scenarios[0]?.verdict }),
+        (error: unknown) => ({
+          exit: exitCodeOfThrow(error),
+          refused: error instanceof HarnessRefusal,
+        }),
+      );
+      expect(done).toEqual({ exit: 78, refused: true });
+    } finally {
+      rmSync(toolsHome, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('keeps the spend of a trial that threw after the model answered', async () => {
+    const upstream = (async () =>
+      new Response(JSON.stringify({ usage: { input_tokens: 20_000, output_tokens: 2_000 } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    const done = await executeRun(plan('--scenario', 'wechat'), {
+      apiKey: 'sk-ant-never-sent',
+      canary: noCanary,
+      startedAt: '2026-12-10T10:00:00.000Z',
+      runner: async () => async () => {
+        const tap = await startProviderTap('https://api.anthropic.com', upstream);
+        try {
+          await fetch(`${tap.baseUrl}/v1/messages`, {
+            method: 'POST',
+            body: JSON.stringify({ model: ASSIGNED_MODELS.coordinator }),
+          }).then((response) => response.text());
+        } finally {
+          await tap.close();
+        }
+        throw new Error('the IM fixture crashed after the Coordinator answered');
+      },
+    });
+    const scenario = done.entry.scenarios[0];
+    expect(scenario?.repetitions[0]?.attempts[0]?.class).toBe('infra');
+    expect(scenario?.repetitions[0]?.attempts[0]?.costUsd).toBeGreaterThan(0);
+    expect(scenario?.costUsd).toBeGreaterThan(0);
+  });
+});
+
 describe('the weekly spend limit', () => {
   const now = Date.parse('2026-12-06T12:00:00.000Z');
 
@@ -289,6 +358,34 @@ describe('the sandbox requirement', () => {
       assertSandboxWhenRequired({ [REQUIRE_SANDBOX_ENV]: '1' }, () => true),
     ).not.toThrow();
     expect(() => assertSandboxWhenRequired({}, () => false)).not.toThrow();
+  });
+});
+
+describe('the runner as the weekly timer starts it', () => {
+  const evalDir = join(import.meta.dirname, '..');
+
+  it('starts outside vitest and answers an unknown scenario with the usage exit code', () => {
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith('VITEST')),
+    );
+    const child = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'self-use/run.ts', '--scenario', 'mail'],
+      { cwd: evalDir, env, encoding: 'utf8', timeout: 90_000 },
+    );
+    expect(child.stderr).toContain('unknown scenario mail');
+    expect(child.status).toBe(64);
+  }, 120_000);
+
+  it('has a package script only for scenarios that exist', () => {
+    const { scripts } = JSON.parse(readFileSync(join(evalDir, 'package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    const named = Object.values(scripts).flatMap(
+      (script) => /self-use\/run\.ts --scenario (\S+)/.exec(script)?.[1] ?? [],
+    );
+    expect(named.length).toBeGreaterThan(0);
+    for (const name of named) expect(SCENARIOS as readonly string[]).toContain(name);
   });
 });
 

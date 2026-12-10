@@ -65,38 +65,54 @@ const USAGE = [
   'There is no daily model run: the daily check is scripts/ops/self-use-scorecard.mjs, which costs nothing.',
 ].join('\n');
 
-const AFFECTED: readonly { pattern: RegExp; scenarios: readonly ScenarioName[] }[] = [
-  {
-    pattern:
-      /^apps\/server\/src\/services\/(schedul|thread-schedule|chief-schedule|coordinator-steps)|^eval\/self-use\/(digest|fixtures\/headlines)/,
-    scenarios: ['digest'],
-  },
-  {
-    pattern: /^apps\/server\/src\/(services\/im\/|routes-im)|^eval\/self-use\/wechat/,
-    scenarios: ['wechat'],
-  },
-  {
-    pattern:
-      /^apps\/daemon\/src\/(computer\/|backend\/agent-browser)|^apps\/server\/src\/(services\/machine-relay|routes-computers)|^eval\/self-use\/(computer|sandbox|fixtures\/job-board)/,
-    scenarios: ['computer'],
-  },
-  {
-    pattern:
-      /^apps\/daemon\/src\/(workspace|step-|machine-loop)|^apps\/server\/src\/services\/(builds|build-|local-merge|machines)|^eval\/self-use\/(code-task|cases)/,
-    scenarios: ['code-task'],
-  },
-  {
-    pattern: /^apps\/server\/src\/coordinator\/|^eval\/self-use\/(harness|classify|run)/,
-    scenarios: ['digest'],
-  },
-];
+/** Which scenario a changed path affects; every path prefix here names files that exist. */
+export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly ScenarioName[] }[] =
+  [
+    {
+      paths: [
+        /^apps\/server\/src\/services\/(schedul|coordinator-steps|automation)/,
+        /^eval\/self-use\/(digest|fixtures\/headlines)/,
+      ],
+      scenarios: ['digest'],
+    },
+    {
+      paths: [/^apps\/server\/src\/(services\/im\/|routes-im)/, /^eval\/self-use\/wechat/],
+      scenarios: ['wechat'],
+    },
+    {
+      paths: [
+        /^apps\/daemon\/src\/(browser\/|backend\/agent-browser)/,
+        /^apps\/server\/src\/services\/(agent-browser|browser-|coordinator-browser)/,
+        /^eval\/self-use\/(computer|fixtures\/job-board)/,
+      ],
+      scenarios: ['computer'],
+    },
+    {
+      paths: [
+        /^apps\/daemon\/src\/(workspace|machine-oar-runner|runtime\/oar\/)/,
+        /^packages\/oar-runtime\//,
+        /^apps\/server\/src\/services\/(oar-worker-|build-|machine-routing|machine-workspaces)/,
+        /^eval\/self-use\/(code-task|cases)/,
+      ],
+      scenarios: ['code-task'],
+    },
+    {
+      paths: [
+        /^apps\/server\/src\/coordinator\//,
+        /^apps\/server\/src\/services\/(oar-coordinator-|oar-pi-agent-dir|oar-stream-store)/,
+        /^eval\/self-use\/(harness|classify|run)/,
+      ],
+      scenarios: ['digest'],
+    },
+  ];
 
 /** The scenarios a change affects; a change never selects all four. */
 export function scenariosAffectedBy(paths: readonly string[]): ScenarioName[] {
   const hit = new Set<ScenarioName>();
   for (const path of paths)
     for (const rule of AFFECTED)
-      if (rule.pattern.test(path)) for (const name of rule.scenarios) hit.add(name);
+      if (rule.paths.some((pattern) => pattern.test(path)))
+        for (const name of rule.scenarios) hit.add(name);
   return SCENARIOS.filter((name) => hit.has(name));
 }
 
@@ -349,6 +365,13 @@ export function exitCodeOf(entry: RunEntry): number {
   return entry.scenarios.every((s) => s.verdict === 'pass') ? 0 : 1;
 }
 
+/** Exit code of a run that threw: a harness refusal is a configuration error (78), infra is 2. */
+export function exitCodeOfThrow(error: unknown): number {
+  if (error instanceof HarnessRefusal) return 78;
+  if (error instanceof HarnessInfraError) return 2;
+  return 1;
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   let plan: RunPlan;
   try {
@@ -387,18 +410,14 @@ export async function main(argv: readonly string[]): Promise<number> {
     console.log(redact(JSON.stringify({ ...entry, evidence, budgetStop }), apiKey));
     return budgetStop === null ? exitCodeOf(entry) : 3;
   } catch (error) {
-    if (error instanceof HarnessRefusal) {
-      console.error(error.message);
-      return 78;
-    }
-    if (error instanceof HarnessInfraError) {
+    if (error instanceof HarnessInfraError)
       console.log(JSON.stringify({ status: error.infraClass, message: error.message }));
-      return 2;
-    }
-    console.error(
-      redact(error instanceof Error ? (error.stack ?? error.message) : String(error), apiKey),
-    );
-    return 1;
+    else if (error instanceof HarnessRefusal) console.error(error.message);
+    else
+      console.error(
+        redact(error instanceof Error ? (error.stack ?? error.message) : String(error), apiKey),
+      );
+    return exitCodeOfThrow(error);
   }
 }
 

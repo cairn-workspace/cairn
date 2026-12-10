@@ -87,21 +87,25 @@ function removeRecreatedTempDirs(): void {
   }
 }
 
-beforeEach(() => {
-  cleanupsAtTestStart = new Set(liveCleanups);
-});
+// The self-use eval (eval/self-use/run.ts) boots this stack from a plain Node process, where
+// vitest has no runner and registering a hook throws; it disposes its servers itself.
+if (process.env.VITEST !== undefined) {
+  beforeEach(() => {
+    cleanupsAtTestStart = new Set(liveCleanups);
+  });
 
-afterEach(async () => {
-  for (const cleanup of [...liveCleanups]) {
-    if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
-  }
-});
+  afterEach(async () => {
+    for (const cleanup of [...liveCleanups]) {
+      if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
+    }
+  });
 
-afterAll(async () => {
-  for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
-  liveCleanups.clear();
-  removeRecreatedTempDirs();
-});
+  afterAll(async () => {
+    for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
+    liveCleanups.clear();
+    removeRecreatedTempDirs();
+  });
+}
 
 process.once('exit', () => {
   removeRecreatedTempDirs();

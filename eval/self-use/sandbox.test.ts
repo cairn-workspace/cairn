@@ -4,12 +4,13 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { installShellClockShim, ownComputerProvider, type ShellClockShim } from './harness.js';
+import { installShellClockShim, type ShellClockShim } from './harness.js';
 import {
   type ComputerExecuteRequest,
   type ComputerProcessEvent,
   type ComputerProvider,
   sandboxAvailable,
+  sandboxComputer,
 } from './sandbox.js';
 
 function localExecProvider(defaultEnv: Record<string, string>): ComputerProvider {
@@ -85,7 +86,7 @@ describe.skipIf(!sandboxAvailable())('the eval shell sandbox', () => {
     prodDir = realpathSync(mkdtempSync(join(tmpdir(), 'standing-in-for-prod-')));
     writeFileSync(join(prodDir, 'token'), CANARY_TEXT);
     shim = installShellClockShim(join(root, 'shell-bin'));
-    computer = ownComputerProvider(
+    computer = sandboxComputer(
       localExecProvider({ PATH: process.env.PATH ?? '', HOME: home, LANG: 'C.UTF-8' }),
       { home, shimDir: shim.dir },
     );

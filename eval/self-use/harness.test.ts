@@ -1,8 +1,12 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { machine } from '../../apps/server/src/db/schema.js';
 import { installVirtualClock, manualDueClock } from '../harness/virtual-clock.js';
 import {
   ASSIGNED_MODELS,
@@ -18,19 +22,20 @@ import {
 import {
   assertBlinded,
   assertIsolatedStack,
-  asTaskOrigin,
+  attachDaemon,
   CREDENTIAL_ENV,
   HarnessInfraError,
   HarnessRefusal,
   harnessAuthoredStrings,
   installShellClockShim,
+  openStack,
   priceCalls,
   readCredential,
   redact,
   runCanary,
   runResultSchema,
   runStatus,
-  tapProviderFetch,
+  startProviderTap,
 } from './harness.js';
 
 const HAIKU = 'claude-haiku-5-5';
@@ -250,85 +255,84 @@ describe('a model id outside the two assigned ids is a product red', () => {
     );
   });
 
-  it('records the model id, status and usage of every outbound call and no credentials', async () => {
-    const seen: RequestInit[] = [];
-    const target = {
-      fetch: (async (_input: unknown, init?: RequestInit) => {
-        seen.push(init ?? {});
-        if (String(init?.body).includes('timeout')) throw new Error('socket hang up');
-        const model = JSON.parse(String(init?.body)).model as string;
-        return new Response(
-          [
-            `data: ${JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 1000, cache_read_input_tokens: 2000 } } })}`,
-            `data: ${JSON.stringify({ type: 'message_delta', usage: { output_tokens: 500 } })}`,
-          ].join('\n'),
-          { status: model === 'rejected' ? 429 : 200 },
-        );
-      }) as typeof fetch,
-    };
-    const tap = tapProviderFetch('https://api.anthropic.com', target);
-    const headers = { 'x-api-key': 'sk-ant-secret' };
+  it('records the model id, status and usage of every call it relays, and no credentials', async () => {
+    const seen: Headers[] = [];
+    const sse = [
+      `data: ${JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 1000, cache_read_input_tokens: 2000 } } })}`,
+      `data: ${JSON.stringify({ type: 'message_delta', usage: { output_tokens: 500 } })}`,
+    ].join('\n');
+    const upstream = (async (input: unknown, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers));
+      expect(String(input)).toBe('https://api.anthropic.com/v1/messages?beta=true');
+      const body = Buffer.from(init?.body as Uint8Array).toString('utf8');
+      if (body.includes('timeout')) throw new Error('socket hang up');
+      const model = JSON.parse(body).model as string;
+      return new Response(sse, {
+        status: model === 'rejected' ? 429 : 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    }) as typeof fetch;
+    const tap = await startProviderTap('https://api.anthropic.com', upstream);
     const post = (body: object) =>
-      target.fetch('https://api.anthropic.com/v1/messages', {
+      fetch(`${tap.baseUrl}/v1/messages?beta=true`, {
         method: 'POST',
-        headers,
+        headers: { 'x-api-key': 'sk-ant-secret', 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
-    await post({ model: HAIKU });
-    await post({ model: 'rejected' });
-    await post({ model: SONNET, note: 'timeout' }).catch(() => undefined);
-    await target.fetch('https://example.invalid/other', { method: 'POST', body: '{}' });
+    const relayed = await post({ model: HAIKU });
+    expect(relayed.status).toBe(200);
+    expect(await relayed.text()).toBe(sse);
+    expect((await post({ model: 'rejected' })).status).toBe(429);
+    expect((await post({ model: SONNET, note: 'timeout' })).status).toBe(502);
     const calls = await tap.calls();
-    tap.restore();
+    await tap.close();
+    expect(seen[0]?.get('x-api-key')).toBe('sk-ant-secret');
     expect(calls.map((c) => [c.model, c.status])).toEqual([
       [HAIKU, 200],
       ['rejected', 429],
       [SONNET, null],
     ]);
-    expect(calls.map((c) => c.origin)).toEqual(['coordinator', 'coordinator', 'coordinator']);
     expect(JSON.stringify(calls)).not.toContain('sk-ant-secret');
     const usd = priceCalls([calls[0] as (typeof calls)[number]]);
     expect(usd).toBeCloseTo((1000 * 0.1 + 500 * 0.5 + 2000 * 0.01) / 1_000_000, 10);
   });
+
+  it('records a call made by another process, as the OAR Coordinator runs in a pi subprocess', async () => {
+    const upstream = (async () =>
+      new Response(JSON.stringify({ usage: { input_tokens: 7, output_tokens: 3 } }), {
+        status: 200,
+      })) as typeof fetch;
+    const tap = await startProviderTap('https://api.anthropic.com', upstream);
+    try {
+      const script = `const r = await fetch(process.argv[1] + '/v1/messages', { method: 'POST', body: JSON.stringify({ model: '${SONNET}' }) }); await r.text();`;
+      await promisify(execFile)(process.execPath, [
+        '--input-type=module',
+        '-e',
+        script,
+        tap.baseUrl,
+      ]);
+      const calls = await tap.calls();
+      expect(calls.map((c) => [c.model, c.status, c.inputTokens, c.outputTokens])).toEqual([
+        [SONNET, 200, 7, 3],
+      ]);
+    } finally {
+      await tap.close();
+    }
+  });
 });
 
-describe('a call is attributed to the Coordinator or the task by who made it, not by its model id', () => {
-  const tapped = () => {
-    const target = {
-      fetch: (async () => new Response('{}', { status: 200 })) as typeof fetch,
-    };
-    const tap = tapProviderFetch('https://api.anthropic.com', target);
-    const post = () =>
-      target.fetch('https://api.anthropic.com/v1/messages', {
+describe('a call through the stack provider is the Coordinator side, whatever model it asked for', () => {
+  it('does not count a world where only the Coordinator called the task model', async () => {
+    const upstream = (async () => new Response('{}', { status: 200 })) as typeof fetch;
+    const tap = await startProviderTap('https://api.anthropic.com', upstream);
+    for (let i = 0; i < 2; i += 1)
+      await fetch(`${tap.baseUrl}/v1/messages`, {
         method: 'POST',
         body: JSON.stringify({ model: SONNET }),
-      });
-    return { tap, post };
-  };
-
-  it('marks calls made anywhere under asTaskOrigin as task, even after timers and awaits', async () => {
-    const { tap, post } = tapped();
-    await post();
-    await asTaskOrigin(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      await post();
-      setTimeout(() => void post(), 5);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    await post();
+      }).then((r) => r.text());
     const calls = await tap.calls();
-    tap.restore();
-    expect(calls.map((c) => c.origin)).toEqual(['coordinator', 'task', 'task', 'coordinator']);
-    expect(taskCalls(calls)).toHaveLength(2);
-  });
-
-  it('does not count a world where only the Coordinator called the task model', async () => {
-    const { tap, post } = tapped();
-    await post();
-    await post();
-    const calls = await tap.calls();
-    tap.restore();
-    expect(calls.every((c) => c.model === SONNET)).toBe(true);
+    await tap.close();
+    expect(calls.every((c) => c.model === SONNET && c.origin === 'coordinator')).toBe(true);
     expect(taskCalls(calls)).toEqual([]);
   });
 });
@@ -385,6 +389,91 @@ describe('refusal to point at production', () => {
     expect(() =>
       assertIsolatedStack({ serverUrl: 'http://127.0.0.1:4097', homeDir: temp() }, {}),
     ).not.toThrow();
+  });
+});
+
+function managedInstall(root: string, binary: string): void {
+  const version = '1.0.0';
+  const versionDir = join(root, 'versions', version);
+  mkdirSync(join(versionDir, 'bin'), { recursive: true });
+  const bin = join(versionDir, 'bin', binary);
+  writeFileSync(bin, '#!/bin/sh\necho 1.0.0\n');
+  chmodSync(bin, 0o755);
+  writeFileSync(
+    join(versionDir, '.install-complete'),
+    JSON.stringify({
+      version,
+      url: 'file:///fixture',
+      binRelPath: join('bin', binary),
+      binSha256: createHash('sha256').update(readFileSync(bin)).digest('hex'),
+      args: [],
+      installedAt: 1,
+    }),
+  );
+  writeFileSync(join(root, 'current.json'), JSON.stringify({ version }));
+}
+
+describe('the stack and its runner', () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  const temp = (prefix: string) => {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    made.push(dir);
+    return dir;
+  };
+
+  it('attaches the product OAR runner, online through its own enrollment until closed', async () => {
+    const toolsHome = temp('self-use-tools-');
+    managedInstall(join(toolsHome, 'tools', 'agent-browser'), 'agent-browser');
+    managedInstall(join(toolsHome, 'tools', 'chrome-for-testing'), 'chrome');
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    try {
+      const daemon = await attachDaemon(stack, { toolsHome, waitMs: 30_000 });
+      const row = () =>
+        stack.s.db.select().from(machine).where(eq(machine.id, daemon.machineId)).get();
+      try {
+        expect(row()?.online).toBe(true);
+        expect(row()?.devicePublicKey).toBeTruthy();
+        expect(row()?.capabilities?.agentBrowserStream).toBe(true);
+        expect(stack.s.machineHub.isConnected(daemon.machineId)).toBe(true);
+        expect(daemon.serverUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      } finally {
+        await daemon.close();
+      }
+      expect(row()?.online).toBe(false);
+    } finally {
+      await stack.close();
+    }
+  }, 60_000);
+
+  it('refuses a tools home without the managed agent browser', async () => {
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    try {
+      await expect(attachDaemon(stack, { toolsHome: temp('self-use-no-tools-') })).rejects.toThrow(
+        HarnessRefusal,
+      );
+    } finally {
+      await stack.close();
+    }
+  });
+
+  it("gives the stack's processes a throwaway home, never the owner's", async () => {
+    const ownerHome = homedir();
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    try {
+      const childHome = execFileSync(
+        process.execPath,
+        ['-e', "process.stdout.write(require('node:os').homedir())"],
+        { encoding: 'utf8' },
+      );
+      expect(childHome).not.toBe(ownerHome);
+      expect(() => assertIsolatedStack({ homeDir: childHome }, {})).not.toThrow();
+    } finally {
+      await stack.close();
+    }
+    expect(homedir()).toBe(ownerHome);
   });
 });
 

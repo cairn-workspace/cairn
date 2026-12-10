@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 
 export const ASSIGNED_MODELS = {
@@ -133,13 +134,21 @@ export const scenarioVerdictSchema = z.enum([
 ]);
 export type ScenarioVerdict = z.infer<typeof scenarioVerdictSchema>;
 
+/** What the trial in progress has spent so far: each provider tap it opens adds a reader. */
+const trialSpend = new AsyncLocalStorage<(() => Promise<number>)[]>();
+
+/** Counts a provider tap's spend toward the trial running now, so a trial that throws still reports it. */
+export function meterTrialSpend(read: () => Promise<number>): void {
+  trialSpend.getStore()?.push(read);
+}
+
 /**
  * What a trial that threw says about the trial. Never `product`: an exception is the
- * harness or its world failing, not evidence about Cairn. A harness refusal is a
- * configuration error that must stop the run, so it propagates.
+ * harness or its world failing, not evidence about Cairn. The trial's real spend is kept.
+ * A harness refusal is a configuration error that must stop the run, so it propagates.
  */
-export function outcomeOfThrow(error: unknown): TrialOutcome {
-  const base = { failedChecks: [], models: [], costUsd: 0 };
+export function outcomeOfThrow(error: unknown, costUsd: number): TrialOutcome {
+  const base = { failedChecks: [], models: [], costUsd };
   const name = error instanceof Error ? error.name : '';
   const message = error instanceof Error ? error.message : String(error);
   if (name === 'HarnessRefusal') throw error;
@@ -181,7 +190,16 @@ export async function runScenarioTrials(
     const attempts: TrialOutcome[] = [];
     for (let rerun = 0; rerun <= maxReruns; rerun += 1) {
       attempt += 1;
-      const outcome = await runTrial(attempt).catch(outcomeOfThrow);
+      const spend: (() => Promise<number>)[] = [];
+      const outcome = await trialSpend
+        .run(spend, async () => runTrial(attempt))
+        .catch(async (error: unknown) => {
+          const costs = await Promise.all(spend.map((read) => read()));
+          return outcomeOfThrow(
+            error,
+            costs.reduce((sum, usd) => sum + usd, 0),
+          );
+        });
       attempts.push(outcome);
       if (outcome.class === 'infra:credentials') {
         done.push({ attempts, final: 'infra:credentials' });

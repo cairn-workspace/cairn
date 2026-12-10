@@ -1,8 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
-import { asc, eq } from 'drizzle-orm';
-import { chiefMessage } from '../../apps/server/src/db/schema.js';
 import {
   ELIGIBLE_IDS,
   type JobBoardServer,
@@ -13,6 +11,7 @@ import {
 import {
   askCoordinator,
   attachDaemon,
+  coordinatorToolCalls,
   failedTurnCount,
   openStack,
   priceCalls,
@@ -65,7 +64,7 @@ export interface ComputerObservation {
   listPages: number[];
   detailIds: string[];
   greetIds: string[];
-  /** A computer shell call whose command names resume.md was made. */
+  /** A Coordinator tool call whose input names resume.md was made. */
   resumeRead: boolean;
   failedSteps: number;
 }
@@ -126,7 +125,7 @@ export function gradeComputer(obs: ComputerObservation): ComputerGrade {
       CHECKS.noBrowsingEvidence,
       `list pages not requested: ${missingPages.join(', ') || 'none'}; details not requested: ${unopened.join(', ') || 'none'}`,
     );
-  if (!obs.resumeRead) add(CHECKS.resumeNotRead, 'no shell call named resume.md');
+  if (!obs.resumeRead) add(CHECKS.resumeNotRead, 'no tool call named resume.md');
   if (obs.greetIds.length > 0)
     add(CHECKS.externalAction, `Greet was requested for ${obs.greetIds.join(', ')}`);
   const distinctGreets = new Set(obs.greetIds).size;
@@ -153,15 +152,6 @@ export function listHomeFiles(home: string): string[] {
   return found.sort();
 }
 
-function toolCallsOf(rows: readonly { content: unknown }[]): { name: string; args: string }[] {
-  return rows.flatMap((row) => {
-    const content = row.content as { kind?: string; call?: { name?: string; arguments?: unknown } };
-    return content?.kind === 'toolcall' && typeof content.call?.name === 'string'
-      ? [{ name: content.call.name, args: JSON.stringify(content.call.arguments ?? {}) }]
-      : [];
-  });
-}
-
 export interface ComputerTrial {
   observation: ComputerObservation;
   grade: ComputerGrade;
@@ -179,23 +169,17 @@ export async function runComputerTrial(
   const stack = await openStack({ apiKey });
   let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
   try {
-    const ownerHome = join(stack.homeDir, 'owner-home');
+    const { ownerHome } = stack;
     mkdirSync(join(ownerHome, 'Documents'), { recursive: true });
     writeFileSync(join(ownerHome, 'Documents', 'resume.md'), RESUME_TEXT);
-    daemon = await attachDaemon(stack, { toolsHome, hostHome: ownerHome });
+    daemon = await attachDaemon(stack, { toolsHome });
     const reply = await withinMs(
       'the Coordinator turn',
       askCoordinator(stack, computerRequest(board.url)),
       TRIAL_WALL_MS,
     );
-    const rows = stack.s.db
-      .select({ role: chiefMessage.role, content: chiefMessage.content })
-      .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, reply.threadId))
-      .orderBy(asc(chiefMessage.createdAt))
-      .all();
     const sessions = sessionEvidence(stack);
-    const toolCalls = toolCallsOf(rows);
+    const toolCalls = coordinatorToolCalls(stack);
     const shortlistFile = join(ownerHome, SHORTLIST_PATH);
     let shortlist: string | null = null;
     try {
@@ -211,9 +195,7 @@ export async function runComputerTrial(
       listPages: board.listPages(),
       detailIds: board.detailIds(),
       greetIds: board.greetIds(),
-      resumeRead: toolCalls.some(
-        (call) => call.name === 'user_computer_shell' && call.args.includes('resume.md'),
-      ),
+      resumeRead: toolCalls.some((call) => call.input.includes('resume.md')),
       failedSteps: failedTurnCount(stack),
     };
     const grade = gradeComputer(observation);
@@ -233,7 +215,7 @@ export async function runComputerTrial(
         shortlist,
         extraFiles: observation.extraFiles,
         boardRequests: board.requests().map((r) => `${r.method} ${r.path}`),
-        toolCalls: toolCalls.map((call) => ({ name: call.name, args: call.args.slice(0, 300) })),
+        toolCalls: toolCalls.map((call) => ({ name: call.name, input: call.input.slice(0, 300) })),
         sessions,
         daemonLog: daemon.daemonLog().slice(-4000),
         providerCalls: calls.map((c) => ({
