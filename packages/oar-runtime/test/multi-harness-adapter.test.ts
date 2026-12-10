@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type {
   AvailableInstallation,
   ControlOutcome,
@@ -24,6 +27,7 @@ import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   oarWorkerSessionOptions,
+  resolveDefaultPiRuntime,
   runOarWorkerSession,
 } from '../src/index.js';
 
@@ -274,5 +278,21 @@ describe('multi-harness OAR adapter', () => {
 
     expect(result.status).toBe('failed');
     expect(result.error).toBe('the codex runtime exited before completion (1): boom');
+  });
+
+  test('resolveDefaultPiRuntime uses sibling pi-rpc-entry.mjs when present', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oar-pi-entry-'));
+    try {
+      const entry = join(dir, 'pi-rpc-entry.mjs');
+      writeFileSync(entry, "if (process.argv.includes('--version')) console.log('99.0.0');\n");
+      const runtime = resolveDefaultPiRuntime(dir);
+      const install = await runtime.installation?.();
+      expect(install?.kind).toBe('available');
+      if (install?.kind === 'available' && install.via === 'executable') {
+        expect(install.command).toBe(process.execPath);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

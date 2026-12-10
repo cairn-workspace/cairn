@@ -1,7 +1,8 @@
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { resolveBuildVersion } from '../server/build-info-resolve.mjs';
+import { buildPiRpcEntry } from '../server/pi-rpc-build.mjs';
 import { EXTERNALS } from './externals.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -39,3 +40,5 @@ await build({
   sourcemap: true,
   logLevel: 'info',
 });
+
+await buildPiRpcEntry(resolve(root, 'dist/pi-rpc-entry.mjs'));

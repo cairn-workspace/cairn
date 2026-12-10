@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Cursor } from '@botiverse/oar';
 import type {
   HarnessRuntime,
@@ -199,6 +202,19 @@ export function createBotiverseAntigravityClient(
   return wrapOarRuntime(runtime, 'antigravity');
 }
 
+export function resolveDefaultPiRuntime(
+  entryDir = dirname(fileURLToPath(import.meta.url)),
+): Runtime {
+  const siblingPiRpcEntry = join(entryDir, 'pi-rpc-entry.mjs');
+  return existsSync(siblingPiRpcEntry)
+    ? createPiRuntime({
+        execution: 'subprocess',
+        command: process.execPath,
+        args: [siblingPiRpcEntry],
+      })
+    : createPiRuntime({ execution: 'subprocess' });
+}
+
 export function createOarRuntimeClientFor(
   runtime: HarnessRuntime = 'antigravity',
   opts?: { readonly piRuntime?: Runtime },
@@ -213,10 +229,7 @@ export function createOarRuntimeClientFor(
     case 'devin':
       return wrapOarRuntime(devinRuntime, runtime);
     case 'pi':
-      return wrapOarRuntime(
-        opts?.piRuntime ?? createPiRuntime({ execution: 'subprocess' }),
-        runtime,
-      );
+      return wrapOarRuntime(opts?.piRuntime ?? resolveDefaultPiRuntime(), runtime);
     case 'acp':
       throw new Error("OAR runtime 'acp' is not supported by createOarRuntimeClientFor");
   }
