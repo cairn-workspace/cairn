@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
@@ -91,6 +91,15 @@ test('the runner gate of every release workflow passes a staged OAR runner', (t)
     const result = runGate(gate.script, runner);
     assert.equal(result.status, 0, `${gate.where} rejects an OAR runner: ${result.stderr.trim()}`);
   }
+});
+
+test('the runtime gate accepts a staged OAR runner reached through a symlink', (t) => {
+  const gate = join(import.meta.dirname, 'check-runner-runtime.mjs');
+  const runner = stageOarRunner(t);
+  const link = join(dirname(runner), 'runner-link');
+  symlinkSync(runner, link, 'junction');
+  const result = runGate(gate, link);
+  assert.equal(result.status, 0, `a symlinked OAR runner failed: ${result.stderr.trim()}`);
 });
 
 test('the runtime gate rejects a runner without OAR or without the Pi entry OAR spawns', (t) => {

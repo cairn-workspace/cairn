@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -26,9 +26,11 @@ process.stdout.write(JSON.stringify(answers));
 `;
 
 export function resolveRunnerRuntime(runnerDir) {
-  const root = resolve(runnerDir);
+  const unresolvedRoot = resolve(runnerDir);
+  const unresolvedCli = join(unresolvedRoot, 'dist', 'cli.mjs');
+  if (!existsSync(unresolvedCli)) throw new Error(`${unresolvedCli} is missing`);
+  const root = realpathSync(unresolvedRoot);
   const cli = join(root, 'dist', 'cli.mjs');
-  if (!existsSync(cli)) throw new Error(`${cli} is missing`);
   const child = spawnSync(
     process.execPath,
     ['--input-type=module', '-e', RESOLVE_LIKE_CLI, JSON.stringify(RUNNER_RUNTIME_ENTRIES)],
