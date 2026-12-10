@@ -94,7 +94,7 @@ test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without m
     return git(source, ['rev-parse', 'HEAD']);
   };
   const first = commitFile('one.txt', 'first');
-  git(source, ['branch', 'integration/local']);
+  git(source, ['checkout', '--quiet', '-b', 'integration/local']);
 
   const env = {
     ...process.env,
@@ -113,12 +113,19 @@ test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without m
   assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
   assert.equal(head(), first);
 
+  // the live deploy sits on integration/local, ahead of a stale local main
   const second = commitFile('two.txt', 'second');
+  assert.equal(git(source, ['rev-parse', 'main']), first);
   writeFileSync(deployedShaFile, `${second}\n`);
+  // a stale origin (the old installer cloned GitHub) and a tampered tracked file must not stick
+  git(checkout, ['remote', 'set-url', 'origin', '/nonexistent/old-origin']);
+  writeFileSync(join(checkout, 'one.txt'), 'TAMPERED\n');
   const moved = run();
   assert.equal(moved.status, 0, moved.stderr);
   assert.equal(moved.stdout.trim(), `eval checkout at ${second}`);
   assert.equal(head(), second);
+  assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
+  assert.equal(git(checkout, ['status', '--porcelain', '--untracked-files=no']), '');
 
   const bin = join(root, 'bin');
   const pnpmLog = join(root, 'pnpm-args');

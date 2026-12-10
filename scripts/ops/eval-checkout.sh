@@ -26,6 +26,7 @@ if [[ ! -e "$CHECKOUT/.git" ]]; then
   git clone --quiet --no-checkout "$LOCAL_REPO" "$CHECKOUT"
 fi
 
+git -C "$CHECKOUT" remote set-url origin "$LOCAL_REPO"
 git -C "$CHECKOUT" fetch --quiet origin \
   +refs/heads/integration/local:refs/remotes/origin/integration/local \
   +refs/heads/main:refs/remotes/origin/main
@@ -35,7 +36,7 @@ if ! git -C "$CHECKOUT" cat-file -e "${sha}^{commit}"; then
   exit 1
 fi
 
-git -C "$CHECKOUT" checkout --quiet --detach "$sha"
+git -C "$CHECKOUT" checkout --quiet --force --detach "$sha"
 head="$(git -C "$CHECKOUT" rev-parse HEAD)"
 if [[ "$head" != "$sha" ]]; then
   echo "error: checkout HEAD is $head, expected $sha" >&2
