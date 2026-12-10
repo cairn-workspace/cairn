@@ -1,9 +1,8 @@
-import type { ComputerRecord, ComputerStep } from '@cairn/shared';
+import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
 import { Laptop, Monitor, Plus } from 'lucide-react';
 import {
   type FormEvent,
-  Fragment,
   type ReactElement,
   type ReactNode,
   useEffect,
@@ -13,8 +12,7 @@ import {
 } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useAuth } from '../api/auth.js';
-import { useApiMutations, useComputerSteps, useComputers } from '../api/hooks.js';
-import { useAgyRuntimeInventory } from '../api/oar-runtimes.js';
+import { useApiMutations, useComputers } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -40,10 +38,8 @@ import { BrowserPane, useAgentBrowser } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
 import { fleetStatus, fleetStatusLine } from './fleet-status.js';
 import { desktopControlOnline } from './machine-capabilities.js';
-import { type AgyStatusTone, summarizeAgyRuntime } from './machine-runtime-status.js';
 import { machineScreenComputer } from './machine-screen-target.js';
 import { hasScreenTile, MachineScreenTile } from './machine-screen-tile.js';
-import { MachineStepPanel } from './machine-step-panel.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import { useScreenControl } from './screen-control.js';
 import { ThreadLink } from './thread-link.js';
@@ -55,13 +51,6 @@ const MACHINE_VIEW_TABS: readonly { value: MachineView; labelKey: string; testId
   { value: 'browser', labelKey: '浏览器视口', testId: 'machine-view-browser' },
   { value: 'terminal', labelKey: '手动终端', testId: 'machine-view-terminal' },
 ];
-
-const STATUS_TONE_CLS: Record<AgyStatusTone, string> = {
-  normal: 'text-foreground',
-  quiet: 'text-content-tertiary',
-  wait: 'text-(--waiting-ink)',
-  fail: 'text-destructive',
-};
 
 export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow | null {
   const online = machines.filter((machine) => machine.online === true);
@@ -422,15 +411,11 @@ function MachineSurface({
 function MachineCard({
   machine,
   computer,
-  step,
-  stepsSettled,
   teamId,
   openScreen,
 }: {
   machine: MachineRow;
   computer: ComputerRecord | null;
-  step: ComputerStep | null;
-  stepsSettled: boolean;
   teamId: string | undefined;
   openScreen: boolean;
 }) {
@@ -542,16 +527,6 @@ function MachineCard({
           onWatch={watch}
         />
       </div>
-      {step !== null && machine.online === true && (
-        <MachineStepPanel
-          key={step.machineId}
-          step={step}
-          noScreenPermission={machine.capabilities?.hostPermissions?.screenRecording === 'denied'}
-          settingsHref={machineSettings}
-          onWatch={watch}
-          growOnMount={stepsSettled}
-        />
-      )}
       {surfaceOpen && (
         <MachineSurface
           machine={machine}
@@ -594,13 +569,6 @@ export function MachinesPanel({
   const auth = useAuth();
   const { search } = useLocation();
   const computersQ = useComputers(teamId, live && !auth.gateOpen, COMPUTERS_PANEL_REFRESH_MS);
-  const stepsQ = useComputerSteps(teamId, live && !auth.gateOpen);
-  const runtimeQ = useAgyRuntimeInventory(live && !auth.gateOpen);
-  const runtime = summarizeAgyRuntime(runtimeQ.data);
-  const stepsSettled = useRef(false);
-  useEffect(() => {
-    if (stepsQ.isFetched) stepsSettled.current = true;
-  }, [stepsQ.isFetched]);
   const params = new URLSearchParams(search);
   const linkedMachine = params.get('screen') === '1' ? params.get('machine') : null;
   const computers = (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser');
@@ -608,8 +576,6 @@ export function MachinesPanel({
   const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
   const computerFor = (machine: MachineRow): ComputerRecord | null =>
     machineScreenComputer(computers, machine.id);
-  const stepFor = (machine: MachineRow): ComputerStep | null =>
-    stepsQ.data?.find((step) => step.machineId === machine.id) ?? null;
   const keyOf = (machine: MachineRow) => machine.id ?? machine.name;
   const addRow = (
     <div data-testid="machines-add">
@@ -630,48 +596,6 @@ export function MachinesPanel({
         !embedded && (hosted ? 'pt-3' : 'pt-1'),
       )}
     >
-      {!embedded && !auth.gateOpen && (
-        <ListCard outlined className="flex-none">
-          <div className="flex flex-col gap-2 px-4 py-3">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span className="text-ui font-medium">{t('AGY 运行时')}</span>
-              <span className="min-w-0 truncate text-meta text-content-tertiary">
-                {t('来自最近一次执行机上报，非本机实时探测')}
-              </span>
-            </div>
-            <QueryBoundary
-              query={runtimeQ}
-              isEmpty={false}
-              empty={null}
-              loadingLabel={t('正在加载运行时状态')}
-              errorTitle={t('运行时状态未能加载')}
-              skeletonRows={4}
-            >
-              <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-meta">
-                {runtime.lines.map((line) => (
-                  <Fragment key={line.key}>
-                    <span className="text-content-tertiary">{t(line.labelKey)}</span>
-                    <span
-                      data-testid={`machine-agy-${line.key}`}
-                      title={line.detail}
-                      className={cn('truncate tabular-nums', STATUS_TONE_CLS[line.tone])}
-                    >
-                      {t(line.valueKey, line.vars)}
-                    </span>
-                  </Fragment>
-                ))}
-              </div>
-              <p
-                role="status"
-                data-testid="machine-agy-guidance"
-                className="m-0 min-h-5 text-meta text-(--waiting-ink)"
-              >
-                {t(runtime.guidanceKey)}
-              </p>
-            </QueryBoundary>
-          </div>
-        </ListCard>
-      )}
       <QueryBoundary
         query={query}
         isEmpty={machines.length === 0}
@@ -689,8 +613,6 @@ export function MachinesPanel({
               key={keyOf(machine)}
               machine={machine}
               computer={computerFor(machine)}
-              step={stepFor(machine)}
-              stepsSettled={stepsSettled.current}
               teamId={teamId}
               openScreen={linkedMachine !== null && keyOf(machine) === linkedMachine}
             />

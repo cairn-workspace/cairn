@@ -21,8 +21,8 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { useThreadModelControl } from '../api/conversation-model.js';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useModelCatalog, useThreadModelControl } from '../api/conversation-model.js';
 import { useApiMutations, useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import {
@@ -42,6 +42,7 @@ import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
 import { memoriesByLayer } from '../chief/memory-list.js';
 import { MemoryPanel } from '../chief/memory-panel.js';
+import { needsModelSource } from '../chief/model-pane-data.js';
 import { QuestionScopeContext } from '../chief/question-pending.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
@@ -1145,8 +1146,12 @@ export function HomeC({
         : 'loading'
       : surface.load;
   const modelsBlocked = modelsMissing && !setupEmpty && !setupCoveredByOfflineCard;
+  const modelCatalog = useModelCatalog();
   const drawerModelControl = useThreadModelControl(chiefThreadId, modelsBlocked);
   const drawerModelParts = useComposerModel(drawerModelControl, false);
+  const modelUnset =
+    drawerModelControl === null ||
+    needsModelSource(drawerModelControl, modelCatalog.options, modelCatalog.ready);
 
   const drawerSection: 'tasks' | 'computer' | 'advanced' =
     activePane === 'machines' || activePane === 'browser'
@@ -1195,13 +1200,27 @@ export function HomeC({
 
   const modelRoutingCard = (
     <ListCard outlined className="mb-2.5 flex-none">
-      <div
-        data-testid="panel-model-row"
-        className="flex min-h-10 items-center justify-between gap-2 px-3 py-1.5"
-      >
-        <span className="text-meta text-foreground">{t('模型')}</span>
-        <div className="flex min-w-0 items-center">{drawerModelParts.chip}</div>
-      </div>
+      {modelUnset ? (
+        <Link
+          to={settingsHref('routing')}
+          data-testid="panel-model-row"
+          className="dusk-press-soft flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-meta text-foreground no-underline hover:bg-(--menu-hover)"
+        >
+          <span>{t('模型')}</span>
+          <span className="flex items-center gap-1 text-content-secondary">
+            <span>{t('未设置')}</span>
+            <ChevronRight className="size-3.5 text-content-tertiary" />
+          </span>
+        </Link>
+      ) : (
+        <div
+          data-testid="panel-model-row"
+          className="flex min-h-10 items-center justify-between gap-2 px-3 py-1.5"
+        >
+          <span className="text-meta text-foreground">{t('模型')}</span>
+          <div className="flex min-w-0 items-center">{drawerModelParts.chip}</div>
+        </div>
+      )}
     </ListCard>
   );
 

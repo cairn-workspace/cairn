@@ -92,8 +92,11 @@ export { machineRunningCount } from './dispatch-eligibility.js';
 
 export function toMachineRecord(row: typeof machine.$inferSelect, runningSteps?: number) {
   const login = claudeLoginSchema.safeParse(row.claudeCodeReport?.login);
+  const parsedCapabilities = parseStoredCapabilities(row.capabilities);
   const reportedHostname =
-    row.claudeCodeReport?.hostname ?? (row.kind === 'local' ? hostname() : undefined);
+    row.claudeCodeReport?.hostname ??
+    parsedCapabilities?.hostname ??
+    (row.kind === 'local' ? hostname() : undefined);
   return machineRecordSchema.parse({
     id: row.id,
     name: row.name,
@@ -105,7 +108,7 @@ export function toMachineRecord(row: typeof machine.$inferSelect, runningSteps?:
     kind: row.kind,
     enabledRuntimes: availableRuntimes(row),
     ...(runningSteps !== undefined ? { runningSteps } : {}),
-    capabilities: parseStoredCapabilities(row.capabilities),
+    capabilities: parsedCapabilities,
     ...(login.success ? { claudeLogin: login.data } : {}),
   });
 }

@@ -1,6 +1,14 @@
 import { existsSync } from 'node:fs';
+import { cpus, freemem, hostname, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { sleep } from '@cairn/shared';
+import {
+  type MachineArch,
+  type MachineCapabilities,
+  type MachineWorkspaceDisk,
+  osPlatformOf,
+  RUNNER_PROTOCOL_VERSION,
+  sleep,
+} from '@cairn/shared';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
 import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { WebSocket } from 'undici';
@@ -57,6 +65,48 @@ export interface OarMachineRunnerHandle {
 
 function messageOf(error: unknown): string {
   return error instanceof Error && error.message !== '' ? error.message : String(error);
+}
+
+function runnerArchOf(nodeArch: string): MachineArch {
+  if (nodeArch === 'x64' || nodeArch === 'arm64' || nodeArch === 'arm' || nodeArch === 'ia32') {
+    return nodeArch;
+  }
+  return 'other';
+}
+
+export function buildOarRunnerPresenceCapabilities(
+  disk: MachineWorkspaceDisk,
+  env: {
+    readonly platform?: string;
+    readonly arch?: string;
+    readonly host?: string;
+    readonly cpuCores?: number;
+    readonly memoryTotalMb?: number;
+    readonly memoryAvailableMb?: number;
+    readonly loadAvg1?: number;
+  } = {},
+): MachineCapabilities {
+  return {
+    osPlatform: osPlatformOf(env.platform ?? process.platform),
+    arch: runnerArchOf(env.arch ?? process.arch),
+    hostname: env.host ?? hostname(),
+    mcpServers: [],
+    skills: [],
+    hardware: {
+      cpuCores: Math.max(1, env.cpuCores ?? cpus().length),
+      memoryTotalMb: Math.max(0, env.memoryTotalMb ?? Math.round(totalmem() / (1024 * 1024))),
+      memoryAvailableMb: Math.max(
+        0,
+        env.memoryAvailableMb ?? Math.round(freemem() / (1024 * 1024)),
+      ),
+      loadAvg1: Math.max(0, env.loadAvg1 ?? loadavg()[0] ?? 0),
+      diskFreeMb: disk.freeMb,
+    },
+    runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+    runnerReleaseVersion: DAEMON_VERSION,
+    workspaceDisk: disk,
+    agentBrowserStream: true as const,
+  };
 }
 
 async function interruptibleSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -309,12 +359,7 @@ export async function connectOarMachineRunner(
         {
           connectionId,
           cliVersion: DAEMON_VERSION,
-          capabilities: {
-            mcpServers: [],
-            skills: [],
-            workspaceDisk: disk,
-            agentBrowserStream: true as const,
-          },
+          capabilities: buildOarRunnerPresenceCapabilities(disk),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
         },

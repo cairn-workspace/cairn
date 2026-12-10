@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -166,6 +166,73 @@ function safeResetHome(cairnHome) {
   }
 }
 
+function hasValidMachineJson(machineJsonPath, serverUrl) {
+  if (!existsSync(machineJsonPath)) return false;
+  try {
+    const parsed = JSON.parse(readFileSync(machineJsonPath, 'utf8'));
+    return (
+      parsed !== null &&
+      typeof parsed === 'object' &&
+      typeof parsed.machineId === 'string' &&
+      parsed.machineId.length > 0 &&
+      typeof parsed.token === 'string' &&
+      parsed.token.length > 0 &&
+      typeof parsed.teamId === 'string' &&
+      parsed.teamId.length > 0 &&
+      parsed.serverUrl === serverUrl
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function waitForServerHttpReady(serverUrl, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${serverUrl}/api/teams`);
+      if (res.ok) return;
+    } catch {
+      // Server may still be warming up after socket bind.
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`Timed out waiting for ${serverUrl}/api/teams to respond 200`);
+}
+
+async function ensureLocalRunnerEnrolled(cairnHome, serverUrl) {
+  const machineJsonPath = join(cairnHome, 'machine.json');
+  if (hasValidMachineJson(machineJsonPath, serverUrl)) return;
+  await waitForServerHttpReady(serverUrl);
+  const startRes = await fetch(`${serverUrl}/api/machine/enroll/start`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: hostname() }),
+  });
+  if (!startRes.ok) {
+    throw new Error(`enroll/start failed (${startRes.status}): ${await startRes.text()}`);
+  }
+  const started = await startRes.json();
+  const confirmRes = await fetch(`${serverUrl}/api/machine/enroll/confirm`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ enrollId: started.enrollId }),
+  });
+  if (!confirmRes.ok) {
+    throw new Error(`enroll/confirm failed (${confirmRes.status}): ${await confirmRes.text()}`);
+  }
+  const confirmed = await confirmRes.json();
+  const machine = confirmed.machine ?? confirmed;
+  const payload = {
+    machineId: machine.machineId,
+    token: machine.token,
+    teamId: machine.teamId,
+    serverUrl: machine.serverUrl ?? serverUrl,
+  };
+  writeFileSync(machineJsonPath, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
+  console.log(`[dev-hub] auto-enrolled local runner (${payload.machineId})`);
+}
+
 function killProcessGroup(child, signal) {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
   try {
@@ -268,11 +335,17 @@ async function main() {
     return child;
   };
 
+  const defaultOtelEnvFile = '/home/xmon/.config/cairn/otel.env';
+  const otelEnvFile =
+    process.env.CAIRN_OTEL_ENV_FILE ||
+    (existsSync(defaultOtelEnvFile) ? defaultOtelEnvFile : undefined);
+
   spawnManaged('server', tsxBin, ['watch', 'apps/server/src/index.ts'], REPO_ROOT, {
     CAIRN_HOME: opts.cairnHome,
     CAIRN_AUTH: 'off',
     HOST: '127.0.0.1',
     PORT: String(opts.serverPort),
+    ...(otelEnvFile ? { CAIRN_OTEL_ENV_FILE: otelEnvFile } : {}),
   });
 
   spawnManaged(
@@ -289,21 +362,17 @@ async function main() {
   if (opts.withRunner) {
     await waitForPortListening(opts.serverPort, '127.0.0.1');
     if (!shuttingDown) {
-      console.log(`[dev-hub] starting local runner against http://127.0.0.1:${opts.serverPort}`);
+      const serverUrl = `http://127.0.0.1:${opts.serverPort}`;
+      await ensureLocalRunnerEnrolled(opts.cairnHome, serverUrl);
+      console.log(`[dev-hub] starting local runner against ${serverUrl}`);
       spawnManaged(
         'runner',
         tsxBin,
-        [
-          'apps/daemon/src/cli.ts',
-          'start',
-          '-f',
-          '--server',
-          `http://127.0.0.1:${opts.serverPort}`,
-        ],
+        ['apps/daemon/src/cli.ts', 'start', '-f', '--server', serverUrl],
         REPO_ROOT,
         {
           CAIRN_HOME: opts.cairnHome,
-          CAIRN_SERVER: `http://127.0.0.1:${opts.serverPort}`,
+          CAIRN_SERVER: serverUrl,
         },
       );
     }
