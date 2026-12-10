@@ -57,8 +57,8 @@ const USAGE = [
   'usage: node --import tsx self-use/run.ts <one of>',
   '  --scenario <name[,name]>     the scenarios a change affects, once each',
   '  --changed <git-ref>          the scenarios the files changed since <ref> affect, once each',
-  '  --weekly                     all five scenarios, 1 repetition',
-  '  --signoff                    all five scenarios, 3 repetitions, all must pass (phase sign-off)',
+  '  --weekly                     all four scenarios, 1 repetition',
+  '  --signoff                    all four scenarios, 3 repetitions, all must pass (phase sign-off)',
   '  --flake-check --scenario <n> one scenario, 3 repetitions, all must pass (tells a flake from a failure)',
   '  [--results <file>]           history file (default ~/.local/state/cairn/self-use/daily.json)',
   `scenarios: ${SCENARIOS.join(', ')}`,
@@ -91,7 +91,7 @@ const AFFECTED: readonly { pattern: RegExp; scenarios: readonly ScenarioName[] }
   },
 ];
 
-/** The scenarios a change affects; a change never selects all five. */
+/** The scenarios a change affects; a change never selects all four. */
 export function scenariosAffectedBy(paths: readonly string[]): ScenarioName[] {
   const hit = new Set<ScenarioName>();
   for (const path of paths)

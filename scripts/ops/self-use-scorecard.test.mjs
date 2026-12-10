@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { evalSection, formatEvalSection } from './self-use-eval-section.mjs';
+import { EVAL_SCENARIOS, evalSection, formatEvalSection } from './self-use-eval-section.mjs';
 import { collect, summarize, waitingWithoutReason } from './self-use-scorecard.mjs';
 
 const TEAM = 'team-1';
@@ -153,4 +154,20 @@ test('the acceptance section lists only scenarios the eval still runs', () => {
     false,
   );
   assert.ok(lines.some((line) => line.trim() === 'digest: pass'));
+});
+
+test('every self-use package script names a live eval scenario', () => {
+  const scripts = JSON.parse(
+    readFileSync(new URL('../../eval/package.json', import.meta.url), 'utf8'),
+  ).scripts;
+  const exempt = new Set(['weekly', 'signoff', 'smoke', 'admit']);
+  for (const [name, command] of Object.entries(scripts)) {
+    if (!name.startsWith('eval:self-use-')) continue;
+    const scenario = name.slice('eval:self-use-'.length);
+    if (exempt.has(scenario)) continue;
+    assert.ok(
+      EVAL_SCENARIOS.includes(scenario),
+      `${name} names deleted or unknown scenario ${scenario}: ${command}`,
+    );
+  }
 });

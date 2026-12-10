@@ -1,5 +1,5 @@
 [Unit]
-Description=Cairn weekly self-use acceptance run (five scenarios, one repetition, real model)
+Description=Cairn weekly self-use acceptance run (four scenarios, one repetition, real model)
 ConditionEnvironment=!CI
 After=network-online.target
 
