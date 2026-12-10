@@ -17,6 +17,7 @@ import {
   isValidSemver,
   parseAccessTokenContent,
   parseArgs,
+  resolveCommitTime,
   runHotUpdate,
   stampVersion,
   waitForRunnerReady,
@@ -24,7 +25,9 @@ import {
 
 const SHA = 'abcdef1234567890abcdef1234567890abcdef12';
 const OTHER_SHA = '123456abcdef7890123456abcdef7890123456ab';
-const STAMP = '0.2.0-hot.gabcdef1';
+const COMMIT_TIME_SEC = 1_796_906_096;
+const COMMIT_TIME = '20261210123456';
+const STAMP = `0.2.0-hot.${COMMIT_TIME}.gabcdef1`;
 const TOKEN = 'fixture-owner-token';
 const FIXED_NOW = Date.UTC(2026, 11, 10, 12, 34, 56, 789);
 const SNAPSHOT = '20261210T123456789Z';
@@ -330,6 +333,9 @@ function makeHarness({
       env: opts.env,
     });
     if (cmd === 'git' && args[0] === 'rev-parse') return { stdout: `${sha}\n`, stderr: '' };
+    if (cmd === 'git' && args[0] === 'show') {
+      return { stdout: `${COMMIT_TIME_SEC}\n`, stderr: '' };
+    }
     if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
       silently(() => {
         fs.mkdirSync(args[3], { recursive: true });
@@ -681,6 +687,25 @@ test('resolveCommitSha rejects values that do not resolve to a full commit', asy
   );
 });
 
+test('resolveCommitTime reads git commit time and rejects garbage', async () => {
+  const calls = [];
+  const exec = async (cmd, args, opts = {}) => {
+    calls.push({ cmd, args: [...args], cwd: opts.cwd });
+    return { stdout: `${COMMIT_TIME_SEC}\n`, stderr: '' };
+  };
+  assert.equal(await resolveCommitTime(SHA, { exec, repoRoot: '/repo' }), COMMIT_TIME_SEC);
+  assert.deepEqual(calls, [
+    { cmd: 'git', args: ['show', '-s', '--format=%ct', SHA], cwd: '/repo' },
+  ]);
+  await assert.rejects(
+    resolveCommitTime(SHA, {
+      exec: async () => ({ stdout: 'not-a-time\n', stderr: '' }),
+      repoRoot: '/repo',
+    }),
+    /did not resolve to an integer commit time/,
+  );
+});
+
 test('CLI exits 2 for a bad sha value', () => {
   const result = spawnSync(
     process.execPath,
@@ -699,17 +724,29 @@ test('CLI exits 2 for a bad sha value', () => {
 });
 
 test('stampVersion is strict semver, above the published feed, and commit-specific', () => {
-  assert.equal(stampVersion(SHA), STAMP);
+  assert.equal(stampVersion(SHA, COMMIT_TIME_SEC), STAMP);
   assert.equal(isValidSemver(STAMP), true);
   assert.ok(compareSemver(STAMP, '0.1.1271') > 0);
-  assert.notEqual(stampVersion(SHA), stampVersion(OTHER_SHA));
-  assert.match(stampVersion(OTHER_SHA), /^0\.2\.0-hot\.g123456a$/);
+  assert.notEqual(stampVersion(SHA, COMMIT_TIME_SEC), stampVersion(OTHER_SHA, COMMIT_TIME_SEC));
+  assert.equal(stampVersion(OTHER_SHA, COMMIT_TIME_SEC), `0.2.0-hot.${COMMIT_TIME}.g123456a`);
 });
 
-test('stampVersion keeps a numeric-leading-zero sha7 valid and newer than the feed', () => {
+test('stampVersion orders newer commits ahead even when sha7 sorts lower', () => {
+  const olderSha = `87b864f${'0'.repeat(33)}`;
+  const newerSha = `732fc59${'0'.repeat(33)}`;
+  const olderStamp = stampVersion(olderSha, COMMIT_TIME_SEC - 96);
+  const newerStamp = stampVersion(newerSha, COMMIT_TIME_SEC);
+  assert.equal(olderStamp, '0.2.0-hot.20261210123320.g87b864f');
+  assert.equal(newerStamp, `0.2.0-hot.${COMMIT_TIME}.g732fc59`);
+  assert.ok(compareSemver(newerStamp, olderStamp) > 0);
+  assert.equal(isValidSemver(newerStamp), true);
+  assert.doesNotThrow(() => assertStampIsNewer(newerStamp, ['0.1.1271']));
+});
+
+test('stampVersion keeps sha7 leading zeros in the alphanumeric suffix', () => {
   const zeroPrefixedSha = `0123456${'0'.repeat(33)}`;
-  const stamp = stampVersion(zeroPrefixedSha);
-  assert.equal(stamp, '0.2.0-hot.g0123456');
+  const stamp = stampVersion(zeroPrefixedSha, COMMIT_TIME_SEC);
+  assert.equal(stamp, `0.2.0-hot.${COMMIT_TIME}.g0123456`);
   assert.equal(isValidSemver(stamp), true);
   assert.doesNotThrow(() => assertStampIsNewer(stamp, ['0.1.1271']));
 });

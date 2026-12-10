@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 // Hot runner installs are stamped above the published self-update feed. The runner has no
-// service-neutral env switch to disable self-update; because 0.2.0-hot.g<sha7> is newer than
-// the feed's 0.1.1271, syncBaseBinaryOverride clears the old slot at boot and keeps this base.
+// service-neutral env switch to disable self-update; because 0.2.0-hot.<UTC commit time>.g<sha7>
+// is newer than the feed's 0.1.1271, syncBaseBinaryOverride clears the old slot at boot and keeps
+// this base. The numeric UTC commit-time identifier keeps hot stamps semver-monotonic.
 import { spawn } from 'node:child_process';
 import {
   copyFileSync,
@@ -295,8 +296,21 @@ export function compareSemver(left, right) {
   return 0;
 }
 
-export function stampVersion(sha) {
-  return `0.2.0-hot.g${String(sha).slice(0, 7)}`;
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+export function stampVersion(sha, commitTimeSec) {
+  const date = new Date(commitTimeSec * 1000);
+  const commitTime = [
+    date.getUTCFullYear(),
+    pad2(date.getUTCMonth() + 1),
+    pad2(date.getUTCDate()),
+    pad2(date.getUTCHours()),
+    pad2(date.getUTCMinutes()),
+    pad2(date.getUTCSeconds()),
+  ].join('');
+  return `0.2.0-hot.${commitTime}.g${String(sha).slice(0, 7)}`;
 }
 
 export function assertStampIsNewer(stamp, versions) {
@@ -601,6 +615,28 @@ async function inspectTarget(ops, targetConfig) {
     }
   }
   return { state, stateJsonPresent, installDirPresent, previousVersion };
+}
+
+export async function resolveCommitTime(sha, deps) {
+  let result;
+  try {
+    result = await deps.exec('git', ['show', '-s', '--format=%ct', String(sha)], {
+      cwd: deps.repoRoot,
+    });
+  } catch (error) {
+    throw new ShaResolutionError(
+      `${sha} did not resolve to an integer commit time: ${error.message}`,
+    );
+  }
+  const text = stdoutOf(result).trim();
+  if (!/^\d+$/.test(text)) {
+    throw new ShaResolutionError(`${sha} did not resolve to an integer commit time`);
+  }
+  const commitTimeSec = Number(text);
+  if (!Number.isSafeInteger(commitTimeSec)) {
+    throw new ShaResolutionError(`${sha} did not resolve to an integer commit time`);
+  }
+  return commitTimeSec;
 }
 
 export async function resolveCommitSha(input, deps) {
@@ -1273,7 +1309,8 @@ export async function runHotUpdate(rawOpts, rawDeps = {}) {
   }
 
   const sha = await resolveCommitSha(opts.sha, deps);
-  const stamp = stampVersion(sha);
+  const commitTimeSec = await resolveCommitTime(sha, deps);
+  const stamp = stampVersion(sha, commitTimeSec);
   assertStampIsNewer(stamp, [FEED_LATEST_VERSION]);
   const protocolWindow = readRunnerProtocolWindow(deps.fs, deps.repoRoot);
   if (opts.dryRun === true) {
