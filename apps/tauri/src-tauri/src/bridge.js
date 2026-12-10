@@ -29,6 +29,69 @@
     systemIdleSec: 0,
   });
 
+  const asText = (value) => (typeof value === 'string' ? value : '');
+  const asBool = (value) => value === true;
+  const withId = (item) => {
+    if (typeof item !== 'object' || item === null) return null;
+    return typeof item.id === 'string' && item.id !== '' ? item : null;
+  };
+  const checkItem = (item) => ({
+    id: item.id,
+    label: asText(item.title),
+    kind: 'check',
+    enabled: item.enabled !== false,
+    checked: asBool(item.on),
+  });
+
+  const trayMenuItemSpecs = (item) => {
+    const source = withId(item);
+    if (source === null) return [];
+    const title = asText(source.title);
+    switch (source.kind) {
+      case 'header':
+        return [{ id: source.id, label: title, kind: 'item', enabled: false }];
+      case 'row': {
+        const status = asText(source.status);
+        const open =
+          typeof source.open === 'object' && source.open !== null ? source.open : undefined;
+        return [
+          {
+            id: source.id,
+            label: status === '' ? title : `${title} · ${status}`,
+            kind: 'item',
+            enabled: open !== undefined,
+            ...(open?.kind === 'path' && typeof open.path === 'string' ? { route: open.path } : {}),
+          },
+        ];
+      }
+      case 'switch':
+      case 'choice':
+        return [checkItem(source)];
+      case 'disclosure': {
+        const children = Array.isArray(source.children) ? source.children : [];
+        return [
+          { id: source.id, label: title, kind: 'item', enabled: false },
+          ...children.flatMap((child) => {
+            const choice = withId(child);
+            return choice?.kind === 'choice' ? [checkItem(choice)] : [];
+          }),
+        ];
+      }
+      case 'command':
+        return [{ id: source.id, label: title, kind: 'item', enabled: true }];
+      case 'separator':
+        return [{ id: source.id, kind: 'separator' }];
+      default:
+        return [];
+    }
+  };
+
+  const nativeTrayMenuToTauriItems = (menu) => {
+    if (typeof menu !== 'object' || menu === null || !Array.isArray(menu.items)) return null;
+    const items = menu.items.flatMap(trayMenuItemSpecs);
+    return menu.items.length > 0 && items.length === 0 ? null : items;
+  };
+
   window.cairnDesktop = {
     shell: {
       platform: 'darwin',
@@ -87,7 +150,14 @@
       resize: () => {},
       hide: () => {},
       quit: () => invoke('quit_app'),
-      publish: (items) => invoke('set_tray_menu', { items: Array.isArray(items) ? items : [] }),
+      publish: (menu) => {
+        const items = nativeTrayMenuToTauriItems(menu);
+        if (items === null) {
+          console.error('[cairn-tauri] invalid tray menu; not replacing the current menu');
+          return undefined;
+        }
+        return invoke('set_tray_menu', { items });
+      },
       onOpened: () => () => {},
     },
     host: {
