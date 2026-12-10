@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // Hot runner installs are stamped above the published self-update feed. The runner has no
-// service-neutral env switch to disable self-update; because 0.2.0-hot.<sha7> is newer than
+// service-neutral env switch to disable self-update; because 0.2.0-hot.g<sha7> is newer than
 // the feed's 0.1.1271, syncBaseBinaryOverride clears the old slot at boot and keeps this base.
 import { spawn } from 'node:child_process';
 import {
@@ -23,6 +23,7 @@ const FEED_LATEST_VERSION = '0.1.1271';
 const DEFAULT_SERVER_URL = 'http://127.0.0.1:8787';
 const DEFAULT_READY_TIMEOUT_SEC = 180;
 const DEFAULT_POLL_INTERVAL_MS = 3_000;
+const SSH_SWAP_RESTORED_EXIT_CODE = 42;
 
 export const TARGETS = Object.freeze({
   'tw-dev': Object.freeze({
@@ -116,7 +117,9 @@ function defaultExec(cmd, args, opts = {}) {
         resolvePromise({ stdout, stderr });
       } else {
         const detail = stderr.trim() || stdout.trim() || `exit code ${code}`;
-        rejectPromise(new Error(`${cmd} ${args.join(' ')} failed: ${detail}`));
+        const error = new Error(`${cmd} ${args.join(' ')} failed: ${detail}`);
+        error.exitCode = code;
+        rejectPromise(error);
       }
     });
     if (opts.input !== undefined) child.stdin.write(opts.input);
@@ -289,7 +292,7 @@ export function compareSemver(left, right) {
 }
 
 export function stampVersion(sha) {
-  return `0.2.0-hot.${String(sha).slice(0, 7)}`;
+  return `0.2.0-hot.g${String(sha).slice(0, 7)}`;
 }
 
 export function assertStampIsNewer(stamp, versions) {
@@ -325,6 +328,20 @@ export function parseAccessTokenContent(content) {
   return bareFallback;
 }
 
+function readOwnerToken(fs, tokenFile) {
+  let contents;
+  try {
+    contents = fs.readFileSync(tokenFile, 'utf8');
+  } catch {
+    throw new Error(`No Cairn owner token found in ${tokenFile}`);
+  }
+  const token = parseAccessTokenContent(contents);
+  if (token === null || token === '') {
+    throw new Error(`No Cairn owner token found in ${tokenFile}`);
+  }
+  return token;
+}
+
 function shellQuote(value) {
   const text = String(value);
   return `'${text.replaceAll("'", "'\\''")}'`;
@@ -349,6 +366,25 @@ function makeLocalTargetOps({ fs, exec }) {
     copyFile: async (source, destination) => fs.copyFileSync(source, destination),
     rename: async (source, destination) => fs.renameSync(source, destination),
     rm: async (path) => fs.rmSync(path, { recursive: true, force: true }),
+    swap: async (installDir, backupPath, hotNew, pointerPath, snapshotName) => {
+      let backedUp = false;
+      try {
+        if (backupPath !== null) {
+          fs.renameSync(installDir, backupPath);
+          backedUp = true;
+        }
+        fs.writeFileSync(pointerPath, `${snapshotName}\n`);
+        fs.renameSync(hotNew, installDir);
+      } catch (error) {
+        if (backedUp && fs.existsSync(backupPath) && !fs.existsSync(installDir)) {
+          try {
+            fs.renameSync(backupPath, installDir);
+            error.hotUpdateInstallRestored = true;
+          } catch {}
+        }
+        throw error;
+      }
+    },
     copyTreeFromLocal: async (source, destination) => {
       await exec('cp', ['-a', source, destination]);
     },
@@ -381,6 +417,24 @@ function makeSshTargetOps({ exec, host }) {
     },
     rename: async (source, destination) => {
       await ssh(`mv ${shellQuote(source)} ${shellQuote(destination)}`);
+    },
+    swap: async (installDir, backupPath, hotNew, pointerPath, snapshotName) => {
+      const writePointer = `printf '%s\\n' ${shellQuote(snapshotName)} > ${shellQuote(pointerPath)}`;
+      const activate = `mv ${shellQuote(hotNew)} ${shellQuote(installDir)}`;
+      if (backupPath === null) {
+        await ssh(`set -e; ${writePointer}; ${activate}`);
+        return;
+      }
+      const backup = `mv ${shellQuote(installDir)} ${shellQuote(backupPath)}`;
+      const restore = `if mv ${shellQuote(backupPath)} ${shellQuote(installDir)}; then exit ${SSH_SWAP_RESTORED_EXIT_CODE}; else exit 1; fi`;
+      try {
+        await ssh(
+          `set -e; ${backup}; ${writePointer} || { ${restore}; }; ${activate} || { ${restore}; }`,
+        );
+      } catch (error) {
+        if (error.exitCode === SSH_SWAP_RESTORED_EXIT_CODE) error.hotUpdateInstallRestored = true;
+        throw error;
+      }
     },
     rm: async (path) => {
       await ssh(`rm -rf ${shellQuote(path)}`);
@@ -523,7 +577,8 @@ function dryRunPlan(opts, targetConfig, sha, stamp, deps) {
       serverUrl: opts.serverUrl,
       tokenFile: opts.tokenFile,
       machineName: opts.machineName ?? targetConfig.machineName,
-      expectedVersion: stamp,
+      restartedAt: '<captured immediately after restart returns>',
+      condition: 'online === true && lastSeenAt >= restartedAt',
       timeoutSec: opts.readyTimeoutSec,
       pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
     },
@@ -567,6 +622,24 @@ async function buildRunner({ sha, stamp, targetConfig, deps }) {
   try {
     await deps.exec('git', ['worktree', 'add', '--detach', worktree, sha], { cwd: deps.repoRoot });
     build.worktreeAdded = true;
+    if (targetConfig.platform !== deps.platform) {
+      const stageRunnerScript = targetJoin(
+        worktree,
+        'apps',
+        'desktop',
+        'scripts',
+        'stage-runner.mjs',
+      );
+      let script = '';
+      try {
+        script = deps.fs.readFileSync(stageRunnerScript, 'utf8');
+      } catch {}
+      if (!script.includes('process.env.PLATFORM')) {
+        throw new Error(
+          `stage-runner.mjs at ${sha} ignores PLATFORM; cannot cross-stage for ${targetConfig.platform}/${targetConfig.arch}`,
+        );
+      }
+    }
     await deps.exec('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], {
       cwd: worktree,
       env: deps.env,
@@ -637,23 +710,18 @@ async function fetchJson(fetchImpl, serverUrl, path, token) {
   return response.json();
 }
 
-function machineIsReady(machine, machineName, expectedVersion) {
+function machineIsReady(machine, machineName, restartedAt) {
   if (machine === undefined || machine === null) return false;
   if (machine.name !== machineName && machine.id !== machineName) return false;
   if (machine.online !== true) return false;
-  return (
-    expectedVersion === null ||
-    expectedVersion === undefined ||
-    machine.capabilities?.runnerReleaseVersion === expectedVersion
-  );
+  return typeof machine.lastSeenAt === 'number' && machine.lastSeenAt >= restartedAt;
 }
 
 export async function waitForRunnerReady(opts, deps = {}) {
   const effective = depsWithDefaults(deps);
-  const tokenFile = expandUserPath(opts.tokenFile);
-  const token = parseAccessTokenContent(effective.fs.readFileSync(tokenFile, 'utf8'));
-  if (token === null || token === '') {
-    throw new Error(`No Cairn owner token found in ${opts.tokenFile}`);
+  const token = opts.token;
+  if (typeof token !== 'string' || token === '') {
+    throw new Error('waitForRunnerReady requires a Cairn owner token');
   }
   const timeoutMs = opts.timeoutSec * 1000;
   const started = effective.now();
@@ -677,11 +745,11 @@ export async function waitForRunnerReady(opts, deps = {}) {
               (entry) => entry?.name === opts.machineName || entry?.id === opts.machineName,
             )
           : undefined;
-        if (machineIsReady(machine, opts.machineName, opts.expectedVersion)) return machine;
+        if (machineIsReady(machine, opts.machineName, opts.restartedAt)) return machine;
         lastReason =
           machine === undefined
-            ? `machine ${opts.machineName} is not enrolled`
-            : `machine ${opts.machineName} is online=${machine.online} version=${machine.capabilities?.runnerReleaseVersion ?? 'missing'}`;
+            ? `machine ${opts.machineName} is not enrolled online=missing lastSeenAt=missing`
+            : `machine ${opts.machineName} is online=${machine.online} lastSeenAt=${machine.lastSeenAt ?? 'missing'}`;
       }
     } catch (error) {
       lastReason = error.message;
@@ -701,7 +769,7 @@ async function restartTarget(ops, targetConfig) {
   await ops.restart(targetConfig.restartCommand);
 }
 
-async function performRollback(opts, deps, explicitSnapshotName = undefined) {
+async function performRollback(opts, deps, ownerToken, explicitSnapshotName = undefined) {
   const targetConfig = TARGETS[opts.target];
   if (targetConfig === undefined) throw new Error(`Invalid target ${opts.target}`);
   const ops = makeTargetOps(targetConfig, deps);
@@ -728,6 +796,10 @@ async function performRollback(opts, deps, explicitSnapshotName = undefined) {
   if (meta.installDirPresent === true && !(await ops.exists(runnerBackup))) {
     throw new Error(`Hot-update snapshot runner is missing at ${runnerBackup}`);
   }
+  const snapshotState = targetJoin(snapshotDir, 'state.json');
+  if (meta.stateJsonPresent === true && !(await ops.exists(snapshotState))) {
+    throw new Error(`Hot-update snapshot state.json is missing at ${snapshotState}`);
+  }
 
   const failedDir = `${targetConfig.installDir}.hot-failed-${timestampUtc(deps.now())}`;
   if (await ops.exists(targetConfig.installDir)) {
@@ -747,6 +819,7 @@ async function performRollback(opts, deps, explicitSnapshotName = undefined) {
   }
 
   await restartTarget(ops, targetConfig);
+  const restartedAt = deps.now();
   const expectedVersion = typeof meta.previousVersion === 'string' ? meta.previousVersion : null;
   let machine = null;
   let readinessError = null;
@@ -754,9 +827,9 @@ async function performRollback(opts, deps, explicitSnapshotName = undefined) {
     machine = await waitForRunnerReady(
       {
         serverUrl: opts.serverUrl,
-        tokenFile: opts.tokenFile,
+        token: ownerToken,
         machineName: opts.machineName ?? targetConfig.machineName,
-        expectedVersion,
+        restartedAt,
         timeoutSec: opts.readyTimeoutSec,
       },
       deps,
@@ -787,9 +860,18 @@ async function performRollback(opts, deps, explicitSnapshotName = undefined) {
   };
 }
 
-async function rollbackAfterFailedInstall(opts, deps, cause, snapshotName) {
+async function rollbackAfterFailedInstall(opts, deps, ownerToken, cause, snapshotName) {
+  if (cause.hotUpdateInstallRestored === true) {
+    return {
+      ok: false,
+      rolledBack: true,
+      target: opts.target,
+      error: cause.message,
+      exitCode: 1,
+    };
+  }
   try {
-    const rollback = await performRollback(opts, deps, snapshotName);
+    const rollback = await performRollback(opts, deps, ownerToken, snapshotName);
     return {
       ok: false,
       rolledBack: true,
@@ -810,7 +892,7 @@ async function rollbackAfterFailedInstall(opts, deps, cause, snapshotName) {
   }
 }
 
-async function installHotUpdate(opts, deps, sha, stamp) {
+async function installHotUpdate(opts, deps, sha, stamp, ownerToken) {
   const targetConfig = TARGETS[opts.target];
   const ops = makeTargetOps(targetConfig, deps);
   const initialInspection = await inspectTarget(ops, targetConfig);
@@ -845,21 +927,21 @@ async function installHotUpdate(opts, deps, sha, stamp) {
     buildCleaned = true;
 
     try {
-      await ops.writeFile(
+      await ops.swap(
+        targetConfig.installDir,
+        inspection.installDirPresent ? snapshot.runnerBackup : null,
+        hotNew,
         targetJoin(targetConfig.cairnHome, 'hot-update', 'last-snapshot'),
-        `${snapshot.snapshotName}\n`,
+        snapshot.snapshotName,
       );
-      if (inspection.installDirPresent) {
-        await ops.rename(targetConfig.installDir, snapshot.runnerBackup);
-      }
-      await ops.rename(hotNew, targetConfig.installDir);
       await restartTarget(ops, targetConfig);
+      const restartedAt = deps.now();
       const machine = await waitForRunnerReady(
         {
           serverUrl: opts.serverUrl,
-          tokenFile: opts.tokenFile,
+          token: ownerToken,
           machineName: opts.machineName ?? targetConfig.machineName,
-          expectedVersion: stamp,
+          restartedAt,
           timeoutSec: opts.readyTimeoutSec,
         },
         deps,
@@ -873,7 +955,7 @@ async function installHotUpdate(opts, deps, sha, stamp) {
         exitCode: 0,
       };
     } catch (error) {
-      return await rollbackAfterFailedInstall(opts, deps, error, snapshot.snapshotName);
+      return await rollbackAfterFailedInstall(opts, deps, ownerToken, error, snapshot.snapshotName);
     }
   } finally {
     if (!buildCleaned) {
@@ -896,6 +978,8 @@ export async function runHotUpdate(rawOpts, rawDeps = {}) {
   const targetConfig = TARGETS[opts.target];
   if (targetConfig === undefined) throw new Error(`Invalid target ${opts.target}`);
 
+  const ownerToken = opts.dryRun === true ? null : readOwnerToken(deps.fs, opts.tokenFile);
+
   if (opts.rollback === true) {
     if (opts.dryRun === true) {
       return {
@@ -915,20 +999,21 @@ export async function runHotUpdate(rawOpts, rawDeps = {}) {
           serverUrl: opts.serverUrl,
           tokenFile: opts.tokenFile,
           machineName: opts.machineName ?? targetConfig.machineName,
-          expectedVersion: '<snapshot previousVersion, or online-only when unknown>',
+          restartedAt: '<captured immediately after restart returns>',
+          condition: 'online === true && lastSeenAt >= restartedAt',
           timeoutSec: opts.readyTimeoutSec,
           pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
         },
       };
     }
-    return performRollback(opts, deps);
+    return performRollback(opts, deps, ownerToken);
   }
 
   const sha = await resolveCommitSha(opts.sha, deps);
   const stamp = stampVersion(sha);
   assertStampIsNewer(stamp, [FEED_LATEST_VERSION]);
   if (opts.dryRun === true) return dryRunPlan(opts, targetConfig, sha, stamp, deps);
-  return installHotUpdate(opts, deps, sha, stamp);
+  return installHotUpdate(opts, deps, sha, stamp, ownerToken);
 }
 
 function printableResult(result) {

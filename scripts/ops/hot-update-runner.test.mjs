@@ -16,7 +16,7 @@ import {
 
 const SHA = 'abcdef1234567890abcdef1234567890abcdef12';
 const OTHER_SHA = '123456abcdef7890123456abcdef7890123456ab';
-const STAMP = '0.2.0-hot.abcdef1';
+const STAMP = '0.2.0-hot.gabcdef1';
 const TOKEN = 'fixture-owner-token';
 const FIXED_NOW = Date.UTC(2026, 11, 10, 12, 34, 56, 789);
 const SNAPSHOT = '20261210T123456789Z';
@@ -165,6 +165,7 @@ function makeHarness({
   restartFails = false,
   restartFailures = 0,
   skipLocalCopy = false,
+  stageRunnerScript = 'const platform = process.env.PLATFORM ?? process.platform;\n',
 } = {}) {
   const effects = [];
   const fs = new MemoryFs(effects);
@@ -192,6 +193,11 @@ function makeHarness({
       fs.quiet = false;
     }
   };
+  let now = FIXED_NOW;
+  let runnerLastSeenAt = FIXED_NOW - 60_000;
+  const noteRestart = () => {
+    runnerLastSeenAt = now + 1;
+  };
   let remainingRestartFailures = restartFailures;
   const restartShouldFail = () => {
     if (remainingRestartFailures > 0) {
@@ -211,7 +217,12 @@ function makeHarness({
     });
     if (cmd === 'git' && args[0] === 'rev-parse') return { stdout: `${sha}\n`, stderr: '' };
     if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
-      silently(() => fs.mkdirSync(args[3], { recursive: true }));
+      silently(() => {
+        fs.mkdirSync(args[3], { recursive: true });
+        const stageScript = posix.join(args[3], 'apps/desktop/scripts/stage-runner.mjs');
+        fs.mkdirSync(posix.dirname(stageScript), { recursive: true });
+        fs.writeFileSync(stageScript, stageRunnerScript);
+      });
       return { stdout: '', stderr: '' };
     }
     if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove') {
@@ -231,12 +242,13 @@ function makeHarness({
     }
     if (cmd === 'systemctl') {
       if (restartShouldFail()) throw new Error('restart failed');
+      noteRestart();
       return { stdout: '', stderr: '' };
     }
     if (cmd === 'bash') {
       const source = /tar -C '([^']+)' -cf -/.exec(args[3])?.[1];
       if (source === undefined) throw new Error(`cannot parse tar pipeline: ${args[3]}`);
-      silently(() => fs.copyTree(source, `${paths.installDir}.hot-new`));
+      if (!skipLocalCopy) silently(() => fs.copyTree(source, `${paths.installDir}.hot-new`));
       return { stdout: '', stderr: '' };
     }
     if (cmd === 'ssh') {
@@ -263,6 +275,33 @@ function makeHarness({
         silently(() => fs.copyFileSync(source, destination));
         return { stdout: '', stderr: '' };
       }
+      if (remote.startsWith('set -e; mv ')) {
+        const tokens = quotedTokens(remote);
+        const [installDir, backupPath, , snapshotName, pointerPath, , , hotNew] = tokens;
+        silently(() => {
+          fs.renameSync(installDir, backupPath);
+          try {
+            fs.writeFileSync(pointerPath, `${snapshotName}\n`);
+            fs.renameSync(hotNew, installDir);
+          } catch (error) {
+            if (fs.existsSync(backupPath)) {
+              fs.renameSync(backupPath, installDir);
+              error.exitCode = 42;
+            }
+            throw error;
+          }
+        });
+        return { stdout: '', stderr: '' };
+      }
+      if (remote.startsWith('set -e; printf ')) {
+        const tokens = quotedTokens(remote);
+        const [, snapshotName, pointerPath, hotNew, installDir] = tokens;
+        silently(() => {
+          fs.writeFileSync(pointerPath, `${snapshotName}\n`);
+          fs.renameSync(hotNew, installDir);
+        });
+        return { stdout: '', stderr: '' };
+      }
       if (remote.startsWith('mv ')) {
         const [source, destination] = quotedTokens(remote);
         silently(() => fs.renameSync(source, destination));
@@ -274,6 +313,7 @@ function makeHarness({
       }
       if (remote.startsWith('launchctl ')) {
         if (restartShouldFail()) throw new Error('restart failed');
+        noteRestart();
         return { stdout: '', stderr: '' };
       }
       throw new Error(`unexpected ssh command: ${remote}`);
@@ -281,7 +321,6 @@ function makeHarness({
     throw new Error(`unexpected exec: ${cmd} ${args.join(' ')}`);
   };
 
-  let now = FIXED_NOW;
   return {
     effects,
     fs,
@@ -291,7 +330,18 @@ function makeHarness({
     sleep: async (ms) => {
       now += ms;
     },
+    runnerLastSeenAt: () => runnerLastSeenAt,
   };
+}
+
+function machineForHarness(harness) {
+  return () => ({
+    id: `machine-${harness.paths.machineName}`,
+    name: harness.paths.machineName,
+    online: true,
+    lastSeenAt: harness.runnerLastSeenAt(),
+    capabilities: {},
+  });
 }
 
 function hotDeps(harness, overrides = {}) {
@@ -370,7 +420,8 @@ function mutationEffects(harness) {
       } else if (remote.startsWith('mv ')) {
         const [source, destination] = quotedTokens(remote);
         labels.push(`ssh:mv:${source}->${destination}`);
-      } else if (remote.startsWith('rm -rf ')) labels.push(`ssh:rm:${quotedTokens(remote)[0]}`);
+      } else if (remote.startsWith('set -e;')) labels.push('ssh:atomic-swap');
+      else if (remote.startsWith('rm -rf ')) labels.push(`ssh:rm:${quotedTokens(remote)[0]}`);
       else if (remote.startsWith('launchctl ')) labels.push(`ssh:${remote}`);
     }
   }
@@ -490,13 +541,15 @@ test('stampVersion is strict semver, above the published feed, and commit-specif
   assert.equal(isValidSemver(STAMP), true);
   assert.ok(compareSemver(STAMP, '0.1.1271') > 0);
   assert.notEqual(stampVersion(SHA), stampVersion(OTHER_SHA));
-  assert.match(stampVersion(OTHER_SHA), /^0\.2\.0-hot\.123456a$/);
+  assert.match(stampVersion(OTHER_SHA), /^0\.2\.0-hot\.g123456a$/);
 });
 
-test('the stamp guard rejects the rare numeric-leading-zero sha7 instead of producing invalid semver', () => {
-  const invalid = '0.2.0-hot.0123456';
-  assert.equal(isValidSemver(invalid), false);
-  assert.throws(() => assertStampIsNewer(invalid, ['0.1.1271']), /not valid semver/);
+test('stampVersion keeps a numeric-leading-zero sha7 valid and newer than the feed', () => {
+  const zeroPrefixedSha = `0123456${'0'.repeat(33)}`;
+  const stamp = stampVersion(zeroPrefixedSha);
+  assert.equal(stamp, '0.2.0-hot.g0123456');
+  assert.equal(isValidSemver(stamp), true);
+  assert.doesNotThrow(() => assertStampIsNewer(stamp, ['0.1.1271']));
 });
 
 test('parseAccessTokenContent accepts assignment, quoted assignment, and bare token forms', () => {
@@ -504,6 +557,46 @@ test('parseAccessTokenContent accepts assignment, quoted assignment, and bare to
   assert.equal(parseAccessTokenContent(`CAIRN_TOKEN="${TOKEN}"\n`), TOKEN);
   assert.equal(parseAccessTokenContent(`CAIRN_TOKEN='${TOKEN}'\n`), TOKEN);
   assert.equal(parseAccessTokenContent(`# comment\n${TOKEN}\n`), TOKEN);
+});
+
+test('an empty owner token rejects install before sha resolution, build, or target mutation', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  harness.fs.writeFileSync('/token', 'CAIRN_TOKEN=""\n');
+  harness.effects.length = 0;
+  let execCalled = false;
+  const exec = async (cmd, args, opts) => {
+    execCalled = true;
+    return harness.exec(cmd, args, opts);
+  };
+
+  await assert.rejects(
+    runHotUpdate(baseOpts('tw-dev', 'http://127.0.0.1:9'), hotDeps(harness, { exec })),
+    /No Cairn owner token found in \/token/,
+  );
+  assert.equal(execCalled, false);
+  assert.deepEqual(harness.effects, []);
+});
+
+test('an empty owner token rejects rollback before reading or mutating the snapshot', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  seedSnapshot(harness, 'tw-dev');
+  harness.fs.writeFileSync('/token', '\n');
+  harness.effects.length = 0;
+  let execCalled = false;
+  const exec = async (cmd, args, opts) => {
+    execCalled = true;
+    return harness.exec(cmd, args, opts);
+  };
+
+  await assert.rejects(
+    runHotUpdate(
+      baseOpts('tw-dev', 'http://127.0.0.1:9', { rollback: true, sha: undefined }),
+      hotDeps(harness, { exec }),
+    ),
+    /No Cairn owner token found in \/token/,
+  );
+  assert.equal(execCalled, false);
+  assert.deepEqual(harness.effects, []);
 });
 
 test('dry-run prints a complete plan while performing no mutating effect', async () => {
@@ -519,7 +612,9 @@ test('dry-run prints a complete plan while performing no mutating effect', async
   assert.equal(result.installDir, '/home/xmon/cairn-runner');
   assert.deepEqual(result.restartCommand, ['systemctl', '--user', 'restart', 'cairn-daemon']);
   assert.equal(result.readiness.machineName, 'tw-dev');
-  assert.equal(result.readiness.expectedVersion, STAMP);
+  assert.equal(result.readiness.restartedAt, '<captured immediately after restart returns>');
+  assert.equal(result.readiness.condition, 'online === true && lastSeenAt >= restartedAt');
+  assert.equal('expectedVersion' in result.readiness, false);
   assert.equal(result.build.steps.length, 3);
   assert.deepEqual(
     harness.effects.filter((effect) => effect.type !== 'exec' || effect.cmd !== 'git'),
@@ -531,12 +626,7 @@ test('tw-dev install performs snapshot, local copy, atomic rename swap, pointer 
   const harness = makeHarness({ target: 'tw-dev' });
   const api = await startApiStub({
     machineName: 'tw-dev',
-    machineForPoll: () => ({
-      id: 'machine-1',
-      name: 'tw-dev',
-      online: true,
-      capabilities: { runnerReleaseVersion: STAMP },
-    }),
+    machineForPoll: machineForHarness(harness),
   });
   try {
     const result = await runHotUpdate(baseOpts('tw-dev', api.url), hotDeps(harness));
@@ -562,8 +652,8 @@ test('tw-dev install performs snapshot, local copy, atomic rename swap, pointer 
     `fs:writeFile:${snapshotDir}/meta.json`,
     `fs:rm:/home/xmon/cairn-runner.hot-new`,
     'exec:cp:/tmp/cairn-hot-test/runner-staged->/home/xmon/cairn-runner.hot-new',
-    'fs:writeFile:/home/xmon/.cairn/hot-update/last-snapshot',
     `fs:rename:${snapshotDir}/runner`,
+    'fs:writeFile:/home/xmon/.cairn/hot-update/last-snapshot',
     'fs:rename:/home/xmon/cairn-runner',
     'exec:systemctl:--user restart cairn-daemon',
   ]);
@@ -574,16 +664,50 @@ test('tw-dev install performs snapshot, local copy, atomic rename swap, pointer 
   assert.equal(api.requests[0].authorization, `Bearer ${TOKEN}`);
 });
 
+test('cross-staging refuses a stage-runner that ignores PLATFORM before install or target mutation', async () => {
+  const harness = makeHarness({
+    target: 'macmini',
+    stageRunnerScript: 'const platform = process.platform;\n',
+  });
+  const originalContents = harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8');
+
+  await assert.rejects(
+    runHotUpdate(baseOpts('macmini', 'http://127.0.0.1:9'), hotDeps(harness)),
+    new RegExp(
+      `stage-runner\\.mjs at ${SHA} ignores PLATFORM; cannot cross-stage for darwin/arm64`,
+    ),
+  );
+  assert.equal(
+    harness.effects.filter((effect) => effect.type === 'exec' && effect.cmd === 'pnpm').length,
+    0,
+  );
+  assert.deepEqual(mutationEffects(harness), []);
+  assert.equal(harness.fs.existsSync('/Users/ian/.cairn-runner.hot-new'), false);
+  assert.equal(
+    harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8'),
+    originalContents,
+  );
+});
+
+test('same-platform builds skip the cross-staging PLATFORM script check', async () => {
+  const harness = makeHarness({
+    target: 'tw-dev',
+    stageRunnerScript: 'const platform = process.platform;\n',
+  });
+  const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+  try {
+    const result = await runHotUpdate(baseOpts('tw-dev', api.url), hotDeps(harness));
+    assert.equal(result.ok, true);
+  } finally {
+    await api.close();
+  }
+});
+
 test('macmini install uses the real install dir, tar-over-ssh transfer, and launchctl kickstart in order', async () => {
   const harness = makeHarness({ target: 'macmini' });
   const api = await startApiStub({
     machineName: 'Ians-Mac-mini.local',
-    machineForPoll: () => ({
-      id: 'machine-mac',
-      name: 'Ians-Mac-mini.local',
-      online: true,
-      capabilities: { runnerReleaseVersion: STAMP },
-    }),
+    machineForPoll: machineForHarness(harness),
   });
   try {
     const result = await runHotUpdate(baseOpts('macmini', api.url), hotDeps(harness));
@@ -612,24 +736,93 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
     `ssh:write:${snapshotDir}/meta.json`,
     'ssh:rm:/Users/ian/.cairn-runner.hot-new',
     'exec:tar-ssh-pipeline',
-    'ssh:write:/Users/ian/.cairn/hot-update/last-snapshot',
-    `ssh:mv:/Users/ian/.cairn-runner->${snapshotDir}/runner`,
-    'ssh:mv:/Users/ian/.cairn-runner.hot-new->/Users/ian/.cairn-runner',
+    'ssh:atomic-swap',
     'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
   ]);
+  const swapEffects = harness.effects.filter(
+    (effect) =>
+      effect.type === 'exec' && effect.cmd === 'ssh' && effect.args[1].startsWith('set -e;'),
+  );
+  assert.equal(swapEffects.length, 1);
+  const swapScript = swapEffects[0].args[1];
+  const backupMove = `mv '/Users/ian/.cairn-runner' '${snapshotDir}/runner'`;
+  const pointerWrite = `printf '%s\\n' '${SNAPSHOT}' > '/Users/ian/.cairn/hot-update/last-snapshot'`;
+  const activateMove = `mv '/Users/ian/.cairn-runner.hot-new' '/Users/ian/.cairn-runner'`;
+  const restoreMove = `if mv '${snapshotDir}/runner' '/Users/ian/.cairn-runner'; then exit 42; else exit 1; fi`;
+  assert.ok(
+    swapScript.includes(
+      `${backupMove}; ${pointerWrite} || { ${restoreMove}; }; ${activateMove} || { ${restoreMove}; }`,
+    ),
+    swapScript,
+  );
 });
 
-test('tw-dev rollback moves the hot install aside, restores snapshot runner and state, restarts, and waits for the old version', async () => {
+test('macmini swap activation failure self-restores through the single remote command', async () => {
+  const harness = makeHarness({ target: 'macmini', skipLocalCopy: true });
+  const originalContents = harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8');
+
+  const result = await runHotUpdate(baseOpts('macmini', 'http://127.0.0.1:9'), hotDeps(harness));
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.exitCode, 1);
+  assert.equal(
+    harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8'),
+    originalContents,
+  );
+  assert.equal(harness.fs.existsSync(`/Users/ian/.cairn-runner.hot-failed-${SNAPSHOT}`), false);
+  const swapEffects = harness.effects.filter(
+    (effect) =>
+      effect.type === 'exec' && effect.cmd === 'ssh' && effect.args[1].startsWith('set -e;'),
+  );
+  assert.equal(swapEffects.length, 1);
+});
+
+test('macmini backup-move failure does not overwrite the snapshot pointer', async () => {
+  const harness = makeHarness({ target: 'macmini' });
+  const originalContents = harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8');
+  const pointerPath = '/Users/ian/.cairn/hot-update/last-snapshot';
+  harness.fs.mkdirSync('/Users/ian/.cairn/hot-update', { recursive: true });
+  harness.fs.writeFileSync(pointerPath, 'sentinel-snapshot\n');
+  harness.effects.length = 0;
+  const renameSync = harness.fs.renameSync.bind(harness.fs);
+  const runnerBackup = posix.join(
+    harness.paths.cairnHome,
+    'hot-update',
+    'snapshots',
+    SNAPSHOT,
+    'runner',
+  );
+  harness.fs.renameSync = (source, destination) => {
+    if (source === harness.paths.installDir && destination === runnerBackup) {
+      throw new Error('cannot move old install aside');
+    }
+    return renameSync(source, destination);
+  };
+
+  const result = await runHotUpdate(baseOpts('macmini', 'http://127.0.0.1:9'), hotDeps(harness));
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, false);
+  assert.equal(result.exitCode, 1);
+  assert.equal(
+    harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8'),
+    originalContents,
+  );
+  assert.equal(harness.fs.readFileSync(pointerPath, 'utf8'), 'sentinel-snapshot\n');
+  assert.equal(
+    harness.effects.filter(
+      (effect) =>
+        effect.type === 'exec' && effect.cmd === 'ssh' && effect.args[1].startsWith('set -e;'),
+    ).length,
+    1,
+  );
+});
+
+test('tw-dev rollback moves the hot install aside, restores snapshot runner and state, restarts, and waits for fresh presence', async () => {
   const harness = makeHarness({ target: 'tw-dev' });
   const snapshotDir = seedSnapshot(harness, 'tw-dev');
   const api = await startApiStub({
     machineName: 'tw-dev',
-    machineForPoll: () => ({
-      id: 'machine-1',
-      name: 'tw-dev',
-      online: true,
-      capabilities: { runnerReleaseVersion: '0.1.1271' },
-    }),
+    machineForPoll: machineForHarness(harness),
   });
   try {
     const result = await runHotUpdate(
@@ -666,12 +859,7 @@ test('macmini rollback uses ssh moves, restores state, and restarts through laun
   seedSnapshot(harness, 'macmini');
   const api = await startApiStub({
     machineName: 'Ians-Mac-mini.local',
-    machineForPoll: () => ({
-      id: 'machine-mac',
-      name: 'Ians-Mac-mini.local',
-      online: true,
-      capabilities: { runnerReleaseVersion: '0.1.1271' },
-    }),
+    machineForPoll: machineForHarness(harness),
   });
   try {
     const result = await runHotUpdate(
@@ -715,16 +903,34 @@ test('rollback refuses a snapshot whose runner backup is missing before touching
   );
 });
 
+test('rollback refuses a snapshot whose state backup is missing before any mutation', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  const snapshotDir = seedSnapshot(harness, 'tw-dev');
+  harness.fs.rmSync(posix.join(snapshotDir, 'state.json'), { recursive: true, force: true });
+  harness.effects.length = 0;
+  const originalContents = harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8');
+
+  await assert.rejects(
+    runHotUpdate(
+      baseOpts('tw-dev', 'http://127.0.0.1:9', { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    ),
+    /state\.json/,
+  );
+  assert.deepEqual(mutationEffects(harness), []);
+  assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), false);
+  assert.equal(harness.fs.existsSync(posix.join(snapshotDir, 'runner')), true);
+  assert.equal(
+    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    originalContents,
+  );
+});
+
 test('a successful rollback removes the snapshot pointer so a repeated rollback is inert', async () => {
   const harness = makeHarness({ target: 'tw-dev' });
   seedSnapshot(harness, 'tw-dev');
   const api = await startApiStub({
-    machineForPoll: () => ({
-      id: 'machine-1',
-      name: 'tw-dev',
-      online: true,
-      capabilities: { runnerReleaseVersion: '0.1.1271' },
-    }),
+    machineForPoll: machineForHarness(harness),
   });
   try {
     const first = await runHotUpdate(
@@ -751,6 +957,10 @@ test('a successful rollback removes the snapshot pointer so a repeated rollback 
 test('failure moving the old install aside does not move it through an automatic rollback', async () => {
   const harness = makeHarness({ target: 'tw-dev' });
   const originalContents = harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8');
+  const pointerPath = '/home/xmon/.cairn/hot-update/last-snapshot';
+  harness.fs.mkdirSync('/home/xmon/.cairn/hot-update', { recursive: true });
+  harness.fs.writeFileSync(pointerPath, 'sentinel-snapshot\n');
+  harness.effects.length = 0;
   const renameSync = harness.fs.renameSync.bind(harness.fs);
   const runnerBackup = posix.join(
     harness.paths.cairnHome,
@@ -775,6 +985,7 @@ test('failure moving the old install aside does not move it through an automatic
     originalContents,
   );
   assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), false);
+  assert.equal(harness.fs.readFileSync(pointerPath, 'utf8'), 'sentinel-snapshot\n');
 });
 
 test('rollback of a snapshot without a previous install moves the hot install aside without restoring a runner', async () => {
@@ -789,12 +1000,7 @@ test('rollback of a snapshot without a previous install moves the hot install as
   harness.effects.length = 0;
   const api = await startApiStub({
     machineName: 'tw-dev',
-    machineForPoll: () => ({
-      id: 'machine-1',
-      name: 'tw-dev',
-      online: true,
-      capabilities: { runnerReleaseVersion: null },
-    }),
+    machineForPoll: machineForHarness(harness),
   });
   try {
     const result = await runHotUpdate(
@@ -837,10 +1043,13 @@ test('rollback dry-run produces a plan and performs no mutating effect', async (
     'macmini',
     'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
   ]);
+  assert.equal(result.readiness.restartedAt, '<captured immediately after restart returns>');
+  assert.equal(result.readiness.condition, 'online === true && lastSeenAt >= restartedAt');
+  assert.equal('expectedVersion' in result.readiness, false);
   assert.deepEqual(harness.effects, []);
 });
 
-test('explicit rollback restores files but returns exit code 1 when the old version never becomes ready', async () => {
+test('explicit rollback restores files but returns exit code 1 when presence stays stale', async () => {
   const harness = makeHarness({ target: 'tw-dev' });
   seedSnapshot(harness, 'tw-dev');
   const api = await startApiStub({
@@ -849,7 +1058,8 @@ test('explicit rollback restores files but returns exit code 1 when the old vers
       id: 'machine-1',
       name: 'tw-dev',
       online: true,
-      capabilities: { runnerReleaseVersion: STAMP },
+      lastSeenAt: FIXED_NOW - 60_000,
+      capabilities: { runnerReleaseVersion: '0.1.1271' },
     }),
   });
   let result;
@@ -872,38 +1082,26 @@ test('explicit rollback restores files but returns exit code 1 when the old vers
   );
 });
 
-test('readiness waits for online plus exact runnerReleaseVersion and sends the bearer token', async () => {
+test('readiness waits for online plus lastSeenAt at restartedAt and sends the bearer token', async () => {
   const api = await startApiStub({
-    machineName: 'tw-dev',
     machineForPoll: (poll) =>
       poll === 1
-        ? { id: 'm', name: 'tw-dev', online: false, capabilities: { runnerReleaseVersion: STAMP } }
+        ? { id: 'm', name: 'tw-dev', online: false, lastSeenAt: 1_500, capabilities: {} }
         : poll === 2
-          ? {
-              id: 'm',
-              name: 'tw-dev',
-              online: true,
-              capabilities: { runnerReleaseVersion: '0.1.1271' },
-            }
-          : {
-              id: 'm',
-              name: 'tw-dev',
-              online: true,
-              capabilities: { runnerReleaseVersion: STAMP },
-            },
+          ? { id: 'm', name: 'tw-dev', online: true, lastSeenAt: 500, capabilities: {} }
+          : { id: 'm', name: 'tw-dev', online: true, lastSeenAt: 1_000, capabilities: {} },
   });
   let now = 0;
   try {
     const machine = await waitForRunnerReady(
       {
         serverUrl: api.url,
-        tokenFile: '/token',
+        token: TOKEN,
         machineName: 'tw-dev',
-        expectedVersion: STAMP,
+        restartedAt: 1_000,
         timeoutSec: 10,
       },
       {
-        fs: { readFileSync: () => `${TOKEN}\n` },
         now: () => now,
         sleep: async (ms) => {
           now += ms;
@@ -919,14 +1117,14 @@ test('readiness waits for online plus exact runnerReleaseVersion and sends the b
   }
 });
 
-test('readiness times out while the machine remains stale or offline', async () => {
+test('readiness times out while lastSeenAt remains older than restartedAt', async () => {
   const api = await startApiStub({
-    machineName: 'tw-dev',
     machineForPoll: () => ({
       id: 'm',
       name: 'tw-dev',
-      online: false,
-      capabilities: { runnerReleaseVersion: '0.1.1271' },
+      online: true,
+      lastSeenAt: 999,
+      capabilities: { runnerReleaseVersion: STAMP },
     }),
   });
   let now = 0;
@@ -935,13 +1133,12 @@ test('readiness times out while the machine remains stale or offline', async () 
       waitForRunnerReady(
         {
           serverUrl: api.url,
-          tokenFile: '/token',
+          token: TOKEN,
           machineName: 'tw-dev',
-          expectedVersion: STAMP,
+          restartedAt: 1_000,
           timeoutSec: 1,
         },
         {
-          fs: { readFileSync: () => TOKEN },
           now: () => now,
           sleep: async (ms) => {
             now += ms;
@@ -949,7 +1146,7 @@ test('readiness times out while the machine remains stale or offline', async () 
           pollIntervalMs: 500,
         },
       ),
-      /Timed out waiting/,
+      /online=true lastSeenAt=999/,
     );
   } finally {
     await api.close();
@@ -958,12 +1155,12 @@ test('readiness times out while the machine remains stale or offline', async () 
 
 test('readiness caps the final poll sleep at the remaining timeout budget', async () => {
   const api = await startApiStub({
-    machineName: 'tw-dev',
     machineForPoll: () => ({
       id: 'm',
       name: 'tw-dev',
       online: false,
-      capabilities: { runnerReleaseVersion: '0.1.1271' },
+      lastSeenAt: 2_000,
+      capabilities: {},
     }),
   });
   let now = 0;
@@ -973,13 +1170,12 @@ test('readiness caps the final poll sleep at the remaining timeout budget', asyn
       waitForRunnerReady(
         {
           serverUrl: api.url,
-          tokenFile: '/token',
+          token: TOKEN,
           machineName: 'tw-dev',
-          expectedVersion: STAMP,
+          restartedAt: 1_000,
           timeoutSec: 1,
         },
         {
-          fs: { readFileSync: () => TOKEN },
           now: () => now,
           sleep: async (ms) => {
             sleeps.push(ms);
@@ -997,7 +1193,7 @@ test('readiness caps the final poll sleep at the remaining timeout budget', asyn
   assert.equal(now, 1000);
 });
 
-test('install readiness timeout automatically rolls back and returns exit code 1', async () => {
+test('install rolls back when the machine is online with a lastSeenAt older than the restart', async () => {
   const harness = makeHarness({ target: 'tw-dev' });
   const api = await startApiStub({
     machineName: 'tw-dev',
@@ -1005,7 +1201,8 @@ test('install readiness timeout automatically rolls back and returns exit code 1
       id: 'machine-1',
       name: 'tw-dev',
       online: true,
-      capabilities: { runnerReleaseVersion: '0.1.1271' },
+      lastSeenAt: FIXED_NOW - 60_000,
+      capabilities: { runnerReleaseVersion: STAMP },
     }),
   });
   let result;
@@ -1033,12 +1230,7 @@ test('a swap failure after the old install is moved aside automatically restores
   const harness = makeHarness({ target: 'tw-dev', skipLocalCopy: true });
   const api = await startApiStub({
     machineName: 'tw-dev',
-    machineForPoll: () => ({
-      id: 'machine-1',
-      name: 'tw-dev',
-      online: true,
-      capabilities: { runnerReleaseVersion: '0.1.1271' },
-    }),
+    machineForPoll: machineForHarness(harness),
   });
   let result;
   try {
@@ -1053,18 +1245,38 @@ test('a swap failure after the old install is moved aside automatically restores
     harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
     'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
   );
+  const runnerBackup = posix.join(
+    harness.paths.cairnHome,
+    'hot-update',
+    'snapshots',
+    SNAPSHOT,
+    'runner',
+  );
+  const backupMove = harness.effects.findIndex(
+    (effect) =>
+      effect.op === 'rename' &&
+      effect.source === harness.paths.installDir &&
+      effect.path === runnerBackup,
+  );
+  const firstRestore = harness.effects.findIndex(
+    (effect) =>
+      effect.op === 'rename' &&
+      effect.source === runnerBackup &&
+      effect.path === harness.paths.installDir,
+  );
+  const failedMove = harness.effects.findIndex(
+    (effect) => effect.op === 'rename' && effect.path.includes('.hot-failed-'),
+  );
+  assert.ok(backupMove >= 0);
+  assert.ok(firstRestore > backupMove);
+  assert.ok(failedMove === -1 || firstRestore < failedMove);
 });
 
 test('restart failure automatically rolls back and runs the rollback restart path', async () => {
   const harness = makeHarness({ target: 'tw-dev', restartFailures: 1 });
   const api = await startApiStub({
     machineName: 'tw-dev',
-    machineForPoll: () => ({
-      id: 'machine-1',
-      name: 'tw-dev',
-      online: true,
-      capabilities: { runnerReleaseVersion: '0.1.1271' },
-    }),
+    machineForPoll: machineForHarness(harness),
   });
   let result;
   try {
