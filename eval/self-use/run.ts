@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { EVAL_SCENARIOS } from '../../scripts/ops/self-use-eval-section.mjs';
 import { runScenarioTrials, type ScenarioRun } from './classify.js';
 import {
   anthropicCanaryProbe,
@@ -21,7 +22,7 @@ import {
 } from './harness.js';
 import { sandboxAvailable } from './sandbox.js';
 
-export const SCENARIOS = ['digest', 'wechat', 'computer', 'code-task'] as const;
+export const SCENARIOS = EVAL_SCENARIOS;
 export type ScenarioName = (typeof SCENARIOS)[number];
 
 /** Hard cost cap of one repetition; each scenario enforces it itself and ends `incomplete` past it. */

@@ -158,16 +158,51 @@ function longestStreaks(taskRuns) {
   return result.filter((entry) => entry.streak > 0).sort((a, b) => b.streak - a.streak);
 }
 
+const SESSION_PAGE = 1000;
+/** Worker statuses that mean the task has not started or cannot run yet. */
+const WAITING_WORKER = new Set(['opening', 'rate_limited', 'parked_offline']);
+
+/**
+ * Worker sessions by id. A task run whose id has no worker session is a pre-OAR build row. The
+ * list is newest-updated first, so a full page that still reaches into the window would drop runs.
+ */
+async function workerSessionsById(opts, api) {
+  const { sessions } = await api.get(`/api/oar/sessions?kind=worker&limit=${SESSION_PAGE}`);
+  const oldest = sessions.at(-1);
+  if (
+    sessions.length === SESSION_PAGE &&
+    oldest !== undefined &&
+    oldest.updatedAt >= opts.sinceMs
+  ) {
+    throw new Error(
+      `more than ${SESSION_PAGE} worker sessions changed since ${new Date(opts.sinceMs).toISOString()}; pass a later --since`,
+    );
+  }
+  return new Map(sessions.map((session) => [session.id, session]));
+}
+
+/** When the runner wrote the worker's first stream record, i.e. when the worker started. */
+async function firstRecordAt(api, sessionId) {
+  const { records } = await api.get(
+    `/api/oar/sessions/${sessionId}/records?viewKind=worker&afterSeq=0&limit=1`,
+  );
+  return records[0]?.at ?? null;
+}
+
 export async function collect(opts, api) {
-  const rows = await listRunsInWindow(opts, api);
+  const [rows, sessions] = await Promise.all([
+    listRunsInWindow(opts, api),
+    workerSessionsById(opts, api),
+  ]);
   const taskRows = rows.filter((row) => row.kind === 'task');
   const coordRows = rows.filter((row) => row.kind === 'coordinator');
   const fetchTrace = (row) => api.get(`/api/teams/${opts.team}/runs/${row.id}`);
 
   const taskRuns = await mapPool(taskRows, async (row) => {
-    const [trace, steps] = await Promise.all([
+    const session = sessions.get(row.id);
+    const [trace, startedAt] = await Promise.all([
       fetchTrace(row),
-      api.get(`/api/builds/${row.id}/steps`),
+      session === undefined ? null : firstRecordAt(api, session.id),
     ]);
     return {
       id: row.id,
@@ -177,7 +212,15 @@ export async function collect(opts, api) {
       title: trace.title,
       failureText: trace.failure?.text ?? null,
       models: trace.models,
-      steps,
+      worker:
+        session === undefined
+          ? null
+          : {
+              status: session.status,
+              machineId: session.machineId,
+              createdAt: session.createdAt,
+              startedAt,
+            },
     };
   });
   const coordRuns = await mapPool(coordRows, async (row) => {
@@ -188,14 +231,16 @@ export async function collect(opts, api) {
   return { taskRuns, coordRuns };
 }
 
+/** Open tasks whose worker has not started or cannot run, and which of them show no reason. */
 export async function waitingWithoutReason(opts, api) {
   const { entries } = await api.get(`/api/tasks?teamId=${encodeURIComponent(opts.team)}`);
   const checked = await mapPool(
-    entries.filter((entry) => entry.latestBuildId && entry.archivedAt == null),
+    entries.filter(
+      (entry) => entry.kind === 'todo' && entry.oarSessionId != null && entry.archivedAt == null,
+    ),
     async (entry) => {
-      const steps = await api.get(`/api/builds/${entry.latestBuildId}/steps`);
-      const waiting = steps.some((s) => s.status === 'pending' || s.status === 'waiting_quota');
-      if (!waiting) return null;
+      const { session } = await api.get(`/api/oar/sessions/${entry.oarSessionId}`);
+      if (!WAITING_WORKER.has(session.status)) return null;
       const hasReason =
         entry.waitingOn != null ||
         entry.quotaWait != null ||
@@ -217,9 +262,9 @@ export function summarize(opts, { taskRuns, coordRuns }, waiting) {
   const stopped = taskRuns.filter((run) => run.status === 'stopped').length;
   const decided = taskRuns.length - stopped;
   const waits = taskRuns
-    .flatMap((run) => run.steps)
-    .filter((step) => step.createdAt >= opts.sinceMs && step.createdAt < opts.untilMs)
-    .map((step) => ((step.startedAt ?? null) === null ? null : step.startedAt - step.createdAt))
+    .flatMap((run) => (run.worker === null ? [] : [run.worker]))
+    .filter((worker) => worker.createdAt >= opts.sinceMs && worker.createdAt < opts.untilMs)
+    .map((worker) => (worker.startedAt === null ? null : worker.startedAt - worker.createdAt))
     .filter((ms) => ms !== null && ms >= 0)
     .sort((a, b) => a - b);
   const coordFailed = coordRuns.filter((run) => run.status === 'failed');
@@ -248,8 +293,8 @@ export function summarize(opts, { taskRuns, coordRuns }, waiting) {
       successRateExcludingStops: decided === 0 ? null : done / decided,
     },
     retryStreaksOverThree: longestStreaks(taskRuns).filter((entry) => entry.streak > 3),
-    stepWaitToStartMs: {
-      steps: waits.length,
+    workerWaitToStartMs: {
+      workers: waits.length,
       p50: percentile(waits, 50),
       p90: percentile(waits, 90),
     },
@@ -285,10 +330,10 @@ export function printHuman(s) {
     }`,
   );
   console.log(
-    `3 step wait-to-start (${s.stepWaitToStartMs.steps} steps): p50 ${minutes(s.stepWaitToStartMs.p50)}, p90 ${minutes(s.stepWaitToStartMs.p90)}`,
+    `3 worker wait-to-start (${s.workerWaitToStartMs.workers} workers): p50 ${minutes(s.workerWaitToStartMs.p50)}, p90 ${minutes(s.workerWaitToStartMs.p90)}`,
   );
   console.log(
-    `4 waiting now: ${s.waitingNow.waitingTasks} tasks with a pending step, ${s.waitingNow.withoutReason.length} with no visible reason${
+    `4 waiting now: ${s.waitingNow.waitingTasks} tasks whose worker has not started or cannot run, ${s.waitingNow.withoutReason.length} with no visible reason${
       s.waitingNow.withoutReason.length === 0 ? '' : ` (${s.waitingNow.withoutReason.join(', ')})`
     }`,
   );
