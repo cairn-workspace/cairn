@@ -703,28 +703,6 @@ export class OarCoordinatorSupervisor {
       }
 
       const finalStatus = terminalStatus ?? 'completed';
-      if (input.messageId !== undefined) {
-        const traceId = otlpTraceIdOfStep({
-          kind: 'chief',
-          buildId: managed.threadId,
-          stepId: input.messageId,
-        });
-        if (finalStatus === 'completed') {
-          emitLangfuseScore({
-            traceId,
-            name: 'turn_completed',
-            value: 1,
-          });
-        } else if (finalStatus === 'aborted') {
-          emitLangfuseScore({
-            traceId,
-            name: 'user_interrupt',
-            value: 0,
-            ...(terminalError !== undefined ? { comment: terminalError } : {}),
-          });
-        }
-      }
-
       return {
         sessionId: managed.sessionId,
         runtimeSessionId: managed.live.runtimeSessionId,

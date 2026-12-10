@@ -12,19 +12,24 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
+import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chief,
   chiefMessage,
   chiefThread,
   designVersion,
   project,
+  provider as providerTable,
   session as sessionTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { sendChiefMessage } from '../src/services/chief.js';
+import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
@@ -41,7 +46,7 @@ import {
 } from '../src/services/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-coordinator-supervisor';
 const disposables: Array<() => Promise<void> | void> = [];
@@ -1424,92 +1429,175 @@ describe('OAR Coordinator Supervisor', () => {
     expect(bad.error).toContain('busy');
   });
 
-  test('emits Langfuse turn_completed score on completed Coordinator runTurn', async () => {
-    const received: Array<{ url: string; body: Record<string, unknown> }> = [];
+  async function captureScorePosts(): Promise<{
+    received: Array<{ body: Record<string, unknown> }>;
+    endpoint: string;
+    close: () => Promise<void>;
+  }> {
+    const received: Array<{ body: Record<string, unknown> }> = [];
     const scoreServer = createServer((req, res) => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
-        received.push({
-          url: req.url ?? '',
-          body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
-        });
+        if (req.url === '/api/public/scores') {
+          received.push({
+            body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
+          });
+        }
         res.statusCode = 200;
         res.end('{}');
       });
     });
     await new Promise<void>((resolve) => scoreServer.listen(0, '127.0.0.1', resolve));
     const port = (scoreServer.address() as AddressInfo).port;
-    const prevEndpoint = process.env.CAIRN_OTEL_ENDPOINT;
-    process.env.CAIRN_OTEL_ENDPOINT = `http://127.0.0.1:${port}/api/public/otel`;
-    disposables.push(async () => {
-      if (prevEndpoint === undefined) delete process.env.CAIRN_OTEL_ENDPOINT;
-      else process.env.CAIRN_OTEL_ENDPOINT = prevEndpoint;
-      await new Promise<void>((resolve) => scoreServer.close(() => resolve()));
-    });
+    return {
+      received,
+      endpoint: `http://127.0.0.1:${port}/api/public/otel`,
+      close: () => new Promise<void>((resolve) => scoreServer.close(() => resolve())),
+    };
+  }
 
-    const s = bootServer({ authToken: OWNER_TOKEN });
-    disposables.push(() => s.dispose());
-    const streamsDir = join(s.dataDir, 'streams');
-    const store = new OarStreamStore({ db: s.db, streamsDir });
-    const fake = createFakeOarRuntime({
-      onPrompt: async (_input, emit, { sessionId, seq }) => {
-        emit({
-          kind: 'frame',
-          seq: seq(),
-          receivedAt: Date.now(),
-          sessionId,
-          agentPath: [],
-          body: { type: 'text_delta', events: [{ kind: 'text_delta', text: 'done' }] },
-        } as unknown as RawEvent);
-        emit({
-          kind: 'frame',
-          seq: seq(),
-          receivedAt: Date.now(),
-          sessionId,
-          agentPath: [],
-          body: {
-            type: 'turn_ended',
-            events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
-          },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
-      },
-    });
-    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
-    const supervisor = new OarCoordinatorSupervisor({
-      db: s.db,
-      store,
-      streamsDir,
-      attachmentsDir: s.attachmentsDir,
-      dataDir: s.dataDir,
-      machineHub: s.machineHub,
-      hub: s.hub,
-      user: s.user,
-      registry,
-    });
-    disposables.push(() => supervisor.disposeAll());
-
-    const threadId = seedChiefThread(s, 'chief-score-1');
-    const result = await supervisor.runTurn({
-      teamId: s.team.id,
-      threadId,
-      kind: 'user',
-      prompt: 'hello',
-      messageId: 'msg-score-1',
-    });
-    expect(result.status).toBe('completed');
-
+  async function waitForScorePost(received: unknown[]): Promise<void> {
     const deadline = Date.now() + 2_000;
     while (received.length === 0 && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 15));
+      await new Promise((resolve) => setTimeout(resolve, 15));
     }
-    expect(received).toHaveLength(1);
-    expect(received[0]?.url).toBe('/api/public/scores');
-    expect(received[0]?.body).toMatchObject({
-      name: 'turn_completed',
-      value: 1,
-      dataType: 'NUMERIC',
+  }
+
+  async function settleScorePosts(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  function startInServerCoordinator(s: TestServer, fake: ReturnType<typeof createFakeOarRuntime>) {
+    return startCoordinator({
+      machine: {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        box: s.secretBox,
+        user: s.user,
+        vapidKeys: s.vapidKeys,
+        reposDir: s.reposDir,
+        workspacesDir: s.workspacesDir,
+        attachmentsDir: s.attachmentsDir,
+        skillsDir: s.skillsDir,
+        dataDir: s.dataDir,
+        mcpConfigPath: s.ctx.mcpConfigPath,
+        convHub: s.convHub,
+        githubFetch: s.ctx.githubFetch,
+      },
+      storageDir: join(s.dataDir, 'coordinator'),
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
+      disableAutoSuggestions: true,
+      tickMs: 60_000,
+    });
+  }
+
+  function queueInServerUserTurn(s: TestServer, threadId: string, content: string): string {
+    s.db
+      .insert(providerTable)
+      .values({
+        id: `provider-${threadId}`,
+        teamId: s.team.id,
+        kind: 'custom',
+        providerId: 'stub-gw',
+        label: 'Stub Gateway',
+        baseUrl: 'http://127.0.0.1:9/v1',
+        api: 'openai-completions',
+        authHeader: true,
+        compat: { supportsDeveloperRole: false },
+        models: [{ id: 'stub-model', name: 'stub-model' }],
+        createdBy: s.user.id,
+        createdAt: nowMs(),
+        updatedAt: nowMs(),
+      })
+      .run();
+    seedRoute(s, 'coordinator', { provider: 'stub-gw', modelId: 'stub-model' });
+    return sendChiefMessage(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      s.team.id,
+      { threadId, content },
+    ).message.id;
+  }
+
+  async function withScoreEndpoint<T>(
+    run: (endpoint: string, received: Array<{ body: Record<string, unknown> }>) => Promise<T>,
+  ): Promise<T> {
+    const capture = await captureScorePosts();
+    const previous = process.env.CAIRN_OTEL_ENDPOINT;
+    process.env.CAIRN_OTEL_ENDPOINT = capture.endpoint;
+    try {
+      return await run(capture.endpoint, capture.received);
+    } finally {
+      if (previous === undefined) delete process.env.CAIRN_OTEL_ENDPOINT;
+      else process.env.CAIRN_OTEL_ENDPOINT = previous;
+      await capture.close();
+    }
+  }
+
+  test('a completed in-server Coordinator turn emits exactly one Langfuse turn_completed score', async () => {
+    await withScoreEndpoint(async (_endpoint, received) => {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      disposables.push(() => s.dispose());
+      const threadId = seedChiefThread(s, 'chief-score-complete');
+      const stepId = queueInServerUserTurn(s, threadId, 'hello');
+      const fake = createFakeOarRuntime();
+      setCoordinatorInServer(true);
+      const coordinator = startInServerCoordinator(s, fake);
+      disposables.push(async () => {
+        await coordinator.close();
+        setCoordinatorInServer(false);
+      });
+
+      await coordinator.idle();
+      await waitForScorePost(received);
+      await settleScorePosts();
+
+      expect(received).toHaveLength(1);
+      expect(received[0]?.body).toMatchObject({
+        traceId: otlpTraceIdOfStep({ kind: 'chief', buildId: threadId, stepId }),
+        name: 'turn_completed',
+        value: 1,
+        dataType: 'NUMERIC',
+      });
+    });
+  });
+
+  test('an interrupted in-server Coordinator turn emits exactly one Langfuse user_interrupt score', async () => {
+    await withScoreEndpoint(async (_endpoint, received) => {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      disposables.push(() => s.dispose());
+      const threadId = seedChiefThread(s, 'chief-score-interrupt');
+      const stepId = queueInServerUserTurn(s, threadId, 'interrupt this turn');
+      const fake = createFakeOarRuntime({
+        onPrompt: async () => ({ kind: 'accepted' }) as unknown as ControlOutcome,
+      });
+      setCoordinatorInServer(true);
+      const coordinator = startInServerCoordinator(s, fake);
+      disposables.push(async () => {
+        await coordinator.close();
+        setCoordinatorInServer(false);
+      });
+
+      const activeDeadline = Date.now() + 2_000;
+      while (!coordinator.supervisor.hasActiveTurn(threadId) && Date.now() < activeDeadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(coordinator.supervisor.hasActiveTurn(threadId)).toBe(true);
+      coordinator.signalStop(threadId);
+      await coordinator.idle();
+      await waitForScorePost(received);
+      await settleScorePosts();
+
+      expect(received).toHaveLength(1);
+      expect(received[0]?.body).toMatchObject({
+        traceId: otlpTraceIdOfStep({ kind: 'chief', buildId: threadId, stepId }),
+        name: 'user_interrupt',
+        value: 0,
+        dataType: 'NUMERIC',
+        comment: 'Stopped by owner',
+      });
     });
   });
 });
