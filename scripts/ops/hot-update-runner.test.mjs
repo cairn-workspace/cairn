@@ -216,6 +216,7 @@ function makeHarness({
   stageRunnerScript = 'const platform = process.env.PLATFORM ?? process.platform;\n',
   stagedProtocolVersion = CURRENT_PROTOCOL_WINDOW.min,
   macOldChildHoldsLockForProbes = 0,
+  macNewRunnerExe: macNewRunnerExeOverride = undefined,
 } = {}) {
   const effects = [];
   const fs = new MemoryFs(effects);
@@ -265,12 +266,13 @@ function makeHarness({
   };
   let macOldChildProbesRemaining = macOldChildHoldsLockForProbes;
   let macJobRunning = target === 'macmini';
-  let macLock = null;
+  const macOldChildExe = `${paths.installDir}/dist/cli.mjs`;
+  const macNewRunnerExe = macNewRunnerExeOverride ?? `${paths.installDir}/bin/cairn`;
+  let macNextRunnerPid = 7102;
+  let macLock = target === 'macmini' ? { kind: 'current', pid: 7101, exe: macOldChildExe } : null;
   let macProbeCount = 0;
   let macKickstartKillCount = 0;
   let macKickstartPlainCount = 0;
-  const macOldChildExe = `${paths.installDir}.previous/bin/cairn`;
-  const macNewRunnerExe = `${paths.installDir}/bin/cairn`;
   const probeMacRunner = () => {
     macProbeCount += 1;
     const lock = macLock;
@@ -287,16 +289,20 @@ function makeHarness({
     }
     return output;
   };
+  const startNewMacRunner = () => {
+    macJobRunning = true;
+    macLock = { kind: 'new', pid: macNextRunnerPid, exe: macNewRunnerExe };
+    macNextRunnerPid += 1;
+    noteRestart();
+  };
   const startMacAfterKillRestart = () => {
     macKickstartKillCount += 1;
     if (macOldChildProbesRemaining > 0) {
       macJobRunning = false;
-      macLock = { kind: 'old', pid: 7101, exe: macOldChildExe };
+      macLock = { kind: 'old', pid: macLock?.pid ?? 7101, exe: macOldChildExe };
       return;
     }
-    macJobRunning = true;
-    macLock = { kind: 'new', pid: 7102, exe: macNewRunnerExe };
-    noteRestart();
+    startNewMacRunner();
   };
   const startMacWithoutKill = () => {
     macKickstartPlainCount += 1;
@@ -304,9 +310,7 @@ function makeHarness({
       macJobRunning = false;
       return;
     }
-    macJobRunning = true;
-    macLock = { kind: 'new', pid: 7102, exe: macNewRunnerExe };
-    noteRestart();
+    startNewMacRunner();
   };
   let remainingRestartFailures = restartFailures;
   const restartShouldFail = () => {
@@ -902,6 +906,7 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
     'ssh:rm:/Users/ian/.cairn-runner.hot-new',
     'exec:tar-ssh-pipeline',
     'ssh:atomic-swap',
+    'ssh:probe-runner-lock',
     'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
     'ssh:probe-runner-lock',
   ]);
@@ -940,7 +945,7 @@ test('macmini install waits for the old runner lock handoff and kickstarts once 
     .map((effect) => effect.args[1]);
   assert.equal(sshScripts.filter((script) => script === killRestart).length, 1);
   assert.equal(sshScripts.filter((script) => script === plainRestart).length, 1);
-  assert.equal(harness.macProbeCount(), 5);
+  assert.equal(harness.macProbeCount(), 6);
   assert.equal(harness.macLock()?.exe, `${harness.paths.installDir}/bin/cairn`);
 
   const labels = mutationEffects(harness);
@@ -954,14 +959,31 @@ test('macmini install waits for the old runner lock handoff and kickstarts once 
   }
 });
 
+test('macmini re-kickstarts when a same-path old child dies while the job is stopped', async () => {
+  const harness = makeHarness({ target: 'macmini', macOldChildHoldsLockForProbes: 2 });
+  const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+  try {
+    const result = await runHotUpdate(baseOpts('macmini', api.url), hotDeps(harness));
+    assert.equal(result.ok, true);
+  } finally {
+    await api.close();
+  }
+
+  assert.equal(harness.macKickstartKillCount(), 1);
+  assert.equal(harness.macKickstartPlainCount(), 1);
+  assert.equal(harness.macProbeCount(), 5);
+  assert.notEqual(harness.macLock()?.pid, 7101);
+  assert.equal(harness.macLock()?.exe, `${harness.paths.installDir}/bin/cairn`);
+});
+
 test('macmini handoff timeout enters rollback and the rollback restart uses the same handoff', async () => {
-  const harness = makeHarness({ target: 'macmini', macOldChildHoldsLockForProbes: 4 });
+  const harness = makeHarness({ target: 'macmini', macOldChildHoldsLockForProbes: 7 });
   const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
   let result;
   try {
     result = await runHotUpdate(
       baseOpts('macmini', api.url),
-      hotDeps(harness, { runnerHandoffTimeoutMs: 2 }),
+      hotDeps(harness, { runnerHandoffTimeoutMs: 4 }),
     );
   } finally {
     await api.close();
@@ -1118,10 +1140,38 @@ test('macmini rollback uses ssh moves, restores state, and restarts through laun
     `ssh:mv:/Users/ian/.cairn-runner->${failedDir}`,
     'ssh:mv:/Users/ian/.cairn/hot-update/snapshots/20261210T123456789Z/runner->/Users/ian/.cairn-runner',
     'ssh:cp:/Users/ian/.cairn/hot-update/snapshots/20261210T123456789Z/state.json->/Users/ian/.cairn/self-update/state.json',
+    'ssh:probe-runner-lock',
     'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
     'ssh:probe-runner-lock',
     'ssh:rm:/Users/ian/.cairn/hot-update/last-snapshot',
   ]);
+});
+
+test('macmini rollback accepts a restored runner launched from the self-update versions dir', async () => {
+  const restoredRunnerExe = posix.join(
+    TARGET_PATHS.macmini.cairnHome,
+    'self-update',
+    'versions',
+    '0.1.1271',
+    'dist',
+    'cli.mjs',
+  );
+  const harness = makeHarness({ target: 'macmini', macNewRunnerExe: restoredRunnerExe });
+  seedSnapshot(harness, 'macmini');
+  const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+  let result;
+  try {
+    result = await runHotUpdate(
+      baseOpts('macmini', api.url, { rollback: true, sha: undefined }),
+      hotDeps(harness, { runnerHandoffTimeoutMs: 10 }),
+    );
+  } finally {
+    await api.close();
+  }
+
+  assert.equal(result.ok, true);
+  assert.equal(harness.macLock()?.exe, restoredRunnerExe);
+  assert.equal(harness.macKickstartPlainCount(), 0);
 });
 
 test('rollback refuses a snapshot whose runner backup is missing before touching the install', async () => {
@@ -1131,12 +1181,16 @@ test('rollback refuses a snapshot whose runner backup is missing before touching
   harness.effects.length = 0;
   const originalContents = harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8');
 
+  const expectedMessage = `Hot-update snapshot runner is missing at ${posix.join(snapshotDir, 'runner')}`;
   await assert.rejects(
     runHotUpdate(
       baseOpts('tw-dev', 'http://127.0.0.1:9', { rollback: true, sha: undefined }),
       hotDeps(harness),
     ),
-    /runner/,
+    (error) => {
+      assert.equal(error.message, expectedMessage);
+      return true;
+    },
   );
   assert.deepEqual(mutationEffects(harness), []);
   assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner'), true);

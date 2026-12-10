@@ -945,10 +945,9 @@ function describeRunnerLockProbe(probe) {
   ].join(' ');
 }
 
-async function waitForRunnerLockHandoff(ops, targetConfig, deps) {
+async function waitForRunnerLockHandoff(ops, targetConfig, deps, previousLockPid) {
   const timeoutMs = deps.runnerHandoffTimeoutMs;
   const started = deps.now();
-  const installPrefix = `${targetConfig.installDir}/`;
   let plainKickstartIssued = false;
   let lastStatus = 'runner lock has not been probed yet';
 
@@ -965,7 +964,8 @@ async function waitForRunnerLockHandoff(ops, targetConfig, deps) {
       if (
         probe.lockPid !== null &&
         probe.pidAlive &&
-        probe.executablePath.includes(installPrefix)
+        probe.jobRunning === true &&
+        probe.lockPid !== previousLockPid
       ) {
         return;
       }
@@ -991,10 +991,20 @@ async function waitForRunnerLockHandoff(ops, targetConfig, deps) {
   }
 }
 
+async function previousRunnerLockPid(ops) {
+  try {
+    const probe = parseRunnerLockProbe(await ops.probeRunnerLock());
+    if (probe?.pidAlive === true) return probe.lockPid;
+  } catch {}
+  return null;
+}
+
 async function restartTarget(ops, targetConfig, deps) {
+  const waitsForHandoff = targetConfig.sshHost !== null && targetConfig.platform === 'darwin';
+  const previousLockPid = waitsForHandoff ? await previousRunnerLockPid(ops) : null;
   await ops.restart(targetConfig.restartCommand);
-  if (targetConfig.sshHost !== null && targetConfig.platform === 'darwin') {
-    await waitForRunnerLockHandoff(ops, targetConfig, deps);
+  if (waitsForHandoff) {
+    await waitForRunnerLockHandoff(ops, targetConfig, deps, previousLockPid);
   }
 }
 
@@ -1013,6 +1023,10 @@ async function performRollback(opts, deps, ownerToken, explicitSnapshotName = un
   }
   let snapshot = await readRollbackSnapshot(ops, hotUpdateDir, targetConfig, snapshotName);
   if (explicitSnapshotName === undefined && snapshot.meta.installDirPresent === true) {
+    const pointerRunnerBackup = targetJoin(snapshot.snapshotDir, 'runner');
+    if (!(await ops.exists(pointerRunnerBackup))) {
+      throw new Error(`Hot-update snapshot runner is missing at ${pointerRunnerBackup}`);
+    }
     const protocolWindow = readRunnerProtocolWindow(deps.fs, deps.repoRoot);
     const protocol = await readSnapshotRunnerProtocol(ops, snapshot.snapshotDir);
     if (!protocolInWindow(protocol, protocolWindow)) {
