@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Reports stale references to retired machine execution endpoints and the
 // dropped legacy step tables described in
-// docs/oar-vnext.md section 8.1.
+// docs/oar-vnext.md (retired step tables and machine endpoints).
 //
 // Scanned areas:
 //   apps/server/src, apps/server/test, integration, eval,
