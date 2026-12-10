@@ -1632,6 +1632,12 @@ html:not(.light)
   -webkit-app-region: drag;
 }
 
+:root[data-shell="mac-desktop"]:not([data-fullscreen])
+  .board-sidebar[data-collapsed="true"]
+  .sidebar-team-row {
+  padding-left: 0;
+}
+
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .sidebar-team-name {
   visibility: hidden;
 }

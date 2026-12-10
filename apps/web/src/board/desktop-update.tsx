@@ -78,7 +78,7 @@ export function desktopUpdateSkewView(state: DesktopUpdateState, t: TFunc): Desk
 export function shouldShowSidebarDesktopUpdate(state: DesktopUpdateState): boolean {
   return (
     state.status === 'error' ||
-    state.status === 'unsupported' ||
+    (state.status === 'unsupported' && state.blocker !== 'development') ||
     state.status === 'installing' ||
     state.status === 'restarting'
   );

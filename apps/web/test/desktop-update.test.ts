@@ -106,6 +106,9 @@ describe('desktop update button presentation', () => {
 
     expect(shouldShowSidebarDesktopUpdate({ status: 'error', message: '下载中断' })).toBe(true);
     expect(
+      shouldShowSidebarDesktopUpdate({ status: 'unsupported', blocker: 'development' }),
+    ).toBe(false);
+    expect(
       shouldShowSidebarDesktopUpdate({ status: 'unsupported', blocker: 'not-in-applications' }),
     ).toBe(true);
     expect(shouldShowSidebarDesktopUpdate({ status: 'installing', version: '0.43.0' })).toBe(true);

@@ -833,7 +833,7 @@ export function BoardSidebar({
   const activePlace = machines.find((m) => m.online) ?? machines[0] ?? null;
 
   const SIDEBAR_W_KEY = 'cairn.sidebar-width';
-  const SIDEBAR_RAIL_W = 80;
+  const SIDEBAR_RAIL_W = 84;
   const SIDEBAR_DEFAULT_W = 280;
   const SIDEBAR_MIN_W = 240;
   const SIDEBAR_MAX_W = 400;
@@ -1012,7 +1012,7 @@ export function BoardSidebar({
           data-testid="team-row"
           className={cn(
             'sidebar-team-row flex flex-none items-center text-foreground',
-            collapsed ? 'h-14 justify-center px-0' : 'h-15 justify-between pr-3.5 pl-4',
+            collapsed ? 'h-9.5 justify-center px-0' : 'h-13.5 justify-end gap-1.5 pr-3 pl-3.5',
           )}
         >
           <span className="sr-only sidebar-team-name voice-title text-brand">
@@ -1023,7 +1023,7 @@ export function BoardSidebar({
           <div
             aria-hidden="true"
             data-testid="traffic-light-space"
-            className={collapsed ? 'h-full w-full flex-none' : 'h-5 w-18 flex-none'}
+            className={collapsed ? 'h-full w-full flex-none' : 'h-full min-w-0 flex-1'}
           />
 
           {!collapsed && (
@@ -1134,7 +1134,7 @@ export function BoardSidebar({
         {collapsed ? (
           <nav
             ref={navRef}
-            className={`flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto px-2 pt-1 pb-2 ${scrollFadeClassName()}`}
+            className={`flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto px-2 pt-1 pb-2 ${scrollFadeClassName()}`}
           >
             <SidebarTip label={t('Coordinator')} side="right">
               <Button
@@ -1146,13 +1146,13 @@ export function BoardSidebar({
                 aria-current={coordinatorActive ? 'page' : undefined}
                 onClick={() => navigate(coordinatorTarget)}
                 className={cn(
-                  'grid size-10 flex-none cursor-pointer place-items-center rounded-xl border-0 p-0',
+                  'grid size-11 flex-none cursor-pointer place-items-center rounded-2xl border-0 p-0',
                   coordinatorActive
                     ? 'bg-(--sidebar-active) text-foreground inset-ring-1 inset-ring-border hover:bg-(--sidebar-active)'
                     : 'bg-transparent text-sidebar-ink hover:bg-sidebar-hover hover:text-foreground',
                 )}
               >
-                <CoordinatorGlyph className="size-5" />
+                <CoordinatorGlyph className="size-5.5" />
               </Button>
             </SidebarTip>
             {railProjects.map((row) => {
@@ -1175,13 +1175,17 @@ export function BoardSidebar({
                     aria-current={active ? 'page' : undefined}
                     onClick={() => navigate({ pathname: '/app', search: `?${nextSearch}` })}
                     className={cn(
-                      'grid size-10 flex-none cursor-pointer place-items-center rounded-xl border-0 p-0',
+                      'grid size-11 flex-none cursor-pointer place-items-center rounded-2xl border-0 p-0',
                       active
                         ? 'bg-(--sidebar-active) text-foreground inset-ring-1 inset-ring-border hover:bg-(--sidebar-active)'
                         : 'bg-transparent text-sidebar-ink hover:bg-sidebar-hover hover:text-foreground',
                     )}
                   >
-                    <ProjectGlyph icon={row.icon} name={row.name} className="size-5 text-current" />
+                    <ProjectGlyph
+                      icon={row.icon}
+                      name={row.name}
+                      className="size-5.5 text-current"
+                    />
                   </Button>
                 </SidebarTip>
               );
@@ -1300,7 +1304,7 @@ export function BoardSidebar({
         {collapsed ? (
           <div
             data-testid="sidebar-footer"
-            className="flex flex-none flex-col items-center gap-1.5 px-2 pt-1 pb-3"
+            className="flex flex-none flex-col items-center gap-2 px-2 pt-1 pb-3"
           >
             <SidebarTip label={t('新建项目')} side="right">
               <Link
@@ -1309,7 +1313,7 @@ export function BoardSidebar({
                 aria-label={t('新建项目')}
                 onPointerEnter={prefetchNewProjectRoute}
                 onFocus={prefetchNewProjectRoute}
-                className={`grid size-9 place-items-center rounded-xl text-sidebar-ink no-underline hover:bg-sidebar-hover hover:text-foreground ${FOCUS}`}
+                className={`grid size-10 place-items-center rounded-xl text-sidebar-ink no-underline hover:bg-sidebar-hover hover:text-foreground ${FOCUS}`}
               >
                 <Plus className={ICON} strokeWidth={STROKE} />
               </Link>
@@ -1340,7 +1344,7 @@ export function BoardSidebar({
                   void import('../settings/settings-page.js');
                   prefetchSettingsShell(qc, live ? teamId : undefined);
                 }}
-                className={`grid size-9 place-items-center rounded-xl text-sidebar-ink no-underline hover:bg-sidebar-hover hover:text-foreground ${FOCUS}`}
+                className={`grid size-10 place-items-center rounded-xl text-sidebar-ink no-underline hover:bg-sidebar-hover hover:text-foreground ${FOCUS}`}
               >
                 <Settings className={ICON} strokeWidth={STROKE} />
               </Link>
