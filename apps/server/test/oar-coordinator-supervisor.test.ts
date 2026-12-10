@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type {
   AvailableInstallation,
@@ -1420,5 +1422,94 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(bad.status).toBe('failed');
     expect(bad.error).toContain('busy');
+  });
+
+  test('emits Langfuse turn_completed score on completed Coordinator runTurn', async () => {
+    const received: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const scoreServer = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        received.push({
+          url: req.url ?? '',
+          body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
+        });
+        res.statusCode = 200;
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => scoreServer.listen(0, '127.0.0.1', resolve));
+    const port = (scoreServer.address() as AddressInfo).port;
+    const prevEndpoint = process.env.CAIRN_OTEL_ENDPOINT;
+    process.env.CAIRN_OTEL_ENDPOINT = `http://127.0.0.1:${port}/api/public/otel`;
+    disposables.push(async () => {
+      if (prevEndpoint === undefined) delete process.env.CAIRN_OTEL_ENDPOINT;
+      else process.env.CAIRN_OTEL_ENDPOINT = prevEndpoint;
+      await new Promise<void>((resolve) => scoreServer.close(() => resolve()));
+    });
+
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const fake = createFakeOarRuntime({
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: { type: 'text_delta', events: [{ kind: 'text_delta', text: 'done' }] },
+        } as unknown as RawEvent);
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'turn_ended',
+            events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      dataDir: s.dataDir,
+      machineHub: s.machineHub,
+      hub: s.hub,
+      user: s.user,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const threadId = seedChiefThread(s, 'chief-score-1');
+    const result = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'hello',
+      messageId: 'msg-score-1',
+    });
+    expect(result.status).toBe('completed');
+
+    const deadline = Date.now() + 2_000;
+    while (received.length === 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    expect(received).toHaveLength(1);
+    expect(received[0]?.url).toBe('/api/public/scores');
+    expect(received[0]?.body).toMatchObject({
+      name: 'turn_completed',
+      value: 1,
+      dataType: 'NUMERIC',
+    });
   });
 });
