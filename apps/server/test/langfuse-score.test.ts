@@ -112,6 +112,24 @@ describe('emitLangfuseScore', () => {
     });
   });
 
+  test('redacts secret-looking tokens in score comments before posting', async () => {
+    const secret = `sk-${'a'.repeat(32)}`;
+    emitLangfuseScore(
+      {
+        traceId: '0123456789abcdef0123456789abcdef',
+        name: 'user_interrupt',
+        value: 0,
+        comment: `provider rejected ${secret}`,
+      },
+      { OTEL_EXPORTER_OTLP_ENDPOINT: `${baseUrl}/api/public/otel` },
+    );
+
+    await waitForCount(1);
+    expect(received).toHaveLength(1);
+    expect(JSON.stringify(received[0]?.body)).not.toContain(secret);
+    expect(received[0]?.body.comment).toBe('provider rejected [REDACTED]');
+  });
+
   test('no-ops silently when unconfigured or non-Langfuse endpoint', async () => {
     emitLangfuseScore({ traceId: 'abc', name: 'turn_retry', value: 0 }, {});
     emitLangfuseScore(

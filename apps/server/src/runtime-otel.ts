@@ -205,7 +205,9 @@ export function emitLangfuseScore(
       name: score.name,
       value: score.value,
       dataType: 'NUMERIC',
-      ...(score.comment !== undefined ? { comment: score.comment } : {}),
+      ...(score.comment !== undefined
+        ? { comment: String(redactSecrets(score.comment).value) }
+        : {}),
     }),
     signal: AbortSignal.timeout(3_000),
   }).catch(() => {});
