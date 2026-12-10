@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runnerPlatformKey } from '@cairn/shared';
-import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
+import { afterAll, afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { ProcessTree, SESSION_TREE_ENV, StepReaper, type TreeMarker } from '../src/process-tree.js';
 import { createOarLifecycleStore } from '../src/runtime/oar/lifecycle-store.js';
@@ -45,6 +45,48 @@ function tempHome(prefix: string): string {
 }
 afterEach(() => {
   for (const dir of dirs.splice(0)) releaseTestTempDir(dir);
+});
+
+const daemonRoot = fileURLToPath(new URL('..', import.meta.url));
+const daemonBuildCacheDirs: string[] = [];
+const daemonBuilds = new Map<string, Promise<{ readonly dir: string; readonly entry: string }>>();
+
+function buildDaemonCliForTest(
+  version: string,
+): Promise<{ readonly dir: string; readonly entry: string }> {
+  let build = daemonBuilds.get(version);
+  if (build === undefined) {
+    build = (async () => {
+      const outRoot = mkdtempSync(
+        join(tmpdir(), `oar-daemon-build-${version.replaceAll('.', '-')}-`),
+      );
+      onTestFinished(() => {
+        rmSync(outRoot, { recursive: true, force: true });
+      });
+      const outDir = join(outRoot, 'dist');
+      execFileSync(process.execPath, ['build.mjs'], {
+        cwd: daemonRoot,
+        env: {
+          ...process.env,
+          CAIRN_BUILD_VERSION: version,
+          CAIRN_DAEMON_BUILD_OUTDIR: outDir,
+        },
+        stdio: 'pipe',
+      });
+      const cacheRoot = makeTestTempDir(`oar-daemon-built-${version.replaceAll('.', '-')}-`);
+      daemonBuildCacheDirs.push(cacheRoot);
+      mkdirSync(join(cacheRoot, 'dist'), { recursive: true });
+      copyFileSync(join(outDir, 'cli.mjs'), join(cacheRoot, 'dist', 'cli.mjs'));
+      copyFileSync(join(daemonRoot, 'package.json'), join(cacheRoot, 'package.json'));
+      return { dir: cacheRoot, entry: join(cacheRoot, 'dist', 'cli.mjs') };
+    })();
+    daemonBuilds.set(version, build);
+  }
+  return build;
+}
+
+afterAll(() => {
+  for (const dir of daemonBuildCacheDirs.splice(0)) releaseTestTempDir(dir);
 });
 
 function createTarGz(sourceDir: string, outPath: string): { sha256: string; size: number } {
@@ -368,7 +410,9 @@ function requestBody(req: IncomingMessage): Promise<string> {
 }
 
 /** The machine-wire surface a booting OAR runner needs, and nothing else. */
-async function startOarOnlyMachineServer(): Promise<{
+async function startOarOnlyMachineServer(
+  opts: { readonly updateTargetVersion?: string; readonly holdStream?: boolean } = {},
+): Promise<{
   readonly url: string;
   readonly presenceBodies: unknown[];
   readonly close: () => Promise<void>;
@@ -380,7 +424,14 @@ async function startOarOnlyMachineServer(): Promise<{
       if (req.method === 'POST' && url.pathname === '/api/machine/presence') {
         presenceBodies.push(JSON.parse(await requestBody(req)) as unknown);
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        res.end(
+          JSON.stringify({
+            ok: true,
+            ...(opts.updateTargetVersion !== undefined
+              ? { update: { targetVersion: opts.updateTargetVersion } }
+              : {}),
+          }),
+        );
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/machine/offline') {
@@ -394,7 +445,7 @@ async function startOarOnlyMachineServer(): Promise<{
           `data: ${JSON.stringify({ type: 'hello', connectionId: `connection-${presenceBodies.length + 1}` })}\n\n`,
         );
         // Ending the stream makes the runner reconnect and send another hello/presence pair.
-        res.end();
+        if (opts.holdStream !== true) res.end();
         return;
       }
       res.writeHead(404, { 'content-type': 'text/plain' });
@@ -411,37 +462,85 @@ async function startOarOnlyMachineServer(): Promise<{
     url: `http://127.0.0.1:${address.port}`,
     presenceBodies,
     close: () =>
+      new Promise((resolve, reject) => {
+        server.closeAllConnections();
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
+  };
+}
+
+async function startRunnerUpdateFeed(input: {
+  readonly version: string;
+  readonly archive: string;
+  readonly meta: { readonly sha256: string; readonly size: number };
+}): Promise<{
+  readonly url: string;
+  readonly requests: string[];
+  readonly close: () => Promise<void>;
+}> {
+  const requests: string[] = [];
+  const archiveBytes = readFileSync(input.archive);
+  const artifactName = `cairn-runner-${input.version}.tar.gz`;
+  const tag = `v${input.version}`;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    requests.push(url.pathname);
+    if (req.method === 'GET' && url.pathname === '/download/runner-artifacts/runner-latest.json') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          version: input.version,
+          tag,
+          files: {
+            [runnerPlatformKey(process.platform, process.arch)]: {
+              name: artifactName,
+              size: input.meta.size,
+              sha256: input.meta.sha256,
+            },
+          },
+        }),
+      );
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === `/download/${tag}/${artifactName}`) {
+      res.writeHead(200, { 'content-type': 'application/gzip' });
+      res.end(archiveBytes);
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('not found');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('update feed has no port');
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    requests,
+    close: () =>
       new Promise((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       ),
   };
 }
 
+function packageBuiltRunner(input: {
+  readonly home: string;
+  readonly version: string;
+  readonly builtEntry: string;
+}): { readonly archive: string; readonly meta: { sha256: string; size: number } } {
+  const pkgSrc = tempHome(`oar-selfupdate-realpkg-${input.version.replaceAll('.', '-')}-`);
+  mkdirSync(join(pkgSrc, 'dist'), { recursive: true });
+  copyFileSync(input.builtEntry, join(pkgSrc, 'dist', 'cli.mjs'));
+  copyFileSync(join(daemonRoot, 'package.json'), join(pkgSrc, 'package.json'));
+  const archive = join(input.home, `runner-${input.version}.tar.gz`);
+  return { archive, meta: createTarGz(pkgSrc, archive) };
+}
+
 describe('OAR runner self-update boot confirmation', () => {
   test('the real runner child boots a pending slot, confirms presence, and the bootstrap promotes it', async () => {
     const home = tempHome('oar-selfupdate-real-boot-');
     const version = '0.3.1';
-    const daemonRoot = fileURLToPath(new URL('..', import.meta.url));
-    const distCli = join(daemonRoot, 'dist', 'cli.mjs');
-    const distMap = join(daemonRoot, 'dist', 'cli.mjs.map');
-    const backupDir = mkdtempSync(join(tmpdir(), 'oar-selfupdate-dist-backup-'));
-    const hadDistCli = existsSync(distCli);
-    const hadDistMap = existsSync(distMap);
-    if (hadDistCli) copyFileSync(distCli, join(backupDir, 'cli.mjs'));
-    if (hadDistMap) copyFileSync(distMap, join(backupDir, 'cli.mjs.map'));
-    onTestFinished(() => {
-      if (hadDistCli) copyFileSync(join(backupDir, 'cli.mjs'), distCli);
-      else rmSync(distCli, { force: true });
-      if (hadDistMap) copyFileSync(join(backupDir, 'cli.mjs.map'), distMap);
-      else rmSync(distMap, { force: true });
-      rmSync(backupDir, { recursive: true, force: true });
-    });
-    execFileSync(process.execPath, ['build.mjs'], {
-      cwd: daemonRoot,
-      env: { ...process.env, CAIRN_BUILD_VERSION: version },
-      stdio: 'pipe',
-    });
-    const builtEntry = join(daemonRoot, 'dist', 'cli.mjs');
+    const { entry: builtEntry } = await buildDaemonCliForTest(version);
     const slotDist = join(selfUpdatePaths(home).versionsDir, version, 'dist');
     mkdirSync(slotDist, { recursive: true });
     copyFileSync(builtEntry, join(slotDist, 'cli.mjs'));
@@ -500,6 +599,111 @@ describe('OAR runner self-update boot confirmation', () => {
     } finally {
       stopBootstrap();
       await server.close();
+    }
+  }, 30_000);
+
+  test('the foreground child exit path swaps 75 into the staged slot under the real bootstrap', async () => {
+    const home = tempHome('oar-selfupdate-exit75-bootstrap-');
+    const baseVersion = '0.2.3';
+    const targetVersion = '0.3.1';
+    const [baseBuild, targetBuild] = await Promise.all([
+      buildDaemonCliForTest(baseVersion),
+      buildDaemonCliForTest(targetVersion),
+    ]);
+    const packaged = packageBuiltRunner({
+      home,
+      version: targetVersion,
+      builtEntry: targetBuild.entry,
+    });
+    const feed = await startRunnerUpdateFeed({
+      version: targetVersion,
+      archive: packaged.archive,
+      meta: packaged.meta,
+    });
+    const server = await startOarOnlyMachineServer({
+      updateTargetVersion: targetVersion,
+      holdStream: true,
+    });
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: server.url })}\n`,
+    );
+    writeSelfUpdateState(home, {
+      activeVersion: null,
+      previousVersion: null,
+      pending: null,
+      blocked: {},
+      notice: null,
+    });
+
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      CAIRN_HOME: home,
+      CAIRN_UPDATE_FEED_URL: feed.url,
+      CAIRN_SELF_UPDATE_PROBATION_MS: '0',
+      CAIRN_SELF_UPDATE_WRITABLE: '1',
+      NODE_ENV: 'production',
+    };
+    delete childEnv.VITEST;
+    delete childEnv.CAIRN_DESKTOP_BUNDLED;
+    delete childEnv.CAIRN_DOCKER;
+    delete childEnv.CAIRN_RUNNER_READ_ONLY;
+    delete childEnv.CAIRN_RUNNER_RELEASE_VERSION;
+    delete childEnv.CAIRN_SELF_UPDATE_ATTEMPT;
+    delete childEnv.CAIRN_SELF_UPDATE_TARGET;
+    delete childEnv.GIT_CONFIG_COUNT;
+
+    let stopEmitted = false;
+    const stopBootstrap = () => {
+      if (stopEmitted) return;
+      stopEmitted = true;
+      process.emit('SIGTERM');
+    };
+    const releaseVersions = () =>
+      server.presenceBodies.map(
+        (body) =>
+          (body as { capabilities?: { runnerReleaseVersion?: string } }).capabilities
+            ?.runnerReleaseVersion,
+      );
+    try {
+      const bootPromise = runSelfUpdateBootstrap({
+        cairnHome: home,
+        baseEntryPath: baseBuild.entry,
+        baseReleaseVersion: baseVersion,
+        argv: ['start', '--foreground', '--server', server.url],
+        env: childEnv,
+        preBootTimeoutMs: 4_000,
+      });
+      let pendingObserved = false;
+      let targetBootedAfterPending = false;
+      const deadline = Date.now() + 15_000;
+      while (Date.now() < deadline && readSelfUpdateState(home).activeVersion !== targetVersion) {
+        if (readSelfUpdateState(home).pending === targetVersion) pendingObserved = true;
+        if (pendingObserved && releaseVersions().includes(targetVersion)) {
+          targetBootedAfterPending = true;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      stopBootstrap();
+      expect(await bootPromise).toBe(0);
+      expect(pendingObserved).toBe(true);
+      expect(targetBootedAfterPending).toBe(true);
+      // The bootstrap relaunches a pending slot only when the foreground child exits with
+      // SELF_UPDATE_EXIT_CODE (75); every other child exit returns or rolls the slot back.
+      expect(releaseVersions()).toContain(baseVersion);
+      expect(releaseVersions()).toContain(targetVersion);
+      expect(readSelfUpdateState(home)).toMatchObject({
+        activeVersion: targetVersion,
+        pending: null,
+      });
+      expect(feed.requests).toContain('/download/runner-artifacts/runner-latest.json');
+      expect(feed.requests).toContain(
+        `/download/v${targetVersion}/cairn-runner-${targetVersion}.tar.gz`,
+      );
+    } finally {
+      stopBootstrap();
+      await server.close();
+      await feed.close();
     }
   }, 30_000);
 });

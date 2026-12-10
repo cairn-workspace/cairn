@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { join } from 'node:path';
+import type { Duplex } from 'node:stream';
 import type {
   ControlOutcome,
   DeliverOptions,
@@ -22,6 +24,7 @@ import {
 } from '@cairn/shared';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { agentBrowserSessionName } from '../src/browser/agent-browser.js';
 import { buildOarWorkerRuntime, foregroundRunnerOptions } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
 import type { DaemonLogger } from '../src/log.js';
@@ -376,6 +379,70 @@ describe('daemon CLI OAR worker wiring', () => {
   });
 });
 
+interface HeldWebSocketConnection {
+  readonly path: string;
+  readonly socket: Duplex;
+}
+
+/** A loopback WebSocket endpoint that completes handshakes and then holds sockets open. */
+async function startHeldWebSockets(): Promise<{
+  readonly url: string;
+  readonly port: number;
+  readonly count: (pathPrefix: string) => number;
+  readonly closePath: (pathPrefix: string) => void;
+  readonly close: () => Promise<void>;
+}> {
+  const connections: HeldWebSocketConnection[] = [];
+  const server = createHttpServer();
+  server.on('upgrade', (req, socket) => {
+    const key = req.headers['sec-websocket-key'];
+    if (typeof key !== 'string') {
+      socket.destroy();
+      return;
+    }
+    const accept = createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    const offered = String(req.headers['sec-websocket-protocol'] ?? '')
+      .split(',')
+      .map((protocol) => protocol.trim());
+    const headers = [
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      ...(offered.includes('binary') ? ['Sec-WebSocket-Protocol: binary'] : []),
+    ];
+    socket.write(`${headers.join('\r\n')}\r\n\r\n`);
+    const connection: HeldWebSocketConnection = { path: req.url ?? '', socket };
+    connections.push(connection);
+    socket.on('close', () => {
+      const index = connections.indexOf(connection);
+      if (index >= 0) connections.splice(index, 1);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string')
+    throw new Error('websocket holder has no port');
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    port: address.port,
+    count: (pathPrefix) => connections.filter((conn) => conn.path.startsWith(pathPrefix)).length,
+    closePath: (pathPrefix) => {
+      for (const conn of [...connections]) {
+        if (conn.path.startsWith(pathPrefix)) conn.socket.destroy();
+      }
+    },
+    close: async () => {
+      for (const conn of [...connections]) conn.socket.destroy();
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    },
+  };
+}
+
 function sseFrame(event: unknown): string {
   return `data: ${JSON.stringify(event)}\n\n`;
 }
@@ -690,10 +757,10 @@ function fakeSessionRecord(input: {
 }
 
 describe('foreground runner self-update drain wiring', () => {
-  function writeMachine(home: string): void {
+  function writeMachine(home: string, serverUrl = 'http://server'): void {
     writeFileSync(
       join(home, 'machine.json'),
-      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: 'http://server' })}\n`,
+      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl })}\n`,
     );
   }
 
@@ -786,6 +853,7 @@ describe('foreground runner self-update drain wiring', () => {
     presence: (body: unknown) => Promise<Response> | Response;
     stream: (signal?: AbortSignal) => Response;
     reclaimable?: () => Promise<Response> | Response;
+    offline?: () => Promise<Response> | Response;
     onStatus?: (status: { sessionId: string; status: string }) => void;
   }): typeof fetch {
     let globalSeq = 0;
@@ -816,7 +884,9 @@ describe('foreground runner self-update drain wiring', () => {
       if (url.pathname === '/api/machine/presence') {
         return input.presence(JSON.parse(String(init?.body)));
       }
-      if (url.pathname === '/api/machine/offline') return Response.json({ applied: true });
+      if (url.pathname === '/api/machine/offline') {
+        return input.offline?.() ?? Response.json({ applied: true });
+      }
       if (url.pathname === '/api/machine/stream') return input.stream(init?.signal ?? undefined);
       if (/^\/api\/machines\/machine-1\/workspaces\/reclaimable/.test(url.pathname)) {
         return input.reclaimable?.() ?? Response.json({ conversationIds: [] });
@@ -1013,6 +1083,162 @@ describe('foreground runner self-update drain wiring', () => {
     }
   }, 20_000);
 
+  test('screen relays and browser actions keep a draining runner non-idle until both close', async () => {
+    const home = testTempDir('oar-cli-update-live-io-');
+    const heldWebSockets = await startHeldWebSockets();
+    writeMachine(home, heldWebSockets.url);
+    const { archive, meta } = makeArchive(home);
+    const restoreEnv = useManagedInstallEnv(home);
+    const previousSocketDir = process.env.AGENT_BROWSER_SOCKET_DIR;
+    const previousBrowserBinary = process.env.AGENT_BROWSER_BINARY;
+    const browserSocketDir = testTempDir('oar-cli-browser-sockets-');
+    const scopeKey = 'browser:scope-self-update-relay';
+    writeFileSync(
+      join(browserSocketDir, `${agentBrowserSessionName('chief:scope-self-update-relay')}.stream`),
+      `${heldWebSockets.port}\n`,
+    );
+    process.env.AGENT_BROWSER_SOCKET_DIR = browserSocketDir;
+
+    const browserReadyFile = join(home, 'browser-action-ready');
+    const browserReleaseFile = join(home, 'browser-action-release');
+    const fakeBrowserBinary = join(home, 'fake-agent-browser');
+    writeFileSync(
+      fakeBrowserBinary,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(browserReadyFile)}, 'ready');
+setInterval(() => {
+  if (fs.existsSync(${JSON.stringify(browserReleaseFile)})) process.exit(0);
+}, 10);
+`,
+    );
+    chmodSync(fakeBrowserBinary, 0o700);
+    process.env.AGENT_BROWSER_BINARY = fakeBrowserBinary;
+
+    const screenId = 'a'.repeat(64);
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const fetchImpl = selfUpdateFeedFetch({
+      archive,
+      meta,
+      presence: () => Response.json({ ok: true, update: { targetVersion: '0.3.0' } }),
+      stream: (signal) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(
+              encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            );
+            controller.enqueue(
+              encoder.encode(
+                sseFrame({
+                  type: 'computer.screen',
+                  channel: {
+                    id: screenId,
+                    computerId: 'computer-1',
+                    scopeKey,
+                    generation: 1,
+                    kind: 'view',
+                    surface: 'browser',
+                    expiresAt: Date.now() + 60_000,
+                    controlLeaseId: null,
+                    controlFence: 0,
+                  },
+                }),
+              ),
+            );
+            signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      },
+    });
+
+    let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
+    try {
+      const paths = statePaths(home, join(home, 'workspaces'));
+      const options = foregroundRunnerOptions({
+        config: testConfig(home),
+        paths,
+        logger: noopLogger(),
+        signal: new AbortController().signal,
+        probeCapabilities: async () => ({}),
+        fetchImpl,
+      });
+      runner = await connectOarMachineRunner({
+        ...options,
+        fetchImpl,
+        worker: {
+          ...options.worker,
+          adapter: { ...options.worker?.adapter, createClient: () => manualSessionClient([]) },
+        },
+      });
+
+      await vi.waitFor(
+        () => {
+          expect(heldWebSockets.count('/?pacing=')).toBe(1);
+          expect(heldWebSockets.count(`/api/machine/computer-screen/${screenId}`)).toBe(1);
+        },
+        { timeout: 5_000, interval: 10 },
+      );
+      await vi.waitFor(() => expect(options.release.autoUpdate().state).toBe('waiting-idle'), {
+        timeout: 5_000,
+        interval: 10,
+      });
+
+      await options.selfUpdate!.updater.tickDrain();
+      expect(runner.selfUpdateExitCode).toBeNull();
+      expect(readSelfUpdateState(home).pending).toBeNull();
+
+      streamController?.enqueue(
+        encoder.encode(
+          sseFrame({
+            type: 'browser.action',
+            requestId: '0c6f1d28-0000-4000-8000-000000000001',
+            scopeKey,
+            action: { action: 'reload' },
+          }),
+        ),
+      );
+      await vi.waitFor(() => expect(existsSync(browserReadyFile)).toBe(true), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      heldWebSockets.closePath(`/api/machine/computer-screen/${screenId}`);
+      await vi.waitFor(
+        () => expect(heldWebSockets.count(`/api/machine/computer-screen/${screenId}`)).toBe(0),
+        { timeout: 5_000, interval: 10 },
+      );
+      await options.selfUpdate!.updater.tickDrain();
+      expect(runner.selfUpdateExitCode).toBeNull();
+      expect(readSelfUpdateState(home).pending).toBeNull();
+
+      writeFileSync(browserReleaseFile, 'release');
+      await vi.waitFor(() => expect(runner?.selfUpdateExitCode).toBe(75), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      expect(readSelfUpdateState(home).pending).toBe('0.3.0');
+    } finally {
+      writeFileSync(browserReleaseFile, 'release');
+      if (runner !== undefined) await runner.dispose();
+      if (previousSocketDir === undefined) delete process.env.AGENT_BROWSER_SOCKET_DIR;
+      else process.env.AGENT_BROWSER_SOCKET_DIR = previousSocketDir;
+      if (previousBrowserBinary === undefined) delete process.env.AGENT_BROWSER_BINARY;
+      else process.env.AGENT_BROWSER_BINARY = previousBrowserBinary;
+      await heldWebSockets.close();
+      restoreEnv();
+    }
+  }, 20_000);
+
   test('dispose during waiting-idle does not start additional worker sessions', async () => {
     const home = testTempDir('oar-cli-update-shutdown-');
     writeMachine(home);
@@ -1020,11 +1246,30 @@ describe('foreground runner self-update drain wiring', () => {
     const restoreEnv = useManagedInstallEnv(home);
     const sessions: InstantOarSession[] = [];
     let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let notifyOfflineRequested: (() => void) | undefined;
+    let releaseOffline: ((response: Response) => void) | undefined;
+    const offlineRequested = new Promise<void>((resolve) => {
+      notifyOfflineRequested = resolve;
+    });
+    const offlineResponse = new Promise<Response>((resolve) => {
+      releaseOffline = resolve;
+    });
+    let notifySecondSessionOpened: (() => void) | undefined;
+    const secondSessionOpened = new Promise<void>((resolve) => {
+      notifySecondSessionOpened = resolve;
+    });
     const encoder = new TextEncoder();
+    const enqueueEvent = (event: unknown) => {
+      streamController?.enqueue(encoder.encode(sseFrame(event)));
+    };
     const fetchImpl = selfUpdateFeedFetch({
       archive,
       meta,
       presence: () => Response.json({ ok: true, update: { targetVersion: '0.3.0' } }),
+      offline: () => {
+        notifyOfflineRequested?.();
+        return offlineResponse;
+      },
       stream: (signal) => {
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -1058,7 +1303,15 @@ describe('foreground runner self-update drain wiring', () => {
         probeCapabilities: async () => ({}),
         fetchImpl,
       });
-      const client = manualSessionClient(sessions);
+      const baseClient = manualSessionClient(sessions);
+      const client: OarRuntimeClient = {
+        ...baseClient,
+        openSession: async (...args: Parameters<OarRuntimeClient['openSession']>) => {
+          const session = await baseClient.openSession(...args);
+          if (sessions.length === 2) notifySecondSessionOpened?.();
+          return session;
+        },
+      };
       runner = await connectOarMachineRunner({
         ...options,
         fetchImpl,
@@ -1072,17 +1325,26 @@ describe('foreground runner self-update drain wiring', () => {
         interval: 10,
       });
 
-      streamController?.enqueue(
-        encoder.encode(sseFrame(workerEvent('session-shutdown-race', 'client-shutdown'))),
-      );
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      const beforeDispose = sessions.length;
+      enqueueEvent(workerEvent('session-before-dispose', 'client-before-dispose'));
+      await vi.waitFor(() => expect(sessions).toHaveLength(1), {
+        timeout: 5_000,
+        interval: 10,
+      });
+
       const disposing = runner.dispose();
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      expect(sessions).toHaveLength(beforeDispose);
-      for (const session of sessions) session.complete();
-      await disposing;
+      await offlineRequested;
+      enqueueEvent(workerEvent('session-after-dispose', 'client-after-dispose'));
+      releaseOffline?.(Response.json({ applied: true }));
+      sessions[0]?.complete();
+
+      const outcome = await Promise.race([
+        secondSessionOpened.then(() => 'opened' as const),
+        disposing.then(() => 'disposed' as const),
+      ]);
+      expect(outcome).toBe('disposed');
+      expect(sessions).toHaveLength(1);
     } finally {
+      releaseOffline?.(Response.json({ applied: true }));
       await disposeAndFinishSessions(runner, sessions);
       restoreEnv();
     }

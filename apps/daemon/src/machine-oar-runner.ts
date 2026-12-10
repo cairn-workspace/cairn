@@ -417,12 +417,21 @@ export async function connectOarMachineRunner(
     }
   };
 
+  let runnerDisposeStarted = false;
+  const disposedWorkerResult = {
+    status: 'failed' as const,
+    runtimeSessionId: null,
+    unackedRecords: [],
+    error: 'the runner is shutting down',
+  };
   const innerRunSession = options.worker?.runSession ?? runOarWorkerSession;
   const guardedRunSession: NonNullable<OarWorkerMachineStreamOptions['runSession']> = async (
     event,
     ctx,
   ) => {
+    if (runnerDisposeStarted) return disposedWorkerResult;
     const disk = await diskGuard.check();
+    if (runnerDisposeStarted) return disposedWorkerResult;
     if (disk.blocked) {
       options.logger.machine(
         `refusing OAR worker ${event.sessionId}: workspace disk ${disk.freeMb} MB is below floor ${disk.floorMb} MB`,
@@ -442,6 +451,8 @@ export async function connectOarMachineRunner(
     }
   };
 
+  let activeScreenRelays = 0;
+  let activeBrowserActions = 0;
   const stream = startOarWorkerMachineStream({
     client: authenticated.client,
     signal: options.signal,
@@ -460,54 +471,87 @@ export async function connectOarMachineRunner(
       stopPresenceTimer();
     },
     onComputerScreen: async (channel) => {
-      const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
-      const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
-      const conn = await connectAgentBrowserScreen({
-        scopeKey: channel.scopeKey,
-        kind: channel.kind,
-        signal: options.signal,
-      });
-      const ws = new WebSocket(wsUrl, {
-        protocols: ['binary'],
-        headers: { Authorization: authenticated.authHeader() },
-      });
-      ws.binaryType = 'arraybuffer';
-      ws.addEventListener('open', () => {
-        conn.stream.on('data', (chunk: Buffer | string) => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
-          }
+      activeScreenRelays += 1;
+      let relayFinished = false;
+      const finishRelay = () => {
+        if (relayFinished) return;
+        relayFinished = true;
+        activeScreenRelays -= 1;
+      };
+      let conn: Awaited<ReturnType<typeof connectAgentBrowserScreen>> | undefined;
+      try {
+        const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
+        const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
+        conn = await connectAgentBrowserScreen({
+          scopeKey: channel.scopeKey,
+          kind: channel.kind,
+          signal: options.signal,
         });
-        conn.stream.once('end', () => ws.close());
-        conn.stream.once('close', () => ws.close());
-      });
-      ws.addEventListener('message', (ev) => {
-        const data = typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data as ArrayBuffer);
-        conn.stream.write(data);
-      });
-      ws.addEventListener('close', () => void conn.close());
-      ws.addEventListener('error', () => void conn.close());
+        const liveConn = conn;
+        const ws = new WebSocket(wsUrl, {
+          protocols: ['binary'],
+          headers: { Authorization: authenticated.authHeader() },
+        });
+        ws.binaryType = 'arraybuffer';
+        const closeWebSocket = () => {
+          try {
+            ws.close();
+          } catch {}
+          finishRelay();
+        };
+        liveConn.stream.once('end', closeWebSocket);
+        liveConn.stream.once('close', closeWebSocket);
+        liveConn.stream.once('error', closeWebSocket);
+        ws.addEventListener('open', () => {
+          liveConn.stream.on('data', (chunk: Buffer | string) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
+            }
+          });
+        });
+        ws.addEventListener('message', (ev) => {
+          const data = typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data as ArrayBuffer);
+          liveConn.stream.write(data);
+        });
+        ws.addEventListener('close', () => {
+          void liveConn.close();
+          finishRelay();
+        });
+        ws.addEventListener('error', () => {
+          void liveConn.close();
+          finishRelay();
+        });
+      } catch (error) {
+        if (conn !== undefined) void conn.close();
+        finishRelay();
+        throw error;
+      }
     },
     onBrowserAction: async (event) => {
-      const browserManaged = createAgentBrowserManaged();
-      const chromeManaged = createChromeManaged();
-      const bin =
-        process.env.AGENT_BROWSER_BINARY ?? browserManaged.current()?.binPath ?? 'agent-browser';
-      const chrome =
-        process.env.AGENT_BROWSER_EXECUTABLE_PATH ??
-        chromeManaged.current()?.binPath ??
-        (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
-      const install: AgentBrowserInstall = {
-        binary: bin,
-        chrome,
-        profilesRoot: join(options.paths.home, 'browser-profiles'),
-      };
-      await runAgentBrowserAction(event.action, {
-        session: agentBrowserScopeOfScreen(event.scopeKey),
-        install,
-        cairnOrigins: [authenticated.serverUrl],
-        signal: options.signal,
-      });
+      activeBrowserActions += 1;
+      try {
+        const browserManaged = createAgentBrowserManaged();
+        const chromeManaged = createChromeManaged();
+        const bin =
+          process.env.AGENT_BROWSER_BINARY ?? browserManaged.current()?.binPath ?? 'agent-browser';
+        const chrome =
+          process.env.AGENT_BROWSER_EXECUTABLE_PATH ??
+          chromeManaged.current()?.binPath ??
+          (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
+        const install: AgentBrowserInstall = {
+          binary: bin,
+          chrome,
+          profilesRoot: join(options.paths.home, 'browser-profiles'),
+        };
+        await runAgentBrowserAction(event.action, {
+          session: agentBrowserScopeOfScreen(event.scopeKey),
+          install,
+          cairnOrigins: [authenticated.serverUrl],
+          signal: options.signal,
+        });
+      } finally {
+        activeBrowserActions -= 1;
+      }
     },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
@@ -532,11 +576,16 @@ export async function connectOarMachineRunner(
   let selfUpdateExitCode: number | null = null;
   if (options.selfUpdate !== undefined) {
     options.selfUpdate.wireControls({
-      isIdle: () => stream.dispatcher.inFlightCount === 0,
+      isIdle: () =>
+        stream.dispatcher.inFlightCount === 0 &&
+        activeScreenRelays === 0 &&
+        activeBrowserActions === 0,
       pauseClaims: () => undefined,
       resumeClaims: () => undefined,
       exitForSwap: (code) => {
         selfUpdateExitCode = code;
+        // runner.dispose() posts the best-effort offline report immediately after runner.done;
+        // starting stream disposal here is what lets the process reach exit 75 promptly.
         void stream.dispose();
       },
       onStateChange: () => {
@@ -563,11 +612,12 @@ export async function connectOarMachineRunner(
     },
     dispose() {
       disposing ??= (async () => {
+        runnerDisposeStarted = true;
         const connectionId = serverShutdown ? undefined : activeConnectionId;
         activeConnectionId = undefined;
         stopPresenceTimer();
-        // Notify offline before stream.dispose() aborts and triggers stopAccess(), so the
-        // minted bearer token is still valid and the machine transitions offline right away.
+        // Notify offline before stream.dispose() during normal shutdown so the machine
+        // transitions offline right away.
         if (selfUpdateExitCode === null) options.selfUpdate?.updater.stop();
         if (connectionId !== undefined) {
           await authenticated.client
