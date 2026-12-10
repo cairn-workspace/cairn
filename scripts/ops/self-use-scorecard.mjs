@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,38 +44,44 @@ function parseCli(argv) {
   return { ...opts, sinceMs: since, untilMs: until };
 }
 
-const workDir = mkdtempSync(join(tmpdir(), 'self-use-scorecard-'));
-let fileCounter = 0;
-
-function apiGet(target, path) {
-  const out = join(workDir, `r${fileCounter++}.json`);
-  const fd = openSync(out, 'w');
-  return new Promise((resolveCall, reject) => {
-    const child = spawn(
-      process.execPath,
-      [join(REPO_ROOT, 'scripts/ops/agent-passage.mjs'), 'api', '--target', target, 'GET', path],
-      { cwd: REPO_ROOT, stdio: ['ignore', fd, 'pipe'] },
-    );
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk;
+/**
+ * Production reads go through `agent-passage.mjs api`, the only reader of the owner token.
+ * `get` resolves the response body and rejects on any non-200 status.
+ */
+function createApi(target) {
+  const workDir = mkdtempSync(join(tmpdir(), 'self-use-scorecard-'));
+  let fileCounter = 0;
+  const get = (path) => {
+    const out = join(workDir, `r${fileCounter++}.json`);
+    const fd = openSync(out, 'w');
+    return new Promise((resolveCall, reject) => {
+      const child = spawn(
+        process.execPath,
+        [join(REPO_ROOT, 'scripts/ops/agent-passage.mjs'), 'api', '--target', target, 'GET', path],
+        { cwd: REPO_ROOT, stdio: ['ignore', fd, 'pipe'] },
+      );
+      let stderr = '';
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk;
+      });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        closeSync(fd);
+        try {
+          const report = JSON.parse(readFileSync(out, 'utf8'));
+          rmSync(out, { force: true });
+          if (code !== 0 || report.status !== 200) {
+            reject(new Error(`GET ${path} failed (exit ${code}, status ${report.status ?? '?'})`));
+          } else resolveCall(report.data);
+        } catch {
+          reject(
+            new Error(`GET ${path} failed (exit ${code}): ${redactString(stderr).slice(0, 200)}`),
+          );
+        }
+      });
     });
-    child.on('error', reject);
-    child.on('close', (code) => {
-      closeSync(fd);
-      try {
-        const report = JSON.parse(readFileSync(out, 'utf8'));
-        rmSync(out, { force: true });
-        if (code !== 0 || report.status !== 200) {
-          reject(new Error(`GET ${path} failed (exit ${code}, status ${report.status ?? '?'})`));
-        } else resolveCall(report.data);
-      } catch {
-        reject(
-          new Error(`GET ${path} failed (exit ${code}): ${redactString(stderr).slice(0, 200)}`),
-        );
-      }
-    });
-  });
+  };
+  return { get, close: () => rmSync(workDir, { recursive: true, force: true }) };
 }
 
 async function mapPool(items, fn) {
@@ -109,12 +115,12 @@ function countBy(items, keyOf) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }
 
-async function listRunsInWindow(opts) {
+async function listRunsInWindow(opts, api) {
   const rows = [];
   let before = null;
   for (;;) {
     const query = `limit=50${before === null ? '' : `&before=${encodeURIComponent(before)}`}`;
-    const page = await apiGet(opts.target, `/api/teams/${opts.team}/runs?${query}`);
+    const page = await api.get(`/api/teams/${opts.team}/runs?${query}`);
     for (const row of page.runs)
       if (row.at >= opts.sinceMs && row.at < opts.untilMs) rows.push(row);
     const last = page.runs.at(-1);
@@ -152,16 +158,16 @@ function longestStreaks(taskRuns) {
   return result.filter((entry) => entry.streak > 0).sort((a, b) => b.streak - a.streak);
 }
 
-async function collect(opts) {
-  const rows = await listRunsInWindow(opts);
+export async function collect(opts, api) {
+  const rows = await listRunsInWindow(opts, api);
   const taskRows = rows.filter((row) => row.kind === 'task');
   const coordRows = rows.filter((row) => row.kind === 'coordinator');
-  const fetchTrace = (row) => apiGet(opts.target, `/api/teams/${opts.team}/runs/${row.id}`);
+  const fetchTrace = (row) => api.get(`/api/teams/${opts.team}/runs/${row.id}`);
 
   const taskRuns = await mapPool(taskRows, async (row) => {
     const [trace, steps] = await Promise.all([
       fetchTrace(row),
-      apiGet(opts.target, `/api/builds/${row.id}/steps`),
+      api.get(`/api/builds/${row.id}/steps`),
     ]);
     return {
       id: row.id,
@@ -182,15 +188,12 @@ async function collect(opts) {
   return { taskRuns, coordRuns };
 }
 
-async function waitingWithoutReason(opts) {
-  const { entries } = await apiGet(
-    opts.target,
-    `/api/tasks?teamId=${encodeURIComponent(opts.team)}`,
-  );
+export async function waitingWithoutReason(opts, api) {
+  const { entries } = await api.get(`/api/tasks?teamId=${encodeURIComponent(opts.team)}`);
   const checked = await mapPool(
     entries.filter((entry) => entry.latestBuildId && entry.archivedAt == null),
     async (entry) => {
-      const steps = await apiGet(opts.target, `/api/builds/${entry.latestBuildId}/steps`);
+      const steps = await api.get(`/api/builds/${entry.latestBuildId}/steps`);
       const waiting = steps.some((s) => s.status === 'pending' || s.status === 'waiting_quota');
       if (!waiting) return null;
       const hasReason =
@@ -208,7 +211,7 @@ async function waitingWithoutReason(opts) {
   };
 }
 
-function summarize(opts, { taskRuns, coordRuns }, waiting) {
+export function summarize(opts, { taskRuns, coordRuns }, waiting) {
   const done = taskRuns.filter((run) => run.status === 'done').length;
   const failed = taskRuns.filter((run) => run.status === 'failed').length;
   const stopped = taskRuns.filter((run) => run.status === 'stopped').length;
@@ -268,7 +271,7 @@ function summarize(opts, { taskRuns, coordRuns }, waiting) {
 const pct = (value) => (value === null ? 'n/a' : `${(value * 100).toFixed(1)}%`);
 const minutes = (ms) => (ms === null ? 'n/a' : `${(ms / 60_000).toFixed(1)}m`);
 
-function printHuman(s) {
+export function printHuman(s) {
   const t = s.taskRuns;
   console.log(`window ${s.window.since} .. ${s.window.until} (target ${s.target})`);
   console.log(
@@ -302,9 +305,10 @@ function printHuman(s) {
 
 async function main() {
   const opts = parseCli(process.argv.slice(2));
+  const api = createApi(opts.target);
   try {
-    const data = await collect(opts);
-    const waiting = await waitingWithoutReason(opts);
+    const data = await collect(opts, api);
+    const waiting = await waitingWithoutReason(opts, api);
     const summary = {
       ...summarize(opts, data, waiting),
       acceptanceEvals: evalSection(readEvalHistory(opts.evals)),
@@ -312,11 +316,13 @@ async function main() {
     if (opts.json) console.log(JSON.stringify(summary, null, 2));
     else printHuman(summary);
   } finally {
-    rmSync(workDir, { recursive: true, force: true });
+    api.close();
   }
 }
 
-main().catch((err) => {
-  console.error(redactString(err?.message ?? String(err)));
-  process.exit(1);
-});
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  main().catch((err) => {
+    console.error(redactString(err?.message ?? String(err)));
+    process.exit(1);
+  });
+}
