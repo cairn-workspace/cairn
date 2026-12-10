@@ -19,6 +19,7 @@ import {
   type OarSessionKind,
   type OarSessionStatus,
   type RecordStream,
+  type RunUsage,
   redactSecrets,
   STREAM_RECORD_FORMAT_VERSION,
   type StreamAppendRequest,
@@ -37,19 +38,28 @@ import {
   streamReadRequestSchema,
   streamReadResponseSchema,
 } from '@cairn/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { session, streamCheckpoint } from '../db/schema.js';
+import { session, streamCheckpoint, tokenUsage } from '../db/schema.js';
 import type { Db } from '../db/types.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { extractRecordUsage } from './run-timeline-shared.js';
 
 type SessionRow = typeof session.$inferSelect;
+
+type WorkerTokenCounts = Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
+
+interface WorkerUsageFoldState {
+  model: string | null;
+  cumulativeByEpoch: Record<string, WorkerTokenCounts>;
+}
 
 interface StreamPosition {
   cursors: Record<string, number>;
   fingerprints: Map<string, string>;
   maxGlobalSeq: number;
   fileFingerprint: StreamFileFingerprint | null;
+  workerUsage: WorkerUsageFoldState;
 }
 
 interface StreamFileFingerprint {
@@ -262,6 +272,66 @@ function fingerprintFrame(input: { at: number; kind: string; payload: unknown })
   return createHash('sha256')
     .update(stableJson({ at: input.at, kind: input.kind, payload: input.payload }))
     .digest('hex');
+}
+
+function lifecycleModelOf(record: StreamFileRecord): string | null {
+  if (
+    record.kind !== 'lifecycle' ||
+    record.payload === null ||
+    typeof record.payload !== 'object' ||
+    Array.isArray(record.payload)
+  ) {
+    return null;
+  }
+  const payload = record.payload as Record<string, unknown>;
+  if (payload.event !== 'model' || typeof payload.model !== 'string') return null;
+  const model = payload.model.trim();
+  return model === '' ? null : model;
+}
+
+function consumeWorkerUsageRecord(
+  state: WorkerUsageFoldState,
+  record: StreamFileRecord,
+): { model: string | null; tokens: WorkerTokenCounts } | null {
+  const usage = record.kind === 'usage' ? extractRecordUsage(record) : null;
+  const model = usage?.model ?? lifecycleModelOf(record);
+  if (model !== null) state.model = model;
+  if (usage === null) return null;
+
+  let delta: WorkerTokenCounts | null = null;
+  if (usage.cumulative !== null) {
+    const total = usage.cumulative;
+    const key = String(record.runEpoch);
+    const previous = state.cumulativeByEpoch[key] ?? {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    };
+    delta = {
+      input: total.input >= previous.input ? total.input - previous.input : total.input,
+      output: total.output >= previous.output ? total.output - previous.output : total.output,
+      cacheRead:
+        total.cacheRead >= previous.cacheRead
+          ? total.cacheRead - previous.cacheRead
+          : total.cacheRead,
+      cacheWrite:
+        total.cacheWrite >= previous.cacheWrite
+          ? total.cacheWrite - previous.cacheWrite
+          : total.cacheWrite,
+    };
+    state.cumulativeByEpoch[key] = total;
+  } else if (usage.perCall !== null) {
+    delta = usage.perCall;
+  }
+
+  if (
+    delta === null ||
+    (delta.input === 0 && delta.output === 0 && delta.cacheRead === 0 && delta.cacheWrite === 0)
+  ) {
+    return null;
+  }
+  return { model: state.model, tokens: delta };
 }
 
 export const OAR_OPENING_TIMEOUT_MS = 60_000;
@@ -631,6 +701,13 @@ export class OarStreamStore implements RecordStream {
       }
       position.cursors[key] = cursor;
       position.maxGlobalSeq = accepted[accepted.length - 1]?.globalSeq ?? position.maxGlobalSeq;
+      if (row.kind === 'worker') {
+        for (const record of accepted) {
+          const folded = consumeWorkerUsageRecord(position.workerUsage, record);
+          if (folded === null) continue;
+          this.upsertWorkerTokenUsage(row.id, folded.model ?? row.runtime, folded.tokens);
+        }
+      }
       this.deps.db
         .update(session)
         .set({
@@ -655,6 +732,29 @@ export class OarStreamStore implements RecordStream {
       duplicates,
       lastGlobalSeq: position.maxGlobalSeq,
     });
+  }
+
+  private upsertWorkerTokenUsage(buildId: string, model: string, tokens: WorkerTokenCounts): void {
+    this.deps.db
+      .insert(tokenUsage)
+      .values({
+        buildId,
+        model,
+        input: tokens.input,
+        output: tokens.output,
+        cacheRead: tokens.cacheRead,
+        cacheWrite: tokens.cacheWrite,
+      })
+      .onConflictDoUpdate({
+        target: [tokenUsage.buildId, tokenUsage.model],
+        set: {
+          input: sql`${tokenUsage.input} + ${tokens.input}`,
+          output: sql`${tokenUsage.output} + ${tokens.output}`,
+          cacheRead: sql`${tokenUsage.cacheRead} + ${tokens.cacheRead}`,
+          cacheWrite: sql`${tokenUsage.cacheWrite} + ${tokens.cacheWrite}`,
+        },
+      })
+      .run();
   }
 
   async read(rawInput: StreamReadRequest): Promise<StreamReadResponse> {
@@ -823,6 +923,7 @@ export class OarStreamStore implements RecordStream {
       fingerprints: new Map(),
       maxGlobalSeq: 0,
       fileFingerprint: statFingerprint(path),
+      workerUsage: { model: null, cumulativeByEpoch: {} },
     };
     for (const record of records) {
       const key = String(record.runEpoch);
@@ -838,6 +939,7 @@ export class OarStreamStore implements RecordStream {
         fingerprintFrame({ at: record.at, kind: record.kind, payload: record.payload }),
       );
       position.maxGlobalSeq = record.globalSeq;
+      if (row.kind === 'worker') consumeWorkerUsageRecord(position.workerUsage, record);
     }
     this.positions.set(row.id, position);
     return position;
