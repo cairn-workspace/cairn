@@ -1,21 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CHECKOUT="$HOME/cairn-eval/repo"
-UNITS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/systemd"
+OPS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UNITS_SRC="$OPS_SRC/systemd"
 UNITS_DST="$HOME/.config/systemd/user"
 ENV_FILE="$HOME/.config/cairn/self-use-acceptance.env"
-ORIGIN="$(git -C "$(dirname "${BASH_SOURCE[0]}")" remote get-url origin)"
 
 [ -f "$ENV_FILE" ] || { echo "missing $ENV_FILE (the provider key for the weekly run)" >&2; exit 2; }
 
-if [ ! -d "$CHECKOUT/.git" ]; then
-  mkdir -p "$(dirname "$CHECKOUT")"
-  git clone --quiet "$ORIGIN" "$CHECKOUT"
-fi
-git -C "$CHECKOUT" fetch --quiet origin main
-git -C "$CHECKOUT" checkout --quiet --detach origin/main
-pnpm --dir "$CHECKOUT" install --frozen-lockfile --reporter=silent
+mkdir -p "$HOME/cairn-eval"
+install -m 0755 "$OPS_SRC/eval-checkout.sh" "$HOME/cairn-eval/eval-checkout.sh"
+"$HOME/cairn-eval/eval-checkout.sh" --install
 
 mkdir -p "$UNITS_DST"
 for unit in cairn-self-use-scorecard.service cairn-self-use-scorecard.timer \

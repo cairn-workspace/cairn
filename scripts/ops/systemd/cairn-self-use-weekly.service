@@ -5,13 +5,11 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/cairn-eval/repo
+WorkingDirectory=-%h/cairn-eval/repo
 EnvironmentFile=%h/.config/cairn/self-use-acceptance.env
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=SELF_USE_WEEKLY_BUDGET_USD=6
-ExecStartPre=/usr/bin/git -C %h/cairn-eval/repo fetch --quiet origin main
-ExecStartPre=/usr/bin/git -C %h/cairn-eval/repo checkout --quiet --detach origin/main
-ExecStartPre=/usr/local/bin/pnpm --dir %h/cairn-eval/repo install --frozen-lockfile --reporter=silent
+ExecStartPre=%h/cairn-eval/eval-checkout.sh --install
 ExecStart=/usr/local/bin/pnpm --dir %h/cairn-eval/repo/eval run eval:self-use-weekly
 TimeoutStartSec=3h
 UMask=0077
