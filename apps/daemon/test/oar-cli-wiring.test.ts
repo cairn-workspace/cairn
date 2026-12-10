@@ -1,4 +1,6 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   ControlOutcome,
@@ -15,6 +17,7 @@ import {
   parseReportedCapabilities,
   RUNNER_PROTOCOL_VERSION,
   runnerOutOfWindow,
+  runnerPlatformKey,
   type StreamAppendRequest,
 } from '@cairn/shared';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -31,6 +34,7 @@ import {
   runOarWorkerSession,
 } from '../src/runtime/oar/worker-adapter.js';
 import type { WorkerPersistedState } from '../src/runtime/oar/worker-lifecycle.js';
+import { readSelfUpdateState } from '../src/self-update.js';
 import { statePaths } from '../src/state.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -41,9 +45,12 @@ class InstantOarSession implements OarRuntimeSession {
   disposed = false;
   private observer: ((record: RawEvent) => void) | undefined;
   private nextSeq = 0;
+  private readonly autoComplete: boolean;
+  private terminalEmitted = false;
 
-  constructor(id: string) {
+  constructor(id: string, opts: { autoComplete?: boolean } = {}) {
     this.id = id;
+    this.autoComplete = opts.autoComplete ?? true;
   }
 
   rawEvents(observer: (record: RawEvent) => void): () => void {
@@ -76,6 +83,13 @@ class InstantOarSession implements OarRuntimeSession {
       body: { kind: 'accepted' },
     };
     this.observer?.(response);
+    if (this.autoComplete) this.complete();
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+  }
+
+  complete(): void {
+    if (this.terminalEmitted) return;
+    this.terminalEmitted = true;
     const frame: Frame = {
       sessionId: this.id,
       agentPath: [],
@@ -89,7 +103,6 @@ class InstantOarSession implements OarRuntimeSession {
       },
     };
     this.observer?.(frame);
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
   }
 
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
@@ -526,7 +539,7 @@ describe('foreground runner presence', () => {
     expect(reported).toMatchObject({
       runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
       runnerReleaseVersion: '0.1.1300',
-      runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'blocked' },
+      runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'desktop-bundled' },
       osPlatform: osPlatformOf(process.platform),
       antigravity: { installed: true, version: '1.5.27', authenticated: true, source: 'local' },
       codexLogin: { state: 'absent' },
@@ -539,7 +552,7 @@ describe('foreground runner presence', () => {
     expect(runnerOutOfWindow(parsed, MIN_SUPPORTED_RUNNER_PROTOCOL)).toBe(false);
   });
 
-  test('reports runnerAutoUpdate.supported=false even on a managed-looking install', async () => {
+  test('reports runnerAutoUpdate.supported=true on a managed-looking install', async () => {
     const home = testTempDir('oar-cli-presence-managed-');
     writeFileSync(
       join(home, 'machine.json'),
@@ -620,9 +633,8 @@ describe('foreground runner presence', () => {
       }
 
       expect(presenceBodies[0]?.capabilities?.runnerAutoUpdate).toEqual({
-        supported: false,
-        state: 'unsupported',
-        reason: 'blocked',
+        supported: true,
+        state: 'idle',
       });
     } finally {
       if (prevVitest === undefined) delete process.env.VITEST;
@@ -642,4 +654,279 @@ describe('foreground runner presence', () => {
       if (prevArgv1 !== undefined) process.argv[1] = prevArgv1;
     }
   });
+});
+
+function createTarGz(sourceDir: string, outPath: string): { sha256: string; size: number } {
+  execFileSync('tar', ['-C', sourceDir, '-czf', outPath, '.']);
+  const bytes = readFileSync(outPath);
+  return { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.byteLength };
+}
+
+function fakeSessionRecord(input: {
+  sessionId: string;
+  status: string;
+  runtimeSessionId?: string | null;
+  nextGlobalSeq?: number;
+}) {
+  return {
+    session: {
+      id: input.sessionId,
+      teamId: 'team-1',
+      kind: 'worker',
+      runtime: 'antigravity',
+      runtimeSessionId: input.runtimeSessionId ?? null,
+      machineId: 'machine-1',
+      status: input.status,
+      runEpoch: 1,
+      nextGlobalSeq: Math.max(1, input.nextGlobalSeq ?? 1),
+      epochCursors: {},
+      checkpointEveryRecords: 100,
+      disposeAfterIdleMs: null,
+      createdAt: 1,
+      updatedAt: 1,
+      closedAt: null,
+    },
+  };
+}
+
+describe('foreground runner self-update drain wiring', () => {
+  test('a presence update offer pauses new claims, waits for the active worker, persists its disposed snapshot, and exits 75', async () => {
+    const home = testTempDir('oar-cli-self-update-drain-');
+    const sessionId = 'session-self-update-drain';
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: 'http://server' })}\n`,
+    );
+
+    const pkgSrc = testTempDir('oar-cli-self-update-pkg-');
+    mkdirSync(join(pkgSrc, 'dist'), { recursive: true });
+    writeFileSync(
+      join(pkgSrc, 'dist', 'cli.mjs'),
+      'if (process.argv.includes("--version")) { console.log("0.3.0"); process.exit(0); }\n',
+    );
+    const archive = join(home, 'runner.tar.gz');
+    const meta = createTarGz(pkgSrc, archive);
+
+    const previous = {
+      vitest: process.env.VITEST,
+      nodeEnv: process.env.NODE_ENV,
+      desktop: process.env.CAIRN_DESKTOP_BUNDLED,
+      docker: process.env.CAIRN_DOCKER,
+      readOnly: process.env.CAIRN_RUNNER_READ_ONLY,
+      writable: process.env.CAIRN_SELF_UPDATE_WRITABLE,
+      release: process.env.CAIRN_RUNNER_RELEASE_VERSION,
+      feed: process.env.CAIRN_UPDATE_FEED_URL,
+      argv1: process.argv[1],
+    };
+    delete process.env.VITEST;
+    process.env.NODE_ENV = 'production';
+    delete process.env.CAIRN_DESKTOP_BUNDLED;
+    delete process.env.CAIRN_DOCKER;
+    delete process.env.CAIRN_RUNNER_READ_ONLY;
+    process.env.CAIRN_SELF_UPDATE_WRITABLE = '1';
+    process.env.CAIRN_RUNNER_RELEASE_VERSION = '0.2.3';
+    process.env.CAIRN_UPDATE_FEED_URL = 'http://feed';
+    process.argv[1] = join(home, 'self-update', 'versions', '0.2.3', 'dist', 'cli.mjs');
+
+    const sessions: InstantOarSession[] = [];
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const encoder = new TextEncoder();
+    const sendStreamEvent = (event: unknown) => {
+      streamController?.enqueue(encoder.encode(sseFrame(event)));
+    };
+    const workerEvent = (id: string, clientMessageId: string) => ({
+      type: 'oar.worker',
+      sessionId: id,
+      runtime: 'antigravity',
+      prompt: `work on ${id}`,
+      cwd: '/tmp/project',
+      runEpoch: 1,
+      clientMessageId,
+    });
+    let globalSeq = 0;
+    const statuses: Array<{ sessionId: string; status: string }> = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'feed') {
+        const key = runnerPlatformKey(process.platform, process.arch);
+        if (url.pathname.endsWith('/runner-latest.json')) {
+          return Response.json({
+            version: '0.3.0',
+            files: {
+              [key]: {
+                name: 'cairn-runner-0.3.0.tar.gz',
+                size: meta.size,
+                sha256: meta.sha256,
+              },
+            },
+          });
+        }
+        if (url.pathname.endsWith('/cairn-runner-0.3.0.tar.gz')) {
+          return new Response(readFileSync(archive), { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      }
+      if (url.pathname.startsWith('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
+      if (url.pathname === '/api/machine/presence') {
+        return Response.json({ ok: true, update: { targetVersion: '0.3.0' } });
+      }
+      if (url.pathname === '/api/machine/offline') return Response.json({ applied: true });
+      if (url.pathname === '/api/machine/stream') {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(
+              encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            );
+            controller.enqueue(encoder.encode(sseFrame(workerEvent(sessionId, 'client-1'))));
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      const appendMatch = /^\/api\/machine\/oar\/sessions\/([^/]+)\/append$/.exec(url.pathname);
+      if (appendMatch !== null) {
+        const body = JSON.parse(String(init?.body)) as {
+          sessionId: string;
+          runEpoch: number;
+          records: unknown[];
+        };
+        globalSeq += body.records.length;
+        return Response.json({
+          sessionId: body.sessionId,
+          runEpoch: body.runEpoch,
+          accepted: body.records.length,
+          duplicates: 0,
+          lastGlobalSeq: globalSeq,
+        });
+      }
+      const statusMatch = /^\/api\/machine\/oar\/sessions\/([^/]+)\/status$/.exec(url.pathname);
+      if (statusMatch !== null) {
+        const body = JSON.parse(String(init?.body)) as {
+          sessionId: string;
+          status: string;
+          runtimeSessionId?: string;
+        };
+        statuses.push({ sessionId: body.sessionId, status: body.status });
+        return Response.json(
+          fakeSessionRecord({
+            sessionId: body.sessionId,
+            status: body.status,
+            runtimeSessionId: body.runtimeSessionId ?? null,
+            nextGlobalSeq: globalSeq + 1,
+          }),
+        );
+      }
+      throw new Error(`unexpected request ${url}`);
+    };
+
+    let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
+    try {
+      const paths = statePaths(home, join(home, 'workspaces'));
+      const options = foregroundRunnerOptions({
+        config: testConfig(home),
+        paths,
+        logger: noopLogger(),
+        signal: new AbortController().signal,
+        probeCapabilities: async () => ({}),
+        fetchImpl,
+      });
+      const client: OarRuntimeClient = {
+        probeInstallation: async () => ({
+          kind: 'available',
+          via: 'executable',
+          command: '/opt/agy',
+          version: '1.5.25',
+        }),
+        openSession: async () => {
+          const session = new InstantOarSession(`native-self-update-${sessions.length + 1}`, {
+            autoComplete: false,
+          });
+          sessions.push(session);
+          return session;
+        },
+      };
+      runner = await connectOarMachineRunner({
+        ...options,
+        fetchImpl,
+        worker: {
+          ...options.worker,
+          adapter: { ...options.worker?.adapter, createClient: () => client },
+        },
+      });
+
+      await vi.waitFor(() => expect(sessions[0]?.promptCalls.length).toBe(1), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      await vi.waitFor(() => expect(options.release.autoUpdate().state).toBe('waiting-idle'), {
+        timeout: 5_000,
+        interval: 10,
+      });
+
+      sendStreamEvent(workerEvent('session-paused-by-update', 'client-2'));
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(sessions).toHaveLength(1);
+      expect(readSelfUpdateState(home).pending).toBeNull();
+
+      sessions[0]?.complete();
+      await vi.waitFor(() => expect(readSelfUpdateState(home).pending).toBe('0.3.0'), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      await vi.waitFor(() => expect(runner?.selfUpdateExitCode).toBe(75), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      await runner.done;
+
+      const snapshotPath = join(
+        home,
+        'oar',
+        'lifecycle',
+        `worker-${encodeURIComponent(sessionId)}.json`,
+      );
+      expect(existsSync(snapshotPath)).toBe(true);
+      expect(JSON.parse(readFileSync(snapshotPath, 'utf8')) as WorkerPersistedState).toMatchObject({
+        sessionId,
+        nativeSessionId: 'native-self-update-1',
+        runEpoch: 1,
+        phase: 'disposed',
+        cleanupPending: false,
+      });
+      expect(statuses).toContainEqual({ sessionId, status: 'active' });
+      expect(statuses).toContainEqual({ sessionId, status: 'completed' });
+      expect(sessions).toHaveLength(1);
+    } finally {
+      for (const session of sessions) session.complete();
+      if (runner !== undefined) await runner.dispose();
+      if (previous.vitest === undefined) delete process.env.VITEST;
+      else process.env.VITEST = previous.vitest;
+      if (previous.nodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous.nodeEnv;
+      if (previous.desktop === undefined) delete process.env.CAIRN_DESKTOP_BUNDLED;
+      else process.env.CAIRN_DESKTOP_BUNDLED = previous.desktop;
+      if (previous.docker === undefined) delete process.env.CAIRN_DOCKER;
+      else process.env.CAIRN_DOCKER = previous.docker;
+      if (previous.readOnly === undefined) delete process.env.CAIRN_RUNNER_READ_ONLY;
+      else process.env.CAIRN_RUNNER_READ_ONLY = previous.readOnly;
+      if (previous.writable === undefined) delete process.env.CAIRN_SELF_UPDATE_WRITABLE;
+      else process.env.CAIRN_SELF_UPDATE_WRITABLE = previous.writable;
+      if (previous.release === undefined) delete process.env.CAIRN_RUNNER_RELEASE_VERSION;
+      else process.env.CAIRN_RUNNER_RELEASE_VERSION = previous.release;
+      if (previous.feed === undefined) delete process.env.CAIRN_UPDATE_FEED_URL;
+      else process.env.CAIRN_UPDATE_FEED_URL = previous.feed;
+      if (previous.argv1 !== undefined) process.argv[1] = previous.argv1;
+    }
+  }, 20_000);
 });

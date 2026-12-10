@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -8,7 +9,9 @@ import {
   readlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -23,6 +26,7 @@ import {
 } from '../src/runtime/oar/worker-lifecycle.js';
 import {
   createRunnerSelfUpdater,
+  readHealthyRecord,
   readSelfUpdateState,
   SELF_UPDATE_EXIT_CODE,
   selfUpdatePaths,
@@ -345,5 +349,143 @@ describe('T2.1 — daemon self-update drains a live OAR session', () => {
       nativeSessionId: 'native-drain-1',
       runEpoch: 1,
     });
+  }, 30_000);
+});
+
+function requestBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => resolve(raw));
+    req.on('error', reject);
+  });
+}
+
+/** The machine-wire surface a booting OAR runner needs, and nothing else. */
+async function startOarOnlyMachineServer(): Promise<{
+  readonly url: string;
+  readonly presenceBodies: unknown[];
+  readonly close: () => Promise<void>;
+}> {
+  const presenceBodies: unknown[] = [];
+  const server = createServer((req, res) => {
+    void (async () => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (req.method === 'POST' && url.pathname === '/api/machine/presence') {
+        presenceBodies.push(JSON.parse(await requestBody(req)) as unknown);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/machine/offline') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ applied: true }));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/api/machine/stream') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(
+          `data: ${JSON.stringify({ type: 'hello', connectionId: `connection-${presenceBodies.length + 1}` })}\n\n`,
+        );
+        // Ending the stream makes the runner reconnect and send another hello/presence pair.
+        res.end();
+        return;
+      }
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('not found');
+    })().catch(() => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('fake server has no port');
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    presenceBodies,
+    close: () =>
+      new Promise((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  };
+}
+
+describe('OAR runner self-update boot confirmation', () => {
+  test('the real runner child boots a pending slot, confirms presence, and the bootstrap promotes it', async () => {
+    const home = tempHome('oar-selfupdate-real-boot-');
+    const version = '0.3.1';
+    const daemonRoot = fileURLToPath(new URL('..', import.meta.url));
+    execFileSync(process.execPath, ['build.mjs'], {
+      cwd: daemonRoot,
+      env: { ...process.env, CAIRN_BUILD_VERSION: version },
+      stdio: 'pipe',
+    });
+    const builtEntry = join(daemonRoot, 'dist', 'cli.mjs');
+    const slotDist = join(selfUpdatePaths(home).versionsDir, version, 'dist');
+    mkdirSync(slotDist, { recursive: true });
+    copyFileSync(builtEntry, join(slotDist, 'cli.mjs'));
+    copyFileSync(join(daemonRoot, 'package.json'), join(slotDist, '..', 'package.json'));
+    writeSelfUpdateState(home, {
+      activeVersion: '0.2.3',
+      previousVersion: null,
+      pending: version,
+      blocked: {},
+      notice: null,
+    });
+
+    const server = await startOarOnlyMachineServer();
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: server.url })}\n`,
+    );
+    const childEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      CAIRN_HOME: home,
+      CAIRN_RUNNER_RELEASE_VERSION: version,
+      CAIRN_SELF_UPDATE_PROBATION_MS: '100',
+      NODE_ENV: 'production',
+    };
+    delete childEnv.VITEST;
+    delete childEnv.CAIRN_DESKTOP_BUNDLED;
+    delete childEnv.CAIRN_DOCKER;
+    delete childEnv.CAIRN_RUNNER_READ_ONLY;
+
+    let stopEmitted = false;
+    const stopBootstrap = () => {
+      if (stopEmitted) return;
+      stopEmitted = true;
+      process.emit('SIGTERM');
+    };
+    try {
+      const bootPromise = runSelfUpdateBootstrap({
+        cairnHome: home,
+        baseEntryPath: builtEntry,
+        baseReleaseVersion: '0.2.3',
+        argv: ['start', '--foreground', '--server', server.url],
+        env: childEnv,
+        preBootTimeoutMs: 4_000,
+      });
+      const healthyStatuses: string[] = [];
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline && readSelfUpdateState(home).activeVersion !== version) {
+        const healthy = readHealthyRecord(home);
+        if (healthy !== null && !healthyStatuses.includes(healthy.status)) {
+          healthyStatuses.push(healthy.status);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      stopBootstrap();
+      expect(await bootPromise).toBe(0);
+      expect(healthyStatuses).toEqual(['booted', 'confirmed']);
+      expect(readSelfUpdateState(home)).toMatchObject({ activeVersion: version, pending: null });
+      expect(server.presenceBodies.length).toBeGreaterThan(0);
+    } finally {
+      stopBootstrap();
+      await server.close();
+    }
   }, 30_000);
 });

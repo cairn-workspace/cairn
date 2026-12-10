@@ -54,6 +54,8 @@ import {
 } from './runtime/oar/worker-adapter.js';
 import {
   classifyRunnerInstall,
+  createRunnerSelfUpdater,
+  type RunnerSelfUpdater,
   readRunnerReleaseVersion,
   readSelfUpdateState,
 } from './self-update.js';
@@ -349,14 +351,20 @@ export interface ForegroundRunnerOptionsInput {
   readonly logger: DaemonLogger;
   readonly signal: AbortSignal;
   readonly probeCapabilities?: OarMachineRunnerOptions['probeCapabilities'];
+  readonly fetchImpl?: typeof fetch;
 }
 
-function runnerRelease(): OarRunnerRelease {
+function runnerRelease(updater: RunnerSelfUpdater): OarRunnerRelease {
   return {
     version: readRunnerReleaseVersion(),
-    // The OAR runner does not act on update offers yet.
-    autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'blocked' }),
+    autoUpdate: () => updater.report(),
   };
+}
+
+function optionalNonNegativeMs(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
 /** Builds the foreground machine-runner options, including the live OAR worker wiring. */
@@ -364,14 +372,43 @@ export function foregroundRunnerOptions(
   input: ForegroundRunnerOptionsInput,
 ): OarMachineRunnerOptions {
   const runner = hostToolsRunnerCommand();
+  let isIdleImpl = () => true;
+  let pauseClaimsImpl = () => {};
+  let resumeClaimsImpl = () => {};
+  let exitForSwapImpl = (_code: number) => {};
+  let onStateChangeImpl = () => {};
+  const probationMs = optionalNonNegativeMs(process.env.CAIRN_SELF_UPDATE_PROBATION_MS);
+  const updater = createRunnerSelfUpdater({
+    cairnHome: input.paths.home,
+    currentVersion: readRunnerReleaseVersion(),
+    isIdle: () => isIdleImpl(),
+    pauseClaims: () => pauseClaimsImpl(),
+    resumeClaims: () => resumeClaimsImpl(),
+    exitForSwap: (code) => exitForSwapImpl(code),
+    onStateChange: () => onStateChangeImpl(),
+    log: (line) => input.logger.machine(line),
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    ...(probationMs !== undefined ? { probationMs } : {}),
+  });
   return {
     config: input.config,
     paths: input.paths,
     logger: input.logger,
     signal: input.signal,
-    release: runnerRelease(),
+    release: runnerRelease(updater),
+    selfUpdate: {
+      updater,
+      wireControls(control) {
+        isIdleImpl = control.isIdle;
+        pauseClaimsImpl = control.pauseClaims;
+        resumeClaimsImpl = control.resumeClaims;
+        exitForSwapImpl = control.exitForSwap;
+        onStateChangeImpl = control.onStateChange;
+      },
+    },
     probeCapabilities:
       input.probeCapabilities ?? createOarPresenceCapabilitiesCollector({ signal: input.signal }),
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
       runnerCommand: runner.command,
@@ -538,6 +575,7 @@ export async function runForeground(opts: StartOptions): Promise<void> {
           `runner online (machineId=${runner.machineId}); streaming ${config.serverUrl}`,
         );
         await Promise.race([done, runner.done]);
+        if (runner.selfUpdateExitCode !== null) process.exitCode = runner.selfUpdateExitCode;
       } else {
         await done;
       }

@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import {
   archOf,
   type MachineCapabilities,
+  type MachineOarWorkerEvent,
+  type MachineOarWorkerInputEvent,
   type MachineWorkspaceDisk,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
@@ -29,10 +31,12 @@ import {
 } from './runtime/oar/presence-capabilities.js';
 import { runOarWorkerSession } from './runtime/oar/worker-adapter.js';
 import {
+  type OarWorkerMachineStreamClient,
   type OarWorkerMachineStreamHandle,
   type OarWorkerMachineStreamOptions,
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
+import type { RunnerSelfUpdater } from './self-update.js';
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { DAEMON_VERSION } from './version.js';
 import { WorkspaceManager } from './workspace.js';
@@ -53,12 +57,27 @@ export interface OarRunnerRelease {
   readonly autoUpdate: () => RunnerAutoUpdateReport;
 }
 
+export interface OarRunnerSelfUpdateControls {
+  readonly isIdle: () => boolean;
+  readonly pauseClaims: () => void;
+  readonly resumeClaims: () => void;
+  readonly exitForSwap: (code: number) => void;
+  readonly onStateChange: () => void;
+}
+
+export interface OarRunnerSelfUpdateWiring {
+  readonly updater: RunnerSelfUpdater;
+  wireControls(control: OarRunnerSelfUpdateControls): void;
+}
+
 export interface OarMachineRunnerOptions {
   readonly config: DaemonConfig;
   readonly paths: StatePaths;
   readonly logger: DaemonLogger;
   readonly signal: AbortSignal;
   readonly release: OarRunnerRelease;
+  /** Foreground self-update wiring; absence keeps presence/reporting custom for tests. */
+  readonly selfUpdate?: OarRunnerSelfUpdateWiring;
   /** Installed agent runtimes (antigravity, codex, devin) and their logins. */
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly fetchImpl?: typeof fetch;
@@ -75,6 +94,8 @@ export interface OarMachineRunnerHandle {
   readonly machineId: string;
   readonly stream: OarWorkerMachineStreamHandle;
   readonly done: Promise<void>;
+  /** Set when the self-updater initiated this shutdown; null for every other stop. */
+  readonly selfUpdateExitCode: number | null;
   dispose(): Promise<void>;
 }
 
@@ -359,7 +380,7 @@ export async function connectOarMachineRunner(
         }
       };
       const [disk, runtimes] = await Promise.all([diskGuard.check(), probeRuntimes()]);
-      await authenticated.client.presence(
+      const presence = await authenticated.client.presence(
         {
           connectionId,
           cliVersion: DAEMON_VERSION,
@@ -369,7 +390,18 @@ export async function connectOarMachineRunner(
         },
         options.signal,
       );
+      const updater = options.selfUpdate?.updater;
+      updater?.markBooted();
+      updater?.recordPresenceResult(true);
+      if (presence.update?.targetVersion !== undefined && updater !== undefined) {
+        void updater
+          .notifyUpdateAvailable(presence.update.targetVersion)
+          .catch((error: unknown) => {
+            options.logger.machine(`self-update offer failed: ${messageOf(error)}`);
+          });
+      }
     } catch (error) {
+      options.selfUpdate?.updater.recordPresenceResult(false);
       if (!options.signal.aborted && !serverShutdown) {
         options.logger.machine(`presence heartbeat failed: ${messageOf(error)}`);
       }
@@ -403,8 +435,36 @@ export async function connectOarMachineRunner(
     }
   };
 
+  let claimsPaused = false;
+  const pausedEvents: Array<MachineOarWorkerEvent | MachineOarWorkerInputEvent> = [];
+  const pausedSessionIds = new Set<string>();
+  const machineStreamClient: OarWorkerMachineStreamClient = {
+    stream: (streamSignal, onEvent, onConnected) =>
+      authenticated.client.stream(
+        streamSignal,
+        (event) => {
+          if (event.type === 'oar.worker' && claimsPaused) {
+            pausedEvents.push(event);
+            pausedSessionIds.add(event.sessionId);
+            return;
+          }
+          if (event.type === 'oar.worker.input' && pausedSessionIds.has(event.sessionId)) {
+            pausedEvents.push(event);
+            return;
+          }
+          onEvent(event);
+        },
+        onConnected,
+      ),
+    appendOarSessionRecords: (sessionId, body) =>
+      authenticated.client.appendOarSessionRecords(sessionId, body),
+    reportOarSessionStatus: (sessionId, body) =>
+      authenticated.client.reportOarSessionStatus(sessionId, body),
+    computerFrames: (callId, body, computerSignal) =>
+      authenticated.client.computerFrames(callId, body, computerSignal),
+  };
   const stream = startOarWorkerMachineStream({
-    client: authenticated.client,
+    client: machineStreamClient,
     signal: options.signal,
     log: (line) => options.logger.wake(line),
     onHello: (connectionId) => {
@@ -490,6 +550,37 @@ export async function connectOarMachineRunner(
       ? { maxBackoffMs: options.worker.maxBackoffMs }
       : {}),
   });
+  let selfUpdateExitCode: number | null = null;
+  if (options.selfUpdate !== undefined) {
+    const enqueueClaim = stream.dispatcher.enqueue.bind(stream.dispatcher);
+    const inputClaim = stream.dispatcher.input.bind(stream.dispatcher);
+    options.selfUpdate.wireControls({
+      isIdle: () => activeSessionIds.size === 0,
+      pauseClaims: () => {
+        claimsPaused = true;
+      },
+      resumeClaims: () => {
+        claimsPaused = false;
+        for (const event of pausedEvents.splice(0)) {
+          try {
+            if (event.type === 'oar.worker') enqueueClaim(event);
+            else inputClaim(event);
+          } catch (error) {
+            options.logger.machine(`OAR worker claim could not resume: ${messageOf(error)}`);
+          }
+        }
+        pausedSessionIds.clear();
+      },
+      exitForSwap: (code) => {
+        selfUpdateExitCode = code;
+        void stream.dispose();
+      },
+      onStateChange: () => {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      },
+    });
+  }
+
   let accessStopped = false;
   const stopAccess = () => {
     stopPresenceTimer();
@@ -503,6 +594,9 @@ export async function connectOarMachineRunner(
     machineId: authenticated.machineId,
     stream,
     done,
+    get selfUpdateExitCode() {
+      return selfUpdateExitCode;
+    },
     dispose() {
       disposing ??= (async () => {
         const connectionId = serverShutdown ? undefined : activeConnectionId;
@@ -510,6 +604,7 @@ export async function connectOarMachineRunner(
         stopPresenceTimer();
         // Notify offline before stream.dispose() aborts and triggers stopAccess(), so the
         // minted bearer token is still valid and the machine transitions offline right away.
+        if (selfUpdateExitCode === null) options.selfUpdate?.updater.stop();
         if (connectionId !== undefined) {
           await authenticated.client
             .offline({ connectionId }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
