@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -23,6 +24,7 @@ const FEED_LATEST_VERSION = '0.1.1271';
 const DEFAULT_SERVER_URL = 'http://127.0.0.1:8787';
 const DEFAULT_READY_TIMEOUT_SEC = 180;
 const DEFAULT_POLL_INTERVAL_MS = 3_000;
+const DEFAULT_RUNNER_HANDOFF_TIMEOUT_MS = 120_000;
 const SSH_SWAP_RESTORED_EXIT_CODE = 42;
 
 export const TARGETS = Object.freeze({
@@ -85,6 +87,7 @@ const nodeFs = {
   mkdirSync,
   writeFileSync,
   readFileSync,
+  readdirSync,
   existsSync,
   copyFileSync,
   renameSync,
@@ -140,6 +143,7 @@ function depsWithDefaults(deps) {
           setTimeout(resolveSleep, ms);
         })),
     pollIntervalMs: deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,
+    runnerHandoffTimeoutMs: deps.runnerHandoffTimeoutMs ?? DEFAULT_RUNNER_HANDOFF_TIMEOUT_MS,
     platform: deps.platform ?? process.platform,
     env: deps.env ?? process.env,
     fetch: deps.fetch ?? globalThis.fetch,
@@ -388,6 +392,7 @@ function makeLocalTargetOps({ fs, exec }) {
   return {
     exists: async (path) => fs.existsSync(path),
     readFile: async (path) => fs.readFileSync(path, 'utf8'),
+    listDir: async (path) => fs.readdirSync(path),
     writeFile: async (path, contents) => fs.writeFileSync(path, contents),
     mkdir: async (path) => fs.mkdirSync(path, { recursive: true }),
     copyFile: async (source, destination) => fs.copyFileSync(source, destination),
@@ -421,7 +426,23 @@ function makeLocalTargetOps({ fs, exec }) {
   };
 }
 
-function makeSshTargetOps({ exec, host }) {
+function runnerLockProbeScript(lockPath) {
+  return [
+    `lock=${shellQuote(lockPath)}`,
+    'pid=none',
+    'if [ -f "$lock" ]; then pid=$(sed -E -n \'s/.*"pid"[[:space:]]*:[[:space:]]*([0-9]+).*/\\1/p\' "$lock" | head -n 1); fi',
+    'case "$pid" in \'\'|*[!0-9]*) pid=none ;; esac',
+    'alive=no',
+    'exe=',
+    'if [ "$pid" != none ] && kill -0 "$pid" 2>/dev/null; then alive=yes; exe=$(ps -ww -o args= -p "$pid" 2>/dev/null | head -n 1 | sed -e \'s/^[[:space:]]*//\' -e \'s/[[:space:]]*$//\'); fi',
+    'job_running=no',
+    'job_info=$(launchctl print gui/$(id -u)/com.xiechimon.cairn-daemon 2>/dev/null || true)',
+    'case "$job_info" in *"pid = "[1-9]*|*"state = running"*) job_running=yes ;; esac',
+    'printf \'LOCK_PID=%s\\nPID_ALIVE=%s\\nPID_EXE=%s\\nJOB_RUNNING=%s\\n\' "$pid" "$alive" "$exe" "$job_running"',
+  ].join('; ');
+}
+
+function makeSshTargetOps({ exec, host, lockPath }) {
   const ssh = async (script, input) => {
     return exec('ssh', [host, script], input === undefined ? {} : { input });
   };
@@ -433,6 +454,10 @@ function makeSshTargetOps({ exec, host }) {
       return stdoutOf(result).trim() === 'yes';
     },
     readFile: async (path) => stdoutOf(await ssh(`cat ${shellQuote(path)}`)),
+    listDir: async (path) =>
+      stdoutOf(await ssh(`ls -1 ${shellQuote(path)}`))
+        .split('\n')
+        .filter((entry) => entry !== ''),
     writeFile: async (path, contents) => {
       await ssh(`cat > ${shellQuote(path)}`, contents);
     },
@@ -478,12 +503,20 @@ function makeSshTargetOps({ exec, host }) {
     restart: async () => {
       await ssh('launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon');
     },
+    probeRunnerLock: async () => stdoutOf(await ssh(runnerLockProbeScript(lockPath))),
+    startRunner: async () => {
+      await ssh('launchctl kickstart gui/$(id -u)/com.xiechimon.cairn-daemon');
+    },
   };
 }
 
 function makeTargetOps(targetConfig, deps) {
   if (targetConfig.sshHost === null) return makeLocalTargetOps(deps);
-  return makeSshTargetOps({ exec: deps.exec, host: targetConfig.sshHost });
+  return makeSshTargetOps({
+    exec: deps.exec,
+    host: targetConfig.sshHost,
+    lockPath: targetJoin(targetConfig.cairnHome, 'runner.lock'),
+  });
 }
 
 function statePathOf(targetConfig) {
@@ -493,6 +526,52 @@ function statePathOf(targetConfig) {
 function extractRunnerReleaseVersion(contents) {
   const match = /DAEMON_BUILD_RELEASE_VERSION\s*=\s*["']([^"']+)["']/.exec(contents);
   return match?.[1] ?? null;
+}
+
+function extractRunnerProtocolVersion(contents) {
+  const match = /RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)/.exec(contents);
+  return match === null ? 0 : Number(match[1]);
+}
+
+async function readSnapshotRunnerProtocol(ops, snapshotDir) {
+  const cliPath = targetJoin(snapshotDir, 'runner', 'dist', 'cli.mjs');
+  if (!(await ops.exists(cliPath))) return 0;
+  return extractRunnerProtocolVersion(await ops.readFile(cliPath));
+}
+
+function protocolInWindow(protocol, window) {
+  return protocol >= window.min && protocol <= window.max;
+}
+
+function validSnapshotName(name) {
+  return /^\d{8}T\d{9}Z$/.test(name);
+}
+
+async function readRollbackSnapshot(ops, hotUpdateDir, targetConfig, snapshotName) {
+  if (!validSnapshotName(snapshotName)) {
+    throw new Error(`Refusing invalid hot-update snapshot name: ${snapshotName}`);
+  }
+  const snapshotDir = targetJoin(hotUpdateDir, 'snapshots', snapshotName);
+  const meta = JSON.parse(await ops.readFile(targetJoin(snapshotDir, 'meta.json')));
+  if (meta.installDir !== targetConfig.installDir) {
+    throw new Error(
+      `Snapshot install dir ${meta.installDir ?? 'missing'} does not match ${targetConfig.installDir}`,
+    );
+  }
+  return { snapshotName, snapshotDir, meta };
+}
+
+async function newestSnapshotInProtocolWindow(ops, snapshotsDir, pointerSnapshotName, window) {
+  if (!(await ops.exists(snapshotsDir))) return null;
+  const candidates = (await ops.listDir(snapshotsDir))
+    .filter((entry) => entry !== pointerSnapshotName && validSnapshotName(entry))
+    .sort()
+    .reverse();
+  for (const candidate of candidates) {
+    const protocol = await readSnapshotRunnerProtocol(ops, targetJoin(snapshotsDir, candidate));
+    if (protocolInWindow(protocol, window)) return candidate;
+  }
+  return null;
 }
 
 async function inspectTarget(ops, targetConfig) {
@@ -836,8 +915,87 @@ export async function waitForRunnerReady(opts, deps = {}) {
   }
 }
 
-async function restartTarget(ops, targetConfig) {
+function parseRunnerLockProbe(output) {
+  const fields = new Map();
+  for (const line of output.split('\n')) {
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    fields.set(line.slice(0, eq), line.slice(eq + 1));
+  }
+  for (const key of ['LOCK_PID', 'PID_ALIVE', 'PID_EXE', 'JOB_RUNNING']) {
+    if (!fields.has(key)) return null;
+  }
+  const pidText = fields.get('LOCK_PID');
+  if (pidText !== 'none' && !/^\d+$/.test(pidText)) return null;
+  return {
+    lockPid: pidText === 'none' ? null : Number(pidText),
+    pidAlive: fields.get('PID_ALIVE') === 'yes',
+    executablePath: fields.get('PID_EXE') ?? '',
+    jobRunning: fields.get('JOB_RUNNING') === 'yes',
+  };
+}
+
+function describeRunnerLockProbe(probe) {
+  if (probe === null) return 'probe output was malformed';
+  return [
+    `lockPid=${probe.lockPid ?? 'none'}`,
+    `alive=${probe.pidAlive}`,
+    `exe=${probe.executablePath === '' ? 'missing' : probe.executablePath}`,
+    `jobRunning=${probe.jobRunning}`,
+  ].join(' ');
+}
+
+async function waitForRunnerLockHandoff(ops, targetConfig, deps) {
+  const timeoutMs = deps.runnerHandoffTimeoutMs;
+  const started = deps.now();
+  const installPrefix = `${targetConfig.installDir}/`;
+  let plainKickstartIssued = false;
+  let lastStatus = 'runner lock has not been probed yet';
+
+  for (;;) {
+    let probeOutput = '';
+    try {
+      probeOutput = await ops.probeRunnerLock();
+    } catch (error) {
+      lastStatus = `probe failed: ${error.message}`;
+    }
+    const probe = parseRunnerLockProbe(probeOutput);
+    let startStoppedJob = false;
+    if (probe !== null) {
+      if (
+        probe.lockPid !== null &&
+        probe.pidAlive &&
+        probe.executablePath.includes(installPrefix)
+      ) {
+        return;
+      }
+      lastStatus = describeRunnerLockProbe(probe);
+      const lockFree = probe.lockPid === null || probe.pidAlive !== true;
+      startStoppedJob = lockFree && !probe.jobRunning && !plainKickstartIssued;
+    } else if (!lastStatus.startsWith('probe failed')) {
+      lastStatus = describeRunnerLockProbe(null);
+    }
+
+    const elapsed = deps.now() - started;
+    if (elapsed >= timeoutMs) {
+      throw new Error(
+        `Timed out waiting for runner.lock handoff on ${targetConfig.machineName} after ${Math.ceil(timeoutMs / 1000)}s: ${lastStatus}`,
+      );
+    }
+    if (startStoppedJob) {
+      await ops.startRunner();
+      plainKickstartIssued = true;
+      lastStatus = `${lastStatus}; issued launchctl kickstart without -k`;
+    }
+    await deps.sleep(Math.min(deps.pollIntervalMs, timeoutMs - elapsed));
+  }
+}
+
+async function restartTarget(ops, targetConfig, deps) {
   await ops.restart(targetConfig.restartCommand);
+  if (targetConfig.sshHost !== null && targetConfig.platform === 'darwin') {
+    await waitForRunnerLockHandoff(ops, targetConfig, deps);
+  }
 }
 
 async function performRollback(opts, deps, ownerToken, explicitSnapshotName = undefined) {
@@ -853,16 +1011,29 @@ async function performRollback(opts, deps, ownerToken, explicitSnapshotName = un
     }
     snapshotName = (await ops.readFile(pointerPath)).trim();
   }
-  if (!/^\d{8}T\d{9}Z$/.test(snapshotName)) {
-    throw new Error(`Refusing invalid hot-update snapshot name: ${snapshotName}`);
+  let snapshot = await readRollbackSnapshot(ops, hotUpdateDir, targetConfig, snapshotName);
+  if (explicitSnapshotName === undefined && snapshot.meta.installDirPresent === true) {
+    const protocolWindow = readRunnerProtocolWindow(deps.fs, deps.repoRoot);
+    const protocol = await readSnapshotRunnerProtocol(ops, snapshot.snapshotDir);
+    if (!protocolInWindow(protocol, protocolWindow)) {
+      const fallback = await newestSnapshotInProtocolWindow(
+        ops,
+        targetJoin(hotUpdateDir, 'snapshots'),
+        snapshotName,
+        protocolWindow,
+      );
+      if (fallback === null) {
+        const previousVersion = String(snapshot.meta.previousVersion);
+        throw new Error(
+          `Refusing rollback: snapshot ${snapshotName} runner protocol ${protocol} is outside the current window [${protocolWindow.min},${protocolWindow.max}] (version ${previousVersion}); no snapshot inside the window exists`,
+        );
+      }
+      snapshotName = fallback;
+      snapshot = await readRollbackSnapshot(ops, hotUpdateDir, targetConfig, snapshotName);
+    }
   }
-  const snapshotDir = targetJoin(hotUpdateDir, 'snapshots', snapshotName);
-  const meta = JSON.parse(await ops.readFile(targetJoin(snapshotDir, 'meta.json')));
-  if (meta.installDir !== targetConfig.installDir) {
-    throw new Error(
-      `Snapshot install dir ${meta.installDir ?? 'missing'} does not match ${targetConfig.installDir}`,
-    );
-  }
+  const snapshotDir = snapshot.snapshotDir;
+  const meta = snapshot.meta;
   const runnerBackup = targetJoin(snapshotDir, 'runner');
   if (meta.installDirPresent === true && !(await ops.exists(runnerBackup))) {
     throw new Error(`Hot-update snapshot runner is missing at ${runnerBackup}`);
@@ -889,7 +1060,7 @@ async function performRollback(opts, deps, ownerToken, explicitSnapshotName = un
     await ops.rm(statePath);
   }
 
-  await restartTarget(ops, targetConfig);
+  await restartTarget(ops, targetConfig, deps);
   const restartedAt = deps.now();
   const expectedVersion = typeof meta.previousVersion === 'string' ? meta.previousVersion : null;
   let machine = null;
@@ -1008,7 +1179,7 @@ async function installHotUpdate(opts, deps, sha, stamp, ownerToken, protocolWind
         targetJoin(targetConfig.cairnHome, 'hot-update', 'last-snapshot'),
         snapshot.snapshotName,
       );
-      await restartTarget(ops, targetConfig);
+      await restartTarget(ops, targetConfig, deps);
       const restartedAt = deps.now();
       const machine = await waitForRunnerReady(
         {

@@ -117,6 +117,21 @@ class MemoryFs {
     return this.files.has(path) || this.dirs.has(path);
   }
 
+  readdirSync(path) {
+    if (!this.dirs.has(path)) throw new Error(`missing directory: ${path}`);
+    const prefix = path === '/' ? '/' : `${path}/`;
+    const names = new Set();
+    const addChildren = (entry) => {
+      if (entry === path || !entry.startsWith(prefix)) return;
+      const rest = entry.slice(prefix.length);
+      if (rest === '') return;
+      names.add(rest.split('/')[0]);
+    };
+    for (const entry of this.dirs) addChildren(entry);
+    for (const entry of this.files.keys()) addChildren(entry);
+    return [...names].sort();
+  }
+
   copyFileSync(source, destination) {
     if (!this.files.has(source)) throw new Error(`missing copy source: ${source}`);
     if (!this.dirs.has(parentOf(destination))) {
@@ -200,6 +215,7 @@ function makeHarness({
   skipLocalCopy = false,
   stageRunnerScript = 'const platform = process.env.PLATFORM ?? process.platform;\n',
   stagedProtocolVersion = CURRENT_PROTOCOL_WINDOW.min,
+  macOldChildHoldsLockForProbes = 0,
 } = {}) {
   const effects = [];
   const fs = new MemoryFs(effects);
@@ -246,6 +262,51 @@ function makeHarness({
       runnerReleaseVersion = null;
       runnerProtocolVersion = 0;
     }
+  };
+  let macOldChildProbesRemaining = macOldChildHoldsLockForProbes;
+  let macJobRunning = target === 'macmini';
+  let macLock = null;
+  let macProbeCount = 0;
+  let macKickstartKillCount = 0;
+  let macKickstartPlainCount = 0;
+  const macOldChildExe = `${paths.installDir}.previous/bin/cairn`;
+  const macNewRunnerExe = `${paths.installDir}/bin/cairn`;
+  const probeMacRunner = () => {
+    macProbeCount += 1;
+    const lock = macLock;
+    const output = [
+      `LOCK_PID=${lock === null ? 'none' : lock.pid}`,
+      `PID_ALIVE=${lock === null ? 'no' : 'yes'}`,
+      `PID_EXE=${lock === null ? '' : lock.exe}`,
+      `JOB_RUNNING=${macJobRunning ? 'yes' : 'no'}`,
+      '',
+    ].join('\n');
+    if (lock?.kind === 'old') {
+      macOldChildProbesRemaining -= 1;
+      if (macOldChildProbesRemaining === 0) macLock = null;
+    }
+    return output;
+  };
+  const startMacAfterKillRestart = () => {
+    macKickstartKillCount += 1;
+    if (macOldChildProbesRemaining > 0) {
+      macJobRunning = false;
+      macLock = { kind: 'old', pid: 7101, exe: macOldChildExe };
+      return;
+    }
+    macJobRunning = true;
+    macLock = { kind: 'new', pid: 7102, exe: macNewRunnerExe };
+    noteRestart();
+  };
+  const startMacWithoutKill = () => {
+    macKickstartPlainCount += 1;
+    if (macLock?.kind === 'old') {
+      macJobRunning = false;
+      return;
+    }
+    macJobRunning = true;
+    macLock = { kind: 'new', pid: 7102, exe: macNewRunnerExe };
+    noteRestart();
   };
   let remainingRestartFailures = restartFailures;
   const restartShouldFail = () => {
@@ -306,6 +367,14 @@ function makeHarness({
         const path = quotedTokens(remote)[0];
         return { stdout: fs.existsSync(path) ? 'yes' : 'no', stderr: '' };
       }
+      if (remote.startsWith('ls -1 ')) {
+        const path = quotedTokens(remote)[0];
+        const entries = fs.readdirSync(path);
+        return { stdout: entries.length === 0 ? '' : `${entries.join('\n')}\n`, stderr: '' };
+      }
+      if (isMacRunnerLockProbe(remote)) {
+        return { stdout: probeMacRunner(), stderr: '' };
+      }
       if (remote.startsWith('cat > ')) {
         const path = quotedTokens(remote)[0];
         silently(() => fs.writeFileSync(path, opts.input ?? ''));
@@ -360,9 +429,14 @@ function makeHarness({
         silently(() => fs.rmSync(quotedTokens(remote)[0], { recursive: true, force: true }));
         return { stdout: '', stderr: '' };
       }
-      if (remote.startsWith('launchctl ')) {
+      if (remote === 'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon') {
         if (restartShouldFail()) throw new Error('restart failed');
-        noteRestart();
+        startMacAfterKillRestart();
+        return { stdout: '', stderr: '' };
+      }
+      if (remote === 'launchctl kickstart gui/$(id -u)/com.xiechimon.cairn-daemon') {
+        if (restartShouldFail()) throw new Error('restart failed');
+        startMacWithoutKill();
         return { stdout: '', stderr: '' };
       }
       throw new Error(`unexpected ssh command: ${remote}`);
@@ -379,12 +453,17 @@ function makeHarness({
     sleep: async (ms) => {
       now += ms;
     },
-    runnerLastSeenAt: () => runnerLastSeenAt,
+    runnerLastSeenAt: () =>
+      restartCount === 0 ? runnerLastSeenAt : Math.max(runnerLastSeenAt, now + 1),
     restartCount: () => restartCount,
     runnerCapabilities: () => ({
       ...(runnerReleaseVersion === null ? {} : { runnerReleaseVersion }),
       runnerProtocolVersion,
     }),
+    macProbeCount: () => macProbeCount,
+    macKickstartKillCount: () => macKickstartKillCount,
+    macKickstartPlainCount: () => macKickstartPlainCount,
+    macLock: () => macLock,
   };
 }
 
@@ -453,6 +532,14 @@ async function startApiStub({ machineForPoll }) {
   };
 }
 
+function isMacRunnerLockProbe(remote) {
+  return (
+    remote.includes('runner.lock') &&
+    remote.includes('ps -ww -o args=') &&
+    remote.includes('launchctl print')
+  );
+}
+
 function mutationEffects(harness) {
   const labels = [];
   for (const effect of harness.effects) {
@@ -476,19 +563,31 @@ function mutationEffects(harness) {
         labels.push(`ssh:mv:${source}->${destination}`);
       } else if (remote.startsWith('set -e;')) labels.push('ssh:atomic-swap');
       else if (remote.startsWith('rm -rf ')) labels.push(`ssh:rm:${quotedTokens(remote)[0]}`);
+      else if (isMacRunnerLockProbe(remote)) labels.push('ssh:probe-runner-lock');
       else if (remote.startsWith('launchctl ')) labels.push(`ssh:${remote}`);
     }
   }
   return labels;
 }
 
-function seedSnapshot(harness, target, name = SNAPSHOT) {
+function runnerCliFixture({ version = '0.1.1271', protocolVersion } = {}) {
+  return `var DAEMON_BUILD_RELEASE_VERSION = "${version}";\n${
+    protocolVersion == null ? '' : `var RUNNER_PROTOCOL_VERSION = ${protocolVersion};\n`
+  }`;
+}
+
+function seedSnapshot(
+  harness,
+  target,
+  name = SNAPSHOT,
+  { protocolVersion = CURRENT_PROTOCOL_WINDOW.min, pointer = true } = {},
+) {
   const paths = TARGET_PATHS[target];
   const snapshotDir = posix.join(paths.cairnHome, 'hot-update', 'snapshots', name);
   harness.fs.mkdirSync(posix.join(snapshotDir, 'runner', 'dist'), { recursive: true });
   harness.fs.writeFileSync(
     posix.join(snapshotDir, 'runner', 'dist', 'cli.mjs'),
-    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+    runnerCliFixture({ protocolVersion }),
   );
   harness.fs.writeFileSync(
     posix.join(snapshotDir, 'state.json'),
@@ -507,7 +606,12 @@ function seedSnapshot(harness, target, name = SNAPSHOT) {
     })}\n`,
   );
   harness.fs.mkdirSync(posix.join(paths.cairnHome, 'hot-update'), { recursive: true });
-  harness.fs.writeFileSync(posix.join(paths.cairnHome, 'hot-update', 'last-snapshot'), `${name}\n`);
+  if (pointer) {
+    harness.fs.writeFileSync(
+      posix.join(paths.cairnHome, 'hot-update', 'last-snapshot'),
+      `${name}\n`,
+    );
+  }
   harness.effects.length = 0;
   return snapshotDir;
 }
@@ -799,6 +903,7 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
     'exec:tar-ssh-pipeline',
     'ssh:atomic-swap',
     'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
+    'ssh:probe-runner-lock',
   ]);
   const swapEffects = harness.effects.filter(
     (effect) =>
@@ -816,6 +921,82 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
     ),
     swapScript,
   );
+});
+
+test('macmini install waits for the old runner lock handoff and kickstarts once without -k', async () => {
+  const harness = makeHarness({ target: 'macmini', macOldChildHoldsLockForProbes: 3 });
+  const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+  try {
+    const result = await runHotUpdate(baseOpts('macmini', api.url), hotDeps(harness));
+    assert.equal(result.ok, true);
+  } finally {
+    await api.close();
+  }
+
+  const killRestart = 'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon';
+  const plainRestart = 'launchctl kickstart gui/$(id -u)/com.xiechimon.cairn-daemon';
+  const sshScripts = harness.effects
+    .filter((effect) => effect.type === 'exec' && effect.cmd === 'ssh')
+    .map((effect) => effect.args[1]);
+  assert.equal(sshScripts.filter((script) => script === killRestart).length, 1);
+  assert.equal(sshScripts.filter((script) => script === plainRestart).length, 1);
+  assert.equal(harness.macProbeCount(), 5);
+  assert.equal(harness.macLock()?.exe, `${harness.paths.installDir}/bin/cairn`);
+
+  const labels = mutationEffects(harness);
+  const killIndex = labels.indexOf(`ssh:${killRestart}`);
+  const plainIndex = labels.indexOf(`ssh:${plainRestart}`);
+  assert.ok(killIndex >= 0, labels.join('\n'));
+  assert.ok(plainIndex > killIndex, labels.join('\n'));
+  assert.ok(labels.lastIndexOf('ssh:probe-runner-lock') > plainIndex, labels.join('\n'));
+  for (const script of sshScripts) {
+    assert.equal(script.replaceAll('kill -0', '').includes('kill '), false, script);
+  }
+});
+
+test('macmini handoff timeout enters rollback and the rollback restart uses the same handoff', async () => {
+  const harness = makeHarness({ target: 'macmini', macOldChildHoldsLockForProbes: 4 });
+  const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+  let result;
+  try {
+    result = await runHotUpdate(
+      baseOpts('macmini', api.url),
+      hotDeps(harness, { runnerHandoffTimeoutMs: 2 }),
+    );
+  } finally {
+    await api.close();
+  }
+
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.rollback?.ok, true);
+  assert.match(result.error, /Timed out waiting for runner\.lock handoff/);
+  assert.equal(harness.macKickstartKillCount(), 2);
+  assert.equal(harness.macKickstartPlainCount(), 1);
+  assert.ok(
+    mutationEffects(harness).some((label) => label.includes('.hot-failed-')),
+    mutationEffects(harness).join('\n'),
+  );
+});
+
+test('macmini handoff does not kickstart again after the bounded wait expires', async () => {
+  const harness = makeHarness({ target: 'macmini', macOldChildHoldsLockForProbes: 3 });
+  const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+  let result;
+  try {
+    result = await runHotUpdate(
+      baseOpts('macmini', api.url),
+      hotDeps(harness, { pollIntervalMs: 50_000 }),
+    );
+  } finally {
+    await api.close();
+  }
+
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(result.rollback?.ok, true);
+  assert.match(result.error, /Timed out waiting for runner\.lock handoff/);
+  assert.equal(harness.macKickstartPlainCount(), 0);
 });
 
 test('macmini swap activation failure self-restores through the single remote command', async () => {
@@ -911,7 +1092,7 @@ test('tw-dev rollback moves the hot install aside, restores snapshot runner and 
   assert.equal(harness.fs.existsSync(posix.join(snapshotDir, 'runner')), false);
   assert.equal(
     harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
-    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+    runnerCliFixture({ protocolVersion: CURRENT_PROTOCOL_WINDOW.min }),
   );
 });
 
@@ -938,6 +1119,7 @@ test('macmini rollback uses ssh moves, restores state, and restarts through laun
     'ssh:mv:/Users/ian/.cairn/hot-update/snapshots/20261210T123456789Z/runner->/Users/ian/.cairn-runner',
     'ssh:cp:/Users/ian/.cairn/hot-update/snapshots/20261210T123456789Z/state.json->/Users/ian/.cairn/self-update/state.json',
     'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
+    'ssh:probe-runner-lock',
     'ssh:rm:/Users/ian/.cairn/hot-update/last-snapshot',
   ]);
 });
@@ -1085,6 +1267,74 @@ test('rollback of a snapshot without a previous install moves the hot install as
   );
 });
 
+for (const target of ['tw-dev', 'macmini']) {
+  test(`manual rollback falls back to the newest snapshot inside the protocol window (${target})`, async () => {
+    const harness = makeHarness({ target });
+    const oldestInWindow = seedSnapshot(harness, target, '20261208T123456789Z', {
+      pointer: false,
+    });
+    const newestInWindow = seedSnapshot(harness, target, '20261209T123456789Z', {
+      pointer: false,
+    });
+    const newerOutsideWindow = seedSnapshot(harness, target, '20261210T123456788Z', {
+      protocolVersion: null,
+      pointer: false,
+    });
+    const pointerSnapshot = seedSnapshot(harness, target, SNAPSHOT, { protocolVersion: null });
+    const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+    let result;
+    try {
+      result = await runHotUpdate(
+        baseOpts(target, api.url, { rollback: true, sha: undefined }),
+        hotDeps(harness),
+      );
+    } finally {
+      await api.close();
+    }
+
+    assert.equal(result.ok, true);
+    assert.equal(harness.fs.existsSync(posix.join(newestInWindow, 'runner')), false);
+    assert.equal(harness.fs.existsSync(posix.join(oldestInWindow, 'runner')), true);
+    assert.equal(harness.fs.existsSync(posix.join(newerOutsideWindow, 'runner')), true);
+    assert.equal(harness.fs.existsSync(posix.join(pointerSnapshot, 'runner')), true);
+    if (target === 'macmini') {
+      assert.ok(
+        harness.effects.some(
+          (effect) =>
+            effect.type === 'exec' && effect.cmd === 'ssh' && effect.args[1].startsWith('ls -1 '),
+        ),
+      );
+    }
+  });
+}
+
+test('manual rollback refuses before mutation when no snapshot runner is inside the protocol window', async () => {
+  const harness = makeHarness({ target: 'tw-dev' });
+  seedSnapshot(harness, 'tw-dev', '20261209T123456789Z', {
+    protocolVersion: null,
+    pointer: false,
+  });
+  seedSnapshot(harness, 'tw-dev', SNAPSHOT, { protocolVersion: null });
+  const expected =
+    `Refusing rollback: snapshot ${SNAPSHOT} runner protocol 0 is outside the current window ` +
+    `[${CURRENT_PROTOCOL_WINDOW.min},${CURRENT_PROTOCOL_WINDOW.max}] (version 0.1.1271); ` +
+    'no snapshot inside the window exists';
+
+  await assert.rejects(
+    runHotUpdate(
+      baseOpts('tw-dev', 'http://127.0.0.1:9', { rollback: true, sha: undefined }),
+      hotDeps(harness),
+    ),
+    (error) => {
+      assert.equal(error.message, expected);
+      return true;
+    },
+  );
+  assert.deepEqual(mutationEffects(harness), []);
+  assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner'), true);
+  assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), false);
+});
+
 test('rollback dry-run produces a plan and performs no mutating effect', async () => {
   const harness = makeHarness({ target: 'macmini' });
   const result = await runHotUpdate(
@@ -1142,7 +1392,7 @@ test('explicit rollback restores files but returns exit code 1 when presence sta
   assert.match(result.error, /Timed out waiting/);
   assert.equal(
     harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
-    'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
+    runnerCliFixture({ protocolVersion: CURRENT_PROTOCOL_WINDOW.min }),
   );
 });
 
