@@ -32,6 +32,7 @@ export const CAPS_USD: Record<ScenarioName, number> = {
   wechat: 1,
   computer: 2,
   'code-task': 1,
+  'coordinator-voice': 1,
 };
 
 export const DEFAULT_RESULTS_PATH = join(homedir(), '.local/state/cairn/self-use/daily.json');
@@ -105,9 +106,16 @@ export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly 
       ],
       scenarios: ['digest'],
     },
+    {
+      paths: [
+        /^apps\/server\/src\/services\/oar-coordinator-supervisor\.ts$/,
+        /^eval\/self-use\/coordinator-voice/,
+      ],
+      scenarios: ['coordinator-voice'],
+    },
   ];
 
-/** The scenarios a change affects; a change never selects all four. */
+/** The scenarios a change affects; a change never selects every scenario. */
 export function scenariosAffectedBy(paths: readonly string[]): ScenarioName[] {
   const hit = new Set<ScenarioName>();
   for (const path of paths)
@@ -247,6 +255,10 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
   'code-task': async () => {
     const { refuseCodeTask } = await import('./code-task.js');
     return refuseCodeTask();
+  },
+  'coordinator-voice': async () => {
+    const { runVoiceTrial } = await import('./coordinator-voice.js');
+    return async (key) => reportOf(await runVoiceTrial(key));
   },
 };
 

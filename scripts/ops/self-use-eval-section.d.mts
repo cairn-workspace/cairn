@@ -1,5 +1,11 @@
 export const DEFAULT_EVAL_HISTORY: string;
-export const EVAL_SCENARIOS: readonly ['digest', 'wechat', 'computer', 'code-task'];
+export const EVAL_SCENARIOS: readonly [
+  'digest',
+  'wechat',
+  'computer',
+  'code-task',
+  'coordinator-voice',
+];
 
 interface EvalRun {
   startedAt: string;

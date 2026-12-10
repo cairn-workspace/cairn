@@ -97,13 +97,26 @@ describe('the schedule the owner approved', () => {
     expect(plan('--signoff').maxCostUsd).toBeCloseTo(9.9);
   });
 
+  it('runs coordinator-voice only when named, capped at 1 USD', () => {
+    expect(CAPS_USD['coordinator-voice']).toBe(1);
+    expect(plan('--scenario', 'coordinator-voice')).toMatchObject({
+      mode: 'change',
+      scenarios: ['coordinator-voice'],
+      repetitions: 1,
+      maxCostUsd: 1,
+    });
+    expect(plan('--weekly').scenarios).not.toContain('coordinator-voice');
+    expect(plan('--signoff').scenarios).not.toContain('coordinator-voice');
+    expect(Object.keys(RUNNERS)).toContain('coordinator-voice');
+  });
+
   it('keeps the results path in step with the scorecard', () => {
     expect(DEFAULT_RESULTS_PATH).toBe(DEFAULT_EVAL_HISTORY);
   });
 });
 
 describe('what a change runs', () => {
-  it('selects the scenario a path belongs to and never all four', () => {
+  it('selects the scenario a path belongs to and never every scenario', () => {
     expect(scenariosAffectedBy(['apps/server/src/services/schedules.ts'])).toEqual(['digest']);
     expect(scenariosAffectedBy(['apps/server/src/services/im/core.ts'])).toEqual(['wechat']);
     expect(scenariosAffectedBy(['apps/daemon/src/browser/agent-browser.ts'])).toEqual(['computer']);
@@ -125,8 +138,14 @@ describe('what a change runs', () => {
     ])
       expect(scenariosAffectedBy([path]), path).toContain('code-task');
     expect(scenariosAffectedBy(['apps/server/src/services/oar-coordinator-supervisor.ts'])).toEqual(
-      ['digest'],
+      ['digest', 'coordinator-voice'],
     );
+    expect(scenariosAffectedBy(['eval/self-use/coordinator-voice.ts'])).toEqual([
+      'coordinator-voice',
+    ]);
+    expect(scenariosAffectedBy(['eval/self-use/coordinator-voice.test.ts'])).toEqual([
+      'coordinator-voice',
+    ]);
   });
 
   it('selects nothing for a change no scenario covers', () => {
