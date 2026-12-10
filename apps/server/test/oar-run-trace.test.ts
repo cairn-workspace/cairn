@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { ASK_USER_QUESTION_KIND, CHIEF_TURN_ERROR_KIND, runTraceSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import {
@@ -586,7 +587,7 @@ describe('dispatch metadata', () => {
     const w = world();
     w.db
       .insert(machine)
-      .values({ id: 'machine-1', teamId: w.teamId, name: 'Runner', online: true })
+      .values(readyMachine({ id: 'machine-1', teamId: w.teamId, name: 'Runner', online: true }))
       .run();
     const sent: unknown[] = [];
     const response = await dispatchOarWorker(

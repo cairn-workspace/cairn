@@ -909,6 +909,11 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       paths,
       logger: createDaemonLogger({ logFile: paths.daemonLog }),
       signal: stop.signal,
+      release: {
+        version: null,
+        autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
+      },
+      probeCapabilities: async () => ({}),
       worker: {
         adapter: {
           createClient: () => ({ probeInstallation: refuseWorker, openSession: refuseWorker }),

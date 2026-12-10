@@ -1,3 +1,4 @@
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { session } from '../../apps/server/src/db/schema.js';
@@ -47,7 +48,12 @@ beforeEach(async () => {
   server = await bootRealServer({ providerBaseUrl: 'http://127.0.0.1:9' });
   const enrolled = await post(
     '/api/machine/enroll',
-    { teamId: server.teamId, name: 'idempotency-runner', cliVersion: '0.0.0-test' },
+    {
+      teamId: server.teamId,
+      name: 'idempotency-runner',
+      cliVersion: '0.0.0-test',
+      capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: RUNNER_PROTOCOL_VERSION },
+    },
     server.apiKey,
   );
   expect(enrolled.status).toBe(200);

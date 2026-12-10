@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { StreamAppendRequest, StreamReadResponse, StreamRecord } from '@cairn/shared';
 import {
   oarWorkerDispatchResponseSchema,
+  RUNNER_PROTOCOL_VERSION,
   streamReadResponseSchema,
   streamServerEventSchema,
 } from '@cairn/shared';
@@ -251,6 +252,7 @@ async function enrollRunner(server: RealServer): Promise<{ machineId: string; to
       teamId: server.teamId,
       name: 'oar-coordinator-e2e-runner',
       cliVersion: '0.0.0-test',
+      capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: RUNNER_PROTOCOL_VERSION },
     }),
   });
   expect(response.status).toBe(200);

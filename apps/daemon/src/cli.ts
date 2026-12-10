@@ -35,13 +35,18 @@ import { realDoctorEnv, runDoctorCommand } from './doctor.js';
 import { createDaemonLogger, type DaemonLogger } from './log.js';
 import { RunnerAccess } from './machine-credential.js';
 import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine-enroll.js';
-import { connectOarMachineRunner, type OarMachineRunnerOptions } from './machine-oar-runner.js';
+import {
+  connectOarMachineRunner,
+  type OarMachineRunnerOptions,
+  type OarRunnerRelease,
+} from './machine-oar-runner.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
+import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
 import {
   type OarWorkerAdapterOptions,
   type OarWorkerRunInput,
@@ -49,6 +54,7 @@ import {
 } from './runtime/oar/worker-adapter.js';
 import {
   classifyRunnerInstall,
+  idleRunnerAutoUpdateReport,
   readRunnerReleaseVersion,
   readSelfUpdateState,
 } from './self-update.js';
@@ -343,6 +349,19 @@ export interface ForegroundRunnerOptionsInput {
   readonly paths: StatePaths;
   readonly logger: DaemonLogger;
   readonly signal: AbortSignal;
+  readonly probeCapabilities?: OarMachineRunnerOptions['probeCapabilities'];
+}
+
+function runnerRelease(home: string): OarRunnerRelease {
+  const install = classifyRunnerInstall({
+    cairnHome: home,
+    scriptPath: process.argv[1] ?? '',
+    env: process.env,
+  });
+  return {
+    version: readRunnerReleaseVersion(),
+    autoUpdate: () => idleRunnerAutoUpdateReport(home, install),
+  };
 }
 
 /** Builds the foreground machine-runner options, including the live OAR worker wiring. */
@@ -355,6 +374,8 @@ export function foregroundRunnerOptions(
     paths: input.paths,
     logger: input.logger,
     signal: input.signal,
+    release: runnerRelease(input.config.home),
+    probeCapabilities: input.probeCapabilities ?? createOarPresenceCapabilitiesCollector(),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
       runnerCommand: runner.command,

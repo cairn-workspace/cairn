@@ -4,6 +4,7 @@ import {
   HOST_UPDATE_REQUEST_FILE,
   HOST_UPDATE_STATUS_FILE,
   type HostUpdateStatus,
+  RUNNER_PROTOCOL_VERSION,
   serverUpdateResponseSchema,
   serverVersionResponseSchema,
   serverVersionV2ResponseSchema,
@@ -570,7 +571,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 1,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           runnerReleaseVersion: '0.1.720',
           runnerAutoUpdate: { supported: true, state: 'idle' },
         },
@@ -584,7 +585,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 1,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           runnerReleaseVersion: '0.1.726',
           runnerAutoUpdate: { supported: true, state: 'idle' },
         },
@@ -598,7 +599,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 1,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           runnerReleaseVersion: '0.1.720',
           runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'homebrew' },
         },
@@ -612,7 +613,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 1,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           runnerReleaseVersion: '0.1.720',
           runnerAutoUpdate: {
             supported: true,
@@ -632,7 +633,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 1,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           runnerAutoUpdate: { supported: true, state: 'idle' },
         },
       })
@@ -645,7 +646,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 1,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'development' },
         },
       })
@@ -658,7 +659,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 0,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION - 1,
           runnerReleaseVersion: '0.1.720',
           runnerAutoUpdate: { supported: true, state: 'idle' },
         },

@@ -1,6 +1,14 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { sleep } from '@cairn/shared';
+import {
+  archOf,
+  type MachineCapabilities,
+  type MachineWorkspaceDisk,
+  osPlatformOf,
+  RUNNER_PROTOCOL_VERSION,
+  type RunnerAutoUpdateReport,
+  sleep,
+} from '@cairn/shared';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
 import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { WebSocket } from 'undici';
@@ -15,6 +23,10 @@ import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
+import {
+  type OarPresenceCapabilities,
+  withOarPresenceProbeGrace,
+} from './runtime/oar/presence-capabilities.js';
 import { runOarWorkerSession } from './runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamHandle,
@@ -33,11 +45,22 @@ const OFFLINE_REPORT_TIMEOUT_MS = 2_000;
 
 type MachineJson = NonNullable<ReturnType<typeof loadMachineJson>>;
 
+/** What this runner build says about itself on every presence. */
+export interface OarRunnerRelease {
+  /** The stamped release version; development builds have none and omit it. */
+  readonly version: string | null;
+  /** Read on every presence, so self-update progress reaches the server. */
+  readonly autoUpdate: () => RunnerAutoUpdateReport;
+}
+
 export interface OarMachineRunnerOptions {
   readonly config: DaemonConfig;
   readonly paths: StatePaths;
   readonly logger: DaemonLogger;
   readonly signal: AbortSignal;
+  readonly release: OarRunnerRelease;
+  /** Installed agent runtimes (antigravity, codex, devin) and their logins. */
+  readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly fetchImpl?: typeof fetch;
   readonly presenceIntervalMs?: number;
   readonly diskFloorMb?: number;
@@ -57,6 +80,25 @@ export interface OarMachineRunnerHandle {
 
 function messageOf(error: unknown): string {
   return error instanceof Error && error.message !== '' ? error.message : String(error);
+}
+
+function presenceCapabilities(input: {
+  readonly disk: MachineWorkspaceDisk;
+  readonly runtimes: OarPresenceCapabilities;
+  readonly release: OarRunnerRelease;
+}): MachineCapabilities {
+  return {
+    mcpServers: [],
+    skills: [],
+    osPlatform: osPlatformOf(process.platform),
+    arch: archOf(process.arch),
+    ...input.runtimes,
+    runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+    ...(input.release.version !== null ? { runnerReleaseVersion: input.release.version } : {}),
+    runnerAutoUpdate: input.release.autoUpdate(),
+    workspaceDisk: input.disk,
+    agentBrowserStream: true as const,
+  };
 }
 
 async function interruptibleSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -304,17 +346,24 @@ export async function connectOarMachineRunner(
     }
     presenceInFlight = true;
     try {
-      const disk = await diskGuard.check();
+      const probeRuntimes = async (): Promise<OarPresenceCapabilities> => {
+        try {
+          const probe = options.probeCapabilities().catch((error: unknown) => {
+            options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
+            return {};
+          });
+          return (await withOarPresenceProbeGrace(probe)) ?? {};
+        } catch (error) {
+          options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
+          return {};
+        }
+      };
+      const [disk, runtimes] = await Promise.all([diskGuard.check(), probeRuntimes()]);
       await authenticated.client.presence(
         {
           connectionId,
           cliVersion: DAEMON_VERSION,
-          capabilities: {
-            mcpServers: [],
-            skills: [],
-            workspaceDisk: disk,
-            agentBrowserStream: true as const,
-          },
+          capabilities: presenceCapabilities({ disk, runtimes, release: options.release }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
         },

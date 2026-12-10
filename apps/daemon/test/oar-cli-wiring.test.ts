@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   ControlOutcome,
@@ -9,13 +9,22 @@ import type {
   RequestRecord,
   ResponseRecord,
 } from '@botiverse/oar';
-import type { StreamAppendRequest } from '@cairn/shared';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import {
+  MIN_SUPPORTED_RUNNER_PROTOCOL,
+  osPlatformOf,
+  parseReportedCapabilities,
+  RUNNER_PROTOCOL_VERSION,
+  runnerOutOfWindow,
+  type StreamAppendRequest,
+} from '@cairn/shared';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { buildOarWorkerRuntime, foregroundRunnerOptions } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
 import type { DaemonLogger } from '../src/log.js';
+import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
+import { OAR_PRESENCE_PROBE_GRACE_MS } from '../src/runtime/oar/presence-capabilities.js';
 import {
   type OarRuntimeClient,
   type OarRuntimeSession,
@@ -165,6 +174,7 @@ describe('daemon CLI OAR worker wiring', () => {
       paths,
       logger: noopLogger(),
       signal: new AbortController().signal,
+      probeCapabilities: async () => ({}),
     });
 
     expect(options.config).toBe(config);
@@ -350,5 +360,182 @@ describe('daemon CLI OAR worker wiring', () => {
     expect(secondState.lastAckedGlobalSeq).toBeGreaterThan(firstState.lastAckedGlobalSeq);
     // The second run cold-opened a throwaway session, then reopened the persisted native one.
     expect(openedIds).toEqual(['agy-cold-0', 'agy-cold-1', 'agy-cold-0']);
+  });
+});
+
+function sseFrame(event: unknown): string {
+  return `data: ${JSON.stringify(event)}\n\n`;
+}
+
+describe('foreground runner presence', () => {
+  test('posts the first presence within the probe grace even when probeCapabilities never settles', async () => {
+    const home = testTempDir('oar-cli-presence-never-settles-');
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: 'http://server' })}\n`,
+    );
+    const presenceBodies: Array<{ capabilities?: Record<string, unknown> }> = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.startsWith('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
+      if (url.pathname === '/api/machine/presence') {
+        presenceBodies.push(
+          JSON.parse(String(init?.body)) as {
+            capabilities?: Record<string, unknown>;
+          },
+        );
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/offline') return Response.json({ applied: true });
+      if (url.pathname === '/api/machine/stream') {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              new TextEncoder().encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            );
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      throw new Error(`unexpected request ${url.pathname}`);
+    };
+    const paths = statePaths(home, join(home, 'workspaces'));
+    const options = foregroundRunnerOptions({
+      config: testConfig(home),
+      paths,
+      logger: noopLogger(),
+      signal: new AbortController().signal,
+      probeCapabilities: () => new Promise<never>(() => {}),
+    });
+
+    const runner = await connectOarMachineRunner({
+      ...options,
+      fetchImpl,
+      release: {
+        version: '0.1.1300',
+        autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
+      },
+    });
+    try {
+      await vi.waitFor(() => expect(presenceBodies.length).toBeGreaterThanOrEqual(1), {
+        timeout: OAR_PRESENCE_PROBE_GRACE_MS + 1_000,
+        interval: 10,
+      });
+    } finally {
+      await runner.dispose();
+    }
+
+    const reported = presenceBodies[0]?.capabilities;
+    expect(reported).toMatchObject({
+      runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+      runnerReleaseVersion: '0.1.1300',
+      runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'development' },
+    });
+    expect(reported).not.toHaveProperty('antigravity');
+    expect(reported).not.toHaveProperty('codexLogin');
+    expect(reported).not.toHaveProperty('devin');
+  });
+
+  test('the first presence reports the runner protocol, release, self-update state, platform and runtime probes', async () => {
+    // A stamped release on a desktop-bundled install: the shape the MacBook runner reports.
+    vi.stubEnv('CAIRN_RUNNER_RELEASE_VERSION', '0.1.1300');
+    vi.stubEnv('CAIRN_DESKTOP_BUNDLED', '1');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const home = testTempDir('oar-cli-presence-');
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: 'http://server' })}\n`,
+    );
+    const presenceBodies: Array<{ capabilities?: unknown }> = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/machine/credential/bind') return Response.json({ ok: true });
+      if (url.pathname === '/api/machine/credential/challenge') {
+        return Response.json({ challenge: 'challenge-1' });
+      }
+      if (url.pathname === '/api/machine/credential/token') {
+        return Response.json({ token: 'cmt1.machine-1.1.sig', expiresInMs: 600_000 });
+      }
+      if (url.pathname === '/api/machine/presence') {
+        presenceBodies.push(JSON.parse(String(init?.body)) as { capabilities?: unknown });
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/offline') return Response.json({ applied: true });
+      if (url.pathname === '/api/machine/stream') {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              new TextEncoder().encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            );
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      throw new Error(`unexpected request ${url.pathname}`);
+    };
+    const paths = statePaths(home, join(home, 'workspaces'));
+    const options = foregroundRunnerOptions({
+      config: testConfig(home),
+      paths,
+      logger: noopLogger(),
+      signal: new AbortController().signal,
+      // Stand-in for this host's agy/codex/devin probes; the mapping has its own test.
+      probeCapabilities: async () => ({
+        antigravity: { installed: true, version: '1.5.27', authenticated: true, source: 'local' },
+        codexLogin: { state: 'absent' },
+        devin: { installed: false },
+      }),
+    });
+
+    const runner = await connectOarMachineRunner({
+      ...options,
+      fetchImpl,
+    });
+    try {
+      await vi.waitFor(() => expect(presenceBodies.length).toBeGreaterThanOrEqual(1), {
+        timeout: 5_000,
+        interval: 10,
+      });
+    } finally {
+      await runner.dispose();
+    }
+
+    const reported = presenceBodies[0]?.capabilities;
+    expect(reported).toMatchObject({
+      runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+      runnerReleaseVersion: '0.1.1300',
+      runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'desktop-bundled' },
+      osPlatform: osPlatformOf(process.platform),
+      antigravity: { installed: true, version: '1.5.27', authenticated: true, source: 'local' },
+      codexLogin: { state: 'absent' },
+      devin: { installed: false },
+    });
+    // The server reads this body as a runner inside the protocol window it dispatches to.
+    const parsed = parseReportedCapabilities(reported);
+    expect(parsed?.runnerProtocolVersion).toBe(RUNNER_PROTOCOL_VERSION);
+    expect(parsed?.arch).toBeDefined();
+    expect(runnerOutOfWindow(parsed, MIN_SUPPORTED_RUNNER_PROTOCOL)).toBe(false);
   });
 });

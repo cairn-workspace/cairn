@@ -11,6 +11,7 @@ import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };
+const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;
 
 function fakeLogger(): DaemonLogger & { lines: string[] } {
   const lines: string[] = [];
@@ -211,6 +212,8 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       paths,
       logger,
       signal: ac.signal,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
       fetchImpl,
       diskFloorMb: 10_000,
       freeDiskMb: () => 256,

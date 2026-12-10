@@ -12,7 +12,7 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { completeClientMessage, findClientMessage, removedFromQueue } from './client-message.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { workerDispatchEnv } from './oar-worker-dispatch.js';
+import { runnersInProtocolWindow, workerDispatchEnv } from './oar-worker-dispatch.js';
 
 export interface QueuedReceipt {
   via: 'queue';
@@ -291,12 +291,16 @@ export function dispatchOarWorkerSession(
   if (previous !== undefined && ['opening', 'active'].includes(previous.status)) {
     throw new HttpError(409, 'OAR worker session is already running');
   }
-  const candidates = deps.db
-    .select()
-    .from(machine)
-    .where(eq(machine.teamId, input.teamId))
-    .all()
-    .filter((row) => row.online && row.retiredAt === null && deps.machineHub?.isConnected(row.id));
+  const candidates = runnersInProtocolWindow(
+    deps.db
+      .select()
+      .from(machine)
+      .where(eq(machine.teamId, input.teamId))
+      .all()
+      .filter(
+        (row) => row.online && row.retiredAt === null && deps.machineHub?.isConnected(row.id),
+      ),
+  );
   const preferred =
     previous?.machineId != null
       ? candidates.find((row) => row.id === previous.machineId)

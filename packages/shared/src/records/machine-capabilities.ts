@@ -62,6 +62,11 @@ export function osPlatformOf(nodePlatform: string): MachineOsPlatform {
 const machineArchSchema = z.enum(['x64', 'arm64', 'arm', 'ia32', 'other']);
 export type MachineArch = z.infer<typeof machineArchSchema>;
 
+export function archOf(nodeArch: string): MachineArch {
+  const parsed = machineArchSchema.safeParse(nodeArch);
+  return parsed.success ? parsed.data : 'other';
+}
+
 export const RUNNER_OS = ['linux', 'macos', 'windows'] as const;
 export const runnerOsSchema = z.enum(RUNNER_OS);
 export type RunnerOs = z.infer<typeof runnerOsSchema>;
@@ -361,8 +366,14 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   };
 }
 
-export const RUNNER_PROTOCOL_VERSION = 1;
-export const MIN_SUPPORTED_RUNNER_PROTOCOL = 0;
+/**
+ * Bump both together whenever the machine wire changes: the server then refuses new work
+ * for older runners instead of letting them drop frames they do not understand.
+ */
+export const RUNNER_PROTOCOL_VERSION = 2;
+export const MIN_SUPPORTED_RUNNER_PROTOCOL = 2;
+/** `reason` of the 409 the server returns when dispatch targets a runner below the window. */
+export const RUNNER_OUT_OF_WINDOW = 'runner_out_of_window';
 
 export function runnerProtocolOf(
   capabilities: Pick<MachineCapabilities, 'runnerProtocolVersion'> | null | undefined,

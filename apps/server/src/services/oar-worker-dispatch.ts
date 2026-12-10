@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
 import {
+  MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
   type OarWorkerDispatchRequest,
   type OarWorkerInputRequest,
   oarWorkerDispatchResponseSchema,
+  RUNNER_OUT_OF_WINDOW,
+  runnerOutOfWindow,
+  runnerProtocolOf,
   type SecretBox,
   type TodoRecord,
 } from '@cairn/shared';
@@ -49,6 +53,31 @@ export function workerDispatchEnv(
 }
 
 type SessionRow = typeof session.$inferSelect;
+type RunnerRow = Pick<typeof machine.$inferSelect, 'name' | 'capabilities'>;
+
+function runnerOutOfWindowError(runners: readonly RunnerRow[]): HttpError {
+  const reported = runners
+    .map((row) => `"${row.name}" (runner protocol ${runnerProtocolOf(row.capabilities)})`)
+    .join(', ');
+  return new HttpError(
+    409,
+    `${reported} ${runners.length === 1 ? 'is' : 'are'} too old for this server, which needs runner protocol ${MIN_SUPPORTED_RUNNER_PROTOCOL} or newer. Update Cairn on that computer, then retry.`,
+    RUNNER_OUT_OF_WINDOW,
+  );
+}
+
+/**
+ * Narrow connected runners to the ones whose protocol this server still speaks. Older
+ * runners would drop the frames they do not understand, so when only those are connected
+ * dispatch is refused with a typed 409 instead.
+ */
+export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly T[]): T[] {
+  const inWindow = connected.filter(
+    (row) => !runnerOutOfWindow(row.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL),
+  );
+  if (connected.length > 0 && inWindow.length === 0) throw runnerOutOfWindowError(connected);
+  return inWindow;
+}
 
 /** Owner dispatch may scope a worker to a project; instructions travel append-only. */
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
@@ -122,17 +151,22 @@ function workerDispatchRunner(
     if (!runner.online || !deps.machineHub.isConnected(runner.id)) {
       throw new HttpError(409, 'Runner is offline.');
     }
+    if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) {
+      throw runnerOutOfWindowError([runner]);
+    }
     return runner;
   }
-  const connected = deps.db
-    .select()
-    .from(machine)
-    .where(
-      and(eq(machine.teamId, deps.teamId), eq(machine.online, true), isNull(machine.retiredAt)),
-    )
-    .orderBy(asc(machine.id))
-    .all()
-    .filter((row) => deps.machineHub.isConnected(row.id));
+  const connected = runnersInProtocolWindow(
+    deps.db
+      .select()
+      .from(machine)
+      .where(
+        and(eq(machine.teamId, deps.teamId), eq(machine.online, true), isNull(machine.retiredAt)),
+      )
+      .orderBy(asc(machine.id))
+      .all()
+      .filter((row) => deps.machineHub.isConnected(row.id)),
+  );
   if (connected.length === 0) throw new HttpError(409, 'No online runner is connected.');
   const defaultMachineId =
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()

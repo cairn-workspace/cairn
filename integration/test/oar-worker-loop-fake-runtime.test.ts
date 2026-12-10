@@ -1,6 +1,10 @@
 import { join } from 'node:path';
 import type { StreamAppendRequest, StreamAppendResponse, StreamRecord } from '@cairn/shared';
-import { streamReadResponseSchema, streamServerEventSchema } from '@cairn/shared';
+import {
+  RUNNER_PROTOCOL_VERSION,
+  streamReadResponseSchema,
+  streamServerEventSchema,
+} from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
 import type {
@@ -185,6 +189,7 @@ async function enrollRunner(server: RealServer): Promise<{ machineId: string; to
       teamId: server.teamId,
       name: 'oar-fake-runtime-runner',
       cliVersion: '0.0.0-test',
+      capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: RUNNER_PROTOCOL_VERSION },
     },
     server.apiKey,
   );

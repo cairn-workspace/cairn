@@ -2,7 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AskUserQuestion, StreamReadResponse, StreamRecord } from '@cairn/shared';
-import { oarWorkerDispatchResponseSchema, streamReadResponseSchema } from '@cairn/shared';
+import {
+  oarWorkerDispatchResponseSchema,
+  RUNNER_PROTOCOL_VERSION,
+  streamReadResponseSchema,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
@@ -316,6 +320,7 @@ async function enrollRunner(server: RealServer): Promise<{ machineId: string; to
       teamId: server.teamId,
       name: 'oar-vnext-lifecycle-runner',
       cliVersion: '0.0.0-test',
+      capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: RUNNER_PROTOCOL_VERSION },
     }),
   });
   expect(response.status).toBe(200);

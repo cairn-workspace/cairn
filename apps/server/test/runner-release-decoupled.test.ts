@@ -1,4 +1,5 @@
 import { mkdirSync, rmSync } from 'node:fs';
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { createReleaseWatcher } from '../src/services/release-watcher.js';
@@ -170,7 +171,7 @@ describe('decoupled runner release watcher and presence signaling', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 1,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           runnerReleaseVersion: '0.1.730',
           runnerAutoUpdate: { supported: true, state: 'idle' },
         },
@@ -185,7 +186,7 @@ describe('decoupled runner release watcher and presence signaling', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          runnerProtocolVersion: 1,
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           runnerReleaseVersion: '0.1.728',
           runnerAutoUpdate: { supported: true, state: 'idle' },
         },

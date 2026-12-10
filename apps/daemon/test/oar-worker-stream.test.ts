@@ -33,6 +33,8 @@ const DISPATCH: MachineOarWorkerEvent = {
   clientMessageId: 'client-1',
 };
 
+const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;
+
 const COMPLETED: OarWorkerRunResult = {
   status: 'completed',
   runtimeSessionId: 'agy-native-1',
@@ -539,6 +541,8 @@ describe('foreground machine authentication', () => {
       paths,
       logger,
       signal: new AbortController().signal,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
       fetchImpl,
       worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },
     });
@@ -746,6 +750,8 @@ describe('foreground OAR machine presence heartbeat', () => {
       paths,
       logger,
       signal: new AbortController().signal,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
       fetchImpl,
       presenceIntervalMs: 25,
       worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },
