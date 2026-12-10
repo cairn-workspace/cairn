@@ -216,14 +216,14 @@ describe('build record (02 §6.2, r5 §3.4/§7.2 SSE measured)', () => {
 });
 
 describe('steps action body (02 §4.2 confirm loop, r5 §4 capture)', () => {
-  it('parses the revision (rejection) body verbatim', () => {
+  it('rejects the retired revision action', () => {
     expect(
-      buildStepActionBodySchema.parse({
+      buildStepActionBodySchema.safeParse({
         action: 'revision',
         feedback: '后缀不要重复项目名',
         clientMessageId: '01a0c86f-c1fb-7171-9666-64a3db176b5b',
-      }),
-    ).toMatchObject({ action: 'revision' });
+      }).success,
+    ).toBe(false);
   });
 
   it('parses the confirm body', () => {

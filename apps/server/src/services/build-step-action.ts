@@ -1,7 +1,7 @@
 import type { ModelRef, StepActionOrigin } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../db/schema.js';
-import { NotFoundError, taskArchived } from '../lib/errors.js';
+import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import { applyBuildConfirm } from './build-confirm.js';
 import type { BuildDeps } from './build-core.js';
 import { restartFailedBuild } from './build-restart.js';
@@ -55,6 +55,9 @@ export async function applyBuildStepAction(
     );
     return;
   }
-
-  applyBuildConfirm(deps, buildId, actorName, origin === 'person');
+  if (body.action === 'confirm') {
+    applyBuildConfirm(deps, buildId, actorName, origin === 'person');
+    return;
+  }
+  throw new HttpError(400, 'Unsupported build action');
 }

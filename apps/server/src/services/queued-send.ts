@@ -288,7 +288,7 @@ export function dispatchOarWorkerSession(
 ): { machineId: string; runEpoch: number } {
   if (deps.machineHub === undefined) throw new HttpError(503, 'machine control is unavailable');
   const previous = workerSessionById(deps.db, input.sessionId);
-  if (previous !== undefined && isLiveOarSessionStatus(previous.status)) {
+  if (previous !== undefined && ['opening', 'active'].includes(previous.status)) {
     throw new HttpError(409, 'OAR worker session is already running');
   }
   const candidates = deps.db

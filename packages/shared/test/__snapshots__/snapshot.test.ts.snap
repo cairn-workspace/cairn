@@ -5756,27 +5756,6 @@ exports[`body/envelope schema snapshots > buildStepActionBody > buildStepActionB
       "additionalProperties": false,
       "properties": {
         "action": {
-          "const": "revision",
-          "type": "string",
-        },
-        "clientMessageId": {
-          "type": "string",
-        },
-        "feedback": {
-          "type": "string",
-        },
-      },
-      "required": [
-        "action",
-        "feedback",
-        "clientMessageId",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "action": {
           "const": "confirm",
           "type": "string",
         },

@@ -1,3 +1,4 @@
+import { BUILD_FAILURE_ROW_KIND, systemRowOf } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -10,6 +11,7 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { restartFailedBuild } from '../src/services/build-restart.js';
 import { sendBuildSteer } from '../src/services/build-steer.js';
+import { applyBuildStepAction } from '../src/services/build-step-action.js';
 import { cancelBuild, requestStop, stopActiveStepsForArchive } from '../src/services/build-stop.js';
 import { automaticRetryOwed } from '../src/services/retry-policy.js';
 import { queueTaskMessage } from '../src/services/task-message-queue.js';
@@ -34,6 +36,7 @@ function insertOarTask(
     sessionStatus: 'opening' | 'active' | 'warm_idle' | 'disposed' | 'completed' | 'failed';
     machineId?: string;
     withBuild?: boolean;
+    withSession?: boolean;
     spec?: string;
     localPath?: string;
   },
@@ -78,23 +81,25 @@ function insertOarTask(
       })
       .run();
   }
-  s.db
-    .insert(sessionTable)
-    .values({
-      id: input.buildId,
-      teamId: s.team.id,
-      kind: 'worker',
-      runtime: 'antigravity',
-      machineId,
-      status: input.sessionStatus,
-      runEpoch: 1,
-      nextGlobalSeq: 1,
-      epochCursors: {},
-      checkpointEveryRecords: 1000,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .run();
+  if (input.withSession !== false) {
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: input.buildId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+        status: input.sessionStatus,
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  }
   const events: unknown[] = [];
   const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
     events.push(event);
@@ -337,6 +342,10 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
               retryClass: 'transient',
               retryNextAt: nowMs() + 60_000,
               retryParkReason: 'retries_exhausted',
+              retryAttempt: 2,
+              retryStreak: 3,
+              retryStreakCode: 'network',
+              retryStreakDone: 1,
             })
             .where(eq(buildTable.id, buildId))
             .run();
@@ -365,6 +374,23 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         ]);
         expect(sessionRow(s, buildId)).toMatchObject({ status: 'opening', runEpoch: 2 });
         expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'queued' });
+        if (withBuild) {
+          const transcript = s.db
+            .select()
+            .from(messageTable)
+            .where(eq(messageTable.conversationId, buildId))
+            .all();
+          expect(
+            transcript.some((row) => {
+              const parsed = systemRowOf(row.content);
+              return (
+                parsed?.kind === BUILD_FAILURE_ROW_KIND &&
+                row.role === 'system' &&
+                parsed.reason === 'pause here'
+              );
+            }),
+          ).toBe(true);
+        }
         // The resumed run is no longer stopped, so the trace must not keep reporting it as stopped.
         expect(s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()).toEqual(
           withBuild
@@ -374,6 +400,10 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
                 retryClass: null,
                 retryNextAt: null,
                 retryParkReason: null,
+                retryAttempt: 0,
+                retryStreak: 0,
+                retryStreakCode: null,
+                retryStreakDone: 0,
               })
             : undefined,
         );
@@ -391,6 +421,149 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       }
     },
   );
+
+  test('a stopped build without an OAR session resumes through the fallback with a clean stop marker', async () => {
+    const s = bootServer();
+    const buildId = 'build-stopped-legacy-followup';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'stopped',
+      sessionStatus: 'failed',
+      withSession: false,
+    });
+    s.db
+      .update(buildTable)
+      .set({
+        errorMessage: 'legacy failure',
+        stop: { actor: 'person', reason: 'pause the legacy build', at: nowMs() },
+      })
+      .where(eq(buildTable.id, buildId))
+      .run();
+    try {
+      const res = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, {
+        content: 'resume the legacy build',
+        clientMessageId: 'followup-stopped-legacy-1',
+      });
+
+      expect({ status: res.status, body: await res.json() }).toEqual({
+        status: 201,
+        body: { todoId: task.todoId, conversationId: buildId, delivered: 'new-turn' },
+      });
+      expect(task.events).toEqual([
+        expect.objectContaining({
+          type: 'oar.worker',
+          sessionId: buildId,
+          runEpoch: 1,
+          prompt: expect.stringContaining('resume the legacy build'),
+        }),
+      ]);
+      expect(s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()).toMatchObject({
+        errorMessage: null,
+        stop: null,
+      });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test.each(['confirm', 'stopped'] as const)(
+    'a follow-up to a %s task with a warm-idle OAR worker opens a new epoch',
+    async (phase) => {
+      const s = bootServer();
+      const buildId = `build-${phase}-warm-followup`;
+      const task = insertOarTask(s, { buildId, phase, sessionStatus: 'warm_idle' });
+      try {
+        const res = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, {
+          content: 'Continue from the warm worker',
+          clientMessageId: `followup-${phase}-warm-1`,
+        });
+
+        expect({ status: res.status, body: await res.json() }).toEqual({
+          status: 201,
+          body: { todoId: task.todoId, conversationId: buildId, delivered: 'new-turn' },
+        });
+        expect(task.events).toEqual([
+          expect.objectContaining({
+            type: 'oar.worker',
+            sessionId: buildId,
+            runEpoch: 2,
+            prompt: 'Continue from the warm worker',
+          }),
+        ]);
+        expect(sessionRow(s, buildId)).toMatchObject({ status: 'opening', runEpoch: 2 });
+      } finally {
+        task.release();
+        s.dispose();
+      }
+    },
+  );
+
+  test('a warm-idle OAR worker opens a new epoch when the follow-up is explicitly after the turn', async () => {
+    const s = bootServer();
+    const buildId = 'build-done-warm-after-turn';
+    const task = insertOarTask(s, { buildId, phase: 'done', sessionStatus: 'warm_idle' });
+    try {
+      const result = await sendBuildSteer(
+        s.svc,
+        buildId,
+        { content: 'Start the next turn', clientMessageId: 'followup-done-warm-1' },
+        { human: true, afterTurn: true },
+      );
+
+      expect(result).toMatchObject({ conversationId: buildId, delivered: 'new-turn' });
+      expect(task.events).toEqual([
+        expect.objectContaining({
+          type: 'oar.worker',
+          sessionId: buildId,
+          runEpoch: 2,
+          prompt: 'Start the next turn',
+        }),
+      ]);
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('a retired revision action is rejected instead of falling through to confirm', async () => {
+    const s = bootServer();
+    const buildId = 'build-retired-revision-guard';
+    const task = insertOarTask(s, { buildId, phase: 'confirm', sessionStatus: 'completed' });
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-retired-revision-child',
+        teamId: s.team.id,
+        projectId: task.projectId,
+        title: 'split child',
+        spec: 'split child work',
+        phase: 'todo',
+        phaseAt: nowMs(),
+        seqNum: 2,
+        sourceTodo: task.todoId,
+      })
+      .run();
+    try {
+      await expect(
+        applyBuildStepAction(
+          s.svc,
+          buildId,
+          {
+            action: 'revision',
+            feedback: 'change the approved plan',
+            clientMessageId: 'retired-revision-1',
+          } as never,
+          'Owner',
+          'person',
+        ),
+      ).rejects.toThrow('Unsupported build action');
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'confirm' });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
 
   test('a follow-up to a task waiting at confirm resumes its OAR worker session', async () => {
     const s = bootServer();

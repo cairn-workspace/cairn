@@ -144,11 +144,6 @@ export type StepJournalRow = z.infer<typeof stepJournalRowSchema>;
 export type StepQueueInfo = NonNullable<StepJournalRow['queue']>;
 
 export const buildStepActionBodySchema = z.discriminatedUnion('action', [
-  z.object({
-    action: z.literal('revision'),
-    feedback: z.string(),
-    clientMessageId: z.string(),
-  }),
   z.object({ action: z.literal('confirm') }),
   z.object({
     action: z.literal('restart'),

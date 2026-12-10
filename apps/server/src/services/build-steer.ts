@@ -1,9 +1,11 @@
 import {
   ANSWERS_CONTINUE_PROMPT,
+  buildFailureRowContent,
   buildReworkNewBranchNote,
   conversationBranch,
   isWaitingPhase,
   prNumberFromUrl,
+  STOP_MESSAGE,
   TASK_ARCHIVED,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -19,6 +21,7 @@ import {
 } from './build-core.js';
 import { githubPrOf } from './build-lookups.js';
 import { probeReworkTargetPr } from './build-pr-probe.js';
+import { hasFailureRow } from './build-rows.js';
 import { assertParkedBuildIdle } from './build-step-state.js';
 import { endDeadBuildTurn } from './build-stop.js';
 import {
@@ -132,7 +135,13 @@ async function relayLiveOarSteer(
       );
       if ((continuationOptions.human ?? deps.steerOptions?.human) !== false)
         addUserMessageAttachmentGrants(fencedDeps.db, task.id, task.teamId, body.content);
-      const liveInput = isLiveOarSessionStatus(sessionRow.status);
+      const startsNextTurn =
+        continuationOptions.afterTurn === true ||
+        task.phase === 'stopped' ||
+        task.phase === 'confirm';
+      const liveInput =
+        isLiveOarSessionStatus(sessionRow.status) &&
+        !(sessionRow.status === 'warm_idle' && startsNextTurn);
       if (liveInput) {
         relayOarWorkerInput(fencedDeps, sessionRow, body.content, body.clientMessageId);
       } else {
@@ -155,6 +164,38 @@ async function relayLiveOarSteer(
             latestBuildId: sessionRow.id,
           });
         }
+        const previousBuild = fencedDeps.db
+          .select()
+          .from(build)
+          .where(eq(build.id, conversationId))
+          .get();
+        const keepRetryEpisode = human !== true && task.phase === 'failed';
+        const retryAttempt = nextRetryAttempt(previousBuild?.retryAttempt ?? 0, keepRetryEpisode);
+        const retryStreak = carriedRetryStreak(previousBuild, keepRetryEpisode);
+        const priorStopOrError =
+          previousBuild === undefined
+            ? null
+            : previousBuild.errorMessage !== null && previousBuild.errorMessage !== STOP_MESSAGE
+              ? previousBuild.errorMessage
+              : (previousBuild.stop?.reason ?? previousBuild.errorMessage);
+        if (
+          previousBuild !== undefined &&
+          priorStopOrError !== null &&
+          !hasFailureRow(fencedDeps, conversationId, priorStopOrError)
+        ) {
+          insertMessageRow(fencedDeps, conversationId, {
+            id: newRecordId(),
+            role: 'system',
+            content: buildFailureRowContent({
+              reason: priorStopOrError,
+              pr:
+                previousBuild.prNumber !== null
+                  ? { number: previousBuild.prNumber, url: previousBuild.prUrl }
+                  : null,
+            }),
+            createdAt: now - 1,
+          });
+        }
         // The previous run's stop or failure is settled history; the resumed run starts clean.
         fencedDeps.db
           .update(build)
@@ -163,6 +204,8 @@ async function relayLiveOarSteer(
             failureCode: null,
             failureDetail: null,
             stop: null,
+            retryAttempt,
+            ...retryStreak,
             retryClass: null,
             retryNextAt: null,
             retryParkReason: null,
@@ -378,6 +421,7 @@ export async function sendBuildSteer(
             errorMessage: null,
             failureCode: null,
             failureDetail: null,
+            stop: null,
             prevPhase: todoRow?.phase ?? 'done',
             retryAttempt,
             ...retryStreak,
