@@ -155,6 +155,14 @@ EXIT_REFUSED=2
 EXIT_BUSY=75
 EXIT_ROLLBACK_UNHEALTHY=3
 
+refuse() { echo "refused: $*" >&2; exit "$EXIT_REFUSED"; }
+busy() { printf '%s\n' "$*" >"$STATE/last-reason"; echo "busy: $*" >&2; exit "$EXIT_BUSY"; }
+
+if [ "$LOCAL_MODE" = 1 ] && [ "$RECOVER_ONLY" = 0 ] &&
+  { [ -z "$TOKEN_FILE" ] || [ ! -f "$TOKEN_FILE" ] || [ ! -r "$TOKEN_FILE" ]; }; then
+  refuse "local deploy needs CAIRN_DEPLOY_TOKEN_FILE to name a readable token file; load ~/.config/cairn/deploy.env first, for example: set -a; . ~/.config/cairn/deploy.env; set +a"
+fi
+
 mkdir -p "$STATE" "$RELEASES" "$BACKUPS"
 if [ -z "${CAIRN_DEPLOY_COPY_DIR:-}" ]; then
   ops_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -165,14 +173,6 @@ if [ -z "${CAIRN_DEPLOY_COPY_DIR:-}" ]; then
 fi
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUNNING_DIR="$(dirname "$0")"
-
-if [ "$LOCAL_MODE" = 1 ] && [ "$DEPLOY_NOW" = 0 ] && ! precheck_cadence_and_work; then
-  if [ "${CAIRN_DEPLOY_COPY_DIR:-}" = "$RUNNING_DIR" ]; then rm -rf "$RUNNING_DIR"; fi
-  exit 0
-fi
-
-refuse() { echo "refused: $*" >&2; exit "$EXIT_REFUSED"; }
-busy() { printf '%s\n' "$*" >"$STATE/last-reason"; echo "busy: $*" >&2; exit "$EXIT_BUSY"; }
 
 LOCK="$STATE/lock"
 if ! mkdir "$LOCK" 2>/dev/null; then
@@ -326,6 +326,15 @@ write_record() {
 }
 
 write_local_deploy_hold_for() {
+  if [ -e "$STATE/hold" ]; then
+    case "$(head -n1 "$STATE/hold")" in
+      "local-deploy "*) ;;
+      *)
+        log "keeping manual hold; not writing local-deploy hold for $1"
+        return 0
+        ;;
+    esac
+  fi
   printf 'local-deploy %s\n' "$1" >"$STATE/hold.tmp"
   mv "$STATE/hold.tmp" "$STATE/hold"
 }
@@ -928,6 +937,10 @@ if [ "$LOCAL_MODE" = 0 ]; then
   required_csv="${REQUIRED_CHECKS// /,}"
   evidence_error="$(node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$TARGET" --required "$required_csv" --state "$STATE" 2>&1)" ||
     refuse "$evidence_error"
+fi
+
+if [ "$LOCAL_MODE" = 1 ] && [ "$DEPLOY_NOW" = 0 ] && ! precheck_cadence_and_work; then
+  exit 0
 fi
 
 prepare_previous_release

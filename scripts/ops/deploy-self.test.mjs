@@ -546,6 +546,22 @@ test('deploys a green target into an immutable release and records it', async ()
   }
 });
 
+test('local mode requires the deploy token file before install or build work', async () => {
+  const f = await fixture();
+  try {
+    const target = integrationLocalTarget(f, 'missing-token-local');
+    const result = await runLocal(f, ['--local', target], { CAIRN_DEPLOY_TOKEN_FILE: '' });
+    assert.equal(result.status, 2, result.stderr + result.stdout);
+    assert.match(result.stderr, /~\/\.config\/cairn\/deploy\.env/);
+    assert.equal(f.log('npx.log'), '');
+    assert.equal(f.log('nice.log'), '');
+    assert.equal(serviceLog(f), '');
+    assert.equal(readlinkSync(f.root), f.previousRelease);
+  } finally {
+    f.close();
+  }
+});
+
 test('local mode deploys an integration/local commit without CI evidence or a prebuilt fetch', async () => {
   const f = await fixture();
   try {
@@ -643,6 +659,23 @@ test('watcher keeps a local deploy hold until the sha reaches origin/main', asyn
     assert.match(cleared.stdout, /cleared local deploy hold/);
     assert.ok(!existsSync(join(f.state, 'hold')));
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), local);
+  } finally {
+    f.close();
+  }
+});
+
+test('local cadence skipping does not hide an off-branch target refusal', async () => {
+  const f = await fixture({ claimedCoordinator: 1 });
+  try {
+    integrationLocalTarget(f, 'integration-base');
+    const outside = pushTarget(f, 'main-only-active');
+    const result = await runLocal(f, ['--local', outside]);
+    assert.equal(result.status, 2, result.stderr + result.stdout);
+    assert.match(result.stderr, /not on integration\/local/);
+    assert.doesNotMatch(result.stdout, /skipping auto deploy/);
+    assert.equal(f.log('npx.log'), '');
+    assert.equal(serviceLog(f), '');
+    assert.equal(readlinkSync(f.root), f.previousRelease);
   } finally {
     f.close();
   }
@@ -751,6 +784,38 @@ test('switched recovery of a local deploy writes the missing local hold', async 
       readFileSync(join(f.state, 'hold'), 'utf8').split('\n')[0],
       `local-deploy ${target}`,
     );
+  } finally {
+    f.close();
+  }
+});
+
+test('switched recovery of a local deploy keeps a manual hold', async () => {
+  const f = await fixture();
+  try {
+    const target = integrationLocalTarget(f, 'crashed-local-manual-hold');
+    const targetRelease = writeRelease(f.releases, target, 'target');
+    rmSync(f.root, { force: true });
+    symlinkSync(targetRelease, f.root, 'dir');
+    mkdirSync(f.state, { recursive: true });
+    writeFileSync(
+      join(f.state, 'in-progress'),
+      [
+        'phase=switched',
+        `target=${target}`,
+        `previous=${f.previous}`,
+        'snapshot=',
+        `release=${targetRelease}`,
+        `previous_release=${realpathSync(f.previousRelease)}`,
+        'local=1',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(join(f.state, 'hold'), 'manual: incident\n');
+
+    const result = await f.run(DEPLOY, ['--recover']);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.state, 'hold'), 'utf8'), 'manual: incident\n');
+    assert.match(result.stdout, /keeping manual hold/);
   } finally {
     f.close();
   }
