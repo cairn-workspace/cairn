@@ -1,6 +1,4 @@
 import { createServer, type Server } from 'node:http';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import {
   chiefThread,
@@ -201,20 +199,23 @@ export function freshCoordinatorThread(stack: SelfUseStack): string {
 
 export interface WakeActivitySnapshot {
   assistant: { id: string; text: string }[];
-  notificationIds: string[];
+  notifications: { id: string; createdAt: number; deliveryId: string | null }[];
 }
 
-/** Visible assistant rows in the wake thread plus every notification-row id of the team. */
+/** Visible assistant rows in the wake thread plus notification rows and the columns an upsert refreshes. */
 export function readWakeActivity(stack: SelfUseStack, threadId: string): WakeActivitySnapshot {
   return {
     assistant: assistantTexts(stack, threadId),
-    notificationIds: stack.s.db
-      .select({ id: notification.id })
+    notifications: stack.s.db
+      .select({
+        id: notification.id,
+        createdAt: notification.createdAt,
+        deliveryId: notification.deliveryId,
+      })
       .from(notification)
       .where(eq(notification.teamId, stack.teamId))
       .orderBy(asc(notification.createdAt))
-      .all()
-      .map((row) => row.id),
+      .all(),
   };
 }
 
@@ -223,12 +224,21 @@ export function diffWakeActivity(
   after: WakeActivitySnapshot,
 ): { assistantTexts: string[]; notificationIds: string[] } {
   const seenAssistant = new Set(before.assistant.map((row) => row.id));
-  const seenNotifications = new Set(before.notificationIds);
+  const previousNotifications = new Map(before.notifications.map((row) => [row.id, row] as const));
   return {
     assistantTexts: after.assistant
       .filter((row) => !seenAssistant.has(row.id))
       .map((row) => row.text),
-    notificationIds: after.notificationIds.filter((id) => !seenNotifications.has(id)),
+    notificationIds: after.notifications
+      .filter((row) => {
+        const previous = previousNotifications.get(row.id);
+        return (
+          previous === undefined ||
+          previous.createdAt !== row.createdAt ||
+          previous.deliveryId !== row.deliveryId
+        );
+      })
+      .map((row) => row.id),
   };
 }
 
@@ -308,10 +318,7 @@ export interface VoiceTrial {
   evidence: Record<string, unknown>;
 }
 
-export async function runVoiceTrial(
-  apiKey: string,
-  _toolsHome = join(homedir(), '.cairn'),
-): Promise<VoiceTrial> {
+export async function runVoiceTrial(apiKey: string): Promise<VoiceTrial> {
   const stack = await openStack({ apiKey });
   let fixture: RestraintFixture | undefined;
   let world: VirtualWorld | undefined;

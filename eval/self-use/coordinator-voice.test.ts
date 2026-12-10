@@ -255,4 +255,46 @@ describe('fresh threads and wake activity read from a real offline stack', () =>
       await stack.close();
     }
   }, 60_000);
+
+  it('reports a notification row upserted again under the same id', async () => {
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    try {
+      const threadId = freshCoordinatorThread(stack);
+      const notificationId = `${stack.s.user.id}:${threadId}`;
+      const createdAt = Date.now();
+      const row = {
+        id: notificationId,
+        teamId: stack.teamId,
+        userId: stack.s.user.id,
+        type: 'chief_message' as const,
+        entityId: threadId,
+        entityRef: { title: 'Coordinator', projectId: null, seqNum: null },
+        agentName: 'Coordinator',
+        snippet: '公告：南湖泵站检修完成',
+      };
+      stack.s.db
+        .insert(notification)
+        .values({ ...row, createdAt, deliveryId: 'delivery-before' })
+        .run();
+      const before = readWakeActivity(stack, threadId);
+
+      const refreshedAt = createdAt + 1_000;
+      stack.s.db
+        .insert(notification)
+        .values({ ...row, createdAt: refreshedAt, deliveryId: 'delivery-after' })
+        .onConflictDoUpdate({
+          target: notification.id,
+          set: { createdAt: refreshedAt, deliveryId: 'delivery-after' },
+        })
+        .run();
+      const after = readWakeActivity(stack, threadId);
+
+      expect(diffWakeActivity(before, after)).toEqual({
+        assistantTexts: [],
+        notificationIds: [notificationId],
+      });
+    } finally {
+      await stack.close();
+    }
+  }, 60_000);
 });
