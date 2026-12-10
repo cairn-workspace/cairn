@@ -92,7 +92,7 @@ jobs:
         run: |
           pnpm --filter @xiechimon/cairn-cli build
           pnpm --filter @cairn/desktop stage-runner
-          node apps/desktop/scripts/check-runner-claude.mjs apps/desktop/runner linux x64
+          node apps/desktop/scripts/check-runner-runtime.mjs apps/desktop/runner
           node apps/desktop/runner/dist/cli.mjs --help >/dev/null
           node apps/desktop/runner/dist/cli.mjs --version
 
@@ -147,7 +147,7 @@ jobs:
         run: |
           pnpm --filter @xiechimon/cairn-cli build
           pnpm --filter @cairn/desktop stage-runner
-          node apps/desktop/scripts/check-runner-claude.mjs apps/desktop/runner darwin arm64
+          node apps/desktop/scripts/check-runner-runtime.mjs apps/desktop/runner
           node apps/desktop/runner/dist/cli.mjs --help >/dev/null
           node apps/desktop/runner/dist/cli.mjs --version
 
@@ -196,7 +196,7 @@ jobs:
         run: |
           pnpm --filter @xiechimon/cairn-cli build
           pnpm --filter @cairn/desktop stage-runner
-          node apps/desktop/scripts/check-runner-claude.mjs apps/desktop/runner darwin x64
+          node apps/desktop/scripts/check-runner-runtime.mjs apps/desktop/runner
           node apps/desktop/runner/dist/cli.mjs --help >/dev/null
           node apps/desktop/runner/dist/cli.mjs --version
 
@@ -244,9 +244,10 @@ jobs:
         env:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           pnpm --filter @xiechimon/cairn-cli build
           pnpm --filter @cairn/desktop stage-runner
-          node apps/desktop/scripts/check-runner-claude.mjs apps/desktop/runner win32 x64
+          node apps/desktop/scripts/check-runner-runtime.mjs apps/desktop/runner
           node apps/desktop/runner/dist/cli.mjs --help | Out-Null
           node apps/desktop/runner/dist/cli.mjs --version
 

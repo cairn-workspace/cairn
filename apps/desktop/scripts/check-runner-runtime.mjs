@@ -1,0 +1,78 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+// What an OAR runner loads from its own tree at run time. @botiverse/oar is the runner's OAR
+// dependency: deploying it brings in the runtime SDKs that OAR ships as optional dependencies.
+// Pi's rpc-entry is the file OAR spawns for a Pi session on that bundled SDK.
+export const RUNNER_RUNTIME_ENTRIES = [
+  '@botiverse/oar',
+  '@earendil-works/pi-coding-agent/rpc-entry',
+];
+
+// Evaluated with dist/ as the working directory, so `import.meta.resolve` walks the same
+// node_modules chain, with the same `import` export conditions, as dist/cli.mjs does.
+const RESOLVE_LIKE_CLI = `
+const answers = {};
+for (const specifier of JSON.parse(process.argv[1])) {
+  try {
+    answers[specifier] = { url: import.meta.resolve(specifier) };
+  } catch (error) {
+    answers[specifier] = { error: error.message.split('\\n')[0] };
+  }
+}
+process.stdout.write(JSON.stringify(answers));
+`;
+
+export function resolveRunnerRuntime(runnerDir) {
+  const root = resolve(runnerDir);
+  const cli = join(root, 'dist', 'cli.mjs');
+  if (!existsSync(cli)) throw new Error(`${cli} is missing`);
+  const child = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', RESOLVE_LIKE_CLI, JSON.stringify(RUNNER_RUNTIME_ENTRIES)],
+    { cwd: dirname(cli), encoding: 'utf8' },
+  );
+  if (child.status !== 0) throw new Error(`resolving from ${cli} failed: ${child.stderr.trim()}`);
+  const answers = JSON.parse(child.stdout);
+  const entries = {};
+  const problems = [];
+  for (const specifier of RUNNER_RUNTIME_ENTRIES) {
+    const { url, error } = answers[specifier];
+    if (error !== undefined) {
+      problems.push(`cannot resolve ${specifier}: ${error}`);
+      continue;
+    }
+    const file = fileURLToPath(url);
+    const inside = relative(root, file);
+    if (inside.startsWith('..') || isAbsolute(inside)) {
+      problems.push(`${specifier} resolves outside the runner, to ${file}`);
+    } else if (!existsSync(file)) {
+      problems.push(`${specifier} resolves to ${file}, which is missing`);
+    } else {
+      entries[specifier] = file;
+    }
+  }
+  if (problems.length > 0) throw new Error(problems.join('; '));
+  return entries;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const args = process.argv.slice(2);
+  if (args.length !== 1) {
+    console.error('usage: check-runner-runtime.mjs <runner dir>');
+    process.exit(2);
+  }
+  const [runnerDir] = args;
+  try {
+    for (const [specifier, file] of Object.entries(resolveRunnerRuntime(runnerDir))) {
+      console.log(`runner OAR runtime: ${specifier} -> ${file}`);
+    }
+  } catch (error) {
+    console.error(
+      `the runner in ${runnerDir} cannot run OAR sessions: ${error instanceof Error ? error.message : error}`,
+    );
+    process.exit(1);
+  }
+}

@@ -16,7 +16,7 @@ export const RUNNER_PATHS = [
   'packages/shared/',
   'packages/cli/',
   'apps/desktop/scripts/stage-runner.mjs',
-  'apps/desktop/scripts/check-runner-claude.mjs',
+  'apps/desktop/scripts/check-runner-runtime.mjs',
   'apps/desktop/scripts/prune-staged-runner.mjs',
   'apps/desktop/scripts/check-virtual-store.mjs',
   'apps/server/build-info-resolve.mjs',

@@ -92,7 +92,7 @@ jobs:
           pnpm --filter @cairn/desktop stage-runner
 
       - name: Run the desktop unit tests
-        run: node --test apps/desktop/scripts/check-virtual-store.test.mjs apps/desktop/scripts/check-signature.test.mjs apps/desktop/scripts/sign-mac.test.mjs apps/desktop/scripts/otel-config.test.mjs apps/desktop/scripts/app-menu.test.mjs apps/desktop/scripts/context-menu.test.mjs apps/desktop/scripts/restart-budget.test.mjs apps/desktop/scripts/server-log.test.mjs apps/desktop/scripts/server-exit.test.mjs apps/desktop/scripts/runner-home.test.mjs apps/desktop/scripts/smoke-mac.test.mjs apps/desktop/scripts/tray-popover.test.mjs apps/desktop/scripts/update-apply.test.mjs apps/desktop/scripts/update-staging.test.mjs apps/desktop/scripts/update-log.test.mjs apps/desktop/scripts/update-state.test.mjs apps/desktop/scripts/update-error.test.mjs apps/desktop/scripts/update-guard.test.mjs apps/desktop/scripts/update-swap.test.mjs apps/desktop/scripts/signature.test.mjs apps/desktop/scripts/desktop-copy.test.mjs apps/desktop/scripts/update-copy.test.mjs apps/desktop/scripts/page-capture.test.mjs apps/desktop/scripts/window-state.test.mjs apps/desktop/scripts/native-tray.test.mjs apps/desktop/scripts/tray-helper.test.mjs
+        run: node --test apps/desktop/scripts/check-runner-runtime.test.mjs apps/desktop/scripts/check-virtual-store.test.mjs apps/desktop/scripts/check-signature.test.mjs apps/desktop/scripts/sign-mac.test.mjs apps/desktop/scripts/otel-config.test.mjs apps/desktop/scripts/app-menu.test.mjs apps/desktop/scripts/context-menu.test.mjs apps/desktop/scripts/restart-budget.test.mjs apps/desktop/scripts/server-log.test.mjs apps/desktop/scripts/server-exit.test.mjs apps/desktop/scripts/runner-home.test.mjs apps/desktop/scripts/smoke-mac.test.mjs apps/desktop/scripts/tray-popover.test.mjs apps/desktop/scripts/update-apply.test.mjs apps/desktop/scripts/update-staging.test.mjs apps/desktop/scripts/update-log.test.mjs apps/desktop/scripts/update-state.test.mjs apps/desktop/scripts/update-error.test.mjs apps/desktop/scripts/update-guard.test.mjs apps/desktop/scripts/update-swap.test.mjs apps/desktop/scripts/signature.test.mjs apps/desktop/scripts/desktop-copy.test.mjs apps/desktop/scripts/update-copy.test.mjs apps/desktop/scripts/page-capture.test.mjs apps/desktop/scripts/window-state.test.mjs apps/desktop/scripts/native-tray.test.mjs apps/desktop/scripts/tray-helper.test.mjs
 
 
   update-relaunch:
@@ -207,10 +207,10 @@ jobs:
         working-directory: apps/desktop
         run: node scripts/check-signature.mjs "$SIGNING_CERT" release/mac-arm64/Cairn.app
 
-      - name: Check that the packaged Runner resolves the Claude Code binary
+      - name: Check that the packaged Runner resolves its OAR runtime
         working-directory: apps/desktop
         run: |
-          node scripts/check-runner-claude.mjs release/mac-arm64/Cairn.app/Contents/Resources/runner darwin arm64
+          node scripts/check-runner-runtime.mjs release/mac-arm64/Cairn.app/Contents/Resources/runner
           node scripts/check-virtual-store.mjs release/mac-arm64/Cairn.app/Contents/Resources/runner release/mac-arm64/Cairn.app/Contents/Resources/server
 
       - name: Run packaged feature journeys in local and remote server modes

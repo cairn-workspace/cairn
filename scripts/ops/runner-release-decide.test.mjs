@@ -222,7 +222,7 @@ test('runner-release.yml pins actions, keeps read-only top permissions, uses dis
     assert.ok(wf.jobs[jobName], `missing job ${jobName}`);
     const runText = wf.jobs[jobName].steps.map((s) => s.run ?? '').join('\n');
     assert.match(runText, /stage-runner/);
-    assert.match(runText, /check-runner-claude\.mjs/);
+    assert.match(runText, /check-runner-runtime\.mjs/);
     assert.match(runText, /--help/);
     assert.doesNotMatch(runText, /electron-builder/);
   }

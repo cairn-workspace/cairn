@@ -214,11 +214,11 @@ jobs:
           node scripts/check-signature.mjs signing/cairn-mac-self-signed.crt \
             "$RUNNER_TEMP/unzipped/Cairn.app"
 
-      - name: Check that the update zip's Runner resolves the Claude Code binary for its arch
+      - name: Check that the update zip's Runner resolves its OAR runtime
         working-directory: apps/desktop
         run: |
-          node scripts/check-runner-claude.mjs \
-            "$RUNNER_TEMP/unzipped/Cairn.app/Contents/Resources/runner" darwin "$ARCH"
+          node scripts/check-runner-runtime.mjs \
+            "$RUNNER_TEMP/unzipped/Cairn.app/Contents/Resources/runner"
           node scripts/check-virtual-store.mjs \
             "$RUNNER_TEMP/unzipped/Cairn.app/Contents/Resources/runner" \
             "$RUNNER_TEMP/unzipped/Cairn.app/Contents/Resources/server"
@@ -331,11 +331,11 @@ jobs:
           node scripts/check-signature.mjs signing/cairn-mac-self-signed.crt \
             "$RUNNER_TEMP/unzipped/Cairn.app"
 
-      - name: Check that the update zip's Runner resolves the Claude Code binary for its arch
+      - name: Check that the update zip's Runner resolves its OAR runtime
         working-directory: apps/desktop
         run: |
-          node scripts/check-runner-claude.mjs \
-            "$RUNNER_TEMP/unzipped/Cairn.app/Contents/Resources/runner" darwin "$ARCH"
+          node scripts/check-runner-runtime.mjs \
+            "$RUNNER_TEMP/unzipped/Cairn.app/Contents/Resources/runner"
           node scripts/check-virtual-store.mjs \
             "$RUNNER_TEMP/unzipped/Cairn.app/Contents/Resources/runner" \
             "$RUNNER_TEMP/unzipped/Cairn.app/Contents/Resources/server"
@@ -503,7 +503,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/extracted"
           tar -xzf "release/Cairn-$VERSION-linux-x64.tar.gz" -C "$RUNNER_TEMP/extracted" --strip-components=1
           test -x "$RUNNER_TEMP/extracted/cairn"
-          node scripts/check-runner-claude.mjs "$RUNNER_TEMP/extracted/resources/runner" linux x64
+          node scripts/check-runner-runtime.mjs "$RUNNER_TEMP/extracted/resources/runner"
           node scripts/check-virtual-store.mjs \
             "$RUNNER_TEMP/extracted/resources/runner" \
             "$RUNNER_TEMP/extracted/resources/server"
