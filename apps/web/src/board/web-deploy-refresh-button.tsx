@@ -38,7 +38,7 @@ export function WebDeployRefreshButton({
             <span
               data-slot="new-deploy-mark"
               aria-hidden
-              className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-(--card-button)"
+              className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
             />
           </Button>
         }

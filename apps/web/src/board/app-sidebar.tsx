@@ -355,46 +355,35 @@ export function AppSidebar({
       });
     },
   };
-  const previews = useMemo(() => {
-    const map = new Map<string, string>();
+  const coordinatorPreview = useMemo(() => {
+    const items = fixture.chief?.stream;
+    if (!items) return null;
     const strip = (raw: string) =>
       raw
         .replace(/`([^`]+)`/g, '$1')
         .replace(/\*\*([^*]+)\*\*/g, '$1')
         .replace(/\s+/g, ' ')
         .trim();
-    const latestOf = (
-      items: readonly import('../fixtures/records.js').ChiefStreamItem[] | undefined,
-    ) => {
-      if (!items) return null;
-      for (let i = items.length - 1; i >= 0; i -= 1) {
-        const item = items[i];
-        if (!item) continue;
-        if (item.kind === 'robot' && (item.markdown ?? '').trim() !== '') {
-          return strip(item.markdown ?? '');
-        }
-        if (item.kind === 'streaming' && (item.text ?? '').trim() !== '') {
-          return strip(item.text ?? '');
-        }
-        if (item.kind === 'user' && item.text.trim() !== '') return strip(item.text);
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const item = items[i];
+      if (!item) continue;
+      if (item.kind === 'robot' && (item.markdown ?? '').trim() !== '') {
+        return strip(item.markdown ?? '');
       }
-      return null;
-    };
-    const coordLine = latestOf(fixture.chief?.stream);
-    if (coordLine) map.set('coordinator', coordLine);
-    for (const [id, ch] of Object.entries(fixture.chiefChannels ?? {})) {
-      const line = latestOf(ch.stream);
-      if (line) map.set(id, line);
+      if (item.kind === 'streaming' && (item.text ?? '').trim() !== '') {
+        return strip(item.text ?? '');
+      }
+      if (item.kind === 'user' && item.text.trim() !== '') return strip(item.text);
     }
-    return map;
-  }, [fixture.chief?.stream, fixture.chiefChannels]);
+    return null;
+  }, [fixture.chief?.stream]);
   const sidebarProps = {
     waiting,
     onSearch: onSearch ?? (() => search.setOpen(true)),
     selected,
     projects,
     statuses,
-    previews,
+    coordinatorPreview,
     actions: live ? liveActions : projects === undefined ? undefined : fixtureActions,
     projectsState:
       projectsPhase === 'loading' || projectsPhase === 'error' ? projectsPhase : undefined,

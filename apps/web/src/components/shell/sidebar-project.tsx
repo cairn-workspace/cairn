@@ -1,6 +1,6 @@
 import { type ProjectIcon, projectIconOrAuto } from '@cairn/shared';
 import { cn } from 'cn';
-import { Archive, Box, ChevronRight, Folder } from 'lucide-react';
+import { Archive, Box, ChevronRight } from 'lucide-react';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -14,8 +14,6 @@ import { Button } from '../ui/button.js';
 import { Input } from '../ui/input.js';
 import { Skeleton } from '../ui/skeleton.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
-
-export type TreePlace = 'only' | 'first' | 'middle' | 'last';
 
 export interface SidebarRename {
   label: string;
@@ -32,13 +30,9 @@ export interface SidebarProjectRowProps {
   name: string;
   icon?: ProjectIcon | null | undefined;
   active?: boolean;
-  place?: TreePlace;
   waiting?: string | null;
   status?: string | null;
-  subtitle?: string | null;
-  tile?: boolean;
   archived?: string | null;
-  flat?: boolean;
   onClick?: () => void;
   onPointerEnter?: () => void;
   onFocus?: () => void;
@@ -46,19 +40,28 @@ export interface SidebarProjectRowProps {
   rename?: SidebarRename | null;
 }
 
-// A sidebar row is Rex's capsule: 32px tall on a 34px pitch, fully round. Hover is a flat 8% fill; the current row is
-// the selection capsule (--select-fill, --select-edge); the press step comes from the shared rules in styles/app.css.
+// A sidebar row is Rex's capsule: 32px tall on a 34px pitch (the list's 2px gap), fully round, inside the sidebar's 8px
+// gutter, so the tile column starts at x 20 and the label column at x 48. Labels rest in ink-2 and turn ink on hover and
+// when current. Hover is a flat 8% fill; the current row is the selection capsule (--select-fill, --select-edge); the
+// press step comes from the shared rules in styles/app.css.
 export const SIDEBAR_ROW =
-  'my-px h-(--row-h) w-full justify-start gap-3 rounded-(--radius-button) border-none text-ui font-normal pointer-coarse:h-11';
+  'h-(--row-h) w-full justify-start gap-2 rounded-(--radius-button) border-none pr-2 pl-3 text-ui font-normal pointer-coarse:h-11';
+
+export const SIDEBAR_ROW_REST = 'text-content-secondary hover:text-foreground';
 
 export const SIDEBAR_ROW_CURRENT =
   'bg-(--select-fill) text-foreground shadow-(--select-edge) hover:bg-(--select-fill) dark:bg-(--select-fill) dark:hover:bg-(--select-fill)';
 
+// A neutral tile in Rex's tile material (a hairline outside, a bright rim inside). Projects carry no colour (V11, L3).
+export const SIDEBAR_TILE =
+  'relative grid flex-none place-items-center rounded-(--radius-tile) bg-(--tile-fill) text-sidebar-ink shadow-(--tile-edge)';
+
+// The trailing control on a row (Rex's `•••`): plate-less ink-2 at rest, centred 17px from the capsule's end.
 export const SIDEBAR_ROW_ACTION =
-  'size-5.5 rounded-full p-0 text-foreground pointer-coarse:size-11 [&_svg:not([class*=size-])]:size-4 pointer-coarse:[&_svg:not([class*=size-])]:size-5';
+  'size-5.5 rounded-full p-0 text-content-secondary hover:text-foreground pointer-coarse:size-11 [&_svg:not([class*=size-])]:size-4 pointer-coarse:[&_svg:not([class*=size-])]:size-5';
 
 const ACTION_SLOT =
-  'absolute top-1/2 right-1 -translate-y-1/2 items-center gap-1 group-focus-within/row:inline-flex group-hover/row:inline-flex has-aria-expanded:inline-flex [@media(hover:none)]:inline-flex';
+  'absolute top-1/2 right-1.5 -translate-y-1/2 items-center gap-1 group-focus-within/row:inline-flex group-hover/row:inline-flex has-aria-expanded:inline-flex [@media(hover:none)]:inline-flex';
 
 const REVEAL_PAD =
   'group-focus-within/row:pr-8 group-hover/row:pr-8 group-has-aria-expanded/row:pr-8 [@media(hover:none)]:pr-12';
@@ -69,13 +72,14 @@ const HIDE_ON_REVEAL =
 const TAG_HIDE_ON_REVEAL =
   '[@media(hover:hover)]:group-focus-within/row:hidden [@media(hover:hover)]:group-hover/row:hidden [@media(hover:hover)]:group-has-aria-expanded/row:hidden';
 
+// The row keeps its hover face (fill and ink) while the pointer is on its trailing control or its menu is open.
 const ROW_FILL =
-  'group-hover/row:bg-sidebar-hover group-has-aria-expanded/row:bg-sidebar-hover dark:group-hover/row:bg-sidebar-hover';
+  'group-hover/row:bg-sidebar-hover group-hover/row:text-foreground group-has-aria-expanded/row:bg-sidebar-hover group-has-aria-expanded/row:text-foreground dark:group-hover/row:bg-sidebar-hover';
 
 export function ProjectGlyph({
   icon,
   name,
-  className = 'size-5',
+  className = 'size-4',
 }: {
   icon?: ProjectIcon | null | undefined;
   name?: string;
@@ -95,32 +99,23 @@ export function ProjectGlyph({
   );
 }
 
-export function TreeGuide({ place, grow = false }: { place: TreePlace; grow?: boolean }) {
-  const first = place === 'only' || place === 'first';
-  const last = place === 'only' || place === 'last';
+// The project tile: 20px, r6, the glyph at 16px (V14).
+export function ProjectTile({
+  icon,
+  name,
+  grow = false,
+  children,
+}: {
+  icon?: ProjectIcon | null | undefined;
+  name?: string;
+  grow?: boolean;
+  children?: ReactNode;
+}) {
   return (
-    <>
-      {!last && (
-        <span
-          aria-hidden
-          data-slot="tree-guide"
-          className={cn(
-            'pointer-events-none absolute -left-2 bottom-0 w-px bg-(--tree-line) pointer-coarse:hidden',
-            first ? 'top-1.25' : '-top-0.5',
-            grow && 'grow-guide',
-          )}
-        />
-      )}
-      <span
-        aria-hidden
-        data-slot="tree-guide"
-        className={cn(
-          'pointer-events-none absolute -left-2 w-2 rounded-bl-(--cds-radius-sm) border-b border-l border-(--tree-line) pointer-coarse:hidden',
-          first ? 'top-1.25 h-3' : '-top-0.5 h-4.75',
-          grow && 'grow-guide',
-        )}
-      />
-    </>
+    <span data-slot="sidebar-tile" className={cn(SIDEBAR_TILE, 'size-5', grow && 'grow-pop')}>
+      <ProjectGlyph icon={icon} name={name} />
+      {children}
+    </span>
   );
 }
 
@@ -128,12 +123,14 @@ function SidebarNameField({
   name,
   rename,
   className,
+  textClassName = 'text-ui md:text-ui',
   children,
 }: {
   name: string;
   rename: SidebarRename;
-  className: string;
-  children: ReactNode;
+  className?: string;
+  textClassName?: string;
+  children?: ReactNode;
 }) {
   const settled = useRef(false);
   const field = useRef<HTMLInputElement>(null);
@@ -175,7 +172,10 @@ function SidebarNameField({
             rename.onCancel();
           }
         }}
-        className="h-auto min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground outline-hidden focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent"
+        className={cn(
+          'h-auto min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-foreground outline-hidden focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent',
+          textClassName,
+        )}
       />
     </div>
   );
@@ -199,13 +199,9 @@ export function SidebarProjectRow({
   name,
   icon,
   active = false,
-  place = 'only',
   waiting = null,
   status = null,
-  subtitle = null,
-  tile = false,
   archived = null,
-  flat = false,
   onClick,
   onPointerEnter,
   onFocus,
@@ -213,22 +209,15 @@ export function SidebarProjectRow({
   rename = null,
   grow = false,
 }: SidebarProjectRowProps) {
-  const effectiveFlat = flat || tile;
   if (rename !== null) {
     return (
-      <div className={cn('group/row relative flex flex-none', !effectiveFlat && 'ml-5.5')}>
-        {!effectiveFlat && <TreeGuide place={place} />}
-        <SidebarNameField
-          name={name}
-          rename={rename}
-          className={effectiveFlat ? 'pr-2 pl-1.5' : 'pr-2 pl-2.5'}
-        >
-          <ProjectGlyph icon={icon} name={name} />
+      <div className="group/row relative flex flex-none">
+        <SidebarNameField name={name} rename={rename}>
+          <ProjectTile icon={icon} name={name} />
         </SidebarNameField>
       </div>
     );
   }
-  const subline = subtitle ?? status;
   const button = (
     <Button
       variant="ghost"
@@ -243,80 +232,33 @@ export function SidebarProjectRow({
       data-archived={archived != null ? '' : undefined}
       className={cn(
         SIDEBAR_ROW,
-        tile
-          ? 'h-auto min-h-14.5 gap-3 rounded-xl px-2 py-2'
-          : effectiveFlat
-            ? 'pr-2 pl-1.5'
-            : 'pr-2 pl-2.5',
-        active
-          ? SIDEBAR_ROW_CURRENT
-          : cn(
-              archived != null ? 'text-content-secondary' : 'text-foreground',
-              'hover:bg-sidebar-hover hover:text-foreground dark:hover:bg-sidebar-hover',
-              ROW_FILL,
-            ),
+        active ? SIDEBAR_ROW_CURRENT : cn(SIDEBAR_ROW_REST, ROW_FILL),
         menu != null && REVEAL_PAD,
       )}
     >
-      {tile ? (
-        <span
-          className={cn(
-            'relative grid size-10 flex-none place-items-center rounded-xl inset-ring-1 inset-ring-border',
-            active ? 'bg-card shadow-(--shadow-lift)' : 'bg-(--hover-1)',
-            grow && 'grow-pop',
-          )}
-        >
-          <ProjectGlyph icon={icon} name={name} className="size-5 text-foreground" />
-          {waiting != null && (
-            <span
-              role="img"
-              aria-label={waiting}
-              data-slot="needs-you-dot"
-              className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-(--card-button) ring-2 ring-(--sidebar-surface)"
-            />
-          )}
-        </span>
-      ) : (
-        <span className={cn('flex flex-none', grow && 'grow-pop')}>
-          <ProjectGlyph icon={icon} name={name} />
-        </span>
-      )}
-      {tile ? (
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-          <span className="truncate text-ui leading-5 font-medium text-foreground" title={name}>
-            {grow ? <GrowText text={name} /> : name}
-          </span>
-          {subline != null && subline !== '' && (
-            <span className="truncate text-caption leading-4 text-content-secondary">
-              {subline}
-            </span>
-          )}
-        </span>
-      ) : (
-        <span className="min-w-0 flex-1 truncate text-left" title={name}>
-          {grow ? <GrowText text={name} /> : name}
-        </span>
-      )}
+      <ProjectTile icon={icon} name={name} grow={grow} />
+      <span className="min-w-0 flex-1 truncate text-left" title={name}>
+        {grow ? <GrowText text={name} /> : name}
+      </span>
       {archived != null && (
-        <span
+        <Archive
           aria-hidden
           data-slot="archived-tag"
+          strokeWidth={1.75}
           className={cn(
-            'grid size-5.5 flex-none place-items-center rounded-full border border-border text-content-secondary',
+            'size-4 flex-none text-content-secondary',
             menu != null && TAG_HIDE_ON_REVEAL,
             menu != null && '[@media(hover:none)]:hidden',
           )}
-        >
-          <Archive className="size-4" strokeWidth={1.75} />
-        </span>
+        />
       )}
-      {!tile && waiting != null && (
+      {waiting != null && (
         <span
           role="img"
           aria-label={waiting}
           data-slot="needs-you-dot"
           className={cn(
-            'mr-0.5 size-1.5 flex-none rounded-full bg-(--card-button)',
+            'mr-1 size-1.5 flex-none rounded-full bg-(--card-button)',
             menu != null && HIDE_ON_REVEAL,
           )}
         />
@@ -330,12 +272,11 @@ export function SidebarProjectRow({
       data-grow={grow ? '' : undefined}
       className={cn(
         'group/row relative flex flex-none',
-        !effectiveFlat && 'ml-5.5',
-        dragging && 'z-20 rounded-xl bg-(--composer-fill) shadow-(--shadow-popover)',
+        dragging &&
+          'z-20 rounded-(--radius-button) bg-(--select-fill) shadow-(--shadow-popover) [&>button]:text-foreground',
       )}
     >
-      {!effectiveFlat && <TreeGuide place={place} grow={grow} />}
-      {tile || (status ?? archived) === null ? (
+      {(status ?? archived) === null ? (
         button
       ) : (
         <Tooltip>
@@ -350,17 +291,22 @@ export function SidebarProjectRow({
   );
 }
 
-export function SidebarProjectRowSkeleton({ place }: { place: TreePlace }) {
+export function SidebarProjectRowSkeleton() {
   return (
-    <div className="relative ml-5.5 flex flex-none">
-      <TreeGuide place={place} />
-      <div className={cn(SIDEBAR_ROW, 'flex items-center pr-2 pl-2.5')}>
-        <Skeleton className="size-5 flex-none" />
-        <Skeleton className="h-3.5 w-28" />
-      </div>
+    <div className={cn(SIDEBAR_ROW, 'flex items-center')}>
+      <Skeleton className="size-5 flex-none rounded-(--radius-tile)" />
+      <Skeleton className="h-3.5 w-28" />
     </div>
   );
 }
+
+// A group header is Rex's section label: caption size in ink-2 (plan D5), on the tile column, folding its group. Its
+// own aria-expanded is the fold, so only an open menu (aria-haspopup) holds its hover face.
+const GROUP_HEAD =
+  'h-7 w-full cursor-pointer justify-start gap-1 rounded-(--radius-button) border-none pr-2 pl-3 text-caption text-content-secondary hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-content-secondary aria-expanded:hover:text-foreground pointer-coarse:h-11';
+
+const GROUP_HEAD_FILL =
+  'group-hover/row:bg-sidebar-hover group-hover/row:text-foreground group-has-[[aria-haspopup][aria-expanded=true]]/row:bg-sidebar-hover group-has-[[aria-haspopup][aria-expanded=true]]/row:text-foreground dark:group-hover/row:bg-sidebar-hover';
 
 export function SidebarProjectGroupHeader({
   name,
@@ -383,51 +329,46 @@ export function SidebarProjectGroupHeader({
 }) {
   if (rename !== null) {
     return (
-      <div className={cn('group/row relative flex flex-none', spaced && 'mt-4')}>
-        <SidebarNameField name={name} rename={rename} className="h-6.5 pr-2 pl-1.5">
-          <Folder className="size-5 flex-none text-sidebar-ink" strokeWidth={1.75} />
-        </SidebarNameField>
+      <div className={cn('group/row relative flex flex-none', spaced && 'mt-1')}>
+        <SidebarNameField
+          name={name}
+          rename={rename}
+          className="h-7"
+          textClassName="text-caption md:text-caption"
+        />
       </div>
     );
   }
   return (
-    <div className={cn('group/row relative flex flex-none', spaced && 'mt-4')}>
+    <div className={cn('group/row relative flex flex-none', spaced && 'mt-1')}>
       <Button
         variant="ghost"
         data-testid="project-group-header"
         aria-expanded={expanded}
         onClick={onToggle}
-        className={cn(
-          SIDEBAR_ROW,
-          'h-6.5 cursor-pointer pr-2 pl-1.5 text-foreground hover:bg-sidebar-hover aria-expanded:bg-transparent aria-expanded:hover:bg-sidebar-hover dark:hover:bg-sidebar-hover',
-          ROW_FILL,
-          menu != null && REVEAL_PAD,
-        )}
+        className={cn(GROUP_HEAD, GROUP_HEAD_FILL, menu != null && REVEAL_PAD)}
       >
-        <Folder className="size-5 flex-none text-sidebar-ink" strokeWidth={1.75} />
-        <span className="flex min-w-0 items-center gap-1">
-          <span className="min-w-0 truncate">{name}</span>
-          <ChevronRight
-            aria-hidden
-            className={cn(
-              'size-4 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
-              expanded && 'rotate-90',
-            )}
-            strokeWidth={1.75}
-          />
-          {!expanded && (
-            <span data-slot="group-count" className="text-content-secondary tabular-nums">
-              {count}
-            </span>
+        <span className="min-w-0 truncate">{name}</span>
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+            expanded && 'rotate-90',
           )}
-        </span>
+          strokeWidth={1.75}
+        />
+        {!expanded && (
+          <span data-slot="group-count" className="tabular-nums">
+            {count}
+          </span>
+        )}
         {!expanded && waiting != null && (
           <span
             role="img"
             aria-label={waiting}
             data-slot="needs-you-dot"
             className={cn(
-              'mr-0.5 ml-auto size-1.5 flex-none rounded-full bg-(--card-button)',
+              'mr-1 ml-auto size-1.5 flex-none rounded-full bg-(--card-button)',
               menu != null && HIDE_ON_REVEAL,
             )}
           />

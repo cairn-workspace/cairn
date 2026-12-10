@@ -1,4 +1,4 @@
-import { Ellipsis, FolderMinus, Pencil } from 'lucide-react';
+import { Archive, Ellipsis, FolderMinus, Pencil, Settings2 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { SIDEBAR_ROW_ACTION } from '../components/shell/sidebar-project.js';
@@ -99,13 +99,20 @@ function _NameDialog({
   );
 }
 
-function RowMenuTrigger({ label }: { label: string }) {
+function RowMenuTrigger({ label, testId }: { label: string; testId?: string }) {
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <DropdownMenuTrigger
-            render={<Button variant="ghost" className={SIDEBAR_ROW_ACTION} aria-label={label} />}
+            render={
+              <Button
+                variant="ghost"
+                data-testid={testId}
+                className={SIDEBAR_ROW_ACTION}
+                aria-label={label}
+              />
+            }
           >
             <Ellipsis />
           </DropdownMenuTrigger>
@@ -132,11 +139,40 @@ function RowMenuContent({ children }: { children: ReactNode }) {
   );
 }
 
-export interface ProjectMenuActions {
-  onMove: (group: string | null) => void;
-  onArchive: () => void;
+// A project row's trailing `•••` (Rex's row control, C3): rename in place (C53), project settings and archive. Moving to a
+// group stays in the drawer's 高级 tab.
+export function SidebarProjectMenu({
+  name,
+  onRename,
+  onSettings,
+  onArchive,
+}: {
+  name: string;
   onRename: () => void;
   onSettings: () => void;
+  onArchive: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <DropdownMenu>
+      <RowMenuTrigger label={t('{name} 的菜单', { name })} testId="sidebar-project-menu" />
+      <RowMenuContent>
+        <KeyedMenuItem shortcut="R" className={SIDEBAR_MENU_ITEM_CLS} onClick={onRename}>
+          <Pencil />
+          {t('重命名')}
+        </KeyedMenuItem>
+        <KeyedMenuItem shortcut="S" className={SIDEBAR_MENU_ITEM_CLS} onClick={onSettings}>
+          <Settings2 />
+          {t('项目设置')}
+        </KeyedMenuItem>
+        <DropdownMenuSeparator />
+        <KeyedMenuItem shortcut="A" className={SIDEBAR_MENU_ITEM_CLS} onClick={onArchive}>
+          <Archive />
+          {t('归档')}
+        </KeyedMenuItem>
+      </RowMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function SidebarGroupMenu({

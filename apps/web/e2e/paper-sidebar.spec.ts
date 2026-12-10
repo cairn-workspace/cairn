@@ -19,6 +19,7 @@ test('L9: top row, Coordinator, projects and footer stack top to bottom in a --s
   await expect(team.getByTestId('brand-mark')).toHaveCount(0);
   await expect(team.locator('.sidebar-team-name')).toHaveClass(/\bsr-only\b/);
   const controls = [
+    team.getByRole('button', { name: '收起侧边栏' }),
     team.getByRole('button', { name: '切换执行机' }),
     team.getByRole('button', { name: '搜索' }),
     team.getByRole('link', { name: '新建项目' }),
@@ -45,6 +46,57 @@ test('L9: top row, Coordinator, projects and footer stack top to bottom in a --s
     .evaluate((el) => el.getBoundingClientRect().bottom);
   const asideBottom = await aside.evaluate((el) => el.getBoundingClientRect().bottom);
   expect(asideBottom - userBottom).toBeLessThanOrEqual(16);
+});
+
+test('L9: Rex geometry: 44px Coordinator entry, 32px rows on a 34px pitch, tile at x 20, label at x 48, 50px footer', async ({ page }) => {
+  await page.goto('/app?scenario=sidebar-ref');
+  const aside = sidebar(page);
+  const listRows = '[data-testid="sidebar-projects-list"] [data-slot="sidebar-project-row"]';
+  await expect(aside.locator(listRows).nth(1)).toBeVisible();
+  const m = await aside.evaluate((el, selector) => {
+    const left = el.getBoundingClientRect().left;
+    const rect = (node: Element | null | undefined) => {
+      if (node == null) throw new Error('sidebar part missing');
+      return node.getBoundingClientRect();
+    };
+    const rows = [...el.querySelectorAll(selector)];
+    const first = rows[0];
+    return {
+      coordinator: rect(el.querySelector('[data-slot="sidebar-nav-row"]')).height,
+      rowHeight: rect(first).height,
+      pitch: rect(rows[1]).top - rect(first).top,
+      tileX: rect(first?.querySelector('[data-slot="sidebar-tile"]')).left - left,
+      labelX: rect(first?.querySelector('span.truncate')).left - left,
+      footer: rect(el.querySelector('[data-testid="sidebar-footer"]')).height,
+    };
+  }, listRows);
+  expect(m).toEqual({ coordinator: 44, rowHeight: 32, pitch: 34, tileX: 20, labelX: 48, footer: 50 });
+});
+
+test('the top row folds the sidebar to the rail and the rail unfolds it', async ({ page }) => {
+  await page.goto('/app?scenario=01');
+  const aside = sidebar(page);
+  await aside.getByRole('button', { name: '收起侧边栏' }).click();
+  await expect(aside).toHaveAttribute('data-collapsed', 'true');
+  await expect.poll(() => aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(84);
+  await aside.getByRole('button', { name: '展开侧边栏' }).click();
+  await expect(aside).not.toHaveAttribute('data-collapsed', 'true');
+  await expect.poll(() => aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(240);
+});
+
+test('C53: a project row\'s ••• menu renames it in place', async ({ page }) => {
+  await page.goto('/app?scenario=sidebar-ref');
+  const row = sidebar(page).locator('[data-testid="sidebar-projects-list"] [data-slot="sidebar-project-row"]').first();
+  const before = (await row.locator('span.truncate').textContent()) ?? '';
+  await row.hover();
+  await sidebar(page).getByTestId('sidebar-project-menu').first().click();
+  await page.getByRole('menuitem', { name: '重命名' }).click();
+  const field = sidebar(page).getByRole('textbox', { name: '项目名称' });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(before);
+  await field.fill('renamed-in-place');
+  await field.press('Enter');
+  await expect(sidebar(page).locator('[data-testid="sidebar-projects-list"]')).toContainText('renamed-in-place');
 });
 
 test('`Coordinator` opens the home view and keeps the scenario', async ({ page }) => {

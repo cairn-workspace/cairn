@@ -244,10 +244,12 @@ export function SidebarAccount({
             size={compact ? 'icon' : 'sm'}
             data-testid="sidebar-account"
             aria-label={compact ? displayName : undefined}
+            // Plate-less at rest like Rex's footer icons; the shared press rules paint hover, press and menu-open. The
+            // avatar's centre sits 25px from the sidebar's left edge (the corner line).
             className={
               compact
-                ? 'size-9 justify-center rounded-full p-0 text-foreground hover:bg-sidebar-hover'
-                : 'h-8 max-w-full min-w-0 justify-start gap-2 rounded-md px-2 font-normal text-foreground hover:bg-sidebar-hover'
+                ? 'size-9 justify-center rounded-full p-0 text-foreground'
+                : 'h-8 max-w-full min-w-0 justify-start gap-2 rounded-(--radius-button) pr-2 pl-1.5 font-normal text-content-secondary hover:text-foreground aria-expanded:text-foreground'
             }
           />
         }

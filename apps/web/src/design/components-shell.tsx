@@ -28,26 +28,28 @@ export function SidebarSection() {
     <Section
       id="sidebar"
       title="Sidebar parts"
-      lede="The sidebar shares the main surface: the Coordinator row, its projects hung under it with a tree guide, owner-made groups that fold to a count, and an ochre dot when a task waits on the owner."
+      lede="The sidebar sits on the window: the pinned Coordinator entry, Rex capsule rows with a neutral tile, owner-made groups under a caption label that fold to a count, and an ochre dot when a task waits on the owner."
     >
       <Specimen
         id="sidebar"
         title="Sidebar"
         note="Click a project"
         stage="canvas"
-        code={`<SidebarNavRow icon={<BrandGlyph />} label="Coordinator" active />\n<SidebarProjectRow name="cairn" place="first" waiting="A task is waiting on you" />\n<SidebarProjectGroupHeader name="Side projects" count={1} expanded onToggle={toggle} spaced />\n<SidebarProjectRow name="site" place="only" />`}
+        code={`<SidebarNavRow icon={<BrandGlyph />} label="Coordinator" subtitle={latestLine} active />\n<SidebarProjectRow name="cairn" waiting="A task is waiting on you" />\n<SidebarProjectGroupHeader name="Side projects" count={1} expanded onToggle={toggle} spaced />\n<SidebarProjectRow name="site" />`}
       >
-        <div className="flex w-55 flex-col gap-0.5 px-2 py-1">
-          <SidebarNavRow
-            icon={<BrandGlyph className="size-5" />}
-            label="Coordinator"
-            active={active === 'coordinator'}
-            onClick={() => setActive('coordinator')}
-          />
+        <div className="flex w-60 flex-col gap-0.5 px-2 py-1">
+          <div className="mb-3 flex flex-col">
+            <SidebarNavRow
+              icon={<BrandGlyph />}
+              label="Coordinator"
+              subtitle="Approved the plan for cairn"
+              active={active === 'coordinator'}
+              onClick={() => setActive('coordinator')}
+            />
+          </div>
           <SidebarProjectRow
             name="cairn"
             icon="mountain"
-            place="first"
             waiting="A task is waiting on you"
             status="Needs you · Approve the plan"
             active={active === 'cairn'}
@@ -55,7 +57,6 @@ export function SidebarSection() {
           />
           <SidebarProjectRow
             name="api-latency"
-            place="last"
             active={active === 'api'}
             onClick={() => setActive('api')}
           />
@@ -69,7 +70,6 @@ export function SidebarSection() {
           {sideOpen && (
             <SidebarProjectRow
               name="site"
-              place="only"
               active={active === 'site'}
               onClick={() => setActive('site')}
             />

@@ -137,7 +137,7 @@ test('the phone drawer carries the archived section', async ({ page }) => {
   await expect(drawer.locator('[data-slot="sidebar-project-row"][data-archived]')).toHaveCount(2);
 });
 
-test('archived rows carry a 22px circle badge and no way to delete', async ({ page }) => {
+test('archived rows carry a plate-less 16px Archive glyph and no way to delete', async ({ page }) => {
   await open(page);
   await toggle(page).click();
   const section = page.locator('aside').getByTestId('sidebar-archived-section');
@@ -146,8 +146,9 @@ test('archived rows carry a 22px circle badge and no way to delete', async ({ pa
   await expect(first).toHaveAttribute('aria-description', '已归档');
   const badge = first.locator('[data-slot="archived-tag"]');
   const badgeBox = await badge.boundingBox();
-  expect(badgeBox!.width).toBeCloseTo(22, 0);
-  expect(badgeBox!.height).toBeCloseTo(22, 0);
+  expect(badgeBox!.width).toBeCloseTo(16, 0);
+  expect(badgeBox!.height).toBeCloseTo(16, 0);
+  expect(await badge.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('0px');
   await first.hover();
   await expect(badge).toBeHidden();
   await expect(section.getByRole('button', { name: '取消归档' }).first()).toBeVisible();

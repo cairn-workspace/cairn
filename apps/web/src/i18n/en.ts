@@ -620,6 +620,7 @@ export const EN: Record<string, string> = {
   本机执行机: 'Runner',
   用量: 'Usage',
   展开侧边栏: 'Expand sidebar',
+  收起侧边栏: 'Collapse sidebar',
   侧边栏: 'Sidebar',
   返回: 'Back',
   更多: 'More',

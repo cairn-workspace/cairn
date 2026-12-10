@@ -653,13 +653,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-@keyframes grow-guide-in {
-  from {
-    opacity: 0;
-    transform: scaleY(0);
-  }
-}
-
 @keyframes grow-decoration-in {
   from {
     text-decoration-color: transparent;
@@ -1036,14 +1029,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 @utility grow-enter {
   @media (prefers-reduced-motion: no-preference) {
     animation: grow-fade-in 160ms var(--ease-out-strong) both;
-    animation-delay: var(--grow-delay, 0ms);
-  }
-}
-
-@utility grow-guide {
-  transform-origin: top left;
-  @media (prefers-reduced-motion: no-preference) {
-    animation: grow-guide-in 220ms var(--ease-out-strong) both;
     animation-delay: var(--grow-delay, 0ms);
   }
 }
@@ -1813,9 +1798,12 @@ html:not(.light)
   -webkit-app-region: drag;
 }
 
+/* The folded rail is narrower than the traffic lights' row, so its sidebar toggle drops below them. */
 :root[data-shell="mac-desktop"]:not([data-fullscreen])
   .board-sidebar[data-collapsed="true"]
   .sidebar-team-row {
+  height: auto;
+  padding-top: var(--titlebar-inset-top);
   padding-left: 0;
 }
 
