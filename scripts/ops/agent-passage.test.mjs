@@ -20,6 +20,7 @@ import {
   redactReport,
   runApi,
   runCli,
+  runHealth,
 } from './agent-passage.mjs';
 
 const tempDirs = [];
@@ -230,16 +231,32 @@ test('evaluateDeployAlignment accepts a runner ahead of the server and rejects a
     /cairn-runner HEAD .* does not contain deployed SHA/,
   );
 
-  const selfUpdatingRunner = evaluateDeployAlignment({
+  const releaseRunnerInput = (runnerLatestRelease) => ({
     target: 'prod',
     expectSha: '111111111111',
     deploySha: '222222222222',
     deployRecordSha: '222222222222',
     versionCommit: '2222222',
     runnerRelease: '0.1.1002',
+    runnerLatestRelease,
     isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
   });
-  assert.equal(selfUpdatingRunner.ok, true);
+
+  const unknownLatest = evaluateDeployAlignment(releaseRunnerInput(null));
+  assert.equal(unknownLatest.ok, false);
+  assert.match(
+    unknownLatest.checks.find((c) => c.id === 'runner-sha-match')?.detail ?? '',
+    /published release could not be read/,
+  );
+
+  const staleRelease = evaluateDeployAlignment(releaseRunnerInput('0.1.1300'));
+  assert.equal(staleRelease.ok, false);
+
+  const equalRelease = evaluateDeployAlignment(releaseRunnerInput('0.1.1002'));
+  assert.equal(equalRelease.ok, true);
+
+  const newerRelease = evaluateDeployAlignment(releaseRunnerInput('0.1.1001'));
+  assert.equal(newerRelease.ok, true);
 
   const runnerMissing = evaluateDeployAlignment({
     target: 'prod',
@@ -484,6 +501,120 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
   );
   assert.equal(parseAccessTokenContent('# comment\nCAIRN_TOKEN="abc123def"\n'), 'abc123def');
   assert.equal(parseAccessTokenContent('baretokenvalue\n'), 'baretokenvalue');
+});
+
+test('evaluateHealth flags enrolled runners below the protocol or release floor, including offline machines', () => {
+  const baseInput = {
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: {
+          offeredToolCount: 10,
+          offeredTools: ['create_todo', 'todos'],
+          coreToolsPresent: true,
+          missingCoreTools: [],
+          ownComputerReady: true,
+          ownComputerReason: null,
+        },
+        machines: [],
+      },
+    },
+    deployAlignment: { ok: true, checks: [], errors: [] },
+  };
+  const machine = ({ online = true, capabilities }) => ({
+    id: 'mac-1',
+    name: 'Mac mini',
+    kind: 'local',
+    online,
+    capabilities,
+  });
+  const runnerCheck = (report) => report.checks.find((c) => c.id === 'runner-current:Mac mini');
+
+  const staleProtocol = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: { runnerProtocolVersion: 0, runnerReleaseVersion: '0.1.1300' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(staleProtocol)?.ok, false);
+  assert.match(staleProtocol.errors.join('\n'), /Mac mini/);
+  assert.match(staleProtocol.errors.join('\n'), /protocol=0/);
+  assert.match(staleProtocol.errors.join('\n'), /floor protocol=1/);
+
+  const staleRelease = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: { runnerProtocolVersion: 1, runnerReleaseVersion: '0.1.1263' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(staleRelease)?.ok, false);
+  assert.match(staleRelease.errors.join('\n'), /release=0\.1\.1263/);
+  assert.match(staleRelease.errors.join('\n'), /latestRelease=0\.1\.1300/);
+
+  const currentRunner = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: { runnerProtocolVersion: 1, runnerReleaseVersion: '0.1.1300' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(currentRunner)?.ok, true);
+
+  const offlineStale = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        online: false,
+        capabilities: { runnerProtocolVersion: 1, runnerReleaseVersion: '0.1.1263' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(offlineStale)?.ok, false);
+});
+
+test('runHealth fails when the published runner release is newer than an enrolled runner', async () => {
+  const mockClient = createMockClient({
+    target: 'prod',
+    deploySha: 'aaaabbbbccccdddd',
+    runnerSha: 'aaaabbbbccccdddd',
+  });
+  const requestJson = mockClient.requestJson.bind(mockClient);
+  mockClient.requestJson = async (method, path, body) => {
+    if (method === 'GET' && path === '/api/teams/team-1/machines') {
+      return {
+        status: 200,
+        data: [
+          {
+            id: 'machine-1',
+            name: 'Mac mini',
+            kind: 'local',
+            online: true,
+            capabilities: { runnerProtocolVersion: 2, runnerReleaseVersion: '0.1.1263' },
+          },
+        ],
+        text: '[]',
+      };
+    }
+    return requestJson(method, path, body);
+  };
+  mockClient.readRunnerLatest = async () => '0.1.1300';
+
+  const report = await runHealth(mockClient, { target: 'prod' });
+  assert.equal(report.ok, false);
+  assert.equal(report.checks.find((c) => c.id === 'runner-current:Mac mini')?.ok, false);
+  assert.match(report.errors.join('\n'), /Mac mini/);
 });
 
 test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3 scripts and zero token leakage', async () => {

@@ -349,6 +349,24 @@ export function isGitAncestor(
   }
 }
 
+function parseXyzVersion(version) {
+  if (typeof version !== 'string') return null;
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function compareXyzVersions(left, right) {
+  const leftParts = parseXyzVersion(left);
+  const rightParts = parseXyzVersion(right);
+  if (leftParts === null || rightParts === null) return null;
+  for (let index = 0; index < 3; index += 1) {
+    if (leftParts[index] < rightParts[index]) return -1;
+    if (leftParts[index] > rightParts[index]) return 1;
+  }
+  return 0;
+}
+
 export function evaluateDeployAlignment({
   target,
   expectSha = null,
@@ -357,6 +375,7 @@ export function evaluateDeployAlignment({
   versionCommit = null,
   runnerSha = null,
   runnerRelease = null,
+  runnerLatestRelease = null,
   localHeadSha = null,
   isAncestor = (anc, desc) => isGitAncestor(anc, desc),
 }) {
@@ -386,23 +405,40 @@ export function evaluateDeployAlignment({
       }
     }
 
-    const selfUpdatingRunner = !runnerSha && typeof runnerRelease === 'string' && runnerRelease;
+    const releaseRunner =
+      !runnerSha && typeof runnerRelease === 'string' && runnerRelease.length > 0;
+    const releaseComparison = releaseRunner
+      ? compareXyzVersions(runnerRelease, runnerLatestRelease)
+      : null;
     const runnerMatches = Boolean(
-      selfUpdatingRunner ||
-        (hasDeploySha &&
-          runnerSha &&
-          (runnerSha === deploySha || isAncestor(deploySha, runnerSha))),
+      releaseRunner
+        ? releaseComparison !== null && releaseComparison >= 0
+        : hasDeploySha &&
+            runnerSha &&
+            (runnerSha === deploySha || isAncestor(deploySha, runnerSha)),
     );
+    const releaseRunnerDetail =
+      runnerLatestRelease === null
+        ? `runner=release ${runnerRelease} (published release could not be read)`
+        : releaseComparison === null
+          ? `runner=release ${runnerRelease} latest=${runnerLatestRelease} (x.y.z comparison unavailable)`
+          : `runner=release ${runnerRelease} latest=${runnerLatestRelease}`;
     checks.push({
       id: 'runner-sha-match',
       ok: runnerMatches,
-      detail: selfUpdatingRunner
-        ? `runner=release ${runnerRelease} (self-updating) deployed=${deploySha ?? 'missing'}`
+      detail: releaseRunner
+        ? releaseRunnerDetail
         : `runner=${runnerSha ?? 'missing'} deployed=${deploySha ?? 'missing'}`,
     });
     if (!runnerMatches) {
       errors.push(
-        `cairn-runner HEAD (${runnerSha ?? 'missing'}) does not contain deployed SHA (${deploySha ?? 'missing'})`,
+        releaseRunner
+          ? runnerLatestRelease === null
+            ? `cairn-runner release (${runnerRelease}) cannot be verified because the published release could not be read`
+            : releaseComparison === null
+              ? `cairn-runner release (${runnerRelease}) cannot be compared with published release (${runnerLatestRelease}) as x.y.z`
+              : `cairn-runner release (${runnerRelease}) is older than published release (${runnerLatestRelease})`
+          : `cairn-runner HEAD (${runnerSha ?? 'missing'}) does not contain deployed SHA (${deploySha ?? 'missing'})`,
       );
     }
   }
@@ -452,6 +488,7 @@ export function evaluateHealth({
   machines = [],
   deployAlignment,
   realMacRunner = false,
+  runnerFloor = { protocol: 0, latestRelease: null },
 }) {
   const checks = [];
   const errors = [];
@@ -483,6 +520,30 @@ export function evaluateHealth({
   if (deployAlignment) {
     checks.push(...deployAlignment.checks);
     errors.push(...deployAlignment.errors);
+  }
+
+  for (const machine of machines) {
+    if (machine?.capabilities == null) continue;
+    const machineName = machine.name ?? machine.id ?? 'unknown';
+    const protocol = machine.capabilities.runnerProtocolVersion ?? 0;
+    const release = machine.capabilities.runnerReleaseVersion ?? null;
+    const releaseComparison =
+      runnerFloor.latestRelease === null
+        ? null
+        : compareXyzVersions(release, runnerFloor.latestRelease);
+    const stale =
+      protocol < runnerFloor.protocol ||
+      (runnerFloor.latestRelease !== null &&
+        (release === null || releaseComparison === null || releaseComparison < 0));
+    const detail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${runnerFloor.protocol} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
+    checks.push({
+      id: `runner-current:${machineName}`,
+      ok: !stale,
+      detail,
+    });
+    if (stale) {
+      errors.push(`Runner stale on ${machineName}: ${detail}`);
+    }
   }
 
   const diagStatus = diagnostics?.status ?? 'none';
@@ -1174,6 +1235,43 @@ function tailLocalFile(filePath, lines) {
   }
 }
 
+async function readRunnerLatestVersion(env, fetchImpl) {
+  const feedBase = (
+    env.CAIRN_UPDATE_FEED_URL || 'https://github.com/xiechimon/cairn/releases'
+  ).replace(/\/+$/, '');
+  try {
+    const res = await fetchImpl(`${feedBase}/download/runner-artifacts/runner-latest.json`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.version === 'string' && data.version.length > 0 ? data.version : null;
+  } catch {
+    return null;
+  }
+}
+
+function readRunnerProtocolFloor(repoRoot) {
+  try {
+    const source = readFileSync(
+      join(repoRoot, 'packages/shared/src/records/machine-capabilities.ts'),
+      'utf8',
+    );
+    const match = /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(source);
+    return match ? Number.parseInt(match[1], 10) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function readOptionalRunnerLatest(client) {
+  try {
+    return (await client.readRunnerLatest?.()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createTargetClient(
   opts,
   {
@@ -1216,6 +1314,9 @@ export async function createTargetClient(
           host,
         });
         return parseRemoteJson(raw, 'remote deploy probe');
+      },
+      async readRunnerLatest() {
+        return readRunnerLatestVersion(env, fetchImpl);
       },
       tailLogs(lines = 40) {
         const raw = runProdCommand('python3', ['-c', buildRemoteTailScript(lines)], undefined, {
@@ -1376,11 +1477,12 @@ function resolveMachine(machines, selector) {
 }
 
 export async function runHealth(client, opts) {
-  const [userMe, deployRes, versionRes, teamsRes] = await Promise.all([
+  const [userMe, deployRes, versionRes, teamsRes, runnerLatestRelease] = await Promise.all([
     client.requestJson('GET', '/api/user/me'),
     client.requestJson('GET', '/api/server/deploy'),
     client.requestJson('GET', '/api/server/version'),
     client.requestJson('GET', '/api/teams'),
+    client.target === 'prod' ? readOptionalRunnerLatest(client) : null,
   ]);
   const teamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
   const [machinesRes, diagRes] = teamId
@@ -1403,6 +1505,7 @@ export async function runHealth(client, opts) {
     versionCommit: versionRes.data?.commit ?? null,
     runnerSha: artifacts.runnerSha ?? null,
     runnerRelease: artifacts.runnerRelease ?? null,
+    runnerLatestRelease,
     localHeadSha: artifacts.localHeadSha ?? null,
     isAncestor: (anc, desc) => client.isAncestor(anc, desc),
   });
@@ -1416,6 +1519,10 @@ export async function runHealth(client, opts) {
     machines,
     deployAlignment,
     realMacRunner: opts.realMacRunner === true,
+    runnerFloor: {
+      protocol: readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT),
+      latestRelease: runnerLatestRelease,
+    },
   });
 
   return {
@@ -1425,6 +1532,7 @@ export async function runHealth(client, opts) {
     deploy: deployRes.data?.deployed ?? artifacts.deployJson ?? null,
     serverVersion: versionRes.data ?? null,
     runnerSha: artifacts.runnerSha ?? null,
+    runnerLatestRelease,
     diagnostics: diagRes.data ?? null,
     machines,
   };
