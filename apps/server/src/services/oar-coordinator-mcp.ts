@@ -69,6 +69,9 @@ import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-t
 import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
+import { createLocalSkill, FOREGROUND_SKILL_CREATOR_ID, scanLocalSkills } from './skills.js';
+import { parseChiefTrigger } from './chief-store.js';
+import { join } from 'node:path';
 
 // A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
 // package's own bin.
@@ -166,6 +169,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'memory_write',
   'automations',
   'attach_file',
+  'create_skill',
 ] as const;
 
 export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
@@ -1187,6 +1191,63 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...attached,
           shownInline: threadRow !== undefined,
           note: 'Attached and rendered inline in the conversation. Do NOT paste raw HTML or repeat the attachment token in your reply text; briefly summarize the deliverable instead.',
+        };
+      },
+    },
+    {
+      name: 'create_skill',
+      description:
+        'Create a local reusable skill (SKILL.md) when the owner explicitly asks for one. Only works on an owner-requested trusted user turn.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Skill id / directory name' },
+          description: { type: 'string', description: 'One-line skill description' },
+          content: { type: 'string', description: 'Full SKILL.md content including YAML frontmatter' },
+        },
+        required: ['name', 'description', 'content'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const prompt = deps.turnPrompt?.() ?? null;
+        // refuse wake/background/automation turns, untrusted turns, and missing owner context
+        const trigger = prompt === null ? null : parseChiefTrigger(prompt);
+        const untrusted = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
+        if (trigger !== 'user' || untrusted || !deps.user) {
+          throw new HttpError(
+            403,
+            'create_skill is only allowed on an owner-requested trusted user turn',
+          );
+        }
+        const skillsDir = deps.skillsDir;
+        if (!skillsDir) {
+          throw new HttpError(500, 'create_skill is not configured: skillsDir is missing');
+        }
+        const name = str(args, 'name');
+        const description = str(args, 'description');
+        const content = str(args, 'content');
+        if (!name || !description || !content) {
+          throw new HttpError(400, 'create_skill requires name, description, and content');
+        }
+        const record = createLocalSkill(
+          {
+            db: deps.db,
+            skillsDir,
+            teamId: deps.teamId,
+            actor: { type: 'member', id: deps.user.id },
+          },
+          {
+            name,
+            description,
+            files: [{ path: 'SKILL.md', content }],
+          },
+        );
+        return {
+          ok: true,
+          skillId: record.id,
+          name: record.name,
+          uri: `skill://${record.id}/SKILL.md`,
+          creator: FOREGROUND_SKILL_CREATOR_ID,
         };
       },
     },

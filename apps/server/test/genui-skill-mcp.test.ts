@@ -134,6 +134,7 @@ describe('genui bundled skill and unified cairn MCP resources', () => {
         'skill://genui/references/expressions.md',
         'skill://genui/references/layout-text.md',
         'skill://genui/references/svg.md',
+        'skill://skill-creator/SKILL.md',
       ]);
 
       peer.send({
@@ -185,6 +186,12 @@ describe('genui bundled skill and unified cairn MCP resources', () => {
           'references/layout-text.md',
           'references/svg.md',
         ],
+      },
+      {
+        name: 'skill-creator',
+        description: expect.any(String),
+        entryPath: 'SKILL.md',
+        referencePaths: [],
       },
     ]);
   });
