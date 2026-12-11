@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { project } from '../src/db/schema.js';
+import { chiefMessage, coordinatorInput, project } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
+import { steeredMessageScopes } from '../src/services/chief-turns.js';
 import { saveMemoryEntry } from '../src/services/memory.js';
 import { AGENT_ID, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
 import { postProject } from './helpers.js';
@@ -74,5 +75,58 @@ describe('Coordinator memory is scoped by project (D74 P2)', () => {
       { turnScopeProjectId: H.projectId },
     )) as { scope: string };
     expect(saved.scope).toBe(other);
+  });
+});
+
+describe('save_memory scope (D74 P2)', () => {
+  test('save_memory requires an explicit scope', async () => {
+    await expect(
+      relay(
+        'save_memory',
+        { file: 'ambiguous', content: 'which project?' },
+        { turnScopeProjectId: H.projectId },
+      ),
+    ).rejects.toThrow(/scope/);
+    const other = await postProject(H.s.app, 'other');
+    const saved = (await relay(
+      'save_memory',
+      { file: 'explicit', content: 'for other', scope: other },
+      { turnScopeProjectId: H.projectId },
+    )) as { scope: string };
+    expect(saved.scope).toBe(other);
+  });
+});
+
+describe('a turn that was steered into another project (D74 P2)', () => {
+  test('only a consumed steer from another project is reported, not a queued one', async () => {
+    const other = await postProject(H.s.app, 'other');
+    const turn = { id: 'turn-a', buildId: H.threadId } as never;
+    const message = (id: string, projectId: string | null) =>
+      H.s.db
+        .insert(chiefMessage)
+        .values({ id, threadId: H.threadId, role: 'user', content: id, projectId, createdAt: 1 })
+        .run();
+    const steer = (id: string, state: 'pending' | 'consumed') =>
+      H.s.db
+        .insert(coordinatorInput)
+        .values({
+          id: `${id}-input`,
+          threadId: H.threadId,
+          stepId: 'turn-a',
+          kind: 'steer',
+          state,
+          entryId: state === 'consumed' ? `${id}-entry` : null,
+          ownerMessageIds: [id],
+          content: id,
+          createdAt: 1,
+        })
+        .run();
+    expect(steeredMessageScopes(H.s.db, turn)).toEqual([]);
+    message('queued-other', other);
+    steer('queued-other', 'pending');
+    expect(steeredMessageScopes(H.s.db, turn)).toEqual([]);
+    message('other-project', other);
+    steer('other-project', 'consumed');
+    expect(steeredMessageScopes(H.s.db, turn)).toEqual([other]);
   });
 });
