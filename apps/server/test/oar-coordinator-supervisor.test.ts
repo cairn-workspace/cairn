@@ -34,6 +34,7 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { createOarStreamRoutes } from '../src/routes-oar-streams.js';
 import { latestAutomationRun } from '../src/services/automation-pipeline.js';
 import {
   enqueueChiefStep,
@@ -786,6 +787,26 @@ describe('OAR Coordinator Supervisor', () => {
       .where(eq(sessionTable.id, warm.id))
       .run();
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 1);
+    expect(s.db.select().from(sessionTable).where(eq(sessionTable.id, warm.id)).get()?.status).toBe(
+      'disposed',
+    );
+  });
+
+  test('a server restart disposes a warm_idle worker whose runner has not reconnected yet', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-warm-idle-server-restart' });
+    const warm = await new OarStreamStore({
+      db: s.db,
+      streamsDir: join(s.dataDir, 'streams'),
+    }).createSession({ teamId: s.team.id, kind: 'worker', runtime: 'pi', machineId });
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle' })
+      .where(eq(sessionTable.id, warm.id))
+      .run();
+    // The restarted server wires its stream routes while no runner is connected yet.
+    createOarStreamRoutes(s.ctx);
     expect(s.db.select().from(sessionTable).where(eq(sessionTable.id, warm.id)).get()?.status).toBe(
       'disposed',
     );

@@ -203,6 +203,17 @@ export class OarWorkerControl {
     this.warmIdleValue = warm;
   }
 
+  private warmForbiddenValue = false;
+
+  /** True once the host is shutting down: a finished turn settles instead of being held warm. */
+  get warmForbidden(): boolean {
+    return this.warmForbiddenValue;
+  }
+
+  forbidWarm(): void {
+    this.warmForbiddenValue = true;
+  }
+
   get terminalState(): OarWorkerControlTerminal | undefined {
     return this.terminalStateValue;
   }
@@ -764,6 +775,7 @@ export async function runOarWorkerSession(
   const holdWarm = inputSource !== undefined && options.lifecycle !== undefined;
   let resolveWarmExpired: () => void = () => {};
   let warmEnded = false;
+  let warmHolding = false;
 
   function signalRuntimeTerminal(state: TerminalState): void {
     if (runtimeTerminal) return;
@@ -819,11 +831,19 @@ export async function runOarWorkerSession(
         error: `${record.body.code}: ${record.body.reason}`,
       });
     } else if (record.body.kind === 'released') {
+      if (warmHolding) {
+        resolveWarmExpired();
+        return;
+      }
       signalRuntimeTerminal({
         status: 'failed',
         error: `the runtime released the session before completion: ${record.body.reason}`,
       });
     } else if (record.body.kind === 'exited') {
+      if (warmHolding) {
+        resolveWarmExpired();
+        return;
+      }
       const code = record.body.code === null ? 'unknown' : String(record.body.code);
       const reason = record.body.reason !== undefined ? `: ${record.body.reason}` : '';
       signalRuntimeTerminal({
@@ -869,11 +889,21 @@ export async function runOarWorkerSession(
       options,
     );
     options.control?.setWarmIdle(true);
+    warmHolding = true;
     try {
       const stopped = (options.control?.terminal ?? new Promise<never>(() => {})).then(() => null);
       const ended = Promise.race([expired, stopped]);
-      return await Promise.race([inputSource.nextUnless(ended), ended]);
+      // The keepalive may have expired, or the host stopped the worker, while the status reports
+      // were in flight: a queued input must not reopen a lifecycle that is already disposed.
+      const settled = () =>
+        warming.phase !== 'warm_idle' ||
+        options.control?.terminalState !== undefined ||
+        options.control?.warmForbidden === true;
+      if (settled()) return null;
+      const followUp = await Promise.race([inputSource.nextUnless(ended), ended]);
+      return followUp !== null && settled() ? null : followUp;
     } finally {
+      warmHolding = false;
       options.control?.setWarmIdle(false);
     }
   }
@@ -1125,6 +1155,7 @@ export async function runOarWorkerSession(
       if (inputForwarder !== undefined) await inputForwarder;
       if (
         !holdWarm ||
+        options.control?.warmForbidden === true ||
         lifecycle.phase !== 'active' ||
         runtimeTerminal?.status !== 'completed' ||
         failureOverride !== undefined

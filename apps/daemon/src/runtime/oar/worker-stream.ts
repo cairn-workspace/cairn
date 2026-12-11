@@ -126,8 +126,14 @@ export class OarWorkerSessionDispatcher {
 
   constructor(private readonly options: OarWorkerDispatcherOptions) {}
 
+  /** Sessions with a turn running or queued; a worker held warm for a follow-up is not in flight. */
   get inFlightCount(): number {
-    return this.tails.size;
+    let count = 0;
+    for (const sessionId of this.tails.keys()) {
+      const held = [...(this.controls.get(sessionId)?.values() ?? [])];
+      if (held.length === 0 || held.some((control) => !control.warmIdle)) count += 1;
+    }
+    return count;
   }
 
   heldSessions(): OarWorkerHeldSession[] {
@@ -308,6 +314,16 @@ export class OarWorkerSessionDispatcher {
       return;
     }
     this.accepting = false;
+    // Shutdown and self-update drain running turns but never wait out a warm keepalive: a finished
+    // turn settles instead of being held, and a worker already warm is released now.
+    for (const [sessionId, epochControls] of this.controls) {
+      for (const control of epochControls.values()) {
+        control.forbidWarm();
+        if (control.warmIdle) {
+          void control.dispose().catch((error: unknown) => this.emitError(error, sessionId));
+        }
+      }
+    }
     return Promise.allSettled([...new Set(this.tails.values())]).then(() => {});
   }
 }

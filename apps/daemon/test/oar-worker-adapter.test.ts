@@ -34,7 +34,10 @@ import type {
   WorkerLifecycleClock,
   WorkerPersistedState,
 } from '../src/runtime/oar/worker-lifecycle.js';
-import { OarWorkerInputQueue } from '../src/runtime/oar/worker-stream.js';
+import {
+  OarWorkerInputQueue,
+  OarWorkerSessionDispatcher,
+} from '../src/runtime/oar/worker-stream.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -126,6 +129,11 @@ class FakeOarSession implements OarRuntimeSession {
   async dispose(): Promise<void> {
     this.disposed = true;
     this.disposeEmitter?.();
+  }
+
+  /** The native CLI process dies while the session sits warm. */
+  emitExited(): void {
+    this.respond('exit-1', { kind: 'exited', code: 1 });
   }
 
   /** A native teardown may emit a final frame from inside dispose(). */
@@ -1231,6 +1239,101 @@ describe('OAR worker session lifecycle wiring', () => {
         { text: 'Now add tests', clientMessageId: 'client-follow-up' },
       ]);
       expect(harness.session.disposed).toBe(true);
+    });
+
+    test('draining the dispatcher releases a warm worker at once instead of waiting out the keepalive', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const dispatcher = new OarWorkerSessionDispatcher({
+        append: harness.append,
+        reportStatus: harness.reportStatus,
+        runSession: (input, options) =>
+          runOarWorkerSession(input, {
+            ...adapterOptions(harness),
+            ...options,
+            lifecycle: { keepaliveTtlMs: 5 * 60_000, clock: fake.clock },
+          }),
+      });
+      dispatcher.enqueue(DISPATCH);
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      // A warm worker is not in flight: a self-update must not wait for it.
+      expect(dispatcher.inFlightCount).toBe(0);
+
+      const drained = await Promise.race([
+        dispatcher.dispose().then(() => 'drained'),
+        new Promise((resolve) => setTimeout(() => resolve('stuck'), 500)),
+      ]);
+      expect(drained).toBe('drained');
+      expect(harness.statuses.at(-1)?.status).toBe('disposed');
+      expect(harness.session.disposed).toBe(true);
+    });
+
+    test('a turn that finishes after the dispatcher began draining settles instead of going warm', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const dispatcher = new OarWorkerSessionDispatcher({
+        append: harness.append,
+        reportStatus: harness.reportStatus,
+        runSession: (input, options) =>
+          runOarWorkerSession(input, {
+            ...adapterOptions(harness),
+            ...options,
+            lifecycle: { keepaliveTtlMs: 5 * 60_000, clock: fake.clock },
+          }),
+      });
+      dispatcher.enqueue(DISPATCH);
+      const drained = await Promise.race([
+        dispatcher.dispose().then(() => 'drained'),
+        new Promise((resolve) => setTimeout(() => resolve('stuck'), 500)),
+      ]);
+      expect(drained).toBe('drained');
+      expect(harness.statuses.map((status) => status.status)).not.toContain('warm_idle');
+      expect(harness.statuses.at(-1)?.status).toBe('completed');
+    });
+
+    test('the CLI process dying while warm ends the session as disposed without waiting for the keepalive', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs: new OarWorkerInputQueue(),
+        lifecycle: { keepaliveTtlMs: 5 * 60_000, clock: fake.clock },
+      });
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      harness.session.emitExited();
+      const outcome = await Promise.race([
+        running.then(() => 'ended'),
+        new Promise((resolve) => setTimeout(() => resolve('stuck'), 500)),
+      ]);
+      expect(outcome).toBe('ended');
+      expect(harness.statuses.at(-1)?.status).toBe('disposed');
+    });
+
+    test('an input queued while the keepalive expires is not replayed into the disposed lifecycle', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      let releaseWarmReport: () => void = () => {};
+      const warmReport = new Promise<void>((resolve) => {
+        releaseWarmReport = resolve;
+      });
+      const inputs = new OarWorkerInputQueue();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        reportStatus: async (input) => {
+          if (input.status === 'warm_idle') await warmReport;
+          return harness.reportStatus(input);
+        },
+        inputs,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+      await until(() => harness.statuses.some((status) => status.status === 'completed'));
+      inputs.push({ text: 'too late' });
+      fake.advance(1_000);
+      await until(() => harness.session.disposed);
+      releaseWarmReport();
+      const result = await running;
+      expect(result.status).toBe('completed');
+      expect(harness.statuses.map((status) => status.status)).not.toContain('failed');
     });
 
     test('the keepalive expiry closes the warm worker as disposed, not as a second completion', async () => {

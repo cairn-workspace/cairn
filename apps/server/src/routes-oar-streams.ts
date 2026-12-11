@@ -63,6 +63,7 @@ import {
 import {
   confirmPendingOarWorkerInput,
   dispatchOarWorker,
+  disposeWarmWorkersWithoutRunner,
   followUpRejectedOarWorkerInput,
   reconcileOpeningWorkerSessions,
   relayOarWorkerInput,
@@ -981,6 +982,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
 }
 
 export function createOarStreamRoutes(ctx: AppContext) {
+  // A warm_idle worker lives in its runner's memory. A server (re)start has no runner stream yet,
+  // so a runner reconnecting never fires onDisconnect for the warm sessions it held before.
+  disposeWarmWorkersWithoutRunner({ db: ctx.db, machineHub: ctx.machineHub });
   ctx.machineHub.onDisconnect((machineId) => {
     reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { machineId });
   });
