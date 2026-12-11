@@ -397,15 +397,13 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/machine-enrollments', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id')).id;
       c.header('cache-control', 'no-store');
       return c.json({ enrollments: listPendingEnrollments(ctx.enrollments, id) });
     })
 
     .post('/api/teams/:id/machine-enrollments/:enrollId/reject', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id')).id;
       rejectEnrollment(ctx.enrollments, { enrollId: c.req.param('enrollId'), teamId: id });
       publishEnrollmentsChanged(ctx.hub, id);
       return c.body(null, 204);
