@@ -22,6 +22,7 @@ import {
 } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
 import { appendWorkerCloseJournal } from './memory-journal.js';
+import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
 import { canTransitionPhase } from './phase.js';
@@ -265,6 +266,47 @@ function directTerminalPhase(
   return updated;
 }
 
+function stoppedWakePrompt(record: TodoRecord, sessionId: string, reason: string): string {
+  const cleanReason = String(redactSecrets(reason).value).trim();
+  return [
+    `任务 ${taskLink(record.id, record.title)} (sessionId=${sessionId}) status=stopped。`,
+    cleanReason !== ''
+      ? `用户已手动停止该任务（原因：${cleanReason}）。`
+      : '用户已手动停止该任务。',
+    '请用 1 句话简短确认已知晓该任务已停止，不要继续自动重派，除非用户提出新的指示。',
+  ].join('\n');
+}
+
+export function notifyCoordinatorOfStoppedWorker(
+  deps: ChiefDeps,
+  args: {
+    todoId: string;
+    sessionId: string;
+    parentChiefThreadId?: string | null;
+    reason: string;
+  },
+): void {
+  const record = getTodo(deps, args.todoId);
+  if (record === null || record.archivedAt !== null) return;
+  if (
+    !isCoordinatorWatchedWorker(deps.db, {
+      sessionId: args.sessionId,
+      teamId: record.teamId,
+      parentChiefThreadId: args.parentChiefThreadId ?? null,
+    })
+  ) {
+    return;
+  }
+  const threadId = wakeThreadOf(deps, record, args.parentChiefThreadId);
+  enqueueCoalescedWorkerWake(deps, threadId, {
+    todoId: record.id,
+    sessionId: args.sessionId,
+    status: 'stopped',
+    body: stoppedWakePrompt(record, args.sessionId, args.reason),
+    scopeProjectId: record.projectId,
+  });
+}
+
 export function settleOarWorkerTodoStopped(
   deps: ChiefDeps,
   sessionRow: {
@@ -289,6 +331,15 @@ export function settleOarWorkerTodoStopped(
  * result or the failure instead of a silent task. Repeating a terminal status
  * is a no-op because the todo phase is already settled.
  */
+const LIVE_OR_RESUMED_STATUSES = new Set([
+  'opening',
+  'active',
+  'warm_idle',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+]);
+
 export async function syncOarWorkerTodoStatus(
   deps: OarWorkerTodoSyncDeps,
   sessionRow: {
@@ -299,6 +350,7 @@ export async function syncOarWorkerTodoStatus(
     parentChiefThreadId?: string | null;
   },
   status: OarWorkerTerminalStatus,
+  options: { fromStatus?: string } = {},
 ): Promise<TodoRecord | null> {
   if (sessionRow.kind !== 'worker') return null;
   const row = linkedTodo(deps.db, sessionRow.id);
@@ -307,7 +359,9 @@ export async function syncOarWorkerTodoStatus(
   if (record === null) return null;
 
   if (status === 'active') {
-    if (record.phase === 'building' || isEndedPhase(record.phase)) return record;
+    if (record.phase === 'building' || record.phase === 'closed' || record.archivedAt !== null) {
+      return record;
+    }
     const at = nowMs();
     deps.db
       .update(todo)
@@ -325,7 +379,15 @@ export async function syncOarWorkerTodoStatus(
       sessionRow.id,
     );
   }
-  if (record.phase === status || isEndedPhase(record.phase)) return record;
+  const resumedFromLive =
+    options.fromStatus !== undefined && LIVE_OR_RESUMED_STATUSES.has(options.fromStatus);
+  if (
+    record.archivedAt !== null ||
+    record.phase === 'closed' ||
+    (!resumedFromLive && (record.phase === status || isEndedPhase(record.phase)))
+  ) {
+    return record;
+  }
   const targetEpoch =
     sessionRow.runEpoch ??
     deps.db

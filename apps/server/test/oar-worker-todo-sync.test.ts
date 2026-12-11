@@ -705,4 +705,79 @@ describe('OAR worker lifecycle sync', () => {
     expect(wakesAfter3[2]).not.toContain('hero-proof.png');
     expect(wakesAfter3[2]).toContain('没有留下可读的 assistant 输出');
   });
+
+  test('follow-up turn completion on a done todo reopens to building and wakes the Coordinator again (f2 J2)', async () => {
+    const s = bootServer({ authToken: 'owner-token-f2-followup' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-f2-followup' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Follow-up task');
+    await appendRecords(s, token, task.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'TURN_1_DONE' } },
+    ]);
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    expect(wakePrompts(s)).toHaveLength(1);
+    expect(wakePrompts(s)[0]).toContain('TURN_1_DONE');
+
+    // Simulate Coordinator consuming turn 1 wake and worker moving to warm_idle for a follow-up turn.
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: 'entry-turn-1' })
+      .where(eq(coordinatorInput.threadId, THREAD_ID))
+      .run();
+    const { session: sessionTable } = await import('../src/db/schema.js');
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle', closedAt: null })
+      .where(eq(sessionTable.id, task.workerSessionId))
+      .run();
+
+    // Runner starts follow-up turn -> active (todo is still 'done' from turn 1).
+    const activeRes = await setStatus(s, token, task.workerSessionId, 'active');
+    expect(activeRes.status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'building',
+    );
+
+    await appendRecords(s, token, task.workerSessionId, [
+      { oarSeq: 1, at: 2, kind: 'user', payload: { text: 'Also check edge case B' } },
+      { oarSeq: 2, at: 3, kind: 'assistant', payload: { text: 'TURN_2_FOLLOWUP_DONE' } },
+    ]);
+    const done2 = await setStatus(s, token, task.workerSessionId, 'completed');
+    expect(done2.status).toBe(200);
+
+    const wakes = wakePrompts(s);
+    expect(wakes).toHaveLength(2);
+    expect(wakes[1]).toContain('TURN_2_FOLLOWUP_DONE');
+    expect(wakes[1]).not.toContain('TURN_1_DONE');
+  });
+
+  test('UI stop-and-done on a running OAR worker wakes the Coordinator with a stopped notice (f2 J4)', async () => {
+    const s = bootServer({ authToken: 'owner-token-f2-stop' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-f2-stop' });
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Long running worker');
+    const stopRes = await s.app.request(`/api/todos/${task.id}/stop-and-done`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer owner-token-f2-stop',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    expect(stopRes.status).toBe(200);
+
+    const wakes = wakePrompts(s);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toContain('Long running worker');
+    expect(wakes[0]).toContain('status=stopped');
+  });
 });

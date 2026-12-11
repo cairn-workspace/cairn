@@ -926,6 +926,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           },
           updated,
           updated.status,
+          { fromStatus: row.status },
         );
       } catch (error) {
         ctx.logger?.warn(

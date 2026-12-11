@@ -14,6 +14,7 @@ import {
 } from './build-stop-phase.js';
 import { closeOarWorkerCardsForSession } from './oar-control-plane-hooks.js';
 import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.js';
+import { notifyCoordinatorOfStoppedWorker } from './oar-worker-todo-sync.js';
 import {
   isEndedOarSessionStatus,
   liveWorkerSessionForBuild,
@@ -139,6 +140,14 @@ function stopLiveOarSession(
     todoRow.phase !== 'todo'
   ) {
     setTodoPhase(deps, todoRow.id, 'stopped', {}, { cause: 'stop' });
+  }
+  if (by.actor === 'person') {
+    notifyCoordinatorOfStoppedWorker(deps, {
+      todoId: todoRow.id,
+      sessionId: sessionRow.id,
+      parentChiefThreadId: sessionRow.parentChiefThreadId,
+      reason: by.reason,
+    });
   }
   return true;
 }
