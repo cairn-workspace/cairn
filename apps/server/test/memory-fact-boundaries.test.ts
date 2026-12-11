@@ -4,13 +4,11 @@ import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { executeWorkerMemoryTool } from '../src/services/chief-tools.js';
 import {
-  deleteMemoryEntry,
   foldMemoryIndexes,
   listMemoryEntries,
   listStoredMemoryEntries,
   MEMORY_VERSION_RETENTION_MS,
   purgeExpiredMemoryVersions,
-  updateMemoryEntry,
 } from '../src/services/memory.js';
 import { AGENT_ID, H, registerChiefHarness, relay } from './chief-harness.js';
 import { req } from './helpers.js';
@@ -88,33 +86,6 @@ test('projection preserves fact sources, dates and history instead of document m
   });
 });
 
-test('updated and deleted virtual versions remain fact-level history after original rows expire', () => {
-  put('first', 1, null, true);
-  put('sibling', 2);
-  foldAndPurge();
-  const next = updateMemoryEntry(H.s.db, { ...scope(), memoryId: 'first', content: 'new\nbody' });
-  deleteMemoryEntry(H.s.db, { ...scope(), memoryId: next.id });
-  const rows = listMemoryEntries(H.s.db, scope(), true);
-  expect(rows.some((r) => r.id.startsWith(MEMORY_INDEX_ID_PREFIX))).toBe(false);
-  expect(rows).toHaveLength(3);
-  expect(rows.find((r) => r.id === 'first')).toMatchObject({
-    content: `${'x'.repeat(300)}\nbody`,
-    invalidAt: expect.any(Number),
-    supersededBy: next.id,
-  });
-  expect(rows.find((r) => r.id === next.id)).toMatchObject({
-    content: 'new\nbody',
-    invalidAt: expect.any(Number),
-    supersededBy: null,
-  });
-  expect(rows.find((r) => r.id === 'sibling')).toMatchObject({
-    invalidAt: null,
-    history: [],
-  });
-  expect(
-    H.s.db.select().from(agentMemory).where(eq(agentMemory.id, 'first')).get()?.supersededBy,
-  ).toBe(next.id);
-});
 
 test('retention trims fact history inside active documents without losing current content', () => {
   put('fact', 1);
@@ -126,23 +97,3 @@ test('retention trims fact history inside active documents without losing curren
     content: 'x'.repeat(300),
   });
 });
-
-test.each([
-  ['delete', deleteMemoryEntry],
-  ['update', updateMemoryEntry],
-] as const)(
-  'stale internal document IDs cannot mutate a whole scope (%s)',
-  (_operation, mutate) => {
-    put('fact', 1, H.projectId);
-    foldMemoryIndexes(H.s.db);
-    const document = listStoredMemoryEntries(H.s.db, scope()).find((r) =>
-      r.id.startsWith(MEMORY_INDEX_ID_PREFIX),
-    )!;
-    expect(() =>
-      mutate(H.s.db, { ...scope(), memoryId: document.id, content: 'different' }),
-    ).toThrow('managed');
-    expect(listMemoryEntries(H.s.db, scope())).toMatchObject([
-      { id: 'fact', projectId: H.projectId },
-    ]);
-  },
-);

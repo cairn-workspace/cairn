@@ -305,3 +305,50 @@ export function migratedMemoryRowIds(dataDir: string, teamId: string): Set<strin
   }
   return ids;
 }
+
+export function legacyRowFile(
+  dataDir: string,
+  teamId: string,
+  rowId: string,
+): { scope: MemoryScope; relPath: string } | null {
+  const teamRoot = join(dataDir, 'memory', 'teams', teamId);
+  const roots = [join(teamRoot, 'team')];
+  for (const parent of ['projects', 'agents']) {
+    const dir = join(teamRoot, parent);
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) roots.push(join(dir, entry.name));
+    }
+  }
+  for (const root of roots) {
+    const path = join(root, '.migration', 'migration-complete.json');
+    if (!existsSync(path)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(path, 'utf8')) as MigrationReport;
+      const relPath = parsed.rowFiles?.[rowId];
+      if (relPath === undefined) continue;
+      const { projectId, agentId } = parsed.scope;
+      return {
+        scope: {
+          teamId,
+          ...(agentId !== null ? { agentId } : { projectId }),
+        },
+        relPath,
+      };
+    } catch {
+      void 0;
+    }
+  }
+  return null;
+}
+
+export function migrateUnmigratedMemoryRows(deps: { db: Db; dataDir: string }, teamId: string): void {
+  const done = migratedMemoryRowIds(deps.dataDir, teamId);
+  const pending = deps.db
+    .select()
+    .from(agentMemory)
+    .where(eq(agentMemory.teamId, teamId))
+    .all()
+    .some((row) => row.invalidAt === null && row.adoptedFrom === null && !done.has(row.id));
+  if (pending) migrateRowMemoryToFiles(deps, { teamId });
+}

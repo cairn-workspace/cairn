@@ -4,21 +4,11 @@ import {
   memoryImportBodySchema,
   patchMemoryBodySchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { agentMemory } from './db/schema.js';
 import { HttpError, notFound } from './lib/errors.js';
-import { requireTeam, svcOf, toMemoryRecord, zodJson, zodQuery } from './routes-helpers.js';
-import {
-  deleteMemoryEntry,
-  isMemoryIndex,
-  listMemoryEntries,
-  memoryDocumentVersion,
-  updateMemoryEntry,
-} from './services/memory.js';
-import { executeMemoryDocumentTool } from './services/memory-documents.js';
+import { requireTeam, svcOf, zodJson, zodQuery } from './routes-helpers.js';
 import {
   currentMemoryEdit,
   stopMemoryEdit,
@@ -35,7 +25,6 @@ import {
   listMemoryImportCandidates,
   repoReaderOf,
 } from './services/memory-import.js';
-import { migratedMemoryRowIds } from './services/memory-migrate-files.js';
 import {
   decodeProjectedMemoryId,
   listProjectedMemoryFiles,
@@ -48,15 +37,7 @@ export function createMemoryRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/teams/:id/memories', zodQuery(memoriesQuerySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const rows = listMemoryEntries(
-        ctx.db,
-        { agentId: teamId, teamId },
-        c.req.valid('query').includeInvalid === 'true',
-      ).filter((row) => !migratedMemoryRowIds(ctx.dataDir, teamId).has(row.id));
-      const memories = [
-        ...listProjectedMemoryFiles(ctx.db, ctx.dataDir, teamId),
-        ...rows.map(toMemoryRecord),
-      ].filter((row, index, all) => all.findIndex((other) => other.id === row.id) === index);
+      const memories = listProjectedMemoryFiles(ctx.db, ctx.dataDir, teamId);
       return c.json(memories);
     })
     .post('/api/teams/:id/memory-edits', zodJson(memoryEditBodySchema), (c) => {
@@ -143,46 +124,7 @@ export function createMemoryRoutes(ctx: AppContext) {
         }
         return c.json(memoryFileRecord(file));
       }
-      const row = ctx.db
-        .select()
-        .from(agentMemory)
-        .where(and(eq(agentMemory.id, mid), eq(agentMemory.teamId, teamId)))
-        .get();
-      const document =
-        row !== undefined &&
-        row.invalidAt === null &&
-        row.supersededBy === null &&
-        (row.layer === 'searchable' || isMemoryIndex(ctx.db, mid));
-      if (document && row !== undefined) {
-        const updated = executeMemoryDocumentTool(
-          ctx.db,
-          { agentId: teamId, teamId, projectId: null },
-          'update_memory',
-          {
-            scope: row.projectId ?? 'team',
-            file: row.title,
-            baseVersion: memoryDocumentVersion(row),
-            ...(body.content !== undefined ? { content: body.content } : {}),
-            ...(body.title !== undefined ? { renameTo: body.title } : {}),
-          },
-        ) as { id: string };
-        const successor = ctx.db
-          .select()
-          .from(agentMemory)
-          .where(eq(agentMemory.id, updated.id))
-          .get();
-        if (!successor) throw new HttpError(500, `memory ${mid}`);
-        return c.json(toMemoryRecord(successor));
-      }
-      if (row !== undefined && body.title !== undefined)
-        throw new HttpError(400, 'memory file name cannot be changed here');
-      const updated = updateMemoryEntry(ctx.db, {
-        memoryId: mid,
-        agentId: teamId,
-        teamId,
-        content: body.content ?? '',
-      });
-      return c.json(toMemoryRecord(updated));
+      throw notFound(`memory ${mid}`);
     })
     .delete('/api/teams/:id/memories/:mid', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -199,12 +141,6 @@ export function createMemoryRoutes(ctx: AppContext) {
         );
         return c.body(null, 204);
       }
-      const removed = deleteMemoryEntry(ctx.db, {
-        memoryId: c.req.param('mid'),
-        agentId: teamId,
-        teamId,
-      });
-      if (removed === 0) throw notFound(`memory ${c.req.param('mid')}`);
-      return c.body(null, 204);
+      throw notFound(`memory ${c.req.param('mid')}`);
     });
 }

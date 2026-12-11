@@ -1,7 +1,8 @@
-import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { ensureMemoryIndex } from '../src/services/memory.js';
+import { readMemoryDocument } from '../src/services/memory-files.js';
+import { migrateRowMemoryToFiles } from '../src/services/memory-migrate-files.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -32,8 +33,14 @@ function seedDocument(s: TestServer, title: string, content: string) {
   return `doc-${title}`;
 }
 
+type Listed = { id: string; title: string; content: string; layer: string };
+
+async function list(s: TestServer): Promise<Listed[]> {
+  return (await (await req(s.app, 'GET', `/api/teams/${s.team.id}/memories`)).json()) as Listed[];
+}
+
 describe('PATCH /api/teams/{id}/memories/{mid}', () => {
-  test('edits a searchable document: successor row, old row superseded, list shows the new text', async () => {
+  test('editing an unmigrated row writes the Markdown file the Coordinator reads', async () => {
     const s = boot();
     const id = seedDocument(s, 'deploy-notes.md', 'ship friday');
     const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${id}`, {
@@ -41,31 +48,18 @@ describe('PATCH /api/teams/{id}/memories/{mid}', () => {
     });
     expect(res.status).toBe(200);
     const updated = (await res.json()) as { id: string; content: string };
-    expect(updated.id).not.toBe(id);
+    expect(updated.id.startsWith('mem_')).toBe(true);
     expect(updated.content).toBe('ship monday');
-    const prior = s.db.select().from(agentMemory).where(eq(agentMemory.id, id)).get();
-    expect(prior?.supersededBy).toBe(updated.id);
-    const successor = s.db.select().from(agentMemory).where(eq(agentMemory.id, updated.id)).get();
-    expect(successor?.history.at(-1)?.content).toBe('ship friday');
-    const list = (await (await req(s.app, 'GET', `/api/teams/${s.team.id}/memories`)).json()) as {
-      id: string;
-      content: string;
-    }[];
-    expect(list.some((m) => m.id === updated.id && m.content === 'ship monday')).toBe(true);
+    const scope = { teamId: s.team.id, projectId: null };
+    expect(readMemoryDocument(s.ctx.dataDir, scope, 'memory/deploy-notes.md')?.content).toBe(
+      'ship monday',
+    );
+    const rows = await list(s);
+    expect(rows.filter((m) => m.title === 'deploy-notes.md')).toHaveLength(1);
+    expect(rows.find((m) => m.id === updated.id)?.content).toBe('ship monday');
   });
 
-  test('renames a searchable document file', async () => {
-    const s = boot();
-    const id = seedDocument(s, 'old-name.md', 'body');
-    const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${id}`, {
-      title: 'new-name.md',
-    });
-    expect(res.status).toBe(200);
-    const updated = (await res.json()) as { title: string };
-    expect(updated.title).toBe('new-name.md');
-  });
-
-  test('edits the MEMORY.md index through the document path', async () => {
+  test('editing the MEMORY.md index row lands in MEMORY.md', async () => {
     const s = boot();
     const index = ensureMemoryIndex(s.db, {
       agentId: s.team.id,
@@ -76,33 +70,32 @@ describe('PATCH /api/teams/{id}/memories/{mid}', () => {
       content: 'always run pnpm test',
     });
     expect(res.status).toBe(200);
-    const updated = (await res.json()) as { id: string; content: string; layer: string };
+    const updated = (await res.json()) as { layer: string; content: string };
     expect(updated.layer).toBe('core');
-    expect(updated.content).toBe('always run pnpm test');
+    const scope = { teamId: s.team.id, projectId: null };
+    expect(readMemoryDocument(s.ctx.dataDir, scope, 'MEMORY.md')?.content).toBe(
+      'always run pnpm test',
+    );
   });
 
-  test('edits a fact that lives inside a legacy encoded index', async () => {
+  test('after boot migration GET returns the row once with a Markdown id', async () => {
     const s = boot();
-    s.db
-      .insert(agentMemory)
-      .values({
-        id: 'memory-index:idx-1',
-        agentId: s.team.id,
-        teamId: s.team.id,
-        title: 'MEMORY.md',
-        content:
-          '- {"id":"fact-1","title":"release uses pnpm","content":"release uses pnpm","fileId":null,"createdAt":1,"updatedAt":1,"lastInjectedAt":null,"history":[],"source":null,"sourceTodoId":null,"sourceBuildId":null}',
-        layer: 'core',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/fact-1`, {
-      content: 'release uses pnpm build',
+    const id = seedDocument(s, 'once.md', 'body');
+    migrateRowMemoryToFiles({ db: s.db, dataDir: s.ctx.dataDir }, { teamId: s.team.id });
+    const rows = await list(s);
+    expect(rows.filter((m) => m.title === 'once.md')).toHaveLength(1);
+    expect(rows.some((m) => m.id === id)).toBe(false);
+    expect(rows.find((m) => m.title === 'once.md')?.id.startsWith('mem_')).toBe(true);
+  });
+
+  test('renames a document file', async () => {
+    const s = boot();
+    const id = seedDocument(s, 'old-name.md', 'body');
+    const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${id}`, {
+      title: 'new-name.md',
     });
     expect(res.status).toBe(200);
-    const updated = (await res.json()) as { id: string; content: string };
-    expect(updated.content).toBe('release uses pnpm build');
+    expect(((await res.json()) as { title: string }).title).toBe('new-name.md');
   });
 
   test('unknown memory and empty body reject', async () => {
@@ -115,11 +108,7 @@ describe('PATCH /api/teams/{id}/memories/{mid}', () => {
       400,
     );
     expect(
-      (
-        await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${id}`, {
-          surprise: 1,
-        })
-      ).status,
+      (await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${id}`, { surprise: 1 })).status,
     ).toBe(400);
   });
 });
