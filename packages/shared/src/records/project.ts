@@ -329,7 +329,6 @@ export function githubRepoInputToRef(value: string): string | null {
   return ref === null ? null : `${ref.owner}/${ref.repo}`;
 }
 
-<<<<<<< HEAD
 export const createProjectBodySchema = z
   .object({
     name: z.string(),
@@ -338,6 +337,7 @@ export const createProjectBodySchema = z
     repoKind: projectRepoKindSchema.optional(),
     localPath: z.string().nullish(),
     githubRepo: z.union([z.string(), githubRepoRefSchema]).optional(),
+    landingMode: projectLandingModeSchema.optional(),
   })
   .superRefine((body, ctx) => {
     if ((body.kind ?? body.repoKind) !== 'hosted') return;
@@ -347,17 +347,6 @@ export const createProjectBodySchema = z
       path: [body.kind !== undefined ? 'kind' : 'repoKind'],
     });
   });
-=======
-export const createProjectBodySchema = z.object({
-  name: z.string(),
-  teamId: z.string().optional(),
-  kind: projectRepoKindSchema.optional(),
-  repoKind: projectRepoKindSchema.optional(),
-  localPath: z.string().nullish(),
-  githubRepo: z.union([z.string(), githubRepoRefSchema]).optional(),
-  landingMode: projectLandingModeSchema.optional(),
-});
->>>>>>> 355fd060e (feat(projects,daemon): add per-project landingMode (branch vs merge into main with fallback))
 export type CreateProjectBody = z.infer<typeof createProjectBodySchema>;
 
 export const PROJECT_MAX_CONCURRENT = 16;
