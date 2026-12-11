@@ -1,4 +1,4 @@
-import { type MachineStreamEvent } from '@cairn/shared';
+import type { MachineStreamEvent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -10,7 +10,11 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { ensureChief } from '../src/services/chief-store.js';
-import { executeChiefTool, type ChiefToolCtx, type ChiefToolDeps } from '../src/services/chief-tools.js';
+import {
+  type ChiefToolCtx,
+  type ChiefToolDeps,
+  executeChiefTool,
+} from '../src/services/chief-tools.js';
 import { ensureResearchProject } from '../src/services/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -98,16 +102,12 @@ describe('s51: dispatch parks without runner and resumes on reconnect', () => {
     expect(sessionRow?.status).toBe('parked_offline');
     expect(sessionRow?.machineId).toBeNull();
 
-    const todoRow = s.db
-      .select()
-      .from(todoTable)
-      .where(eq(todoTable.id, parsed.id))
-      .get();
+    const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, parsed.id)).get();
     expect(todoRow?.phase).toBe('queued');
     expect(todoRow?.latestBuildId).toBe(parsed.workerSessionId);
 
     // Now connect a fake runner over /api/machine/stream and verify it receives the oar.worker event.
-    const machineId = insertMachine(s, { name: 'late-runner', online: false });
+    const machineId = insertMachine(s, { name: 'late-runner' });
     const token = `machine-token-${machineId}`;
     s.db
       .update(machineTable)

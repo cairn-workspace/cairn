@@ -46,7 +46,6 @@ import {
   oarWorkerDispatchOf,
   registerMachineOarStreamRoutes,
 } from './routes-oar-streams.js';
-import { resumeParkedOarWorkersForMachine } from './services/oar-worker-dispatch.js';
 import {
   claimAntigravityUsageProbe,
   finishAntigravityUsageProbe,
@@ -83,6 +82,7 @@ import {
   markPresence,
   toMachineRecord,
 } from './services/machines.js';
+import { resumeParkedOarWorkersForMachine } from './services/oar-worker-dispatch.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
@@ -403,7 +403,7 @@ export function createMachineRoutes(ctx: AppContext) {
         try {
           resumeParkedOarWorkersForMachine(oarWorkerDispatchOf(ctx), row.id);
         } catch (error) {
-          ctx.logger.warn(
+          ctx.logger?.warn(
             { err: error, machineId: row.id },
             'failed to resume parked OAR workers for newly connected runner',
           );

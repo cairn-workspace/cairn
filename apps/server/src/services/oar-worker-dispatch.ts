@@ -858,7 +858,9 @@ export function resumeParkedOarWorkersForMachine(
   const runner = deps.db
     .select()
     .from(machine)
-    .where(and(eq(machine.id, machineId), eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)))
+    .where(
+      and(eq(machine.id, machineId), eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)),
+    )
     .get();
   if (runner === undefined || !runner.online) return 0;
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return 0;
@@ -880,7 +882,8 @@ export function resumeParkedOarWorkersForMachine(
   let resumed = 0;
   for (const row of parkedRows) {
     const meta = deps.store.readSessionMetadata(row.id);
-    if (meta === null || meta.prompt.trim() === '') continue;
+    if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
+    const prompt = meta.prompt;
     const now = nowMs();
     const claimed = deps.db
       .update(session)
@@ -900,7 +903,7 @@ export function resumeParkedOarWorkersForMachine(
       runtime: row.runtime,
       runEpoch: row.runEpoch,
       clientMessageId: row.dispatchClientMessageId ?? row.id,
-      prompt: meta.prompt,
+      prompt,
       projectId: meta.projectId ?? null,
       ...(meta.model !== undefined ? { model: meta.model } : {}),
       ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
