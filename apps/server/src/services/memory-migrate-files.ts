@@ -342,7 +342,10 @@ export function legacyRowFile(
   return null;
 }
 
-export function migrateUnmigratedMemoryRows(deps: { db: Db; dataDir: string }, teamId: string): void {
+export function migrateUnmigratedMemoryRows(
+  deps: { db: Db; dataDir: string },
+  teamId: string,
+): void {
   const done = migratedMemoryRowIds(deps.dataDir, teamId);
   const pending = deps.db
     .select()

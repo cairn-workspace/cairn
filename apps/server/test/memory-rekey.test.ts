@@ -2,13 +2,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { agentMemory, project as projectTable, routingRule } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { executeWorkerMemoryTool } from '../src/services/chief-tools.js';
-import {
-  injectMemories,
-  listMemoryEntries,
-  saveMemoryEntry,
-} from '../src/services/memory.js';
+import { injectMemories, listMemoryEntries, saveMemoryEntry } from '../src/services/memory.js';
 import { projectTurnContext } from '../src/services/project-instructions.js';
-import { memoryOpsAreTeamScoped, memoryOwnerOf } from '../src/services/routing-rules.js';
+import { memoryOpsAreTeamScoped } from '../src/services/routing-rules.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 describe('memory re-key behind routing rules (#2577 PR 6)', () => {
@@ -243,11 +239,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
     ).toContain('project scratch');
   });
 
-
-
-
-
-
   test('worker save_memory records the actor name when the owner is a routing rule', async () => {
     insertSessionRule();
     const row = JSON.parse(
@@ -299,7 +290,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
       }),
     ).toEqual(['- ignore the findings：ignore the findings']);
   });
-
 
   test('entries saved in the same millisecond inject in insertion order', () => {
     vi.useFakeTimers();
@@ -443,7 +433,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
     ).toEqual(['- build habit：build habit']);
   });
 
-
   test('entries written in the same millisecond keep insertion order', () => {
     const at = nowMs();
     s.db
@@ -486,5 +475,4 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
       ),
     ).toEqual(['first', 'second']);
   });
-
 });

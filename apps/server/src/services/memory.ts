@@ -505,19 +505,6 @@ export function replaceMemory(
   return successor;
 }
 
-function archiveFact(
-  tx: MemoryTx,
-  row: MemoryRow,
-  invalidAt: number,
-  supersededBy: string | null,
-): void {
-  const version = { ...row, invalidAt, supersededBy };
-  tx.insert(agentMemory)
-    .values(version)
-    .onConflictDoUpdate({ target: agentMemory.id, set: version })
-    .run();
-}
-
 export const MEMORY_VERSION_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 function retainedHistory(row: Pick<MemoryRow, 'history' | 'createdAt'>, cutoff: number) {
@@ -658,29 +645,6 @@ export function rewriteMemoryReferences(
     if (content !== index.content)
       tx.update(agentMemory)
         .set({ content, updatedAt: Math.max(now, index.updatedAt + 1) })
-        .where(eq(agentMemory.id, index.id))
-        .run();
-  }
-}
-
-function dropGeneratedMemoryReferences(tx: MemoryTx, file: MemoryRow): void {
-  const link = `](${encodeURIComponent(file.title)})`;
-  const pointer = `（记忆文件：${file.title.replace(/[\r\n]+/g, ' ')}）`;
-  const generated = (line: string) =>
-    line.startsWith('- ') &&
-    (line.endsWith(pointer) ||
-      (line.startsWith('- [') &&
-        line.endsWith(link) &&
-        !line.slice(3, -link.length).includes('](')));
-  for (const index of scopeIndexes(tx, file)) {
-    if (encodedIndex(index)) continue;
-    const content = index.content
-      .split('\n')
-      .filter((line) => !generated(line))
-      .join('\n');
-    if (content !== index.content)
-      tx.update(agentMemory)
-        .set({ content, updatedAt: Math.max(nowMs(), index.updatedAt + 1) })
         .where(eq(agentMemory.id, index.id))
         .run();
   }
@@ -897,4 +861,3 @@ export function moveProjectMemoriesToTeam(db: Db | MemoryTx, projectId: string):
     foldMemoryIndexes(tx);
   });
 }
-

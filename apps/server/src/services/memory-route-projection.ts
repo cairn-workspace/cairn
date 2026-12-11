@@ -1,8 +1,8 @@
 import type { MemoryRecord } from '@cairn/shared';
 import type { Db } from '../db/client.js';
 import { listAllMemoryFiles, type MemoryDiskFile, type MemoryScope } from './memory-file-layout.js';
-import { legacyRowFile, migrateUnmigratedMemoryRows } from './memory-migrate-files.js';
 import { reconcileMemoryFts } from './memory-index.js';
+import { legacyRowFile, migrateUnmigratedMemoryRows } from './memory-migrate-files.js';
 import { memoryDocumentStableId } from './memory-tools-vnext.js';
 
 export function memoryFileRecord(file: MemoryDiskFile): MemoryRecord {
@@ -50,8 +50,7 @@ export function decodeProjectedMemoryId(
     if (
       legacy !== null &&
       file.relPath === legacy.relPath &&
-      (file.projectId ?? null) === (legacy.scope.projectId ?? null) &&
-      file.scope !== 'agent'
+      (file.projectId ?? null) === (legacy.scope.projectId ?? null)
     )
       return { scope: file, file };
   }
