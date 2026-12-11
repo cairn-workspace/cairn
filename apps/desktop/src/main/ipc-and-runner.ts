@@ -42,7 +42,6 @@ import {
 import { RunnerAlreadyServingError, RunnerAuthPendingError, startLocalRunner } from '../runner.js';
 import { migrateRunnerHome } from '../runner-home.js';
 import {
-  bundledCaptureHelper,
   bundledRoot,
   cairnHome,
   type DesktopRestartActions,
@@ -239,7 +238,6 @@ export function startRunnerManager(opts: {
           }
         : {}),
       otelFile: opts.otelFile,
-      captureHelper: bundledCaptureHelper(),
       shellEnv: () => desktopRuntime.desktopShellEnv,
       isQuitting: () => desktopRuntime.quitting,
     })

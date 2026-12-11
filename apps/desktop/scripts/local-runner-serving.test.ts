@@ -78,10 +78,9 @@ function options(homeDir: string, fetchImpl: typeof fetch): Parameters<typeof st
 }
 
 describe('the runner environment', () => {
-  test('carries no desktop driver path and turns the host shell on only on a Mac', () => {
+  test('carries no desktop driver path', () => {
     const env = runnerEnv(options(home(), fakeFetch({}).fetchImpl));
     expect(Object.keys(env).filter((key) => key.endsWith('AGENT_DESKTOP'))).toEqual([]);
-    expect(env.CAIRN_OWN_COMPUTER).toBe(process.platform === 'darwin' ? '1' : undefined);
   });
 });
 

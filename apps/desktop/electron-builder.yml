@@ -17,8 +17,6 @@ extraResources:
     to: server
   - from: runner
     to: runner
-  - from: capture-helper/${arch}
-    to: capture
 afterPack: scripts/after-pack.cjs
 npmRebuild: false
 publish: null

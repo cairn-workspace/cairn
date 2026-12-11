@@ -166,13 +166,6 @@ export function bundledRoot(name: string): string {
   return app.isPackaged ? join(process.resourcesPath, name) : join(app.getAppPath(), name);
 }
 
-export function bundledCaptureHelper(): string | null {
-  const folder = app.isPackaged
-    ? bundledRoot('capture')
-    : join(bundledRoot('capture-helper'), process.arch);
-  return join(folder, process.platform === 'win32' ? 'cairn-capture.exe' : 'cairn-capture');
-}
-
 export function isWebUrl(url: string): boolean {
   return url.startsWith('https://') || url.startsWith('http://');
 }

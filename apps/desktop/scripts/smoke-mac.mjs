@@ -2077,11 +2077,6 @@ async function verifyRemoteUpdate({ appRoot: sourceApp, screenshotPath: baseShot
       res.end(JSON.stringify({ entries: [] }));
       return;
     }
-    if (pathname === '/api/computers/steps') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ steps: [] }));
-      return;
-    }
     if (pathname === '/api/teams/t1/usage/daily') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ days: [], models: [], projects: [] }));

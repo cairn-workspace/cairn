@@ -278,9 +278,6 @@ importers:
       '@botiverse/oar':
         specifier: 0.145.0
         version: 0.145.0(@earendil-works/chord@1.8.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.1))(@earendil-works/pi-durable@1.8.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(undici@8.12.4)(ws@8.23.1)(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.1)(zod@4.6.7)
-      '@browsermcp/mcp':
-        specifier: 2.5.0
-        version: 2.5.0(supports-color@10.2.2)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
@@ -1159,10 +1156,6 @@ packages:
         optional: true
       '@earendil-works/pi-durable':
         optional: true
-
-  '@browsermcp/mcp@2.5.0':
-    resolution: {integrity: sha512-d1uImDZY26216UiLtmxqc5HVIsTJnlZ/j/pmf6bJ4JgQau5vCK3bylhhxJ/75QrKBF/msZyg0UWQyCBqM9QXOA==}
-    hasBin: true
 
   '@bruits/satteri-android-arm64@0.11.7':
     resolution: {integrity: sha512-ej+1rIKs+yb6/OtcIe1SO22OXjJV0qqUopl5VNZF8Sqc/Pj4m1DXoqBQsPxW5OUYYiDUymIy6hnnn8M78VYk2w==}
@@ -3769,10 +3762,6 @@ packages:
   commander@11.1.0:
     resolution: {integrity: sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ==}
     engines: {node: '>=16'}
-
-  commander@14.0.3:
-    resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
-    engines: {node: '>=20'}
 
   commander@15.0.0:
     resolution: {integrity: sha512-z67u4ZhzCL/Tydu1lJARtEZYWbWaN7oYLHbsuzocr6y4N6WZAagG3RQ4FW61V1/0+jImpj293XfrcYnd1qxtPg==}
@@ -7147,19 +7136,6 @@ snapshots:
       - ws
       - zod
 
-  '@browsermcp/mcp@2.5.0(supports-color@10.2.2)':
-    dependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.6.7)
-      commander: 14.0.3
-      playwright-core: 1.65.0
-      ws: 8.23.1
-      zod: 4.6.7
-    transitivePeerDependencies:
-      - '@cfworker/json-schema'
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
   '@bruits/satteri-android-arm64@0.11.7':
     optional: true
 
@@ -9561,8 +9537,6 @@ snapshots:
   comma-separated-tokens@2.0.3: {}
 
   commander@11.1.0: {}
-
-  commander@14.0.3: {}
 
   commander@15.0.0: {}
 

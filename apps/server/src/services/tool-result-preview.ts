@@ -1,47 +1,8 @@
-import { randomBytes } from 'node:crypto';
-import {
-  READ_RESULT_TOOL,
-  SHOW_CHART_TOOL,
-  SHOW_DIFF_TOOL,
-  SUBAGENT_TOOL_NAME,
-  TOOL_RESULT_PAGE_CHARS,
-  TOOL_RESULT_PREVIEW_CHARS,
-  TOOL_RESULT_PREVIEW_OVER_CHARS,
-  toolResultPreviewNote,
-} from '@cairn/shared';
+import { TOOL_RESULT_PAGE_CHARS } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { toolResult } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-
-const RESULTS_READ_WHOLE: ReadonlySet<string> = new Set([
-  READ_RESULT_TOOL,
-  SHOW_DIFF_TOOL,
-  SHOW_CHART_TOOL,
-  SUBAGENT_TOOL_NAME,
-  'create_todo',
-  'dispatch_task',
-  'message_todo',
-  'archive_todos',
-  'attachment',
-  'read_file',
-]);
-
-export function previewToolResult(
-  db: Db,
-  call: { threadId: string; stepId: string; toolName: string },
-  text: string,
-  now: number = Date.now(),
-): string {
-  if (RESULTS_READ_WHOLE.has(call.toolName) || text.length <= TOOL_RESULT_PREVIEW_OVER_CHARS) {
-    return text;
-  }
-  const id = randomBytes(8).toString('hex');
-  db.insert(toolResult)
-    .values({ id, ...call, body: text, createdAt: now })
-    .run();
-  return `${text.slice(0, TOOL_RESULT_PREVIEW_CHARS)}\n${toolResultPreviewNote(id, text.length)}`;
-}
 
 export function readToolResult(db: Db, threadId: string, args: Record<string, unknown>): string {
   const id = typeof args.id === 'string' ? args.id.replace(/^result:/, '').trim() : '';

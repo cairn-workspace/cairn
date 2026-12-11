@@ -1,4 +1,4 @@
-import type { ComputerRelayResult, MachineAskBody, MachineAskResponse } from '@cairn/shared';
+import type { ComputerRelayResult } from '@cairn/shared';
 import {
   AGENT_SKILL_CREATE_WORD,
   AGENT_SKILL_UPDATE_WORD,
@@ -11,7 +11,6 @@ import {
   isComputerBrowserTool,
   isCoordinatorWorkspaceTool,
   isOwnComputerTool,
-  machineAskBodySchema,
   OWN_COMPUTER_TOOL_NAMES,
   READ_RESULT_TOOL,
   REQUEST_SECRET_TOOL,
@@ -24,21 +23,9 @@ import { HttpError, parseWith } from '../lib/errors.js';
 import { attachWorkerFile } from './agent-attachments.js';
 import { executeAutomationsTool } from './automations-tool.js';
 import { NotFoundError } from './builds.js';
-import { messageProvenance } from './chief.js';
-import {
-  ASK_HOLD_MS,
-  announceQuestion,
-  type ChiefQuestionDeps,
-  createOrGetQuestion,
-  holdForQuestion,
-} from './chief-questions.js';
 import { executeChiefTool, executeWorkerMemoryTool } from './chief-tools.js';
 import { steeredMessageScopes } from './chief-turns.js';
 import { executeConnectorToolCall } from './connector-broker.js';
-import {
-  evaluateRelayToolSilence,
-  noteRelayVisibleSpeech,
-} from './coordinator-relay-responsiveness.js';
 import {
   capturePreCallWorld,
   captureToolResult,
@@ -67,70 +54,8 @@ import { holdSecretRequest } from './secret-requests.js';
 import { createLocalSkill, updateLocalSkill } from './skills.js';
 import { stepNamesTask } from './task-naming.js';
 import { updateAutonomousTodo } from './todos.js';
-import { previewToolResult, readToolResult } from './tool-result-preview.js';
-import {
-  askWorkerQuestion,
-  recordThreadReportLine,
-  recordWorkerHandBack,
-} from './worker-questions.js';
-
-export async function machineAsk(
-  deps: MachineDeps,
-  machineId: string | null,
-  stepId: string,
-  body: MachineAskBody,
-  opts: { holdMs: number; parkMs?: number; signal?: AbortSignal } = { holdMs: ASK_HOLD_MS },
-): Promise<MachineAskResponse> {
-  const row = ownedStepRow(deps, machineId, stepId);
-  refuseRestrictedTurnTool(deps.db, row.prompt, 'ask_user', {}, row.ownerMessageIds ?? []);
-  const validBody = parseWith(machineAskBodySchema, body, 'body');
-  if (row.kind === 'session') {
-    const result = await askWorkerQuestion(deps, row, validBody, opts);
-    deps.assertClaim?.();
-    return result;
-  }
-  if (row.kind !== 'chief' || !isChiefConversation(row.buildId)) {
-    throw new HttpError(400, `step ${stepId} is not a chief step`);
-  }
-  if (row.status !== 'claimed') {
-    throw new HttpError(409, 'ask_user requires a currently claimed turn');
-  }
-  const qDeps: ChiefQuestionDeps = {
-    db: deps.db,
-    hub: deps.hub,
-    user: deps.user,
-    vapidKeys: deps.vapidKeys,
-    ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
-  };
-  const provenance = messageProvenance(row.prompt);
-  const { content, created } = createOrGetQuestion(qDeps, {
-    threadId: row.buildId,
-    requestId: validBody.requestId,
-    questions: validBody.questions,
-    provenance,
-    askedFor: row.ownerMessageIds ?? [],
-  });
-  if (!created) announceQuestion(qDeps, row.buildId, validBody.requestId);
-  noteRelayVisibleSpeech(deps.db, row, machineId);
-  const final =
-    content.status === 'pending'
-      ? await holdForQuestion(qDeps, {
-          threadId: row.buildId,
-          requestId: validBody.requestId,
-          holdMs: opts.holdMs,
-          ...(opts.parkMs !== undefined ? { parkMs: opts.parkMs } : {}),
-          ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
-        })
-      : content;
-  const settled = final ?? content;
-  deps.assertClaim?.();
-  return {
-    status: settled.status,
-    requestId: validBody.requestId,
-    answers: settled.status === 'answered' ? (settled.answers ?? null) : null,
-    reason: settled.status === 'cancelled' ? (settled.cancelReason ?? null) : null,
-  };
-}
+import { readToolResult } from './tool-result-preview.js';
+import { recordThreadReportLine, recordWorkerHandBack } from './worker-questions.js';
 
 export function isCoordinatorComputerTool(name: string): boolean {
   return (
@@ -505,46 +430,6 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
 ];
 
 export const relayToolRegistry = createRelayToolRegistry(RELAY_TOOL_NAMESPACES);
-
-export async function executeRelayToolCall(
-  deps: MachineDeps,
-  machineId: string | null,
-  stepId: string,
-  name: string,
-  params: Record<string, unknown>,
-  toolCallId?: string,
-  signal?: AbortSignal,
-  runnerTokenHash?: string | null,
-  subagent = false,
-): Promise<string> {
-  const row = ownedStepRow(deps, machineId, stepId);
-  const text = await relayToolRegistry.dispatch({
-    name,
-    args: params,
-    stepKind: row.kind,
-    context: {
-      deps,
-      machineId,
-      stepId,
-      row,
-      toolCallId,
-      signal,
-      runnerTokenHash,
-    },
-  });
-  if (row.kind !== 'chief') return text;
-  const previewed = previewToolResult(
-    deps.db,
-    { threadId: row.buildId, stepId, toolName: name },
-    text,
-  );
-  return evaluateRelayToolSilence(deps.db, row, {
-    machineId,
-    toolName: name,
-    resultText: previewed,
-    subagent,
-  });
-}
 
 export function steeredFromAnotherScope(deps: MachineDeps, row: StepRow): boolean {
   const scope = stepScopeProjectId(row);

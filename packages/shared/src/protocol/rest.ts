@@ -27,16 +27,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   { method: 'GET', path: '/api/computers', note: 'the team computers (D75 P8a)' },
   {
-    method: 'GET',
-    path: '/api/computers/steps',
-    note: 'the browser or screen step an agent of this user is taking on each machine right now',
-  },
-  {
-    method: 'GET',
-    path: '/api/computers/steps/{callId}/shot',
-    note: 'the screenshot a screen tool call captured, for the machine card',
-  },
-  {
     method: 'POST',
     path: '/api/teams/{teamId}/computers/{computerId}/screen',
     note: 'D75: mint one sealed viewer capability for a screen or controlled terminal',

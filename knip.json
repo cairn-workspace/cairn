@@ -93,9 +93,6 @@
     "apps/daemon/src/backend/agent-browser-managed.ts": [
       "exports"
     ],
-    "apps/daemon/src/backend/browsermcp.ts": [
-      "files"
-    ],
     "apps/daemon/src/host-permissions.ts": [
       "exports"
     ],

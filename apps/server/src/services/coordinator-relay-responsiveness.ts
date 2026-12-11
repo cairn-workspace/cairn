@@ -1,13 +1,4 @@
-import {
-  appendSystemReminder,
-  COORDINATOR_FIRST_SILENCE_ELAPSED_MS,
-  COORDINATOR_FIRST_SILENCE_TOOL_THRESHOLD,
-  COORDINATOR_REMINDER_SILENCE,
-  COORDINATOR_SILENCE_ELAPSED_MS,
-  COORDINATOR_SILENCE_TOOL_THRESHOLD,
-  isChannelGreetingPrompt,
-  isChiefConversationId,
-} from '@cairn/shared';
+import { isChannelGreetingPrompt, isChiefConversationId } from '@cairn/shared';
 import type { Db } from '../db/client.js';
 import { databaseIdentity } from '../db/identity.js';
 
@@ -28,15 +19,6 @@ interface RelayResponsivenessState {
 }
 
 const RELAY_STATE_TTL_MS = 6 * 60 * 60 * 1000;
-
-const EXCLUDED_RELAY_TOOLS: readonly string[] = [
-  'notify_user',
-  'ask_user',
-  'show_diff',
-  'show_chart',
-  'request_secret',
-  'request_takeover',
-];
 
 const relayStateByDb = new WeakMap<Db, Map<string, RelayResponsivenessState>>();
 
@@ -93,15 +75,6 @@ function getOrHydrateState(db: Db, stepRow: StepRow, now: number): RelayResponsi
   return initial;
 }
 
-function didNotifyUser(resultText: string): boolean {
-  try {
-    const parsed = JSON.parse(resultText) as { notified?: unknown } | null;
-    return parsed?.notified === true;
-  } catch {
-    return false;
-  }
-}
-
 export function trackRelayResponsivenessClaim(
   db: Db,
   stepRow: StepRow,
@@ -138,49 +111,4 @@ export function noteRelayVisibleSpeech(
   state.silentToolCalls = 0;
   state.lastVisibleAt = now;
   state.updatedAt = now;
-}
-
-export function evaluateRelayToolSilence(
-  db: Db,
-  stepRow: StepRow,
-  opts: {
-    machineId: string | null;
-    toolName: string;
-    resultText: string;
-    subagent?: boolean;
-    now?: number;
-  },
-): string {
-  if (opts.subagent === true) return opts.resultText;
-  if (!isInteractiveRunnerChiefStep(db, stepRow, opts.machineId)) return opts.resultText;
-  const now = opts.now ?? Date.now();
-  if (opts.toolName === 'notify_user') {
-    if (didNotifyUser(opts.resultText)) {
-      noteRelayVisibleSpeech(db, stepRow, opts.machineId, now);
-    }
-    return opts.resultText;
-  }
-  if (opts.toolName === 'ask_user') {
-    noteRelayVisibleSpeech(db, stepRow, opts.machineId, now);
-    return opts.resultText;
-  }
-  if (EXCLUDED_RELAY_TOOLS.includes(opts.toolName)) return opts.resultText;
-
-  const state = getOrHydrateState(db, stepRow, now);
-  state.silentToolCalls += 1;
-  state.updatedAt = now;
-
-  const toolThreshold = state.hasSpoken
-    ? COORDINATOR_SILENCE_TOOL_THRESHOLD
-    : COORDINATOR_FIRST_SILENCE_TOOL_THRESHOLD;
-  const elapsedThreshold = state.hasSpoken
-    ? COORDINATOR_SILENCE_ELAPSED_MS
-    : COORDINATOR_FIRST_SILENCE_ELAPSED_MS;
-
-  if (state.silentToolCalls >= toolThreshold || now - state.lastVisibleAt >= elapsedThreshold) {
-    state.silentToolCalls = 0;
-    state.lastVisibleAt = now;
-    return appendSystemReminder(opts.resultText, COORDINATOR_REMINDER_SILENCE);
-  }
-  return opts.resultText;
 }

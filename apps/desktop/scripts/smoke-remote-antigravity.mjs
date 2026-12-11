@@ -113,7 +113,6 @@ function remoteApiPayload(pathname) {
   if (pathname === '/api/teams/t1/machines') {
     return [{ id: 'm1', name: 'remote-box', online: true, kind: 'remote' }];
   }
-  if (pathname === '/api/computers/steps') return { steps: [] };
   if (pathname === '/api/teams/t1/providers') {
     return {
       presets: [],

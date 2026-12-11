@@ -58,7 +58,6 @@ export interface RunnerOptions {
   fetchImpl?: typeof fetch;
   serveHomes?: readonly string[];
   otelFile: string | null;
-  captureHelper?: string | null;
   shellEnv?: () => ShellEnvironmentPatch;
   isQuitting: () => boolean;
 }
@@ -231,8 +230,6 @@ export function runnerEnv(options: RunnerOptions): NodeJS.ProcessEnv {
       [ENV_VARS.server]: options.origin,
       [ENV_VARS.skillsDir]: join(options.home, 'skills'),
       [ENV_VARS.mcpConfig]: join(options.home, 'mcp.json'),
-      ...(process.platform === 'darwin' ? { CAIRN_OWN_COMPUTER: '1' } : {}),
-      ...(options.captureHelper == null ? {} : { CAIRN_CAPTURE_HELPER: options.captureHelper }),
     },
     options.otelFile,
   );

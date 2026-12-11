@@ -11,18 +11,7 @@ const HANDOFF_CLEARED = {
   handoffRequestedAt: null,
 } as const;
 
-function ownerHoldsControl(row: ComputerRow, now: number): boolean {
-  return (
-    row.controlHolder === 'user' &&
-    row.controlLeaseExpiresAt !== null &&
-    row.controlLeaseExpiresAt > now
-  );
-}
-
 export const AGENT_BROWSER_PROVIDER_REF = 'agent-browser';
-
-export const AGENT_BROWSER_OWNER_CONTROL_REFUSED =
-  'The owner is using the agent browser right now, so browser tools are refused and nothing opened or acted. Call request_takeover to wait until they hand it back, then continue from a fresh browser_snapshot.';
 
 export function agentBrowserScopeKey(chiefId: string): string {
   return `browser:${chiefId}`;
@@ -37,11 +26,6 @@ export function agentBrowserComputer(
     .from(computer)
     .where(eq(computer.scopeKey, agentBrowserScopeKey(chiefId)))
     .get();
-}
-
-export function agentBrowserHeldByOwner(db: Pick<Db, 'select'>, chiefId: string): boolean {
-  const row = agentBrowserComputer(db, chiefId);
-  return row !== undefined && ownerHoldsControl(row, nowMs());
 }
 
 export function canStreamAgentBrowser(db: Pick<Db, 'select'>, machineId: string): boolean {
