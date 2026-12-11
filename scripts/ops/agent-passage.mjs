@@ -25,6 +25,15 @@ export const COMMANDS = [
   'chat-latency',
 ];
 
+export const RUNNER_INPUT_PATHS = [
+  'apps/daemon/',
+  'packages/shared/',
+  'packages/oar-runtime/',
+  'apps/desktop/scripts/stage-runner.mjs',
+  'apps/desktop/scripts/prune-staged-runner.mjs',
+  'apps/desktop/scripts/check-virtual-store.mjs',
+];
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DEFAULT_LOCAL_RUN_DIR = join(REPO_ROOT, '.claude', 'verify-run');
 const DEFAULT_PROD_SSH_HOST = 'tw-dev';
@@ -350,6 +359,25 @@ export function isGitAncestor(
   }
 }
 
+export function gitChangedPaths(from, to, repoRoot = REPO_ROOT, exec = execFileSync) {
+  if (!from || !to) return null;
+  try {
+    const output = exec('git', ['-C', repoRoot, 'diff', '--name-only', from, to], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    return output.split(/\r?\n/).filter((line) => line.length > 0);
+  } catch {
+    return null;
+  }
+}
+
+function runnerInputPath(changedPath) {
+  return RUNNER_INPUT_PATHS.some((inputPath) =>
+    inputPath.endsWith('/') ? changedPath.startsWith(inputPath) : changedPath === inputPath,
+  );
+}
+
 function compareRunnerVersions(left, right) {
   if (!isValidSemver(left) || !isValidSemver(right)) return null;
   return compareSemver(left, right);
@@ -366,6 +394,7 @@ export function evaluateDeployAlignment({
   machinesOk = true,
   localHeadSha = null,
   isAncestor = (anc, desc) => isGitAncestor(anc, desc),
+  changedPaths = (from, to) => gitChangedPaths(from, to),
 }) {
   const checks = [];
   const errors = [];
@@ -435,7 +464,19 @@ export function evaluateDeployAlignment({
                   stampSha.startsWith(expectSha) ||
                   isAncestor(expectSha, stampSha)),
             );
-            ok = prefixMatch || runnerAhead || matchesExpect;
+            let runnerInputsUnchanged = false;
+            if (!prefixMatch && !runnerAhead && !matchesExpect && isAncestor(stampSha, deploySha)) {
+              const paths = changedPaths(stampSha, deploySha);
+              if (Array.isArray(paths)) {
+                const firstRunnerPath = paths.find(runnerInputPath);
+                if (firstRunnerPath) {
+                  failureNote = `${firstRunnerPath} changed since runner build`;
+                } else {
+                  runnerInputsUnchanged = true;
+                }
+              }
+            }
+            ok = prefixMatch || runnerAhead || matchesExpect || runnerInputsUnchanged;
           }
         }
         return { name, release, online, ok, failureNote };

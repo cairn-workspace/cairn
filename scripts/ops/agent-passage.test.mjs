@@ -11,12 +11,14 @@ import {
   evaluateDeployAlignment,
   evaluateHealth,
   formatRemoteSshCommand,
+  gitChangedPaths,
   isProdLocalHost,
   langfuseObservationsPath,
   otlpTraceIdOfBuild,
   parseAccessTokenContent,
   parseArgs,
   parseBrowserSessionOutput,
+  RUNNER_INPUT_PATHS,
   redactReport,
   runApi,
   runCli,
@@ -320,6 +322,111 @@ test('evaluateDeployAlignment requires runner stamps to contain expect-sha', () 
   });
   assert.equal(atOrAhead.ok, true);
   assert.equal(atOrAhead.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+});
+
+test('gitChangedPaths returns diff output lines and null on git failure', () => {
+  assert.deepEqual(RUNNER_INPUT_PATHS, [
+    'apps/daemon/',
+    'packages/shared/',
+    'packages/oar-runtime/',
+    'apps/desktop/scripts/stage-runner.mjs',
+    'apps/desktop/scripts/prune-staged-runner.mjs',
+    'apps/desktop/scripts/check-virtual-store.mjs',
+  ]);
+
+  const calls = [];
+  const exec = (command, args) => {
+    calls.push([command, args]);
+    return 'apps/server/src/a.ts\napps/daemon/src/b.ts\n';
+  };
+  assert.deepEqual(gitChangedPaths('aaaaaaa', 'bbbbbbb', '/repo', exec), [
+    'apps/server/src/a.ts',
+    'apps/daemon/src/b.ts',
+  ]);
+  assert.deepEqual(calls, [['git', ['-C', '/repo', 'diff', '--name-only', 'aaaaaaa', 'bbbbbbb']]]);
+  assert.equal(
+    gitChangedPaths('aaaaaaa', 'bbbbbbb', '/repo', () => {
+      throw new Error('unknown revision');
+    }),
+    null,
+  );
+});
+
+test('evaluateDeployAlignment accepts an older runner when no runner input path changed', () => {
+  const machine = ({ name, release }) => ({
+    id: name,
+    name,
+    online: true,
+    capabilities: { runnerReleaseVersion: release },
+  });
+  const expectSha = '111111111111';
+  const deploySha = '222222222222';
+  const olderStamp = 'aaaaaaa';
+  const base = {
+    target: 'prod',
+    expectSha,
+    deploySha,
+    deployRecordSha: deploySha,
+    versionCommit: deploySha.slice(0, 7),
+    machines: [machine({ name: 'Mac mini', release: `0.2.0-hot.g${olderStamp}` })],
+    isAncestor: (anc, desc) =>
+      (anc === expectSha && desc === deploySha) || (anc === olderStamp && desc === deploySha),
+  };
+
+  const diffCalls = [];
+  const serverOnly = evaluateDeployAlignment({
+    ...base,
+    changedPaths: (from, to) => {
+      diffCalls.push([from, to]);
+      return ['apps/server/src/a.ts'];
+    },
+  });
+  assert.equal(serverOnly.ok, true);
+  assert.equal(serverOnly.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+  assert.deepEqual(diffCalls, [[olderStamp, deploySha]]);
+
+  const runnerInputChanged = evaluateDeployAlignment({
+    ...base,
+    changedPaths: () => ['apps/server/a.ts', 'apps/daemon/src/b.ts'],
+  });
+  assert.equal(runnerInputChanged.ok, false);
+  assert.equal(runnerInputChanged.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+  assert.match(
+    runnerInputChanged.checks.find((c) => c.id === 'runner-sha-match')?.detail ?? '',
+    /apps\/daemon\/src\/b\.ts changed since runner build/,
+  );
+  assert.match(runnerInputChanged.errors.join('\n'), /Mac mini/);
+  assert.match(runnerInputChanged.errors.join('\n'), /apps\/daemon\/src\/b\.ts/);
+
+  const unknownStampCalls = [];
+  const unknownStamp = evaluateDeployAlignment({
+    ...base,
+    isAncestor: (anc, desc) => anc === expectSha && desc === deploySha,
+    changedPaths: (from, to) => {
+      unknownStampCalls.push([from, to]);
+      return ['apps/server/src/a.ts'];
+    },
+  });
+  assert.equal(unknownStamp.ok, false);
+  assert.equal(unknownStamp.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+  assert.deepEqual(unknownStampCalls, []);
+
+  const unavailableDiff = evaluateDeployAlignment({
+    ...base,
+    changedPaths: () => null,
+  });
+  assert.equal(unavailableDiff.ok, false);
+  assert.equal(unavailableDiff.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+
+  for (const release of [`0.2.0-hot.g${olderStamp}`, `0.2.0-hot.20261211010203.g${olderStamp}`]) {
+    const stamped = evaluateDeployAlignment({
+      ...base,
+      machines: [machine({ name: 'Mac mini', release })],
+      changedPaths: () => ['apps/server/src/a.ts'],
+    });
+    assert.equal(stamped.ok, true);
+    assert.equal(stamped.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+  }
 });
 
 test('runHealth fails runner-sha-match when the prod machines list is unavailable', async () => {
