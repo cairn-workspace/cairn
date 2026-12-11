@@ -2,7 +2,6 @@
 import {
   existsSync,
   lstatSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -42,11 +41,10 @@ import {
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { parsePatch } from 'diff';
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   build as buildTable,
-  hostedCleanupOutbox,
   message as messageTable,
   project,
   todo as todoTable,
@@ -91,67 +89,8 @@ export interface RepoReadCtx extends RepoCtx {
   discloseLocalPath?: boolean;
 }
 
-export function slugifyRepoName(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9._-]+/g, '-')
-    .replaceAll(/-{2,}/g, '-')
-    .replaceAll(/(?<![-.])[-.]+$|^[-.]+/g, '');
-  return slug === '' ? 'repo' : slug;
-}
-
-export async function uniqueRepoName(ctx: RepoCtx, teamId: string, base: string): Promise<string> {
-  const existing = new Set(
-    ctx.db
-      .select({ repoName: project.repoName })
-      .from(project)
-      .where(eq(project.teamId, teamId))
-      .all()
-      .map((r) => r.repoName)
-      .filter((v): v is string => v !== null),
-  );
-  for (const row of ctx.db
-    .select({ repoName: hostedCleanupOutbox.repoName })
-    .from(hostedCleanupOutbox)
-    .where(and(eq(hostedCleanupOutbox.teamId, teamId), ne(hostedCleanupOutbox.state, 'done')))
-    .all()) {
-    existing.add(row.repoName);
-  }
-  const taken = (name: string) =>
-    existing.has(name) || existsSync(repoDirFor(ctx.reposDir, teamId, name));
-  let candidate = base;
-  for (let i = 2; taken(candidate); i++) {
-    candidate = `${base}-${i}`;
-  }
-  return candidate;
-}
-
 export function repoDirFor(reposDir: string, teamId: string, repoName: string): string {
   return join(reposDir, teamId, `${repoName}.git`);
-}
-
-export async function provisionHostedRepo(
-  ctx: RepoCtx,
-  teamId: string,
-  repoName: string,
-): Promise<string> {
-  const dir = repoDirFor(ctx.reposDir, teamId, repoName);
-  mkdirSync(join(ctx.reposDir, teamId), { recursive: true });
-  try {
-    mkdirSync(dir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      throw new HttpError(409, `repository ${repoName} already exists; try again`, 'repo-exists');
-    }
-    throw error;
-  }
-  try {
-    await systemGitOps.initBareRepo(dir, `init ${repoName}`);
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
-    throw error;
-  }
-  return dir;
 }
 
 export function removeHostedRepoDir(reposDir: string, teamId: string, repoName: string): void {

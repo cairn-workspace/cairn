@@ -1,7 +1,6 @@
 import { PICKED_PROJECT_OPEN } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { titleClosesAnIssue } from '../src/services/build-github-merge.js';
-import { slugifyRepoName } from '../src/services/git.js';
 import { hasCheckPointerText } from '../src/services/memory-corrections.js';
 import { canonicalModelId } from '../src/services/merge-gate/model-identity.js';
 import { pickedProjectIdOf } from '../src/services/picked-project.js';
@@ -11,7 +10,6 @@ const N = 160_000;
 
 const hostile: [string, () => unknown][] = [
   ['merge title keywords', () => titleClosesAnIssue('fix:'.repeat(N / 4))],
-  ['repository slug dots', () => slugifyRepoName(`a${'.'.repeat(N)}x`)],
   ['model tag', () => canonicalModelId(`${'['.repeat(N)}x`)],
   ['picked project', () => pickedProjectIdOf(`${PICKED_PROJECT_OPEN}${'（id: '.repeat(N / 4)}`)],
   ['check pointer', () => hasCheckPointerText('(todo:'.repeat(15_000))],

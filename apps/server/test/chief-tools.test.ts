@@ -460,26 +460,21 @@ describe('a project name passed where a project id belongs', () => {
 });
 
 describe('create_project', () => {
-  test('a hosted project gets a provisioned repository the Runner can clone', async () => {
-    const created = (await relay('create_project', {
+  test('a hosted project is refused and no repository is provisioned', async () => {
+    const error = await relay('create_project', {
       name: 'Mac Otel Demo',
       repoKind: 'hosted',
-    })) as { id: string };
-    const listed = await req(H.s.app, 'GET', '/api/projects');
-    const rows = (await listed.json()) as {
-      id: string;
-      repoName: string | null;
-      cloneUrl?: string;
-    }[];
-    const row = rows.find((entry) => entry.id === created.id);
-    expect(row).toBeDefined();
-    expect(row?.repoName).toBe('mac-otel-demo');
-    expect(row?.cloneUrl).toMatch(/\/git\/.+\/mac-otel-demo$/);
-    expect(existsSync(join(H.s.reposDir, H.teamId, 'mac-otel-demo.git', 'HEAD'))).toBe(true);
+    }).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toMatchObject({ status: 400 });
+    expect(String(error)).toContain('read-only');
+    expect(existsSync(join(H.s.reposDir, H.teamId, 'mac-otel-demo.git'))).toBe(false);
   });
 
   test('the result tells Coordinator to hand a task thread only the work inside the project', async () => {
-    const created = (await relay('create_project', { name: 'Demo', repoKind: 'hosted' })) as {
+    const created = (await relay('create_project', { name: 'Demo' })) as {
       next?: string;
     };
     expect(created.next).toMatch(/create_todo with quotes/);

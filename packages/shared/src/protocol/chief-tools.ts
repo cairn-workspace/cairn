@@ -831,14 +831,8 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'create_project',
-    description: 'Create a project (hosted repo or plain).',
-    parameters: obj(
-      {
-        name: str('Project name.'),
-        repoKind: str('Optional: "hosted" to provision a managed bare repo.'),
-      },
-      ['name'],
-    ),
+    description: 'Create a project.',
+    parameters: obj({ name: str('Project name.') }, ['name']),
   },
   {
     name: 'update_project',

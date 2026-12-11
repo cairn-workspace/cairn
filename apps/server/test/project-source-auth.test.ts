@@ -152,7 +152,6 @@ describe('project repository source authorization', () => {
       );
       for (const body of [
         { name: 'plain' },
-        { name: 'hosted', kind: 'hosted' },
         { name: 'github', kind: 'github', githubRepo: 'octo/demo' },
       ]) {
         const created = await req(s.app, 'POST', '/api/projects', body);

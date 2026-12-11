@@ -1,14 +1,11 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, realpathSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, realpathSync, rmSync } from 'node:fs';
 // biome-ignore lint/style/noRestrictedImports: @cairn/shared/git is the sole simple-git seam per OAR vNext §10.5.3
 import { type SimpleGit, type SimpleGitOptions, simpleGit } from 'simple-git';
 import type {
   BoundGitCredentials,
   CommitIdentity,
-  GitCgiRequest,
-  GitCgiResponse,
   GitCredentialSource,
   GitFileAtRef,
   GitOps,
@@ -19,11 +16,9 @@ import type { CompareFile } from '../records/merge-gate.js';
 import { sleep } from '../sleep.js';
 import { RETRY_PARKED_MARK } from '../task-failure.js';
 
-export const DEFAULT_HEAD_BRANCH = 'main';
 const META_TIMEOUT_MS = 15_000;
 const TIMEOUT_KILL_GRACE_MS = 2_000;
 const FAILURE_TAIL_LINES = 40;
-const REPLACE_REFS_PREFIX = 'refs/replace';
 const FULL_SHA = /^[0-9a-f]{40,64}$/;
 
 const REPO_BINDING_ENV =
@@ -56,14 +51,6 @@ export const DEFAULT_GIT_ALLOW_ENVIRONMENT: readonly string[] = [
   'GIT_TRACE2_EVENT',
   'GIT_CONFIG_COUNT',
   'GIT_CONFIG_PARAMETERS',
-  'GIT_PROJECT_ROOT',
-  'GIT_HTTP_EXPORT_ALL',
-  'PATH_INFO',
-  'QUERY_STRING',
-  'REQUEST_METHOD',
-  'CONTENT_TYPE',
-  'CONTENT_LENGTH',
-  'REMOTE_USER',
   'NO_PROXY',
   'no_proxy',
   'HTTP_PROXY',
@@ -483,91 +470,6 @@ export function looksBinary(buf: Uint8Array): boolean {
   return buf.subarray(0, 8000).includes(0);
 }
 
-export function decodeChunked(buf: Buffer): Buffer {
-  const out: Buffer[] = [];
-  let pos = 0;
-  for (;;) {
-    const lineEnd = buf.indexOf('\n', pos);
-    if (lineEnd === -1) break;
-    const sizeHex = buf.subarray(pos, lineEnd).toString('ascii').trim();
-    const size = Number.parseInt(sizeHex.split(';')[0] ?? '', 16);
-    if (!Number.isFinite(size) || Number.isNaN(size)) break;
-    pos = lineEnd + 1;
-    if (size === 0) break;
-    out.push(buf.subarray(pos, pos + size));
-    pos += size;
-    if (buf[pos] === 0x0d) pos += 1;
-    if (buf[pos] === 0x0a) pos += 1;
-  }
-  return Buffer.concat(out);
-}
-
-export function decodeCgiResponse(raw: Buffer): GitCgiResponse {
-  let split = -1;
-  let splitLen = 0;
-  for (const [needle, len] of [
-    ['\r\n\r\n', 4],
-    ['\n\n', 2],
-  ] as const) {
-    const idx = raw.indexOf(needle);
-    if (idx >= 0 && (split === -1 || idx < split)) {
-      split = idx;
-      splitLen = len;
-    }
-  }
-  const headText = split === -1 ? raw.toString('utf8') : raw.subarray(0, split).toString('utf8');
-  let body = split === -1 ? Buffer.alloc(0) : raw.subarray(split + splitLen);
-
-  let status = 200;
-  const headers: [string, string][] = [];
-  let chunked = false;
-  for (const line of headText.split(/\r?\n/)) {
-    if (line === '') continue;
-    const sep = line.indexOf(':');
-    if (sep < 0) continue;
-    const name = line.slice(0, sep).trim();
-    const value = line.slice(sep + 1).trim();
-    if (name.toLowerCase() === 'status') {
-      const parsed = Number.parseInt(value, 10);
-      if (Number.isInteger(parsed)) status = parsed;
-      continue;
-    }
-    if (name.toLowerCase() === 'transfer-encoding') {
-      chunked = value.toLowerCase().includes('chunked');
-      continue;
-    }
-    headers.push([name, value]);
-  }
-  if (chunked) body = decodeChunked(body);
-  return { status, headers, body };
-}
-
-async function transferHideRefs(dir: string): Promise<string[]> {
-  const listed = await runGit(['config', '--get-all', 'transfer.hideRefs'], {
-    cwd: dir,
-    timeoutMs: META_TIMEOUT_MS,
-  });
-  return listed.code === 0 ? listed.stdout.toString('utf8').split('\n') : [];
-}
-
-async function denyReplaceRefs(dir: string): Promise<void> {
-  // the dir itself must be the git dir; inside an unrelated repo the config write would land there
-  const probe = await runGit(['rev-parse', '--absolute-git-dir'], {
-    cwd: dir,
-    timeoutMs: META_TIMEOUT_MS,
-  });
-  if (probe.code !== 0 || probe.stdout.toString('utf8').trim() !== realpathSync(dir)) return;
-  if ((await transferHideRefs(dir)).includes(REPLACE_REFS_PREFIX)) return;
-  const added = await runGit(['config', '--add', 'transfer.hideRefs', REPLACE_REFS_PREFIX], {
-    cwd: dir,
-    timeoutMs: META_TIMEOUT_MS,
-  });
-  // a racing first touch may hold the config lock; the value it wrote satisfies the guard
-  if (added.code !== 0 && !(await transferHideRefs(dir)).includes(REPLACE_REFS_PREFIX)) {
-    throw new Error(`git config transfer.hideRefs failed: ${added.stderr}`);
-  }
-}
-
 function parseLsTreeLines(stdout: Buffer): GitTreeEntry[] {
   const entries: GitTreeEntry[] = [];
   for (const line of stdout.toString('utf8').split('\n')) {
@@ -695,56 +597,7 @@ export async function swapBranchRef(
   return r.code === 0;
 }
 
-async function seedInitialCommit(dir: string, message: string): Promise<string> {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const input = [
-    `commit refs/heads/${DEFAULT_HEAD_BRANCH}`,
-    'mark :1',
-    `author cairn-git <git@localhost> ${timestamp} +0000`,
-    `committer cairn-git <git@localhost> ${timestamp} +0000`,
-    `data ${Buffer.byteLength(message)}`,
-    message,
-    'get-mark :1',
-    '',
-  ].join('\n');
-  const imported = await runGit(['fast-import', '--quiet'], {
-    cwd: dir,
-    stdin: Buffer.from(input),
-    timeoutMs: META_TIMEOUT_MS,
-  });
-  if (imported.code !== 0) throw new Error(`git fast-import failed: ${imported.stderr}`);
-  const sha = imported.stdout.toString('utf8').trim();
-  if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('git fast-import returned no commit mark');
-  return sha;
-}
-
 export const systemGitOps: GitOps = {
-  async initBareRepo(dir, initialCommitMessage) {
-    const init = await runGit(['init', '--bare', '--initial-branch', DEFAULT_HEAD_BRANCH, dir], {
-      timeoutMs: META_TIMEOUT_MS,
-    });
-    if (init.code !== 0) throw new Error(`git init --bare failed: ${init.stderr}`);
-    appendFileSync(
-      join(dir, 'config'),
-      [
-        '',
-        '[http]',
-        '\treceivepack = true',
-        '\tuploadpack = true',
-        '[transfer]',
-        `\thideRefs = ${REPLACE_REFS_PREFIX}`,
-        '',
-      ].join('\n'),
-    );
-    if (initialCommitMessage !== undefined) {
-      await seedInitialCommit(dir, initialCommitMessage);
-    }
-  },
-
-  async seedInitialCommit(dir, message) {
-    return seedInitialCommit(dir, message);
-  },
-
   async isAncestor(dir, ancestor, commit) {
     return isAncestor(dir, ancestor, commit);
   },
@@ -896,29 +749,6 @@ export const systemGitOps: GitOps = {
       .filter((l) => l !== '')
       .map((name) => ({ name, isDefault: name === defaultBranch }));
     return { defaultBranch, branches };
-  },
-
-  async httpBackend(req: GitCgiRequest): Promise<GitCgiResponse> {
-    // existing repositories predate initBareRepo's transfer.hideRefs; backfill on first touch
-    const repoName = req.pathInfo.slice(1).split('/')[0] ?? '';
-    if (repoName.endsWith('.git')) await denyReplaceRefs(join(req.projectRoot, repoName));
-    const env: NodeJS.ProcessEnv = {
-      GIT_PROJECT_ROOT: req.projectRoot,
-      GIT_HTTP_EXPORT_ALL: '1',
-      PATH_INFO: req.pathInfo,
-      QUERY_STRING: req.queryString,
-      REQUEST_METHOD: req.method,
-      GIT_COMMITTER_NAME: 'cairn-git',
-      GIT_COMMITTER_EMAIL: 'git@localhost',
-      ...(req.contentType !== undefined ? { CONTENT_TYPE: req.contentType } : {}),
-      ...(req.method === 'POST' ? { CONTENT_LENGTH: String(req.body.byteLength) } : {}),
-      ...(req.remoteUser !== undefined ? { REMOTE_USER: req.remoteUser } : {}),
-    };
-    const r = await runGit(['http-backend'], { env, stdin: req.body });
-    if (r.code !== 0 && r.stdout.byteLength === 0) {
-      throw new Error(`git http-backend failed: ${r.stderr}`);
-    }
-    return decodeCgiResponse(r.stdout);
   },
 };
 

@@ -86,13 +86,18 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     seedSessionRoute(s);
     const now = Date.now();
 
-    const projectId = await postProject(s.app, 'precheck-hosted', { repoKind: 'hosted' });
-    const projectRow = s.db.select().from(project).where(eq(project.id, projectId)).get();
-    expect(projectRow?.localPath).toBeNull();
-    expect(projectRow?.repoName).not.toBeNull();
-    const hostedDir = join(s.reposDir, s.team.id, `${projectRow!.repoName}.git`);
-    // A working clone at the hosted path has .git; the bare repository that
-    // provisioning creates does not, so stand the marker up where the worker runs.
+    const projectId = 'precheck-hosted-project';
+    s.db
+      .insert(project)
+      .values({
+        id: projectId,
+        name: 'precheck-hosted',
+        teamId: s.team.id,
+        repoKind: 'hosted',
+        repoName: 'precheck-hosted',
+      })
+      .run();
+    const hostedDir = join(s.reposDir, s.team.id, 'precheck-hosted.git');
     mkdirSync(join(hostedDir, '.git'), { recursive: true });
 
     const todo = (await (

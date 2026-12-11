@@ -322,14 +322,23 @@ export function githubRepoInputToRef(value: string): string | null {
   return ref === null ? null : `${ref.owner}/${ref.repo}`;
 }
 
-export const createProjectBodySchema = z.object({
-  name: z.string(),
-  teamId: z.string().optional(),
-  kind: projectRepoKindSchema.optional(),
-  repoKind: projectRepoKindSchema.optional(),
-  localPath: z.string().nullish(),
-  githubRepo: z.union([z.string(), githubRepoRefSchema]).optional(),
-});
+export const createProjectBodySchema = z
+  .object({
+    name: z.string(),
+    teamId: z.string().optional(),
+    kind: projectRepoKindSchema.optional(),
+    repoKind: projectRepoKindSchema.optional(),
+    localPath: z.string().nullish(),
+    githubRepo: z.union([z.string(), githubRepoRefSchema]).optional(),
+  })
+  .superRefine((body, ctx) => {
+    if ((body.kind ?? body.repoKind) !== 'hosted') return;
+    ctx.addIssue({
+      code: 'custom',
+      message: 'hosted projects are read-only; new hosted projects cannot be created',
+      path: [body.kind !== undefined ? 'kind' : 'repoKind'],
+    });
+  });
 export type CreateProjectBody = z.infer<typeof createProjectBodySchema>;
 
 export const PROJECT_MAX_CONCURRENT = 16;

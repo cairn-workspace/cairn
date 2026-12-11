@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MEMORY_INDEX_TITLE, projectRecordSchema, todoRecordSchema } from '@cairn/shared';
+import { MEMORY_INDEX_TITLE, todoRecordSchema } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -158,27 +158,24 @@ describe('DELETE /api/projects/{id} (#189)', () => {
     s.dispose();
   });
 
-  test('hosted shape: the bare repo directory is cleared with it; a new project reusing the same repoName is safe', async () => {
+  test('hosted shape: deleting a legacy project clears its bare repo directory', async () => {
     const s = bootServer();
-    const created = projectRecordSchema.parse(
-      await (
-        await req(s.app, 'POST', '/api/projects', { name: 'Hosted Repo', repoKind: 'hosted' })
-      ).json(),
-    );
-    expect(created.repoName).toBe('hosted-repo');
+    s.db
+      .insert(projectTable)
+      .values({
+        id: 'legacy-hosted',
+        name: 'Hosted Repo',
+        teamId: s.team.id,
+        repoKind: 'hosted',
+        repoName: 'hosted-repo',
+      })
+      .run();
     const dir = repoDirFor(s.reposDir, s.team.id, 'hosted-repo');
+    mkdirSync(dir, { recursive: true });
     expect(existsSync(dir)).toBe(true);
 
-    expect((await req(s.app, 'DELETE', `/api/projects/${created.id}`)).status).toBe(204);
+    expect((await req(s.app, 'DELETE', '/api/projects/legacy-hosted')).status).toBe(204);
     expect(existsSync(dir)).toBe(false);
-
-    const again = projectRecordSchema.parse(
-      await (
-        await req(s.app, 'POST', '/api/projects', { name: 'Hosted Repo', repoKind: 'hosted' })
-      ).json(),
-    );
-    expect(again.repoName).toBe('hosted-repo');
-    expect(existsSync(dir)).toBe(true);
     s.dispose();
   });
 

@@ -32,14 +32,7 @@ import { githubAppGrantHint, isGithubAppScopedToken } from '../lib/github-access
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { CairnSourceRoots } from '../lib/local-source.js';
 import type { ConversationStreamHub } from './events.js';
-import {
-  isGithubRepoRef,
-  provisionHostedRepo,
-  type RepoCtx,
-  slugifyRepoName,
-  uniqueRepoName,
-  validateLocalRepoPath,
-} from './git.js';
+import { isGithubRepoRef, type RepoCtx, validateLocalRepoPath } from './git.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import {
   assertGithubConnectionCurrent,
@@ -199,6 +192,12 @@ export async function createProject(
   pairedDeviceId: string | null = null,
 ): Promise<ProjectRow> {
   const kind = input.kind ?? input.repoKind;
+  if (kind === 'hosted') {
+    throw new HttpError(
+      400,
+      'invalid body at repoKind: hosted projects are read-only; new hosted projects cannot be created',
+    );
+  }
   let githubRepo: string | null = null;
   let bindingPin: GithubConnectionPin | null = null;
   if (kind === 'github') {
@@ -232,11 +231,6 @@ export async function createProject(
           logger: ctx.logger,
         })
       : null;
-  let repoName: string | null = null;
-  if (kind === 'hosted') {
-    repoName = await uniqueRepoName(ctx, input.teamId, slugifyRepoName(input.name));
-    await provisionHostedRepo(ctx, input.teamId, repoName);
-  }
   const id = newRecordId();
   return ctx.db.transaction(
     (tx) => {
@@ -248,7 +242,6 @@ export async function createProject(
           name: input.name,
           teamId: input.teamId,
           repoKind: kind ?? null,
-          repoName,
           githubRepo,
           localPath,
         })

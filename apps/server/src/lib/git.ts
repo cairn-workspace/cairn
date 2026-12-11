@@ -1,8 +1,5 @@
 export {
   commitTree,
-  DEFAULT_HEAD_BRANCH,
-  decodeCgiResponse,
-  decodeChunked,
   diffTreeChanges,
   type GitRunResult,
   type GitTreeChange,
