@@ -279,7 +279,13 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
   return inWindow;
 }
 
-/** Owner dispatch may scope a worker to a project; instructions travel append-only. */\nexport type OarWorkerDispatchInput = OarWorkerDispatchRequest & {\n  projectId?: string;\n  parentChiefThreadId?: string | null;\n  runtime?: HarnessRuntime;\n  requiredCapabilities?: RequiredCapabilities | null;\n};
+/** Owner dispatch may scope a worker to a project; instructions travel append-only. */
+export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
+  projectId?: string;
+  parentChiefThreadId?: string | null;
+  runtime?: HarnessRuntime;
+  requiredCapabilities?: RequiredCapabilities | null;
+};
 
 export interface OarWorkerReconcileScope {
   teamId?: string;

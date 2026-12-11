@@ -1,7 +1,7 @@
 import { claudeRateBlock, isRegisteredMachine } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { machine, team } from '../db/schema.js';
+import { type machine, team } from '../db/schema.js';
 import { antigravitySubscriptionAllowsRunner } from './antigravity-subscriptions.js';
 import { hasActiveClaudeSubscription } from './claude-subscriptions.js';
 import { hasActiveDevinSubscription } from './devin-subscriptions.js';
