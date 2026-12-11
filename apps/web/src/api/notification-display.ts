@@ -1,17 +1,11 @@
 import {
-  isChiefConversationId,
+  conversationAppHref,
   type Locale,
   type NotificationRecord,
   notificationPlainText,
   notificationTitleText,
   renderServerNotice,
 } from '@cairn/shared';
-
-export function notificationHref(record: NotificationRecord): string {
-  return isChiefConversationId(record.entityId)
-    ? `/app?chief=${encodeURIComponent(record.entityId)}`
-    : `/app?thread=${encodeURIComponent(record.entityId)}`;
-}
 
 export function notificationDisplayFor(
   record: NotificationRecord,
@@ -33,7 +27,7 @@ export function notificationDisplayFor(
   return {
     title,
     body: nextBody === title ? '' : nextBody,
-    href: notificationHref(record),
+    href: conversationAppHref(record.entityId),
   };
 }
 

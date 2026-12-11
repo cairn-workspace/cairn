@@ -1,3 +1,4 @@
+import { conversationAppHref } from '@cairn/shared';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -517,7 +518,7 @@ function ScheduleEditor({
                 to={
                   schedule.todoId !== null
                     ? threadHref(schedule.todoId)
-                    : `/app?chief=${encodeURIComponent(schedule.chiefThreadId ?? '')}`
+                    : conversationAppHref(schedule.chiefThreadId ?? '')
                 }
                 onClick={onDone}
               />
