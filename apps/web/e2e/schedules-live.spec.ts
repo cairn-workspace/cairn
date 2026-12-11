@@ -47,3 +47,36 @@ test('live face: saving a new schedule from the panel fires POST /api/schedules 
   expect(at.getMinutes()).toBe(0);
   await expect(popover).toBeHidden();
 });
+
+test.describe('in a zone other than the server', () => {
+  test.use({ timezoneId: 'Asia/Shanghai' });
+
+  test('a new daily 09:00 schedule carries the browser zone, so it fires at 09:00 where the user is', async ({ page }) => {
+    const task = taskEntry({ id: 'todo-0', title: 'Morning digest', phase: 'todo', seqNum: 1, section: 'up_next' });
+    const posts: Record<string, unknown>[] = [];
+    await mockLive(page, { threads: [THREAD], messages: [], tasks: [task] }, (path, route, json) => {
+      if (!path.startsWith('/api/schedules')) return undefined;
+      if (route.request().method() !== 'POST') return json([]);
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      posts.push(body);
+      return json({ id: 'sched-new', ...body });
+    });
+
+    await page.goto('/app?pane=tasks&tab=scheduled');
+    await page.getByRole('complementary', { name: '定时' }).getByTestId('schedule-new').click();
+    const popover = page.getByTestId('schedule-popover');
+    await expect(popover.getByRole('radio', { name: '每天' })).toHaveAttribute('aria-checked', 'true');
+    await popover.getByRole('button', { name: '保存' }).click();
+
+    await expect.poll(() => posts.length).toBe(1);
+    const body = posts[0]!;
+    expect(body).toMatchObject({ kind: 'daily', tz: 'Asia/Shanghai' });
+    const wallClock = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Shanghai',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).format(body.at as number);
+    expect(wallClock).toBe('09:00');
+  });
+});
