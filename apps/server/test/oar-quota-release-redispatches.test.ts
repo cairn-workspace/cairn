@@ -11,6 +11,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
+import { createSecret } from '../src/services/secrets.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s31-quota-release';
@@ -57,13 +58,16 @@ describe('s31 quota release redispatches', () => {
       .where(eq(projectTable.id, projectId))
       .run();
 
-    const secretRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/secrets`, {
-      name: 'S31_QUOTA_TOKEN',
-      value: 's31-secret-value-123',
-      projectIds: [projectId],
-    });
-    expect(secretRes.status).toBe(201);
-    const createdSecret = (await secretRes.json()) as { id: string };
+    const envGrant = createSecret(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        projectId,
+        name: 'S31_QUOTA_TOKEN',
+        value: 's31-secret-value-123',
+        kind: 'env',
+      },
+    );
     s.db
       .insert(workPolicy)
       .values({
@@ -74,7 +78,7 @@ describe('s31 quota release redispatches', () => {
         mcpServers: [],
         skillsAllowlist: null,
         defaultSkill: null,
-        secrets: [createdSecret.id],
+        secrets: [envGrant.id],
         seededFromAgentId: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
