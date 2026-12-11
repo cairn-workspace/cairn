@@ -14,6 +14,7 @@ export {
   startHostToolsBridge,
 } from './mcp.js';
 export * from './mcp-bridge.js';
+export * from './stdio-mcp-proxy.js';
 export type {
   GatedResultOutput,
   McpResultGateOptions,

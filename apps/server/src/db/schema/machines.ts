@@ -438,6 +438,8 @@ export const mcpConnector = sqliteTable(
     catalogId: text('catalogId'),
     transport: text('transport').$type<McpConnectorTransport>().notNull().default('http'),
     url: text('url'),
+    command: text('command'),
+    args: json<string[]>('args'),
     headerNames: json<string[]>('headerNames').notNull(),
     valuesCipher: text('valuesCipher'),
     authKind: text('authKind').$type<McpConnectorAuthKind>().notNull().default('none'),
@@ -461,7 +463,7 @@ export const mcpConnector = sqliteTable(
       'mcp_connector_status',
       sql`${t.status} in ('unchecked', 'connected', 'needs_auth', 'error', 'revoked')`,
     ),
-    check('mcp_connector_transport', sql`${t.transport} in ('http')`),
+    check('mcp_connector_transport', sql`${t.transport} in ('http', 'stdio')`),
     check(
       'mcp_connector_auth_kind',
       sql`${t.authKind} in ('none', 'static', 'oauth', 'github-app', 'composio')`,

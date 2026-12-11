@@ -521,9 +521,18 @@ export type MachineOarWorkerCredentialPiAgent = z.infer<
   typeof machineOarWorkerCredentialPiAgentSchema
 >;
 
+export const machineOarStdioMcpServerSchema = z.object({
+  slug: z.string().min(1).max(120),
+  command: z.string().min(1).max(500),
+  args: z.array(z.string().max(2000)).max(200).default([]),
+  env: z.record(z.string().min(1).max(200), z.string().max(32_768)).default({}),
+});
+export type MachineOarStdioMcpServer = z.infer<typeof machineOarStdioMcpServerSchema>;
+
 export const machineOarWorkerCredentialResponseSchema = z.object({
   env: z.record(z.string(), z.string()),
   piAgent: machineOarWorkerCredentialPiAgentSchema.optional(),
+  stdioMcpServers: z.array(machineOarStdioMcpServerSchema).max(64).optional(),
 });
 export type MachineOarWorkerCredentialResponse = z.infer<
   typeof machineOarWorkerCredentialResponseSchema

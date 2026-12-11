@@ -41,7 +41,11 @@ import {
   executeConnectorToolCall,
 } from './services/connector-broker.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
-import { connectorSlugs, mcpConnectorDepsOf } from './services/mcp-servers.js';
+import {
+  connectorSlugs,
+  mcpConnectorDepsOf,
+  stdioMcpServerSpecs,
+} from './services/mcp-servers.js';
 import {
   closeOarWorkerCardsForSession,
   forwardOarApproval,
@@ -890,6 +894,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       },
       'OAR worker credential requested',
     );
+    const stdioMcpServers = stdioMcpServerSpecs({ db: ctx.db, box: ctx.secretBox }, runner.teamId);
     if (bound.runtime === 'claude') {
       let token: string | undefined;
       if (accountId !== undefined) {
@@ -910,6 +915,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       return c.json(
         machineOarWorkerCredentialResponseSchema.parse({
           env: { CLAUDE_CODE_OAUTH_TOKEN: token },
+          ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
         }),
       );
     }
@@ -930,10 +936,16 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             providers: piAgent.providers,
             auth: piAgent.auth,
           },
+          ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
         }),
       );
     }
-    return c.json(machineOarWorkerCredentialResponseSchema.parse({ env: {} }));
+    return c.json(
+      machineOarWorkerCredentialResponseSchema.parse({
+        env: {},
+        ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
+      }),
+    );
   });
 
   app.post('/api/machine/oar/attachments', async (c) => {

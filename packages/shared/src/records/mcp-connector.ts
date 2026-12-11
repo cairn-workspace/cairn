@@ -295,7 +295,7 @@ export interface McpConnectorOAuthMeta {
   scope: string | null;
 }
 
-export const MCP_CONNECTOR_TRANSPORTS = ['http'] as const;
+export const MCP_CONNECTOR_TRANSPORTS = ['http', 'stdio'] as const;
 export type McpConnectorTransport = (typeof MCP_CONNECTOR_TRANSPORTS)[number];
 
 export const mcpConnectorRecordSchema = z.object({
@@ -306,6 +306,8 @@ export const mcpConnectorRecordSchema = z.object({
   catalogId: z.string().nullable(),
   transport: z.enum(MCP_CONNECTOR_TRANSPORTS),
   url: z.string().nullable(),
+  command: z.string().nullable().optional(),
+  args: z.array(z.string()).nullable().optional(),
   headerNames: z.array(z.string()),
   authKind: mcpConnectorAuthKindSchema,
   account: z.string().nullable(),
@@ -326,6 +328,15 @@ const catalogOptionsSchema = z.record(
     .regex(/^[^\p{Cc}]*$/u, 'no control characters'),
 );
 
+const stdioEnvSchema = z.record(
+  z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+  z.string().max(32_768),
+);
+
 export const createMcpConnectorBodySchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('catalog'),
@@ -340,6 +351,14 @@ export const createMcpConnectorBodySchema = z.discriminatedUnion('kind', [
     label: z.string().trim().min(1).max(80),
     url: mcpConnectorUrlSchema,
     headers: connectorHeadersSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('stdio'),
+    slug: mcpConnectorSlugSchema,
+    label: z.string().trim().min(1).max(80),
+    command: z.string().trim().min(1).max(500),
+    args: z.array(z.string().max(2000)).max(200).optional(),
+    env: stdioEnvSchema.optional(),
   }),
 ]);
 export type CreateMcpConnectorBody = z.infer<typeof createMcpConnectorBodySchema>;

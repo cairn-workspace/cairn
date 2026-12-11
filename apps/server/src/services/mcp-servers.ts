@@ -160,9 +160,25 @@ export function listMcpServers(
       source: 'local' as const,
       status: null,
     })),
-    ...connectorRows(deps.db, teamId)
-      .filter((c) => c.transport === 'http')
-      .map((c) => ({
+    ...connectorRows(deps.db, teamId).map((c) => {
+      if (c.transport === 'stdio') {
+        return {
+          teamId,
+          id: c.id,
+          label: c.label,
+          slug: c.slug,
+          transport: 'stdio' as const,
+          url: c.command ?? '',
+          hasCredential: c.headerNames.length > 0,
+          credentialKeys: c.headerNames,
+          createdBy: '',
+          createdAt: c.createdAt,
+          updatedAt: c.updatedAt,
+          source: 'connector' as const,
+          status: c.status,
+        };
+      }
+      return {
         teamId,
         id: c.id,
         label: c.label,
@@ -177,7 +193,8 @@ export function listMcpServers(
         updatedAt: c.updatedAt,
         source: 'connector' as const,
         status: c.status,
-      })),
+      };
+    }),
   ];
 }
 
@@ -291,6 +308,8 @@ export function toConnectorRecord(
         : row.authKind === 'composio'
           ? publicOrigin(row.url)
           : publicUrl(row.url),
+    command: row.command ?? null,
+    args: row.args ?? null,
     headerNames: row.headerNames,
     authKind: row.authKind,
     account: row.authKind === 'github-app' ? githubAccountOf(deps, row.teamId) : null,
@@ -425,11 +444,49 @@ export function listMcpConnectors(
   return connectorRows(deps.db, teamId).map((row) => toConnectorRecord(deps, row));
 }
 
+function sealStdioEnv(deps: McpConnectorDeps, env: Record<string, string>) {
+  registerSecretValues(Object.values(env));
+  return {
+    headerNames: Object.keys(env),
+    valuesCipher: Object.keys(env).length === 0 ? null : deps.box.seal(JSON.stringify(env)),
+  };
+}
+
 export function createMcpConnector(
   deps: McpConnectorDeps,
   teamId: string,
   body: CreateMcpConnectorBody,
 ): McpConnectorRecord {
+  const now = nowMs();
+  const id = newRecordId();
+  if (body.kind === 'stdio') {
+    const safe = assertSafeStdioCommand(body.command, body.args ?? []);
+    assertSlugFree(deps, teamId, body.slug);
+    deps.db
+      .insert(mcpConnector)
+      .values({
+        id,
+        teamId,
+        slug: body.slug,
+        label: body.label,
+        catalogId: null,
+        transport: 'stdio',
+        url: null,
+        command: safe.command,
+        args: safe.args,
+        ...sealStdioEnv(deps, body.env ?? {}),
+        authKind: 'none',
+        status: UNCHECKED.status,
+        statusReason: null,
+        toolCount: null,
+        checkedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    return toConnectorRecord(deps, connectorRow(deps, teamId, id));
+  }
+
   let label: string;
   let target: ConnectorTarget;
   if (body.kind === 'catalog') {
@@ -445,8 +502,6 @@ export function createMcpConnector(
   if (new URL(target.url).protocol === 'http:') {
     assertAllowedMcpConnectorUrl(target.url);
   }
-  const now = nowMs();
-  const id = newRecordId();
   deps.db
     .insert(mcpConnector)
     .values({
@@ -457,6 +512,8 @@ export function createMcpConnector(
       catalogId: body.kind === 'catalog' ? body.catalogId : null,
       transport: 'http',
       url: target.url,
+      command: null,
+      args: null,
       ...sealHeaders(deps, target.headers),
       authKind: staticAuthKind(target.headers),
       status: UNCHECKED.status,
@@ -1322,6 +1379,36 @@ export async function connectorEndpointBySlug(
     .where(and(eq(mcpConnector.teamId, teamId), eq(mcpConnector.slug, slug)))
     .get();
   return row === undefined ? null : deliverableConnector(deps, teamId, row);
+}
+
+export function stdioMcpServerSpecs(
+  deps: Pick<McpConnectorDeps, 'db' | 'box'>,
+  teamId: string,
+): Array<{ slug: string; command: string; args: string[]; env: Record<string, string> }> {
+  return connectorRows(deps.db, teamId)
+    .filter(
+      (row) =>
+        row.transport === 'stdio' &&
+        row.status !== 'revoked' &&
+        typeof row.command === 'string' &&
+        row.command.trim() !== '',
+    )
+    .map((row) => {
+      const env =
+        row.valuesCipher === null
+          ? {}
+          : (JSON.parse(deps.box.open(row.valuesCipher)) as Record<string, string>);
+      const command = row.command as string;
+      const args = Array.isArray(row.args) ? row.args : [];
+      // Defensive validation at the point of delivery (defense in depth).
+      const safe = assertSafeStdioCommand(command, args);
+      return {
+        slug: row.slug,
+        command: safe.command,
+        args: safe.args,
+        env,
+      };
+    });
 }
 
 async function callConnectorToolOnce(

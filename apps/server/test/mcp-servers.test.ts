@@ -6,7 +6,12 @@ import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import { agentMemory, mcpConnector } from '../src/db/schema.js';
-import { listMcpServers, readClaudeMcpServers } from '../src/services/mcp-servers.js';
+import {
+  createMcpConnector,
+  listMcpServers,
+  readClaudeMcpServers,
+  stdioMcpServerSpecs,
+} from '../src/services/mcp-servers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 async function call(
@@ -324,3 +329,85 @@ describe('memory delete REST surface (02 section 4.4 "list/delete API shape-pres
     s.dispose();
   });
 });
+
+describe('stdio MCP connector persistence (s87)', () => {
+  test('createMcpConnector persists stdio config and keeps env secret', async () => {
+    const dir = makeTestTempDir('cairn-mcp-stdio-');
+    const mcpConfigPath = join(dir, 'claude.json');
+    writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
+    const s = bootServer({ mcpConfigPath });
+    try {
+      const rec = createMcpConnector(
+        {
+          db: s.db,
+          box: s.secretBox,
+          mcpConfigPath,
+          fetch: globalThis.fetch,
+          oauthFetch: globalThis.fetch,
+          oauthState: { registrations: new Map(), refreshes: new Map() },
+        },
+        s.team.id,
+        {
+          kind: 'stdio',
+          slug: 'mytool',
+          label: 'My Tool',
+          command: 'npx',
+          args: ['-y', '@acme/mcp'],
+          env: { API_KEY: 'super-secret' },
+        },
+      );
+      expect(rec.transport).toBe('stdio');
+      expect(rec.slug).toBe('mytool');
+      expect(rec.command).toBe('npx');
+      expect(rec.args).toEqual(['-y', '@acme/mcp']);
+      expect(rec.headerNames).toEqual(['API_KEY']);
+      expect(JSON.stringify(rec)).not.toContain('super-secret');
+
+      const listed = listMcpServers({ mcpConfigPath, db: s.db }, s.team.id);
+      const stdio = listed.find((r) => r.slug === 'mytool');
+      expect(stdio?.transport).toBe('stdio');
+      expect(stdio?.hasCredential).toBe(true);
+      expect(stdio?.credentialKeys).toEqual(['API_KEY']);
+      expect(stdio?.url).toBe('npx');
+    } finally {
+      s.dispose();
+    }
+  });
+});
+
+  test('stdioMcpServerSpecs returns command/args/env for worker dispatch', async () => {
+    const dir = makeTestTempDir('cairn-mcp-stdio-spec-');
+    const mcpConfigPath = join(dir, 'claude.json');
+    writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
+    const s = bootServer({ mcpConfigPath });
+    try {
+      createMcpConnector(
+        {
+          db: s.db,
+          box: s.secretBox,
+          mcpConfigPath,
+          fetch: globalThis.fetch,
+          oauthFetch: globalThis.fetch,
+          oauthState: { registrations: new Map(), refreshes: new Map() },
+        },
+        s.team.id,
+        {
+          kind: 'stdio',
+          slug: 'runner-tool',
+          label: 'Runner Tool',
+          command: 'npx',
+          args: ['-y', '@acme/mcp'],
+          env: { TOKEN: 'sekret' },
+        },
+      );
+      const specs = stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id);
+      expect(specs).toEqual([
+        { slug: 'runner-tool', command: 'npx', args: ['-y', '@acme/mcp'], env: { TOKEN: 'sekret' } },
+      ]);
+      // secret is present in spec (for runner) but was not leaked in the record
+      const listed = listMcpServers({ mcpConfigPath, db: s.db }, s.team.id);
+      expect(JSON.stringify(listed)).not.toContain('sekret');
+    } finally {
+      s.dispose();
+    }
+  });

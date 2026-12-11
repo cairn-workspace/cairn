@@ -65,6 +65,7 @@ import {
   type OarWorkerHostToolsBridgeOptions,
   runOarWorkerSession,
 } from './runtime/oar/worker-adapter.js';
+import { startStdioMcpProxy } from '@cairn/oar-runtime';
 import {
   classifyRunnerInstall,
   createRunnerSelfUpdater,
@@ -171,8 +172,49 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
         })
       : undefined);
   const acpClient = createAcpOarClient(options.acpRuntime ?? createHomeAcpRuntime(options.home));
+  const baseCreateTools = options.createTools;
+  const runSession: typeof runOarWorkerSession = async (input, runOptions) => {
+    const proxies: Array<{ tools: readonly HostToolDefinition[]; close(): Promise<void> }> = [];
+    try {
+      let credentialEnv: Readonly<Record<string, string>> | undefined;
+      if (options.fetchCredential !== undefined) {
+        const cred = await options.fetchCredential({
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          requestId: randomUUID(),
+        });
+        credentialEnv = cred.env;
+        const specs = cred.stdioMcpServers ?? [];
+        for (const spec of specs) {
+          proxies.push(await startStdioMcpProxy(spec));
+        }
+      }
+      const extraTools = proxies.flatMap((p) => p.tools);
+      const mergedCreateTools: OarWorkerHostToolsBridgeOptions['createTools'] = (worker, live) => {
+        const base = baseCreateTools ? baseCreateTools(worker, live) : (options.tools ?? []);
+        return extraTools.length > 0 ? [...base, ...extraTools] : base;
+      };
+      const nextOptions: OarWorkerAdapterOptions = {
+        ...runOptions,
+        ...(credentialEnv !== undefined
+          ? { resolveRuntimeEnv: async () => credentialEnv ?? {} }
+          : {}),
+        ...(runOptions.hostToolsBridge
+          ? {
+              hostToolsBridge: {
+                ...runOptions.hostToolsBridge,
+                createTools: mergedCreateTools,
+              },
+            }
+          : {}),
+      };
+      return await runOarWorkerSession(input, nextOptions);
+    } finally {
+      await Promise.allSettled(proxies.map((p) => p.close()));
+    }
+  };
   return {
-    runSession: runOarWorkerSession,
+    runSession,
     adapter: {
       createClient: (runtime) => createOarRuntimeClientFor(runtime, { acpClient }),
       lifecycle: productionOarLifecycleOptions(options.home),
