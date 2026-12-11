@@ -116,6 +116,8 @@ async function runFramesThroughRunner(
     expectInvocations: number;
     expectFailedStatusCount?: number;
     expectTerminalStatusCount?: number;
+    /** Records the server already holds for the epoch (a re-delivered epoch): drives conflict/gap answers. */
+    preexistingRecords?: number;
     runSession?: (
       event: OarWorkerRunInput,
       adapter: OarWorkerAdapterOptions,
@@ -199,7 +201,27 @@ async function runFramesThroughRunner(
       return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
     }
     if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/append')) {
-      appendBodies.push(JSON.parse(String(init?.body ?? '{}')) as StreamAppendRequest);
+      const appendBody = JSON.parse(String(init?.body ?? '{}')) as StreamAppendRequest;
+      const held = opts.preexistingRecords;
+      const firstSeq = appendBody.records[0]?.oarSeq ?? 0;
+      if (held !== undefined && firstSeq < held) {
+        return new Response(
+          JSON.stringify({ error: 'stream sequence conflict', reason: 'stream_sequence_conflict' }),
+          { status: 409 },
+        );
+      }
+      if (held !== undefined && firstSeq > held) {
+        return new Response(
+          JSON.stringify({
+            error: 'stream sequence gap',
+            reason: 'stream_sequence_gap',
+            expectedSeq: held,
+            actualSeq: firstSeq,
+          }),
+          { status: 409 },
+        );
+      }
+      appendBodies.push(appendBody);
       return new Response(
         JSON.stringify({
           sessionId: 'ok',
@@ -495,6 +517,37 @@ describe('OAR worker runner worktree preparation', () => {
     });
   });
 
+  test('records the repo_missing receipt at the next free oarSeq when the re-delivered epoch already holds records', async () => {
+    const missingSession = '01a0b880-5555-7000-8000-000000000015';
+    const { appendBodies } = await runFramesThroughRunner(
+      [
+        {
+          type: 'oar.worker',
+          sessionId: missingSession,
+          runtime: 'antigravity',
+          prompt: 'Re-delivered task',
+          workspace: {
+            repoKind: 'local',
+            projectId: 'proj-missing',
+            localPath: join(tmpRoot, 'does-not-exist-repo'),
+            baseBranch: 'main',
+          },
+          runEpoch: 1,
+          clientMessageId: 'cm-missing-redelivered',
+        },
+      ],
+      { expectInvocations: 0, expectFailedStatusCount: 1, preexistingRecords: 4 },
+    );
+
+    const appended = appendBodies.flatMap((body) => body.records);
+    expect(appended).toHaveLength(1);
+    expect(appended[0]?.oarSeq).toBe(4);
+    expect(gitReceiptOutputs(appendBodies)[0]).toMatchObject({
+      reason: 'repo_missing',
+      pushed: false,
+    });
+  });
+
   test('pushes a worker-created commit to the owner repo and appends a git receipt before the terminal status', async () => {
     const sessionId = '01a0b880-6666-7000-8000-000000000006';
     const branch = `cairn/task-${sessionId}`;
@@ -627,6 +680,37 @@ describe('OAR worker runner worktree preparation', () => {
         await runGit(['log', '-1', '--format=%an <%ae>', branch], { cwd: localRepoDir })
       ).stdout.trim(),
     ).toBe('Owner <cairn@localhost>');
+  });
+
+  test('never commits a .worktreeinclude copy that the owner repo does not gitignore', async () => {
+    const sessionId = '01a0b880-7777-7000-8000-000000000017';
+    const branch = `cairn/task-${sessionId}`;
+    writeFileSync(join(localRepoDir, '.gitignore'), '');
+    await runGit(['add', '.gitignore'], { cwd: localRepoDir });
+    await runGit(['commit', '-m', 'stop ignoring .env'], {
+      cwd: localRepoDir,
+      env: commitEnv(IDENTITY),
+    });
+
+    const { appendBodies } = await runFramesThroughRunner(
+      [localWorkspaceFrame(sessionId, 'Add work file')],
+      {
+        expectInvocations: 1,
+        expectTerminalStatusCount: 1,
+        runSession: async (event, adapter) => {
+          writeFileSync(join(event.cwd as string, 'work.txt'), 'real work\n');
+          await appendTerminalReceipt(adapter, event, 0);
+          await adapter.reportStatus({ sessionId: event.sessionId, status: 'completed' });
+          return { status: 'completed', runtimeSessionId: null, unackedRecords: [] };
+        },
+      },
+    );
+
+    const receipt = gitReceiptOutputs(appendBodies).find((entry) => entry.branch === branch);
+    expect(receipt).toMatchObject({ pushed: true, files: ['work.txt'] });
+    const tree = (await runGit(['ls-tree', '-r', '--name-only', branch], { cwd: localRepoDir }))
+      .stdout;
+    expect(tree.split('\n')).not.toContain('.env');
   });
 
   test('records a no-changes receipt without pushing a branch when the worker changed nothing', async () => {

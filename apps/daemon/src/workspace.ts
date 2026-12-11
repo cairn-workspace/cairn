@@ -58,6 +58,8 @@ import {
 } from './workspace-include.js';
 
 const SETUP_DRIFT_FILE = 'cairn-setup-drift.json';
+/** Paths Cairn itself put into the worktree (copied includes, linked shared dirs); never committed. */
+const EXCLUDED_PATHS_FILE = 'cairn-excluded-paths.json';
 
 type PathFingerprints = Record<string, string>;
 
@@ -94,6 +96,22 @@ async function fingerprintsOf(cwd: string, paths: readonly string[]): Promise<Pa
     ),
   );
   return Object.fromEntries(entries);
+}
+
+function readExcludedPaths(file: string): string[] {
+  if (!existsSync(file)) return [];
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function isExcludedPath(path: string, excluded: readonly string[]): boolean {
+  return excluded.some((entry) => path === entry || path.startsWith(`${entry}/`));
 }
 
 function readSetupDrift(file: string): PathFingerprints {
@@ -348,6 +366,7 @@ export class WorkspaceManager implements WorktreeOps {
       if (linkedSharedDirectories.length > 0) {
         this.logger.workspace(`Linked shared directories: ${linkedSharedDirectories.join(', ')}`);
       }
+      await this.recordExcludedPaths(convDir, [...copiedIncludeFiles, ...linkedSharedDirectories]);
       const hookCredentials =
         input.hookCredentials === undefined ? input.credentials : input.hookCredentials;
       if (input.waitForSetup === false) {
@@ -451,6 +470,13 @@ export class WorkspaceManager implements WorktreeOps {
     }
   }
 
+  private async recordExcludedPaths(cwd: string, paths: readonly string[]): Promise<void> {
+    if (paths.length === 0) return;
+    const file = await gitPrim.gitPath(cwd, EXCLUDED_PATHS_FILE);
+    const merged = new Set([...readExcludedPaths(file), ...paths]);
+    writeFileSync(file, JSON.stringify([...merged]));
+  }
+
   private async recordingSetupDrift<T>(cwd: string, run: () => Promise<T>): Promise<T> {
     const before = await fingerprintsOf(cwd, await gitPrim.dirtyPaths(cwd));
     try {
@@ -486,9 +512,10 @@ export class WorkspaceManager implements WorktreeOps {
       (path) => drift[path] !== undefined && drift[path] === current[path],
     );
     const driftSet = new Set(setupDrift);
+    const excluded = readExcludedPaths(await gitPrim.gitPath(cwd, EXCLUDED_PATHS_FILE));
     await gitPrim.addPaths(
       cwd,
-      dirty.filter((path) => !driftSet.has(path)),
+      dirty.filter((path) => !driftSet.has(path) && !isExcludedPath(path, excluded)),
     );
     await gitPrim.unstagePaths(cwd, setupDrift);
     writeFileSync(driftFile, JSON.stringify(await fingerprintsOf(cwd, setupDrift)));

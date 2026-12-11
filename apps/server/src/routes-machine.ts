@@ -1,7 +1,8 @@
 import {
   computerCallIdSchema,
+  gitReceiptDelivered,
+  gitReceiptOfEpoch,
   isServerVersionNewer,
-  latestGitReceipt,
   machineAntigravityLoginEventBodySchema,
   machineAntigravityUsageProbeClaimBodySchema,
   machineAntigravityUsageProbeResultBodySchema,
@@ -612,11 +613,12 @@ export function createMachineRoutes(ctx: AppContext) {
               .map((s) => s.trim())
               .filter((s) => s !== '');
       const store = oarStreamStoreOf(ctx);
-      const hasRequiredGitReceipt = (sessionId: string): boolean => {
+      const hasRequiredGitReceipt = (sessionId: string, runEpoch: number): boolean => {
         const metadata = store.readSessionMetadata(sessionId);
         if (metadata?.workspace === undefined) return true;
         try {
-          return latestGitReceipt(store.readAll(sessionId)) !== null;
+          const receipt = gitReceiptOfEpoch(store.readAll(sessionId), runEpoch);
+          return receipt !== null && gitReceiptDelivered(receipt);
         } catch {
           return false;
         }

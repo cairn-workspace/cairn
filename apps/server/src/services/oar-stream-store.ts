@@ -300,7 +300,8 @@ function fingerprintFrame(input: { at: number; kind: string; payload: unknown })
  * Preserve the server-generated task-branch spelling inside git receipts. The
  * generic `sk-` secret rule otherwise matches the `sk-` inside `cairn/task-`.
  * Only the exact branch derived from this stream's server session id is
- * restored; every other receipt field still goes through normal redaction.
+ * restored, and so are the changed file names; every other receipt field (detail)
+ * still goes through normal redaction.
  */
 function redactStreamRecordPayload(
   sessionId: string,
@@ -321,6 +322,9 @@ function redactStreamRecordPayload(
   const output = redactedPayload.output;
   if (typeof output !== 'object' || output === null || Array.isArray(output)) return redacted;
   (output as Record<string, unknown>).branch = originalReceipt.branch;
+  // File names are repository paths, not secrets; a path such as docs/risk-assessment-... must
+  // reach the owner exactly as git reported it.
+  (output as Record<string, unknown>).files = [...originalReceipt.files];
   const receipt = gitReceiptSchema.safeParse(output);
   if (receipt.success) {
     redactedPayload.text = formatGitReceiptLine(receipt.data);

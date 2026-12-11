@@ -28,11 +28,11 @@ export interface ReclaimableWorkspacesInput {
   teamId: string;
   conversationIds?: readonly string[];
   /**
-   * False means this session either is a repo workspace without a durable git
-   * receipt or its receipt state cannot be proven. Sessions without repo
+   * False means this session is a repo workspace whose latest epoch has no git
+   * receipt proving the work was delivered (or that there was nothing to deliver). Sessions without repo
    * workspace metadata should return true.
    */
-  hasRequiredGitReceipt?: ((sessionId: string) => boolean) | undefined;
+  hasRequiredGitReceipt?: ((sessionId: string, runEpoch: number) => boolean) | undefined;
 }
 
 /**
@@ -59,6 +59,7 @@ export function listReclaimableMachineWorkspaces(
       teamId: session.teamId,
       machineId: session.machineId,
       status: session.status,
+      runEpoch: session.runEpoch,
     })
     .from(session)
     .where(and(eq(session.teamId, input.teamId), eq(session.kind, 'worker')))
@@ -109,6 +110,7 @@ export function listReclaimableMachineWorkspaces(
             teamId: session.teamId,
             machineId: session.machineId,
             status: session.status,
+            runEpoch: session.runEpoch,
           })
           .from(session)
           .where(
@@ -125,7 +127,10 @@ export function listReclaimableMachineWorkspaces(
     if (worker.teamId !== input.teamId) continue;
     if (worker.machineId !== null && worker.machineId !== input.machineId) continue;
     if (ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
-    if (input.hasRequiredGitReceipt !== undefined && !input.hasRequiredGitReceipt(worker.id)) {
+    if (
+      input.hasRequiredGitReceipt !== undefined &&
+      !input.hasRequiredGitReceipt(worker.id, worker.runEpoch)
+    ) {
       continue;
     }
 

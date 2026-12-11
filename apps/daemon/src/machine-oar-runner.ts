@@ -27,7 +27,11 @@ import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import type { MachineToolService } from './machine-tools/service.js';
-import { repoMissingGitReceipt, workspaceGitReceipt } from './oar-git-receipt.js';
+import {
+  appendAtNextOarSeq,
+  repoMissingGitReceipt,
+  workspaceGitReceipt,
+} from './oar-git-receipt.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
@@ -527,23 +531,21 @@ export async function connectOarMachineRunner(
           options.logger.machine(
             `refusing OAR worker ${event.sessionId}: workspace prepare failed: ${detail}`,
           );
-          // No runtime ever started, so this epoch has no records and seq 0 is its head.
-          await ctx.append({
+          // No runtime ever started, but a re-delivered epoch may already hold records: the receipt
+          // goes at the epoch's next free oarSeq, ahead of the terminal status.
+          await appendAtNextOarSeq(ctx.append, {
             sessionId: event.sessionId,
             runEpoch: event.runEpoch,
-            records: [
-              {
-                oarSeq: 0,
-                at: Date.now(),
-                kind: 'tool',
-                payload: gitReceiptStreamPayload(
-                  repoMissingGitReceipt({
-                    branch: `cairn/task-${event.sessionId}`,
-                    detail,
-                  }),
-                ),
-              },
-            ],
+            record: {
+              at: Date.now(),
+              kind: 'tool',
+              payload: gitReceiptStreamPayload(
+                repoMissingGitReceipt({
+                  branch: `cairn/task-${event.sessionId}`,
+                  detail,
+                }),
+              ),
+            },
           });
           await ctx.reportStatus({ sessionId: event.sessionId, status: 'failed' });
           return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
