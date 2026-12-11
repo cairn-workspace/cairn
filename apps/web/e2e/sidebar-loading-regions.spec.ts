@@ -10,8 +10,11 @@ const DELAY_MS = 5000;
 
 const CONCLUSIONS = [
   '尚未接入模型来源',
-  '没有在进行的任务',
+  '现在没有进行中的任务',
+  '接下来没有安排',
+  '暂无已完成的任务',
   '暂无已完成的文档',
+  '暂无执行机',
   '尚无执行机',
   '尚未添加服务商',
   '尚无技能',
@@ -40,14 +43,20 @@ test('home: every region shows a skeleton and no conclusion while the APIs are s
   await expectNoConclusion(page);
 });
 
-test('home: the tasks, results and computers panels show a skeleton while loading', async ({ page }) => {
+test('home: the drawer\'s details, computers and results panels show a skeleton while loading', async ({ page }) => {
   await delayEveryApi(page);
   await page.goto('/app');
-  for (const name of ['任务', '成果', '执行机']) {
-    await page.getByRole('button', { name }).first().click();
-    await expect(page.getByTestId('query-loading').first()).toBeVisible();
+  const drawer = page.locator('aside.side-panel');
+  await page.getByTestId('drawer-toggle').click();
+  for (const tab of ['drawer-tab-tasks', 'drawer-tab-computer']) {
+    await drawer.getByTestId(tab).click();
+    await expect(drawer.getByTestId('query-loading').first()).toBeVisible();
     await expectNoConclusion(page);
   }
+  await drawer.getByTestId('drawer-tab-advanced').click();
+  await drawer.getByTestId('advanced-row-made').click();
+  await expect(drawer.getByTestId('query-loading').first()).toBeVisible();
+  await expectNoConclusion(page);
 });
 
 for (const path of [
@@ -105,7 +114,9 @@ test('results panel shows loaded todos while the schedules query is still pendin
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
   await page.goto('/app');
-  await page.getByRole('button', { name: '成果' }).first().click();
+  await page.getByTestId('drawer-toggle').click();
+  await page.getByTestId('drawer-tab-advanced').click();
+  await page.getByTestId('advanced-row-made').click();
   await expect(page.getByText('ship the loaded result')).toBeVisible();
   await expect(page.getByTestId('query-loading')).toHaveCount(0);
 });
