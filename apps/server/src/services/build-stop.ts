@@ -12,8 +12,8 @@ import {
   releaseUnissuedMergeAdmission,
   settleAfterStopPhase,
 } from './build-stop-phase.js';
-import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.js';
 import { closeOarWorkerCardsForSession } from './oar-control-plane-hooks.js';
+import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.js';
 import {
   isEndedOarSessionStatus,
   liveWorkerSessionForBuild,

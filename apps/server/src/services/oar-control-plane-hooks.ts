@@ -25,6 +25,7 @@ import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
 import { type NotificationDeps, notifyTodo } from './notifications.js';
 import {
+  isReservedCardMarker,
   OAR_APPROVAL_REQUEST_PREFIX,
   OAR_APPROVAL_SESSION_PREFIX,
   OAR_QUESTION_SESSION_PREFIX,
@@ -154,6 +155,10 @@ export function forwardOarQuestion(
       };
     }
   }
+  // `askedFor` is worker-controlled metadata; the session binding is server-owned and appended last.
+  const workerAskedFor = (record.askedFor ?? [record.requestId]).filter(
+    (marker) => !isReservedCardMarker(marker),
+  );
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: record.requestId,
@@ -162,7 +167,7 @@ export function forwardOarQuestion(
     answers: null,
     ...(record.provenance !== undefined ? { provenance: record.provenance } : {}),
     askedFor: [
-      ...(record.askedFor !== undefined ? record.askedFor : [record.requestId]),
+      ...workerAskedFor,
       ...(input.sessionId !== undefined
         ? [`${OAR_QUESTION_SESSION_PREFIX}${input.sessionId}`]
         : []),
@@ -321,7 +326,7 @@ export function routeOarLifecycleOutcome(
 }
 
 export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: string } | null {
-  for (const marker of content.askedFor ?? []) {
+  for (const marker of [...(content.askedFor ?? [])].reverse()) {
     if (marker.startsWith(OAR_QUESTION_SESSION_PREFIX)) {
       return { sessionId: marker.slice(OAR_QUESTION_SESSION_PREFIX.length) };
     }

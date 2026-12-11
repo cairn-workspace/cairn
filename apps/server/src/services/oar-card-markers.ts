@@ -7,7 +7,8 @@ export const OAR_APPROVAL_REQUEST_PREFIX = 'oar-approval-request:';
 
 /** The session a task card belongs to, so card lifecycle follows the task, not the conversation. */
 export function oarCardSessionIdOf(content: AskUserQuestionContent): string | null {
-  for (const marker of content.askedFor ?? []) {
+  // The server appends its binding last; a worker-supplied entry must never win.
+  for (const marker of [...(content.askedFor ?? [])].reverse()) {
     for (const prefix of [OAR_QUESTION_SESSION_PREFIX, OAR_APPROVAL_SESSION_PREFIX]) {
       if (marker.startsWith(prefix)) return marker.slice(prefix.length);
     }
@@ -15,13 +16,17 @@ export function oarCardSessionIdOf(content: AskUserQuestionContent): string | nu
   return null;
 }
 
-export function isOarWorkerCard(content: AskUserQuestionContent): boolean {
-  return (content.askedFor ?? []).some(
-    (marker) =>
-      marker.startsWith(OAR_QUESTION_SESSION_PREFIX) ||
-      marker.startsWith(OAR_APPROVAL_SESSION_PREFIX) ||
-      marker.startsWith(OAR_APPROVAL_REQUEST_PREFIX),
+/** Values a worker may not put in `askedFor`: they name the binding and settle the card. */
+export function isReservedCardMarker(marker: string): boolean {
+  return (
+    marker.startsWith(OAR_QUESTION_SESSION_PREFIX) ||
+    marker.startsWith(OAR_APPROVAL_SESSION_PREFIX) ||
+    marker.startsWith(OAR_APPROVAL_REQUEST_PREFIX)
   );
+}
+
+export function isOarWorkerCard(content: AskUserQuestionContent): boolean {
+  return (content.askedFor ?? []).some((marker) => isReservedCardMarker(marker));
 }
 
 /** `askedFor` values that point at one session's cards. */

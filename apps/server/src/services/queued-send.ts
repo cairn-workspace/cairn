@@ -409,4 +409,3 @@ export function sendOarWorkerControl(
   }
   return true;
 }
-

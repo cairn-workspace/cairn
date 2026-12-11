@@ -219,6 +219,9 @@ export function cancelQuestion(
   if (content !== null && isForwardedCard(content)) {
     throw new HttpError(409, 'a task question is settled by answering it or closing the task');
   }
+  if (content !== null && isOarWorkerCard(content)) {
+    throw new HttpError(409, 'a task question is settled by answering it or closing the task');
+  }
   if (content === null || content.status !== 'pending') return;
   const next: AskUserQuestionContent = {
     ...content,
