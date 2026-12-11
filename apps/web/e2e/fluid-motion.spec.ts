@@ -143,7 +143,14 @@ test.describe('fluid motion system', () => {
 
     await header.click();
     await expect(header).toHaveAttribute('aria-expanded', 'false');
-    await page.waitForTimeout(240);
+    // Wait on the fold itself, not a timer: the group's grid reaches zero height once the collapse has run.
+    await expect
+      .poll(() =>
+        header.evaluate(
+          (el) => (el.parentElement?.nextElementSibling as HTMLElement | null)?.getBoundingClientRect().height ?? -1,
+        ),
+      )
+      .toBeLessThanOrEqual(0.5);
 
     const collapsedBox = await header.evaluate((el) => {
       const grid = el.parentElement?.nextElementSibling as HTMLElement | null | undefined;

@@ -111,7 +111,7 @@ test('a cancelled draft is gone when the dialog opens again', async ({ page }) =
 
 test('the empty page offers one add action, in the empty state', async ({ page }) => {
   await page.goto('/app/resources/secrets?scenario=01');
-  await expect(page.getByTestId('resource-empty').getByRole('button', { name: '添加' })).toBeVisible();
+  await expect(page.getByTestId('resource-empty').getByRole('button', { name: '添加', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '新建', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('secret-bulk')).toBeVisible();
 });

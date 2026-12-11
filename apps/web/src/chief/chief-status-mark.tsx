@@ -60,7 +60,7 @@ export function StatusMarkGlyph({
         path.setAttribute('d', d);
         painted = d;
       }
-      if (path.dataset.mark !== next.shown) path.dataset.mark = next.shown;
+      if (path.dataset.chiefMark !== next.shown) path.dataset.chiefMark = next.shown;
     };
     const loop = (now: number) => {
       paint(now);
@@ -86,8 +86,8 @@ export function StatusMarkGlyph({
       <path
         ref={pathRef}
         d={initialPath}
-        data-mark={state}
-        className="fill-foreground data-[mark=error]:fill-destructive data-[mark=offline]:opacity-55"
+        data-chief-mark={state}
+        className="fill-foreground data-[chief-mark=error]:fill-destructive data-[chief-mark=offline]:opacity-55"
       />
     </svg>
   );
@@ -373,7 +373,7 @@ export function CoordinatorGlyph({ className = 'size-5' }: { className?: string 
     root == null ? 'idle' : statusMarkView({ chief: root.surface.chiefData, questionPending }).id;
   if (id === 'error')
     return (
-      <svg aria-hidden="true" viewBox="0 0 16 16" className={className} data-mark={id}>
+      <svg aria-hidden="true" viewBox="0 0 16 16" className={className} data-chief-mark={id}>
         <path
           d="M4.2 4.2 11.8 11.8M11.8 4.2 4.2 11.8"
           fill="none"
@@ -388,7 +388,7 @@ export function CoordinatorGlyph({ className = 'size-5' }: { className?: string 
     return (
       <span
         className={cn('relative inline-grid flex-none place-items-center', className)}
-        data-mark={id}
+        data-chief-mark={id}
         data-coordinator-icon={customIcon}
       >
         <CustomComp className={cn('size-full', id === 'offline' && 'opacity-55')} />
@@ -396,7 +396,7 @@ export function CoordinatorGlyph({ className = 'size-5' }: { className?: string 
     );
   }
   return (
-    <span className={cn('relative inline-grid flex-none', className)} data-mark={id}>
+    <span className={cn('relative inline-grid flex-none', className)} data-chief-mark={id}>
       <BrandGlyph
         busy={isActiveMark(id)}
         className={cn('size-full', id === 'offline' && 'opacity-55')}

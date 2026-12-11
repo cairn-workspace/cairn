@@ -858,7 +858,9 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
 /* Status marks (plan S7, round 2 items 4 and 5): every Details row and every runner leads with the same rounded square,
    its status told by edge and fill alone (no spiral, no crossed circle). A task's mark is also its selection checkbox:
-   checked, it takes the accent. Ink-3 and the status inks keep 3:1 against the sheet and the row fills (N4). */
+   checked, it takes the accent. Ink-3 and the status inks keep 3:1 against the sheet and the row fills (N4).
+   `data-mark` belongs to these squares only; the Coordinator's spiral carries its state as `data-chief-mark`, so it never
+   picks up this edge (OWN-2: the spiral drew inside a second rounded square). */
 [data-mark] {
   box-sizing: border-box;
   width: var(--mark-size);

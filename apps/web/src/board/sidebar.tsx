@@ -1234,7 +1234,7 @@ export function BoardSidebar({
           >
             <div className="mb-3 flex flex-none flex-col">
               <SidebarNavRow
-                icon={<CoordinatorGlyph />}
+                icon={<CoordinatorGlyph className="size-4" />}
                 label={t('Coordinator')}
                 subtitle={coordinatorPreview}
                 active={coordinatorActive}

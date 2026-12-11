@@ -174,7 +174,8 @@ test('V14 OWN-1: top-row glyphs draw 11–12px tall with one stroke, centred on 
         top = Math.min(top, box.y);
         bottom = Math.max(bottom, box.y + box.height);
       }
-      const stroke = Number.parseFloat(getComputedStyle(svg).strokeWidth) * scale;
+      // A calc() stroke computes as `calc(2.14286px)`: read the number inside.
+      const stroke = Number(getComputedStyle(svg).strokeWidth.match(/[\d.]+/)?.[0] ?? Number.NaN) * scale;
       const rect = svg.getBoundingClientRect();
       return {
         name: svg.getAttribute('class')?.match(/lucide-([a-z-]+)/)?.[1] ?? '',
@@ -274,6 +275,8 @@ test('V14 OWN-2: row icons are bare glyphs, with no tile around them in the side
   await expect(aside.locator('[data-slot="sidebar-project-row"]').first()).toBeVisible();
   expect(await platesAroundGlyphs(page, '.board-sidebar [data-slot="sidebar-nav-row"]')).toEqual([]);
   expect(await platesAroundGlyphs(page, '.board-sidebar [data-slot="sidebar-project-row"]')).toEqual([]);
+  // The Coordinator's spiral in the chat header's title is bare too.
+  expect(await platesAroundGlyphs(page, '[data-testid="home-c"] h1')).toEqual([]);
 
   await aside.getByTestId('sidebar-place-switcher').click();
   await expect(page.getByTestId('sidebar-place-menu')).toBeVisible();
