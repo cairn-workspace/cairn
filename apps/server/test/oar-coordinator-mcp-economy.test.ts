@@ -236,6 +236,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
     const now = nowMs();
     const mcpDeps = mcpConnectorDepsOf({ db: s.db, box: s.secretBox });
     const created = createMcpConnector(mcpDeps, s.team.id, {
+      kind: 'custom',
       slug: 'ext30',
       label: 'Ext 30',
       url: mock.url,
@@ -357,6 +358,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
       .run();
     const mcpDeps = mcpConnectorDepsOf({ db: s.db, box: s.secretBox });
     const created = createMcpConnector(mcpDeps, s.team.id, {
+      kind: 'custom',
       slug: 'mailops',
       label: 'Mail Ops',
       url: mock.url,
@@ -501,6 +503,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
     };
 
     const rebind = createMcpConnector(mcpDeps, s.team.id, {
+      kind: 'custom',
       slug: 'rebind',
       label: 'Rebind',
       url: 'https://rebind.example.com/mcp',
@@ -578,6 +581,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
     const s = server;
     const mcpDeps = mcpConnectorDepsOf({ db: s.db, box: s.secretBox });
     const created = createMcpConnector(mcpDeps, s.team.id, {
+      kind: 'custom',
       slug: 'cairn-mail',
       label: 'Cairn Mail',
       url: 'https://mail.example.com/mcp',
@@ -610,10 +614,8 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
 
     let capturedOptions: SessionOptions | undefined;
     const fakeRuntime: Runtime = {
-      name: 'claude',
       probeInstallation: async (): Promise<AvailableInstallation> => ({
         kind: 'available',
-        runtime: 'claude',
         version: '1.0.0',
         binaryPath: '/usr/bin/true',
       }),
@@ -632,7 +634,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
         throw new Error('unexpected resume');
       },
     };
-    const registry = createCoordinatorRuntimeRegistry({ claude: fakeRuntime });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { claude: fakeRuntime } });
     const created = await store.createSessionIfAbsent({
       teamId: s.team.id,
       kind: 'coordinator',
