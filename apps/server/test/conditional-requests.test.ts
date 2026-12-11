@@ -237,7 +237,7 @@ describe('conditional requests on hot list endpoints', () => {
         machineId,
         kind: 'browser',
         providerRef: 'agent-browser',
-        scopeKey: 'default',
+        scopeKey: `browser:${s.user.id}`,
         state: 'stopped',
         createdAt: now,
         updatedAt: now,

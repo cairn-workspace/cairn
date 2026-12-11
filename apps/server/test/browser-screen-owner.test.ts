@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chief, computer, machine } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { BrowserScreenGateway } from '../src/services/browser-screen.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, req, type TestServer } from './helpers.js';
 
 let s: TestServer;
 let gateway: BrowserScreenGateway | undefined;
@@ -69,5 +69,17 @@ describe('browser screen ownership', () => {
   test('the owner still opens their own agent browser', () => {
     boot();
     expect(gateway?.open(s.team.id, s.user.id, 'browser-computer', { kind: 'view' })).toBeTruthy();
+  });
+
+  test('a non-owner gets 404 from the browser-action route', async () => {
+    boot();
+    s.ctx.user = { ...s.ctx.user, id: 'other-member' };
+    const res = await req(
+      s.app,
+      'POST',
+      `/api/teams/${s.team.id}/computers/browser-computer/browser-action`,
+      { action: 'reload' },
+    );
+    expect(res.status).toBe(404);
   });
 });

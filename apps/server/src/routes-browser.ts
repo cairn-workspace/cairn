@@ -13,7 +13,7 @@ import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError } from './lib/errors.js';
 import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { zodJson } from './routes-helpers.js';
-import { browserScreensOf } from './services/browser-screen.js';
+import { browserScreensOf, ownsBrowserScope } from './services/browser-screen.js';
 
 const leaseIdBodySchema = computerControlLeaseSchema.pick({ leaseId: true }).strict();
 
@@ -33,21 +33,23 @@ export function createBrowserRoutes(ctx: AppContext) {
         .innerJoin(machine, eq(machine.id, computer.machineId))
         .where(and(eq(computer.teamId, ctx.team.id), eq(computer.kind, 'browser')))
         .all();
-      const computers: ComputerRecord[] = rows.map(({ row, machineRow }) => ({
-        id: row.id,
-        kind: row.kind,
-        scopeKey: row.scopeKey,
-        state: machineRow.online ? row.state : 'stopped',
-        controlHolder: row.controlHolder,
-        handoffReason: row.handoffReason,
-        machine: {
-          id: machineRow.id,
-          name: machineRow.name,
-          online: machineRow.online,
-          capabilities: machineRow.capabilities,
-        },
-        activity: null,
-      }));
+      const computers: ComputerRecord[] = rows
+        .filter(({ row }) => ownsBrowserScope(ctx.db, row, ctx.team.id, ctx.user.id))
+        .map(({ row, machineRow }) => ({
+          id: row.id,
+          kind: row.kind,
+          scopeKey: row.scopeKey,
+          state: machineRow.online ? row.state : 'stopped',
+          controlHolder: row.controlHolder,
+          handoffReason: row.handoffReason,
+          machine: {
+            id: machineRow.id,
+            name: machineRow.name,
+            online: machineRow.online,
+            capabilities: machineRow.capabilities,
+          },
+          activity: null,
+        }));
       return c.json({ computers });
     })
     .use('/api/teams/:teamId/computers/:computerId/*', async (c, next) => {
@@ -106,7 +108,10 @@ export function createBrowserRoutes(ctx: AppContext) {
           .from(computer)
           .where(and(eq(computer.id, computerId), eq(computer.teamId, teamId)))
           .get();
-        if (!row || row.kind !== 'browser') throw new HttpError(404, 'browser not found');
+        if (row?.kind !== 'browser') throw new HttpError(404, 'browser not found');
+        if (!ownsBrowserScope(ctx.db, row, teamId, ctx.user.id)) {
+          throw new HttpError(404, 'browser not found');
+        }
         if (!ctx.machineHub.isConnected(row.machineId)) {
           throw new HttpError(409, 'the browser host is not connected');
         }

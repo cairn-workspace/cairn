@@ -72,7 +72,7 @@ interface Channel {
   unbindDevice: () => void;
 }
 
-function ownsBrowserScope(
+export function ownsBrowserScope(
   db: Pick<Db, 'select'>,
   row: ComputerRow,
   teamId: string,
