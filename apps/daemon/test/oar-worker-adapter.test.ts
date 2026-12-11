@@ -1254,7 +1254,7 @@ describe('OAR worker session lifecycle wiring', () => {
             lifecycle: { keepaliveTtlMs: 5 * 60_000, clock: fake.clock },
           }),
       });
-      dispatcher.enqueue(DISPATCH);
+      dispatcher.enqueue({ ...DISPATCH, type: 'oar.worker', runtime: 'antigravity' });
       await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
       // A warm worker is not in flight: a self-update must not wait for it.
       expect(dispatcher.inFlightCount).toBe(0);
@@ -1281,7 +1281,7 @@ describe('OAR worker session lifecycle wiring', () => {
             lifecycle: { keepaliveTtlMs: 5 * 60_000, clock: fake.clock },
           }),
       });
-      dispatcher.enqueue(DISPATCH);
+      dispatcher.enqueue({ ...DISPATCH, type: 'oar.worker', runtime: 'antigravity' });
       const drained = await Promise.race([
         dispatcher.dispose().then(() => 'drained'),
         new Promise((resolve) => setTimeout(() => resolve('stuck'), 500)),
