@@ -1112,6 +1112,42 @@ export async function runOarWorkerSession(
     // The open control records are the head of this epoch. They must be durable
     // before work starts; a sequence conflict here means the epoch is unusable.
     await pump.waitForIdle();
+    const emitTerminalStreamRecords = async (
+      status: 'completed' | 'failed',
+      error?: string,
+    ): Promise<void> => {
+      if (options.terminalStreamRecords === undefined) return;
+      const parts = await options.terminalStreamRecords({
+        input,
+        status,
+        ...(error !== undefined ? { error } : {}),
+      });
+      if (parts.length === 0) return;
+      const receiptPump =
+        pump ??
+        new OarStreamRecordPump({
+          sessionId: input.sessionId,
+          runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+          initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
+          append: (appendInput) =>
+            options.append(appendInput).then((response) => {
+              const lastRecord = appendInput.records.at(-1);
+              lifecycle?.ack(
+                response.lastGlobalSeq,
+                lastRecord ? lastRecord.oarSeq + 1 : undefined,
+              );
+              return response;
+            }),
+          ...(options.appendBatchSize !== undefined ? { batchSize: options.appendBatchSize } : {}),
+          ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
+          ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
+          ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
+          onTerminalFailure: (appendError) =>
+            failRun(`stream append failed: ${appendError.message}`),
+        });
+      receiptPump.enqueue(parts);
+      await receiptPump.waitForIdle();
+    };
     if (runtimeTerminal === undefined) {
       await reportStatusWithRetry(
         options.reportStatus,
@@ -1163,6 +1199,7 @@ export async function runOarWorkerSession(
         break;
       }
       await pump.waitForIdle();
+      await emitTerminalStreamRecords('completed');
       const followUp = await holdWarmIdle(lifecycle, session);
       if (followUp === null) {
         warmEnded = true;
@@ -1252,39 +1289,10 @@ export async function runOarWorkerSession(
     };
     const terminalStatus = failureOverride !== undefined ? 'failed' : terminal.status;
     const terminalError = failureOverride ?? terminal.error;
-    if (options.terminalStreamRecords !== undefined) {
-      const parts = await options.terminalStreamRecords({
-        input,
-        status: terminalStatus,
-        ...(terminalError !== undefined ? { error: terminalError } : {}),
-      });
-      if (parts.length > 0) {
-        const receiptPump =
-          pump ??
-          new OarStreamRecordPump({
-            sessionId: input.sessionId,
-            runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
-            initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
-            append: (appendInput) =>
-              options.append(appendInput).then((response) => {
-                const lastRecord = appendInput.records.at(-1);
-                lifecycle?.ack(
-                  response.lastGlobalSeq,
-                  lastRecord ? lastRecord.oarSeq + 1 : undefined,
-                );
-                return response;
-              }),
-            ...(options.appendBatchSize !== undefined
-              ? { batchSize: options.appendBatchSize }
-              : {}),
-            ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
-            ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
-            ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
-            onTerminalFailure: (error) => failRun(`stream append failed: ${error.message}`),
-          });
-        receiptPump.enqueue(parts);
-        await receiptPump.waitForIdle();
-      }
+    // Warm-ended sessions already emitted their turn's terminal records before reporting
+    // `completed`; emitting again here would duplicate them on keepalive expiry or stop.
+    if (!(warmEnded && failureOverride === undefined)) {
+      await emitTerminalStreamRecords(terminalStatus, terminalError);
     }
     // A warm session that ended by keepalive or stop was already reported `completed` at its
     // last turn end; closing it must not fire a second completion.

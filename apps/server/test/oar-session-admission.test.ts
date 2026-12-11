@@ -133,7 +133,10 @@ describe('OAR runner report admission', () => {
       status: 'completed',
     });
     expect(completed.status).toBe(200);
-    expect(workerRow(s, sessionId)).toMatchObject({ status: 'completed', closedAt: expect.any(Number) });
+    expect(workerRow(s, sessionId)).toMatchObject({
+      status: 'completed',
+      closedAt: expect.any(Number),
+    });
 
     const closedAppend = await post(
       s,
@@ -169,7 +172,11 @@ describe('OAR runner report admission', () => {
       status: 'active',
     });
     expect(active.status).toBe(200);
-    expect(workerRow(s, sessionId)).toMatchObject({ status: 'active', runEpoch: 2, closedAt: null });
+    expect(workerRow(s, sessionId)).toMatchObject({
+      status: 'active',
+      runEpoch: 2,
+      closedAt: null,
+    });
   });
 
   test('a status for an older or newer epoch is refused and leaves the row unchanged', async () => {
