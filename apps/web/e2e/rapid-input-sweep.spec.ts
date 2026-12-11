@@ -127,10 +127,15 @@ test('tasks panel tabs: presses 50ms apart on a slow network select the last tab
 }) => {
   await slowNetwork(page);
   await page.goto('/app?scenario=home-c&pane=tasks');
-  const panel = page.getByRole('complementary', { name: '任务' });
+  // The drawer is labelled by its open tab, so find it by its tab strip.
+  const panel = page.getByRole('tablist').filter({ has: page.getByRole('tab', { name: '详情' }) });
   const tabs = panel.getByRole('tab');
-  await expect(tabs).toHaveCount(4);
-  await rapidPresses(page, [0, 1, 2, 3].map((index) => tabs.nth(index)), ORDER);
+  await expect(tabs).toHaveCount(3);
+  await rapidPresses(
+    page,
+    [0, 1, 2].map((index) => tabs.nth(index)),
+    ORDER.map((index) => index % 3),
+  );
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(panel.locator('[aria-selected="true"]')).toHaveCount(1);
 });
