@@ -564,6 +564,12 @@ describe('OAR worker lifecycle sync', () => {
       s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
     ).toBe('done');
     expect(wakePrompts(s)).toHaveLength(1);
+    // Simulate Coordinator consuming Epoch 1's wake turn before invoking steer_task.
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'done' })
+      .where(eq(coordinatorInput.threadId, THREAD_ID))
+      .run();
 
     // Coordinator pushes back via steer_task instead of spamming the owner.
     const steered = (await steerTool!.invoke({
