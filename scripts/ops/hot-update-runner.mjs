@@ -27,6 +27,7 @@ const DEFAULT_READY_TIMEOUT_SEC = 180;
 const DEFAULT_POLL_INTERVAL_MS = 3_000;
 const DEFAULT_RUNNER_HANDOFF_TIMEOUT_MS = 120_000;
 const SSH_SWAP_RESTORED_EXIT_CODE = 42;
+const RSYNC_ATTEMPTS = 3;
 
 export const TARGETS = Object.freeze({
   'tw-dev': Object.freeze({
@@ -473,10 +474,6 @@ function runnerLockProbeScript(lockPath) {
   ].join('; ');
 }
 
-function remoteShellInvocation(script) {
-  return `/bin/sh -c ${shellQuote(script)}`;
-}
-
 function remoteShellArgs(script) {
   return ['/bin/sh', '-c', shellQuote(script)];
 }
@@ -530,14 +527,27 @@ function makeSshTargetOps({ exec, host, lockPath }) {
     rm: async (path) => {
       await ssh(`rm -rf ${shellQuote(path)}`);
     },
-    copyTreeFromLocal: async (source, destination) => {
-      const remoteCommand = `mkdir -p ${shellQuote(destination)} && tar -C ${shellQuote(destination)} -xf -`;
-      await exec('bash', [
-        '-o',
-        'pipefail',
-        '-c',
-        `tar -C ${shellQuote(source)} -cf - . | ssh ${shellQuote(host)} ${shellQuote(remoteShellInvocation(remoteCommand))}`,
-      ]);
+    copyTreeFromLocal: async (source, destination, seedFrom) => {
+      // Seeded from the live install, so rsync sends only the files this build changed.
+      await ssh(
+        `if [ -d ${shellQuote(seedFrom)} ]; then cp -a ${shellQuote(seedFrom)} ${shellQuote(destination)}; else mkdir -p ${shellQuote(destination)}; fi`,
+      );
+      const rsyncArgs = [
+        '-rlptcz',
+        '--delete',
+        '-e',
+        'ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4',
+        `${source}/`,
+        `${host}:${destination}/`,
+      ];
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          await exec('rsync', rsyncArgs);
+          return;
+        } catch (error) {
+          if (attempt >= RSYNC_ATTEMPTS) throw error;
+        }
+      }
     },
     restart: async () => {
       await ssh('launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon');
@@ -735,7 +745,7 @@ function dryRunPlan(opts, targetConfig, sha, stamp, deps, protocolWindow) {
       targetConfig.sshHost === null
         ? { type: 'local-copy', destination: `${targetConfig.installDir}.hot-new` }
         : {
-            type: 'tar-over-ssh',
+            type: 'rsync-over-ssh',
             host: targetConfig.sshHost,
             destination: `${targetConfig.installDir}.hot-new`,
           },
@@ -1258,7 +1268,7 @@ async function installHotUpdate(opts, deps, sha, stamp, ownerToken, protocolWind
     });
     const hotNew = `${targetConfig.installDir}.hot-new`;
     await ops.rm(hotNew);
-    await ops.copyTreeFromLocal(build.stagedRunner, hotNew);
+    await ops.copyTreeFromLocal(build.stagedRunner, hotNew, targetConfig.installDir);
     await cleanupBuildWorktree(build, deps);
     buildCleaned = true;
 

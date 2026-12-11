@@ -241,38 +241,10 @@ function unquoteShellWord(text) {
   return out;
 }
 
-function takeShellWord(text) {
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === "'") {
-      i += 1;
-      while (i < text.length && text[i] !== "'") i += 1;
-      i += 1;
-    } else if (ch === '\\') {
-      i += 2;
-    } else if (ch === ' ' || ch === '\t') {
-      break;
-    } else {
-      i += 1;
-    }
-  }
-  return text.slice(0, i);
-}
-
 function sshRemoteScript(args) {
   const remote = args.slice(1).join(' ');
   if (!remote.startsWith(SSH_SH_PREFIX)) return remote;
   return unquoteShellWord(remote.slice(SSH_SH_PREFIX.length));
-}
-
-function sshInvocationFromPipeline(pipeline) {
-  const marker = '| ssh ';
-  const index = pipeline.indexOf(marker);
-  assert.ok(index >= 0, pipeline);
-  const afterHost = pipeline.slice(index + marker.length).trimStart();
-  const hostWord = takeShellWord(afterHost);
-  return unquoteShellWord(afterHost.slice(hostWord.length).trimStart());
 }
 
 function makeHarness({
@@ -281,12 +253,14 @@ function makeHarness({
   restartFails = false,
   restartFailures = 0,
   skipLocalCopy = false,
+  rsyncDrops: rsyncDropsOption = 0,
   stageRunnerScript = 'const platform = process.env.PLATFORM ?? process.platform;\n',
   stagedProtocolVersion = CURRENT_PROTOCOL_WINDOW.min,
   macOldChildHoldsLockForProbes = 0,
   macNewRunnerExe: macNewRunnerExeOverride = undefined,
 } = {}) {
   const effects = [];
+  let rsyncDrops = rsyncDropsOption;
   const fs = new MemoryFs(effects);
   const paths = TARGET_PATHS[target];
   fs.mkdirSync(paths.cairnHome, { recursive: true });
@@ -431,14 +405,34 @@ function makeHarness({
       noteRestart();
       return { stdout: '', stderr: '' };
     }
-    if (cmd === 'bash') {
-      const source = /tar -C '([^']+)' -cf -/.exec(args[3])?.[1];
-      if (source === undefined) throw new Error(`cannot parse tar pipeline: ${args[3]}`);
-      if (!skipLocalCopy) silently(() => fs.copyTree(source, `${paths.installDir}.hot-new`));
+    if (cmd === 'rsync') {
+      if (rsyncDrops > 0) {
+        rsyncDrops -= 1;
+        throw Object.assign(new Error('rsync: connection unexpectedly closed'), { exitCode: 255 });
+      }
+      const source = args.at(-2).replace(/\/$/, '');
+      const destination = args
+        .at(-1)
+        .replace(/^[^:]+:/, '')
+        .replace(/\/$/, '');
+      if (!skipLocalCopy) {
+        silently(() => {
+          fs.rmSync(destination, { recursive: true, force: true });
+          fs.copyTree(source, destination);
+        });
+      }
       return { stdout: '', stderr: '' };
     }
     if (cmd === 'ssh') {
       const remote = sshRemoteScript(args);
+      if (remote.startsWith('if [ -d ')) {
+        const [seed, , destination] = quotedTokens(remote);
+        silently(() => {
+          if (!skipLocalCopy && fs.existsSync(seed)) fs.copyTree(seed, destination);
+          else fs.mkdirSync(destination, { recursive: true });
+        });
+        return { stdout: '', stderr: '' };
+      }
       if (remote.startsWith('if [ -e ')) {
         const path = quotedTokens(remote)[0];
         return { stdout: fs.existsSync(path) ? 'yes' : 'no', stderr: '' };
@@ -627,10 +621,13 @@ function mutationEffects(harness) {
     }
     if (effect.cmd === 'cp') labels.push(`exec:cp:${effect.args[1]}->${effect.args[2]}`);
     if (effect.cmd === 'systemctl') labels.push(`exec:systemctl:${effect.args.join(' ')}`);
-    if (effect.cmd === 'bash') labels.push('exec:tar-ssh-pipeline');
+    if (effect.cmd === 'rsync') labels.push('exec:rsync');
     if (effect.cmd === 'ssh') {
       const remote = sshRemoteScript(effect.args);
-      if (remote.startsWith('cat > ')) labels.push(`ssh:write:${quotedTokens(remote)[0]}`);
+      if (remote.startsWith('if [ -d ')) {
+        const [seed, , destination] = quotedTokens(remote);
+        labels.push(`ssh:seed:${seed}->${destination}`);
+      } else if (remote.startsWith('cat > ')) labels.push(`ssh:write:${quotedTokens(remote)[0]}`);
       else if (remote.startsWith('mkdir -p ')) labels.push(`ssh:mkdir:${quotedTokens(remote)[0]}`);
       else if (remote.startsWith('cp -p ')) {
         const [source, destination] = quotedTokens(remote);
@@ -1016,7 +1013,7 @@ test('same-platform builds skip the cross-staging PLATFORM script check', async 
   }
 });
 
-test('macmini install uses the real install dir, tar-over-ssh transfer, and launchctl kickstart in order', async () => {
+test('macmini install uses the real install dir, an rsync seeded from the live install, and launchctl kickstart in order', async () => {
   const harness = makeHarness({ target: 'macmini' });
   const api = await startApiStub({
     machineName: 'Ians-Mac-mini.local',
@@ -1028,23 +1025,11 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
     const stageEffect = harness.effects.find(
       (effect) => effect.cmd === 'pnpm' && effect.args.includes('stage-runner'),
     );
-    const tarEffect = harness.effects.find((effect) => effect.cmd === 'bash');
+    const rsyncEffect = harness.effects.find((effect) => effect.cmd === 'rsync');
     assert.equal(stageEffect?.env?.PLATFORM, 'darwin');
     assert.equal(stageEffect?.env?.ARCH, 'arm64');
-    assert.deepEqual(tarEffect?.args.slice(0, 3), ['-o', 'pipefail', '-c']);
-    const tarPipeline = tarEffect?.args[3] ?? '';
-    assert.match(tarPipeline, /ssh 'macmini' /);
-    const tarInvocation = sshInvocationFromPipeline(tarPipeline);
-    assert.ok(tarInvocation.startsWith(SSH_SH_PREFIX), tarInvocation);
-    const tarRemoteScript = unquoteShellWord(tarInvocation.slice(SSH_SH_PREFIX.length));
-    assert.ok(
-      tarRemoteScript.includes("mkdir -p '/Users/ian/.cairn-runner.hot-new'"),
-      tarRemoteScript,
-    );
-    assert.ok(
-      tarRemoteScript.includes("tar -C '/Users/ian/.cairn-runner.hot-new' -xf -"),
-      tarRemoteScript,
-    );
+    assert.ok(rsyncEffect?.args.includes('--delete'), rsyncEffect?.args.join(' '));
+    assert.equal(rsyncEffect?.args.at(-1), 'macmini:/Users/ian/.cairn-runner.hot-new/');
   } finally {
     await api.close();
   }
@@ -1055,7 +1040,8 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
     `ssh:cp:/Users/ian/.cairn/self-update/state.json->${snapshotDir}/state.json`,
     `ssh:write:${snapshotDir}/meta.json`,
     'ssh:rm:/Users/ian/.cairn-runner.hot-new',
-    'exec:tar-ssh-pipeline',
+    'ssh:seed:/Users/ian/.cairn-runner->/Users/ian/.cairn-runner.hot-new',
+    'exec:rsync',
     'ssh:atomic-swap',
     'ssh:probe-runner-lock',
     'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
@@ -1081,6 +1067,18 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
   );
 });
 
+test('a connection dropped during the macmini transfer is retried and the update still lands', async () => {
+  const harness = makeHarness({ target: 'macmini', rsyncDrops: 1 });
+  const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+  try {
+    const result = await runHotUpdate(baseOpts('macmini', api.url), hotDeps(harness));
+    assert.equal(result.ok, true);
+  } finally {
+    await api.close();
+  }
+  assert.equal(harness.effects.filter((effect) => effect.cmd === 'rsync').length, 2);
+});
+
 test('every remote script reaches the host through /bin/sh -c so a fish login shell runs it', async () => {
   const harness = makeHarness({ target: 'macmini' });
   const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
@@ -1099,10 +1097,6 @@ test('every remote script reaches the host through /bin/sh -c so a fish login sh
     const remote = effect.args.slice(1).join(' ');
     assert.ok(remote.startsWith(SSH_SH_PREFIX), remote);
   }
-
-  const tarPipeline = harness.effects.find((effect) => effect.cmd === 'bash')?.args[3] ?? '';
-  const invocation = sshInvocationFromPipeline(tarPipeline);
-  assert.ok(invocation.startsWith(SSH_SH_PREFIX), invocation);
 });
 
 test('macmini install waits for the old runner lock handoff and kickstarts once without -k', async () => {
