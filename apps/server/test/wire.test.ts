@@ -15,6 +15,8 @@ import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
+  'GET /api/instance',
+  'POST /api/teams',
   'GET /api/oar/coordinator/threads/{threadId}/records',
   'GET /api/oar/runtimes/antigravity',
   'GET /api/oar/sessions',
