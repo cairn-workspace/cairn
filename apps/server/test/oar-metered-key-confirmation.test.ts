@@ -420,7 +420,7 @@ describe('metered API key confirmation', () => {
     }
   });
 
-  test('the Coordinator key set follows this turn\'s route, not worker routing rules', () => {
+  test("the Coordinator key set follows this turn's route, not worker routing rules", () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     seedProviders(s);
