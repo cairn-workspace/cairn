@@ -38,6 +38,7 @@ import {
 } from '../chief-store.js';
 import { wakeCoordinator } from '../coordinator-context.js';
 import { liveCoordinatorInputs } from '../coordinator-inputs.js';
+import { enqueueCoalescedWorkerWake } from '../oar-worker-wake-coalesce.js';
 import { rescheduleOwnershipHandoff } from '../owner-state.js';
 import { researchProjectId } from '../projects.js';
 import {
@@ -240,6 +241,18 @@ function isWatched(chiefs: ChiefRow[], todoId: string): boolean {
   return chiefs.some((chiefRow) => chiefRow.watches.some((w) => w.todoId === todoId));
 }
 
+function watchedThreadIds(chiefs: ChiefRow[], deps: ChiefDeps, todoId: string): string[] {
+  return [
+    ...new Set(
+      chiefs.flatMap((chiefRow) =>
+        chiefRow.watches
+          .filter((w) => w.todoId === todoId && getChiefThread(deps, w.threadId))
+          .map((w) => w.threadId),
+      ),
+    ),
+  ];
+}
+
 function researchAsker(record: TodoRecord): string | null {
   if (
     record.projectId !== researchProjectId(record.teamId) ||
@@ -290,23 +303,29 @@ export function triggerChiefWakes(
 ): void {
   if (to !== 'done' && to !== 'failed') return;
   if (to === 'failed' && todoRecord.retry?.state === 'scheduled') return;
+  const chiefs = deps.db.select().from(chief).where(eq(chief.teamId, todoRecord.teamId)).all();
   if (to === 'failed') {
     postThreadReport(deps, todoRecord, to);
+    // One thread is already woken by the caller (OAR status sync) or ownership
+    // handoff; every other watcher folds into that same coalesced failure wake
+    // instead of opening its own turn.
+    const alreadyWokenThreadId = ownershipWakeThread(deps, todoRecord);
+    for (const threadId of watchedThreadIds(chiefs, deps, todoRecord.id)) {
+      if (threadId === alreadyWokenThreadId) continue;
+      enqueueCoalescedWorkerWake(deps, threadId, {
+        todoId: todoRecord.id,
+        sessionId: todoRecord.latestBuildId ?? '',
+        status: 'failed',
+        body: wakeFacts('failed', todoRecord, null),
+        scopeProjectId: todoRecord.projectId,
+      });
+    }
     removeChiefWatches(deps, todoRecord.teamId, [todoRecord.id]);
     return;
   }
-  const chiefs = deps.db.select().from(chief).where(eq(chief.teamId, todoRecord.teamId)).all();
   const watched = isWatched(chiefs, todoRecord.id);
   const targets = watched
-    ? [
-        ...new Set(
-          chiefs.flatMap((chiefRow) =>
-            chiefRow.watches
-              .filter((w) => w.todoId === todoRecord.id && getChiefThread(deps, w.threadId))
-              .map((w) => w.threadId),
-          ),
-        ),
-      ]
+    ? watchedThreadIds(chiefs, deps, todoRecord.id)
     : (() => {
         const target = unwatchedReportThread(deps, todoRecord);
         return target === null ? [] : [target];
@@ -319,17 +338,30 @@ export function triggerChiefWakes(
       insertThreadReport(deps, threadId, todoRecord, to);
       continue;
     }
-    const wakeStepId = newRecordId();
-    insertThreadReport(deps, threadId, todoRecord, to, { wakeStepId });
-    enqueueChiefStep(deps, threadId, {
-      id: wakeStepId,
-      prompt: settleWakePrompt(deps.db, todoRecord),
-      trigger: 'settle',
-      provenance: watchProvenance(todoRecord.id),
-      ownerMessageIds: [],
-      turnOrigin: 'woken',
+    if (!watched) {
+      const wakeStepId = newRecordId();
+      insertThreadReport(deps, threadId, todoRecord, to, { wakeStepId });
+      enqueueChiefStep(deps, threadId, {
+        id: wakeStepId,
+        prompt: settleWakePrompt(deps.db, todoRecord),
+        trigger: 'settle',
+        provenance: watchProvenance(todoRecord.id),
+        ownerMessageIds: [],
+        turnOrigin: 'woken',
+        scopeProjectId: todoRecord.projectId,
+      });
+      continue;
+    }
+    // Every watcher of the same fan-out shares one coalesced settle wake, so
+    // completing N sibling todos wakes it once instead of N times.
+    const { stepId: wakeStepId } = enqueueCoalescedWorkerWake(deps, threadId, {
+      todoId: todoRecord.id,
+      sessionId: todoRecord.latestBuildId ?? '',
+      status: 'completed',
+      body: settleWakePrompt(deps.db, todoRecord),
       scopeProjectId: todoRecord.projectId,
     });
+    insertThreadReport(deps, threadId, todoRecord, to, { wakeStepId });
   }
   if (watched) removeChiefWatches(deps, todoRecord.teamId, [todoRecord.id]);
 }

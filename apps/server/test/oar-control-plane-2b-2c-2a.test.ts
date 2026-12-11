@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   chief,
@@ -46,7 +46,12 @@ function chiefDepsOf(server: TestServer): ChiefDeps {
   };
 }
 
-function insertThread(server: TestServer, chiefId: string, threadId: string): void {
+function insertThread(
+  server: TestServer,
+  chiefId: string,
+  threadId: string,
+  projectId: string | null = null,
+): void {
   const now = Date.now();
   server.db
     .insert(chiefThread)
@@ -55,6 +60,7 @@ function insertThread(server: TestServer, chiefId: string, threadId: string): vo
       chiefId,
       userId: server.user.id,
       teamId: server.team.id,
+      projectId,
       title: 'Coordinator',
       createdAt: now,
       updatedAt: now,
@@ -771,5 +777,160 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
     expect(w3.folded).toBe(true);
     expect(w3.deferredMs).toBe(0);
     expect(wakeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  async function seedFanOut(
+    server: TestServer,
+    chiefId: string,
+    projectId: string,
+    machineId: string,
+    threadIds: readonly string[],
+    titles: readonly string[],
+  ): Promise<{ todoId: string; sessionId: string; title: string }[]> {
+    const store = new OarStreamStore({ db: server.db, streamsDir: `${server.homeDir}/streams` });
+    const now = Date.now();
+    const seeded: { todoId: string; sessionId: string; title: string }[] = [];
+    for (const [index, title] of titles.entries()) {
+      const sess = await store.createSession({
+        teamId: server.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+      });
+      const todoId = `todo-fan-${index + 1}`;
+      server.db
+        .insert(todo)
+        .values({
+          id: todoId,
+          teamId: server.team.id,
+          projectId,
+          title,
+          phase: 'building',
+          phaseAt: now,
+          seqNum: index + 1,
+          latestBuildId: sess.id,
+        })
+        .run();
+      seeded.push({ todoId, sessionId: sess.id, title });
+    }
+    server.db
+      .update(chief)
+      .set({
+        watches: seeded.flatMap((entry, index) =>
+          threadIds.map((threadId) => ({
+            todoId: entry.todoId,
+            projectId,
+            seqNum: index + 1,
+            title: entry.title,
+            projectName: 'P',
+            phase: 'building' as const,
+            reason: 'Dispatched by the chief: report back when it parks at a gate or settles.',
+            createdAt: now,
+            threadId,
+            threadTitle: 'Coordinator',
+          })),
+        ),
+      })
+      .where(eq(chief.id, chiefId))
+      .run();
+    return seeded;
+  }
+
+  async function postWorkerStatus(
+    server: TestServer,
+    mToken: string,
+    sessionId: string,
+    status: 'completed' | 'failed',
+  ): Promise<void> {
+    const res = await server.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${mToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ sessionId, status }),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  test('two watching threads each coalesce three sibling completions into one pending input', async () => {
+    const server = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(server, { name: 'm-fan' });
+    const projId = 'proj-2a-fan';
+    server.db
+      .insert(project)
+      .values({ id: projId, name: 'Fan Out', teamId: server.team.id, localPath: '/tmp/fan' })
+      .run();
+    const chiefRow = ensureChief(chiefDepsOf(server), server.team.id);
+    const globalThread = 'thread-2a-fan-global';
+    const channelThread = 'thread-2a-fan-channel';
+    insertThread(server, chiefRow.id, globalThread);
+    insertThread(server, chiefRow.id, channelThread, projId);
+
+    const seeded = await seedFanOut(
+      server,
+      chiefRow.id,
+      projId,
+      machineId,
+      [globalThread, channelThread],
+      ['Worker 1', 'Worker 2', 'Worker 3'],
+    );
+    const mToken = machineToken(server, machineId);
+
+    // All three complete well within the 1.5s sibling coalesce window.
+    for (const entry of seeded)
+      await postWorkerStatus(server, mToken, entry.sessionId, 'completed');
+
+    for (const threadId of [globalThread, channelThread]) {
+      const pending = server.db
+        .select()
+        .from(coordinatorInput)
+        .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
+        .all();
+      expect(pending, threadId).toHaveLength(1);
+    }
+  });
+
+  test('completed, completed and failed within the window fold into one input with the failed worker first', async () => {
+    const server = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(server, { name: 'm-fan-order' });
+    const projId = 'proj-2a-fan-order';
+    server.db
+      .insert(project)
+      .values({ id: projId, name: 'Fan Out Order', teamId: server.team.id, localPath: '/tmp/fan' })
+      .run();
+    const chiefRow = ensureChief(chiefDepsOf(server), server.team.id);
+    const globalThread = 'thread-2a-order-global';
+    const channelThread = 'thread-2a-order-channel';
+    insertThread(server, chiefRow.id, globalThread);
+    insertThread(server, chiefRow.id, channelThread, projId);
+
+    const seeded = await seedFanOut(
+      server,
+      chiefRow.id,
+      projId,
+      machineId,
+      [globalThread, channelThread],
+      ['Worker A', 'Worker B', 'Worker C'],
+    );
+    const mToken = machineToken(server, machineId);
+    const [first, second, third] = seeded;
+
+    await postWorkerStatus(server, mToken, first!.sessionId, 'completed');
+    await postWorkerStatus(server, mToken, second!.sessionId, 'completed');
+    await postWorkerStatus(server, mToken, third!.sessionId, 'failed');
+
+    const pending = server.db
+      .select()
+      .from(coordinatorInput)
+      .where(
+        and(eq(coordinatorInput.threadId, channelThread), eq(coordinatorInput.state, 'pending')),
+      )
+      .all();
+    expect(pending).toHaveLength(1);
+    const content = pending[0]?.content ?? '';
+    expect(content.startsWith(`[wake:failed] provenance=watch:${third!.todoId}`)).toBe(true);
+    expect(content.indexOf('运行失败')).toBeLessThan(content.indexOf('已完成（done）'));
+    expect(server.db.select().from(notification).all()).toHaveLength(0);
   });
 });
