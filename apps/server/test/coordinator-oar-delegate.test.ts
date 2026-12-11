@@ -113,6 +113,7 @@ describe('Coordinator single-task delegation to OAR worker dispatch', () => {
           cwd: '/tmp/project',
           runEpoch: 1,
           clientMessageId: 'client-1',
+          secretNames: [],
         },
       ]);
     } finally {

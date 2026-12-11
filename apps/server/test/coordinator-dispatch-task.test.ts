@@ -116,6 +116,7 @@ describe('dispatch_task', () => {
         cwd: '/tmp',
         runEpoch: 1,
         clientMessageId: 'dispatch-client-1',
+        secretNames: [],
       },
     ]);
     const watches = s.db
