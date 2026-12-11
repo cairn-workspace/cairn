@@ -168,7 +168,7 @@ for (const mode of ['chief', 'worker'] as const) {
 describe('memory read-surface semantics consistent', () => {
   const listUrl = () => `/api/teams/${H.teamId}/memories`;
 
-  test('REST list defaults to only valid entries (the UI memory n/100 numerator), includeInvalid includes history', async () => {
+  test('REST list returns the Markdown file of the latest version once', async () => {
     const old = (await invokeDocument('chief', 'save_memory', {
       title: '约定',
       content: '版本一',
@@ -178,17 +178,13 @@ describe('memory read-surface semantics consistent', () => {
       content: '版本二',
     })) as Entry;
 
-    const current = (await (await req(H.s.app, 'GET', listUrl())).json()) as Entry[];
-    expect(current.map((row) => row.id)).toEqual([next.id]);
-
-    const all = (await (
-      await req(H.s.app, 'GET', `${listUrl()}?includeInvalid=true`)
-    ).json()) as Entry[];
-    expect(all.map((row) => row.id).sort()).toEqual([old.id, next.id].sort());
-    expect(all.find((row) => row.id === old.id)).toMatchObject({
-      supersededBy: next.id,
-      invalidAt: expect.any(Number),
-    });
+    const current = (await (await req(H.s.app, 'GET', listUrl())).json()) as {
+      id: string;
+      content: string;
+    }[];
+    expect(current.filter((row) => row.content === '版本二')).toHaveLength(1);
+    expect(current.some((row) => row.content === '版本一')).toBe(false);
+    expect(next.content).toBe('版本二');
   });
 
   test('chief system prompt only injects valid entries and records the injection time', () => {

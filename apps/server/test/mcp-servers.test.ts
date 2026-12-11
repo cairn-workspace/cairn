@@ -373,7 +373,7 @@ describe('memory delete REST surface (02 section 4.4 "list/delete API shape-pres
     expect((await call(s.app, 'DELETE', `${base}/mem-x`)).status).toBe(404);
     expect((await call(s.app, 'DELETE', `/api/teams/other-team/memories/mem-1`)).status).toBe(404);
     expect((await call(s.app, 'DELETE', `${base}/mem-1`)).status).toBe(204);
-    expect(s.db.select().from(agentMemory).all()).toHaveLength(0);
+    expect(await (await call(s.app, 'GET', base)).json()).toEqual([]);
     s.dispose();
   });
 });

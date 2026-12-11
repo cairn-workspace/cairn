@@ -310,7 +310,10 @@ function formatMemoryTail(tailEntries: readonly MemoryPromptEntry[]): string | n
   ].join('\n');
 }
 
-function defaultAppendSystemPromptLoader(db: Db, dataDir?: string): AppendSystemPromptLoader {
+export function defaultAppendSystemPromptLoader(
+  db: Db,
+  dataDir?: string,
+): AppendSystemPromptLoader {
   return ({ teamId, projectId }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
     const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT];

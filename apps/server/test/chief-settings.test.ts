@@ -24,7 +24,7 @@ describe('chief envelope; PATCH /chief is gone', () => {
     const res = await req(H.s.app, 'GET', `/api/teams/${H.teamId}/memories`);
     expect(res.status).toBe(200);
     const mems = (await res.json()) as { title: string }[];
-    expect(mems.some((m) => m.title === '共用记忆')).toBe(true);
+    expect(mems.some((m) => m.title === '共用记忆.md')).toBe(true);
   });
 
   const promptDeps = () => ({
