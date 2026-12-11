@@ -39,6 +39,7 @@ export * from './design.js';
 export * from './diff-glance.js';
 export * from './document-diff.js';
 export * from './github.js';
+export * from './host-migration.js';
 export * from './github-label.js';
 export * from './local-api.js';
 export * from './machine.js';

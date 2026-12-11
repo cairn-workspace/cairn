@@ -33,6 +33,8 @@ function budgetOf(c: Context): number {
       return MULTIPART_BODY_BYTES;
     case '/api/machine/oar/attachments':
       return OAR_ATTACHMENT_BODY_BYTES;
+    case '/api/server/host-migration/import':
+      return 256 * MIB;
     case '/api/todos/:id/design/marks':
       return 8 * MIB;
     case '/api/skills':

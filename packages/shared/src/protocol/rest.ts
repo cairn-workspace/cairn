@@ -61,6 +61,31 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/server/update',
     note: 'asks the host updater to update the server when safe',
   },
+  {
+    method: 'GET',
+    path: '/api/server/host-migration/status',
+    note: 'whether target host is empty enough to receive a migration',
+  },
+  {
+    method: 'POST',
+    path: '/api/server/host-migration/export',
+    note: 'export local host data bundle for move-to-another-host',
+  },
+  {
+    method: 'POST',
+    path: '/api/server/host-migration/import',
+    note: 'import a host migration bundle into an empty target host',
+  },
+  {
+    method: 'POST',
+    path: '/api/server/host-migration/move',
+    note: 'orchestrate export+import+runner enrollment from source to target host',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/server/host-migration/local-data',
+    note: 'delete retained local host data after confirmed move',
+  },
   { method: 'GET', path: '/api/teams/{id}/providers', note: 'presets[] 38 项原样（r3 §2）' },
   { method: 'POST', path: '/api/teams/{id}/devin-subscriptions/{cid}/test' },
   { method: 'POST', path: '/api/teams/{id}/antigravity-subscriptions/{cid}/test' },

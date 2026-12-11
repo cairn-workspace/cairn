@@ -46,6 +46,19 @@ import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, SESSION_COOKIE, zodJson, zodQuery } from './routes-helpers.js';
 
 import { readTeamRoutingSettings } from './services/bootstrap.js';
+
+import { readFileSync } from 'node:fs';
+import {
+  hostMigrationDeleteBodySchema,
+  hostMigrationMoveBodySchema,
+} from '@cairn/shared';
+import {
+  deleteLocalHostMigrationData,
+  exportHostMigrationBundle,
+  hostMigrationStatus as readHostMigrationStatus,
+  importHostMigrationBundle,
+  moveHostMigration,
+} from './services/host-migration.js';
 import {
   AUTH_COOKIE,
   clearAuthCookie,
@@ -368,6 +381,54 @@ export function createCoreRoutes(ctx: AppContext) {
         hostUpdate: ctx.hostUpdate,
       });
       return c.json(result, result.accepted ? 202 : 200);
+    })
+    .get('/api/server/host-migration/status', (c) => {
+      c.header('cache-control', 'no-store');
+      return c.json(readHostMigrationStatus(ctx));
+    })
+    .post('/api/server/host-migration/export', async (c) => {
+      c.header('cache-control', 'no-store');
+      const { bundlePath, cleanup } = await exportHostMigrationBundle(ctx);
+      try {
+        const bytes = readFileSync(bundlePath);
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            'content-type': 'application/gzip',
+            'content-disposition': 'attachment; filename="cairn-host-migration.tar.gz"',
+            'cache-control': 'no-store',
+          },
+        });
+      } finally {
+        cleanup();
+      }
+    })
+    .post('/api/server/host-migration/import', async (c) => {
+      c.header('cache-control', 'no-store');
+      const bytes = Buffer.from(await c.req.arrayBuffer());
+      const enrollRunnerName = c.req.query('enrollRunnerName') ?? c.req.header('x-cairn-enroll-runner-name');
+      const enrollRunnerHostKey = c.req.query('enrollRunnerHostKey') ?? undefined;
+      const enrollRunnerOsPlatform = c.req.query('enrollRunnerOsPlatform') ?? undefined;
+      const enrollRunner = enrollRunnerName
+        ? {
+            name: enrollRunnerName,
+            ...(enrollRunnerHostKey ? { hostKey: enrollRunnerHostKey } : {}),
+            ...(enrollRunnerOsPlatform ? { osPlatform: enrollRunnerOsPlatform } : {}),
+          }
+        : undefined;
+      const result = await importHostMigrationBundle(ctx, bytes, { enrollRunner });
+      return c.json(result);
+    })
+    .post('/api/server/host-migration/move', zodJson(hostMigrationMoveBodySchema), async (c) => {
+      c.header('cache-control', 'no-store');
+      const body = c.req.valid('json');
+      const result = await moveHostMigration(ctx, body);
+      return c.json(result);
+    })
+    .delete('/api/server/host-migration/local-data', zodJson(hostMigrationDeleteBodySchema), async (c) => {
+      c.header('cache-control', 'no-store');
+      const body = c.req.valid('json');
+      return c.json(deleteLocalHostMigrationData(ctx, body.confirm));
     });
 
   setNotificationVapidKeys(ctx.db, ctx.vapidKeys ?? null);
