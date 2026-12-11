@@ -908,6 +908,39 @@ export async function runOarWorkerSession(
     }
   }
 
+  const emitTerminalStreamRecords = async (
+    status: 'completed' | 'failed',
+    error?: string,
+  ): Promise<void> => {
+    if (options.terminalStreamRecords === undefined) return;
+    const parts = await options.terminalStreamRecords({
+      input,
+      status,
+      ...(error !== undefined ? { error } : {}),
+    });
+    if (parts.length === 0) return;
+    const receiptPump =
+      pump ??
+      new OarStreamRecordPump({
+        sessionId: input.sessionId,
+        runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+        initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
+        append: (appendInput) =>
+          options.append(appendInput).then((response) => {
+            const lastRecord = appendInput.records.at(-1);
+            lifecycle?.ack(response.lastGlobalSeq, lastRecord ? lastRecord.oarSeq + 1 : undefined);
+            return response;
+          }),
+        ...(options.appendBatchSize !== undefined ? { batchSize: options.appendBatchSize } : {}),
+        ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
+        ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
+        ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
+        onTerminalFailure: (appendError) => failRun(`stream append failed: ${appendError.message}`),
+      });
+    receiptPump.enqueue(parts);
+    await receiptPump.waitForIdle();
+  };
+
   try {
     const cwd = input.cwd;
     if (cwd === undefined) {
@@ -1112,42 +1145,6 @@ export async function runOarWorkerSession(
     // The open control records are the head of this epoch. They must be durable
     // before work starts; a sequence conflict here means the epoch is unusable.
     await pump.waitForIdle();
-    const emitTerminalStreamRecords = async (
-      status: 'completed' | 'failed',
-      error?: string,
-    ): Promise<void> => {
-      if (options.terminalStreamRecords === undefined) return;
-      const parts = await options.terminalStreamRecords({
-        input,
-        status,
-        ...(error !== undefined ? { error } : {}),
-      });
-      if (parts.length === 0) return;
-      const receiptPump =
-        pump ??
-        new OarStreamRecordPump({
-          sessionId: input.sessionId,
-          runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
-          initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
-          append: (appendInput) =>
-            options.append(appendInput).then((response) => {
-              const lastRecord = appendInput.records.at(-1);
-              lifecycle?.ack(
-                response.lastGlobalSeq,
-                lastRecord ? lastRecord.oarSeq + 1 : undefined,
-              );
-              return response;
-            }),
-          ...(options.appendBatchSize !== undefined ? { batchSize: options.appendBatchSize } : {}),
-          ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
-          ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
-          ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
-          onTerminalFailure: (appendError) =>
-            failRun(`stream append failed: ${appendError.message}`),
-        });
-      receiptPump.enqueue(parts);
-      await receiptPump.waitForIdle();
-    };
     if (runtimeTerminal === undefined) {
       await reportStatusWithRetry(
         options.reportStatus,
