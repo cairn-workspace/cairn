@@ -104,7 +104,7 @@ async function setStatus(s: TestServer, token: string, sessionId: string, status
   return s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
     method: 'POST',
     headers: machineHeaders(token),
-    body: JSON.stringify({ sessionId, status }),
+    body: JSON.stringify({ sessionId, runEpoch: 1, status }),
   });
 }
 
@@ -201,7 +201,8 @@ describe('OAR worker lifecycle sync', () => {
     );
 
     const repeat = await setStatus(s, token, task.workerSessionId, 'completed');
-    expect(repeat.status).toBe(200);
+    expect(repeat.status).toBe(409);
+    expect(await repeat.json()).toMatchObject({ code: 'session_closed' });
     expect(wakePrompts(s)).toHaveLength(1);
 
     const month = new Date().toISOString().slice(0, 7);
@@ -375,6 +376,7 @@ describe('OAR worker lifecycle sync', () => {
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: workerSession.id,
+        requestId: 'deliverable-1',
         todoId: 'todo-deliverable-1',
         fileName: 'prototype.html',
         contentBase64: Buffer.from('<!doctype html><html><body>Hi</body></html>', 'utf8').toString(

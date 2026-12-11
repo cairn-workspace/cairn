@@ -1,3 +1,4 @@
+import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import type {
   ComputerCall,
   ComputerScreenRequest,
@@ -191,11 +192,35 @@ export class OarWorkerSessionDispatcher {
   ): Promise<void> {
     let terminalAttempted: MachineOarSessionStatusBody | undefined;
     let terminalReported = false;
+    const noteClosed = (error: unknown): boolean => {
+      if (!isOarSessionCloseRejection(error)) return false;
+      if (!control.closed) void control.stopClosed();
+      return true;
+    };
     const reportStatus = async (input: MachineOarSessionStatusBody): Promise<unknown> => {
       if (isTerminalStatus(input.status)) terminalAttempted = input;
-      const result = await this.options.reportStatus(input);
-      if (isTerminalStatus(input.status)) terminalReported = true;
-      return result;
+      try {
+        const result = await this.options.reportStatus(input);
+        if (isTerminalStatus(input.status)) terminalReported = true;
+        return result;
+      } catch (error) {
+        if (isTerminalStatus(input.status) && isOarSessionCloseRejection(error)) {
+          // The server already closed this epoch; the terminal report counts as delivered.
+          control.noteClosed();
+          terminalReported = true;
+          return undefined;
+        }
+        noteClosed(error);
+        throw error;
+      }
+    };
+    const append = async (input: StreamAppendRequest): Promise<StreamAppendResponse> => {
+      try {
+        return await this.options.append(input);
+      } catch (error) {
+        noteClosed(error);
+        throw error;
+      }
     };
     const runner = this.options.runSession ?? runOarWorkerSession;
     let result: OarWorkerRunResult | undefined;
@@ -203,7 +228,7 @@ export class OarWorkerSessionDispatcher {
     try {
       result = await runner(event, {
         ...(this.options.adapter ?? {}),
-        append: (input) => this.options.append(input),
+        append,
         reportStatus,
         inputs,
         control,
@@ -211,17 +236,21 @@ export class OarWorkerSessionDispatcher {
     } catch (error) {
       failure = error;
     }
-    if ((failure !== undefined || result?.status === 'failed') && !terminalReported) {
+    if (failure !== undefined) noteClosed(failure);
+    const closed = control.closed;
+    if ((failure !== undefined || result?.status === 'failed') && !terminalReported && !closed) {
       const terminal = terminalAttempted ?? {
         sessionId: event.sessionId,
         status: 'failed' as const,
+        runEpoch: event.runEpoch,
       };
       try {
-        await this.options.reportStatus(terminal);
+        await reportStatus(terminal);
       } catch (error) {
         this.emitError(error, event.sessionId);
       }
     }
+    if (closed) return;
     if (failure !== undefined) {
       this.emitError(failure, event.sessionId);
     } else if (result?.status === 'failed') {

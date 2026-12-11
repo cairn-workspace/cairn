@@ -55,6 +55,7 @@ import {
   oarHandoffRequestSchema,
 } from './services/oar-session-handoff.js';
 import {
+  admitOarSessionWrite,
   type OarStreamStore,
   StreamSequenceConflictError,
   StreamSequenceGapError,
@@ -110,6 +111,7 @@ const oarHostToolSessionBindingShape = {
 
 const oarHostToolSecretBodySchema = z.object({
   ...oarHostToolSessionBindingShape,
+  requestId: z.string().min(1).max(256),
   name: z.string().min(1).max(200),
 });
 
@@ -133,6 +135,7 @@ const oarHostToolApprovalBodySchema = z.object({
 
 const oarHostToolAttachmentBodySchema = z.object({
   ...oarHostToolSessionBindingShape,
+  requestId: z.string().min(1).max(256),
   fileName: z.string().min(1).max(512),
   caption: z.string().max(2000).optional(),
   contentBase64: z.string().min(1),
@@ -427,7 +430,9 @@ function machineSession(ctx: AppContext, c: Context, sessionId: string) {
   const row = sessionRow(ctx, sessionId);
   const runner = machineRow(ctx, machineId);
   if (!row || row.teamId !== runner.teamId || row.machineId !== runner.id) {
-    throw notFound(`OAR session ${sessionId}`);
+    throw new HttpError(404, `OAR session ${sessionId} not found`, undefined, {
+      code: 'session_not_found',
+    });
   }
   return { row, runner };
 }
@@ -451,19 +456,11 @@ function hostToolWorkerSession(
 ) {
   const row = sessionRow(ctx, body.sessionId);
   if (row?.kind !== 'worker' || row.teamId !== runner.teamId || row.machineId !== runner.id) {
-    throw notFound(`OAR session ${body.sessionId}`);
+    throw new HttpError(404, `OAR session ${body.sessionId} not found`, undefined, {
+      code: 'session_not_found',
+    });
   }
-  if (isEndedOarSessionStatus(row.status) || row.status === 'stopping') {
-    throw new HttpError(409, `OAR session is ${row.status}`);
-  }
-  if (body.runEpoch < row.runEpoch) {
-    throw new HttpError(
-      409,
-      `OAR session runEpoch ${body.runEpoch} is superseded by ${row.runEpoch}`,
-      undefined,
-      { code: 'stale_run_epoch' },
-    );
-  }
+  admitOarSessionWrite(row, body.runEpoch);
   return row;
 }
 
@@ -505,8 +502,8 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
     const { row } = machineSession(ctx, c, sessionId);
     try {
-      const response = await oarStreamStoreOf(ctx).append(body);
-      for (const record of body.records) {
+      const { acceptedRecords, ...response } = await oarStreamStoreOf(ctx).append(body);
+      for (const record of acceptedRecords) {
         const current = sessionRow(ctx, sessionId);
         if (
           current === undefined ||
@@ -763,6 +760,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       { db: ctx.db, attachmentsDir: ctx.attachmentsDir, convHub: ctx.convHub },
       {
         sessionId: bound.id,
+        requestId: body.requestId,
         todoId: linkedTodo?.id ?? null,
         threadId: body.threadId ?? null,
         fileName: body.fileName,
@@ -787,6 +785,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const body = parseWith(machineOarSessionStatusBodySchema, await jsonBody(c), 'body');
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
     const { row } = machineSession(ctx, c, sessionId);
+    admitOarSessionWrite(row, body.runEpoch, { allowStopping: true });
     if (row.kind === 'worker' && row.status === 'stopping') {
       if (!['disposed', 'failed', 'completed'].includes(body.status)) {
         return c.json(streamCreateSessionResponseSchema.parse({ session: row }));
@@ -808,13 +807,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         stopped,
       );
       return c.json(streamCreateSessionResponseSchema.parse({ session: stopped }));
-    }
-    if (
-      row.kind === 'worker' &&
-      row.status === 'disposed' &&
-      (body.status === 'failed' || body.status === 'completed')
-    ) {
-      return c.json(streamCreateSessionResponseSchema.parse({ session: row }));
     }
     const updated = await oarStreamStoreOf(ctx).updateSessionStatus({
       sessionId,

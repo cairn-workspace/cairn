@@ -105,7 +105,7 @@ export interface OarWorkerLifecycleOptions {
 /**
  * Drives the 3-stage worker lifecycle: `active` -> `warm_idle` (keepalive TTL, zero
  * cold-start follow-up) -> `disposed` (dispose + descendant cleanup, ids persisted),
- * then `disposed` -> `active` on resume with an incremented `runEpoch` and an
+ * then `disposed` -> `active` on resume at the server-dispatched `runEpoch` with an
  * `unackedBuffer` replay filtered from `lastAckedGlobalSeq`.
  */
 export class OarWorkerLifecycle {
@@ -237,8 +237,8 @@ export class OarWorkerLifecycle {
   }
 
   /**
-   * Move a disposed worker back to active: bump the epoch, preserve the native id,
-   * reset epoch-local oarSeq, and hand back the only records still unacked.
+   * Move a disposed worker back to active: keep the server-dispatched epoch and the restored
+   * epoch-local oarSeq, preserve the native id, and hand back the only records still unacked.
    */
   async resume(handle?: WorkerSessionHandle): Promise<WorkerResumeResult> {
     if (this.lifecyclePhase !== 'disposed') {
@@ -246,8 +246,6 @@ export class OarWorkerLifecycle {
     }
     await this.disposal;
     this.session = await this.openForResume(handle);
-    this.currentEpoch += 1;
-    this.nextOarSeq = 0;
     this.warmIdleState = undefined;
     this.disposalStarted = false;
     this.disposal = Promise.resolve();

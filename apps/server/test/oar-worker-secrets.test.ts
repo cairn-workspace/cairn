@@ -253,6 +253,7 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
 
     const workerTwo = insertWorker(s, { machineId, updatedAt: nowMs() + 1_000 });
     linkTodo(s, workerTwo, projectB);
+    let secretRequest = 0;
     const getSecret = (body: Record<string, unknown>) =>
       s.app.request('/api/machine/oar/secrets', {
         method: 'POST',
@@ -260,7 +261,7 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
           authorization: `Bearer ${machineToken}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ requestId: `secret-${++secretRequest}`, ...body }),
       });
     const caller = { sessionId: workerEvent.sessionId, runEpoch: workerEvent.runEpoch };
 

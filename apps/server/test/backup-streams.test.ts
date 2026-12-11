@@ -73,6 +73,7 @@ describe('backup covers OAR stream JSONL', () => {
       });
       await store.writeCheckpoint({
         sessionId: session.id,
+        runEpoch: 1,
         globalSeq: 2,
         viewKind: 'worker',
         state: { foldedThrough: 2 },

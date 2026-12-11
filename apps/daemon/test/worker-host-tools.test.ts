@@ -91,10 +91,11 @@ describe('worker HostTools', () => {
 
     expect(JSON.parse(String(result))).toEqual({ ok: true, requestId: 'req-1', cardId: 'card-1' });
     expect(calls[0]?.path).toBe('/api/machine/oar/secrets');
-    expect(calls[0]?.body).toEqual({
+    expect(calls[0]?.body).toMatchObject({
       name: 'DEPLOY_TOKEN',
       sessionId: 'worker-session-1',
       runEpoch: 7,
+      requestId: expect.any(String),
     });
   });
 
@@ -118,6 +119,37 @@ describe('worker HostTools', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]?.body).toMatchObject({ runEpoch: 7 });
     expect(calls[1]?.body).toMatchObject({ runEpoch: 8 });
+  });
+
+  test('a session_closed response closes the local session and every later tool call refuses', async () => {
+    const { config, paths } = fixture();
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () => {
+      calls += 1;
+      return Response.json(
+        { error: 'OAR session is closed', code: 'session_closed' },
+        { status: 409 },
+      );
+    }) as unknown as typeof fetch;
+    let closed = false;
+    let closedNotices = 0;
+    const tool = toolOf(
+      createOarHostTools(config, paths, {
+        ...workerFor(paths),
+        isClosed: () => closed,
+        onSessionClosed: () => {
+          closedNotices += 1;
+          closed = true;
+        },
+      }),
+      'get_secret',
+    );
+
+    await expect(tool.invoke({ name: 'DEPLOY_TOKEN' })).rejects.toThrow('this session is closed');
+    expect(closedNotices).toBe(1);
+    await expect(tool.invoke({ name: 'DEPLOY_TOKEN' })).rejects.toThrow('this session is closed');
+    expect(calls).toBe(1);
+    expect(closedNotices).toBe(1);
   });
 
   test('ask_user posts a validated question card with machine auth', async () => {
@@ -201,6 +233,7 @@ describe('worker HostTools', () => {
       caption: 'notes',
       sessionId: 'worker-session-1',
       runEpoch: 7,
+      requestId: expect.any(String),
     });
     expect(calls[0]?.body).toMatchObject({ contentBase64: expect.any(String) });
     expect(JSON.parse(String(result))).toMatchObject({ ok: true });

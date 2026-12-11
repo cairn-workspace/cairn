@@ -76,7 +76,7 @@ describe('OAR session lifecycle', () => {
     expect(disposeCalls()).toBe(0);
   });
 
-  test('warm_idle timeout disposes once and resume reopens the same native session in the next epoch', async () => {
+  test('warm_idle timeout disposes once and resume reopens the same native session at the same epoch', async () => {
     const fake = createFakeClock();
     const { handle, disposeCalls } = createHandle('native-7');
     const cleanup = vi.fn();
@@ -99,7 +99,7 @@ describe('OAR session lifecycle', () => {
 
     const resumed = await lifecycle.resume();
     expect(lifecycle.phase).toBe('active');
-    expect(resumed.runEpoch).toBe(2);
+    expect(resumed.runEpoch).toBe(1);
     expect(resumed.nativeSessionId).toBe('native-7');
   });
 
@@ -124,6 +124,6 @@ describe('OAR session lifecycle', () => {
     const resumed = await lifecycle.resume();
     expect(resumed.replayed).toMatchObject([{ oarSeq: 1, globalSeq: 2, runEpoch: 1 }]);
     expect(lifecycle.phase).toBe('active');
-    expect(lifecycle.runEpoch).toBe(2);
+    expect(lifecycle.runEpoch).toBe(1);
   });
 });

@@ -118,7 +118,7 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
           authorization: `Bearer ${mToken}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ sessionId: sess.id, status }),
+        body: JSON.stringify({ sessionId: sess.id, runEpoch: 1, status }),
       });
       expect(res.status).toBe(200);
       const notes = server.db.select().from(notification).all();
@@ -191,7 +191,7 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
         authorization: `Bearer ${mToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ sessionId: watchedSess.id, status: 'completed' }),
+      body: JSON.stringify({ sessionId: watchedSess.id, runEpoch: 1, status: 'completed' }),
     });
     expect(r1.status).toBe(200);
     expect(server.db.select().from(notification).all()).toHaveLength(0);
@@ -229,7 +229,7 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
         authorization: `Bearer ${mToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ sessionId: unwatchedSess.id, status: 'completed' }),
+      body: JSON.stringify({ sessionId: unwatchedSess.id, runEpoch: 1, status: 'completed' }),
     });
     expect(r2.status).toBe(200);
     const notes = server.db.select().from(notification).all();
@@ -383,7 +383,7 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
         authorization: `Bearer ${mToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ sessionId: liveSess.id, status: 'completed' }),
+      body: JSON.stringify({ sessionId: liveSess.id, runEpoch: 1, status: 'completed' }),
     });
     expect(settleRes.status).toBe(200);
     const settledSched = server.db
@@ -436,7 +436,7 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
           authorization: `Bearer ${mToken}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ sessionId: failSess.id, status: 'failed' }),
+        body: JSON.stringify({ sessionId: failSess.id, runEpoch: 1, status: 'failed' }),
       });
       expect(failRes.status).toBe(200);
       const afterFail = server.db

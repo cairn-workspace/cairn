@@ -66,6 +66,7 @@ function attach(s: TestServer, token: string, sessionId: string, bytes: Buffer) 
     body: JSON.stringify({
       sessionId,
       runEpoch: 1,
+      requestId: 'attach-limit-1',
       fileName: 'big.txt',
       contentBase64: bytes.toString('base64'),
     }),

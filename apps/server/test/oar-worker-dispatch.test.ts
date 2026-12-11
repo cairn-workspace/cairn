@@ -91,6 +91,7 @@ describe('OAR worker dispatch', () => {
       machineOarSessionStatusBodySchema.safeParse({
         sessionId: 'session-1',
         status: 'active',
+        runEpoch: 1,
         runtimeSessionId: 'agy-native-1',
       }).success,
     ).toBe(true);
@@ -301,6 +302,7 @@ describe('OAR worker dispatch', () => {
             headers: machineHeaders(token),
             body: JSON.stringify({
               sessionId: firstBody.workerSessionId,
+              runEpoch: 1,
               status: terminalStatus,
             }),
           },
@@ -382,6 +384,7 @@ describe('OAR worker dispatch', () => {
           headers: machineHeaders(token),
           body: JSON.stringify({
             sessionId: dispatched.session.id,
+            runEpoch: 1,
             status: 'active',
             runtimeSessionId: 'agy-native-1',
           }),
@@ -401,7 +404,11 @@ describe('OAR worker dispatch', () => {
         {
           method: 'POST',
           headers: machineHeaders(token),
-          body: JSON.stringify({ sessionId: dispatched.session.id, status: 'completed' }),
+          body: JSON.stringify({
+            sessionId: dispatched.session.id,
+            runEpoch: 1,
+            status: 'completed',
+          }),
         },
       );
       expect(completed.status).toBe(200);
@@ -435,7 +442,7 @@ describe('OAR worker dispatch', () => {
         {
           method: 'POST',
           headers: machineHeaders(foreignToken),
-          body: JSON.stringify({ sessionId: dispatched.session.id, status: 'failed' }),
+          body: JSON.stringify({ sessionId: dispatched.session.id, runEpoch: 1, status: 'failed' }),
         },
       );
       expect(response.status).toBe(404);
@@ -693,7 +700,7 @@ describe('OAR worker dispatch', () => {
       {
         method: 'POST',
         headers: machineHeaders(token),
-        body: JSON.stringify({ sessionId: dispatched.session.id, status: 'active' }),
+        body: JSON.stringify({ sessionId: dispatched.session.id, runEpoch: 1, status: 'active' }),
       },
     );
     expect(active.status).toBe(200);

@@ -26,6 +26,39 @@ export function isTerminalOarAppendError(error: unknown): boolean {
   return status >= 400 && status < 500 && !TRANSIENT_HTTP_STATUSES.has(status);
 }
 
+const OAR_SESSION_CLOSE_CODES = new Set([
+  'session_closed',
+  'session_not_found',
+  'stale_run_epoch',
+  'future_run_epoch',
+]);
+
+export function responseErrorCodeOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const direct = (error as { code?: unknown }).code;
+  if (typeof direct === 'string' && direct !== '') return direct;
+  const body = (error as { body?: unknown }).body;
+  if (typeof body === 'object' && body !== null) {
+    const code = (body as { code?: unknown }).code;
+    if (typeof code === 'string' && code !== '') return code;
+  }
+  if (typeof body !== 'string' || body.trim() === '') return undefined;
+  try {
+    const parsed = JSON.parse(body) as { code?: unknown };
+    return typeof parsed.code === 'string' && parsed.code !== '' ? parsed.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isOarSessionCloseRejection(error: unknown): boolean {
+  const status = httpStatusOf(error);
+  if (status === 404) return true;
+  if (status !== 409) return false;
+  const code = responseErrorCodeOf(error);
+  return code !== undefined && OAR_SESSION_CLOSE_CODES.has(code);
+}
+
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }

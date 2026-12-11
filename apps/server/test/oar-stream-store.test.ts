@@ -353,18 +353,23 @@ describe('OAR stream store', () => {
     const store = new OarStreamStore({ db, streamsDir: dir });
     const session = await store.createSession({ teamId, kind: 'worker', runtime: 'antigravity' });
     await store.append({ sessionId: session.id, runEpoch: 1, records: [input(0, 'epoch one')] });
+    // Only the server allocates epochs: a dispatch bumps the row before the Runner reports it.
+    db.update(sessionTable).set({ runEpoch: 2 }).where(eq(sessionTable.id, session.id)).run();
     const resumed = await store.append({
       sessionId: session.id,
       runEpoch: 2,
       records: [input(0, 'epoch two')],
     });
     expect(resumed).toMatchObject({ accepted: 1, duplicates: 0, lastGlobalSeq: 2 });
-    const replayOldEpoch = await store.append({
+    const replayOldEpoch = store.append({
       sessionId: session.id,
       runEpoch: 1,
       records: [input(0, 'epoch one')],
     });
-    expect(replayOldEpoch).toMatchObject({ accepted: 0, duplicates: 1, lastGlobalSeq: 2 });
+    await expect(replayOldEpoch).rejects.toMatchObject({
+      status: 409,
+      fields: { code: 'stale_run_epoch' },
+    });
     const read = await store.read({
       sessionId: session.id,
       viewKind: 'worker',
@@ -400,12 +405,14 @@ describe('OAR stream store', () => {
     await store.append({ sessionId: session.id, runEpoch: 1, records: [input(0, 'one')] });
     await store.writeCheckpoint({
       sessionId: session.id,
+      runEpoch: 1,
       globalSeq: 1,
       viewKind: 'worker',
       state: { toolRows: true },
     });
     await store.writeCheckpoint({
       sessionId: session.id,
+      runEpoch: 1,
       globalSeq: 1,
       viewKind: 'coordinator',
       state: { toolRows: false },
@@ -497,6 +504,7 @@ describe('OAR stream store', () => {
     });
     await store.writeCheckpoint({
       sessionId: session.id,
+      runEpoch: 1,
       globalSeq: 3,
       viewKind: 'worker',
       state: { foldedThrough: 3 },
@@ -643,6 +651,7 @@ describe('OAR stream store', () => {
     ]);
     await writer.writeCheckpoint({
       sessionId: session.id,
+      runEpoch: 1,
       globalSeq: 120,
       viewKind: 'coordinator',
       state: { folded: 120 },
@@ -685,6 +694,7 @@ describe('OAR stream store', () => {
     expect(reader.readAll(session.id)).toHaveLength(120);
     await reader.writeCheckpoint({
       sessionId: session.id,
+      runEpoch: 1,
       globalSeq: 110,
       viewKind: 'coordinator',
       state: { folded: 110 },

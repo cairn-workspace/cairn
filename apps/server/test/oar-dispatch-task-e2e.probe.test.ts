@@ -270,6 +270,7 @@ describe('dispatch_task end-to-end probe', () => {
       body: JSON.stringify({
         sessionId: dispatched.workerSessionId,
         status: 'active',
+        runEpoch: 1,
         runtimeSessionId: 'agy-e2e-1',
       } satisfies MachineOarSessionStatusBody),
     });
@@ -293,6 +294,7 @@ describe('dispatch_task end-to-end probe', () => {
       body: JSON.stringify({
         sessionId: dispatched.workerSessionId,
         status: 'completed',
+        runEpoch: 1,
       } satisfies MachineOarSessionStatusBody),
     });
     expect(completed.status).toBe(200);

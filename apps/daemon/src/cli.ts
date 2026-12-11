@@ -11,6 +11,7 @@ import {
 import { join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   askUserQuestionSchema,
   BRAND,
@@ -199,6 +200,29 @@ interface WorkerToolTransport {
   post<T>(path: string, body: unknown): Promise<T>;
 }
 
+/** A machine-authenticated host-tool request the server refused; `code` is its typed reason. */
+export class HostToolRejectedError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined,
+    detail: string,
+  ) {
+    super(
+      `host tool request failed (${status})${code !== undefined ? ` ${code}` : ''}: ${detail.slice(0, 500)}`,
+    );
+    this.name = 'HostToolRejectedError';
+  }
+}
+
+function rejectionCodeOf(detail: string): string | undefined {
+  try {
+    const parsed = JSON.parse(detail) as { code?: unknown };
+    return typeof parsed.code === 'string' && parsed.code !== '' ? parsed.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Machine-authenticated transport for the worker host tools. Device-key runners mint a short-lived
  * token through `RunnerAccess`; pairing-token runners keep using the stored machine token.
@@ -236,7 +260,7 @@ function workerToolTransport(
       });
       if (!response.ok) {
         const detail = await response.text().catch(() => '');
-        throw new Error(`host tool request failed (${response.status}): ${detail.slice(0, 500)}`);
+        throw new HostToolRejectedError(response.status, rejectionCodeOf(detail), detail);
       }
       return (await response.json()) as T;
     },
@@ -247,7 +271,13 @@ function workerToolTransport(
 export function createOarHostTools(
   config: DaemonConfig,
   paths: StatePaths,
-  worker: { cwd: string; sessionId: string; runEpoch: () => number },
+  worker: {
+    cwd: string;
+    sessionId: string;
+    runEpoch: () => number;
+    isClosed?: () => boolean;
+    onSessionClosed?: () => void;
+  },
   machineTools?: MachineToolService,
 ): readonly HostToolDefinition[] {
   const transport = workerToolTransport(config, paths);
@@ -256,6 +286,21 @@ export function createOarHostTools(
     typeof args.requestId === 'string' && args.requestId.trim() !== ''
       ? args.requestId
       : randomUUID();
+  const guard = (tool: HostToolDefinition): HostToolDefinition => ({
+    ...tool,
+    invoke: async (args) => {
+      if (worker.isClosed?.() === true) throw new Error('this session is closed');
+      try {
+        return await tool.invoke(args);
+      } catch (error) {
+        if (error instanceof HostToolRejectedError && isOarSessionCloseRejection(error)) {
+          worker.onSessionClosed?.();
+          throw new Error('this session is closed');
+        }
+        throw error;
+      }
+    },
+  });
   const coreTools: HostToolDefinition[] = [
     {
       name: 'ask_user',
@@ -337,6 +382,7 @@ export function createOarHostTools(
         properties: {
           path: { type: 'string', minLength: 1 },
           caption: { type: 'string', maxLength: 2000 },
+          requestId: { type: 'string', minLength: 1 },
         },
         required: ['path'],
         additionalProperties: false,
@@ -349,7 +395,11 @@ export function createOarHostTools(
           key: string;
           token: string;
           sha256: string;
-        }>('/api/machine/oar/attachments', { ...prepared, ...sessionBinding() });
+        }>('/api/machine/oar/attachments', {
+          ...prepared,
+          requestId: requestIdOf(args),
+          ...sessionBinding(),
+        });
         return JSON.stringify(result);
       },
     },
@@ -360,6 +410,7 @@ export function createOarHostTools(
         type: 'object',
         properties: {
           name: { type: 'string', minLength: 1 },
+          requestId: { type: 'string', minLength: 1 },
         },
         required: ['name'],
         additionalProperties: false,
@@ -369,20 +420,20 @@ export function createOarHostTools(
         if (!name) throw new Error('get_secret requires a non-empty secret name');
         const result = await transport.post<{ name: string; value: string }>(
           '/api/machine/oar/secrets',
-          { ...sessionBinding(), name },
+          { ...sessionBinding(), requestId: requestIdOf(args), name },
         );
         return JSON.stringify(result);
       },
     },
   ];
-  if (machineTools === undefined) return coreTools;
-  return [
-    ...coreTools,
-    ...machineTools.hostTools({
-      scopeKey: `browser:worker-${worker.sessionId}`,
-      signal: new AbortController().signal,
-    }),
-  ];
+  const machineHostTools =
+    machineTools === undefined
+      ? []
+      : machineTools.hostTools({
+          scopeKey: `browser:worker-${worker.sessionId}`,
+          signal: new AbortController().signal,
+        });
+  return [...coreTools, ...machineHostTools].map(guard);
 }
 
 export interface ForegroundRunnerOptionsInput {

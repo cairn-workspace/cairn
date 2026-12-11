@@ -475,6 +475,7 @@ export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
 export const machineOarWorkerCredentialRequestSchema = z.object({
   sessionId: z.string().min(1).max(256),
   runEpoch: z.number().int().positive(),
+  requestId: z.string().min(1).max(256),
 });
 export type MachineOarWorkerCredentialRequest = z.infer<
   typeof machineOarWorkerCredentialRequestSchema
@@ -523,7 +524,14 @@ export type MachineOarWorkerStopTaskEvent = z.infer<typeof machineOarWorkerStopT
 export const machineOarSessionStatusBodySchema = z.object({
   sessionId: recordId,
   status: oarSessionStatusSchema,
+  runEpoch: z.number().int().positive(),
   runtimeSessionId: z.string().min(1).optional(),
+  error: z
+    .object({
+      code: z.string().min(1).max(200),
+      message: z.string().min(1).max(2000),
+    })
+    .optional(),
 });
 export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
 
@@ -953,6 +961,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
     method: 'POST',
     path: '/api/machine/oar/secrets',
     reason: '[design] OAR runner host-tool secret request relay for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/credential',
+    reason: '[design] OAR runner worker-scoped runtime credential request for its owned session',
   },
   {
     method: 'POST',

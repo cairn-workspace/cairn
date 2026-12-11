@@ -165,7 +165,7 @@ async function postRunnerStatus(
   return s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ sessionId, status }),
+    body: JSON.stringify({ sessionId, runEpoch: 1, status }),
   });
 }
 
@@ -1138,7 +1138,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
     }
   });
 
-  test('F3: buffered question, approval, and quota error records on a stopping or ended session are appended without mutating status or forwarding', async () => {
+  test('F3: buffered records on a stopping session append without mutating status or forwarding, and an ended session refuses the append', async () => {
     const s = bootServer();
     seedCoordinatorThread(s, 'chief-thread-stop-buffered-records');
     const buildId = 'build-stop-buffered-records';
@@ -1201,7 +1201,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
       expect(s.db.select().from(coordinatorInput).all()).toEqual([]);
 
-      // Already-ended session also keeps appending records without status mutation or forwarding.
+      // Already-ended session refuses the append and writes nothing.
       const endedAppend = await s.app.request(`/api/machine/oar/sessions/${buildId}/append`, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -1221,8 +1221,9 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           ],
         }),
       });
-      expect(endedAppend.status).toBe(200);
-      expect(oarStreamStoreOf(s.ctx).readAll(buildId)).toHaveLength(4);
+      expect(endedAppend.status).toBe(409);
+      expect(await endedAppend.json()).toMatchObject({ code: 'session_closed' });
+      expect(oarStreamStoreOf(s.ctx).readAll(buildId)).toHaveLength(3);
       expect(sessionRow(s, buildId)).toMatchObject({ status: 'disposed' });
       expect(s.db.select().from(chiefMessage).all()).toEqual([]);
     } finally {
@@ -1273,6 +1274,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           body: JSON.stringify({
             sessionId: closedId,
             runEpoch: 1,
+            requestId: `req-f4-attach-${closedId}`,
             fileName: 'blocked.txt',
             caption: 'blocked',
             contentBase64: Buffer.from('blocked', 'utf8').toString('base64'),
@@ -1302,6 +1304,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         body: JSON.stringify({
           sessionId: 'worker-f4-live',
           runEpoch: 1,
+          requestId: 'req-f4-attach-live',
           fileName: 'live-output.txt',
           caption: 'live output',
           contentBase64: Buffer.from('hello from live worker', 'utf8').toString('base64'),
@@ -1319,7 +1322,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
     }
   });
 
-  test('F6: retried failed or completed status reports on a disposed worker session are ignored without filing failure settlement', async () => {
+  test('F6: retried failed or completed status reports on a disposed worker session are refused without filing failure settlement', async () => {
     const s = bootServer();
     seedCoordinatorThread(s, 'chief-thread-f6-disposed-retry');
     const buildId = 'build-f6-disposed-retry';
@@ -1341,10 +1344,8 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
 
       const retryFailed = await postRunnerStatus(s, token, buildId, 'failed');
-      expect(retryFailed.status).toBe(200);
-      expect(await retryFailed.json()).toMatchObject({
-        session: { id: buildId, status: 'disposed', updatedAt: disposed?.updatedAt },
-      });
+      expect(retryFailed.status).toBe(409);
+      expect(await retryFailed.json()).toMatchObject({ code: 'session_closed' });
       expect(sessionRow(s, buildId)).toMatchObject({
         status: 'disposed',
         updatedAt: disposed?.updatedAt,
@@ -1354,10 +1355,8 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       expect(s.db.select().from(notificationTable).all()).toEqual([]);
 
       const retryCompleted = await postRunnerStatus(s, token, buildId, 'completed');
-      expect(retryCompleted.status).toBe(200);
-      expect(await retryCompleted.json()).toMatchObject({
-        session: { id: buildId, status: 'disposed', updatedAt: disposed?.updatedAt },
-      });
+      expect(retryCompleted.status).toBe(409);
+      expect(await retryCompleted.json()).toMatchObject({ code: 'session_closed' });
       expect(sessionRow(s, buildId)).toMatchObject({ status: 'disposed' });
       expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
     } finally {

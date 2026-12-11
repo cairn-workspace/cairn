@@ -136,11 +136,18 @@ async function markStatus(
   status: string,
   runtimeSessionId?: string,
 ) {
+  const runEpoch =
+    s.db
+      .select({ runEpoch: sessionTable.runEpoch })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runEpoch ?? 1;
   const response = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
     method: 'POST',
     headers: machineHeaders(token),
     body: JSON.stringify({
       sessionId,
+      runEpoch,
       status,
       ...(runtimeSessionId !== undefined ? { runtimeSessionId } : {}),
     }),

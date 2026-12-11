@@ -205,7 +205,7 @@ async function postRunnerStatus(
   return s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ sessionId, status }),
+    body: JSON.stringify({ sessionId, runEpoch: 1, status }),
   });
 }
 

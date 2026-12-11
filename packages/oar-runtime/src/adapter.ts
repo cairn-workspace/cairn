@@ -140,6 +140,7 @@ export class OarWorkerControl {
   private disposeStarted = false;
   private terminalSettled = false;
   private terminalStateValue: OarWorkerControlTerminal | undefined;
+  private sessionClosed = false;
   private readonly abortDeferred = controlDeferred<OarControlOutcome>();
   private readonly disposeDeferred = controlDeferred<void>();
   private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
@@ -147,6 +148,26 @@ export class OarWorkerControl {
 
   get terminalState(): OarWorkerControlTerminal | undefined {
     return this.terminalStateValue;
+  }
+
+  /** True once the server refused this `(sessionId, runEpoch)` as closed. */
+  get closed(): boolean {
+    return this.sessionClosed;
+  }
+
+  /**
+   * The server closed this session: stop it once. Abort the live turn when the runtime is
+   * attached; otherwise there is nothing to abort and the control disposes.
+   */
+  stopClosed(): void {
+    this.sessionClosed = true;
+    if (this.session === undefined) void this.dispose();
+    else void this.abort();
+  }
+
+  /** A terminal status answered with `session_closed` is delivered; only record the closure. */
+  noteClosed(): void {
+    this.sessionClosed = true;
   }
 
   attach(session: OarRuntimeSession): void {
@@ -344,6 +365,10 @@ export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Pro
 export interface OarWorkerHostToolsLive {
   /** Current lifecycle epoch, read when a host tool posts rather than when the bridge opens. */
   readonly runEpoch: () => number;
+  /** True once the server refused this session; tools must stop posting. */
+  readonly isClosed: () => boolean;
+  /** A host-tool request was refused as closed; abort the live turn once. */
+  readonly onSessionClosed: () => void;
 }
 
 export interface OarWorkerHostToolsBridgeOptions {
@@ -716,7 +741,13 @@ export async function runOarWorkerSession(
     const mcpServers = buildCredentialFreeMcpServers(options.mcpServers ?? []);
     const bridgeOptions = options.hostToolsBridge;
     if (bridgeOptions !== undefined) {
-      const live = { runEpoch: () => lifecycle?.runEpoch ?? input.runEpoch };
+      const live = {
+        runEpoch: () => lifecycle?.runEpoch ?? input.runEpoch,
+        isClosed: () => options.control?.closed === true,
+        onSessionClosed: () => {
+          void options.control?.stopClosed();
+        },
+      };
       const hostTools =
         bridgeOptions.createTools?.(resolvedInput, live) ?? bridgeOptions.tools ?? [];
       hostToolsBridge = await startHostToolsBridge({
@@ -778,12 +809,18 @@ export async function runOarWorkerSession(
     // A daemon-wide adapter restores each session from its own durable snapshot; an explicit
     // `persistedState` still wins for callers that inject one directly.
     const persistedState = binding?.persistedState ?? stateForSession?.(input.sessionId);
-    // A fresh run keeps the dispatched epoch; a restored snapshot keeps its persisted epoch.
-    const initialEpoch =
-      binding?.initialEpoch ?? (persistedState === undefined ? input.runEpoch : undefined);
+    // Only the server allocates epochs. Adopt the dispatched epoch; a restored snapshot only
+    // keeps its oarSeq high-water mark when it describes that same epoch. A new epoch starts
+    // its epoch-local sequence at zero.
+    const initialEpoch = binding?.initialEpoch ?? input.runEpoch;
+    const restoresSameEpoch =
+      persistedState !== undefined && persistedState.runEpoch === initialEpoch;
     lifecycle = createOarWorkerLifecycle(openedSession, {
       ...bindingOptions,
       ...(persistedState !== undefined ? { persistedState } : {}),
+      ...(persistedState !== undefined
+        ? { initialNextOarSeq: restoresSameEpoch ? persistedState.nextOarSeq : 0 }
+        : {}),
       ...(initialEpoch !== undefined ? { initialEpoch } : {}),
       sessionId: input.sessionId,
       ...(reopenSession !== undefined
@@ -807,7 +844,7 @@ export async function runOarWorkerSession(
       // A warm-idle follow-up reuses the live session: no cold start and no epoch bump.
       lifecycle.reuse();
     } else if (lifecycle.phase === 'disposed') {
-      // Restart re-entry resumes the persisted native session into the next epoch.
+      // Restart re-entry resumes the persisted native session at the dispatched epoch.
       const resumeHandle =
         lifecycle.nativeSessionId === openedSession.id
           ? oarWorkerSessionHandle(openedSession)
@@ -885,6 +922,7 @@ export async function runOarWorkerSession(
         {
           sessionId: input.sessionId,
           status: 'active',
+          runEpoch: lifecycle.runEpoch,
           runtimeSessionId: session.id,
         },
         options,
@@ -1001,7 +1039,11 @@ export async function runOarWorkerSession(
     }
     await reportStatusWithRetry(
       options.reportStatus,
-      { sessionId: input.sessionId, status: terminalStatus },
+      {
+        sessionId: input.sessionId,
+        status: terminalStatus,
+        runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+      },
       options,
     );
     return {

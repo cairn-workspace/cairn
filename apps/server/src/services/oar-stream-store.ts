@@ -54,6 +54,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { session, streamCheckpoint, tokenUsage } from '../db/schema.js';
 import type { Db } from '../db/types.js';
+import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { extractRecordUsage } from './run-timeline-shared.js';
 
@@ -452,6 +453,9 @@ export type CreateOarSessionIfAbsentInput = CreateOarSessionInput & {
   parentChiefThreadId?: string | null;
 };
 export type WriteStreamCheckpointInput = StreamWriteCheckpointRequest;
+export type OarStreamAppendResult = StreamAppendResponse & {
+  readonly acceptedRecords: readonly StreamFileRecord[];
+};
 
 export interface UpdateOarSessionStatusInput {
   sessionId: string;
@@ -529,6 +533,44 @@ export function readOarStreamFileRecords(
     truncateSync(path, parsed.consumedBytes);
   }
   return parsed.records;
+}
+
+/**
+ * The one admission check every Runner report goes through before the server writes
+ * anything. `stopping` still accepts the current epoch's appends and the terminal status
+ * that acknowledges the stop; `allowStopping` says which of the two a caller is.
+ */
+export function admitOarSessionWrite(
+  row: Pick<SessionRow, 'status' | 'runEpoch'>,
+  runEpoch: number,
+  options: { allowStopping?: boolean } = {},
+): void {
+  if (
+    row.status === 'completed' ||
+    row.status === 'failed' ||
+    row.status === 'disposed' ||
+    (row.status === 'stopping' && options.allowStopping !== true)
+  ) {
+    throw new HttpError(409, `OAR session is ${row.status}`, undefined, {
+      code: 'session_closed',
+    });
+  }
+  if (runEpoch < row.runEpoch) {
+    throw new HttpError(
+      409,
+      `OAR session runEpoch ${runEpoch} is superseded by ${row.runEpoch}`,
+      undefined,
+      { code: 'stale_run_epoch' },
+    );
+  }
+  if (runEpoch > row.runEpoch) {
+    throw new HttpError(
+      409,
+      `OAR session runEpoch ${runEpoch} is ahead of ${row.runEpoch}`,
+      undefined,
+      { code: 'future_run_epoch' },
+    );
+  }
 }
 
 export class OarStreamStore implements RecordStream {
@@ -722,6 +764,19 @@ export class OarStreamStore implements RecordStream {
     return reconciled;
   }
 
+  /**
+   * Server-side epoch allocation for in-process Coordinator sessions: persist the epoch the
+   * next run will stream so every report is admitted against the row the server owns.
+   */
+  setRunEpoch(sessionId: string, runEpoch: number): void {
+    this.requireSession(sessionId);
+    this.deps.db
+      .update(session)
+      .set({ runEpoch, updatedAt: this.now() })
+      .where(eq(session.id, sessionId))
+      .run();
+  }
+
   async updateSessionStatus(input: UpdateOarSessionStatusInput): Promise<SessionRow> {
     const row = this.requireSession(input.sessionId);
     const now = this.now();
@@ -740,9 +795,10 @@ export class OarStreamStore implements RecordStream {
     return this.requireSession(input.sessionId);
   }
 
-  async append(rawInput: StreamAppendRequest): Promise<StreamAppendResponse> {
+  async append(rawInput: StreamAppendRequest): Promise<OarStreamAppendResult> {
     const input = streamAppendRequestSchema.parse(rawInput);
     const row = this.requireSession(input.sessionId);
+    admitOarSessionWrite(row, input.runEpoch, { allowStopping: true });
     const position = this.positionFor(row);
     const key = String(input.runEpoch);
     let cursor = position.cursors[key] ?? -1;
@@ -842,7 +898,6 @@ export class OarStreamStore implements RecordStream {
       this.deps.db
         .update(session)
         .set({
-          runEpoch: Math.max(row.runEpoch, input.runEpoch),
           nextGlobalSeq: position.maxGlobalSeq + 1,
           epochCursors: { ...position.cursors },
           status: row.status === 'opening' ? 'active' : row.status,
@@ -883,13 +938,16 @@ export class OarStreamStore implements RecordStream {
       }
       position.syncedGlobalSeq = position.maxGlobalSeq;
     }
-    return streamAppendResponseSchema.parse({
-      sessionId: input.sessionId,
-      runEpoch: input.runEpoch,
-      accepted: accepted.length,
-      duplicates,
-      lastGlobalSeq: position.maxGlobalSeq,
-    });
+    return {
+      ...streamAppendResponseSchema.parse({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: accepted.length,
+        duplicates,
+        lastGlobalSeq: position.maxGlobalSeq,
+      }),
+      acceptedRecords: accepted,
+    };
   }
 
   private upsertWorkerTokenUsage(buildId: string, model: string, tokens: WorkerTokenCounts): void {
@@ -983,6 +1041,7 @@ export class OarStreamStore implements RecordStream {
   async writeCheckpoint(input: WriteStreamCheckpointInput): Promise<StreamViewCheckpoint> {
     const parsed = streamWriteCheckpointRequestSchema.parse(input);
     const row = this.requireSession(parsed.sessionId);
+    admitOarSessionWrite(row, parsed.runEpoch);
     const latestGlobalSeq = this.readFileRecords(parsed.sessionId).length;
     if (parsed.globalSeq > latestGlobalSeq) {
       throw new Error(

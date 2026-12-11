@@ -205,6 +205,7 @@ describe('OAR worker host-tool routes', () => {
       body: JSON.stringify({
         sessionId: workerOne,
         runEpoch: 1,
+        requestId: 'attach-project-one',
         fileName: 'report.html',
         caption: 'project one report',
         contentBase64: Buffer.from('<html><body>v1</body></html>', 'utf8').toString('base64'),
@@ -316,6 +317,7 @@ describe('OAR worker host-tool routes', () => {
       body: JSON.stringify({
         sessionId,
         runEpoch: 1,
+        requestId: 'attach-foreign-thread',
         threadId: foreignThreadId,
         fileName: 'report.html',
         contentBase64: Buffer.from('<html><body>foreign</body></html>', 'utf8').toString('base64'),
@@ -341,6 +343,7 @@ describe('OAR worker host-tool routes', () => {
       body: JSON.stringify({
         sessionId,
         runEpoch: 1,
+        requestId: 'attach-version-v1',
         fileName: 'report.html',
         caption: 'report',
         contentBase64: Buffer.from('<html><body>v1</body></html>', 'utf8').toString('base64'),
@@ -361,6 +364,7 @@ describe('OAR worker host-tool routes', () => {
       body: JSON.stringify({
         sessionId,
         runEpoch: 1,
+        requestId: 'attach-version-v2',
         fileName: 'report.html',
         contentBase64: Buffer.from('<html><body>v2</body></html>', 'utf8').toString('base64'),
       }),

@@ -517,9 +517,20 @@ export async function openCoordinatorOarSession(
     opts.lifecycleStore.save(effectivePersistedState);
   }
 
+  // Coordinator sessions run in the server process, so the server allocates their next
+  // epoch and persists it before the pump streams; the lifecycle adopts it instead of
+  // counting locally.
+  const resumesDisposed = (effectivePersistedState?.phase ?? 'active') === 'disposed';
+  const allocatedEpoch = resumesDisposed
+    ? (effectivePersistedState?.runEpoch ?? 0) + 1
+    : (effectivePersistedState?.runEpoch ?? 1);
+  opts.store.setRunEpoch(opts.sessionId, allocatedEpoch);
+
   const lifecycle = createOarSessionLifecycle(openedSession, {
     sessionId: opts.sessionId,
     ...(effectivePersistedState !== undefined ? { persistedState: effectivePersistedState } : {}),
+    initialEpoch: allocatedEpoch,
+    ...(resumesDisposed ? { initialNextOarSeq: 0 } : {}),
     ...(opts.keepaliveTtlMs !== undefined ? { keepaliveTtlMs: opts.keepaliveTtlMs } : {}),
     reopenSession: async (nativeSessionId) => {
       if (resumedSession !== undefined && resumedSession.id === nativeSessionId) {
@@ -537,18 +548,21 @@ export async function openCoordinatorOarSession(
         void host.reportStatus({
           sessionId: opts.sessionId,
           status: 'disposed',
+          runEpoch: transition.runEpoch,
           runtimeSessionId: transition.nativeSessionId,
         });
       } else if (transition.to === 'warm_idle') {
         void host.reportStatus({
           sessionId: opts.sessionId,
           status: 'warm_idle',
+          runEpoch: transition.runEpoch,
           runtimeSessionId: transition.nativeSessionId,
         });
       } else if (transition.to === 'active') {
         void host.reportStatus({
           sessionId: opts.sessionId,
           status: 'active',
+          runEpoch: transition.runEpoch,
           runtimeSessionId: transition.nativeSessionId,
         });
       }
@@ -608,6 +622,7 @@ export async function openCoordinatorOarSession(
   await host.reportStatus({
     sessionId: opts.sessionId,
     status: 'active',
+    runEpoch: lifecycle.runEpoch,
     runtimeSessionId: activeSession.id,
   });
 
@@ -640,6 +655,7 @@ export async function openCoordinatorOarSession(
         await host.reportStatus({
           sessionId: opts.sessionId,
           status: 'disposed',
+          runEpoch: lifecycle.runEpoch,
           runtimeSessionId: activeSession.id,
         });
       }

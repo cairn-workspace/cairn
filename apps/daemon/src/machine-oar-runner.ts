@@ -498,7 +498,11 @@ export async function connectOarMachineRunner(
       if (activeConnectionId !== undefined) {
         void sendPresence(activeConnectionId);
       }
-      await ctx.reportStatus({ sessionId: event.sessionId, status: 'failed' });
+      await ctx.reportStatus({
+        sessionId: event.sessionId,
+        runEpoch: event.runEpoch,
+        status: 'failed',
+      });
       return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
     }
     activeSessionIds.add(event.sessionId);
@@ -547,7 +551,11 @@ export async function connectOarMachineRunner(
               ),
             },
           });
-          await ctx.reportStatus({ sessionId: event.sessionId, status: 'failed' });
+          await ctx.reportStatus({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            status: 'failed',
+          });
           return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
         }
       } else {

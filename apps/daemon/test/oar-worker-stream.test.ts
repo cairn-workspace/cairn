@@ -114,7 +114,7 @@ describe('machine client OAR stream contracts', () => {
       if (url.pathname === '/api/machine/stream') {
         return new Response(
           sseBody([
-            { type: 'oar.worker.nonsense', sessionId: 's1' },
+            { type: 'oar.worker.nonsense', sessionId: 's1', runEpoch: 2 },
             { type: 'hello', connectionId: 'connection-2' },
           ]),
           { status: 200, headers: { 'content-type': 'text/event-stream' } },
@@ -133,7 +133,7 @@ describe('machine client OAR stream contracts', () => {
     await vi.waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toEqual({
       path: '/api/machine/oar/sessions/s1/status',
-      body: { sessionId: 's1', status: 'failed' },
+      body: { sessionId: 's1', runEpoch: 2, status: 'failed' },
     });
     expect(seen).toEqual([{ type: 'hello', connectionId: 'connection-2' }]);
   });
@@ -257,6 +257,7 @@ describe('machine client OAR stream contracts', () => {
     const status: MachineOarSessionStatusBody = {
       sessionId: 'session-1',
       status: 'active',
+      runEpoch: 1,
       runtimeSessionId: 'agy-native-1',
     };
 
@@ -407,7 +408,11 @@ describe('OAR worker stream dispatcher', () => {
           runEpoch: input.runEpoch,
           records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
         });
-        await options.reportStatus({ sessionId: input.sessionId, status: 'active' });
+        await options.reportStatus({
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          status: 'active',
+        });
         return COMPLETED;
       },
     });
@@ -428,7 +433,11 @@ describe('OAR worker stream dispatcher', () => {
       runEpoch: 1,
       records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
     });
-    expect(reportStatus).toHaveBeenCalledWith({ sessionId: 'session-1', status: 'active' });
+    expect(reportStatus).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      runEpoch: 1,
+      status: 'active',
+    });
   });
 
   test('an unexpected runner failure is terminally reported as failed instead of disappearing', async () => {
@@ -449,7 +458,7 @@ describe('OAR worker stream dispatcher', () => {
         errors.push(error);
       },
       runSession: async (_input, options) => {
-        await options.reportStatus({ sessionId: 'session-1', status: 'active' });
+        await options.reportStatus({ sessionId: 'session-1', runEpoch: 1, status: 'active' });
         throw new Error('adapter exploded');
       },
     });
@@ -458,8 +467,8 @@ describe('OAR worker stream dispatcher', () => {
     await dispatcher.dispose();
 
     expect(statuses).toEqual([
-      { sessionId: 'session-1', status: 'active' },
-      { sessionId: 'session-1', status: 'failed' },
+      { sessionId: 'session-1', runEpoch: 1, status: 'active' },
+      { sessionId: 'session-1', runEpoch: 1, status: 'failed' },
     ]);
     expect(errors).toHaveLength(1);
     expect(String(errors[0])).toContain('adapter exploded');
@@ -490,6 +499,73 @@ describe('OAR worker stream dispatcher', () => {
     expect(errors[0]?.sessionId).toBe('session-1');
     expect(errors[0]?.error).toBeInstanceOf(Error);
     expect(String(errors[0]?.error)).toContain('host-tools bridge EINVAL');
+  });
+
+  test('a typed session_closed rejection stops the local epoch once without onError', async () => {
+    const rejection = Object.assign(new Error('machine api 409'), {
+      status: 409,
+      body: JSON.stringify({ code: 'session_closed' }),
+    });
+    const errors: unknown[] = [];
+    let aborts = 0;
+    let disposes = 0;
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (input) => ({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq: input.records.at(-1)?.oarSeq ?? 0,
+      }),
+      reportStatus: async () => {
+        throw rejection;
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      runSession: async (_input, options) => {
+        const control = options.control;
+        if (control !== undefined) {
+          control.attach({
+            id: 'native-1',
+            rawEvents: () => () => {},
+            prompt: async () => ({ kind: 'completed' }),
+            deliver: async () => ({ landed: 'landed' }),
+            abort: async () => ({ kind: 'aborted' }),
+            dispose: async () => {},
+          } as unknown as Parameters<typeof control.attach>[0]);
+          const abort = control.abort.bind(control);
+          control.abort = () => {
+            aborts += 1;
+            return abort();
+          };
+          const dispose = control.dispose.bind(control);
+          control.dispose = () => {
+            disposes += 1;
+            return dispose();
+          };
+        }
+        await options.reportStatus({
+          sessionId: 'session-1',
+          status: 'active',
+          runEpoch: 1,
+        });
+        await control?.terminal;
+        return {
+          status: 'failed',
+          error: 'this session is closed',
+          runtimeSessionId: null,
+          unackedRecords: [],
+        };
+      },
+    });
+
+    dispatcher.enqueue(DISPATCH);
+    await dispatcher.dispose();
+
+    expect(aborts).toBe(1);
+    expect(disposes).toBe(0);
+    expect(errors).toEqual([]);
   });
 
   test('serializes the same session while isolating concurrent sessions without dropping dispatches', async () => {
@@ -759,7 +835,11 @@ describe('foreground OAR machine stream', () => {
           runEpoch: input.runEpoch,
           records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
         });
-        await options.reportStatus({ sessionId: input.sessionId, status: 'active' });
+        await options.reportStatus({
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          status: 'active',
+        });
         return COMPLETED;
       },
     });
@@ -778,7 +858,7 @@ describe('foreground OAR machine stream', () => {
         records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
       },
     ]);
-    expect(statusCalls).toEqual([{ sessionId: 'session-1', status: 'active' }]);
+    expect(statusCalls).toEqual([{ sessionId: 'session-1', runEpoch: 1, status: 'active' }]);
   });
 });
 

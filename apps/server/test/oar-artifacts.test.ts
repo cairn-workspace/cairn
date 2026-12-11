@@ -117,18 +117,21 @@ describe('OAR Artifacts single-tool loop', () => {
 
     const first = attachOarWorkerFile(deps, {
       sessionId: sessionRow.id,
+      requestId: 'artifact-v1',
       todoId: todoRow.id,
       fileName: PAGE_NAME,
       contentBase64: PAGE_V1.toString('base64'),
     });
     const second = attachOarWorkerFile(deps, {
       sessionId: sessionRow.id,
+      requestId: 'artifact-v2',
       todoId: todoRow.id,
       fileName: PAGE_NAME,
       contentBase64: PAGE_V2.toString('base64'),
     });
     const duplicate = attachOarWorkerFile(deps, {
       sessionId: sessionRow.id,
+      requestId: 'artifact-v2',
       todoId: todoRow.id,
       fileName: PAGE_NAME,
       contentBase64: PAGE_V2.toString('base64'),

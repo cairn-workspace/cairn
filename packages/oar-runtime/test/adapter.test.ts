@@ -187,8 +187,8 @@ describe('shared OAR session adapter', () => {
       expect(value).toBeNull();
     }
     expect(statuses).toEqual([
-      { sessionId: 'session-1', status: 'active', runtimeSessionId: 'native-1' },
-      { sessionId: 'session-1', status: 'completed' },
+      { sessionId: 'session-1', status: 'active', runEpoch: 1, runtimeSessionId: 'native-1' },
+      { sessionId: 'session-1', status: 'completed', runEpoch: 1 },
     ]);
     const records = appends.flatMap((input) => input.records);
     expect(records.some((record) => record.kind === 'assistant')).toBe(true);
@@ -390,5 +390,55 @@ describe('shared OAR session adapter', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+  test('a restarted resume adopts the dispatched epoch instead of allocating one locally', async () => {
+    const session = new FakeOarSession();
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => session,
+    };
+    const appends: StreamAppendRequest[] = [];
+    let lastGlobalSeq = 0;
+
+    const result = await runOarSession(
+      {
+        sessionId: 'session-resume-epoch',
+        runEpoch: 4,
+        prompt: 'Resume the worker',
+        cwd: '/tmp/project',
+      },
+      {
+        createClient: () => client,
+        append: (input) => {
+          appends.push(input);
+          lastGlobalSeq += input.records.length;
+          return Promise.resolve({
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+            accepted: input.records.length,
+            duplicates: 0,
+            lastGlobalSeq,
+          });
+        },
+        reportStatus: async () => undefined,
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+        lifecycle: {
+          persistedState: {
+            sessionId: 'session-resume-epoch',
+            nativeSessionId: 'native-1',
+            runEpoch: 2,
+            lastAckedGlobalSeq: 0,
+            nextOarSeq: 0,
+            phase: 'disposed',
+          },
+        },
+      },
+    );
+
+    expect(result.status).toBe('completed');
+    expect(appends.length).toBeGreaterThan(0);
+    expect(appends.every((input) => input.runEpoch === 4)).toBe(true);
   });
 });

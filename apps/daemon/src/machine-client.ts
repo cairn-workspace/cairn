@@ -35,12 +35,18 @@ import {
 import { type DeviceKey, type DeviceProof, proveDeviceKey } from '@cairn/shared/runner-credential';
 
 export class MachineApiError extends Error {
+  readonly code?: string;
+
   constructor(
     readonly status: number,
     readonly body: string,
   ) {
     super(`machine api ${status}: ${body.slice(0, 200)}`);
     this.name = 'MachineApiError';
+    try {
+      const parsed = JSON.parse(body) as { code?: unknown };
+      if (typeof parsed.code === 'string' && parsed.code !== '') this.code = parsed.code;
+    } catch {}
   }
 }
 
@@ -398,8 +404,16 @@ export class MachineClient implements MachineApi {
   private reportUnknownStreamEvent(raw: unknown): void {
     const record = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     const sessionId = typeof record.sessionId === 'string' ? record.sessionId.trim() : undefined;
-    if (sessionId) {
-      void this.reportOarSessionStatus(sessionId, { sessionId, status: 'failed' }).catch(() => {});
+    const runEpoch =
+      typeof record.runEpoch === 'number' &&
+      Number.isInteger(record.runEpoch) &&
+      record.runEpoch > 0
+        ? record.runEpoch
+        : undefined;
+    if (sessionId && runEpoch !== undefined) {
+      void this.reportOarSessionStatus(sessionId, { sessionId, runEpoch, status: 'failed' }).catch(
+        () => {},
+      );
       return;
     }
     const key = typeof record.type === 'string' ? record.type : '<missing>';

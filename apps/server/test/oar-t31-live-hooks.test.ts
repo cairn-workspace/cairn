@@ -92,7 +92,9 @@ async function createSession(s: TestServer, token: string, machineId: string) {
     }),
   });
   expect(response.status).toBe(200);
-  const body = (await response.json()) as { session: { id: string; status: string } };
+  const body = (await response.json()) as {
+    session: { id: string; status: string; runEpoch: number };
+  };
   return body.session;
 }
 
@@ -168,7 +170,11 @@ describe('OAR T3.1 live control-plane hooks', () => {
       const response = await s.app.request(`/api/machine/oar/sessions/${session.id}/status`, {
         method: 'POST',
         headers: machineHeaders(token),
-        body: JSON.stringify({ sessionId: session.id, status: terminalStatus }),
+        body: JSON.stringify({
+          sessionId: session.id,
+          runEpoch: session.runEpoch,
+          status: terminalStatus,
+        }),
       });
       expect(response.status).toBe(200);
 
@@ -188,9 +194,14 @@ describe('OAR T3.1 live control-plane hooks', () => {
       const repeat = await s.app.request(`/api/machine/oar/sessions/${session.id}/status`, {
         method: 'POST',
         headers: machineHeaders(token),
-        body: JSON.stringify({ sessionId: session.id, status: terminalStatus }),
+        body: JSON.stringify({
+          sessionId: session.id,
+          runEpoch: session.runEpoch,
+          status: terminalStatus,
+        }),
       });
-      expect(repeat.status).toBe(200);
+      expect(repeat.status).toBe(409);
+      expect(await repeat.json()).toMatchObject({ code: 'session_closed' });
       expect(
         s.db.select().from(notification).where(eq(notification.entityId, session.id)).all(),
       ).toHaveLength(1);
@@ -381,7 +392,11 @@ describe('OAR T3.1 live control-plane hooks', () => {
       const response = await s.app.request(`/api/machine/oar/sessions/${session.id}/status`, {
         method: 'POST',
         headers: machineHeaders(token),
-        body: JSON.stringify({ sessionId: session.id, status: terminalStatus }),
+        body: JSON.stringify({
+          sessionId: session.id,
+          runEpoch: session.runEpoch,
+          status: terminalStatus,
+        }),
       });
       expect(response.status).toBe(200);
       const body = (await response.json()) as { session: { status: string } };

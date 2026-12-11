@@ -376,6 +376,7 @@ export type OarWorkerInputRequest = z.infer<typeof oarWorkerInputRequestSchema>;
 
 export const streamWriteCheckpointRequestSchema = z.object({
   sessionId: recordId,
+  runEpoch: z.number().int().positive(),
   globalSeq: z.number().int().positive(),
   viewKind: z.enum(['coordinator', 'worker']),
   state: z.unknown(),
