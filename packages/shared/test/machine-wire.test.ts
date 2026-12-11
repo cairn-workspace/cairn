@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { machineStreamEventSchema } from '../src/index.js';
+import { machineStreamEventSchema, oarWorkerDispatchRequestSchema } from '../src/index.js';
 
 describe('OAR worker control machine wire events', () => {
   test('abort and dispose frames parse with session, epoch, and optional reason', () => {
@@ -76,6 +76,13 @@ describe('OAR worker control machine wire events', () => {
       clientMessageId: 'cm-ws-2',
     };
     expect(machineStreamEventSchema.parse(withNeither)).toEqual(withNeither);
+
+    const parsedWithCallerDirectory = machineStreamEventSchema.parse({
+      ...withNeither,
+      cwd: '/tmp/caller-controlled',
+    });
+    expect('cwd' in parsedWithCallerDirectory).toBe(false);
+    expect('cwd' in oarWorkerDispatchRequestSchema.shape).toBe(false);
 
     expect(
       machineStreamEventSchema.safeParse({

@@ -25,7 +25,6 @@ import {
   latestAutomationRun,
   markAutomationRunStarted,
   markAutomationRunWakeFailed,
-  resolveProjectRepoCwd,
 } from './automation-pipeline.js';
 import { releaseBlockedSteps } from './blockers.js';
 import {
@@ -159,26 +158,6 @@ const INPUT_ACCEPTING_OAR_WORKER_STATUSES = new Set([
 ]);
 
 const BUSY_OAR_WORKER_STATUSES = new Set([...INPUT_ACCEPTING_OAR_WORKER_STATUSES, 'stopping']);
-
-function resolveScheduleOarCwd(
-  projectRow: {
-    id: string;
-    name: string;
-    teamId: string;
-    localPath: string | null;
-    repoKind: string | null;
-    repoName: string | null;
-  },
-  reposDir: string | undefined,
-  workspacesDir: string | undefined,
-): string {
-  const cwd = resolveProjectRepoCwd(projectRow, reposDir, workspacesDir);
-  if (cwd !== null) return cwd;
-  throw new HttpError(
-    409,
-    `Project ${projectRow.name} (${projectRow.id}) has no localPath or hosted repository workspace for scheduled OAR dispatch.`,
-  );
-}
 
 export interface SchedulerOptions {
   tickMs: number;
@@ -455,13 +434,11 @@ export function createScheduler(
         .run();
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
-      const cwd = resolveScheduleOarCwd(projectRow, deps.reposDir, wsDir);
       const profile = profileForStep(deps.db, todoRow, 'session');
       const targetMachineId =
         todoRow.routeOverride?.machineId ?? profile?.machineId ?? worker?.machineId ?? undefined;
       const dispatched = await dispatchOarWorker(oar, {
         prompt,
-        cwd,
         ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
         clientMessageId: `schedule-${row.id}-${now}`,
         projectId: row.projectId,

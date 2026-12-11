@@ -113,7 +113,6 @@ describe('dispatch_task', () => {
         sessionId: body.workerSessionId,
         runtime: 'antigravity',
         prompt: 'Run uname -a and report the machine specs.',
-        cwd: '/tmp',
         runEpoch: 1,
         clientMessageId: 'dispatch-client-1',
         secretNames: [],
@@ -177,7 +176,7 @@ describe('dispatch_task', () => {
     expect(watches).toEqual([]);
   });
 
-  test('a direct call defaults to the research project, /tmp, and the info deliverable', async () => {
+  test('a direct call defaults to the research project, runner scratch, and the info deliverable', async () => {
     const s = bootServer({ authToken: 'owner-token-dispatch-task' });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'dispatch-default-runner' });
@@ -191,10 +190,11 @@ describe('dispatch_task', () => {
 
     expect(body.projectId).toBe(`research-${s.team.id}`);
     expect(todoRows(s)[0]).toMatchObject({ projectId: `research-${s.team.id}`, output: 'info' });
-    expect((events[0] as { cwd: string }).cwd).toBe('/tmp');
+    expect('cwd' in ((events[0] ?? {}) as Record<string, unknown>)).toBe(false);
+    expect('workspace' in ((events[0] ?? {}) as Record<string, unknown>)).toBe(false);
   });
 
-  test('a local project provides the default cwd and a code deliverable', async () => {
+  test('a local project provides a worktree workspace and a code deliverable', async () => {
     const s = bootServer({ authToken: 'owner-token-dispatch-task' });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'dispatch-local-runner' });
@@ -219,7 +219,13 @@ describe('dispatch_task', () => {
 
     expect(body.projectId).toBe('proj-dispatch-local');
     expect(todoRows(s)[0]).toMatchObject({ projectId: 'proj-dispatch-local', output: 'code' });
-    expect((events[0] as { cwd: string }).cwd).toBe('/srv/local-checkout');
+    expect((events[0] as Record<string, unknown>).workspace).toEqual({
+      repoKind: 'local',
+      projectId: 'proj-dispatch-local',
+      localPath: '/srv/local-checkout',
+      baseBranch: null,
+    });
+    expect('cwd' in ((events[0] ?? {}) as Record<string, unknown>)).toBe(false);
   });
 
   test('retrying with the same clientMessageId reuses the task and the worker session', async () => {

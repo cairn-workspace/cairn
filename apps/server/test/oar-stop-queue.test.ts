@@ -584,7 +584,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
     }
   });
 
-  test('restart of a github project without localPath uses a safe cwd and records dispatch metadata', async () => {
+  test('restart of a github project without localPath uses runner scratch and records dispatch metadata', async () => {
     const s = bootServer();
     const oldBuildId = 'build-restart-github-no-local-path';
     const task = insertOarTask(s, {
@@ -624,10 +624,12 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           (item as { type?: unknown }).type === 'oar.worker',
       );
       expect(event?.sessionId).toBe(newBuildId);
-      expect(event?.cwd).not.toBe('/');
+      expect('cwd' in (event ?? {})).toBe(false);
+      expect('workspace' in (event ?? {})).toBe(false);
       const metadata = oarStreamStoreOf(s.ctx).readSessionMetadata(newBuildId);
       expect(metadata).not.toBeNull();
-      expect(metadata?.cwd).toBe(event?.cwd);
+      expect(metadata?.projectId).toBe(task.projectId);
+      expect('cwd' in (metadata ?? {})).toBe(false);
     } finally {
       task.release();
       s.dispose();

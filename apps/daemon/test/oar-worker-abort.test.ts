@@ -35,10 +35,13 @@ const DISPATCH: MachineOarWorkerEvent = {
   sessionId: 'session-1',
   runtime: 'antigravity',
   prompt: 'Inspect the repository',
-  cwd: '/tmp/project',
   runEpoch: 1,
   clientMessageId: 'client-1',
 };
+
+function withPreparedCwd<T extends object>(input: T) {
+  return { ...input, cwd: '/tmp/project' };
+}
 
 function acceptedControlOutcome(sessionId: string, id: string): ControlOutcome {
   const request: RequestRecord = {
@@ -229,7 +232,7 @@ function createRunningWorker(
       retryMaxMs: 0,
       sleep: async () => {},
     },
-    runSession: (input, options) => runOarWorkerSession(input, options),
+    runSession: (input, options) => runOarWorkerSession(withPreparedCwd(input), options),
   });
   const handler = createOarWorkerStreamEventHandler({ dispatcher });
   return { session, statuses, errors, dispatcher, handler };

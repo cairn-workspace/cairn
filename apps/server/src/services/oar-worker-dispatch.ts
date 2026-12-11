@@ -119,8 +119,7 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 }
 
 /** Owner dispatch may scope a worker to a project; instructions travel append-only. */
-export type OarWorkerDispatchInput = Omit<OarWorkerDispatchRequest, 'cwd'> & {
-  cwd?: string | undefined;
+export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   projectId?: string;
   parentChiefThreadId?: string | null;
   runtime?: HarnessRuntime;
@@ -253,7 +252,6 @@ function recordDispatchMetadata(
   input: {
     sessionId: string;
     prompt: string;
-    cwd?: string | undefined;
     workspace?: OarWorkerWorkspace | undefined;
     projectId: string | null;
     model?: string | undefined;
@@ -275,7 +273,6 @@ function recordDispatchMetadata(
   try {
     deps.store.writeSessionMetadata(input.sessionId, {
       prompt: input.prompt,
-      ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       projectId: input.projectId,
       ...(input.model !== undefined ? { model: input.model } : {}),
@@ -316,22 +313,60 @@ const UI_PROTOTYPE_WORKER_NOTE = [
   'When delivering a standalone self-contained HTML prototype via `attach_file`, size it for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.',
 ].join(' ');
 
-function usableCwd(cwd: string | null | undefined): string | undefined {
-  if (cwd === null || cwd === undefined) return undefined;
-  const trimmed = cwd.trim();
-  return trimmed === '' || posix.resolve(trimmed) === '/' ? undefined : cwd;
+function usableLocalPath(path: string | null | undefined): string | undefined {
+  if (path === null || path === undefined) return undefined;
+  const trimmed = path.trim();
+  return trimmed === '' || posix.resolve(trimmed) === '/' ? undefined : path;
 }
 
-export function resolveOarWorkerCwd(
-  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+export type OarWorkerPlacement =
+  | { kind: 'repo-worktree'; workspace: OarWorkerWorkspace }
+  | { kind: 'scratch' };
+
+/**
+ * The single server-side placement decision for a worker session. A recorded
+ * workspace wins so follow-up epochs resume where the session started; a local
+ * project otherwise gets a runner-prepared worktree, and everything else is
+ * runner-owned per-session scratch.
+ */
+export function resolveOarWorkerPlacement(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
   input: {
     sessionId: string;
-    cwd?: string | undefined;
+    projectId: string | null;
   },
-): string | undefined {
-  const explicit = usableCwd(input.cwd);
-  if (explicit !== undefined) return explicit;
-  return usableCwd(deps.store.readSessionMetadata(input.sessionId)?.cwd);
+): OarWorkerPlacement {
+  const metadata = deps.store.readSessionMetadata(input.sessionId);
+  if (metadata?.workspace !== undefined) {
+    return { kind: 'repo-worktree', workspace: metadata.workspace };
+  }
+  if (metadata !== null) return { kind: 'scratch' };
+  const projectId = input.projectId;
+  if (projectId !== null) {
+    const projectRow = deps.db
+      .select({
+        repoKind: project.repoKind,
+        localPath: project.localPath,
+        baseBranch: project.baseBranch,
+      })
+      .from(project)
+      .where(eq(project.id, projectId))
+      .get();
+    const localPath = usableLocalPath(projectRow?.localPath);
+    if (projectRow?.repoKind === 'local' && localPath !== undefined) {
+      const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
+      return {
+        kind: 'repo-worktree',
+        workspace: {
+          repoKind: 'local',
+          projectId,
+          localPath,
+          baseBranch,
+        },
+      };
+    }
+  }
+  return { kind: 'scratch' };
 }
 
 export function buildOarWorkerEvent(
@@ -342,7 +377,6 @@ export function buildOarWorkerEvent(
     runEpoch: number;
     clientMessageId: string;
     prompt: string;
-    cwd?: string | undefined;
     projectId: string | null;
     model?: string | undefined;
     accountId?: string | undefined;
@@ -361,10 +395,15 @@ export function buildOarWorkerEvent(
       : 'model' in input || 'accountId' in input
         ? { model: input.model, accountId: input.accountId }
         : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
+  const placement = resolveOarWorkerPlacement(deps, {
+    sessionId: input.sessionId,
+    projectId: input.projectId,
+  });
+  const projectId = input.projectId;
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
     agentId: null,
-    projectId: input.projectId,
+    projectId,
   });
   const baseAppendPrompt = promptContext.appendSystemPrompt;
   const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(input.prompt)
@@ -372,7 +411,7 @@ export function buildOarWorkerEvent(
       ? UI_PROTOTYPE_WORKER_NOTE
       : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
     : baseAppendPrompt;
-  const grantedEnv = workerDispatchEnv(deps.db, deps.secretBox, row.teamId, input.projectId);
+  const grantedEnv = workerDispatchEnv(deps.db, deps.secretBox, row.teamId, projectId);
   const piEnv =
     input.runtime === 'pi'
       ? syncCoordinatorPiAgentDir({
@@ -384,50 +423,26 @@ export function buildOarWorkerEvent(
       : undefined;
   const env =
     piEnv !== undefined || grantedEnv !== undefined ? { ...piEnv, ...grantedEnv } : undefined;
-  const explicitCwd = input.cwd;
-  let workspace: OarWorkerWorkspace | undefined;
-  if (explicitCwd === undefined && input.projectId !== null) {
-    const projectRow = deps.db
-      .select({
-        repoKind: project.repoKind,
-        localPath: project.localPath,
-        baseBranch: project.baseBranch,
-      })
-      .from(project)
-      .where(eq(project.id, input.projectId))
-      .get();
-    const localPath = usableCwd(projectRow?.localPath);
-    if (projectRow?.repoKind === 'local' && localPath !== undefined) {
-      const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
-      workspace = {
-        repoKind: 'local',
-        projectId: input.projectId,
-        localPath,
-        baseBranch,
-      };
-    }
-  }
+  const workspace = placement.kind === 'repo-worktree' ? placement.workspace : undefined;
   const event = machineOarWorkerEventSchema.parse({
     type: 'oar.worker',
     sessionId: input.sessionId,
     runtime: input.runtime,
     prompt: input.prompt,
-    ...(explicitCwd !== undefined ? { cwd: explicitCwd } : {}),
     ...(workspace !== undefined ? { workspace } : {}),
     runEpoch: input.runEpoch,
     clientMessageId: input.clientMessageId,
     ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
     ...(env !== undefined ? { env } : {}),
-    secretNames: workerDispatchSecretNames(deps.db, row.teamId, input.projectId),
+    secretNames: workerDispatchSecretNames(deps.db, row.teamId, projectId),
     ...(resolved.model !== undefined ? { model: resolved.model } : {}),
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
   });
   recordDispatchMetadata(deps, {
     sessionId: input.sessionId,
     prompt: input.prompt,
-    ...(explicitCwd !== undefined ? { cwd: explicitCwd } : {}),
     ...(workspace !== undefined ? { workspace } : {}),
-    projectId: input.projectId,
+    projectId,
     model: resolved.model,
     accountId: resolved.accountId,
     appendSystemPrompt,
@@ -437,7 +452,10 @@ export function buildOarWorkerEvent(
   return event;
 }
 
-export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWorkerDispatchInput) {
+export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
+  deps: OarWorkerDispatchDeps,
+  body: T,
+) {
   const dispatch = await coalesceClientMessage(
     deps.db,
     `oar-worker-dispatch:${deps.teamId}`,
@@ -477,7 +495,6 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
         runEpoch: row.runEpoch,
         clientMessageId: requestId,
         prompt: body.prompt,
-        ...(body.cwd !== undefined ? { cwd: body.cwd } : {}),
         projectId,
         model: route.model,
         accountId: route.accountId,

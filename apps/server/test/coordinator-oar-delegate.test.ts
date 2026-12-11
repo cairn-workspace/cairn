@@ -110,7 +110,6 @@ describe('Coordinator single-task delegation to OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          cwd: '/tmp/project',
           runEpoch: 1,
           clientMessageId: 'client-1',
           secretNames: [],

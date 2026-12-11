@@ -26,7 +26,7 @@ import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinato
 import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
 import { handoffOarSession } from '../src/services/oar-session-handoff.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
+import { buildOarWorkerEvent, dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -76,18 +76,17 @@ async function dispatchToConnectedMachine(s: TestServer, machineId: string) {
 }
 
 describe('OAR worker dispatch', () => {
-  test('machine wire schemas accept an antigravity worker dispatch event and status update', () => {
-    expect(
-      machineStreamEventSchema.safeParse({
-        type: 'oar.worker',
-        sessionId: 'session-1',
-        runtime: 'antigravity',
-        prompt: 'Inspect the repository',
-        cwd: '/tmp/project',
-        runEpoch: 1,
-        clientMessageId: 'client-1',
-      }).success,
-    ).toBe(true);
+  test('machine wire schemas accept an antigravity worker dispatch event without retaining a caller directory', () => {
+    const parsedWorker = machineStreamEventSchema.parse({
+      type: 'oar.worker',
+      sessionId: 'session-1',
+      runtime: 'antigravity',
+      prompt: 'Inspect the repository',
+      cwd: '/tmp/project',
+      runEpoch: 1,
+      clientMessageId: 'client-1',
+    });
+    expect('cwd' in parsedWorker).toBe(false);
     expect(
       machineOarSessionStatusBodySchema.safeParse({
         sessionId: 'session-1',
@@ -136,7 +135,6 @@ describe('OAR worker dispatch', () => {
           sessionId: body.session.id,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          cwd: '/tmp/project',
           runEpoch: 1,
           clientMessageId: 'client-1',
           secretNames: [],
@@ -509,7 +507,6 @@ describe('OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          cwd: '/tmp/project',
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
           secretNames: [],
@@ -866,7 +863,7 @@ describe('OAR worker dispatch', () => {
     }
   });
 
-  test('dispatchOarWorker sends workspace without cwd for local project, neither for non-local project without cwd, and cwd only when explicit', async () => {
+  test('dispatchOarWorker sends workspace without cwd for local project, neither for non-local projects, and ignores a caller directory', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'runner-ws-1' });
@@ -920,7 +917,7 @@ describe('OAR worker dispatch', () => {
       });
       expect('cwd' in (localEvent ?? {})).toBe(false);
       const localMeta = oarStreamStoreOf(s.ctx).readSessionMetadata(localRes.workerSessionId);
-      expect(localMeta?.cwd).toBeUndefined();
+      expect('cwd' in (localMeta ?? {})).toBe(false);
       expect(localMeta?.workspace).toEqual({
         repoKind: 'local',
         projectId: localProjectId,
@@ -940,20 +937,102 @@ describe('OAR worker dispatch', () => {
       expect('cwd' in (ghEvent ?? {})).toBe(false);
       expect('workspace' in (ghEvent ?? {})).toBe(false);
 
-      // 3. Explicit cwd -> cwd only, no workspace
+      // 3. A caller-supplied directory is ignored; the local project still decides placement.
       await dispatchOarWorker(deps, {
         machineId,
         projectId: localProjectId,
-        prompt: 'Explicit path override',
+        prompt: 'Ignored path override',
         cwd: '/explicit/dir',
         clientMessageId: 'ws-explicit-1',
       });
       const explicitEvent = events.at(-1);
-      expect(explicitEvent?.cwd).toBe('/explicit/dir');
-      expect('workspace' in (explicitEvent ?? {})).toBe(false);
+      expect('cwd' in (explicitEvent ?? {})).toBe(false);
+      expect(explicitEvent?.workspace).toEqual({
+        repoKind: 'local',
+        projectId: localProjectId,
+        localPath: '/repos/local-app',
+        baseBranch: 'main',
+      });
     } finally {
       release();
     }
+  });
+
+  test('a no-project session stays in scratch when later caller input carries a local projectId', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-scratch-stable' });
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+    const localProjectId = 'proj-linked-local-stable';
+    s.db
+      .insert(projectTable)
+      .values({
+        id: localProjectId,
+        teamId: s.team.id,
+        name: 'Linked Local Repo',
+        repoKind: 'local',
+        localPath: '/repos/linked-app',
+        baseBranch: 'main',
+      })
+      .run();
+
+    const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+      machineId,
+      prompt: 'Start with no project',
+      clientMessageId: 'scratch-stable-1',
+    });
+
+    const second = buildOarWorkerEvent(oarWorkerDispatchOf(s.ctx), {
+      sessionId: dispatched.workerSessionId,
+      runtime: 'antigravity',
+      prompt: 'Follow up with a stale project link',
+      runEpoch: 2,
+      clientMessageId: 'scratch-stable-2',
+      projectId: localProjectId,
+    });
+    const third = buildOarWorkerEvent(oarWorkerDispatchOf(s.ctx), {
+      sessionId: dispatched.workerSessionId,
+      runtime: 'antigravity',
+      prompt: 'Follow up again',
+      runEpoch: 3,
+      clientMessageId: 'scratch-stable-3',
+      projectId: localProjectId,
+    });
+
+    expect('workspace' in second).toBe(false);
+    expect('workspace' in third).toBe(false);
+    expect(oarStreamStoreOf(s.ctx).readSessionMetadata(dispatched.workerSessionId)?.projectId).toBe(
+      localProjectId,
+    );
+  });
+
+  test('Coordinator dispatch_task and steer_task schemas do not expose a caller directory', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const store = oarStreamStoreOf(s.ctx);
+    const coordSession = await store.createSession({
+      teamId: s.team.id,
+      kind: 'coordinator',
+      runtime: 'pi',
+    });
+    const tools = buildCoordinatorMcpTools({
+      db: s.db,
+      store,
+      machineHub: s.machineHub,
+      secretBox: s.secretBox,
+      teamId: s.team.id,
+      sessionId: coordSession.id,
+      attachmentsDir: s.attachmentsDir,
+    });
+    const schemaProperties = (name: string) =>
+      (
+        (tools.find((tool) => tool.name === name)?.inputSchema ?? {}) as {
+          properties?: Record<string, unknown>;
+        }
+      ).properties ?? {};
+    expect(schemaProperties('dispatch_task')).not.toHaveProperty('cwd');
+    expect(schemaProperties('steer_task')).not.toHaveProperty('cwd');
   });
 
   test('Coordinator dispatch_task and steer_task follow-up send workspace (never scratch cwd), and handoff succeeds with recorded workspace', async () => {
@@ -1017,7 +1096,13 @@ describe('OAR worker dispatch', () => {
       });
       expect('cwd' in (dispatchEvent ?? {})).toBe(false);
 
-      // 2. steer_task follow-up on finished worker -> re-sends workspace with same sessionId
+      // 2. steer_task follow-up on finished worker -> reuses the workspace recorded at dispatch,
+      // even when the project row is later edited to point somewhere else.
+      s.db
+        .update(projectTable)
+        .set({ localPath: '/repos/coord-app-moved' })
+        .where(eq(projectTable.id, localProjectId))
+        .run();
       await store.updateSessionStatus({
         sessionId: dispatched.workerSessionId,
         status: 'completed',

@@ -39,6 +39,7 @@ async function rejectComputerCall(
 import {
   type OarWorkerAdapterOptions,
   OarWorkerControl,
+  type OarWorkerRunInput,
   type OarWorkerRunResult,
   runOarWorkerSession,
 } from './worker-adapter.js';
@@ -47,7 +48,7 @@ const DEFAULT_STREAM_BACKOFF_MS = 1_000;
 const DEFAULT_STREAM_BACKOFF_CAP_MS = 30_000;
 
 export type OarWorkerSessionRunner = (
-  input: MachineOarWorkerEvent,
+  input: OarWorkerRunInput,
   options: OarWorkerAdapterOptions,
 ) => Promise<OarWorkerRunResult>;
 

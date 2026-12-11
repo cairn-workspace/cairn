@@ -258,7 +258,6 @@ export type StreamCreateSessionResponse = z.infer<typeof streamCreateSessionResp
 export const oarWorkerDispatchRequestSchema = z.object({
   machineId: recordId.optional(),
   prompt: z.string().min(1).max(100_000),
-  cwd: z.string().min(1).max(4096),
   clientMessageId: z.string().min(1).max(200).optional(),
 });
 export type OarWorkerDispatchRequest = z.infer<typeof oarWorkerDispatchRequestSchema>;

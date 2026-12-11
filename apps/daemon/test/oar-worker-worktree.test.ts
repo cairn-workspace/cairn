@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { MachineOarWorkerEvent } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
+import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -54,7 +54,7 @@ async function runFramesThroughRunner(
   frames: readonly Record<string, unknown>[],
   opts: { expectInvocations: number; expectFailedStatusCount?: number },
 ): Promise<{
-  receivedEvents: MachineOarWorkerEvent[];
+  receivedEvents: OarWorkerRunInput[];
   statusBodies: Array<Record<string, unknown>>;
 }> {
   const paths = statePaths(home, workspacesRoot);
@@ -65,7 +65,7 @@ async function runFramesThroughRunner(
     serverUrl: 'http://127.0.0.1:1',
   });
 
-  const receivedEvents: MachineOarWorkerEvent[] = [];
+  const receivedEvents: OarWorkerRunInput[] = [];
   const statusBodies: Array<Record<string, unknown>> = [];
   const ac = new AbortController();
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -292,7 +292,7 @@ describe('OAR worker runner worktree preparation', () => {
     expect(statusAfter).toBe(statusBefore);
   });
 
-  test('creates a per-session directory when neither cwd nor workspace is provided and passes explicit cwd through unchanged', async () => {
+  test('creates per-session scratch directories and cannot be redirected by a wire-supplied cwd', async () => {
     const noRepoSession = '01a0b880-3333-7000-8000-000000000003';
     const explicitSession = '01a0b880-4444-7000-8000-000000000004';
 
@@ -327,7 +327,10 @@ describe('OAR worker runner worktree preparation', () => {
     expect(existsSync(expectedSessionDir)).toBe(true);
     expect('workspace' in (noRepoEvent ?? {})).toBe(false);
 
-    expect(explicitEvent?.cwd).toBe('/some/path');
+    const expectedExplicitDir = join(workspacesRoot, explicitSession);
+    expect(explicitEvent?.cwd).toBe(expectedExplicitDir);
+    expect(explicitEvent?.cwd).not.toBe('/some/path');
+    expect(existsSync(expectedExplicitDir)).toBe(true);
     expect('workspace' in (explicitEvent ?? {})).toBe(false);
   });
 

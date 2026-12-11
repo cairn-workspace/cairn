@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import {
   archOf,
   type MachineCapabilities,
-  type MachineOarWorkerEvent,
   type MachineWorkspaceDisk,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
@@ -28,7 +27,7 @@ import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from './runtime/oar/presence-capabilities.js';
-import { runOarWorkerSession } from './runtime/oar/worker-adapter.js';
+import { type OarWorkerRunInput, runOarWorkerSession } from './runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamHandle,
   type OarWorkerMachineStreamOptions,
@@ -446,7 +445,7 @@ export async function connectOarMachineRunner(
     activeSessionIds.add(event.sessionId);
     try {
       const { workspace, ...eventWithoutWorkspace } = event;
-      let resolvedEvent: MachineOarWorkerEvent;
+      let resolvedEvent: OarWorkerRunInput;
       if (workspace !== undefined) {
         try {
           const prepared = await workspaces.prepare({
@@ -468,8 +467,6 @@ export async function connectOarMachineRunner(
           await ctx.reportStatus({ sessionId: event.sessionId, status: 'failed' });
           return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
         }
-      } else if (event.cwd !== undefined) {
-        resolvedEvent = event;
       } else {
         const sessionDir = join(options.paths.workspacesDir, event.sessionId);
         mkdirSync(sessionDir, { recursive: true });

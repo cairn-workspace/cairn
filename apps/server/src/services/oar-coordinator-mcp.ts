@@ -40,7 +40,6 @@ import {
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
-  resolveOarWorkerCwd,
   resolveOarWorkerRunner,
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
@@ -449,7 +448,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         properties: {
           title: { type: 'string' },
           prompt: { type: 'string' },
-          cwd: { type: 'string' },
           projectId: { type: 'string' },
           machineId: {
             type: 'string',
@@ -465,14 +463,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const prompt = str(args, 'prompt');
         if (!prompt) throw new HttpError(400, 'dispatch_task requires prompt');
         const title = str(args, 'title');
-        const cwd = str(args, 'cwd');
         const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
         const machineId = str(args, 'machineId');
         const clientMessageId = str(args, 'clientMessageId');
         const startedAt = nowMs();
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt,
-          ...(cwd !== undefined ? { cwd } : {}),
           parentChiefThreadId: deps.threadId ?? null,
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
@@ -549,7 +545,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           sessionId: { type: 'string' },
           text: { type: 'string' },
           clientMessageId: { type: 'string' },
-          cwd: { type: 'string' },
         },
         required: ['sessionId', 'text'],
         additionalProperties: false,
@@ -592,15 +587,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
                 .get()
             : undefined;
         const projectId = meta?.projectId ?? linkedTodo?.projectId ?? null;
-        const cwd = resolveOarWorkerCwd(deps, {
-          sessionId: targetSessionId,
-          ...(str(args, 'cwd') !== undefined ? { cwd: str(args, 'cwd') } : {}),
-        });
         const event = buildOarWorkerEvent(dispatchDeps, {
           sessionId: row.id,
           runtime: row.runtime,
           prompt: text,
-          ...(cwd !== undefined ? { cwd } : {}),
           runEpoch: nextEpoch,
           clientMessageId: clientMessageId ?? `steer-followup-${row.id}-${nextEpoch}`,
           projectId,

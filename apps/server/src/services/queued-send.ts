@@ -15,7 +15,6 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
   buildOarWorkerEvent,
   type OarWorkerDispatchDeps,
-  resolveOarWorkerCwd,
   resolveWorkerRoute,
   runnersInProtocolWindow,
 } from './oar-worker-dispatch.js';
@@ -331,14 +330,10 @@ export function dispatchOarWorkerSession(
       .where(eq(session.id, input.sessionId))
       .run();
   }
-  const cwd = resolveOarWorkerCwd(dispatchDeps, {
-    sessionId: input.sessionId,
-  });
   const event = buildOarWorkerEvent(dispatchDeps, {
     sessionId: input.sessionId,
     runtime,
     prompt: input.prompt,
-    ...(cwd !== undefined ? { cwd } : {}),
     runEpoch,
     clientMessageId: dispatchClientMessageId,
     projectId: input.projectId,

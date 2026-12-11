@@ -1,4 +1,5 @@
 import {
+  type MachineStreamEvent,
   type ScheduleRecord,
   scheduleRecordSchema,
   type TodoRecord,
@@ -6,7 +7,11 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { session as sessionTable, todo as todoTable } from '../src/db/schema.js';
+import {
+  project as projectTable,
+  session as sessionTable,
+  todo as todoTable,
+} from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createScheduler } from '../src/services/scheduler.js';
@@ -282,6 +287,40 @@ describe('periodic-slot nextRunAt (cron tz-aware; the hourly/daily/weekly enum w
 });
 
 describe('scheduled thread continuation', () => {
+  test('a local project schedule fire dispatches a runner worktree instead of the project path', async () => {
+    const s = await withTodo();
+    s.db
+      .update(projectTable)
+      .set({ repoKind: 'local', localPath: '/tmp/cairn-schedule-test', baseBranch: 'main' })
+      .where(eq(projectTable.id, s.projectId))
+      .run();
+    const frames: MachineStreamEvent[] = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, s.machineId, (event) => {
+      frames.push(event);
+    });
+    try {
+      await req(s.app, 'POST', '/api/schedules', {
+        todoId: s.todoDoc.id,
+        kind: 'once',
+        at: new Date('2026-09-23T00:00:00+08:00').getTime(),
+        tz: TZ,
+      });
+      await s.scheduler.tick();
+      const workerEvent = frames.find((event) => event.type === 'oar.worker') as
+        | Record<string, unknown>
+        | undefined;
+      expect(workerEvent?.workspace).toEqual({
+        repoKind: 'local',
+        projectId: s.projectId,
+        localPath: '/tmp/cairn-schedule-test',
+        baseBranch: 'main',
+      });
+      expect('cwd' in (workerEvent ?? {})).toBe(false);
+    } finally {
+      release();
+    }
+  });
+
   test('a once schedule retains its completed run without scheduling another wake', async () => {
     const s = await withTodo();
     const at = new Date('2026-09-23T00:00:00+08:00').getTime();

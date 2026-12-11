@@ -12,7 +12,7 @@ import type {
 import { describe, expect, test, vi } from 'vitest';
 import { MachineClient } from '../src/machine-client.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
-import type { OarWorkerRunResult } from '../src/runtime/oar/worker-adapter.js';
+import type { OarWorkerRunInput, OarWorkerRunResult } from '../src/runtime/oar/worker-adapter.js';
 import {
   createOarWorkerStreamEventHandler,
   normalizeOarComputerCall,
@@ -28,7 +28,6 @@ const DISPATCH: MachineOarWorkerEvent = {
   sessionId: 'session-1',
   runtime: 'antigravity',
   prompt: 'Inspect the repository',
-  cwd: '/tmp/project',
   runEpoch: 1,
   clientMessageId: 'client-1',
 };
@@ -396,7 +395,7 @@ describe('OAR worker stream dispatcher', () => {
       lastGlobalSeq: input.records.at(-1)?.oarSeq ?? 0,
     }));
     const reportStatus = vi.fn(async (_input: MachineOarSessionStatusBody) => ({}));
-    const runs: MachineOarWorkerEvent[] = [];
+    const runs: OarWorkerRunInput[] = [];
     const dispatcher = new OarWorkerSessionDispatcher({
       append,
       reportStatus,
@@ -420,7 +419,6 @@ describe('OAR worker stream dispatcher', () => {
     expect(runs[0]).toMatchObject({
       sessionId: DISPATCH.sessionId,
       prompt: DISPATCH.prompt,
-      cwd: DISPATCH.cwd,
       runEpoch: DISPATCH.runEpoch,
       clientMessageId: DISPATCH.clientMessageId,
     });

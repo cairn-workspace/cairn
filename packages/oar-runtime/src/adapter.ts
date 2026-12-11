@@ -296,6 +296,7 @@ export function createOarWorkerLifecycle(
 
 export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'> & {
   readonly runtime?: HarnessRuntime;
+  readonly cwd?: string;
 };
 
 export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Promise<unknown>;

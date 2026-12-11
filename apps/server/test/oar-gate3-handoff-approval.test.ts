@@ -411,7 +411,7 @@ describe('Gate 3: workspace handoff', () => {
     };
     expect(mockInput.goal).toContain('Ship the export fix');
     expect(mockInput.tail).toContain('assistant: Export written to out/report.csv');
-    expect(mockInput.diffStat).toContain('notes.md');
+    expect(mockInput.diffStat).toBe('(diff unavailable: the worktree lives on the runner)');
     expect(mockInput.rateLimitLine).toContain('usage limit reached');
     // Briefs never carry the raw secret.
     expect(body.brief).not.toContain(SECRET);
@@ -421,8 +421,8 @@ describe('Gate 3: workspace handoff', () => {
     expect(dispatches[0]).toMatchObject({
       sessionId,
       runEpoch: 2,
-      cwd: workspace,
     });
+    expect('cwd' in (dispatches[0] ?? {})).toBe(false);
     expect(dispatches[0]?.clientMessageId).toBe(`oar-handoff-${sessionId}-2`);
     // The workspace directory stayed untouched on disk.
     expect(workspaceEntries(workspace)).toEqual(entriesBefore);
@@ -471,7 +471,7 @@ describe('Gate 3: workspace handoff', () => {
     expect(body.summaryKind).toBe('deterministic');
     expect(body.brief).toContain('Task goal: Ship the export fix');
     expect(body.brief).toContain('assistant: Export written to out/report.csv');
-    expect(body.brief).toContain('notes.md');
+    expect(body.brief).toContain('(diff unavailable: the worktree lives on the runner)');
     expect(body.brief).toContain('usage limit reached');
     // The store redacts at append and the brief redacts again: no raw secret.
     expect(body.brief).not.toContain(SECRET);
@@ -479,7 +479,8 @@ describe('Gate 3: workspace handoff', () => {
 
     const dispatches = handoffDispatches(events, sessionId);
     expect(dispatches).toHaveLength(1);
-    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2, cwd: workspace });
+    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2 });
+    expect('cwd' in (dispatches[0] ?? {})).toBe(false);
     expect(String(dispatches[0]?.prompt)).toBe(body.brief);
   });
 
@@ -558,7 +559,8 @@ describe('Gate 3: workspace handoff', () => {
     expect(handoffDispatches(eventsA, sessionId)).toHaveLength(0);
     const dispatches = handoffDispatches(eventsB, sessionId);
     expect(dispatches).toHaveLength(1);
-    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2, cwd: workspace });
+    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2 });
+    expect('cwd' in (dispatches[0] ?? {})).toBe(false);
 
     // The resumed epoch streams back from the new runner.
     await markStatus(s, tokenB, sessionId, 'completed');
@@ -626,7 +628,6 @@ describe('Gate 3: deterministic fallback section balance', () => {
   test('a giant diff or tool result cannot starve the goal, steps, or error evidence', () => {
     const facts: HandoffFacts = {
       goal: 'Ship the export fix before Friday',
-      cwd: '/tmp/workspace',
       stepLines: [
         `assistant: wrote out/report.csv ${'padding '.repeat(4_000)}`,
         'tool shell: export finished, 0 rows failed',

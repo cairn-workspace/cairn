@@ -444,7 +444,6 @@ export const machineOarWorkerEventSchema = z.object({
   sessionId: recordId,
   runtime: harnessRuntimeSchema,
   prompt: oarWorkerDispatchRequestSchema.shape.prompt,
-  cwd: oarWorkerDispatchRequestSchema.shape.cwd.optional(),
   workspace: oarWorkerWorkspaceSchema.optional(),
   runEpoch: z.number().int().positive(),
   clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,

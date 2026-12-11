@@ -41,10 +41,13 @@ const DISPATCH: MachineOarWorkerEvent = {
   sessionId: 'session-1',
   runtime: 'antigravity',
   prompt: 'Inspect the repository',
-  cwd: '/tmp/project',
   runEpoch: 1,
   clientMessageId: 'client-root',
 };
+
+function withPreparedCwd<T extends object>(input: T) {
+  return { ...input, cwd: '/tmp/project' };
+}
 
 const COMPLETED = {
   status: 'completed' as const,
@@ -370,7 +373,7 @@ describe('OAR worker input correctness', () => {
     const inputs = new OarWorkerInputQueue();
 
     let runSettled = false;
-    const run = runOarWorkerSession(DISPATCH, {
+    const run = runOarWorkerSession(withPreparedCwd(DISPATCH), {
       ...adapterOptions(harness),
       inputs,
     }).finally(() => {
@@ -419,7 +422,7 @@ describe('OAR worker input correctness', () => {
     const harness = createHarness();
     const inputs = new OarWorkerInputQueue();
 
-    const run = runOarWorkerSession(DISPATCH, {
+    const run = runOarWorkerSession(withPreparedCwd(DISPATCH), {
       ...adapterOptions(harness),
       inputs,
     });
@@ -468,7 +471,7 @@ describe('OAR worker input correctness', () => {
       },
       runSession: (input, options) => {
         liveInputs = options.inputs;
-        return runOarWorkerSession(input, options);
+        return runOarWorkerSession(withPreparedCwd(input), options);
       },
     });
 

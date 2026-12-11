@@ -614,7 +614,6 @@ describe('dispatch metadata', () => {
       },
       {
         prompt: 'Fix the bug',
-        cwd: '/tmp/project',
         clientMessageId: 'client-1',
         projectId: 'project-1',
       },
@@ -623,7 +622,6 @@ describe('dispatch metadata', () => {
     const metadata = w.store.readSessionMetadata(response.workerSessionId);
     expect(metadata).toMatchObject({
       prompt: 'Fix the bug',
-      cwd: '/tmp/project',
       projectId: 'project-1',
       appendSystemPrompt: {
         present: true,
@@ -637,6 +635,7 @@ describe('dispatch metadata', () => {
         name: 'Demo',
       },
     });
+    expect('cwd' in (metadata ?? {})).toBe(false);
     expect(metadata?.appendSystemPrompt?.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(metadata?.appendSystemPrompt?.chars).toBeGreaterThan(0);
     const event = sent[0] as { appendSystemPrompt?: string };
