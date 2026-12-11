@@ -290,6 +290,21 @@ test('a finished one-time schedule shows its last run and offers no pause or res
   await expect(items).toHaveText([/Run now/, /Edit/, /Delete/]);
 });
 
+test('a fire skipped as past due or still running reads as words, never the raw status', async ({ page }) => {
+  await setup(page, { lastRunStatus: 'skipped_expired' });
+  const run = {
+    id: 'run-1', scheduleId: 'schedule-1', teamId: 't1', threadId: null, triggerKind: 'schedule',
+    triggerKey: null, status: 'skipped_running', precheckExitCode: null, precheckOutput: null,
+    tokensUsed: 0, causedByAutomationId: null, error: null, sessionId: null,
+    createdAt: NOW - 3_600_000, startedAt: null, finishedAt: null,
+  };
+  await page.route('**/api/schedules/schedule-1/runs**', (route) => route.fulfill({ json: [run] }));
+  await open(page);
+  await expect(editor(page).getByTestId('schedule-popover-runs')).toContainText('Skipped, past due');
+  await expect(editor(page).getByRole('region', { name: 'Recent runs' })).toContainText('Skipped, still running');
+  await expect(editor(page)).not.toContainText('skipped_');
+});
+
 test('the project schedule row opens the editor before opening its thread', async ({ page }) => {
   await setup(page);
   await openProjectSchedules(page);

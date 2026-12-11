@@ -13,6 +13,8 @@ export const EN: Record<string, string> = {
   已因人工接管暂停: 'Paused by human takeover',
   已因连续失败暂停: 'Paused after failures',
   过滤未命中: 'Filter did not match',
+  已过期跳过: 'Skipped, past due',
+  '仍在运行，已跳过': 'Skipped, still running',
   预检未通过: 'Preflight did not pass',
   等待超时: 'Wait timed out',
   '{count} 个 token': '{count#1 token|# tokens}',
