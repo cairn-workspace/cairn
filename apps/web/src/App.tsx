@@ -4,9 +4,10 @@ import {
   matchRoutes,
   Navigate,
   type RouteObject,
-  RouterProvider,
   useLocation,
 } from 'react-router';
+// The react-dom provider honours a navigation's `flushSync`, which a URL that pairs with a store change needs.
+import { RouterProvider } from 'react-router/dom';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
 import { useSidePanelOpen } from './board/app-sidebar.js';
 import { useNarrow, usePanelDocked } from './board/use-narrow.js';

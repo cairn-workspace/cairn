@@ -61,6 +61,20 @@ test('a sent attachment is a 122px card with its type icon that opens the artifa
   await expect(page).not.toHaveURL(/artifact=/);
 });
 
+test('Back pressed right after opening an attachment closes the artifact panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/app?scenario=chief-files');
+  const card = page.getByTestId('chief-sent-attachment');
+  const panel = page.getByTestId('artifact-panel');
+  for (let round = 0; round < 5; round += 1) {
+    await card.getByRole('button', { name: 'test.txt', exact: true }).click();
+    await expect(panel).toBeVisible();
+    await page.goBack();
+    await expect(page).not.toHaveURL(/artifact=/);
+    await expect(panel).toHaveCount(0);
+  }
+});
+
 test('the artifact panel deep-links, copies the text, downloads with the name and closes', async ({
   page,
   context,

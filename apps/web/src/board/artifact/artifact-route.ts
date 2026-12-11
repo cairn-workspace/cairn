@@ -92,9 +92,11 @@ export function useArtifactPanel(projectId?: string | null): ArtifactPanelState 
         nextParams.set(PANE_PARAM, fallbackPane);
       }
       const search = nextParams.toString();
+      // The panel store changes at once, so its URL commits with it: a Back that lands before a deferred URL render
+      // would otherwise return to the old URL with the store still open.
       navigate(
         { pathname: location.pathname, search: search === '' ? '' : `?${search}` },
-        { replace, state },
+        { replace, state, flushSync: true },
       );
     },
     [navigate, location.pathname, location.search],
