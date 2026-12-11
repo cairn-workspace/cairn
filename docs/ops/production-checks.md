@@ -59,6 +59,15 @@ Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `gr
 
 Keep screenshots and verification output in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.
 
+## Gate 2 resilience real-run check (isolated stack only)
+
+`scripts/ops/gate2-real-run.mjs` verifies the Gate 2 invariants on an isolated scratch stack (its own `CAIRN_HOME` and ephemeral loopback port; it refuses port `8787` and `~/.cairn-server`): server `SIGKILL` + restart, runner `SIGSTOP`/`SIGCONT` past the 45 s grace, and runner kill + restart. It exits nonzero on any non-contiguous `globalSeq`, duplicate `(runEpoch, oarSeq)`, torn JSONL line, session stuck `active`/`opening`/`stopping`, or leftover descendant process under the isolated home. Keep `--out` logs outside git.
+
+```sh
+node scripts/ops/gate2-real-run.mjs --out /tmp/gate2-logs
+node scripts/ops/gate2-real-run.mjs --audit-only --home /tmp/cairn-isolated-home
+```
+
 ## Related
 
 - Agent-passage commands: `.agents/skills/verify-cairn/features/agent-passages.md`.
