@@ -333,8 +333,10 @@ describe('backup covers OAR stream JSONL', () => {
           streamsDir,
           now: () => 3000,
         });
-        const restoredSession = restoredStore.requireSession(session.id);
-        expect(restoredSession.runEpoch).toBe(2);
+        const restoredRow = restored.sqlite
+          .prepare('SELECT runEpoch FROM session WHERE id = ?')
+          .get(session.id) as { runEpoch: number } | undefined;
+        expect(restoredRow?.runEpoch).toBe(2);
 
         // Runner still on epoch 1 with watermark 6 gets distinct stale_run_epoch (not a gap 409).
         await expect(
