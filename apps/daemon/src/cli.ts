@@ -453,13 +453,9 @@ export function foregroundRunnerOptions(
       },
     },
     probeCapabilities:
-<<<<<<< HEAD
-      input.probeCapabilities ?? createOarPresenceCapabilitiesCollector({ signal: input.signal }),
-    machineTools,
-=======
       input.probeCapabilities ??
       createOarPresenceCapabilitiesCollector({ signal: input.signal, acp: acpRuntime }),
->>>>>>> f6b6e59a0 (feat(oar): route runtime acp through the worker runtime factory)
+    machineTools,
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
