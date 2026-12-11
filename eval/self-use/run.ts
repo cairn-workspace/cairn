@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { EVAL_SCENARIOS } from '../../scripts/ops/self-use-eval-section.mjs';
 import { runScenarioTrials, type ScenarioRun } from './classify.js';
 import {
-  anthropicCanaryProbe,
+  canaryProbeForRun,
   HarnessInfraError,
   HarnessRefusal,
   isEntryPoint,
@@ -316,7 +316,7 @@ export async function executeRun(
   for (const name of plan.scenarios) runners.set(name, await deps.runner(name));
   const canary =
     deps.canary === undefined
-      ? await runCanary({ probe: anthropicCanaryProbe(deps.apiKey) }, startedAt)
+      ? await runCanary({ probe: canaryProbeForRun(deps.apiKey) }, startedAt)
       : await deps.canary();
   if (canary !== null)
     return {

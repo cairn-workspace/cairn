@@ -37,8 +37,12 @@ import {
   HarnessRefusal,
   harnessAuthoredStrings,
   installShellClockShim,
+  OPENCODE_GO_BASE_URL,
+  OPENCODE_GO_MODEL,
+  openAiCompatibleCanaryProbe,
   openStack,
   priceCalls,
+  providerSpecForModel,
   readCredential,
   redact,
   runCanary,
@@ -236,8 +240,18 @@ describe('the Coordinator model override', () => {
     });
   });
 
-  it('refuses anything that is not a claude model id', () => {
-    expect(() => assignedModels({ [COORDINATOR_MODEL_ENV]: 'gpt-5' })).toThrow(
+  it('accepts an OpenCode Go free model and runs the whole eval on it', () => {
+    expect(assignedModels({ [COORDINATOR_MODEL_ENV]: 'iceman-contributor-free' })).toEqual({
+      coordinator: 'iceman-contributor-free',
+      task: 'iceman-contributor-free',
+    });
+  });
+
+  it('refuses anything that is not a model id', () => {
+    expect(() => assignedModels({ [COORDINATOR_MODEL_ENV]: 'bad model id' })).toThrow(
+      COORDINATOR_MODEL_ENV,
+    );
+    expect(() => assignedModels({ [COORDINATOR_MODEL_ENV]: '../evil' })).toThrow(
       COORDINATOR_MODEL_ENV,
     );
   });
@@ -255,6 +269,39 @@ describe('the Coordinator model override', () => {
       if (previous === undefined) delete process.env[COORDINATOR_MODEL_ENV];
       else process.env[COORDINATOR_MODEL_ENV] = previous;
     }
+  });
+});
+
+describe('OpenCode Go provider support', () => {
+  it('maps the free model to the OpenCode Go OpenAI-compatible provider', () => {
+    expect(providerSpecForModel(OPENCODE_GO_MODEL)).toEqual({
+      providerId: 'opencode-go',
+      label: 'OpenCode Go',
+      baseUrl: OPENCODE_GO_BASE_URL,
+      api: 'openai-completions',
+    });
+    expect(providerSpecForModel(SONNET).providerId).toBe('anthropic');
+  });
+
+  it('probes an OpenAI-compatible model with a bearer chat-completions request', async () => {
+    const calls: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
+    const probe = openAiCompatibleCanaryProbe(OPENCODE_GO_BASE_URL, 'k_test', (async (
+      url: string,
+      init?: RequestInit,
+    ) => {
+      calls.push({
+        url,
+        headers: init?.headers as Record<string, string>,
+        body: String(init?.body),
+      });
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch);
+    const result = await probe(OPENCODE_GO_MODEL);
+    expect(result).toEqual({ model: OPENCODE_GO_MODEL, status: 200 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(`${OPENCODE_GO_BASE_URL}/chat/completions`);
+    expect(calls[0]?.headers.authorization).toBe('Bearer k_test');
+    expect(JSON.parse(calls[0]?.body ?? '{}').model).toBe(OPENCODE_GO_MODEL);
   });
 });
 

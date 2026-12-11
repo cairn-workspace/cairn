@@ -57,6 +57,40 @@ export const PROVIDER_ID = 'anthropic';
 export const CREDENTIAL_ENV = 'SELF_USE_ANTHROPIC_API_KEY';
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 
+export const OPENCODE_GO_PROVIDER_ID = 'opencode-go';
+export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
+export const OPENCODE_GO_MODEL = 'iceman-contributor-free';
+
+export interface ProviderSpec {
+  providerId: string;
+  label: string;
+  baseUrl: string;
+  api: 'anthropic-messages' | 'openai-completions';
+  authHeader?: boolean;
+}
+
+export function providerSpecForModel(model: string): ProviderSpec {
+  if (model === OPENCODE_GO_MODEL) {
+    return {
+      providerId: OPENCODE_GO_PROVIDER_ID,
+      label: 'OpenCode Go',
+      baseUrl: OPENCODE_GO_BASE_URL,
+      api: 'openai-completions',
+    };
+  }
+  return {
+    providerId: PROVIDER_ID,
+    label: 'Anthropic',
+    baseUrl: ANTHROPIC_BASE_URL,
+    api: 'anthropic-messages',
+    authHeader: PROVIDER_PRESET_DEFAULTS[PROVIDER_ID]?.authHeader,
+  };
+}
+
+export function providerSpecForRun(env: NodeJS.ProcessEnv = process.env): ProviderSpec {
+  return providerSpecForModel(assignedModels(env).coordinator);
+}
+
 export class HarnessRefusal extends Error {
   override readonly name = 'HarnessRefusal';
 }
@@ -326,7 +360,7 @@ export async function startProviderTap(
 
 /** Dollar cost of tapped calls at the catalog prices (per million tokens). */
 export function priceCalls(calls: readonly TappedProviderCall[]): number {
-  const models = PROVIDER_PRESET_DEFAULTS[PROVIDER_ID]?.models ?? [];
+  const models = Object.values(PROVIDER_PRESET_DEFAULTS).flatMap((preset) => preset.models);
   let usd = 0;
   for (const call of calls) {
     const cost = models.find((m) => m.id === call.model)?.cost;
@@ -453,6 +487,41 @@ export function anthropicCanaryProbe(apiKey: string, fetchImpl: typeof fetch = f
   };
 }
 
+export function openAiCompatibleCanaryProbe(
+  baseUrl: string,
+  apiKey: string,
+  fetchImpl: typeof fetch = fetch,
+) {
+  return async (model: string): Promise<CanaryProbe> => {
+    try {
+      const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 1,
+          messages: [{ role: 'user', content: 'Reply with one character.' }],
+        }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      await response.text();
+      return { model, status: response.status };
+    } catch {
+      return { model, status: null };
+    }
+  };
+}
+
+export function canaryProbeForRun(apiKey: string, env: NodeJS.ProcessEnv = process.env) {
+  const provider = providerSpecForRun(env);
+  if (provider.api === 'openai-completions')
+    return openAiCompatibleCanaryProbe(provider.baseUrl, apiKey);
+  return anthropicCanaryProbe(apiKey);
+}
+
 export interface StackSpec {
   apiKey: string;
   requestProject?: string;
@@ -469,9 +538,10 @@ export function harnessAuthoredStrings(
   env: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
   const models = assignedModels(env);
+  const provider = providerSpecForModel(models.coordinator);
   return {
-    providerId: PROVIDER_ID,
-    providerLabel: AUTHORED_LABELS.providerLabel,
+    providerId: provider.providerId,
+    providerLabel: provider.label,
     tempPrefix: AUTHORED_LABELS.tempPrefix,
     coordinatorModel: models.coordinator,
     taskModel: models.task,
@@ -572,6 +642,7 @@ export async function openStack(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<SelfUseStack> {
   const models = assignedModels(env);
+  const provider = providerSpecForRun(env);
   assertBlinded(harnessAuthoredStrings({}, env));
   const homeDir = mkdtempSync(join(tmpdir(), AUTHORED_LABELS.tempPrefix));
   const sub = (name: string) => {
@@ -589,7 +660,7 @@ export async function openStack(
   const clock = installVirtualClock({ onAdvance: shellClock.setOffset });
   try {
     assertIsolatedStack({ homeDir }, env);
-    tap = await startProviderTap(ANTHROPIC_BASE_URL);
+    tap = await startProviderTap(provider.baseUrl);
     s = bootServer({
       homeDir: sub('home'),
       dataDir: sub('data'),
@@ -601,26 +672,26 @@ export async function openStack(
     const teamId = s.team.id;
     insertMachine(s);
     seedDefaultRouting(s.db);
-    const preset = PROVIDER_PRESET_DEFAULTS[PROVIDER_ID];
+    const preset = PROVIDER_PRESET_DEFAULTS[provider.providerId];
     const entries = [...new Set(Object.values(models))].map((id) => {
       const known = preset?.models.find((m) => m.id === id);
       return known ?? { id, name: id };
     });
     await api(s, 'POST', `/api/teams/${teamId}/providers`, {
-      providerId: PROVIDER_ID,
-      label: AUTHORED_LABELS.providerLabel,
+      providerId: provider.providerId,
+      label: provider.label,
       baseUrl: tap.baseUrl,
-      api: 'anthropic-messages',
-      ...(preset?.authHeader === undefined ? {} : { authHeader: preset.authHeader }),
+      api: provider.api,
+      ...(provider.authHeader === undefined ? {} : { authHeader: provider.authHeader }),
       apiKey: spec.apiKey,
       models: entries,
     });
     await api(s, 'PATCH', `/api/teams/${teamId}/routing-rules/coordinator`, {
-      provider: PROVIDER_ID,
+      provider: provider.providerId,
       modelId: models.coordinator,
     });
     await api(s, 'PATCH', `/api/teams/${teamId}/routing-rules/session`, {
-      provider: PROVIDER_ID,
+      provider: provider.providerId,
       modelId: models.task,
     });
     coordinator = startCoordinator({

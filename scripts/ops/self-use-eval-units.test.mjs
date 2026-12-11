@@ -81,9 +81,9 @@ test('the weekly unit applies whitelist systemd hardening and wraps ExecStart in
   );
 });
 
-test('srt settings template allows only api.anthropic.com with allowAllUnixSockets disabled and write paths', () => {
+test('srt settings template allows the Anthropic and OpenCode model hosts with unix sockets disabled and write paths', () => {
   const settings = JSON.parse(readFileSync(srtSettingsPath, 'utf8'));
-  assert.deepEqual(settings.network.allowedDomains, ['api.anthropic.com']);
+  assert.deepEqual(settings.network.allowedDomains, ['api.anthropic.com', 'opencode.ai']);
   assert.deepEqual(settings.network.deniedDomains, []);
   assert.equal(settings.network.allowAllUnixSockets, false);
   assert.equal('allowAllUnixSockets' in settings, false);
@@ -232,4 +232,123 @@ test('eval-checkout.sh is executable and installer sets up checkout, srt, and se
   );
   assert.match(installer, /self-use-srt-settings\.json/);
   assert.match(installer, /\$HOME\/cairn-eval\/srt-settings\.json/);
+});
+
+function installerFixture(t) {
+  const root = makeTestTempDir('install-self-use-eval-');
+  t.after(() => releaseTestTempDir(root));
+  const home = join(root, 'home');
+  const source = join(root, 'source');
+  const bin = join(root, 'bin');
+  const log = join(root, 'installer-calls.log');
+  const deployedShaFile = join(root, 'DEPLOYED_SHA');
+  mkdirSync(join(home, '.config', 'cairn'), { recursive: true });
+  mkdirSync(source, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(home, '.config', 'cairn', 'self-use-acceptance.env'),
+    'SELF_USE_ANTHROPIC_API_KEY=fixture\n',
+  );
+  writeFileSync(log, '');
+  execFileSync('git', ['init', '--quiet', '-b', 'main', source]);
+  writeFileSync(join(source, 'package.json'), '{"type":"module"}\n');
+  git(source, ['add', 'package.json']);
+  git(source, ['commit', '--quiet', '-m', 'fixture']);
+  const sha = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['checkout', '--quiet', '-b', 'integration/local']);
+  writeFileSync(deployedShaFile, `${sha}\n`);
+
+  const executable = (name, text) => {
+    const path = join(bin, name);
+    writeFileSync(path, text);
+    chmodSync(path, 0o755);
+  };
+  executable('systemctl', '#!/bin/sh\nprintf \'systemctl %s\\n\' "$*" >> "$INSTALL_LOG"\n');
+  executable(
+    'pnpm',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax, not a JS template
+    '#!/bin/sh\nprintf \'pnpm %s\\n\' "$*" >> "$INSTALL_LOG"\nexit "${FAKE_PNPM_STATUS:-0}"\n',
+  );
+  executable(
+    'npm',
+    `#!/bin/sh
+printf 'npm %s\\n' "$*" >> "$INSTALL_LOG"
+prefix=
+prev=
+for arg in "$@"; do
+  if [ "$prev" = --prefix ]; then prefix=$arg; fi
+  prev=$arg
+done
+[ -n "$prefix" ] || exit 1
+mkdir -p "$prefix/node_modules/.bin"
+printf '#!/bin/sh\\nexit 0\\n' > "$prefix/node_modules/.bin/srt"
+chmod +x "$prefix/node_modules/.bin/srt"
+`,
+  );
+
+  const env = {
+    ...process.env,
+    HOME: home,
+    PATH: `${bin}:${process.env.PATH}`,
+    INSTALL_LOG: log,
+    CAIRN_LOCAL_REPO: source,
+    CAIRN_DEPLOYED_SHA_FILE: deployedShaFile,
+  };
+  return { root, home, source, bin, log, sha, env };
+}
+
+function runInstaller(fixture, extraEnv = {}) {
+  return spawnSync(installerPath, [], {
+    env: { ...fixture.env, ...extraEnv },
+    encoding: 'utf8',
+  });
+}
+
+function assertInstallerFiles(fixture) {
+  for (const name of [
+    'cairn-self-use-checkout.service',
+    'cairn-self-use-weekly.service',
+    'cairn-self-use-weekly.timer',
+  ]) {
+    assert.equal(
+      readFileSync(join(fixture.home, '.config', 'systemd', 'user', name), 'utf8'),
+      unit(name),
+      `${name} must be installed from the current template`,
+    );
+  }
+  const settingsPath = join(fixture.home, 'cairn-eval', 'srt-settings.json');
+  assert.equal(existsSync(settingsPath), true, 'srt-settings.json must exist');
+  const rendered = readFileSync(settingsPath, 'utf8');
+  assert.equal(rendered.includes('$HOME'), false);
+  const settings = JSON.parse(rendered);
+  assert.deepEqual(settings.network.allowedDomains, ['api.anthropic.com', 'opencode.ai']);
+  assert.equal(
+    settings.filesystem.allowWrite.includes(join(fixture.home, 'cairn-eval', 'work')),
+    true,
+  );
+}
+
+test('installer actually installs updated units, settings, checkout and srt in a fresh home', (t) => {
+  const fixture = installerFixture(t);
+  const result = runInstaller(fixture);
+  assert.equal(result.status, 0, result.stderr);
+  assertInstallerFiles(fixture);
+  assert.equal(
+    existsSync(join(fixture.home, 'cairn-eval', 'srt', 'node_modules', '.bin', 'srt')),
+    true,
+  );
+  assert.equal(git(join(fixture.home, 'cairn-eval', 'repo'), ['rev-parse', 'HEAD']), fixture.sha);
+  const calls = readFileSync(fixture.log, 'utf8');
+  assert.match(calls, /systemctl --user daemon-reload/);
+  assert.match(calls, /systemctl --user enable --now/);
+  assert.match(calls, /npm install --prefix/);
+  assert.match(calls, /pnpm --dir/);
+});
+
+test('installer still leaves updated units and settings behind when dependency installation fails', (t) => {
+  const fixture = installerFixture(t);
+  const result = runInstaller(fixture, { FAKE_PNPM_STATUS: '1' });
+  assert.notEqual(result.status, 0);
+  assertInstallerFiles(fixture);
+  assert.match(readFileSync(fixture.log, 'utf8'), /systemctl --user daemon-reload/);
 });

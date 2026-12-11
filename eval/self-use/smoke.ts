@@ -1,7 +1,7 @@
 import { assignedModels, classifyTrial, type TrialOutcome } from './classify.js';
 import {
-  anthropicCanaryProbe,
   askCoordinator,
+  canaryProbeForRun,
   HarnessInfraError,
   openStack,
   priceCalls,
@@ -18,7 +18,7 @@ async function main(): Promise<number> {
   let apiKey = '';
   try {
     apiKey = readCredential();
-    const canary = await runCanary({ probe: anthropicCanaryProbe(apiKey) }, startedAt);
+    const canary = await runCanary({ probe: canaryProbeForRun(apiKey) }, startedAt);
     if (canary !== null) {
       console.log(JSON.stringify(runResultSchema.parse(canary)));
       return 2;
