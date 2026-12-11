@@ -651,6 +651,10 @@ export class OarCoordinatorSupervisor {
           if (event.kind === 'text_delta') {
             assistantText += event.text;
             this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
+          } else if (event.kind === 'reasoning') {
+            if (event.content.kind === 'text') {
+              this.deps.convHub?.publishThinkingDelta(managed.threadId, event.content.text);
+            }
           } else if (event.kind === 'usage') {
             this.recordCoordinatorUsage(managed, input, event.usage);
           } else if (event.kind === 'turn_ended') {
