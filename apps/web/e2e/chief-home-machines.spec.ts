@@ -49,7 +49,7 @@ test('the frame shows each remote screen state: live with 接管, asleep with �
   await page.clock.setFixedTime(MIDDAY_IN_BEIJING);
   await page.goto(`${COMPUTERS}&machine=cc-live`);
   await expect(screen(page)).toHaveAttribute('data-state', 'live');
-  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('studio-linux 的屏幕');
+  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('studio-linux');
   await expect(panel(page).getByRole('img', { name: 'studio-linux 的屏幕' })).toBeVisible();
   await expect(panel(page).getByTestId('machine-take-over')).toHaveText('接管');
   await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'true');

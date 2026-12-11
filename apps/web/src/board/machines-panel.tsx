@@ -1,6 +1,5 @@
 import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { Maximize2, Minimize2 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../api/auth.js';
@@ -8,7 +7,6 @@ import { useApiMutations, useComputers, useHereMachine } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
 import { EmptyState } from '../components/empty-state.js';
-import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -22,7 +20,7 @@ import { useI18n } from '../i18n/provider.js';
 import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
 import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
-import { BrowserControls, BrowserPane, useBrowserPane } from './browser-pane.js';
+import { BrowserAction, BrowserPane, BrowserStatus, useBrowserPane } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
 import {
   DesktopSetup,
@@ -139,7 +137,8 @@ function useCardLine({
       kind: 'wait',
       node: <span data-testid="machine-screen-note">{t('需要你登录')}</span>,
     };
-  if (computer?.state === 'starting') return { kind: 'quiet', node: t('正在启动') };
+  // The frame says 正在连接 for the same fact (C1).
+  if (computer?.state === 'starting') return { kind: 'quiet', node: t('正在连接') };
   const activity = computer?.activity ?? null;
   if (activity === null || !activity.inUse) return null;
   const linkCls =
@@ -170,8 +169,7 @@ const LINE_INK: Record<CardLine['kind'], string> = {
   quiet: 'text-content-secondary',
 };
 
-// The selected runner's one-line status in the control row above its frame: who is using it, a login it waits on, or a
-// failure.
+// The selected runner's one-line status in its name row: who is using it, a login it waits on, or a failure.
 function RunnerLine({
   machine,
   computer,
@@ -503,12 +501,6 @@ export function ComputersTab({
       selected.id === undefined
         ? null
         : `${settingsHref('machines')}?${new URLSearchParams({ machine: selected.id })}`;
-    const caption =
-      state === 'browser'
-        ? t('Coordinator 的浏览器')
-        : state === 'not-streamed' || isDesktopSetupState(state)
-          ? name
-          : t('{name} 的屏幕', { name });
     const terminalOpen = terminalFor === key;
     // 接管 pauses the Coordinator on this computer so the user can act on it: offered while the screen is live, and
     // whenever the computer waits on the user (a login) while its runner is online, stream or not.
@@ -524,82 +516,60 @@ export function ComputersTab({
           data-state={state}
           className="m-0 flex min-w-0 flex-col gap-1"
         >
-          <figcaption className="flex h-8 items-center gap-1">
+          {/* The name row: the runner's name on the left; its controls and … on the right. The status line is the
+              first to give way: it shows whole or not at all (a line that does not fit wraps out of the one-line
+              slot), and the name truncates only after it. */}
+          <figcaption
+            data-testid="computer-name-row"
+            className="flex h-8 items-center gap-1 pointer-coarse:h-12"
+          >
             <span
               data-testid="computer-screen-caption"
-              className={cn(DRAWER_SECTION_LABEL, 'min-w-0 flex-1 truncate')}
+              className={cn(DRAWER_SECTION_LABEL, 'min-w-0 truncate')}
             >
-              {caption}
+              {name}
             </span>
-            {state === 'browser' && (
-              <IconTooltip
-                label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
-                side="bottom"
-                trigger={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    data-testid="browser-expand-wide"
-                    aria-pressed={wide}
-                    aria-label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
-                    onClick={onToggleWide}
-                    className={PANE_ICON_BTN}
+            <span aria-hidden="true" className="min-w-0 flex-1 basis-0" />
+            <span data-testid="computer-controls" className="contents">
+              {browser !== null && (
+                <span data-testid="computer-view" className="flex flex-none">
+                  <SegmentedTabs
+                    value={view}
+                    label={t('桌面或浏览器')}
+                    onChange={pickView}
+                    options={[
+                      { value: 'desktop', label: t('桌面'), testId: 'computer-view-desktop' },
+                      { value: 'browser', label: t('浏览器'), testId: 'computer-view-browser' },
+                    ]}
                   />
-                }
+                </span>
+              )}
+              <span
+                data-testid="computer-status"
+                className="flex h-8 min-w-0 shrink-[1000] flex-wrap justify-end overflow-hidden pl-2"
               >
-                {wide ? (
-                  <Minimize2 aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
-                ) : (
-                  <Maximize2 aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
-                )}
-              </IconTooltip>
-            )}
-            <MachineMenu
-              name={name}
-              machineSettings={machineSettings}
-              onRename={selected.id === undefined ? null : () => setRenaming(true)}
-              terminalOpen={terminalOpen}
-              onTerminal={() => setTerminalFor(terminalOpen ? null : key)}
-            />
-          </figcaption>
-          <div
-            data-testid="computer-controls"
-            className="flex h-11 flex-none items-center gap-3 pl-3 pointer-coarse:h-12"
-          >
-            {browser !== null && (
-              <span data-testid="computer-view" className="flex flex-none">
-                <SegmentedTabs
-                  value={view}
-                  label={t('桌面或浏览器')}
-                  onChange={pickView}
-                  options={[
-                    { value: 'desktop', label: t('桌面'), testId: 'computer-view-desktop' },
-                    { value: 'browser', label: t('浏览器'), testId: 'computer-view-browser' },
-                  ]}
-                />
-              </span>
-            )}
-            {state === 'browser' ? (
-              <BrowserControls pane={browserPane} />
-            ) : (
-              <>
-                {takeover && (state === 'live' || screen.held || control.failed) ? (
-                  <span className="min-w-0 flex-1 truncate text-ui text-content-secondary">
+                <span aria-hidden="true" className="h-8 w-0" />
+                {state === 'browser' ? (
+                  <BrowserStatus pane={browserPane} />
+                ) : takeover && (state === 'live' || screen.held || control.failed) ? (
+                  <span className="flex h-8 items-center text-ui whitespace-nowrap text-content-secondary">
                     {screenControlStatus(control, screen.held, t)}
                   </span>
                 ) : (
-                  <span className="flex min-w-0 flex-1">
-                    {state !== 'offline' && (
-                      <RunnerLine
-                        machine={selected}
-                        computer={computer}
-                        controlFailed={control.failed}
-                        className="px-0"
-                      />
-                    )}
-                  </span>
+                  state !== 'offline' && (
+                    <RunnerLine
+                      machine={selected}
+                      computer={computer}
+                      controlFailed={control.failed}
+                      className="px-0"
+                    />
+                  )
                 )}
-                {takeover && (
+              </span>
+              {state === 'browser' ? (
+                <BrowserAction pane={browserPane} />
+              ) : (
+                takeover && (
                   <Button
                     variant={screen.held ? 'primary' : 'secondary'}
                     size="sm"
@@ -610,12 +580,19 @@ export function ComputersTab({
                   >
                     {screen.held ? t('交还') : t('接管')}
                   </Button>
-                )}
-              </>
-            )}
-          </div>
+                )
+              )}
+            </span>
+            <MachineMenu
+              name={name}
+              machineSettings={machineSettings}
+              onRename={selected.id === undefined ? null : () => setRenaming(true)}
+              terminalOpen={terminalOpen}
+              onTerminal={() => setTerminalFor(terminalOpen ? null : key)}
+            />
+          </figcaption>
           {state === 'browser' ? (
-            <BrowserPane pane={browserPane} />
+            <BrowserPane pane={browserPane} wide={wide} onToggleWide={onToggleWide} />
           ) : (
             <ScreenFrame
               state={state}

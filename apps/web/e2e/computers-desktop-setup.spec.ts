@@ -354,8 +354,8 @@ test('a runner whose browser sits idle opens on 桌面', async ({ page }) => {
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
 });
 
-// One control row above the frame, the same height in every state (12-11): the runner list never moves.
-test('the runner list holds its place whichever runner is selected and whatever state it is in', async ({
+// The runner's name row carries its controls (12-11): no band opens above the frame and the runner list never moves.
+test('the runner list holds its place and no empty band opens above the frame, whichever runner is selected and whatever state it is in', async ({
   page,
 }) => {
   const machineComputer = (machineId: string, name: string, state: string, handoffReason: string | null) => ({
@@ -404,8 +404,18 @@ test('the runner list holds its place whichever runner is selected and whatever 
   const rows = panel(page).getByTestId('runner-row');
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   const top = async () => (await list.boundingBox())?.y;
+  // The frame sits right under the name row, one normal gap (4px) below it.
+  const band = () =>
+    screen(page).evaluate((figure) => {
+      const caption = figure.querySelector('figcaption')?.getBoundingClientRect();
+      const frame = figure
+        .querySelector('[data-testid="computer-screen-frame"], [data-testid="browser-pane-frame"]')
+        ?.getBoundingClientRect();
+      return caption === undefined || frame === undefined ? null : Math.round(frame.top - caption.bottom);
+    });
   const first = await top();
   expect(first).toBeDefined();
+  expect(await band(), 'an empty band sits above the first frame').toBe(4);
 
   for (const [name, state] of [
     ['Ians-Mac-mini', 'needs-permission'],
@@ -418,8 +428,8 @@ test('the runner list holds its place whichever runner is selected and whatever 
     await rows.filter({ hasText: name }).click();
     await expect(screen(page)).toHaveAttribute('data-state', state);
     expect(await top(), `the list moved when ${name} showed ${state}`).toBe(first);
+    expect(await band(), `an empty band sits above the frame when ${name} showed ${state}`).toBe(4);
   }
-  await expect(panel(page).getByTestId('computer-controls')).toHaveCount(1);
 
   // build-box finishes connecting while it is selected.
   await rows.filter({ hasText: 'build-box' }).click();
@@ -429,4 +439,71 @@ test('the runner list holds its place whichever runner is selected and whatever 
   );
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed', { timeout: 10_000 });
   expect(await top(), 'the list moved when build-box came online').toBe(first);
+  expect(await band(), 'an empty band sits above the frame when build-box came online').toBe(4);
+});
+
+// C1: one fact, one wording. A runner whose screen is still connecting says 正在连接 everywhere it says it.
+test('a connecting runner says 正在连接 in its status and in its frame, never 正在启动', async ({ page }) => {
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [runner('m-box', 'build-box', 'linux', { ready: true })],
+    },
+    (path, route, json) =>
+      path === '/api/computers' && route.request().method() === 'GET'
+        ? json({
+            computers: [
+              {
+                id: 'comp-m-box',
+                kind: 'machine',
+                scopeKey: 'machine:m-box',
+                state: 'starting',
+                controlHolder: 'none',
+                handoffReason: null,
+                machine: { id: 'm-box', name: 'build-box', online: true },
+                activity: null,
+              },
+            ],
+          })
+        : undefined,
+  );
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'connecting');
+  await expect(panel(page).getByTestId('machine-line')).toHaveText('正在连接');
+  await expect(panel(page).getByTestId('computer-screen-frame')).toContainText('正在连接');
+  await expect(panel(page)).not.toContainText('正在启动');
+});
+
+// At 390 the name row keeps the switch and the … menu whole; the status line gives way first and never shows cut.
+test('at 390 the name row keeps the switch and the menu whole and lets the status go first', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [runner('m-mini', 'Ians-Mac-mini-in-the-studio', 'darwin', { ready: true })],
+    },
+    (path, route, json) =>
+      path === '/api/computers' && route.request().method() === 'GET'
+        ? json({ computers: [agentBrowser('m-mini', 'Ians-Mac-mini-in-the-studio', true)] })
+        : undefined,
+  );
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  const row = await panel(page).getByTestId('computer-name-row').boundingBox();
+  const slot = await panel(page).getByTestId('computer-status').boundingBox();
+  const status = await panel(page).getByTestId('browser-pane-status').boundingBox();
+  for (const testId of ['computer-view', 'machine-menu']) {
+    const box = await panel(page).getByTestId(testId).boundingBox();
+    expect(box !== null && row !== null && box.x >= row.x && box.x + box.width <= row.x + row.width + 0.5, testId).toBe(true);
+  }
+  // The status is either whole inside its slot or wrapped out of it, never cut.
+  expect(slot).not.toBeNull();
+  expect(status).not.toBeNull();
+  const whole = status!.y < slot!.y + slot!.height && status!.width <= slot!.width + 0.5;
+  const out = status!.y >= slot!.y + slot!.height;
+  expect(whole || out).toBe(true);
 });

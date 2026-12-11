@@ -1,7 +1,18 @@
 import { AGENT_BROWSER_IDLE_HANDBACK_MS, type ComputerRecord } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { ArrowLeft, ArrowRight, Globe, Lock, Plus, RotateCw, Search, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Globe,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Plus,
+  RotateCw,
+  Search,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
@@ -301,15 +312,20 @@ export function useBrowserPane() {
 
 export type BrowserPaneState = ReturnType<typeof useBrowserPane>;
 
-// The browser's status and 接管/交还, for the control row above the frame. A narrow window cannot take over, so the
-// line says where to do it instead.
-export function BrowserControls({ pane }: { pane: BrowserPaneState }) {
+// The browser's one-line status, for the runner's name row. A narrow window cannot take over, so the line says
+// where to do it instead.
+export function BrowserStatus({ pane }: { pane: BrowserPaneState }) {
   const { t } = useI18n();
   const { control, canTakeOver, online, held, waiting, closed } = pane;
   const elsewhere = !canTakeOver && online && !held && !closed && !waiting && !control.failed;
   const line = elsewhere ? t('在桌面端或更宽的窗口里接管') : pane.statusLine;
   return (
-    <>
+    <span
+      data-testid="browser-pane-status"
+      data-held={held ? 'true' : 'false'}
+      title={line}
+      className="flex h-8 items-center gap-2 text-ui whitespace-nowrap text-content-secondary"
+    >
       {waiting && online && (
         <span
           aria-hidden="true"
@@ -317,29 +333,29 @@ export function BrowserControls({ pane }: { pane: BrowserPaneState }) {
           className="size-1.5 flex-none rounded-full bg-(--card-button)"
         />
       )}
-      <span
-        data-testid="browser-pane-status"
-        data-held={held ? 'true' : 'false'}
-        title={line}
-        className="min-w-0 flex-1 truncate text-ui text-content-secondary"
-      >
-        {line}
-      </span>
-      {(held || (!closed && canTakeOver) || !online) && (
-        <Button
-          type="button"
-          size="sm"
-          variant={held || waiting ? 'primary' : 'secondary'}
-          data-testid="browser-pane-control"
-          data-held={held ? 'true' : 'false'}
-          disabled={!online || control.busy || (!held && !canTakeOver)}
-          className="flex-none px-3 pointer-coarse:h-11 pointer-coarse:px-4"
-          onClick={held ? control.giveBack : control.take}
-        >
-          {held ? t('交还') : t('接管')}
-        </Button>
-      )}
-    </>
+      {line}
+    </span>
+  );
+}
+
+// 接管/交还 for the Coordinator's browser, in the runner's name row.
+export function BrowserAction({ pane }: { pane: BrowserPaneState }) {
+  const { t } = useI18n();
+  const { control, canTakeOver, online, held, waiting, closed } = pane;
+  if (!(held || (!closed && canTakeOver) || !online)) return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={held || waiting ? 'primary' : 'secondary'}
+      data-testid="browser-pane-control"
+      data-held={held ? 'true' : 'false'}
+      disabled={!online || control.busy || (!held && !canTakeOver)}
+      className="flex-none px-3 pointer-coarse:h-11 pointer-coarse:px-4"
+      onClick={held ? control.giveBack : control.take}
+    >
+      {held ? t('交还') : t('接管')}
+    </Button>
   );
 }
 
@@ -347,7 +363,15 @@ export function BrowserControls({ pane }: { pane: BrowserPaneState }) {
  * Coordinator's browser in the 电脑 tab's screen frame (plan S7): a 16:10 sheet inside the drawer sheet, the same box
  * as a desktop frame, holding the tab strip, the toolbar and the live page letterboxed under them.
  */
-export function BrowserPane({ pane }: { pane: BrowserPaneState }) {
+export function BrowserPane({
+  pane,
+  wide,
+  onToggleWide,
+}: {
+  pane: BrowserPaneState;
+  wide: boolean;
+  onToggleWide: () => void;
+}) {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
@@ -537,9 +561,26 @@ export function BrowserPane({ pane }: { pane: BrowserPaneState }) {
             className="h-full min-w-0 flex-1 truncate border-0 bg-transparent text-ui text-foreground outline-none placeholder:text-content-secondary"
           />
         </label>
-        <span className="max-w-32 truncate px-1 text-ui text-content-secondary">
-          {computer.machine.name}
-        </span>
+        <IconTooltip
+          label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
+          side="bottom"
+          trigger={
+            <button
+              type="button"
+              data-testid="browser-expand-wide"
+              aria-pressed={wide}
+              aria-label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
+              onClick={onToggleWide}
+              className={TOOLBAR_ICON_BTN}
+            />
+          }
+        >
+          {wide ? (
+            <Minimize2 className="size-3.5" aria-hidden />
+          ) : (
+            <Maximize2 className="size-3.5" aria-hidden />
+          )}
+        </IconTooltip>
       </form>
       <div
         data-testid="browser-pane-page"
