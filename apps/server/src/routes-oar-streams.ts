@@ -13,6 +13,7 @@ import {
   type StreamRecord,
   type StreamRecordInput,
   type StreamServerEvent,
+  type StreamViewCheckpoint,
   streamAppendRequestSchema,
   streamCreateSessionRequestSchema,
   streamCreateSessionResponseSchema,
@@ -316,6 +317,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       kind: body.kind,
       runtime: body.runtime,
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+      ...(body.checkpointEveryRecords !== undefined
+        ? { checkpointEveryRecords: body.checkpointEveryRecords }
+        : {}),
       machineId: runner.id,
     });
     return c.json(streamCreateSessionResponseSchema.parse({ session: created }));
@@ -843,7 +847,12 @@ export function createOarStreamRoutes(ctx: AppContext) {
       const sessionId = c.req.param('id');
       const row = sessionRow(ctx, sessionId);
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
-      const { afterSeq } = parseWith(oarSessionEventsQuerySchema, c.req.query(), 'query');
+      const { afterSeq, viewKind: requestedViewKind } = parseWith(
+        oarSessionEventsQuerySchema,
+        c.req.query(),
+        'query',
+      );
+      const viewKind = requestedViewKind ?? row.kind;
       const store = oarStreamStoreOf(ctx);
 
       return openSseStream(c, async (stream) => {
@@ -856,17 +865,40 @@ export function createOarStreamRoutes(ctx: AppContext) {
           { onOverflow: () => stream.abort() },
         );
 
+        const serializeCheckpointEvent = (checkpoint: StreamViewCheckpoint): string =>
+          JSON.stringify(
+            streamServerEventSchema.parse({
+              type: 'checkpoint',
+              sessionId,
+              checkpoint,
+            }),
+          );
+
         const send = (event: StreamServerEvent): void => {
-          if (event.type !== 'records') return;
-          const fresh = event.records.filter((record) => record.globalSeq > lastGlobalSeq);
-          if (fresh.length === 0) return;
-          lastGlobalSeq = Math.max(...fresh.map((record) => record.globalSeq));
+          if (event.type === 'records') {
+            const fresh = event.records.filter((record) => record.globalSeq > lastGlobalSeq);
+            if (fresh.length === 0) return;
+            lastGlobalSeq = Math.max(...fresh.map((record) => record.globalSeq));
+            const wire = streamServerEventSchema.parse({
+              type: 'records',
+              sessionId,
+              records: fresh,
+            });
+            conn.send({ data: JSON.stringify(wire), id: String(lastGlobalSeq) });
+            return;
+          }
+          if (event.type === 'checkpoint') {
+            if (event.checkpoint.viewKind !== viewKind) return;
+            conn.send({ data: serializeCheckpointEvent(event.checkpoint) });
+            return;
+          }
           const wire = streamServerEventSchema.parse({
-            type: 'records',
+            type: 'gap',
             sessionId,
-            records: fresh,
+            afterSeq: event.afterSeq,
+            expectedSeq: event.expectedSeq,
           });
-          conn.send({ data: JSON.stringify(wire), id: String(lastGlobalSeq) });
+          conn.send({ data: JSON.stringify(wire) });
         };
 
         const unsubscribe = store.subscribe(sessionId, (event) => {
@@ -895,13 +927,15 @@ export function createOarStreamRoutes(ctx: AppContext) {
         });
         try {
           let cursor = afterSeq;
+          let replayCheckpoint: StreamViewCheckpoint | null = null;
           for (;;) {
             const page = await store.read({
               sessionId,
-              viewKind: row.kind,
+              viewKind,
               afterSeq: cursor,
               limit: 1000,
             });
+            if (page.checkpoint !== null) replayCheckpoint = page.checkpoint;
             if (overflowed || page.records.length === 0) break;
             send({ type: 'records', sessionId, records: page.records });
             const max = Math.max(...page.records.map((record) => record.globalSeq));
@@ -910,9 +944,29 @@ export function createOarStreamRoutes(ctx: AppContext) {
             if (page.records.length < 1000) break;
           }
           if (!overflowed) {
+            let sentReplayCheckpointSeq = 0;
+            let sentReplayCheckpointWire: string | null = null;
+            if (
+              replayCheckpoint !== null &&
+              replayCheckpoint.viewKind === viewKind &&
+              replayCheckpoint.globalSeq > afterSeq
+            ) {
+              sentReplayCheckpointSeq = replayCheckpoint.globalSeq;
+              sentReplayCheckpointWire = serializeCheckpointEvent(replayCheckpoint);
+              conn.send({ data: sentReplayCheckpointWire });
+            }
             replaying = false;
             for (const event of buffered) {
               if (overflowed) break;
+              if (
+                event.type === 'checkpoint' &&
+                event.checkpoint.viewKind === viewKind &&
+                sentReplayCheckpointWire !== null &&
+                (event.checkpoint.globalSeq < sentReplayCheckpointSeq ||
+                  serializeCheckpointEvent(event.checkpoint) === sentReplayCheckpointWire)
+              ) {
+                continue;
+              }
               send(event);
             }
             await held;

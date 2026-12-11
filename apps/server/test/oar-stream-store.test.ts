@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { streamServerEventSchema, streamViewCheckpointSchema } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
@@ -18,6 +19,7 @@ import { openDbWithHandle, openMemoryDb } from '../src/db/client.js';
 import {
   machine as machineTable,
   session as sessionTable,
+  streamCheckpoint,
   team as teamTable,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
@@ -1016,5 +1018,274 @@ describe('OAR stream store', () => {
     ]);
     // Probing line 1 did not trigger a full-file cold read into the read cache.
     expect(fresh.cacheStats().coldReads).toBe(0);
+  });
+
+  test('writes a materialized view checkpoint at default checkpointEveryRecords (1000) and stays idempotent on replay', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 5_000 });
+    const session = await store.createSession({ teamId, kind: 'worker', runtime: 'pi' });
+    expect(session.checkpointEveryRecords).toBe(1000);
+
+    const firstHalf = Array.from({ length: 500 }, (_, i) => input(i, `msg-${i}`));
+    await store.append({ sessionId: session.id, runEpoch: 1, records: firstHalf });
+
+    const beforeThreshold = await store.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      limit: 10,
+    });
+    expect(beforeThreshold.checkpoint).toBeNull();
+
+    const secondHalf = Array.from({ length: 500 }, (_, idx) => {
+      const oarSeq = 500 + idx;
+      if (oarSeq === 500) {
+        return {
+          oarSeq,
+          at: oarSeq + 1,
+          kind: 'lifecycle' as const,
+          payload: { event: 'model', model: 'claude-sonnet-4-5' },
+        };
+      }
+      if (oarSeq === 501) {
+        return {
+          oarSeq,
+          at: oarSeq + 1,
+          kind: 'usage' as const,
+          payload: { usage: { tokens: { input: 100, output: 20 } } },
+        };
+      }
+      if (oarSeq === 502) {
+        return {
+          oarSeq,
+          at: oarSeq + 1,
+          kind: 'usage' as const,
+          payload: { usage: { tokens: { input: 160, output: 50 } } },
+        };
+      }
+      if (oarSeq === 503) {
+        return {
+          oarSeq,
+          at: oarSeq + 1,
+          kind: 'tool' as const,
+          payload: { callId: 'call-closed', name: 'Read', stage: 'started' },
+        };
+      }
+      if (oarSeq === 504) {
+        return {
+          oarSeq,
+          at: oarSeq + 1,
+          kind: 'tool' as const,
+          payload: { callId: 'call-closed', stage: 'ended', result: 'ok' },
+        };
+      }
+      if (oarSeq === 505) {
+        return {
+          oarSeq,
+          at: oarSeq + 1,
+          kind: 'tool' as const,
+          payload: { callId: 'call-open', name: 'Bash', stage: 'started' },
+        };
+      }
+      return input(oarSeq, `msg-${oarSeq}`);
+    });
+
+    await store.append({ sessionId: session.id, runEpoch: 1, records: secondHalf });
+
+    const atThreshold = await store.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      limit: 10,
+    });
+    expect(atThreshold.checkpoint).not.toBeNull();
+    const parsed = streamViewCheckpointSchema.parse(atThreshold.checkpoint);
+    expect(parsed.globalSeq).toBe(1000);
+    expect(parsed.viewKind).toBe('worker');
+    expect(parsed.createdAt).toBe(5_000);
+    expect(parsed.state).toMatchObject({
+      v: 1,
+      viewKind: 'worker',
+      foldedThroughSeq: 1000,
+      recordCount: 1000,
+      lastRunEpoch: 1,
+      usage: { input: 160, output: 50, cacheRead: 0, cacheWrite: 0 },
+      models: ['claude-sonnet-4-5'],
+      openToolCalls: [
+        {
+          callId: 'call-open',
+          name: 'Bash',
+          startedSeq: 506,
+          startedAt: 506,
+        },
+      ],
+    });
+
+    const replay = await store.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: secondHalf,
+    });
+    expect(replay).toMatchObject({ accepted: 0, duplicates: 500, lastGlobalSeq: 1000 });
+    const rows = db
+      .select()
+      .from(streamCheckpoint)
+      .where(eq(streamCheckpoint.sessionId, session.id))
+      .all();
+    expect(rows).toHaveLength(1);
+  });
+
+  test('snapshots mid-batch at custom checkpointEveryRecords and preserves deterministic state across restart', async () => {
+    const dir = streamDir();
+    const streamsDir = join(dir, 'streams');
+    const dbPath = join(dir, 'server.db');
+    const firstOpened = openDbWithHandle(dbPath);
+    const teamId = seed(firstOpened.db).team.id;
+    const firstStore = new OarStreamStore({ db: firstOpened.db, streamsDir, now: () => 2_000 });
+    const created = await firstStore.createSession({ teamId, kind: 'worker', runtime: 'pi' });
+    firstOpened.db
+      .update(sessionTable)
+      .set({ checkpointEveryRecords: 4 })
+      .where(eq(sessionTable.id, created.id))
+      .run();
+
+    await firstStore.append({
+      sessionId: created.id,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: 10,
+          kind: 'tool',
+          payload: { callId: 'call-1', name: 'Bash', stage: 'started' },
+        },
+        {
+          oarSeq: 1,
+          at: 20,
+          kind: 'usage',
+          payload: { usage: { tokens: { input: 100, output: 20 } } },
+        },
+        input(2, 'progress', 30),
+      ],
+    });
+    firstOpened.close();
+
+    const reopened = openDbWithHandle(dbPath);
+    try {
+      const restarted = new OarStreamStore({ db: reopened.db, streamsDir, now: () => 3_000 });
+      await restarted.append({
+        sessionId: created.id,
+        runEpoch: 1,
+        records: [
+          input(3, 'at-boundary-4', 40),
+          {
+            oarSeq: 4,
+            at: 50,
+            kind: 'tool',
+            payload: { callId: 'call-2', name: 'Edit', stage: 'started' },
+          },
+          {
+            oarSeq: 5,
+            at: 60,
+            kind: 'tool',
+            payload: { callId: 'call-1', stage: 'ended', result: 'ok' },
+          },
+        ],
+      });
+
+      const firstCheckpointRead = await restarted.read({
+        sessionId: created.id,
+        viewKind: 'worker',
+        limit: 10,
+      });
+      expect(firstCheckpointRead.checkpoint).toMatchObject({
+        globalSeq: 4,
+        viewKind: 'worker',
+        createdAt: 3_000,
+        state: {
+          v: 1,
+          foldedThroughSeq: 4,
+          recordCount: 4,
+          usage: { input: 100, output: 20 },
+          openToolCalls: [{ callId: 'call-1', name: 'Bash', startedSeq: 1, startedAt: 10 }],
+        },
+      });
+
+      await restarted.append({
+        sessionId: created.id,
+        runEpoch: 1,
+        records: [input(6, 'seven', 70), input(7, 'at-boundary-8', 80)],
+      });
+
+      const secondCheckpointRead = await restarted.read({
+        sessionId: created.id,
+        viewKind: 'worker',
+        limit: 10,
+      });
+      expect(secondCheckpointRead.checkpoint).toMatchObject({
+        globalSeq: 8,
+        state: {
+          foldedThroughSeq: 8,
+          recordCount: 8,
+          openToolCalls: [{ callId: 'call-2', name: 'Edit', startedSeq: 5, startedAt: 50 }],
+        },
+      });
+    } finally {
+      reopened.close();
+    }
+  });
+
+  test('publishes checkpoint events to live subscribers on auto-checkpoint and redacted manual writeCheckpoint', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 4_000 });
+    const session = await store.createSession({ teamId, kind: 'worker', runtime: 'pi' });
+    db.update(sessionTable)
+      .set({ checkpointEveryRecords: 2 })
+      .where(eq(sessionTable.id, session.id))
+      .run();
+
+    const received: unknown[] = [];
+    const unsubscribe = store.subscribe(session.id, (event) => {
+      received.push(streamServerEventSchema.parse(event));
+    });
+    try {
+      await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: [input(0, 'one'), input(1, 'two')],
+      });
+      expect(received.map((event) => (event as { type: string }).type)).toEqual([
+        'records',
+        'checkpoint',
+      ]);
+      expect(received[1]).toMatchObject({
+        type: 'checkpoint',
+        sessionId: session.id,
+        checkpoint: {
+          sessionId: session.id,
+          globalSeq: 2,
+          viewKind: 'worker',
+          createdAt: 4_000,
+          state: { foldedThroughSeq: 2, recordCount: 2 },
+        },
+      });
+
+      const manual = await store.writeCheckpoint({
+        sessionId: session.id,
+        globalSeq: 2,
+        viewKind: 'worker',
+        state: { secret: 'sk-12345678901234567890' },
+      });
+      expect(JSON.stringify(manual.state)).not.toContain('sk-12345678901234567890');
+      expect(JSON.stringify(manual.state)).toContain('[REDACTED]');
+      expect(received).toHaveLength(3);
+      expect(received[2]).toMatchObject({
+        type: 'checkpoint',
+        sessionId: session.id,
+        checkpoint: { globalSeq: 2, viewKind: 'worker' },
+      });
+    } finally {
+      unsubscribe();
+    }
   });
 });

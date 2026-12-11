@@ -17,6 +17,9 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  createStreamViewCheckpointAccumulator,
+  DEFAULT_CHECKPOINT_EVERY_RECORDS,
+  foldStreamViewCheckpointRecord,
   type OarSessionKind,
   type OarSessionStatus,
   oarWorkerWorkspaceSchema,
@@ -33,12 +36,16 @@ import {
   type StreamRecord,
   type StreamServerEvent,
   type StreamViewCheckpoint,
+  type StreamViewCheckpointAccumulator,
+  type StreamViewCheckpointState,
   type StreamWriteCheckpointRequest,
+  snapshotStreamViewCheckpointState,
   streamAppendRequestSchema,
   streamAppendResponseSchema,
   streamFileRecordSchema,
   streamReadRequestSchema,
   streamReadResponseSchema,
+  streamWriteCheckpointRequestSchema,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -71,6 +78,7 @@ interface StreamPosition {
   syncedGlobalSeq: number;
   fileFingerprint: StreamFileFingerprint | null;
   workerUsage: WorkerUsageFoldState;
+  viewFold: StreamViewCheckpointAccumulator;
 }
 
 interface StreamFileFingerprint {
@@ -563,6 +571,10 @@ export class OarStreamStore implements RecordStream {
       );
       if (existing !== undefined) return { session: existing, created: false };
     }
+    const checkpointEveryRecords = input.checkpointEveryRecords ?? DEFAULT_CHECKPOINT_EVERY_RECORDS;
+    if (!Number.isInteger(checkpointEveryRecords) || checkpointEveryRecords <= 0) {
+      throw new Error('checkpointEveryRecords must be a positive integer');
+    }
     const now = this.now();
     const row: SessionRow = {
       id: this.newId(),
@@ -577,7 +589,7 @@ export class OarStreamStore implements RecordStream {
       runEpoch: 1,
       nextGlobalSeq: 1,
       epochCursors: {},
-      checkpointEveryRecords: 1000,
+      checkpointEveryRecords,
       disposeAfterIdleMs: null,
       createdAt: now,
       updatedAt: now,
@@ -761,6 +773,7 @@ export class OarStreamStore implements RecordStream {
         position.fingerprints.set(frameKey, fingerprint);
       }
       position.cursors[key] = cursor;
+      const prevMaxGlobalSeq = position.maxGlobalSeq;
       position.maxGlobalSeq = accepted[accepted.length - 1]?.globalSeq ?? position.maxGlobalSeq;
       position.syncedGlobalSeq = position.maxGlobalSeq;
       if (row.kind === 'worker') {
@@ -768,6 +781,19 @@ export class OarStreamStore implements RecordStream {
           const folded = consumeWorkerUsageRecord(position.workerUsage, record);
           if (folded === null) continue;
           this.upsertWorkerTokenUsage(row.id, folded.model ?? row.runtime, folded.tokens);
+        }
+      }
+      const checkpointInterval = row.checkpointEveryRecords;
+      const checkpointTargetSeq =
+        checkpointInterval > 0
+          ? Math.floor(position.maxGlobalSeq / checkpointInterval) * checkpointInterval
+          : 0;
+      const shouldCheckpoint = checkpointTargetSeq > prevMaxGlobalSeq;
+      let autoCheckpointState: StreamViewCheckpointState | null = null;
+      for (const record of accepted) {
+        foldStreamViewCheckpointRecord(position.viewFold, record);
+        if (shouldCheckpoint && record.globalSeq === checkpointTargetSeq) {
+          autoCheckpointState = snapshotStreamViewCheckpointState(position.viewFold, row.kind);
         }
       }
       this.deps.db
@@ -781,11 +807,26 @@ export class OarStreamStore implements RecordStream {
         })
         .where(eq(session.id, input.sessionId))
         .run();
+      const autoCheckpoint =
+        autoCheckpointState !== null
+          ? this.persistCheckpoint(row, {
+              globalSeq: checkpointTargetSeq,
+              viewKind: row.kind,
+              state: autoCheckpointState,
+            })
+          : null;
       this.publish(input.sessionId, {
         type: 'records',
         sessionId: input.sessionId,
         records: accepted,
       });
+      if (autoCheckpoint !== null) {
+        this.publish(input.sessionId, {
+          type: 'checkpoint',
+          sessionId: input.sessionId,
+          checkpoint: autoCheckpoint,
+        });
+      }
     } else if (duplicates > 0 && position.syncedGlobalSeq < position.maxGlobalSeq) {
       // A batch can be complete in the page cache yet still unsynced: the process died after
       // writeFileSync but before fdatasync, or fdatasync threw and the runner replayed it. The
@@ -896,15 +937,37 @@ export class OarStreamStore implements RecordStream {
   }
 
   async writeCheckpoint(input: WriteStreamCheckpointInput): Promise<StreamViewCheckpoint> {
-    const row = this.requireSession(input.sessionId);
-    const latestGlobalSeq = this.readFileRecords(input.sessionId).length;
-    if (input.globalSeq > latestGlobalSeq) {
+    const parsed = streamWriteCheckpointRequestSchema.parse(input);
+    const row = this.requireSession(parsed.sessionId);
+    const latestGlobalSeq = this.readFileRecords(parsed.sessionId).length;
+    if (parsed.globalSeq > latestGlobalSeq) {
       throw new Error(
-        `checkpoint globalSeq ${input.globalSeq} is ahead of session ${input.sessionId} tail ${latestGlobalSeq}`,
+        `checkpoint globalSeq ${parsed.globalSeq} is ahead of session ${parsed.sessionId} tail ${latestGlobalSeq}`,
       );
     }
+    const checkpoint = this.persistCheckpoint(row, {
+      globalSeq: parsed.globalSeq,
+      viewKind: parsed.viewKind,
+      state: parsed.state,
+    });
+    this.publish(checkpoint.sessionId, {
+      type: 'checkpoint',
+      sessionId: checkpoint.sessionId,
+      checkpoint,
+    });
+    return checkpoint;
+  }
+
+  private persistCheckpoint(
+    row: SessionRow,
+    input: {
+      globalSeq: number;
+      viewKind: StreamViewCheckpoint['viewKind'];
+      state: unknown;
+    },
+  ): StreamViewCheckpoint {
     const checkpoint: StreamViewCheckpoint = {
-      sessionId: input.sessionId,
+      sessionId: row.id,
       globalSeq: input.globalSeq,
       viewKind: input.viewKind,
       state: redactSecrets(input.state).value,
@@ -920,6 +983,13 @@ export class OarStreamStore implements RecordStream {
         viewKind: checkpoint.viewKind,
         state: checkpoint.state,
         createdAt: checkpoint.createdAt,
+      })
+      .onConflictDoUpdate({
+        target: [streamCheckpoint.sessionId, streamCheckpoint.viewKind, streamCheckpoint.globalSeq],
+        set: {
+          state: checkpoint.state,
+          createdAt: checkpoint.createdAt,
+        },
       })
       .run();
     return checkpoint;
@@ -998,6 +1068,7 @@ export class OarStreamStore implements RecordStream {
       syncedGlobalSeq: 0,
       fileFingerprint: statFingerprint(path),
       workerUsage: { scopes: {} },
+      viewFold: createStreamViewCheckpointAccumulator(),
     };
     for (const record of records) {
       const key = String(record.runEpoch);
@@ -1014,6 +1085,7 @@ export class OarStreamStore implements RecordStream {
       );
       position.maxGlobalSeq = record.globalSeq;
       if (row.kind === 'worker') consumeWorkerUsageRecord(position.workerUsage, record);
+      foldStreamViewCheckpointRecord(position.viewFold, record);
     }
     this.positions.set(row.id, position);
     return position;
