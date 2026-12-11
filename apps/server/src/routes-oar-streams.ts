@@ -67,6 +67,7 @@ import {
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
 } from './services/oar-worker-todo-sync.js';
+import { isEndedOarSessionStatus } from './services/queued-send.js';
 import { applyOarQuotaWait } from './services/quota-wait.js';
 import { workPolicyFor } from './services/routing-rules.js';
 import { settleScheduledOarOutcome } from './services/schedules.js';
@@ -276,7 +277,7 @@ function hostToolWorkerSession(
   if (row?.kind !== 'worker' || row.teamId !== runner.teamId || row.machineId !== runner.id) {
     throw notFound(`OAR session ${body.sessionId}`);
   }
-  if (row.status === 'completed' || row.status === 'failed') {
+  if (isEndedOarSessionStatus(row.status) || row.status === 'stopping') {
     throw new HttpError(409, `OAR session is ${row.status}`);
   }
   if (body.runEpoch < row.runEpoch) {
@@ -327,6 +328,14 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     try {
       const response = await oarStreamStoreOf(ctx).append(body);
       for (const record of body.records) {
+        const current = sessionRow(ctx, sessionId);
+        if (
+          current === undefined ||
+          current.status === 'stopping' ||
+          isEndedOarSessionStatus(current.status)
+        ) {
+          break;
+        }
         // The store redacts before persistence; mirror that on the forwarded payload so the
         // owner card and Needs You inbox never see raw secrets the request body carried.
         const question = forwardedQuestionOf(sessionId, {
@@ -608,6 +617,13 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         stopped,
       );
       return c.json(streamCreateSessionResponseSchema.parse({ session: stopped }));
+    }
+    if (
+      row.kind === 'worker' &&
+      row.status === 'disposed' &&
+      (body.status === 'failed' || body.status === 'completed')
+    ) {
+      return c.json(streamCreateSessionResponseSchema.parse({ session: row }));
     }
     const updated = await oarStreamStoreOf(ctx).updateSessionStatus({
       sessionId,

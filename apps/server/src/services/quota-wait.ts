@@ -14,6 +14,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { oarLifecycleTargetOf, routeOarLifecycleOutcome } from './oar-control-plane-hooks.js';
 import type { VapidKeys } from './push.js';
+import { isEndedOarSessionStatus } from './queued-send.js';
 
 export interface QuotaWaitDeps {
   db: Db;
@@ -273,6 +274,7 @@ function releaseOne(
 ): boolean {
   const row = sessionRow(deps, control.sessionId);
   if (row === undefined) return false;
+  if (row.status === 'stopping' || isEndedOarSessionStatus(row.status)) return false;
   if (row.machineId === null || deps.machineHub?.isConnected(row.machineId) !== true) {
     markSession(deps, control.sessionId, 'parked_offline');
     return false;

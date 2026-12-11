@@ -53,6 +53,7 @@ import {
   setNotificationClockListener,
 } from './notification-router.js';
 import { sweepIdleChiefUnread } from './notifications.js';
+import { expireStalledStops } from './oar-stop-timeout.js';
 import { dispatchOarWorker } from './oar-worker-dispatch.js';
 import { handoffUnclaimedOwnershipWake, ownershipHandoffEventId } from './owner.js';
 import { PhaseTransitionError } from './phase.js';
@@ -670,6 +671,7 @@ export function createScheduler(
     sweepZombieQueuedTodos(deps, now);
     sweepQuotaWaitSteps(deps, now);
     if (!hostSettling) sweepOfflineRunners(deps, now);
+    expireStalledStops(deps.db, { now });
     void sweepFailedRetries(deps).catch(() => {});
     const digestTimes = opts.pushDigestTimes ?? [];
     if (digestTimes.length > 0 && !digestSweeping) {

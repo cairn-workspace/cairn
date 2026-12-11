@@ -12,7 +12,7 @@ import {
   releaseUnissuedMergeAdmission,
   settleAfterStopPhase,
 } from './build-stop-phase.js';
-import { expireStalledStops, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.js';
+import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.js';
 import {
   isEndedOarSessionStatus,
   liveWorkerSessionForBuild,
@@ -77,7 +77,11 @@ export function stopOarWorker(
   if (delivered) {
     const timeoutMs = options.timeoutMs ?? STOP_ACK_TIMEOUT_MS;
     const timer = setTimeout(() => {
-      expireStalledStops(deps.db, { timeoutMs });
+      try {
+        expireStoppingSession(deps.db, sessionRow.id, { runEpoch: sessionRow.runEpoch });
+      } catch {
+        // Ignore callback failures if the server/database has already closed.
+      }
     }, timeoutMs);
     timer.unref();
   }

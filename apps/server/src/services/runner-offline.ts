@@ -120,7 +120,11 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
     .where(eq(session.kind, 'worker'))
     .all();
   for (const { sessionRow, machineRow } of rows) {
-    if (['completed', 'failed', 'disposed', 'warm_idle', 'stopping'].includes(sessionRow.status))
+    if (
+      ['completed', 'failed', 'disposed', 'warm_idle', 'stopping', 'needs_attention'].includes(
+        sessionRow.status,
+      )
+    )
       continue;
     if (!machineRow.online && sessionRow.status !== 'parked_offline') {
       deps.db

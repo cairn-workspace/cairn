@@ -6,13 +6,16 @@ import {
   systemRowOf,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   build as buildTable,
+  chiefMessage,
   chiefThread,
   coordinatorInput,
+  designVersion,
   machine as machineTable,
   message as messageTable,
+  notification as notificationTable,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
@@ -34,7 +37,16 @@ import { ensureChief } from '../src/services/chief-store.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { expireStalledStops } from '../src/services/oar-stop-timeout.js';
 import { sendOarWorkerControl } from '../src/services/queued-send.js';
+import {
+  applyOarQuotaWait,
+  quotaWaitForSession,
+  releaseParkedSteps,
+  setQuotaResume,
+  sweepQuotaWaitSteps,
+} from '../src/services/quota-wait.js';
 import { automaticRetryOwed } from '../src/services/retry-policy.js';
+import { sweepOfflineRunners } from '../src/services/runner-offline.js';
+import { createScheduler } from '../src/services/scheduler.js';
 import { queueTaskMessage } from '../src/services/task-message-queue.js';
 import { getTodo } from '../src/services/todos.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
@@ -400,6 +412,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         teamId: s.team.id,
         sessionId: 'coordinator-stop-test',
         attachmentsDir: s.attachmentsDir,
+        secretBox: s.ctx.secretBox,
       });
       const steer = tools.find((tool) => tool.name === 'steer_task');
       if (steer === undefined) throw new Error('missing steer_task tool');
@@ -1003,4 +1016,391 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       s.dispose();
     }
   });
+
+  test('F1: sweepOfflineRunners skips needs_attention sessions instead of parking and resurrecting them', () => {
+    const s = bootServer();
+    const buildId = 'build-offline-needs-attention';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    task.release();
+    s.db
+      .update(machineTable)
+      .set({ online: false })
+      .where(eq(machineTable.id, task.machineId))
+      .run();
+    const reconnectEvents: unknown[] = [];
+    let releaseReconnect: (() => void) | undefined;
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      expect(stopOarWorker(s.svc, row, 'stop while offline')).toEqual({
+        delivered: false,
+        status: 'needs_attention',
+      });
+
+      const t0 = nowMs();
+      sweepOfflineRunners(s.svc, t0);
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'needs_attention' });
+
+      s.db
+        .update(machineTable)
+        .set({ online: true })
+        .where(eq(machineTable.id, task.machineId))
+        .run();
+      releaseReconnect = s.machineHub.subscribeMachine(s.team.id, task.machineId, (event) => {
+        reconnectEvents.push(event);
+      });
+      sweepOfflineRunners(s.svc, t0 + 1_000);
+
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'needs_attention' });
+      expect(reconnectEvents).toEqual([]);
+    } finally {
+      releaseReconnect?.();
+      s.dispose();
+    }
+  });
+
+  test('F2: stopOarWorker timer expires its session even if early, survives closed db, and scheduler tick settles stalled stops', async () => {
+    vi.useFakeTimers();
+    const s = bootServer();
+    const buildId = 'build-stop-timer-early';
+    const closedDbBuildId = 'build-stop-timer-closed-db';
+    const stalledBuildId = 'build-stop-scheduler-stalled';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    const stalledTask = insertOarTask(s, {
+      buildId: stalledBuildId,
+      phase: 'building',
+      sessionStatus: 'stopping',
+    });
+    const s2 = bootServer();
+    const closedTask = insertOarTask(s2, {
+      buildId: closedDbBuildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      expect(stopOarWorker(s.svc, row, 'stop', { timeoutMs: 30_000 })).toEqual({
+        delivered: true,
+        status: 'stopping',
+      });
+      // Simulate timer firing 1 ms early relative to the persisted updatedAt timestamp.
+      const stopping = sessionRow(s, buildId);
+      if (stopping === undefined) throw new Error('missing stopping fixture');
+      s.db
+        .update(sessionTable)
+        .set({ updatedAt: stopping.updatedAt + 1 })
+        .where(eq(sessionTable.id, buildId))
+        .run();
+
+      // Also arm a timer whose database closes before the callback runs.
+      const closedRow = sessionRow(s2, closedDbBuildId);
+      if (closedRow === undefined) throw new Error('missing closed-db session fixture');
+      expect(stopOarWorker(s2.svc, closedRow, 'stop', { timeoutMs: 30_000 })).toEqual({
+        delivered: true,
+        status: 'stopping',
+      });
+      closedTask.release();
+      s2.dispose();
+
+      // Advance exactly timeoutMs: timer fires 1ms early vs updatedAt and on closed s2.db.
+      expect(() => vi.advanceTimersByTime(30_000)).not.toThrow();
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'needs_attention', closedAt: null });
+
+      // Simulate a restarted server with a stale stopping row and no in-memory timer.
+      const tickNow = nowMs() + 60_000;
+      s.db
+        .update(sessionTable)
+        .set({ updatedAt: tickNow - 35_000 })
+        .where(eq(sessionTable.id, stalledBuildId))
+        .run();
+      const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+      await scheduler.tick(tickNow);
+      expect(sessionRow(s, stalledBuildId)).toMatchObject({
+        status: 'needs_attention',
+        closedAt: null,
+      });
+    } finally {
+      vi.useRealTimers();
+      task.release();
+      stalledTask.release();
+      s.dispose();
+    }
+  });
+
+  test('F3: buffered question, approval, and quota error records on a stopping or ended session are appended without mutating status or forwarding', async () => {
+    const s = bootServer();
+    seedCoordinatorThread(s, 'chief-thread-stop-buffered-records');
+    const buildId = 'build-stop-buffered-records';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    const token = machineToken(s, task.machineId);
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      expect(stopOarWorker(s.svc, row, 'stop')).toEqual({ delivered: true, status: 'stopping' });
+
+      const appendRes = await s.app.request(`/api/machine/oar/sessions/${buildId}/append`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: buildId,
+          runEpoch: 1,
+          records: [
+            {
+              oarSeq: 0,
+              at: 1,
+              kind: 'question',
+              payload: {
+                requestId: 'q-while-stopping',
+                questions: [{ header: 'Choice', question: 'Which?', options: [{ label: 'A' }] }],
+              },
+            },
+            {
+              oarSeq: 1,
+              at: 2,
+              kind: 'approval',
+              payload: { requestId: 'a-while-stopping', text: 'Deploy to prod?' },
+            },
+            {
+              oarSeq: 2,
+              at: 3,
+              kind: 'error',
+              payload: { failure: 'rate_limit', reason: 'API rate limit exceeded' },
+            },
+          ],
+        }),
+      });
+      expect(appendRes.status).toBe(200);
+      expect(oarStreamStoreOf(s.ctx).readAll(buildId)).toHaveLength(3);
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'stopping', closedAt: null });
+      expect(s.db.select().from(chiefMessage).all()).toEqual([]);
+      expect(s.db.select().from(notificationTable).all()).toEqual([]);
+      expect(quotaWaitForSession(s.svc, buildId)).toBeNull();
+
+      // Terminal runner report still hits the stopping ack branch and settles without a failure wake.
+      const ack = await postRunnerStatus(s, token, buildId, 'failed');
+      expect(ack.status).toBe(200);
+      expect(sessionRow(s, buildId)).toMatchObject({
+        status: 'disposed',
+        closedAt: expect.any(Number),
+      });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+      expect(s.db.select().from(coordinatorInput).all()).toEqual([]);
+
+      // Already-ended session also keeps appending records without status mutation or forwarding.
+      const endedAppend = await s.app.request(`/api/machine/oar/sessions/${buildId}/append`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: buildId,
+          runEpoch: 1,
+          records: [
+            {
+              oarSeq: 3,
+              at: 4,
+              kind: 'question',
+              payload: {
+                requestId: 'q-after-disposed',
+                questions: [{ header: 'Late', question: 'Late?', options: [{ label: 'B' }] }],
+              },
+            },
+          ],
+        }),
+      });
+      expect(endedAppend.status).toBe(200);
+      expect(oarStreamStoreOf(s.ctx).readAll(buildId)).toHaveLength(4);
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'disposed' });
+      expect(s.db.select().from(chiefMessage).all()).toEqual([]);
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('F4: hostToolWorkerSession and /api/machine/oar/attachments refuse disposed and stopping sessions', async () => {
+    const s = bootServer();
+    const sharedMachineId = insertMachine(s, { name: 'runner-f4-shared' });
+    const token = machineToken(s, sharedMachineId);
+    const liveTask = insertOarTask(s, {
+      buildId: 'worker-f4-live',
+      phase: 'building',
+      sessionStatus: 'active',
+      machineId: sharedMachineId,
+    });
+    const disposedTask = insertOarTask(s, {
+      buildId: 'worker-f4-disposed',
+      phase: 'stopped',
+      sessionStatus: 'disposed',
+      machineId: sharedMachineId,
+    });
+    const stoppingTask = insertOarTask(s, {
+      buildId: 'worker-f4-stopping',
+      phase: 'building',
+      sessionStatus: 'stopping',
+      machineId: sharedMachineId,
+    });
+    try {
+      for (const closedId of ['worker-f4-disposed', 'worker-f4-stopping']) {
+        const refusedApproval = await s.app.request('/api/machine/oar/approvals', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: closedId,
+            runEpoch: 1,
+            requestId: `req-f4-${closedId}`,
+            text: 'Allow?',
+          }),
+        });
+        expect(refusedApproval.status).toBe(409);
+
+        const refusedAttach = await s.app.request('/api/machine/oar/attachments', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: closedId,
+            runEpoch: 1,
+            fileName: 'blocked.txt',
+            caption: 'blocked',
+            contentBase64: Buffer.from('blocked', 'utf8').toString('base64'),
+          }),
+        });
+        expect(refusedAttach.status).toBe(409);
+      }
+
+      const approvalRes = await s.app.request('/api/machine/oar/approvals', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: 'worker-f4-live',
+          runEpoch: 1,
+          requestId: 'req-f4-approval',
+          text: 'Allow?',
+        }),
+      });
+      expect(approvalRes.status).toBe(200);
+      expect(await approvalRes.json()).toMatchObject({
+        cardId: 'oar-approval-worker-f4-live-req-f4-approval',
+      });
+
+      const attachRes = await s.app.request('/api/machine/oar/attachments', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: 'worker-f4-live',
+          runEpoch: 1,
+          fileName: 'live-output.txt',
+          caption: 'live output',
+          contentBase64: Buffer.from('hello from live worker', 'utf8').toString('base64'),
+        }),
+      });
+      expect(attachRes.status).toBe(200);
+      const versions = s.db.select().from(designVersion).all();
+      expect(versions).toHaveLength(1);
+      expect(versions[0]).toMatchObject({ todoId: liveTask.todoId });
+    } finally {
+      liveTask.release();
+      disposedTask.release();
+      stoppingTask.release();
+      s.dispose();
+    }
+  });
+
+  test('F6: retried failed or completed status reports on a disposed worker session are ignored without filing failure settlement', async () => {
+    const s = bootServer();
+    seedCoordinatorThread(s, 'chief-thread-f6-disposed-retry');
+    const buildId = 'build-f6-disposed-retry';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    const token = machineToken(s, task.machineId);
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      expect(stopOarWorker(s.svc, row, 'stop')).toEqual({ delivered: true, status: 'stopping' });
+
+      const ack = await postRunnerStatus(s, token, buildId, 'disposed');
+      expect(ack.status).toBe(200);
+      const disposed = sessionRow(s, buildId);
+      expect(disposed).toMatchObject({ status: 'disposed', closedAt: expect.any(Number) });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+
+      const retryFailed = await postRunnerStatus(s, token, buildId, 'failed');
+      expect(retryFailed.status).toBe(200);
+      expect(await retryFailed.json()).toMatchObject({
+        session: { id: buildId, status: 'disposed', updatedAt: disposed?.updatedAt },
+      });
+      expect(sessionRow(s, buildId)).toMatchObject({
+        status: 'disposed',
+        updatedAt: disposed?.updatedAt,
+      });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+      expect(s.db.select().from(coordinatorInput).all()).toEqual([]);
+      expect(s.db.select().from(notificationTable).all()).toEqual([]);
+
+      const retryCompleted = await postRunnerStatus(s, token, buildId, 'completed');
+      expect(retryCompleted.status).toBe(200);
+      expect(await retryCompleted.json()).toMatchObject({
+        session: { id: buildId, status: 'disposed', updatedAt: disposed?.updatedAt },
+      });
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'disposed' });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test.each(['stopping', 'disposed', 'failed', 'completed'] as const)(
+    'F7: quota-wait releaseOne does not send input or flip a %s worker back to active',
+    (terminalOrStoppingStatus) => {
+      const s = bootServer();
+      const buildId = `build-f7-quota-${terminalOrStoppingStatus}`;
+      const task = insertOarTask(s, {
+        buildId,
+        phase: 'building',
+        sessionStatus: 'active',
+      });
+      try {
+        applyOarQuotaWait(s.svc, {
+          sessionId: buildId,
+          teamId: s.team.id,
+          block: {
+            kind: 'quota',
+            providerId: 'openai',
+            reason: 'rate limited',
+            retryAfterMs: 1_000,
+          },
+        });
+        setQuotaResume(s.svc, buildId, true);
+        s.db
+          .update(sessionTable)
+          .set({ status: terminalOrStoppingStatus })
+          .where(eq(sessionTable.id, buildId))
+          .run();
+        task.events.length = 0;
+
+        expect(sweepQuotaWaitSteps(s.svc, nowMs() + 60_000)).toBe(0);
+        expect(releaseParkedSteps(s.svc, s.team.id, [buildId], null)).toEqual([]);
+        expect(task.events).toEqual([]);
+        expect(sessionRow(s, buildId)).toMatchObject({ status: terminalOrStoppingStatus });
+      } finally {
+        task.release();
+        s.dispose();
+      }
+    },
+  );
 });
