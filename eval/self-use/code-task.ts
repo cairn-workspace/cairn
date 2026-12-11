@@ -314,7 +314,7 @@ async function runScorerCommand(
       );
     }
     if (options.overlayFiles.length > 0) {
-      overlayCommitFiles(repoRoot, options.overlayCommit, options.overlayFiles, scorerDir);
+      overlayCommitFiles(repoRoot, options.overlayCommit, [...options.overlayFiles], scorerDir);
     }
     const env: Record<string, string | undefined> = {
       PATH: process.env.PATH,
