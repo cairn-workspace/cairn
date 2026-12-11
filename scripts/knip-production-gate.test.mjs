@@ -105,3 +105,21 @@ test('retired idle-memory and memory-flush files are absent from disk and knip r
     );
   }
 });
+
+test('s82: pruned daemon oar shims and dead shared modules are absent from disk and knip ratchet', () => {
+  const knip = readJson('knip.json');
+  for (const retired of [
+    'apps/daemon/src/runtime/oar/adapter.ts',
+    'apps/daemon/src/runtime/oar/lifecycle.ts',
+    'apps/daemon/src/runtime/oar/stream-mapper.ts',
+    'packages/shared/src/protocol/connect-relay.ts',
+    'packages/shared/src/node/computer-skill-files.ts',
+  ]) {
+    assert.equal(existsSync(join(root, retired)), false, `${retired} should be deleted`);
+    assert.equal(
+      retired in knip.ignoreIssues,
+      false,
+      `${retired} should be removed from knip.json`,
+    );
+  }
+});

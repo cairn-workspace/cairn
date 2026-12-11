@@ -17,9 +17,6 @@
       "packages/shared/test/**/*.ts",
       "packages/shared/package.json",
       "packages/shared/tsconfig.json",
-      "packages/oar-probes/src/**",
-      "packages/oar-probes/test/**",
-      "packages/oar-probes/package.json",
       "packages/oar-runtime/src/**",
       "packages/oar-runtime/test/**/*.ts",
       "packages/oar-runtime/bin/**",
@@ -172,8 +169,7 @@
         "apps/server/src/coordinator/runtime/**",
         "apps/server/src/db/client.ts",
         "apps/server/test/**",
-        "eval/**/*.ts",
-        "packages/oar-probes/src/**"
+        "eval/**/*.ts"
       ],
       "linter": {
         "rules": {

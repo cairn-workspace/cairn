@@ -13,6 +13,7 @@ import type {
   SessionOptions,
 } from '@botiverse/oar';
 import { UnsupportedOptionError } from '@botiverse/oar';
+import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import type {
   MachineOarSessionStatusBody,
   StreamAppendRequest,
@@ -23,7 +24,6 @@ import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { MachineApiError } from '../src/machine-client.js';
 import { buildCredentialFreeMcpServers, type HostToolDefinition } from '../src/runtime/oar/mcp.js';
-import type { OarStreamRecordPart } from '../src/runtime/oar/stream-mapper.js';
 import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/worker-adapter.js';
 import {
   createOarWorkerLifecycle,

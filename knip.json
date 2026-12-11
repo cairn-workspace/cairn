@@ -81,17 +81,6 @@
         "src/**/*.ts!"
       ],
       "vitest": false
-    },
-    "packages/oar-probes": {
-      "entry": [
-        "src/ui-browser.jsx!",
-        "src/*-probe.mjs!",
-        "src/stdio-mcp-probe-server.mjs!"
-      ],
-      "project": [
-        "src/**/*.{js,mjs,jsx,ts,tsx}!"
-      ],
-      "vitest": false
     }
   },
   "exclude": [
@@ -159,15 +148,6 @@
       "files"
     ],
     "apps/daemon/src/runtime/acp/translate.ts": [
-      "files"
-    ],
-    "apps/daemon/src/runtime/oar/adapter.ts": [
-      "files"
-    ],
-    "apps/daemon/src/runtime/oar/lifecycle.ts": [
-      "files"
-    ],
-    "apps/daemon/src/runtime/oar/stream-mapper.ts": [
       "files"
     ],
     "apps/daemon/src/runtime/oar/worker-adapter.ts": [
@@ -444,9 +424,6 @@
       "exports"
     ],
     "apps/web/src/oar/inspector-container.tsx": [
-      "exports"
-    ],
-    "packages/oar-probes/src/common.mjs": [
       "exports"
     ]
   }

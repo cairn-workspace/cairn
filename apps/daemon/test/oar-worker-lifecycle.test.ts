@@ -1,5 +1,5 @@
+import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import { describe, expect, test, vi } from 'vitest';
-import type { OarStreamRecordPart } from '../src/runtime/oar/stream-mapper.js';
 import type {
   WorkerLifecycleClock,
   WorkerLifecycleTimer,

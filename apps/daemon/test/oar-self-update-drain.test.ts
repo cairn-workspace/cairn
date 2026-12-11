@@ -15,12 +15,12 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { ProcessTree, SESSION_TREE_ENV, StepReaper, type TreeMarker } from '../src/process-tree.js';
 import { createOarLifecycleStore } from '../src/runtime/oar/lifecycle-store.js';
-import type { OarStreamRecordPart } from '../src/runtime/oar/stream-mapper.js';
 import {
   type OarBufferedRecord,
   OarWorkerLifecycle,
