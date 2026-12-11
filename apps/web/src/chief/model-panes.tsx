@@ -5,7 +5,9 @@ import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { modelMarkFor } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
+import { Skeleton } from '../components/ui/skeleton.js';
 import type { ModelOption } from '../fixtures/records.js';
+import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import { FREQUENT_MODELS_HREF } from '../resources/hrefs.js';
 import {
@@ -143,10 +145,49 @@ function EmptyFavorites() {
   );
 }
 
+function PanesLoading({ sheet }: { sheet: boolean }) {
+  const { t } = useI18n();
+  const shown = useDelayedLoading(true);
+  const bars = (count: number) =>
+    Array.from({ length: count }, (_, i) => (
+      <div key={i} className={cn('flex items-center px-2.5', sheet ? 'h-11' : 'h-8')}>
+        <Skeleton className="h-3 w-3/5 animate-none rounded-sm bg-border" />
+      </div>
+    ));
+  return (
+    <div
+      data-testid="composer-model-loading"
+      aria-busy="true"
+      className={cn(
+        'min-w-0 flex-1',
+        sheet ? 'flex flex-col' : 'grid min-h-44 grid-cols-[12rem_1fr]',
+      )}
+    >
+      <span role="status" className="sr-only">
+        {t('正在加载模型')}
+      </span>
+      {shown && (
+        <>
+          <div
+            className={cn(
+              'flex flex-col gap-0.5',
+              sheet ? 'border-b border-border px-2 py-2' : 'border-r border-border p-1',
+            )}
+          >
+            {bars(sheet ? 1 : 2)}
+          </div>
+          <div className="flex flex-col gap-0.5 p-1">{bars(sheet ? 1 : 2)}</div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function ModelPanes({
   model,
   options,
   favorites,
+  loading,
   column,
   onColumnChange,
   onChoose,
@@ -155,6 +196,7 @@ export function ModelPanes({
   model: ConversationModel;
   options: readonly ModelOption[];
   favorites: readonly TopModel[];
+  loading: boolean;
   column: PaneColumn;
   onColumnChange: (column: PaneColumn) => void;
   onChoose: (choice: TopModel | null) => void;
@@ -329,7 +371,11 @@ export function ModelPanes({
     >
       <div className="flex-none border-b border-border p-1">{follow}</div>
       {providers.length === 0 ? (
-        <EmptyFavorites />
+        loading ? (
+          <PanesLoading sheet={sheet} />
+        ) : (
+          <EmptyFavorites />
+        )
       ) : sheet ? (
         <>
           {providerList}

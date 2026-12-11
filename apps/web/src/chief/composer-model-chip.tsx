@@ -34,7 +34,7 @@ function ModelPicker({
   sheet: boolean;
 }) {
   const { t } = useI18n();
-  const { options, favorites } = useModelCatalog();
+  const { options, favorites, loading } = useModelCatalog();
   const [column, setColumn] = useState<PaneColumn>('provider');
   const name = modelNameOf(model.next, options) ?? t('跟随项目默认');
   const current = optionOf(model.next, options);
@@ -55,9 +55,11 @@ function ModelPicker({
   const panes = (
     <>
       <ModelPanes
+        key={loading ? 'loading' : 'ready'}
         model={model}
         options={options}
         favorites={favorites}
+        loading={loading}
         column={column}
         onColumnChange={setColumn}
         sheet={sheet}

@@ -21,6 +21,7 @@ export function useModelCatalog(): {
   options: ModelOption[];
   favorites: TopModel[];
   ready: boolean;
+  loading: boolean;
 } {
   const { live, teamId } = useLiveData();
   const [params] = useSearchParams();
@@ -31,6 +32,7 @@ export function useModelCatalog(): {
       options: toModelOptions(sourcesQ.data?.sources ?? []),
       favorites: favoritesQ.data?.models ?? [],
       ready: sourcesQ.data !== undefined,
+      loading: sourcesQ.isPending || favoritesQ.isPending,
     };
   }
   const fixture = resolveScenario(params);
@@ -38,6 +40,7 @@ export function useModelCatalog(): {
     options: toModelOptions(fixture.resources?.providerSources ?? RESOURCES.providerSources),
     favorites: fixture.resources?.topModels ?? [],
     ready: true,
+    loading: false,
   };
 }
 

@@ -1,10 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import { AGENT, mockLive, THREAD } from './chief-home-mock';
+
+// The desktop model chip sits on the drawer's 高级 → 模型 row since the 3-column port (bdbb65f0f); the phone keeps it in
+// the composer's plus menu.
+const modelRowChip = (page: Page) => page.getByTestId('panel-model-row').getByTestId('composer-model-chip');
 
 test('the chip has no chevron and the two panes list only the favourite models', async ({
   page,
 }) => {
-  await page.goto('/app?scenario=home-c-models');
-  const chip = page.getByTestId('home-c').getByTestId('composer-model-chip');
+  await page.goto('/app?scenario=home-c-models&pane=memory');
+  const chip = modelRowChip(page);
   await expect(chip).toContainText('Claude Sonnet 5（R3 网关）');
   await expect(chip.locator('svg.lucide-chevron-down')).toHaveCount(0);
   await chip.click();
@@ -46,8 +51,8 @@ test('the chip has no chevron and the two panes list only the favourite models',
 test('the keyboard moves down a column, into the models, back, and Escape steps back before it closes', async ({
   page,
 }) => {
-  await page.goto('/app?scenario=home-c-models');
-  const chip = page.getByTestId('home-c').getByTestId('composer-model-chip');
+  await page.goto('/app?scenario=home-c-models&pane=memory');
+  const chip = modelRowChip(page);
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker.getByTestId('composer-model-follow')).toBeFocused();
@@ -80,8 +85,8 @@ test('the keyboard moves down a column, into the models, back, and Escape steps 
 test('a provider out of quota stays in place, opens to its models and cannot be picked', async ({
   page,
 }) => {
-  await page.goto('/app?scenario=home-c-models-out');
-  const chip = page.getByTestId('home-c').getByTestId('composer-model-chip');
+  await page.goto('/app?scenario=home-c-models-out&pane=memory');
+  const chip = modelRowChip(page);
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
   const providers = picker.getByTestId('composer-model-provider');
@@ -99,8 +104,8 @@ test('a provider out of quota stays in place, opens to its models and cannot be 
 test('without favourites the picker still follows the project default and points to Settings', async ({
   page,
 }) => {
-  await page.goto('/app?scenario=home-c-models-none');
-  const chip = page.getByTestId('home-c').getByTestId('composer-model-chip');
+  await page.goto('/app?scenario=home-c-models-none&pane=memory');
+  const chip = modelRowChip(page);
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker.getByTestId('composer-model-follow')).toContainText('跟随项目默认');
@@ -145,4 +150,62 @@ test.describe('phone', () => {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
   });
+});
+
+test('opened before the model list arrives, the picker shows it loading, then opens on the provider holding the pinned model', async ({
+  page,
+}) => {
+  const pinned = { provider: 'dclaude', modelId: 'claude-opus-5' };
+  let release: () => void = () => undefined;
+  const sourcesArrive = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await mockLive(page, { threads: [THREAD], messages: [] }, (path, _route, json) => {
+    if (path === '/api/teams/t1/model-sources')
+      return sourcesArrive.then(() =>
+        json({
+          sources: [
+            { runtime: 'pi', provider: 'proxy', providerLabel: 'domestic-proxy', installed: true, models: [{ id: 'glm-5.3', name: 'glm-5.3' }] },
+            { runtime: 'pi', provider: 'dclaude', providerLabel: 'domestic-claude', installed: true, models: [{ id: 'claude-opus-5', name: 'claude-opus-5' }] },
+          ],
+        }),
+      );
+    if (path === '/api/teams/t1/top-models')
+      return json({
+        models: [
+          { provider: 'proxy', modelId: 'glm-5.3', thinkingLevel: null },
+          { ...pinned, thinkingLevel: null },
+        ],
+        updatedAt: 1,
+      });
+    if (path === '/api/teams/t1/chief')
+      return json({
+        chief: { id: 'chief-u1-t1', userId: 'u1', teamId: 't1', agent: { agentId: 'agent-1' }, lastTurnAt: null, createdAt: 0, tz: null },
+        agentActor: AGENT,
+        context: null,
+        watches: [],
+        wakes: [],
+        conversationModel: {
+          choice: { ...pinned, thinkingLevel: null },
+          next: pinned,
+          projectDefault: { provider: 'proxy', modelId: 'glm-5.3' },
+          fromNextTurn: false,
+          out: null,
+        },
+      });
+    return undefined;
+  });
+  await page.goto('/app');
+  await page.getByTestId('drawer-toggle').click();
+  await page.getByTestId('drawer-tab-advanced').click();
+  await modelRowChip(page).click();
+  const picker = page.getByTestId('composer-model-picker');
+  await expect(picker.getByTestId('composer-model-loading')).toBeVisible();
+  await expect(picker.getByTestId('composer-model-empty')).toHaveCount(0);
+
+  release();
+  const providers = picker.getByTestId('composer-model-provider');
+  await expect(providers).toHaveCount(2);
+  await expect(providers.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(picker.getByTestId('composer-model-option')).toHaveText(['claude-opus-5']);
 });
