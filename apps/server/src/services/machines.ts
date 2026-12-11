@@ -41,6 +41,7 @@ import { includingArchived } from './active-records.js';
 import { emitTurnRow, emitTurnTextDelta } from './agent-turn-kernel.js';
 import { NotFoundError } from './builds.js';
 import { noteRelayVisibleSpeech } from './coordinator-relay-responsiveness.js';
+import { syncDesktopComputer } from './desktop-computer.js';
 import { availableRuntimes } from './dispatch-eligibility.js';
 import { turnFileSource } from './file-source.js';
 import {
@@ -770,6 +771,7 @@ export function markPresence(
       })
       .where(eq(machine.id, machineId))
       .run();
+    if (merged !== undefined) syncDesktopComputer(db, row.teamId, machineId, merged);
     return {
       retiredIds: retired,
       computerChanged: false,

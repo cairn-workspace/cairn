@@ -38,6 +38,7 @@ import type { RunnerSelfUpdater } from './self-update.js';
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { DAEMON_VERSION } from './version.js';
 import { WorkspaceManager } from './workspace.js';
+import { connectDesktopScreen, probeDesktop } from './desktop/desktop-stream.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 
 const ENROLL_BACKOFF_CAP_MS = 60_000;
@@ -107,6 +108,7 @@ function presenceCapabilities(input: {
   readonly runtimes: OarPresenceCapabilities;
   readonly release: OarRunnerRelease;
   readonly machineTools: MachineCapabilities['machineTools'];
+  readonly desktop: MachineCapabilities['desktop'];
 }): MachineCapabilities {
   return {
     mcpServers: [],
@@ -119,6 +121,7 @@ function presenceCapabilities(input: {
     runnerAutoUpdate: input.release.autoUpdate(),
     workspaceDisk: input.disk,
     ...(input.machineTools !== undefined ? { machineTools: input.machineTools } : {}),
+    ...(input.desktop !== undefined ? { desktop: input.desktop } : {}),
   };
 }
 
@@ -389,6 +392,7 @@ export async function connectOarMachineRunner(
             runtimes,
             release: options.release,
             machineTools: options.machineTools.list(),
+            desktop: probeDesktop(),
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
@@ -523,11 +527,14 @@ export async function connectOarMachineRunner(
       try {
         const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
         const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
-        conn = await connectAgentBrowserScreen({
-          scopeKey: channel.scopeKey,
-          kind: channel.kind,
-          signal: options.signal,
-        });
+        conn =
+          channel.surface === 'desktop'
+            ? await connectDesktopScreen({ kind: channel.kind, signal: options.signal })
+            : await connectAgentBrowserScreen({
+                scopeKey: channel.scopeKey,
+                kind: channel.kind,
+                signal: options.signal,
+              });
         const liveConn = conn;
         const ws = new WebSocket(wsUrl, {
           protocols: ['binary'],

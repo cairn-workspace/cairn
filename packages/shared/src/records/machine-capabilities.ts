@@ -225,6 +225,21 @@ export const machineWorkspaceDiskSchema = z.object({
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
 
+export const DESKTOP_UNAVAILABLE_REASONS = [
+  'no-display',
+  'no-vnc-server',
+  'unsupported-platform',
+] as const;
+export const desktopUnavailableReasonSchema = z.enum(DESKTOP_UNAVAILABLE_REASONS);
+export type DesktopUnavailableReason = z.infer<typeof desktopUnavailableReasonSchema>;
+
+/** Whether this runner can serve its own desktop; `reason` says why not when `ready` is false. */
+export const machineDesktopSchema = z.strictObject({
+  ready: z.boolean(),
+  reason: desktopUnavailableReasonSchema.optional(),
+});
+export type MachineDesktop = z.infer<typeof machineDesktopSchema>;
+
 export const machineToolNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 export const machineToolSchema = z.strictObject({
   name: machineToolNameSchema,
@@ -268,6 +283,7 @@ export const machineCapabilitiesSchema = z.object({
   claimGeneration: z.literal(true).optional(),
   coordinatorWorkspace: z.literal(true).optional(),
   machineTools: z.array(machineToolSchema).max(32).optional(),
+  desktop: machineDesktopSchema.optional(),
   runnerProtocolVersion: z.number().int().nonnegative().max(1_000_000).optional(),
   runnerReleaseVersion: z.string().min(1).max(64).optional(),
   runnerAutoUpdate: runnerAutoUpdateReportSchema.optional(),
@@ -321,6 +337,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const githubPush = githubPushReportSchema.safeParse(rec.githubPush);
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
+  const desktop = machineDesktopSchema.safeParse(rec.desktop);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -352,6 +369,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(machineTools.success && machineTools.data !== undefined
       ? { machineTools: machineTools.data }
       : {}),
+    ...(desktop.success ? { desktop: desktop.data } : {}),
     ...(runnerProtocolVersion.success && runnerProtocolVersion.data !== undefined
       ? { runnerProtocolVersion: runnerProtocolVersion.data }
       : {}),

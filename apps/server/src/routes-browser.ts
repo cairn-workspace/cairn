@@ -5,7 +5,7 @@ import {
   computerControlLeaseSchema,
   openComputerScreenSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { computer, machine } from './db/schema.js';
@@ -35,7 +35,7 @@ export function createBrowserRoutes(ctx: AppContext) {
           and(
             eq(computer.teamId, ctx.team.id),
             eq(machine.teamId, ctx.team.id),
-            eq(computer.kind, 'browser'),
+            inArray(computer.kind, ['browser', 'desktop']),
           ),
         )
         .all();

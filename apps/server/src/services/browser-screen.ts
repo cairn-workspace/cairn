@@ -23,6 +23,7 @@ import { nowMs } from '../lib/ids.js';
 import { forwardedHostFor, isTrustedProxyAddress } from '../lib/request-origin.js';
 import { claimUpgrade } from '../lib/upgrade-claims.js';
 import { canStreamAgentBrowser } from './agent-browser-computer.js';
+import { canStreamDesktop, desktopUnavailableMessage } from './desktop-computer.js';
 import { findMachineByBearer } from './machine-credential.js';
 import { deviceStreamsOf } from './paired-devices.js';
 import { screenUpgradePath } from './screen-upgrade-paths.js';
@@ -241,6 +242,9 @@ export class BrowserScreenGateway {
     if (row.kind === 'browser' && !canStreamAgentBrowser(this.deps.db, row.machineId)) {
       throw new HttpError(409, AGENT_BROWSER_RUNNER_OUTDATED);
     }
+    if (row.kind === 'desktop' && !canStreamDesktop(this.machineCapabilities(row.machineId))) {
+      throw new HttpError(409, desktopUnavailableMessage(this.machineCapabilities(row.machineId)));
+    }
     if (
       this.channels.size >= MAX_CHANNELS ||
       [...this.channels.values()].filter((channel) => channel.request.computerId === computerId)
@@ -254,7 +258,7 @@ export class BrowserScreenGateway {
       computerId,
       scopeKey: row.scopeKey,
       kind,
-      surface: 'browser',
+      surface: row.kind === 'desktop' ? 'desktop' : 'browser',
       generation: row.screenGeneration,
       controlLeaseId: kind === 'view' ? null : (leaseId ?? null),
       controlFence: row.controlFence,
@@ -486,6 +490,30 @@ export class BrowserScreenGateway {
     return undefined;
   }
 
+  /** A desktop takeover ends with its viewer: the lease never outlives the control channel. */
+  private releaseDesktopTakeover(channel: Channel): void {
+    const { computerId, controlLeaseId, kind } = channel.request;
+    if (kind !== 'control' || controlLeaseId === null) return;
+    const row = this.deps.db.select().from(computer).where(eq(computer.id, computerId)).get();
+    if (row?.kind !== 'desktop' || row.controlLeaseId !== controlLeaseId) return;
+    this.deps.db
+      .update(computer)
+      .set({
+        controlHolder: 'none',
+        controlLeaseId: null,
+        controlLeaseExpiresAt: null,
+        controlFence: row.controlFence + 1,
+        updatedAt: nowMs(),
+      })
+      .where(eq(computer.id, computerId))
+      .run();
+  }
+
+  private machineCapabilities(machineId: string) {
+    return this.deps.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get()
+      ?.capabilities;
+  }
+
   private sameOrigin(request: IncomingMessage): boolean {
     const origin = request.headers.origin;
     const host = request.headers.host;
@@ -553,6 +581,7 @@ export class BrowserScreenGateway {
       openMs: Date.now() - channel.openedAt,
     });
     channel.unbindDevice();
+    this.releaseDesktopTakeover(channel);
     for (const stream of channel.streams) stream.destroy();
     channel.viewer?.terminate();
     channel.machine?.terminate();

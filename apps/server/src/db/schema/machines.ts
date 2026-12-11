@@ -109,7 +109,7 @@ export const computer = sqliteTable(
     machineId: text('machineId')
       .notNull()
       .references(() => machine.id, { onDelete: 'cascade' }),
-    kind: text('kind').$type<'orb' | 'browser' | 'machine'>().notNull().default('orb'),
+    kind: text('kind').$type<'orb' | 'browser' | 'desktop' | 'machine'>().notNull().default('orb'),
     providerRef: text('providerRef').notNull(),
     state: text('state').$type<ComputerState>().notNull().default('stopped'),
     runningSince: epochMs('runningSince'),
