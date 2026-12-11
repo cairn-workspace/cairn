@@ -224,6 +224,7 @@ export class ConversationStreamHub {
   private readonly textBuffers = new Map<string, string>();
   private readonly thinkingBuffers = new Map<string, string>();
   private readonly lastActivity = new Map<string, StepActivity>();
+  private readonly lastStreamAt = new Map<string, number>();
 
   subscribe<T extends StreamSubscriber<object>>(conversationId: string, conn: T): () => void {
     let set = this.byConv.get(conversationId);
@@ -258,6 +259,19 @@ export class ConversationStreamHub {
     return this.lastActivity.get(conversationId) ?? null;
   }
 
+  getLastStreamAt(conversationId: string): number | null {
+    return this.lastStreamAt.get(conversationId) ?? null;
+  }
+
+  private noteStreamAt(conversationId: string): void {
+    this.lastStreamAt.delete(conversationId);
+    this.lastStreamAt.set(conversationId, Date.now());
+    if (this.lastStreamAt.size > CONV_TEXT_BUFFER_MAX_CONVS) {
+      const oldest = this.lastStreamAt.keys().next().value;
+      if (oldest !== undefined) this.lastStreamAt.delete(oldest);
+    }
+  }
+
   publishMessage(
     conversationId: string,
     published: TranscriptRow,
@@ -270,6 +284,7 @@ export class ConversationStreamHub {
     if (endsLiveTextBuffer(message)) {
       this.textBuffers.delete(conversationId);
       this.lastActivity.delete(conversationId);
+      this.lastStreamAt.delete(conversationId);
       if (message.role !== 'assistant') this.thinkingBuffers.delete(conversationId);
     } else if (isThinkingOnlyRow(message.content)) {
       this.thinkingBuffers.delete(conversationId);
@@ -291,6 +306,7 @@ export class ConversationStreamHub {
 
   publishTextDelta(conversationId: string, text: string): void {
     if (text === '') return;
+    this.noteStreamAt(conversationId);
     const next = tailWithinBytes(
       (this.textBuffers.get(conversationId) ?? '') + text,
       CONV_TEXT_BUFFER_MAX_BYTES,
@@ -306,6 +322,7 @@ export class ConversationStreamHub {
 
   publishThinkingDelta(conversationId: string, text: string): void {
     if (text === '') return;
+    this.noteStreamAt(conversationId);
     const next = tailWithinBytes(
       (this.thinkingBuffers.get(conversationId) ?? '') + text,
       CONV_TEXT_BUFFER_MAX_BYTES,
@@ -320,6 +337,7 @@ export class ConversationStreamHub {
   }
 
   publishActivity(conversationId: string, activity: StepActivity): void {
+    this.noteStreamAt(conversationId);
     if (activity.resetLive === true) {
       this.textBuffers.delete(conversationId);
       this.thinkingBuffers.delete(conversationId);
@@ -350,6 +368,7 @@ export class ConversationStreamHub {
     this.textBuffers.delete(conversationId);
     this.thinkingBuffers.delete(conversationId);
     this.lastActivity.delete(conversationId);
+    this.lastStreamAt.delete(conversationId);
   }
 
   publish(conversationId: string, payload: object): void {

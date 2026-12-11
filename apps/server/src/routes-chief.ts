@@ -361,9 +361,6 @@ export function createChiefRoutes(ctx: AppContext) {
       requireTeam(ctx, teamId);
       const threadId = c.req.param('tid');
       const messageId = c.req.param('mid');
-      if (ctx.oarCoordinatorSupervisor?.hasQueuedMessage(threadId, messageId)) {
-        return c.json(await ctx.oarCoordinatorSupervisor.withdrawMessage(threadId, messageId));
-      }
       return c.json(await withdrawChiefMessage(svc, teamId, threadId, messageId));
     })
     .post('/api/teams/:id/chief/threads/:tid/messages/:mid/steer', async (c) => {
@@ -371,9 +368,6 @@ export function createChiefRoutes(ctx: AppContext) {
       requireTeam(ctx, teamId);
       const threadId = c.req.param('tid');
       const messageId = c.req.param('mid');
-      if (ctx.oarCoordinatorSupervisor?.hasActiveTurn(threadId)) {
-        return c.json(await ctx.oarCoordinatorSupervisor.steerMessage(threadId, messageId));
-      }
       return c.json(steerChiefMessage(svc, teamId, threadId, messageId));
     })
     .post('/api/teams/:id/chief/threads/:tid/stop', async (c) => {

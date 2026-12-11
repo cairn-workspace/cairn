@@ -404,7 +404,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         supervisor.hasActiveTurn(threadId) &&
         steerQueuedCoordinatorTurns(db, threadId, runningStepId) > 0
       ) {
-        void supervisor.steerMessage(threadId, runningStepId).catch(() => {});
+        void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
         return;
       }
       return;
@@ -488,7 +488,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     signalSteer: (threadId: string) => {
       const runningStepId = runningSteps.get(threadId);
       if (runningStepId !== undefined) {
-        void supervisor.steerMessage(threadId, runningStepId).catch(() => {});
+        void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
       }
     },
     signalStop: (threadId: string) => {

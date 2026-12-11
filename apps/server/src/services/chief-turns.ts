@@ -394,6 +394,7 @@ export function endDeadChiefTurn(
     thread.updatedAt ?? 0,
     lastAssistantAt,
     deps.convHub?.getLastActivity(threadId)?.at ?? 0,
+    deps.convHub?.getLastStreamAt(threadId) ?? 0,
   );
   if (now - lastActivityAt <= DEAD_TURN_MS) return false;
   endChiefStepAsStopped(deps, thread, head, now);

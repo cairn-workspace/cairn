@@ -32,9 +32,16 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { latestAutomationRun } from '../src/services/automation-pipeline.js';
-import { extractText, scheduleChiefThreadTurn, sendChiefMessage } from '../src/services/chief.js';
+import {
+  enqueueChiefStep,
+  extractText,
+  scheduleChiefThreadTurn,
+  sendChiefMessage,
+  sendChiefMessageFromComposer,
+} from '../src/services/chief.js';
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
+import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
@@ -629,7 +636,7 @@ describe('OAR Coordinator Supervisor', () => {
     ).toBe(true);
   });
 
-  test('routes-chief.ts controls (stop, steer, withdraw, rewind) drive OarCoordinatorSupervisor', async () => {
+  test('routes-chief.ts controls (stop, rewind) drive OarCoordinatorSupervisor', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -639,8 +646,6 @@ describe('OAR Coordinator Supervisor', () => {
     const turnBarrier = new Promise<void>((resolve) => {
       releaseTurn = resolve;
     });
-    const steeredTexts: string[] = [];
-
     const fake = createFakeOarRuntime({
       onPrompt: async (input, emit, { sessionId, seq }) => {
         if (input === 'long-turn') {
@@ -662,10 +667,6 @@ describe('OAR Coordinator Supervisor', () => {
         } as unknown as RawEvent);
         return { kind: 'accepted' } as unknown as ControlOutcome;
       },
-      onDeliver: async (input) => {
-        steeredTexts.push(input);
-        return { landed: 'steered' } as DeliverResult;
-      },
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
     const supervisor = new OarCoordinatorSupervisor({
@@ -682,8 +683,6 @@ describe('OAR Coordinator Supervisor', () => {
 
     const threadId = seedChiefThread(s, 'chief-ctrl-1');
     const msgAnchorId = newRecordId();
-    const msgQueuedId = newRecordId();
-    const msgSteerId = newRecordId();
     const now = nowMs();
     s.db
       .insert(chiefMessage)
@@ -695,22 +694,6 @@ describe('OAR Coordinator Supervisor', () => {
           role: 'user',
           content: 'anchor',
           createdAt: now,
-        },
-        {
-          id: msgQueuedId,
-          threadId,
-          projectId: null,
-          role: 'user',
-          content: 'withdraw-me',
-          createdAt: now + 1,
-        },
-        {
-          id: msgSteerId,
-          threadId,
-          projectId: null,
-          role: 'user',
-          content: 'steer-me',
-          createdAt: now + 2,
         },
       ])
       .run();
@@ -727,30 +710,6 @@ describe('OAR Coordinator Supervisor', () => {
     while (!supervisor.hasActiveTurn(threadId)) {
       await new Promise((r) => setTimeout(r, 10));
     }
-
-    // Queue a message, then withdraw it via DELETE route
-    const queuedPromise = supervisor.enqueueTurn({
-      teamId: s.team.id,
-      threadId,
-      kind: 'user',
-      prompt: 'withdraw-me',
-      messageId: msgQueuedId,
-    });
-    const withdrawRes = await s.app.request(
-      `/api/teams/${s.team.id}/chief/threads/${threadId}/messages/${msgQueuedId}`,
-      { method: 'DELETE', headers: { authorization: `Bearer ${OWNER_TOKEN}` } },
-    );
-    expect(withdrawRes.status).toBe(200);
-    expect((await queuedPromise).status).toBe('aborted');
-
-    // Steer via POST /messages/:mid/steer route
-    const steerRes = await s.app.request(
-      `/api/teams/${s.team.id}/chief/threads/${threadId}/messages/${msgSteerId}/steer`,
-      { method: 'POST', headers: { authorization: `Bearer ${OWNER_TOKEN}` } },
-    );
-    expect(steerRes.status).toBe(200);
-    expect(await steerRes.json()).toEqual({ steered: true });
-    expect(steeredTexts).toEqual(['steer-me']);
 
     // Stop via POST /stop route
     const stopRes = await s.app.request(`/api/teams/${s.team.id}/chief/threads/${threadId}/stop`, {
@@ -774,7 +733,7 @@ describe('OAR Coordinator Supervisor', () => {
     );
     expect(rewindRes.status).toBe(200);
     const rewindBody = (await rewindRes.json()) as { deletedCount: number };
-    expect(rewindBody.deletedCount).toBe(1);
+    expect(rewindBody.deletedCount).toBe(0);
   });
 
   test('latches 4-state provider-state-machine to credential_terminal on Coordinator 403 TOS_VIOLATION', async () => {
@@ -2024,7 +1983,6 @@ describe('OAR Coordinator Supervisor', () => {
       });
     });
   });
-
   test('writes CAIRN_TURN_LOCK_FILE locked for mail wakes and open for owner turns, and guards MCP tools mid-turn', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
@@ -2140,5 +2098,183 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(observedMcpError[1]?.isError).toBeUndefined();
     expect(automationCalls).toBe(1);
+  });
+
+  function steerHarness(onDeliver: (input: string) => void) {
+    let release!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = createFakeOarRuntime({
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
+        await barrier;
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'done' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+      onDeliver: async (input) => {
+        onDeliver(input);
+        return { landed: 'steered' } as DeliverResult;
+      },
+    });
+    return { fake, release };
+  }
+
+  async function waitFor(condition: () => boolean): Promise<void> {
+    const deadline = Date.now() + 3_000;
+    while (!condition() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(condition()).toBe(true);
+  }
+
+  test('a composer message sent mid-turn steers the running turn with the new text', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'chief-steer-new-text');
+    queueInServerUserTurn(s, threadId, 'FIRST question about the deploy');
+    const delivered: string[] = [];
+    const { fake, release } = steerHarness((input) => delivered.push(input));
+    setCoordinatorInServer(true);
+    const coordinator = startInServerCoordinator(s, fake);
+    setCoordinatorSignal((id, kind) =>
+      kind === 'steer' ? coordinator.signalSteer(id) : coordinator.signalStop(id),
+    );
+    disposables.push(async () => {
+      release();
+      await coordinator.close();
+      setCoordinatorSignal(() => {});
+      setCoordinatorInServer(false);
+    });
+    await waitFor(() => coordinator.supervisor.hasActiveTurn(threadId));
+
+    sendChiefMessageFromComposer(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      s.team.id,
+      { threadId, content: 'SECOND correction: use staging' },
+    );
+
+    await waitFor(() => delivered.length > 0);
+    expect(delivered.join('\n')).toContain('SECOND correction: use staging');
+    expect(delivered.join('\n')).not.toContain('FIRST question');
+    release();
+    await coordinator.idle();
+  });
+
+  test('a composer message sent during a wake turn steers it with the new text', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'chief-steer-wake');
+    seedInServerCoordinatorProvider(s, threadId);
+    enqueueChiefStep(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      threadId,
+      {
+        trigger: 'wake',
+        provenance: 'watch:todo-1',
+        prompt: 'Task failed.',
+        ownerMessageIds: [],
+      },
+    );
+    const delivered: string[] = [];
+    const { fake, release } = steerHarness((input) => delivered.push(input));
+    setCoordinatorInServer(true);
+    const coordinator = startInServerCoordinator(s, fake);
+    setCoordinatorSignal((id, kind) =>
+      kind === 'steer' ? coordinator.signalSteer(id) : coordinator.signalStop(id),
+    );
+    disposables.push(async () => {
+      release();
+      await coordinator.close();
+      setCoordinatorSignal(() => {});
+      setCoordinatorInServer(false);
+    });
+    await waitFor(() => coordinator.supervisor.hasActiveTurn(threadId));
+
+    sendChiefMessageFromComposer(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      s.team.id,
+      { threadId, content: 'Ignore the failure, check billing' },
+    );
+
+    await waitFor(() => delivered.length > 0);
+    expect(delivered.join('\n')).toContain('Ignore the failure, check billing');
+    release();
+    await coordinator.idle();
+  });
+
+  test('stopping a running turn aborts it without an assistant row and the next message opens a new turn', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'chief-stop-then-next');
+    const firstStepId = queueInServerUserTurn(s, threadId, 'FIRST long answer');
+    const prompts: string[] = [];
+    const fake = createFakeOarRuntime({
+      onPrompt: async (input, emit, { sessionId, seq }) => {
+        prompts.push(input);
+        if (prompts.length === 1) return { kind: 'accepted' } as unknown as ControlOutcome;
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'second answer' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    setCoordinatorInServer(true);
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+      setCoordinatorInServer(false);
+    });
+    await waitFor(() => coordinator.supervisor.hasActiveTurn(threadId));
+
+    coordinator.signalStop(threadId);
+    await coordinator.idle();
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${firstStepId}`))
+        .get(),
+    ).toBeUndefined();
+
+    const secondStepId = sendChiefMessage(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      s.team.id,
+      { threadId, content: 'SECOND message' },
+    ).message.id;
+    coordinator.wake(threadId);
+    await waitFor(() => prompts.length === 2);
+    await coordinator.idle();
+    expect(prompts[1]).toContain('SECOND message');
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${secondStepId}`))
+        .get(),
+    ).toBeDefined();
   });
 });

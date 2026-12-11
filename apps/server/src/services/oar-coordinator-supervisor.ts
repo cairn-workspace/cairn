@@ -2,17 +2,25 @@ import { join } from 'node:path';
 import type { McpServer, RawEvent, Runtime } from '@cairn/oar-runtime';
 import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import {
   assertCoordinatorStablePrefix,
   PromptReanchorTracker,
 } from '../coordinator/prompt-split.js';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread, chiefTurnUsage, session, tokenUsage } from '../db/schema.js';
+import {
+  chiefMessage,
+  chiefThread,
+  chiefTurnUsage,
+  coordinatorInput,
+  session,
+  tokenUsage,
+} from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore } from '../runtime-otel.js';
+import { consumeCoordinatorInput, inputRequestId } from './coordinator-inputs.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
 import { readMemoryDocument } from './memory-files.js';
@@ -140,6 +148,7 @@ interface ManagedThreadSession {
   } | null;
   readonly queue: QueuedTurn[];
   processingQueue: boolean;
+  steerDeliveries: Promise<void>;
 }
 
 export function isThinkingSignatureMismatchError(error: string | undefined): boolean {
@@ -320,12 +329,6 @@ export class OarCoordinatorSupervisor {
     return managed?.inFlight !== null && managed?.inFlight !== undefined;
   }
 
-  hasQueuedMessage(threadId: string, messageId: string): boolean {
-    const managed = this.threads.get(threadId);
-    if (!managed) return false;
-    return managed.queue.some((item) => item.messageId === messageId);
-  }
-
   getThreadSessionId(threadId: string): string | undefined {
     const managed = this.threads.get(threadId);
     if (managed) return managed.sessionId;
@@ -462,6 +465,7 @@ export class OarCoordinatorSupervisor {
         inFlight: null,
         queue: [],
         processingQueue: false,
+        steerDeliveries: Promise.resolve(),
       };
       this.threads.set(input.threadId, activeManaged);
       this.deps.logger?.info?.(
@@ -786,68 +790,42 @@ export class OarCoordinatorSupervisor {
     return { delegated: true };
   }
 
-  /** Steer a queued/new message into the currently running OAR Coordinator turn. */
-  async steerMessage(
-    threadId: string,
-    messageId: string,
-    explicitText?: string,
-  ): Promise<{ steered: boolean }> {
+  /** Deliver pending steer inputs into the currently running OAR Coordinator turn. */
+  async deliverPendingSteers(threadId: string, stepId: string): Promise<{ steered: boolean }> {
     const managed = this.threads.get(threadId);
     if (!managed || managed.inFlight === null) return { steered: false };
-
-    let text = explicitText;
-    const queuedIndex = managed.queue.findIndex((item) => item.messageId === messageId);
-    if (queuedIndex >= 0) {
-      const [queued] = managed.queue.splice(queuedIndex, 1);
-      if (queued) {
-        text ??= queued.prompt;
-        queued.resolve({
-          sessionId: managed.sessionId,
-          runtimeSessionId: managed.live.runtimeSessionId,
-          runEpoch: managed.live.runEpoch,
-          status: 'completed',
-          assistantText: '',
-        });
+    const delivery = managed.steerDeliveries.then(async () => {
+      const stillRunning = () =>
+        this.threads.get(threadId) === managed && managed.inFlight !== null;
+      if (!stillRunning()) return { steered: false };
+      const rows = this.deps.db
+        .select()
+        .from(coordinatorInput)
+        .where(
+          and(
+            eq(coordinatorInput.threadId, threadId),
+            eq(coordinatorInput.stepId, stepId),
+            eq(coordinatorInput.kind, 'steer'),
+            eq(coordinatorInput.state, 'pending'),
+          ),
+        )
+        .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+        .all();
+      let steered = false;
+      for (const row of rows) {
+        if (!stillRunning()) break;
+        const result = await managed.live.deliver(row.content, { inputId: row.id });
+        if (result.landed === 'rejected') continue;
+        consumeCoordinatorInput(this.deps.db, inputRequestId(row));
+        steered = true;
       }
-    }
-    if (text === undefined) {
-      const msg = this.deps.db
-        .select({ content: chiefMessage.content })
-        .from(chiefMessage)
-        .where(and(eq(chiefMessage.id, messageId), eq(chiefMessage.threadId, threadId)))
-        .get();
-      text = typeof msg?.content === 'string' ? msg.content : undefined;
-    }
-    if (text === undefined) return { steered: false };
-
-    const result = await managed.live.deliver(text, { inputId: messageId });
-    return { steered: result.landed !== 'rejected' };
-  }
-
-  /** Withdraw a queued (not yet started) message before the Coordinator reads it. */
-  async withdrawMessage(threadId: string, messageId: string): Promise<{ ok: true }> {
-    const managed = this.threads.get(threadId);
-    if (!managed) {
-      throw new HttpError(409, 'the turn for this message already ended');
-    }
-    if (managed.inFlight?.messageId === messageId) {
-      throw new HttpError(409, 'Coordinator already read this message');
-    }
-    const index = managed.queue.findIndex((item) => item.messageId === messageId);
-    if (index < 0) {
-      throw new HttpError(409, 'the turn for this message already ended');
-    }
-    const [removed] = managed.queue.splice(index, 1);
-    removed?.resolve({
-      sessionId: managed.sessionId,
-      runtimeSessionId: managed.live.runtimeSessionId,
-      runEpoch: managed.live.runEpoch,
-      status: 'aborted',
-      assistantText: '',
-      error: 'withdrawn',
+      return { steered };
     });
-    this.deps.db.delete(chiefMessage).where(eq(chiefMessage.id, messageId)).run();
-    return { ok: true };
+    managed.steerDeliveries = delivery.then(
+      () => undefined,
+      () => undefined,
+    );
+    return delivery;
   }
 
   /**

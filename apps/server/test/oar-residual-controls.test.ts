@@ -497,6 +497,45 @@ test('a claimed turn without recent OAR activity is ended for the next message',
   ).toBeNull();
 });
 
+test('a claimed turn that is still streaming text is not ended by a follow-up sent after the dead-turn window', () => {
+  const now = nowMs();
+  const sent = sendChiefMessage({ db: H.s.db, user: H.s.user, hub: H.s.hub }, H.teamId, {
+    threadId: H.threadId,
+    content: 'Long answer.',
+  });
+  const stepId = sent.message.id;
+  const claimedAt = now - DEAD_TURN_MS - 5_000;
+  H.s.db
+    .update(coordinatorInput)
+    .set({ state: 'consumed', conversationId: '2', entryId: '1' })
+    .where(eq(coordinatorInput.id, stepId))
+    .run();
+  H.s.db
+    .update(chiefThread)
+    .set({ activeRun: { phase: 'chief', stepId, claimedAt }, updatedAt: claimedAt })
+    .where(eq(chiefThread.id, H.threadId))
+    .run();
+  // The model is mid-answer: a text delta arrived moments ago.
+  H.s.convHub.publishTextDelta(H.threadId, 'still writing');
+
+  expect(
+    endDeadChiefTurn(
+      { db: H.s.db, hub: H.s.hub, machineHub: H.s.machineHub, convHub: H.s.convHub },
+      H.teamId,
+      H.threadId,
+      now,
+    ),
+  ).toBe(false);
+  expect(
+    H.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `chief-stop-${stepId}`))
+      .get(),
+  ).toBeUndefined();
+  expect(hasRunningChiefTurn(H.s.db, H.threadId)).toBe(true);
+});
+
 test('a follow-up composer message after a finished turn queues as pending instead of steering', () => {
   const first = sendChiefMessage({ db: H.s.db, user: H.s.user, hub: H.s.hub }, H.teamId, {
     threadId: H.threadId,
