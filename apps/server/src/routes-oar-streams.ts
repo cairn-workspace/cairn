@@ -74,7 +74,11 @@ import {
 } from './services/oar-worker-todo-sync.js';
 import type { ProviderFailureEvidence } from './services/provider-state-machine.js';
 import { isEndedOarSessionStatus } from './services/queued-send.js';
-import { applyOarQuotaWait } from './services/quota-wait.js';
+import {
+  applyOarQuotaWait,
+  isQuotaOrRateLimitError,
+  quotaResetsAtOf,
+} from './services/quota-wait.js';
 import { workPolicyFor } from './services/routing-rules.js';
 import {
   recordScheduledSessionFailure,
@@ -179,8 +183,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 const TEARDOWN_ERROR_EVENTS = new Set(['exited', 'cleanup']);
 
-const QUOTA_TEXT = /quota|rate.?limit|usage limit/i;
-
 /**
  * The one place quota and rate-limit evidence is recognised. A 429 or quota wording on any
  * non-auth failure is `quota`; an auth failure keeps its own verdict.
@@ -208,7 +210,7 @@ function providerFailureEvidenceOf(
     rawFailure !== 'auth' &&
     rawFailure !== 'quota' &&
     rawFailure !== 'rate_limited' &&
-    (status === 429 || (reason !== null && QUOTA_TEXT.test(reason)))
+    isQuotaOrRateLimitError(payload)
       ? 'quota'
       : rawFailure;
   return {
@@ -550,12 +552,13 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         }
         if (record.kind === 'error' && isPlainObject(record.payload)) {
           const payload = redactSecrets(record.payload).value as Record<string, unknown>;
-          const reason = `${String(payload.failure ?? '')} ${String(payload.reason ?? '')}`;
-          if (/quota|rate.?limit|usage limit/i.test(reason)) {
+          if (isQuotaOrRateLimitError(payload)) {
+            const resetsAt = quotaResetsAtOf(payload);
             try {
               const applied = applyOarQuotaWait(oarControlPlaneDepsOf(ctx), {
                 sessionId,
                 teamId: row.teamId,
+                ...(resetsAt !== null ? { resetsAt } : {}),
                 block: {
                   kind: 'quota',
                   providerId:

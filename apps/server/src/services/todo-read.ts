@@ -49,6 +49,7 @@ import {
   sectionOf,
 } from './owner-state.js';
 import type { VapidKeys } from './push.js';
+import { isQuotaOrRateLimitError, quotaResetsAtOf, quotaWaitForSession } from './quota-wait.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 
 export type TodoRow = typeof todo.$inferSelect;
@@ -98,15 +99,6 @@ function payloadOf(record: StreamFileRecord): Payload {
 function textOf(payload: Payload, key: string): string | null {
   const value = payload[key];
   return typeof value === 'string' && value !== '' ? value : null;
-}
-
-function epochOf(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
-  if (typeof value === 'string') {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
 }
 
 const STREAM_TAIL_BYTES = 256 * 1024;
@@ -177,25 +169,11 @@ export type OarWaitSignal =
   | { kind: 'rate-limited'; retryAt: number | null };
 
 function rateLimited(payload: Payload): boolean {
-  const haystack = [payload.failure, payload.outcome, payload.code, payload.reason, payload.message]
-    .filter((value): value is string => typeof value === 'string')
-    .join('\n')
-    .toLowerCase();
-  return (
-    haystack.includes('rate') ||
-    haystack.includes('quota') ||
-    haystack.includes('usage limit') ||
-    haystack.includes('too many requests')
-  );
+  return isQuotaOrRateLimitError(payload);
 }
 
 function retryAtOf(payload: Payload): number | null {
-  return (
-    epochOf(payload.retryAt) ??
-    epochOf(payload.resumesAt) ??
-    epochOf(payload.resetAt) ??
-    epochOf(payload.retry_at)
-  );
+  return quotaResetsAtOf(payload);
 }
 
 /** Derive the newest unanswered wait signal from an OAR stream tail, newest record wins. */
@@ -499,9 +477,12 @@ function waitingOnOf(deps: OarStatusDeps, row: TodoRow): TodoWaitingOn | undefin
   // tail has already scrolled past the originating frame.
   if (sessionRow.status === 'rate_limited') {
     const activity = oarSessionActivityOf(deps, sessionRow);
+    const streamRetryAt = activity.wait?.kind === 'rate-limited' ? activity.wait.retryAt : null;
+    const wait =
+      streamRetryAt === null ? quotaWaitForSession({ db: deps.db }, sessionRow.id) : null;
     return {
       on: 'quota',
-      retryAt: activity.wait?.kind === 'rate-limited' ? activity.wait.retryAt : null,
+      retryAt: streamRetryAt ?? wait?.probeAt ?? null,
     };
   }
   if (sessionRow.status === 'parked_offline') return machineWait();

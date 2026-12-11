@@ -780,12 +780,16 @@ export class OarStreamStore implements RecordStream {
   async updateSessionStatus(input: UpdateOarSessionStatusInput): Promise<SessionRow> {
     const row = this.requireSession(input.sessionId);
     const now = this.now();
+    // A quota-parked worker always reports `failed` when its turn exits; keep `rate_limited`
+    // so the session is not overwritten into a terminal failure.
+    const nextStatus =
+      row.status === 'rate_limited' && input.status === 'failed' ? 'rate_limited' : input.status;
     const terminal =
-      input.status === 'completed' || input.status === 'failed' || input.status === 'disposed';
+      nextStatus === 'completed' || nextStatus === 'failed' || nextStatus === 'disposed';
     this.deps.db
       .update(session)
       .set({
-        status: input.status,
+        status: nextStatus,
         runtimeSessionId: input.runtimeSessionId ?? row.runtimeSessionId,
         closedAt: terminal ? (row.closedAt ?? now) : row.closedAt,
         updatedAt: now,

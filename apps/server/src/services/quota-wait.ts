@@ -42,6 +42,51 @@ export const QUOTA_PROBE_MAX_MS = 30 * 60_000;
 const CONTROL_PREFIX = 'oar-quota-wait-';
 const CONTROL_KIND = 'oar_quota_wait';
 
+const QUOTA_OR_RATE_LIMIT_TEXT = /quota|rate.?limit|usage limit|too many requests/i;
+
+function epochOf(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Single classifier for quota and rate-limit error payloads across stream append,
+ * provider failure recording, and todo read derivation. Auth failures always keep
+ * their own verdict; plain words containing "rate" (such as "generate") never match.
+ */
+export function isQuotaOrRateLimitError(payload: Record<string, unknown>): boolean {
+  if (payload.failure === 'auth') return false;
+  if (
+    payload.failure === 'quota' ||
+    payload.failure === 'rate_limited' ||
+    payload.outcome === 'rate_limited' ||
+    payload.code === 'quota' ||
+    payload.code === 'rate_limited'
+  ) {
+    return true;
+  }
+  if (payload.status === 429) return true;
+  const haystack = [payload.reason, payload.message, payload.error, payload.code]
+    .filter((value): value is string => typeof value === 'string')
+    .join('\n');
+  return haystack !== '' && QUOTA_OR_RATE_LIMIT_TEXT.test(haystack);
+}
+
+/** Extract OAR's reset/retry timestamp (epoch ms) from an error or lifecycle payload. */
+export function quotaResetsAtOf(payload: Record<string, unknown>): number | null {
+  return (
+    epochOf(payload.resetsAt) ??
+    epochOf(payload.retryAt) ??
+    epochOf(payload.resumesAt) ??
+    epochOf(payload.resetAt) ??
+    epochOf(payload.retry_at)
+  );
+}
+
 interface OarQuotaControl {
   kind: typeof CONTROL_KIND;
   sessionId: string;
@@ -214,6 +259,7 @@ export function applyOarQuotaWait(
     sessionId: string;
     teamId: string;
     block: QuotaBlock;
+    resetsAt?: number | null;
     firstSeenAt?: number;
     attempts?: number;
   },
@@ -224,11 +270,19 @@ export function applyOarQuotaWait(
   const prior = readControl(deps, input.sessionId);
   const sameLane = prior?.quota.providerId === input.block.providerId;
   const attempts = input.attempts ?? (sameLane ? prior.quota.attempts + 1 : 1);
-  const retryAfterMs = input.block.retryAfterMs ?? null;
+  const explicitResetsAt =
+    typeof input.resetsAt === 'number' && Number.isFinite(input.resetsAt)
+      ? Math.trunc(input.resetsAt)
+      : null;
+  const retryAfterMs =
+    input.block.retryAfterMs ??
+    (explicitResetsAt !== null ? Math.max(0, explicitResetsAt - now) : null);
   const probeAt =
-    retryAfterMs !== null
-      ? now + Math.min(retryAfterMs, QUOTA_PROBE_MAX_MS)
-      : now + Math.min(QUOTA_PROBE_BASE_MS * 2 ** Math.max(0, attempts - 1), QUOTA_PROBE_MAX_MS);
+    explicitResetsAt !== null
+      ? explicitResetsAt
+      : retryAfterMs !== null
+        ? now + Math.min(retryAfterMs, QUOTA_PROBE_MAX_MS)
+        : now + Math.min(QUOTA_PROBE_BASE_MS * 2 ** Math.max(0, attempts - 1), QUOTA_PROBE_MAX_MS);
   const control: OarQuotaControl = {
     kind: CONTROL_KIND,
     sessionId: input.sessionId,
