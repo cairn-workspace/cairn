@@ -1282,6 +1282,7 @@ describe('OAR stream store', () => {
 
       const manual = await store.writeCheckpoint({
         sessionId: session.id,
+        runEpoch: session.runEpoch,
         globalSeq: 2,
         viewKind: 'worker',
         state: { secret: 'sk-12345678901234567890' },
