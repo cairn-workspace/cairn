@@ -7,6 +7,7 @@ import {
   imPairingRequest,
   notification,
 } from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/hash.js';
 import { nowMs } from '../src/lib/ids.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { createOrGetQuestion } from '../src/services/chief-questions.js';
@@ -161,6 +162,21 @@ async function bootOwnerGateIm(
     { pairedSenders: opts.pairedSenders ?? [] },
   );
   return { s, fake, im, conn };
+}
+
+function createPlainIm(s: TestServer, fake: ReturnType<typeof fakeSlackSetup>) {
+  return createImService({
+    db: s.db,
+    box: s.secretBox,
+    hub: s.hub,
+    machineHub: s.machineHub,
+    convHub: s.convHub,
+    user: s.user,
+    reposDir: s.reposDir,
+    attachmentsDir: s.attachmentsDir,
+    env: fakeImEnv(),
+    adapters: { slack: fake.adapter },
+  });
 }
 
 function latestCoordinatorInput(s: TestServer) {
@@ -331,7 +347,7 @@ describe('IM pairing code, TTL, limit, and allowlist', () => {
     const code = match?.[1] ?? '';
     expect(isValidPairingCode(code)).toBe(true);
 
-    const approved = await im.approvePairingCode!(s.team.id, code);
+    const approved = await im.approvePairingCode(s.team.id, code);
     expect(approved.status).toBe('approved');
     expect(approved.senderId).toBe('U1');
 
@@ -348,6 +364,104 @@ describe('IM pairing code, TTL, limit, and allowlist', () => {
     await expect(im.decidePairingRequest(s.team.id, u2Req!.id, 'approved')).rejects.toMatchObject({
       status: 410,
     });
+
+    await im.shutdown();
+  });
+
+  test('a pairing code survives a restart and is stored hashed', async () => {
+    const s = bootServer();
+    const fake = fakeSlackSetup();
+    const boot = () => createPlainIm(s, fake);
+    const first = boot();
+    await first.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1-test',
+      botToken: 'xoxb-test',
+    });
+
+    fake.emitMessage({
+      chat: { key: 'D-RESTART', kind: 'direct', title: null },
+      sender: { id: 'U-RESTART', name: 'Candidate' },
+      text: 'hello',
+      images: [],
+      files: [],
+      messageId: 'm-restart-1',
+      mentioned: false,
+    });
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(1));
+
+    const code = /\(([A-Z2-9]{8})\)/.exec(fake.sent[0]?.text ?? '')?.[1] ?? '';
+    expect(isValidPairingCode(code)).toBe(true);
+    const stored = s.db
+      .select()
+      .from(imPairingRequest)
+      .where(eq(imPairingRequest.senderId, 'U-RESTART'))
+      .get();
+    expect(stored?.codeHash).toBe(sha256Hex(code));
+    expect(JSON.stringify(stored)).not.toContain(code);
+
+    await first.shutdown();
+    const second = boot();
+    const approved = await second.approvePairingCode(s.team.id, code);
+    expect(approved.status).toBe('approved');
+    expect(approved.senderId).toBe('U-RESTART');
+    await second.shutdown();
+  });
+
+  test('a re-issued expired request respects the pending cap', async () => {
+    const s = bootServer();
+    const fake = fakeSlackSetup();
+    const im = createPlainIm(s, fake);
+    await im.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1-test',
+      botToken: 'xoxb-test',
+    });
+    const send = (senderId: string, chatKey: string, messageId: string) =>
+      fake.emitMessage({
+        chat: { key: chatKey, kind: 'direct', title: null },
+        sender: { id: senderId, name: senderId },
+        text: 'hello',
+        images: [],
+        files: [],
+        messageId,
+        mentioned: false,
+      });
+
+    // Fill the three pending slots, then let U4's request expire out of the
+    // active count so a fourth sender can take the freed slot.
+    send('U4', 'D4', 'm-u4-first');
+    send('U1', 'D1', 'm-u1');
+    send('U2', 'D2', 'm-u2');
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(PAIRING_MAX_PENDING));
+    s.db
+      .update(imPairingRequest)
+      .set({ requestedAt: nowMs() - PAIRING_CODE_TTL_MS - 1_000 })
+      .where(eq(imPairingRequest.senderId, 'U4'))
+      .run();
+    send('U3', 'D3', 'm-u3');
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(PAIRING_MAX_PENDING + 1));
+
+    const before = s.db
+      .select()
+      .from(imPairingRequest)
+      .where(eq(imPairingRequest.senderId, 'U4'))
+      .get();
+    send('U4', 'D4', 'm-u4-second');
+    const after = s.db
+      .select()
+      .from(imPairingRequest)
+      .where(eq(imPairingRequest.senderId, 'U4'))
+      .get();
+
+    // The fourth re-issue is refused: U4's expiry is not reset and only the
+    // three remaining senders stay active.
+    expect(after?.requestedAt).toBe(before?.requestedAt);
+    const active = s.db
+      .select()
+      .from(imPairingRequest)
+      .where(eq(imPairingRequest.status, 'pending'))
+      .all()
+      .filter((row) => !isPairingExpired(row.requestedAt, nowMs()));
+    expect(active).toHaveLength(PAIRING_MAX_PENDING);
 
     await im.shutdown();
   });
