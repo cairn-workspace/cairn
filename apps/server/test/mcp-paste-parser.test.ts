@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   assertSafeStdioCommand,
@@ -334,6 +337,65 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     });
     expect(killedPids).toHaveLength(1);
     expect(killedPids[0]).toBeGreaterThan(0);
+  });
+
+  test('paste probe sums every tools/list page for stdio targets', async () => {
+    const script = [
+      'let buf = "";',
+      'process.stdin.on("data", (c) => {',
+      '  buf += c.toString();',
+      '  const lines = buf.split("\\n");',
+      '  buf = lines.pop() ?? "";',
+      '  for (const line of lines) {',
+      '    if (!line.trim()) continue;',
+      '    const msg = JSON.parse(line);',
+      '    let result;',
+      '    if (msg.method === "initialize") result = { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "fake", version: "0.1.0" } };',
+      '    else if (msg.method === "tools/list") result = msg.params && msg.params.cursor ? { tools: [{ name: "b1", inputSchema: { type: "object" } }] } : { tools: [{ name: "a1", inputSchema: { type: "object" } }, { name: "a2", inputSchema: { type: "object" } }], nextCursor: "p2" };',
+      '    else continue;',
+      '    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n");',
+      '  }',
+      '});',
+    ].join(' ');
+    const target = {
+      ...parseMcpPaste('npx -y @linear/mcp-server').primary,
+      command: process.execPath,
+      args: ['-e', script],
+    };
+    const r = await probeMcpPasteTarget(target, { timeoutMs: 3_000 });
+    expect(r).toMatchObject({ status: 'connected', toolCount: 3 });
+  });
+
+  test('a timed-out stdio probe kills grandchildren too', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcp-orphan-'));
+    const pidFile = join(dir, 'grandchild.pid');
+    const script = [
+      'const { spawn } = require("node:child_process");',
+      'const fs = require("node:fs");',
+      'const gc = spawn(process.execPath, ["-e", "setInterval(() => {}, 10000);"], { stdio: "ignore" });',
+      `fs.writeFileSync(${JSON.stringify(pidFile)}, String(gc.pid));`,
+      'setInterval(() => {}, 10000);',
+    ].join(' ');
+    const target = {
+      ...parseMcpPaste('npx -y @linear/mcp-server').primary,
+      command: process.execPath,
+      args: ['-e', script],
+    };
+    const r = await probeMcpPasteTarget(target, { timeoutMs: 1_500 });
+    expect(r).toMatchObject({ status: 'error', statusReason: 'timeout' });
+    const gcPid = Number(readFileSync(pidFile, 'utf8'));
+    expect(gcPid).toBeGreaterThan(0);
+    let alive = true;
+    for (let i = 0; i < 20 && alive; i += 1) {
+      try {
+        process.kill(gcPid, 0);
+        await new Promise((res) => setTimeout(res, 50));
+      } catch {
+        alive = false;
+      }
+    }
+    expect(alive).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test('POST /api/teams/:id/mcp-servers/parse-paste parses and optionally probes', async () => {

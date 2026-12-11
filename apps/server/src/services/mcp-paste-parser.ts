@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
 import type { McpConnectorTool } from '@cairn/shared';
 import { HttpError } from '../lib/errors.js';
@@ -960,14 +961,32 @@ export interface PasteProbeOptions {
   killProcessTreeFn?: KillProcessTreeFn;
 }
 
+function listChildPids(pid: number): number[] {
+  try {
+    const out = execFileSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' });
+    return out
+      .split('\n')
+      .map((line) => Number.parseInt(line, 10))
+      .filter((n) => Number.isInteger(n) && n > 0);
+  } catch {
+    return [];
+  }
+}
+
+// The SDK spawns the server without `detached`, so there is no process group to kill.
+// Collect the descendants first (they reparent once their parent dies), then kill all.
 export function defaultKillProcessTree(pid: number): void {
   if (!Number.isInteger(pid) || pid <= 0) return;
-  try {
-    // Kill the detached process group on POSIX so child processes (npx/uvx) are cleaned up.
-    process.kill(-pid, 'SIGKILL');
-  } catch {
+  const all: number[] = [];
+  const queue = [pid];
+  while (queue.length > 0 && all.length < 1024) {
+    const next = queue.shift()!;
+    all.push(next);
+    queue.push(...listChildPids(next));
+  }
+  for (const target of all.reverse()) {
     try {
-      process.kill(pid, 'SIGKILL');
+      process.kill(target, 'SIGKILL');
     } catch {
       // Process already exited.
     }

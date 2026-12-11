@@ -557,6 +557,30 @@ function probeFailure(err: unknown): ProbeResult {
   return { status: 'error', statusReason: 'unreachable', toolCount: null, tools: null };
 }
 
+async function listAllTools(
+  client: Client,
+  options: { timeout?: number; signal?: AbortSignal },
+): Promise<McpConnectorTool[]> {
+  const tools: McpConnectorTool[] = [];
+  const seenNames = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
+    const result = await client.request(
+      { method: 'tools/list', params: cursor === undefined ? {} : { cursor } },
+      ListToolsResultSchema,
+      options,
+    );
+    for (const tool of result.tools) {
+      if (seenNames.has(tool.name)) continue;
+      seenNames.add(tool.name);
+      tools.push(tool as McpConnectorTool);
+    }
+    cursor = result.nextCursor;
+    if (cursor === undefined) break;
+  }
+  return tools;
+}
+
 async function probeMcpServer(
   deps: McpConnectorDeps,
   url: string,
@@ -576,23 +600,7 @@ async function probeMcpServer(
   });
   try {
     await client.connect(transport, { timeout });
-    const tools: McpConnectorTool[] = [];
-    const seenNames = new Set<string>();
-    let cursor: string | undefined;
-    for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
-      const result = await client.request(
-        { method: 'tools/list', params: cursor === undefined ? {} : { cursor } },
-        ListToolsResultSchema,
-        { timeout },
-      );
-      for (const tool of result.tools) {
-        if (seenNames.has(tool.name)) continue;
-        seenNames.add(tool.name);
-        tools.push(tool as McpConnectorTool);
-      }
-      cursor = result.nextCursor;
-      if (cursor === undefined) break;
-    }
+    const tools = await listAllTools(client, { timeout });
     return { status: 'connected', statusReason: null, toolCount: tools.length, tools };
   } catch (err) {
     if (deadline.aborted)
@@ -1632,14 +1640,7 @@ async function probePasteHttpTarget(
 
   try {
     await client.connect(transport, { timeout: timeoutMs });
-    const listed = await client.request(
-      { method: 'tools/list', params: {} },
-      ListToolsResultSchema,
-      {
-        timeout: timeoutMs,
-      },
-    );
-    const tools = listed.tools as McpConnectorTool[];
+    const tools = await listAllTools(client, { timeout: timeoutMs });
     return {
       status: 'connected',
       toolCount: tools.length,
@@ -1725,14 +1726,7 @@ export async function probeStdioTarget(
 
   try {
     await client.connect(transport, { signal: controller.signal });
-    const result = await client.listTools(undefined, { signal: controller.signal });
-    const tools: McpConnectorTool[] = (result.tools ?? []).map((tool) => ({
-      name: tool.name,
-      ...(tool.description !== undefined ? { description: tool.description } : {}),
-      ...(tool.inputSchema !== undefined
-        ? { inputSchema: tool.inputSchema as Record<string, unknown> }
-        : {}),
-    }));
+    const tools = await listAllTools(client, { signal: controller.signal });
     return {
       status: 'connected',
       toolCount: tools.length,
