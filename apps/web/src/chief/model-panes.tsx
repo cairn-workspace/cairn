@@ -194,7 +194,6 @@ export function ModelPanes({
   onColumnChange,
   onChoose,
   sheet,
-  locked = false,
 }: {
   model: ConversationModel;
   options: readonly ModelOption[];
@@ -204,16 +203,10 @@ export function ModelPanes({
   onColumnChange: (column: PaneColumn) => void;
   onChoose: (choice: TopModel | null) => void;
   sheet: boolean;
-  /** Shows the model without letting it change: every row stays browsable and disabled. */
-  locked?: boolean;
 }) {
   const { t } = useI18n();
   const [now] = useState(() => Date.now());
-  const providers = providerPanes({ model, options, favorites, t, now }).map((provider) =>
-    locked
-      ? { ...provider, models: provider.models.map((row) => ({ ...row, disabled: true })) }
-      : provider,
-  );
+  const providers = providerPanes({ model, options, favorites, t, now });
   const initial = Math.max(
     0,
     providers.findIndex((provider) => provider.holdsCurrent),
@@ -282,7 +275,7 @@ export function ModelPanes({
     }
     if (column === 'provider') {
       if (down || up) move(down ? 1 : -1);
-      else if (key === 'Enter' && providerHi === 0 && !locked) onChoose(null);
+      else if (key === 'Enter' && providerHi === 0) onChoose(null);
       else if (providerHi > 0 && (forward || key === 'Enter')) enterModels(providerHi - 1);
       return;
     }
@@ -301,13 +294,10 @@ export function ModelPanes({
       variant="ghost"
       role="option"
       aria-selected={model.choice === null}
-      aria-disabled={locked || undefined}
       tabIndex={column === 'provider' && providerHi === 0 ? 0 : -1}
       data-testid="composer-model-follow"
       className={cn(ROW_CLS, sheet && 'h-11')}
-      onClick={() => {
-        if (!locked) onChoose(null);
-      }}
+      onClick={() => onChoose(null)}
     >
       <span className="flex-none text-left">{t('跟随项目默认')}</span>
       {defaultName !== null && (
@@ -406,12 +396,12 @@ export function ModelPanes({
   );
 }
 
-/** The picker's foot: what a choice changes, or `locked`, why the model cannot be changed here. */
-export function PaneFooter({ locked }: { locked?: string | undefined }) {
+/** The picker's foot: what a choice changes. */
+export function PaneFooter() {
   const { t } = useI18n();
   return (
     <div className="flex flex-none items-center justify-between gap-2 border-t border-border px-3 py-2 text-caption text-content-secondary">
-      <span data-testid="composer-model-footnote">{locked ?? t('只改这个对话，下一轮起生效')}</span>
+      <span data-testid="composer-model-footnote">{t('只改这个对话，下一轮起生效')}</span>
       <Link
         to={FREQUENT_MODELS_HREF}
         data-testid="composer-model-edit-favorites"

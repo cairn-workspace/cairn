@@ -11,9 +11,12 @@ interface DevinCalls {
   resolve: ((outcome: unknown) => void) | null;
 }
 
-async function openDialog(page: Page, status: { loggedIn: boolean; canLogin: boolean }) {
-  const calls: { created: string[]; desktopLabels: string[] } = { created: [], desktopLabels: [] };
-  const subscriptions: DevinSubscriptionListEntry[] = [];
+async function installDevinDesktop(
+  page: Page,
+  status: { loggedIn: boolean; canLogin: boolean },
+  calls: { desktopLabels: string[] },
+  subscriptions: DevinSubscriptionListEntry[],
+) {
   await page.exposeFunction('saveDevinOnDesktop', ({ teamId, label }: DesktopSubscriptionInput): DevinLoginOutcome => {
     expect(teamId).toBe('t1');
     calls.desktopLabels.push(label);
@@ -59,6 +62,12 @@ async function openDialog(page: Page, status: { loggedIn: boolean; canLogin: boo
     },
     status,
   );
+}
+
+async function openDialog(page: Page, status: { loggedIn: boolean; canLogin: boolean } | null) {
+  const calls: { created: string[]; desktopLabels: string[] } = { created: [], desktopLabels: [] };
+  const subscriptions: DevinSubscriptionListEntry[] = [];
+  if (status !== null) await installDevinDesktop(page, status, calls, subscriptions);
   await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
@@ -147,4 +156,37 @@ test('a failed login shows a mapped reason and the paste path still works', asyn
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   expect(calls.created).toEqual([KEY]);
+});
+
+test('in a browser the paste command is one copyable block above the fields, as on the Claude dialog', async ({
+  page,
+}) => {
+  const { dialog } = await openDialog(page, null);
+  const command = dialog.getByTestId('sign-in-code');
+  await expect(command).toHaveText('cat ~/.local/share/devin/credentials.toml');
+  await expect(dialog.locator('code')).toHaveCount(1);
+  await expect(dialog.getByTestId('sign-in-copy')).toBeVisible();
+  const commandBox = await command.boundingBox();
+  const nameBox = await dialog.getByTestId('devin-subscription-label').boundingBox();
+  expect(commandBox!.y + commandBox!.height).toBeLessThan(nameBox!.y);
+  // A command that wraps breaks after a space or a path separator, never inside a name.
+  const lines = await command.evaluate((el) => {
+    const range = document.createRange();
+    const out: string[] = [];
+    let top: number | null = null;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const text = node.textContent ?? '';
+      for (let i = 0; i < text.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const at = Math.round(range.getBoundingClientRect().top);
+        if (top === null || Math.abs(at - top) > 4) out.push('');
+        top = at;
+        out[out.length - 1] += text[i];
+      }
+    }
+    return out;
+  });
+  for (const line of lines.slice(0, -1)) expect(line).toMatch(/[\s/]$/);
 });

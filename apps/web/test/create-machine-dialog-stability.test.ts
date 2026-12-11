@@ -79,6 +79,8 @@ vi.mock('../src/api/hooks.js', async (importOriginal) => {
       isLoading: mockDiscoveryLoading,
       isError: false,
     }),
+    // The host's addresses have loaded and name none, so the Runner commands use the page's own origin.
+    useRemoteRoutes: () => ({ data: { routes: [] }, isPending: false }),
   };
 });
 
@@ -138,11 +140,10 @@ describe('CreateMachineDialog & dialog-content stability', () => {
     expect(rule).not.toMatch(/\btransform\b/);
   });
 
-  it('uses a single DialogShell in CreateMachineDialog instead of remounting TailnetRunnerWizard', () => {
+  it('uses a single DialogShell in CreateMachineDialog, which every tab, Tailnet included, draws into', () => {
     const src = readFileSync(CREATE_MACHINE_PATH, 'utf8');
     const shellMatches = src.match(/<DialogShell\b/g) ?? [];
     expect(shellMatches).toHaveLength(1);
-    expect(src).not.toContain('<TailnetRunnerWizard');
   });
 
   it('renders wizard loading state with stable body min-height while access is pending', () => {

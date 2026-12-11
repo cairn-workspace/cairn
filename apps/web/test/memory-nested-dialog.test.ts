@@ -1,4 +1,4 @@
-import { createElement as h, type ReactNode, useLayoutEffect } from 'react';
+import { Children, createElement as h, type ReactNode, useLayoutEffect } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -32,6 +32,27 @@ vi.mock('../src/components/ui/alert-dialog-shell.js', () => ({
   },
   AlertDialogActions: ({ cancelLabel, onCancel }: { cancelLabel: string; onCancel: () => void }) => {
     parent.buttons.set(cancelLabel, onCancel);
+    return null;
+  },
+}));
+// The head keeps the file's actions in a menu; this DOM stand-in cannot host a live menu or tooltip, so each menu
+// item registers its handler by its text, as a button does by its label.
+vi.mock('../src/components/icon-tooltip.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/components/icon-tooltip.js')>()),
+  IconTooltip: () => null,
+}));
+vi.mock('../src/components/ui/dropdown-menu.js', () => ({
+  DropdownMenu: ({ children }: { children: ReactNode }) => children,
+  DropdownMenuTrigger: () => null,
+  DropdownMenuSeparator: () => null,
+}));
+vi.mock('../src/components/menu-keys.js', () => ({
+  KeyedMenuContent: ({ children }: { children: ReactNode }) => children,
+  KeyedMenuItem: ({ onClick, children }: { onClick?: () => void; children?: ReactNode }) => {
+    const label = Children.toArray(children)
+      .filter((child) => typeof child === 'string')
+      .join('');
+    if (onClick !== undefined) parent.buttons.set(label, onClick);
     return null;
   },
 }));

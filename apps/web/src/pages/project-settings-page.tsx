@@ -36,16 +36,17 @@ import {
   SettingsTabStrip,
 } from '../components/settings/settings-nav.js';
 import {
+  SETTINGS_FIELD_ROW_CLS,
   SETTINGS_SECTION_TITLE_CLS,
   SETTINGS_SELECT_TRIGGER_CLS,
   SettingsCard,
+  SettingsFieldSlot,
   SettingsRow,
 } from '../components/settings-list.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
-import { Popover, PopoverContent } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
@@ -159,11 +160,9 @@ export function ProjectSettingsPage() {
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [convRepo, setConvRepo] = useState('');
   const [convError, setConvError] = useState<string | null>(null);
-  const [convBtnEl, setConvBtnEl] = useState<HTMLButtonElement | null>(null);
   const [convConfirmRepo, setConvConfirmRepo] = useState<string | null>(null);
   const [repoDraft, setRepoDraft] = useState<string | null>(null);
   const [repoError, setRepoError] = useState<string | null>(null);
-  const [repoInputEl, setRepoInputEl] = useState<HTMLInputElement | null>(null);
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const mutations = useApiMutations(teamId);
   const wireProject = live ? (projectsQ.data ?? []).find((p) => p.id === id) : undefined;
@@ -361,59 +360,43 @@ export function ProjectSettingsPage() {
         <Section title={t('仓库')}>
           <SettingsCard>
             {live && wireProject?.repoKind === 'github' ? (
-              <SettingsRow label={t('仓库')}>
-                <Input
-                  ref={setRepoInputEl}
-                  aria-label={t('GitHub 仓库（owner/repo）')}
-                  className={`${ROW_INPUT_CLS} font-mono`}
-                  placeholder="owner/repo"
-                  value={repoDraft ?? wireProject.githubRepo ?? ''}
-                  onChange={(event) => {
-                    setRepoDraft(event.target.value);
-                    setRepoError(null);
-                  }}
-                  onBlur={saveRepo}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      saveRepo();
-                    }
-                    if (event.key === 'Escape' && repoDraft !== null) {
-                      event.stopPropagation();
-                      setRepoDraft(null);
+              <SettingsRow label={t('仓库')} className={SETTINGS_FIELD_ROW_CLS}>
+                <SettingsFieldSlot error={repoError}>
+                  <Input
+                    aria-label={t('GitHub 仓库（owner/repo）')}
+                    className={`${ROW_INPUT_CLS} font-mono`}
+                    placeholder="owner/repo"
+                    value={repoDraft ?? wireProject.githubRepo ?? ''}
+                    onChange={(event) => {
+                      setRepoDraft(event.target.value);
                       setRepoError(null);
-                    }
-                  }}
-                />
-                {repoInputEl !== null && (
-                  <Popover
-                    open={repoError !== null}
-                    onOpenChange={(open) => {
-                      if (!open) setRepoError(null);
                     }}
-                  >
-                    <PopoverContent
-                      anchor={repoInputEl}
-                      align="start"
-                      sideOffset={6}
-                      collisionPadding={12}
-                      initialFocus={false}
-                      finalFocus={false}
-                      className="w-auto max-w-[min(20rem,calc(100vw-2rem))] p-2.5"
-                    >
-                      <p role="alert" className="m-0 text-ui text-destructive">
-                        {repoError}
-                      </p>
-                    </PopoverContent>
-                  </Popover>
-                )}
+                    onBlur={saveRepo}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        saveRepo();
+                      }
+                      if (event.key === 'Escape' && repoDraft !== null) {
+                        event.stopPropagation();
+                        setRepoDraft(null);
+                        setRepoError(null);
+                      }
+                    }}
+                  />
+                </SettingsFieldSlot>
               </SettingsRow>
             ) : (
               <SettingsRow label={t('仓库')} valueClassName="font-mono">
                 {project?.repoName ?? ''}
               </SettingsRow>
             )}
-            <SettingsRow label={t('目标分支')}>
+            <SettingsRow
+              label={t('目标分支')}
+              {...(live && wireProject?.repoKind !== undefined
+                ? { className: SETTINGS_FIELD_ROW_CLS }
+                : {})}
+            >
               {live && wireProject?.repoKind !== undefined ? (
                 <ProjectBaseBranchSelect project={wireProject} />
               ) : (
@@ -428,108 +411,88 @@ export function ProjectSettingsPage() {
             {live && wireProject?.repoKind === 'local' && (
               <SettingsRow
                 label={t('转换为 GitHub 形态')}
+                className={SETTINGS_FIELD_ROW_CLS}
                 info={t(
                   '转换后以 GitHub 仓为唯一真值源，任务改从 GitHub 克隆执行，不再使用本机文件夹；有构建正在运行时不能转换。',
                 )}
               >
-                <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
-                  <Input
-                    aria-label={t('GitHub 仓库（owner/repo）')}
-                    className={`${ROW_INPUT_CLS} font-mono`}
-                    placeholder="owner/repo"
-                    value={convRepo}
-                    onChange={(event) => {
-                      setConvRepo(event.target.value);
-                      setConvError(null);
-                    }}
-                  />
-                  <Button
-                    ref={setConvBtnEl}
-                    className={DIALOG_BUTTON}
-                    disabled={mutations.patchProject.isPending || convRepo.trim() === ''}
-                    onClick={() => {
-                      if (id === undefined) return;
-                      const repo = githubRepoInputToRef(convRepo.trim());
-                      if (repo === null) {
-                        setConvError(t('GitHub 仓库格式应为 owner/repo。'));
-                        return;
-                      }
-                      setConvConfirmRepo(repo);
-                    }}
-                  >
-                    {mutations.patchProject.isPending && <RingSpinner data-icon="inline-start" />}
-                    {t('转换')}
-                  </Button>
-                  <AlertDialogShell
-                    open={convConfirmRepo !== null}
-                    title={t('确定转换为 GitHub 仓库？')}
-                    ariaLabel={t('转换为 GitHub 仓库')}
-                    onClose={() => {
-                      if (!mutations.patchProject.isPending) setConvConfirmRepo(null);
-                    }}
-                    footer={
-                      <AlertDialogActions
-                        cancelLabel={t('取消')}
-                        confirmLabel={t('确认转换')}
-                        confirmDisabled={mutations.patchProject.isPending}
-                        onCancel={() => {
-                          if (!mutations.patchProject.isPending) setConvConfirmRepo(null);
-                        }}
-                        onConfirm={() => {
-                          if (id === undefined || convConfirmRepo === null) return;
-                          const repo = convConfirmRepo;
-                          setConvConfirmRepo(null);
-                          mutations.patchProject.mutate(
-                            {
-                              id,
-                              body: {
-                                repoKind: 'github',
-                                githubRepo: repo,
-                              },
-                            },
-                            {
-                              onSuccess: () => {
-                                setConvRepo('');
-                                setConvError(null);
-                                toastSuccess(t('已转换为 GitHub 仓库'));
-                              },
-                              onError: (error) => toastError(t('转换失败，请重试。'), error),
-                            },
-                          );
-                        }}
-                      />
-                    }
-                  >
-                    <p className="m-0 text-ui text-content-secondary">
-                      {t(
-                        '转换后将改为从 GitHub 仓库（{repo}）克隆执行，不再使用本机文件夹，且不能转回本地形态。',
-                        { repo: convConfirmRepo ?? '' },
-                      )}
-                    </p>
-                  </AlertDialogShell>
-                  {convBtnEl !== null && (
-                    <Popover
-                      open={convError !== null}
-                      onOpenChange={(open) => {
-                        if (!open) setConvError(null);
+                <SettingsFieldSlot error={convError}>
+                  <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
+                    <Input
+                      aria-label={t('GitHub 仓库（owner/repo）')}
+                      className={`${ROW_INPUT_CLS} font-mono`}
+                      placeholder="owner/repo"
+                      value={convRepo}
+                      onChange={(event) => {
+                        setConvRepo(event.target.value);
+                        setConvError(null);
+                      }}
+                    />
+                    <Button
+                      className={DIALOG_BUTTON}
+                      disabled={mutations.patchProject.isPending || convRepo.trim() === ''}
+                      onClick={() => {
+                        if (id === undefined) return;
+                        const repo = githubRepoInputToRef(convRepo.trim());
+                        if (repo === null) {
+                          setConvError(t('GitHub 仓库格式应为 owner/repo。'));
+                          return;
+                        }
+                        setConvConfirmRepo(repo);
                       }}
                     >
-                      <PopoverContent
-                        anchor={convBtnEl}
-                        align="start"
-                        sideOffset={6}
-                        collisionPadding={12}
-                        initialFocus={false}
-                        finalFocus={false}
-                        className="w-auto max-w-[min(20rem,calc(100vw-2rem))] p-2.5"
-                      >
-                        <p role="alert" className="m-0 text-ui text-destructive">
-                          {convError}
-                        </p>
-                      </PopoverContent>
-                    </Popover>
-                  )}
-                </div>
+                      {mutations.patchProject.isPending && <RingSpinner data-icon="inline-start" />}
+                      {t('转换')}
+                    </Button>
+                    <AlertDialogShell
+                      open={convConfirmRepo !== null}
+                      title={t('确定转换为 GitHub 仓库？')}
+                      ariaLabel={t('转换为 GitHub 仓库')}
+                      onClose={() => {
+                        if (!mutations.patchProject.isPending) setConvConfirmRepo(null);
+                      }}
+                      footer={
+                        <AlertDialogActions
+                          cancelLabel={t('取消')}
+                          confirmLabel={t('确认转换')}
+                          confirmDisabled={mutations.patchProject.isPending}
+                          onCancel={() => {
+                            if (!mutations.patchProject.isPending) setConvConfirmRepo(null);
+                          }}
+                          onConfirm={() => {
+                            if (id === undefined || convConfirmRepo === null) return;
+                            const repo = convConfirmRepo;
+                            setConvConfirmRepo(null);
+                            mutations.patchProject.mutate(
+                              {
+                                id,
+                                body: {
+                                  repoKind: 'github',
+                                  githubRepo: repo,
+                                },
+                              },
+                              {
+                                onSuccess: () => {
+                                  setConvRepo('');
+                                  setConvError(null);
+                                  toastSuccess(t('已转换为 GitHub 仓库'));
+                                },
+                                onError: (error) => toastError(t('转换失败，请重试。'), error),
+                              },
+                            );
+                          }}
+                        />
+                      }
+                    >
+                      <p className="m-0 text-ui text-content-secondary">
+                        {t(
+                          '转换后将改为从 GitHub 仓库（{repo}）克隆执行，不再使用本机文件夹，且不能转回本地形态。',
+                          { repo: convConfirmRepo ?? '' },
+                        )}
+                      </p>
+                    </AlertDialogShell>
+                  </div>
+                </SettingsFieldSlot>
               </SettingsRow>
             )}
           </SettingsCard>

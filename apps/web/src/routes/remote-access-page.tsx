@@ -23,6 +23,7 @@ import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { CopyIconButton } from '../components/copy-icon-button.js';
 import { EmptyState } from '../components/empty-state.js';
+import { FORM_CONTROL_CLS, FormField } from '../components/form-layout.js';
 import { QrCode } from '../components/qr-code.js';
 import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
@@ -231,9 +232,7 @@ export function PairingDialog({
       }
     >
       <div className="flex flex-col items-center gap-3">
-        <div className="rounded-xl border border-border bg-(--qr-light) p-3">
-          <QrCode text={link} label={t('配对二维码')} />
-        </div>
+        <QrCode text={link} label={t('配对二维码')} />
         {candidates.length > 1 && (
           <Select
             value={origin}
@@ -265,7 +264,14 @@ export function PairingDialog({
   );
 }
 
-function SignInPasswordDialog({ onClose }: { onClose: () => void }) {
+/** Sets the server's sign-in password, or with `alreadySet` replaces the one it has. */
+function SignInPasswordDialog({
+  alreadySet,
+  onClose,
+}: {
+  alreadySet: boolean;
+  onClose: () => void;
+}) {
   const { t } = useI18n();
   const { setSignInPassword } = useRemoteMutations();
   const [password, setPassword] = useState('');
@@ -283,7 +289,7 @@ function SignInPasswordDialog({ onClose }: { onClose: () => void }) {
   };
   return (
     <DialogShell
-      title={t('设置登录密码')}
+      title={alreadySet ? t('更改登录密码') : t('设置登录密码')}
       onClose={onClose}
       footer={
         <Button
@@ -298,18 +304,24 @@ function SignInPasswordDialog({ onClose }: { onClose: () => void }) {
         </Button>
       }
     >
-      <form id="sign-in-password-form" onSubmit={submit} className="flex flex-col gap-2">
-        <Input
-          type="password"
-          autoComplete="new-password"
-          spellCheck={false}
-          autoFocus
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          placeholder={t('至少 {count} 个字符', { count: OWNER_PASSWORD_MIN_CHARS })}
-          aria-label={t('登录密码')}
-          data-testid="sign-in-password-input"
-        />
+      <form id="sign-in-password-form" onSubmit={submit}>
+        <FormField
+          label={alreadySet ? t('新密码') : t('登录密码')}
+          htmlFor="sign-in-password-input"
+          help={t('至少 {count} 个字符', { count: OWNER_PASSWORD_MIN_CHARS })}
+        >
+          <Input
+            id="sign-in-password-input"
+            className={FORM_CONTROL_CLS}
+            type="password"
+            autoComplete="new-password"
+            spellCheck={false}
+            autoFocus
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            data-testid="sign-in-password-input"
+          />
+        </FormField>
       </form>
     </DialogShell>
   );
@@ -528,7 +540,12 @@ export function RemoteAccessPage() {
           onClose={() => setPairing(null)}
         />
       )}
-      {settingPassword && <SignInPasswordDialog onClose={() => setSettingPassword(false)} />}
+      {settingPassword && (
+        <SignInPasswordDialog
+          alreadySet={passwordQ.data?.set === true}
+          onClose={() => setSettingPassword(false)}
+        />
+      )}
       <DeleteConfirm
         open={revokingDevice !== null}
         title={t('撤销后，这台已配对设备需要重新扫码配对才能访问')}

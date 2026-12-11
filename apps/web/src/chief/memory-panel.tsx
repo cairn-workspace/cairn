@@ -6,7 +6,7 @@ import type {
   ProjectRecord,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useConnected } from '../api/connection-state.js';
@@ -20,7 +20,9 @@ import {
   useProjects,
 } from '../api/hooks.js';
 import { ProjectInstructionsField } from '../board/project-instructions-field.js';
+import { ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
 import { DelayedGate } from '../components/loading-frames.js';
+import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
 import {
@@ -29,6 +31,11 @@ import {
   CollapsibleTrigger,
 } from '../components/ui/collapsible.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
+import {
+  DropdownMenu,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { Textarea } from '../components/ui/textarea.js';
@@ -48,6 +55,8 @@ const ROW_GRID_CLS =
   'grid w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]';
 const HEAD_CLS = 'text-ui font-normal text-foreground';
 const HINT_CLS = 'mt-1 text-ui text-content-secondary';
+// A head action takes the close button's ink.
+const HEAD_ICON_CLS = 'text-content-secondary hover:text-foreground';
 
 const importDismissKey = (teamId: string) => `cairn:memory-import-dismissed:${teamId}`;
 
@@ -615,14 +624,38 @@ export function MemoryPanel({
         }}
         headerAction={
           live && connected && editing === null ? (
-            <div className="flex gap-2">
-              <Button variant="secondary" size="sm" onClick={startEdit}>
-                {t('编辑')}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={startDelete}>
-                {t('删除…')}
-              </Button>
-            </div>
+            // C27: the file's actions sit behind one icon-only ghost button beside close, leaving the title its line.
+            <DropdownMenu>
+              <IconTooltip
+                label={t('更多操作')}
+                side="bottom"
+                trigger={
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        data-testid="memory-detail-actions"
+                        className={HEAD_ICON_CLS}
+                      />
+                    }
+                  />
+                }
+              >
+                <MoreHorizontal aria-hidden className={ICON_BTN_ICON} />
+              </IconTooltip>
+              <KeyedMenuContent align="end">
+                <KeyedMenuItem shortcut="E" onClick={startEdit}>
+                  <Pencil aria-hidden />
+                  {t('编辑')}
+                </KeyedMenuItem>
+                <DropdownMenuSeparator />
+                <KeyedMenuItem shortcut="D" variant="destructive" onClick={startDelete}>
+                  <Trash2 aria-hidden />
+                  {t('删除…')}
+                </KeyedMenuItem>
+              </KeyedMenuContent>
+            </DropdownMenu>
           ) : undefined
         }
         footer={

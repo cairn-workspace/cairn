@@ -1,4 +1,3 @@
-import type { RunnerBootstrapJob, TailnetDiscovery } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -12,7 +11,6 @@ import { EN } from '../src/i18n/en.js';
 import type { Locale } from '../src/i18n/locale.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { CreateMachineDialog } from '../src/resources/create-machine-dialog.js';
-import { TailnetRunnerWizard } from '../src/resources/tailnet-runner-wizard.js';
 import { MachineAuthorizePage } from '../src/routes/machine-authorize-page.js';
 
 vi.mock('../src/components/ui/dialog-shell.js', () => ({
@@ -332,49 +330,6 @@ async function mountWithLocale(locale: Locale, initialEntry: string, child: Reac
   };
 }
 
-function tailnetDiscovery(job: RunnerBootstrapJob | null = null): TailnetDiscovery {
-  return {
-    state: 'ready',
-    peers: [
-      {
-        id: 'peer-1',
-        name: 'tw-dev',
-        os: 'linux',
-        online: true,
-        lastSeen: Date.now(),
-        sshHostKeys: [],
-        readiness: 'ready',
-        reason: 'ready',
-        enrolledMachineId: null,
-      },
-    ],
-    jobs: job === null ? [] : [job],
-  };
-}
-
-function tailnetJob(overrides: Partial<RunnerBootstrapJob> = {}): RunnerBootstrapJob {
-  return {
-    id: 'job-1',
-    peerId: 'peer-1',
-    peerName: 'tw-dev',
-    os: 'linux',
-    status: 'enrolling',
-    step: 'enrolling',
-    errorKind: null,
-    message: null,
-    consentUrl: null,
-    installPath: '~/.cairn/versions/0.1.0',
-    version: '0.1.0',
-    service: null,
-    machineId: null,
-    enrollmentId: null,
-    loginUser: 'xmon',
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    ...overrides,
-  };
-}
-
 describe('Runner pairing surfaces retire default single-user team name copy', () => {
   test.each<Locale>(['zh', 'en'])(
     'CreateMachineDialog (%s) desktop and CLI tabs and fixture exports omit team names and team-joining copy',
@@ -410,63 +365,6 @@ describe('Runner pairing surfaces retire default single-user team name copy', ()
         locale === 'zh'
           ? '终端会显示一个批准码。把它填在下面，确认把那台电脑接入当前 Cairn 主机。'
           : 'The terminal shows an approval code. Enter it below to connect that computer to this Cairn host.',
-      );
-    },
-  );
-
-  test.each<Locale>(['zh', 'en'])(
-    'TailnetRunnerWizard (%s) uses Runner registration copy in chooser, progress, and failure',
-    async (locale) => {
-      const chooserHtml = renderWithLocale(
-        locale,
-        '/app/resources/machines',
-        createElement(TailnetRunnerWizard, {
-          open: true,
-          discovery: tailnetDiscovery(),
-          loading: false,
-          onClose: () => {},
-          onManual: () => {},
-        }),
-      );
-      assertCleanText(chooserHtml);
-      expect(decodeHtmlEntities(chooserHtml)).toContain(
-        locale === 'zh'
-          ? '选一台电脑，Cairn 会安装、配对并启动，通常一到两分钟。'
-          : 'Choose a computer. Cairn installs, pairs and starts it, usually in one to two minutes.',
-      );
-
-      const enrolling = await mountWithLocale(
-        locale,
-        '/app/resources/machines',
-        createElement(TailnetRunnerWizard, {
-          open: true,
-          discovery: tailnetDiscovery(tailnetJob()),
-          loading: false,
-          onClose: () => {},
-          onManual: () => {},
-        }),
-      );
-      assertCleanText(enrolling.text());
-      expect(enrolling.text()).toContain(
-        locale === 'zh' ? '注册为执行机' : 'Register the Runner',
-      );
-
-      const failed = await mountWithLocale(
-        locale,
-        '/app/resources/machines',
-        createElement(TailnetRunnerWizard, {
-          open: true,
-          discovery: tailnetDiscovery(
-            tailnetJob({ status: 'failed', errorKind: 'remote-command' }),
-          ),
-          loading: false,
-          onClose: () => {},
-          onManual: () => {},
-        }),
-      );
-      assertCleanText(failed.text());
-      expect(failed.text()).toContain(
-        locale === 'zh' ? '注册执行机时失败' : 'Could not register the Runner',
       );
     },
   );

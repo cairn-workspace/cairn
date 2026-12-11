@@ -176,6 +176,7 @@ describe('CoordinatorStreamPageView', () => {
     expect(html).toContain('data-status="ready"');
     expect(html).toContain('data-testid="oar-coordinator-stream-empty"');
     expect(html).toContain('暂无记录');
+    expect(html).toContain('Coordinator 开始回复后，它的每一步会出现在这里。');
     expect(html).not.toContain('data-display-mode="coordinator"');
   });
 

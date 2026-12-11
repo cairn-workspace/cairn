@@ -391,7 +391,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
   });
 
-  test(`project settings (${mode}): repo validation and branch load error wrap below controls without shifting layout`, async ({
+  test(`project settings (${mode}): repo validation and branch load error fill their fields' own lines without shifting layout`, async ({
     page,
   }) => {
     let releaseBranches!: () => void;
@@ -445,6 +445,11 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
 
     await waitForFiniteAnimations(page);
     const repoAlert = page.getByRole('alert').filter({ hasText: 'GitHub 仓库格式应为 owner/repo。' });
+    // The error fills its field's own line in the row, not a bubble floating outside the window.
+    await expect(page.locator('[data-settings-label="仓库"]').getByRole('alert')).toHaveText(
+      'GitHub 仓库格式应为 owner/repo。',
+    );
+    await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0);
     const inputAfter = await input.boundingBox();
     const repoAlertBox = await repoAlert.boundingBox();
     expect(inputAfter).not.toBeNull();
@@ -483,6 +488,8 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
 
     await waitForFiniteAnimations(page);
+    await expect(branchRow.getByRole('alert')).toHaveText('读取失败');
+    await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0);
     const branchAfter = await branchTrigger.boundingBox();
     const branchAlertBox = await branchAlert.boundingBox();
     expect(branchAfter).not.toBeNull();

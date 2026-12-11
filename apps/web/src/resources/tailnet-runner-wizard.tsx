@@ -14,7 +14,7 @@ import { ListCard } from '../components/list-card.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Field, FieldLabel } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -726,31 +726,4 @@ export function useTailnetRunnerWizardView({
   );
 
   return { title, footer, body };
-}
-
-export function TailnetRunnerWizard({
-  open,
-  discovery,
-  loading,
-  onClose,
-  onManual,
-}: {
-  open: boolean | undefined;
-  discovery: TailnetDiscovery | undefined;
-  loading: boolean;
-  onClose: () => void;
-  onManual: () => void;
-}) {
-  const { title, footer, body } = useTailnetRunnerWizardView({
-    discovery,
-    loading,
-    onClose,
-    onManual,
-  });
-
-  return (
-    <DialogShell title={title} open={open} onClose={onClose} size="l" footer={footer}>
-      {body}
-    </DialogShell>
-  );
 }

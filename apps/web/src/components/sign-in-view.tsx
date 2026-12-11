@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 import { Button } from './ui/button.js';
@@ -111,11 +111,17 @@ export function DeviceCode({
         data-testid="sign-in-code"
         translate="no"
         className={cn(
-          'min-w-0 flex-1 font-mono text-title break-all text-foreground',
+          'min-w-0 flex-1 font-mono text-title [overflow-wrap:anywhere] text-foreground',
           expired && 'line-through',
         )}
       >
-        {code}
+        {/* A command too long for the line breaks after a path separator, never inside a name. */}
+        {code.split(/(?<=\/)/).map((part, i) => (
+          <Fragment key={i}>
+            {i > 0 && <wbr />}
+            {part}
+          </Fragment>
+        ))}
       </code>
       {!expired && (
         <Button

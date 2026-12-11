@@ -1,8 +1,9 @@
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import { cn } from 'cn';
-import { FileText, Layers, Puzzle } from 'lucide-react';
+import { FileText, Puzzle } from 'lucide-react';
 import { type Ref, useEffect, useState } from 'react';
 import { MachineIcon } from '../components/machine-label.js';
+import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
 import { Empty } from '../components/ui/empty.js';
 import { Popover } from '../components/ui/popover.js';
@@ -27,7 +28,7 @@ function InlineKindIcon({ row }: { row: InlineCompletionRow }) {
     case 'skill':
       return <Puzzle className="size-4" />;
     case 'project':
-      return <Layers className="size-4" />;
+      return <ProjectGlyph icon={row.icon} name={row.label} className="size-4" />;
     case 'machine':
       return <MachineIcon machine={row} className="size-4" />;
     case 'file':

@@ -274,6 +274,7 @@ export function CoordinatorStreamPageView({
               testId="oar-coordinator-stream-empty"
               icon={ScrollText}
               title={t('暂无记录')}
+              description={t('Coordinator 开始回复后，它的每一步会出现在这里。')}
             />
           )}
         </section>

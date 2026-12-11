@@ -186,3 +186,25 @@ test('list shows env values, hides secret values, and the row menu offers `转�
   await page.getByRole('textbox', { name: '按名称筛选' }).fill('node');
   await expect(page.getByTestId('resource-row')).toHaveCount(1);
 });
+
+test('converting a valued env var asks with the confirm as the one primary action beside a quieter 取消', async ({
+  page,
+}) => {
+  await page.goto('/app/resources/secrets?scenario=secrets-list');
+  await page.getByTestId('resource-row').filter({ hasText: 'NODE_ENV' }).getByTestId('secret-menu').click();
+  await page.getByTestId('secret-menu-convert').click();
+  const confirm = page.getByRole('alertdialog', { name: '转为机密' });
+  await expect(confirm).toContainText('不能再转回环境变量');
+  const fill = (name: string) =>
+    confirm.getByRole('button', { name, exact: true }).evaluate((el) => getComputedStyle(el).backgroundColor);
+  const primary = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.backgroundColor = 'var(--primary)';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+  expect(await fill('转为机密')).toBe(primary);
+  expect(await fill('取消')).not.toBe(primary);
+});

@@ -175,7 +175,7 @@ export function useMentionGroups(): MentionGroups {
   return {
     todo: [],
     agent: [],
-    project: (projectsQ.data ?? []).map((p) => ({ id: p.id, label: p.name })),
+    project: (projectsQ.data ?? []).map((p) => ({ id: p.id, label: p.name, icon: p.icon ?? null })),
     skill: (skillsQ.data ?? []).map((s) => ({
       id: s.id,
       label: s.name,

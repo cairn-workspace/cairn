@@ -9,7 +9,6 @@ import type { CreateDevinSubscription } from '../api/devin-subscriptions.js';
 import { extractDevinToken } from '../api/devin-subscriptions.js';
 import { UpdateCairnNotice } from '../board/desktop-update.js';
 import { InfoTip } from '../components/info-tip.js';
-import { withCodeSpans } from '../components/notice-banner.js';
 import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
 import { devinBridge, devinCapabilityState } from '../desktop-shell.js';
@@ -202,6 +201,19 @@ export function AddDevinSubscriptionDialog({
       : null;
 
   const pasteCollapsed = bridge !== null && (local === null || localAction !== null) && !pasteOpen;
+  // Pasting is laid out as on the Claude dialog: the command to run, one copyable block, above the fields. With a
+  // local sign-in on offer, it waits behind the 也可以粘贴 token toggle and opens above the token field instead.
+  const pasteSteps = (
+    <SignInView
+      instruction={t('在登录过 Devin 的电脑上运行这条命令，把整段输出粘贴到下方。')}
+      code={{ value: 'cat ~/.local/share/devin/credentials.toml' }}
+    />
+  );
+  const pasteNote = (
+    <p className="m-0">
+      {t('保存后无法再查看。')} <InfoTip info={t('仅提取所需的访问凭据并加密保存')} />
+    </p>
+  );
 
   return (
     <CliSubscriptionDialog
@@ -212,7 +224,8 @@ export function AddDevinSubscriptionDialog({
         disabled: busy || !label.trim() || !token.trim(),
         onClick: () => submit(extractDevinToken(token)),
       }}
-      topContent={localAction}
+      topContent={localAction ?? (pasteCollapsed ? null : pasteSteps)}
+      introContent={localAction === null && !pasteCollapsed ? pasteNote : null}
       alertMessage={alertMessage}
       {...(reloginTarget === undefined
         ? {
@@ -231,16 +244,13 @@ export function AddDevinSubscriptionDialog({
         fieldLabel: 'Token',
         value: token,
         onChange: setToken,
-        intro: (
-          <p className="m-0 text-ui text-content-secondary">
-            {withCodeSpans(
-              t(
-                '在登录过的电脑上 `cat ~/.local/share/devin/credentials.toml`，输出整段粘贴。保存后无法再查看。',
-              ),
-            )}{' '}
-            <InfoTip info={t('仅提取所需的访问凭据并加密保存')} />
-          </p>
-        ),
+        intro:
+          localAction === null ? null : (
+            <>
+              {pasteSteps}
+              {pasteNote}
+            </>
+          ),
         ...(pasteCollapsed
           ? {
               collapsedToggle: {

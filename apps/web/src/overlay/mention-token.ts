@@ -1,4 +1,9 @@
-import { type BracketLinkShape, findBracketLinks, type MachineCapabilities } from '@cairn/shared';
+import {
+  type BracketLinkShape,
+  findBracketLinks,
+  type MachineCapabilities,
+  type ProjectIcon,
+} from '@cairn/shared';
 import { fuzzyFilter } from './completion.js';
 
 export type MentionKind = 'todo' | 'skill' | 'agent' | 'project' | 'machine';
@@ -8,6 +13,8 @@ export interface MentionGroupEntry {
   label: string;
   subtitle?: string;
   capabilities?: MachineCapabilities;
+  /** A project's chosen icon, so its row wears the glyph the sidebar shows. */
+  icon?: ProjectIcon | null;
 }
 
 export type MentionGroups = Record<MentionKind, MentionGroupEntry[]>;
@@ -24,6 +31,7 @@ export interface InlineCompletionRow {
   subtitle?: string;
   fileType?: 'blob' | 'tree';
   capabilities?: MachineCapabilities;
+  icon?: ProjectIcon | null;
 }
 
 export type InlineRosterGroups = MentionGroups;
@@ -56,6 +64,7 @@ export function buildInlineRows(
         id: p.id,
         label: p.label,
         ...(p.subtitle !== undefined ? { subtitle: p.subtitle } : {}),
+        ...(p.icon !== undefined ? { icon: p.icon } : {}),
       }),
     ),
     ...groups.machine.map(

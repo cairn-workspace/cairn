@@ -449,8 +449,9 @@ html.light
   font-size: var(--type-ui);
 }
 
+/* A confirmation's scrim sits on the dialog layer, so one opened over a dialog dims that dialog as a stacked dialog does. */
 .overlay-backdrop {
-  z-index: var(--z-modal-scrim);
+  z-index: var(--z-dialog);
 }
 
 html:has([data-slot="demo-banner"])

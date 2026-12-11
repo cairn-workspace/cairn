@@ -1,10 +1,11 @@
 import type { ModelRef } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { taskModelControl } from '../api/conversation-model.js';
-import { useComposerModel } from '../chief/composer-model-chip.js';
+import { useModelCatalog } from '../api/conversation-model.js';
+import { modelNameOf, optionOf } from '../chief/model-pane-data.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
+import { modelMarkFor } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
 import { StatusChip } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
@@ -52,14 +53,36 @@ function statusChipOf(
 }
 
 /**
- * The task's model in its head on a desktop, as the Coordinator's sits in the drawer this view replaces: the model's
- * mark alone, leaving the title its room. A phone has it in the composer's + menu, as the Coordinator's.
+ * The model a task runs on, in its head on a desktop: its mark, named by the tooltip, read-only, since a task keeps the
+ * model it started on (C25). The drawer's head row leaves no room for the name beside the title; a phone head has none
+ * for the mark either, and 详情 lists the models there.
  */
-function TaskModelChip({ model }: { model: ModelRef }) {
+function TaskModel({ model }: { model: ModelRef }) {
   const { t } = useI18n();
+  const { options } = useModelCatalog();
   const narrow = useNarrow();
-  const control = narrow ? null : taskModelControl(model, t('任务的模型暂不支持更换'));
-  return useComposerModel(control, false, { glyph: true }).chip;
+  if (narrow) return null;
+  const name = modelNameOf(model, options) ?? model.modelId;
+  const Mark = modelMarkFor(
+    optionOf(model, options) ?? { runtime: model.provider, modelId: model.modelId },
+  );
+  return (
+    <IconTooltip
+      label={t('任务的模型：{model}', { model: name })}
+      side="bottom"
+      trigger={
+        <span
+          data-testid="task-model"
+          role="img"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users reach the name the tooltip shows.
+          tabIndex={0}
+          className="grid size-7 flex-none place-items-center rounded-(--radius-plate) text-content-secondary outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring)"
+        />
+      }
+    >
+      <Mark aria-hidden className="size-4" />
+    </IconTooltip>
+  );
 }
 
 /**
@@ -115,7 +138,7 @@ export function TaskStreamView({
         >
           {todo.title}
         </h2>
-        {sessionId !== null && model !== null && <TaskModelChip model={model} />}
+        {sessionId !== null && model !== null && <TaskModel model={model} />}
         {sessionId !== null ? (
           chip !== null && (
             <span

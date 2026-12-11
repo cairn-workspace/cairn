@@ -1,7 +1,6 @@
 import type { ModelRef, StreamRecord } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { taskModelControl } from '../api/conversation-model.js';
 import { useLiveData } from '../api/provider.js';
 import {
   ChiefConversation,
@@ -215,7 +214,6 @@ export function WorkerConversation({
       sessionId={sessionId}
       draftScope={draftScope}
       stream={stream}
-      model={model}
       rateLimited={rateLimited || terminal === 'rate_limited'}
     />
   );
@@ -225,14 +223,11 @@ export function WorkerConversationView({
   sessionId,
   draftScope,
   stream: { state, sendInput, loadOlder },
-  model = workerModelOf(state.records),
   rateLimited = false,
 }: {
   sessionId: string;
   draftScope: string;
   stream: OarWorkerStreamControllerHandle;
-  /** The model the task runs on; left out, read from the records the stream holds. */
-  model?: ModelRef | null;
   rateLimited?: boolean;
 }) {
   const { t } = useI18n();
@@ -242,8 +237,9 @@ export function WorkerConversationView({
   const sends = useWorkerSends(sendInput, recorded);
   const stream = [...recorded, ...sends.rows];
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
+  // A task keeps the model it started on: the head names it, the composer offers no picker.
   const composerFacts: ComposerFacts = {
-    model: taskModelControl(model, t('任务的模型暂不支持更换')),
+    model: null,
     context,
     loading: state.status === 'loading',
   };

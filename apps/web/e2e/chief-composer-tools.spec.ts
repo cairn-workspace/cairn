@@ -60,9 +60,9 @@ async function stubBoot(page: Page) {
   );
 }
 
-async function stubMentionSources(page: Page) {
+async function stubMentionSources(page: Page, projects: object[] = [PROJECT]) {
   await page.route('**/api/todos?*', (route) => route.fulfill({ json: [WIRE_CARD] }));
-  await page.route('**/api/projects?*', (route) => route.fulfill({ json: [PROJECT] }));
+  await page.route('**/api/projects?*', (route) => route.fulfill({ json: projects }));
   await page.route('**/api/skills?*', (route) => route.fulfill({ json: SKILLS }));
   await page.route(`**/api/teams/${TEAM_ID}/machines`, (route) =>
     route.fulfill({ json: [{ id: 'machine-1', name: 'studioMac' }] }),
@@ -74,9 +74,9 @@ async function stubMentionSources(page: Page) {
   await stubCoordinatorChief(page, TEAM_ID, USER.id);
 }
 
-async function openChief(page: Page) {
+async function openChief(page: Page, projects: object[] = [PROJECT]) {
   await stubBoot(page);
-  await stubMentionSources(page);
+  await stubMentionSources(page, projects);
   const skillsLoaded = page.waitForResponse(
     (r) => r.url().includes('/api/skills') && r.status() === 200,
   );
@@ -221,6 +221,20 @@ test('trigger: @ opens the inline listbox inside the coordinator; arrows + Enter
   expect(sent).toHaveLength(0);
   await expect(input).toBeFocused();
   await evidenceShot(page, 'chief-mention-inline-insert.png');
+});
+
+test('a project row in the @ list wears the project\'s own sidebar icon', async ({ page }) => {
+  const projects = [
+    { ...PROJECT, icon: 'sun' },
+    { ...PROJECT, id: 'proj-2', name: 'Harbor API', repoName: 'harbor-api', icon: 'book-open' },
+  ];
+  const { input, rows } = await openChief(page, projects);
+  await input.fill('@');
+  for (const project of projects) {
+    const row = rows.filter({ has: page.getByText(project.name, { exact: true }) });
+    await expect(row).toBeVisible();
+    await expect(row.locator('[data-slot="project-glyph"]')).toHaveAttribute('data-project-icon', project.icon);
+  }
 });
 
 test('mouse: hover highlights and the row click inserts without stealing focus (FM2)', async ({

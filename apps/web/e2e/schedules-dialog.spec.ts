@@ -249,6 +249,20 @@ test('a saved webhook shows its masked address under the label and rotates throu
   await expect(page.getByRole('alertdialog', { name: '保存 Webhook 地址' }).getByTestId('schedule-webhook-url')).toHaveValue(WEBHOOK_URL);
 });
 
+test('the rotate confirmation dims the edit dialog it opens over', async ({ page }) => {
+  await setup(page);
+  const dialog = await openEdit(page, '把部署结果同步到看板');
+  const title = dialog.getByTestId('dialog-head').getByText('把部署结果同步到看板', { exact: true });
+  const box = (await title.boundingBox())!;
+  await dialog.locator('[data-settings-label="Webhook 地址"]').getByRole('button', { name: '轮换地址' }).click();
+  await expect(page.getByRole('alertdialog', { name: '轮换 Webhook 地址' })).toBeVisible();
+  const hit = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-slot') ?? null,
+    { x: box.x + 4, y: box.y + box.height / 2 },
+  );
+  expect(hit).toBe('alert-dialog-overlay');
+});
+
 test('the long notes sit behind info tips: precheck, on-the-hour lateness and the webhook address', async ({ page }) => {
   await setup(page);
   const dialog = await openNew(page);

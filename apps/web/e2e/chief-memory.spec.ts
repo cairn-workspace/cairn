@@ -1,4 +1,4 @@
-import { expect, type Page, type Route, test } from '@playwright/test';
+import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
 import { mockLive, PROJECT, THREAD } from './chief-home-mock';
 import { evidenceShot } from './evidence';
 
@@ -271,6 +271,12 @@ const settled = (page: Page) =>
 const memoryRow = (page: Page, title: string) =>
   page.getByRole('button', { name: `打开记忆：${title}` });
 
+// The detail dialog keeps the file's actions behind one 更多操作 button in its head.
+async function fileAction(page: Page, dialog: Locator, name: '编辑' | '删除…') {
+  await dialog.getByTestId('dialog-head').getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name }).click();
+}
+
 test('the drawer memory page lists team memory only, with no scope headings or count', async ({
   page,
 }) => {
@@ -360,7 +366,7 @@ test('a project memory opens the same detail dialog with the project as scope', 
   await memoryRow(page, '发布交接').click();
   const dialog = page.getByRole('dialog', { name: '发布交接' });
   await expect(dialog.getByText('Field Notes · 可检索 · 不自动注入')).toBeVisible();
-  await expect(dialog.getByTestId('dialog-head').getByRole('button', { name: '删除…' })).toBeVisible();
+  await expect(dialog.getByTestId('dialog-head').getByRole('button', { name: '更多操作' })).toBeVisible();
 });
 
 test('a row opens the detail dialog: updated, summary, details, with Delete in the header', async ({
@@ -375,8 +381,8 @@ test('a row opens the detail dialog: updated, summary, details, with Delete in t
   await expect(dialog.locator('dd').nth(1)).toHaveText('推送代码前先跑受影响的测试。');
   await expect(dialog.locator('dd li')).toHaveText(['单测用 --changed', '界面改动再跑受影响的 e2e']);
   const head = dialog.getByTestId('dialog-head');
-  await expect(head.getByRole('button', { name: '删除…' })).toBeVisible();
-  await expect(head.getByRole('button', { name: '删除…' })).not.toBeFocused();
+  await expect(head.getByRole('button', { name: '更多操作' })).toBeVisible();
+  await expect(head.getByRole('button', { name: '更多操作' })).not.toBeFocused();
   await settled(page);
   await evidenceShot(page, 'memory-detail.png');
   await page.keyboard.press('Escape');
@@ -403,6 +409,35 @@ test('a memory file written in Markdown reads as text: plain summary, numbered s
   await expect(dialog.locator('dd code')).toHaveText('preflight');
 });
 
+test('on a phone the detail head keeps the file name and its scope line whole, its actions behind one button', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const checklist = row(
+    'm-checklist',
+    'release-checklist.md',
+    '# 发布检查清单\n\n1. rebase 后跑 `preflight`。\n',
+    null,
+    NOV_8 - DAY,
+    'searchable',
+  );
+  await openMemory(page, { memories: [...MEMORIES, checklist] });
+  await memoryRow(page, 'release-checklist.md').click();
+  const head = page.getByRole('dialog', { name: 'release-checklist.md' }).getByTestId('dialog-head');
+  const lineCount = (text: string) =>
+    head.getByText(text, { exact: true }).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    });
+  expect(await lineCount('release-checklist.md')).toBe(1);
+  expect(await lineCount('团队 · 可检索 · 不自动注入')).toBe(1);
+  const actions = head.locator('[data-slot="dialog-head-action"]').getByRole('button');
+  await expect(actions).toHaveCount(1);
+  await expect(actions).toHaveAccessibleName('更多操作');
+  await expect(actions).toHaveText('');
+});
+
 test('a searchable memory says it is not injected automatically', async ({ page }) => {
   await openMemory(page);
   await memoryRow(page, '代码风格').click();
@@ -414,7 +449,7 @@ test('a searchable memory says it is not injected automatically', async ({ page 
 test('delete confirms first, then removes the row and closes both dialogs', async ({ page }) => {
   const { deleted } = await openMemory(page);
   await memoryRow(page, '评审交接').click();
-  await page.getByRole('dialog', { name: '评审交接' }).getByRole('button', { name: '删除…' }).click();
+  await fileAction(page, page.getByRole('dialog', { name: '评审交接' }), '删除…');
   const confirm = page.getByRole('alertdialog', { name: '删除这条记忆' });
   await expect(confirm).toBeVisible();
   await expect(confirm).toContainText('只删除这条记忆，不影响保存它的对话。');
@@ -430,7 +465,7 @@ test('delete confirms first, then removes the row and closes both dialogs', asyn
 test('a failed delete keeps the row and says so in the confirmation', async ({ page }) => {
   await openMemory(page, { deleteFails: true });
   await memoryRow(page, '代码风格').click();
-  await page.getByRole('dialog', { name: '代码风格' }).getByRole('button', { name: '删除…' }).click();
+  await fileAction(page, page.getByRole('dialog', { name: '代码风格' }), '删除…');
   const confirm = page.getByRole('alertdialog', { name: '删除这条记忆' });
   await confirm.getByRole('button', { name: '删除记忆' }).click();
   await expect(confirm.getByRole('alert')).toHaveText('没有删除成功，记忆保持原样，请重试。');
@@ -448,7 +483,7 @@ test('edit a core memory inline: save PATCHes the changed text and follows the s
   const { memoryPatches } = await openMemory(page);
   await memoryRow(page, '验证命令').click();
   const dialog = page.getByRole('dialog', { name: '验证命令' });
-  await dialog.getByRole('button', { name: '编辑' }).click();
+  await fileAction(page, dialog, '编辑');
   const editor = dialog.getByTestId('memory-edit-content');
   await expect(editor).toBeVisible();
   await expect(editor).toHaveValue(
@@ -477,7 +512,7 @@ test('edit a searchable memory shows the file name and PATCHes renames', async (
   const { memoryPatches } = await openMemory(page);
   await memoryRow(page, '代码风格').click();
   const dialog = page.getByRole('dialog', { name: '代码风格' });
-  await dialog.getByRole('button', { name: '编辑' }).click();
+  await fileAction(page, dialog, '编辑');
   const title = dialog.getByTestId('memory-edit-title');
   await expect(title).toBeVisible();
   await expect(title).toHaveValue('代码风格');
@@ -492,7 +527,7 @@ test('cancel leaves the memory untouched and sends no write', async ({ page }) =
   const { memoryPatches } = await openMemory(page);
   await memoryRow(page, '评审交接').click();
   const dialog = page.getByRole('dialog', { name: '评审交接' });
-  await dialog.getByRole('button', { name: '编辑' }).click();
+  await fileAction(page, dialog, '编辑');
   await dialog.getByTestId('memory-edit-content').fill('改动后的内容');
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(dialog.getByTestId('memory-edit-content')).toHaveCount(0);
@@ -504,7 +539,7 @@ test('a failed save keeps the edit open and says so', async ({ page }) => {
   const { memoryPatches } = await openMemory(page, { updateFails: true });
   await memoryRow(page, '代码风格').click();
   const dialog = page.getByRole('dialog', { name: '代码风格' });
-  await dialog.getByRole('button', { name: '编辑' }).click();
+  await fileAction(page, dialog, '编辑');
   await dialog.getByTestId('memory-edit-content').fill('新的内容');
   await dialog.getByRole('button', { name: '保存' }).click();
   await expect(dialog.getByRole('alert')).toHaveText(
@@ -583,7 +618,7 @@ for (const last of [false, true]) {
     const refresh = new Promise<void>(resolve => { release = resolve; });
     await openMemory(page, { memories: MEMORIES.slice(0, last ? 1 : 2), refresh });
     await memoryRow(page, '验证命令').click();
-    await page.getByRole('dialog', { name: '验证命令' }).getByRole('button', { name: '删除…' }).click();
+    await fileAction(page, page.getByRole('dialog', { name: '验证命令' }), '删除…');
     const refreshed = page.waitForRequest(request => request.method() === 'GET' && new URL(request.url()).pathname === '/api/teams/t1/memories');
     await page.getByRole('alertdialog').getByRole('button', { name: '删除记忆' }).click();
     await refreshed;
@@ -598,7 +633,7 @@ for (const last of [false, true]) {
   test(`a failed post-delete refresh cannot restore a deleted row, last=${last}`, async ({ page }) => {
     const { deleted } = await openMemory(page, { memories: MEMORIES.slice(0, last ? 1 : 2), refreshFails: true });
     await memoryRow(page, '验证命令').click();
-    await page.getByRole('dialog', { name: '验证命令' }).getByRole('button', { name: '删除…' }).click();
+    await fileAction(page, page.getByRole('dialog', { name: '验证命令' }), '删除…');
     const failed = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/teams/t1/memories' && response.status() === 500);
     await page.getByRole('alertdialog').getByRole('button', { name: '删除记忆' }).click();
     await failed;

@@ -206,7 +206,7 @@ describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
 });
 
 describe('PairingDialog direction-1 polish', () => {
-  it('renders a solid primary button, footer hint, quiet QR tray, and single-line truncated origin pill without break-all', () => {
+  it('renders a solid primary button, footer hint, an unframed QR code, and single-line truncated origin pill without break-all', () => {
     const PairingDialog = (remoteAccess as Record<string, unknown>).PairingDialog as
       | ((props: {
           pairing: { code: string; expiresAt: number };
@@ -240,8 +240,9 @@ describe('PairingDialog direction-1 polish', () => {
     expect(footHtml).not.toContain('data-variant="secondary"');
     expect(footHtml).toContain('复制链接');
 
-    expect(zhHtml).toContain('rounded-xl border border-border bg-(--qr-light) p-3');
-    expect(zhHtml).toContain('data-testid="pair-qr"');
+    // The code stands alone, its own light square and quiet zone, with no frame drawn around it.
+    expect(zhHtml).not.toContain('rounded-xl border border-border bg-(--qr-light) p-3');
+    expect(zhHtml).toMatch(/<div class="flex flex-col items-center gap-3"><svg[^>]*data-testid="pair-qr"/);
 
     expect(zhHtml).not.toContain('break-all');
     expect(zhHtml).toContain(`title="${signalOrigin}"`);

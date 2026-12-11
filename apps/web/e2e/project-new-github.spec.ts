@@ -302,11 +302,8 @@ test('13. repo list error maps to plain C5 copy without leaking raw upstream err
   await expect(picker.getByText('没有匹配的仓库')).toHaveCount(0);
 });
 
-test('12. device sign-in: auth button shows a code, completion offers the App install, then the picker lists repos', async ({
-  page,
-}) => {
-  let connected = false;
-  const polls: string[] = [];
+async function mockDeviceFlow(page: Page, completeAfter: number | null) {
+  const state = { connected: false, polls: 0 };
   await page.route('**/api/**', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub' } });
@@ -327,7 +324,7 @@ test('12. device sign-in: auth button shows a code, completion offers the App in
     }),
   );
   await page.route('**/api/teams/team-1/github/connection', (route) =>
-    route.fulfill({ json: connected ? { connected: true, login: 'octo' } : { connected: false } }),
+    route.fulfill({ json: state.connected ? { connected: true, login: 'octo' } : { connected: false } }),
   );
   await page.route('**/api/github/repos', (route) =>
     route.fulfill({
@@ -346,11 +343,18 @@ test('12. device sign-in: auth button shows a code, completion offers the App in
     }),
   );
   await page.route('**/api/teams/team-1/github/connection/device/attempt-1', (route) => {
-    polls.push(route.request().method());
-    if (polls.length < 2) return route.fulfill({ json: { status: 'pending', intervalSeconds: 1 } });
-    connected = true;
+    state.polls += 1;
+    if (completeAfter === null || state.polls < completeAfter)
+      return route.fulfill({ json: { status: 'pending', intervalSeconds: 1 } });
+    state.connected = true;
     return route.fulfill({ json: { status: 'complete', login: 'octo' } });
   });
+}
+
+test('12. device sign-in: auth button shows a code, completion offers the App install, then the picker lists repos', async ({
+  page,
+}) => {
+  await mockDeviceFlow(page, 2);
 
   await page.goto('/app/project/new');
   await selectGithub(page);
@@ -369,3 +373,26 @@ test('12. device sign-in: auth button shows a code, completion offers the App in
   await expect(field).toHaveText('octo/alpha');
   await expect(page.locator('#prj-new-name')).toHaveValue('alpha');
 });
+
+for (const width of [1440, 390]) {
+  test(`12b. the device step keeps github.com/login/device on one line and does not repeat its title, width=${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await mockDeviceFlow(page, null);
+    await page.goto('/app/project/new');
+    await selectGithub(page);
+    await page.locator('#prj-new-repo').click();
+    const device = page.getByRole('dialog', { name: '在 GitHub 上授权 Cairn' });
+    const address = device.getByText('github.com/login/device', { exact: true });
+    await expect(address).toBeVisible();
+    const lines = await address.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    });
+    expect(lines).toBe(1);
+    await expect(device.getByText('连接 GitHub', { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}

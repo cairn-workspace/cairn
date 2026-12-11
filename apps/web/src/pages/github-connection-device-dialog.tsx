@@ -108,20 +108,17 @@ export function GithubConnectionDeviceDialog({
     );
     primary = { label: t('打开 GitHub'), onClick: () => {}, disabled: true };
   } else if (step.kind === 'code') {
+    // The address stays whole on its line: the sentence wraps around it, never inside it.
+    const [before, after] = t('打开 {url}，输入下面这个码。').split('{url}');
     body = (
       <>
-        <div className="grid grid-cols-[1.25fr_1fr] gap-2">
-          <div className="rounded-(--radius-control) bg-card px-3 py-2.5">
-            <div className="text-ui font-medium text-foreground">{t('1 · 打开')}</div>
-            <div className="mt-0.5 break-all font-mono text-caption text-content-secondary">
-              {step.verificationUri.replace(/^https?:\/\//, '')}
-            </div>
-          </div>
-          <div className="rounded-(--radius-control) bg-card px-3 py-2.5">
-            <div className="text-ui font-medium text-foreground">{t('2 · 输入')}</div>
-            <div className="mt-0.5 text-ui text-content-secondary">{t('下面这个码')}</div>
-          </div>
-        </div>
+        <p className="m-0 text-ui text-foreground">
+          {before}
+          <span className="font-mono text-code whitespace-nowrap">
+            {step.verificationUri.replace(/^https?:\/\//, '')}
+          </span>
+          {after}
+        </p>
         <DeviceCode code={step.userCode} cells />
         <p className="m-0 text-center text-ui text-content-secondary">
           {t('授权后自动继续 · 代码 15 分钟内有效')}
@@ -170,7 +167,6 @@ export function GithubConnectionDeviceDialog({
   return (
     <DialogShell
       title={title}
-      subtitle={t('连接 GitHub')}
       size="s"
       stacked
       initialFocus={primaryRef}

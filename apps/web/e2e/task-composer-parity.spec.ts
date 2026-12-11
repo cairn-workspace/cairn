@@ -2,8 +2,9 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { AGENT, mockLive, PROJECT, TASK, THREAD } from './chief-home-mock';
 
 // A task's conversation in the drawer and the Coordinator's conversation share one composer: the same + menu, context
-// meter, model row, @ mentions and Esc, fed by the task's own stream (its `model` lifecycle record and `usage`
-// context). What the server cannot do for a task yet stays on screen, disabled, and says why.
+// meter, @ mentions and Esc, fed by the task's own stream (its `model` lifecycle record and `usage` context). What the
+// server cannot do for a task yet stays on screen, disabled, and says why; the task's model, which it cannot change,
+// is a read-only mark in the head instead of a picker.
 
 const SESSION = TASK.latestBuildId;
 const RUNNING_MODEL = { provider: 'anthropic-ultra', modelId: 'claude-sonnet-5-5' };
@@ -146,17 +147,20 @@ test('at desktop width a task composer offers the Coordinator composer controls,
   await expect(attach).toContainText('任务暂不支持附件');
   await page.keyboard.press('Escape');
 
-  const chip = page.getByTestId('task-stream-view').getByTestId('composer-model-chip');
-  await expect(chip).toHaveAttribute('aria-label', '这个对话的模型：Claude Sonnet 5.5');
+  // The task runs on one model it cannot change, so its head shows that model read-only: its mark, named by the
+  // tooltip, with no button and no list behind it (C25).
+  const view = page.getByTestId('task-stream-view');
+  const model = view.getByTestId('task-model');
+  await expect(model).toHaveAccessibleName('任务的模型：Claude Sonnet 5.5');
+  expect(await model.evaluate((el) => el.tagName)).toBe('SPAN');
+  await expect(model).not.toHaveAttribute('aria-haspopup');
+  await expect(view.getByTestId('composer-model-chip')).toHaveCount(0);
+  await model.hover();
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('任务的模型：Claude Sonnet 5.5');
   expect((await page.getByTestId('task-stream-title').boundingBox())?.width ?? 0).toBeGreaterThan(120);
   await expect(page.getByTestId('side-panel-head').getByRole('button', { name: '关闭' })).toBeInViewport();
-  await chip.click();
-  const picker = page.getByTestId('composer-model-picker');
-  await expect(picker.getByTestId('composer-model-footnote')).toHaveText('任务的模型暂不支持更换');
-  await expect(picker.getByTestId('composer-model-follow')).toHaveAttribute('aria-disabled', 'true');
-  await expect(picker.getByTestId('composer-model-option')).toHaveAttribute('aria-disabled', 'true');
-  await page.keyboard.press('Escape');
-  await expect(picker).toHaveCount(0);
+  await model.click();
+  await expect(page.getByTestId('composer-model-picker')).toHaveCount(0);
 
   const input = task.getByTestId('chief-composer-input');
   await input.click();
@@ -178,7 +182,7 @@ test('at desktop width a task composer offers the Coordinator composer controls,
   await expect(page.getByTestId('task-stream-view')).toBeVisible();
 });
 
-test('at phone width a task composer offers the Coordinator composer controls, its model row naming the task model', async ({
+test('at phone width a task composer offers the Coordinator composer controls except a model row it could not use', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -194,14 +198,9 @@ test('at phone width a task composer offers the Coordinator composer controls, i
 
   await page.goto(`/app?pane=tasks&task=${TASK.id}`);
   await expect(page.getByText('在看计数逻辑。')).toBeVisible();
-  expect(await controlsOf(page, taskBlock(page))).toEqual(coordinator);
-
-  await taskBlock(page).getByTestId('composer-plus').click();
-  const row = page.getByTestId('composer-model-row');
-  await expect(row).toContainText('Claude Sonnet 5.5');
-  await row.click();
-  const sheet = page.getByTestId('composer-model-picker');
-  await expect(sheet).toBeVisible();
-  await expect(sheet.getByTestId('composer-model-footnote')).toHaveText('任务的模型暂不支持更换');
-  await expect(sheet.getByTestId('composer-model-follow')).toHaveAttribute('aria-disabled', 'true');
+  expect(await controlsOf(page, taskBlock(page))).toEqual({
+    ...coordinator,
+    menu: { rows: ['添加附件'], meter: true },
+  });
+  await expect(page.getByTestId('composer-model-picker')).toHaveCount(0);
 });

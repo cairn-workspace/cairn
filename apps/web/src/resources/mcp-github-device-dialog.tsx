@@ -160,7 +160,8 @@ export function GithubDeviceDialog({
     });
   };
 
-  const subtitle = reconnect ? t('重新连接 GitHub') : t('连接 GitHub');
+  // The title already says what this is; only a reconnect adds a line under it.
+  const subtitle = reconnect ? t('重新连接 GitHub') : undefined;
   let title: string;
   let body: ReactNode;
   let primary: { label: string; onClick: () => void; disabled?: boolean };

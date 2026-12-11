@@ -1,42 +1,35 @@
 import type { ConversationModel } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronRight, ChevronsUpDown, Key } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { Link } from 'react-router';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
-import { IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
 import { modelMarkFor } from '../components/model-identity.js';
-import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../components/ui/dialog.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { useI18n } from '../i18n/provider.js';
-import { settingsHref } from '../settings/settings-href.js';
 import { isOut, modelNameOf, needsModelSource, optionOf, outReason } from './model-pane-data.js';
 import { ModelPanes, type PaneColumn, PaneFooter } from './model-panes.js';
 
-const CHIP_CLS =
-  'flex h-7 max-w-72 min-w-0 cursor-pointer items-center gap-1.5 rounded-(--radius-control) border-0 bg-transparent px-2 text-ui text-(--text-secondary) outline-none hover:bg-(--menu-hover) hover:text-foreground focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-expanded:bg-(--menu-hover) aria-expanded:text-foreground';
-
 const SHEET_CLS =
   'top-auto bottom-0 left-0 flex max-h-4/5 w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-(--radius-sheet) rounded-b-none p-0 sm:max-w-none data-open:slide-in-from-bottom data-open:zoom-in-100 data-closed:slide-out-to-bottom data-closed:zoom-out-100';
+
+// The picker opens from a labelled value row (the drawer's 高级 → 模型) as a popover beside it, or on a phone as the
+// bottom sheet, from that row or from the composer's + menu.
+type PickerFace = { sheet: true; row: ModelRow | null } | { sheet: false; row: ModelRow };
 
 function ModelPicker({
   control,
   model,
   open,
   onOpenChange,
-  sheet,
-  glyph,
-  row,
+  face: { sheet, row },
 }: {
   control: ModelControl;
   model: ConversationModel;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  sheet: boolean;
-  glyph: boolean;
-  row: ModelRow | null;
+  face: PickerFace;
 }) {
   const { t } = useI18n();
   const { options, favorites, loading } = useModelCatalog();
@@ -68,16 +61,15 @@ function ModelPicker({
         column={column}
         onColumnChange={setColumn}
         sheet={sheet}
-        locked={control.locked !== undefined}
         onChoose={(choice) => {
           control.choose(choice);
           change(false);
         }}
       />
-      <PaneFooter locked={control.locked} />
+      <PaneFooter />
     </>
   );
-  const face = (
+  const value = (
     <>
       {outNow && (
         <span
@@ -99,13 +91,12 @@ function ModelPicker({
       )}
     </>
   );
-  // A value row (the drawer's 高级 → 模型): the whole row opens the picker in place, as a popover beside it or, on a
-  // phone, as the bottom sheet; its value ends in the up/down chevron every value row carries.
-  const rowFace = row !== null && (
+  // A value row: the whole row opens the picker; its value ends in the up/down chevron every value row carries.
+  const rowFace = (row: ModelRow) => (
     <>
       <span className="flex-none">{row.label}</span>
       <span className="flex min-w-0 items-center gap-1.5 text-content-secondary">
-        {face}
+        {value}
         <ChevronsUpDown
           aria-hidden
           className="size-4 flex-none text-content-faint"
@@ -124,7 +115,7 @@ function ModelPicker({
             aria-label={label}
             className={row.className}
           >
-            {rowFace}
+            {rowFace(row)}
           </DialogTrigger>
         )}
         <DialogContent
@@ -139,64 +130,27 @@ function ModelPicker({
       </Dialog>
     );
   }
-  const content = (
-    <PopoverContent
-      side={glyph || row !== null ? 'bottom' : 'top'}
-      align="end"
-      sideOffset={6}
-      collisionPadding={16}
-      data-testid="composer-model-picker"
-      aria-label={label}
-      className="max-h-(--available-height) w-130 max-w-(--available-width) gap-0 overflow-hidden p-0"
-    >
-      {panes}
-    </PopoverContent>
-  );
-  if (glyph) {
-    return (
-      <Popover open={open} onOpenChange={change}>
-        <IconTooltip
-          label={label}
-          side="bottom"
-          trigger={
-            <PopoverTrigger
-              data-testid="composer-model-chip"
-              render={<Button variant="ghost" size="icon" className={PANE_ICON_BTN} />}
-            />
-          }
-        >
-          <Mark aria-hidden className="size-4" />
-        </IconTooltip>
-        {content}
-      </Popover>
-    );
-  }
-  if (row !== null) {
-    return (
-      <Popover open={open} onOpenChange={change}>
-        <PopoverTrigger
-          data-slot="drawer-row"
-          data-testid="composer-model-chip"
-          aria-label={label}
-          className={row.className}
-        >
-          {rowFace}
-        </PopoverTrigger>
-        {content}
-      </Popover>
-    );
-  }
   return (
     <Popover open={open} onOpenChange={change}>
       <PopoverTrigger
+        data-slot="drawer-row"
         data-testid="composer-model-chip"
         aria-label={label}
-        render={<Button variant="ghost" size="sm" />}
-        className={CHIP_CLS}
+        className={row.className}
       >
-        {face}
+        {rowFace(row)}
       </PopoverTrigger>
-      {content}
+      <PopoverContent
+        side="bottom"
+        align="end"
+        sideOffset={6}
+        collisionPadding={16}
+        data-testid="composer-model-picker"
+        aria-label={label}
+        className="max-h-(--available-height) w-130 max-w-(--available-width) gap-0 overflow-hidden p-0"
+      >
+        {panes}
+      </PopoverContent>
     </Popover>
   );
 }
@@ -208,45 +162,26 @@ export interface ModelRow {
 }
 
 /**
- * The model chip and, on a phone, the + menu's 模型 row for `control`. `glyph` draws the chip as the model's mark
- * alone, its name in the tooltip, for a head row too narrow for the name; `row` draws it as a labelled value row.
+ * The model picker for `control`: `row` draws its trigger as a labelled value row; on a phone the picker is the bottom
+ * sheet, opened from that row or from the + menu's 模型 row (`menuRow`).
  */
 export function useComposerModel(
   control: ModelControl | null,
   narrow: boolean,
-  { glyph = false, row = null }: { glyph?: boolean; row?: ModelRow | null } = {},
+  { row = null }: { row?: ModelRow | null } = {},
 ): { chip: ReactNode; menuRow: ReactNode } {
   const { t } = useI18n();
   const { options, ready } = useModelCatalog();
   const [open, setOpen] = useState(false);
   if (control === null) return { chip: null, menuRow: null };
   const model = control.model;
-  if (needsModelSource(control, options, ready) || model === null) {
-    const connect = (
-      <Link
-        to={settingsHref('routing')}
-        data-testid="composer-model-chip"
-        data-state="no-model"
-        className={CHIP_CLS}
-      >
-        <Key aria-hidden className="size-4 flex-none" />
-        {t('接入模型来源')}
-      </Link>
-    );
-    return narrow ? { chip: null, menuRow: null } : { chip: connect, menuRow: null };
-  }
-  const picker = (
-    <ModelPicker
-      control={control}
-      model={model}
-      open={open}
-      onOpenChange={setOpen}
-      sheet={narrow}
-      glyph={glyph && !narrow}
-      row={row}
-    />
+  // With no model to pick, the caller's own row says where to connect one (home-c's 模型 row links to Settings).
+  if (needsModelSource(control, options, ready) || model === null)
+    return { chip: null, menuRow: null };
+  const picker = (face: PickerFace) => (
+    <ModelPicker control={control} model={model} open={open} onOpenChange={setOpen} face={face} />
   );
-  if (!narrow) return { chip: picker, menuRow: null };
+  if (!narrow) return { chip: row === null ? null : picker({ sheet: false, row }), menuRow: null };
   const Mark = modelMarkFor(
     optionOf(model.next, options) ?? {
       runtime: model.next?.provider ?? '',
@@ -254,7 +189,7 @@ export function useComposerModel(
     },
   );
   return {
-    chip: picker,
+    chip: picker({ sheet: true, row }),
     menuRow: (
       <KeyedMenuItem
         shortcut="M"

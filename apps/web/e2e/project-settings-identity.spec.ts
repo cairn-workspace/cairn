@@ -154,7 +154,13 @@ test('settings: local project shows conversion card; submit carries repoKind/git
 
   await repoInput.fill('no-slash');
   await convert.click();
-  await expect(page.getByText('GitHub 仓库格式应为 owner/repo。')).toBeVisible();
+  // The error fills the field's own line in its row, under the input it is about.
+  const error = page.locator('[data-settings-label="转换为 GitHub 形态"]').getByRole('alert');
+  await expect(error).toHaveText('GitHub 仓库格式应为 owner/repo。');
+  const inputBox = (await repoInput.boundingBox())!;
+  const errorBox = (await error.boundingBox())!;
+  expect(errorBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height - 1);
+  expect(Math.abs(errorBox.x - inputBox.x)).toBeLessThanOrEqual(1);
   await expect(stub.patches).toHaveLength(0);
 
   await repoInput.fill('xiechimon/cairn');

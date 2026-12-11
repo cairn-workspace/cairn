@@ -374,7 +374,7 @@ export function SecretsPage() {
               {t('取消')}
             </Button>
             <Button
-              variant="secondary"
+              variant="primary"
               className={cn(DIALOG_BUTTON, 'pointer-coarse:h-11')}
               onClick={convert}
               data-testid="secret-convert-confirm"
