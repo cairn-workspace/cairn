@@ -186,4 +186,27 @@ describe('sanitizeWorkerEnvironment', () => {
       expect(actual[stripped]).toBeUndefined();
     }
   });
+
+  test('ignores reserved isolation and system env names in extraEnv', () => {
+    const hostEnv: Record<string, string> = {
+      PATH: '/usr/local/bin:/usr/bin',
+      HOME: '/home/worker',
+      CAIRN_AUTH_TOKEN: 'host-token',
+      CLAUDE_CONFIG_DIR: '/home/host/.claude',
+    };
+
+    const overlay = sanitizeWorkerEnvironment(hostEnv, {
+      CAIRN_AUTH_TOKEN: 'x',
+      HOME: '/evil',
+      PATH: '/evil/bin',
+      CLAUDE_CONFIG_DIR: '/evil/claude',
+      SAFE_USER_VAR: 'ok',
+    });
+
+    expect(overlay.CAIRN_AUTH_TOKEN).toBeNull();
+    expect(overlay.CLAUDE_CONFIG_DIR).toBeNull();
+    expect(overlay.HOME).toBeUndefined();
+    expect(overlay.PATH).toBeUndefined();
+    expect(overlay.SAFE_USER_VAR).toBe('ok');
+  });
 });

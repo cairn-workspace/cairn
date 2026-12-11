@@ -78,7 +78,7 @@ import {
   recordScheduledSessionFailure,
   settleScheduledSessionCompletion,
 } from './services/schedules.js';
-import { openGrantedSecretValue } from './services/secrets.js';
+import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
 
@@ -689,6 +689,14 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       body.name,
     );
     const granted = value !== null;
+    recordSecretAudit(ctx.db, {
+      teamId: runner.teamId,
+      name: body.name,
+      sessionId: bound.id,
+      projectId,
+      machineId: runner.id,
+      outcome: granted ? 'granted' : 'denied',
+    });
     ctx.logger?.info(
       {
         component: 'oar-host-tools',

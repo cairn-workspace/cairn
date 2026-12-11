@@ -199,6 +199,8 @@ export async function applyLoginShellEnv(
   return true;
 }
 
+import { isReservedSecretEnvName } from '../records/secret.js';
+
 const PRESERVED_WORKER_ENV_NAMES = new Set(['OAR_SUBAGENT_DEPTH', 'SSH_AUTH_SOCK']);
 
 const STRIPPED_WORKER_ENV_NAMES = new Set([
@@ -234,7 +236,8 @@ export function sanitizeWorkerEnvironment(
   }
   if (extraEnv !== undefined) {
     for (const [key, value] of Object.entries(extraEnv)) {
-      if (value !== undefined) overlay[key] = value;
+      if (value === undefined || isReservedSecretEnvName(key)) continue;
+      overlay[key] = value;
     }
   }
   return overlay;

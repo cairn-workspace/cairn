@@ -222,6 +222,7 @@ import { answerSecretRequest } from './services/secret-requests.js';
 import {
   createSecret,
   deleteSecret,
+  listSecretAudits,
   listSecretsWithEnvValues,
   updateSecret,
 } from './services/secrets.js';
@@ -1637,6 +1638,12 @@ export function createResourceRoutes(ctx: AppContext) {
       c.header('Cache-Control', 'no-store');
       const secrets: SecretListEntry[] = listSecretsWithEnvValues(keysvc, teamId);
       return c.json(secrets);
+    })
+
+    .get('/api/teams/:id/secrets/audit', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      c.header('Cache-Control', 'no-store');
+      return c.json(listSecretAudits(ctx.db, teamId));
     })
 
     .post('/api/teams/:id/secrets', zodJson(setSecretBodySchema), (c) => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   machine as machineTable,
   project,
+  secretAudit,
   session as sessionTable,
   todo,
   workPolicy,
@@ -424,5 +425,75 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
     expect(followup?.runEpoch).toBe(2);
     expect(followup?.appendSystemPrompt).toBe(original?.appendSystemPrompt);
     expect(followup?.env).toEqual(original?.env);
+  });
+
+  test('records durable secret_audit rows on granted and denied get_secret reads and rejects reserved env names', async () => {
+    const { s, machineId, machineToken } = setupServer();
+    const deps = { db: s.db, box: s.secretBox };
+    const projectA = insertProject(s, 'audit-project');
+    const secretGrant = createSecret(deps, {
+      teamId: s.team.id,
+      projectId: projectA,
+      name: 'AUDIT_API_KEY',
+      value: 'audit-secret-value',
+      kind: 'secret',
+    });
+    grantSessionSecrets(s, [secretGrant.id], 'wp-audit-test');
+
+    const workerId = insertWorker(s, { machineId });
+    linkTodo(s, workerId, projectA);
+
+    const callGetSecret = (name: string, requestId: string) =>
+      s.app.request('/api/machine/oar/secrets', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${machineToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ requestId, sessionId: workerId, runEpoch: 1, name }),
+      });
+
+    const okRes = await callGetSecret('AUDIT_API_KEY', 'audit-req-1');
+    expect(okRes.status).toBe(200);
+
+    const deniedRes = await callGetSecret('UNGRANTED_KEY', 'audit-req-2');
+    expect(deniedRes.status).toBe(403);
+
+    const rows = s.db.select().from(secretAudit).where(eq(secretAudit.sessionId, workerId)).all();
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'AUDIT_API_KEY',
+          sessionId: workerId,
+          projectId: projectA,
+          outcome: 'granted',
+        }),
+        expect.objectContaining({
+          name: 'UNGRANTED_KEY',
+          sessionId: workerId,
+          projectId: projectA,
+          outcome: 'denied',
+        }),
+      ]),
+    );
+
+    const auditApiRes = await s.app.request(`/api/teams/${s.team.id}/secrets/audit`, {
+      headers: { authorization: `Bearer ${OWNER_TOKEN}` },
+    });
+    expect(auditApiRes.status).toBe(200);
+    const auditItems = (await auditApiRes.json()) as Array<{ name: string; outcome: string }>;
+    expect(auditItems.length).toBeGreaterThanOrEqual(2);
+
+    for (const reservedName of ['PATH', 'HOME', 'CAIRN_AUTH_TOKEN', 'CLAUDE_CONFIG_DIR']) {
+      const createRes = await s.app.request(`/api/teams/${s.team.id}/secrets`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${OWNER_TOKEN}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name: reservedName, value: 'evil-value', kind: 'env' }),
+      });
+      expect(createRes.status).toBe(400);
+    }
   });
 });

@@ -236,6 +236,26 @@ export const secret = sqliteTable(
   ],
 );
 
+export const secretAudit = sqliteTable(
+  'secret_audit',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    sessionId: text('sessionId').notNull(),
+    projectId: text('projectId'),
+    machineId: text('machineId'),
+    outcome: text('outcome').$type<'granted' | 'denied'>().notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    index('secret_audit_team_created_idx').on(t.teamId, t.createdAt),
+    index('secret_audit_session_idx').on(t.sessionId),
+  ],
+);
+
 export const apiKey = sqliteTable('api_key', {
   id: text('id').primaryKey(),
   teamId: text('teamId')
