@@ -5,13 +5,14 @@ import { AGENT, mockLive, THREAD } from './chief-home-mock';
 // the composer's plus menu.
 const modelRowChip = (page: Page) => page.getByTestId('panel-model-row').getByTestId('composer-model-chip');
 
-test('the chip has no chevron and the two panes list only the favourite models', async ({
+test('the 模型 row ends in the value rows\' up/down chevron and the two panes list only the favourite models', async ({
   page,
 }) => {
   await page.goto('/app?scenario=home-c-models&pane=memory');
   const chip = modelRowChip(page);
   await expect(chip).toContainText('Claude Sonnet 5（R3 网关）');
   await expect(chip.locator('svg.lucide-chevron-down')).toHaveCount(0);
+  await expect(chip.locator('svg.lucide-chevrons-up-down')).toHaveCount(1);
   await chip.click();
   const picker = page.getByTestId('composer-model-picker');
   await expect(picker).toBeVisible();

@@ -157,7 +157,7 @@ test('a waiting task says so in its project row and the count lives in the tab t
   await expect(page).toHaveTitle('(1) Cairn');
 });
 
-test('移到分组 in the drawer files a project under a new group, then back out', async ({ page }) => {
+test('分组 in the drawer files a project under a new group, then back out', async ({ page }) => {
   const projects = [PROJECT, project('proj-2', 'dogfood-sandbox')];
   const patches: { id: string; body: unknown }[] = [];
   await open(page, projects, [], patches);

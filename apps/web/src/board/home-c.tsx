@@ -3,6 +3,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronsUpDown,
+  CircleAlert,
   MessageSquareWarning,
   PanelRight,
   ScrollText,
@@ -105,7 +107,7 @@ import {
 } from './artifact/artifact-route.js';
 import { useAgentBrowser } from './browser-pane.js';
 import { DrawerHead } from './drawer-head.js';
-import { DRAWER_ROW, DRAWER_TAB, ROW_STACK } from './drawer-rows.js';
+import { DRAWER_ROW, DRAWER_SECTION_LABEL, DRAWER_TAB, ROW_STACK } from './drawer-rows.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
 import { ComputersTab } from './machines-panel.js';
@@ -229,6 +231,49 @@ export function conversationBoundaryKey(input: {
     input.threadId ?? '',
     input.chiefThreadId ?? '',
   ].join(':');
+}
+
+// The 高级 tab's row kinds (owner pick 12-11, 分组小标题): each kind ends in its own trailing part. A value row shows its
+// value and the up/down chevron and opens its picker in place; a row that goes elsewhere shows its count, if any, and
+// the right chevron; an action ends in nothing.
+const ROW_TAIL = 'flex min-w-0 items-center gap-1 text-content-secondary tabular-nums';
+
+function NavChevron() {
+  return (
+    <ChevronRight
+      aria-hidden="true"
+      className="size-4 flex-none text-content-faint"
+      strokeWidth={1.75}
+    />
+  );
+}
+
+function ValueChevron() {
+  return (
+    <ChevronsUpDown
+      aria-hidden="true"
+      className="size-4 flex-none text-content-faint"
+      strokeWidth={1.75}
+    />
+  );
+}
+
+// One group of the 高级 list: the Details tab's section label (a heading, as there) over a stack of rows.
+function AdvancedGroup({
+  id,
+  label,
+  children,
+}: {
+  id: string;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div data-testid={`advanced-group-${id}`}>
+      <h3 className={DRAWER_SECTION_LABEL}>{label}</h3>
+      <div className={ROW_STACK}>{children}</div>
+    </div>
+  );
 }
 
 function ConversationBoundary({ children, resetKey }: { children: ReactNode; resetKey: string }) {
@@ -1122,10 +1167,17 @@ export function HomeC({
   const modelsBlocked = modelsMissing && !setupEmpty && !setupCoveredByOfflineCard;
   const modelCatalog = useModelCatalog();
   const drawerModelControl = useThreadModelControl(chiefThreadId, modelsBlocked);
-  const drawerModelParts = useComposerModel(drawerModelControl, false);
-  const modelUnset =
-    drawerModelControl === null ||
-    needsModelSource(drawerModelControl, modelCatalog.options, modelCatalog.ready);
+  const drawerModelParts = useComposerModel(drawerModelControl, narrow, {
+    row: { label: t('模型'), className: DRAWER_ROW },
+  });
+  // The 模型 row is a value row while this conversation has a model to pick. With no model source connected it goes
+  // to Settings → 模型 and says so; while the conversation and its model load, the row holds its place (A4, C34).
+  const modelSourceMissing =
+    modelsBlocked || (modelCatalog.ready && modelCatalog.options.length === 0);
+  const modelPickable =
+    drawerModelControl !== null &&
+    !needsModelSource(drawerModelControl, modelCatalog.options, modelCatalog.ready);
+  const modelLoadingSkeleton = useDelayedLoading(!modelPickable && !modelSourceMissing);
 
   const drawerSection: DrawerSection =
     (activePane === null ? null : drawerSectionOf(activePane)) ?? 'tasks';
@@ -1170,7 +1222,11 @@ export function HomeC({
     openSidePane(nextPane);
   };
 
-  const modelRow = modelUnset ? (
+  const modelRow = modelPickable ? (
+    <div data-testid="panel-model-row" className="contents">
+      {drawerModelParts.chip}
+    </div>
+  ) : modelSourceMissing ? (
     <Link
       to={settingsHref('routing')}
       data-slot="drawer-row"
@@ -1178,18 +1234,21 @@ export function HomeC({
       className={DRAWER_ROW}
     >
       <span>{t('模型')}</span>
-      <span className="flex items-center gap-1 text-content-secondary">
-        <span>{t('未设置')}</span>
-        <ChevronRight aria-hidden="true" className="size-4 text-content-faint" strokeWidth={1.75} />
+      <span className={ROW_TAIL}>
+        <span>{t('接入模型来源')}</span>
+        <NavChevron />
       </span>
     </Link>
   ) : (
     <div
       data-testid="panel-model-row"
-      className="flex h-(--row-h) items-center justify-between gap-2 pr-1 pl-3 pointer-coarse:h-11"
+      aria-busy="true"
+      className={cn(DRAWER_ROW, 'cursor-default')}
     >
-      <span className="text-ui text-foreground">{t('模型')}</span>
-      <div className="flex min-w-0 items-center">{drawerModelParts.chip}</div>
+      <span>{t('模型')}</span>
+      {modelLoadingSkeleton && (
+        <Skeleton data-testid="advanced-model-loading" className="h-3.5 w-24" />
+      )}
     </div>
   );
 
@@ -1455,9 +1514,105 @@ export function HomeC({
             advancedNavMotion === 'pop' && 'panel-subpage-pop',
           )}
         >
-          {/* One grouped list (plan S7): rows on the sheet, groups told apart by space, no card and no rule. */}
-          <div className={ROW_STACK}>
+          {/* One list in three groups under the Details tab's section labels (owner pick 12-11): rows on the sheet,
+              no card and no rule. */}
+          <AdvancedGroup id="identity" label={projectId === null ? t('这个对话') : t('这个项目')}>
             {modelRow}
+            <ProjectIconPicker
+              row
+              icon={projectId === null ? coordinatorIcon : activeProjectIcon}
+              color={projectId === null ? null : (activeLiveProject?.color ?? null)}
+              onChange={({ icon }) => {
+                if (projectId === null) {
+                  setCoordinatorIcon(icon ?? null);
+                } else if (live) {
+                  patchProject.mutate({ id: projectId, body: { icon } });
+                }
+              }}
+              triggerClassName={cn(DRAWER_ROW, 'size-auto h-(--row-h)')}
+              trigger={
+                <span data-slot="drawer-row-face" className="contents">
+                  <span>{t('图标')}</span>
+                  <span className={ROW_TAIL}>
+                    <span className="grid size-5 place-items-center">
+                      {projectId === null ? (
+                        <CoordinatorGlyph className="size-4" />
+                      ) : (
+                        <ProjectGlyph
+                          icon={activeProjectIcon}
+                          name={activeIdentityName}
+                          className="size-4 text-content-secondary"
+                        />
+                      )}
+                    </span>
+                    <ValueChevron />
+                  </span>
+                </span>
+              }
+            />
+            {projectId !== null && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      data-slot="drawer-row"
+                      data-testid="advanced-row-group"
+                      className={DRAWER_ROW}
+                    />
+                  }
+                >
+                  <span className="flex-none">{t('分组')}</span>
+                  <span className={ROW_TAIL}>
+                    <span className="max-w-40 truncate">{currentProjectGroup ?? t('未分组')}</span>
+                    <ValueChevron />
+                  </span>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  sideOffset={6}
+                  data-testid="advanced-group-menu"
+                  className="w-48"
+                >
+                  {availableGroups.map((groupName) => (
+                    <DropdownMenuItem
+                      key={groupName}
+                      data-testid={`advanced-group-option-${groupName}`}
+                      onClick={() => moveCurrentProjectToGroup(groupName)}
+                      className="justify-between gap-2"
+                    >
+                      <span className="min-w-0 flex-1 truncate">{groupName}</span>
+                      {currentProjectGroup === groupName && (
+                        <Check className="size-4 flex-none text-foreground" />
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                  {currentProjectGroup !== null && (
+                    <DropdownMenuItem
+                      data-testid="advanced-group-remove"
+                      onClick={() => moveCurrentProjectToGroup(null)}
+                    >
+                      {t('移出分组')}
+                    </DropdownMenuItem>
+                  )}
+                  {(availableGroups.length > 0 || currentProjectGroup !== null) && (
+                    <DropdownMenuSeparator />
+                  )}
+                  <DropdownMenuItem
+                    data-testid="advanced-group-new"
+                    onClick={() => {
+                      setNewGroupName('');
+                      setNewGroupDialogOpen(true);
+                    }}
+                  >
+                    {t('新建分组')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </AdvancedGroup>
+
+          <AdvancedGroup id="records" label={t('记录')}>
             <button
               type="button"
               data-slot="drawer-row"
@@ -1469,13 +1624,9 @@ export function HomeC({
               className={DRAWER_ROW}
             >
               <span>{t('记忆')}</span>
-              <span className="flex items-center gap-1 text-content-secondary tabular-nums">
+              <span className={ROW_TAIL}>
                 {scopedMemoryCount > 0 && <span>{scopedMemoryCount}</span>}
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-4 text-content-faint"
-                  strokeWidth={1.75}
-                />
+                <NavChevron />
               </span>
             </button>
             <button
@@ -1489,11 +1640,9 @@ export function HomeC({
               className={DRAWER_ROW}
             >
               <span>{t('定时')}</span>
-              <ChevronRight
-                aria-hidden="true"
-                className="size-4 text-content-faint"
-                strokeWidth={1.75}
-              />
+              <span className={ROW_TAIL}>
+                <NavChevron />
+              </span>
             </button>
             <button
               type="button"
@@ -1508,7 +1657,7 @@ export function HomeC({
               className={DRAWER_ROW}
             >
               <span>{t('成果')}</span>
-              <span className="flex items-center gap-1 text-content-secondary tabular-nums">
+              <span className={ROW_TAIL}>
                 {madeCountPhase === 'loading' ? (
                   madeCountSkeleton && (
                     <Skeleton data-testid="advanced-made-loading" className="h-3.5 w-4" />
@@ -1516,11 +1665,7 @@ export function HomeC({
                 ) : madeCountPhase === 'error' ? null : (
                   <span>{doneScopedCount}</span>
                 )}
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-4 text-content-faint"
-                  strokeWidth={1.75}
-                />
+                <NavChevron />
               </span>
             </button>
             <button
@@ -1537,46 +1682,27 @@ export function HomeC({
               className={DRAWER_ROW}
             >
               <span>{t('运行记录')}</span>
-              <span className="flex items-center gap-1 text-content-secondary">
-                <span>{traceProblems > 0 ? t('{n} 条异常', { n: traceProblems }) : t('查看')}</span>
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-4 text-content-faint"
-                  strokeWidth={1.75}
-                />
+              <span className={ROW_TAIL}>
+                {traceProblems > 0 && (
+                  // An alert, not a count: the failure ink, its icon and the medium weight.
+                  <span
+                    data-testid="advanced-trace-alert"
+                    className="flex items-center gap-1 font-medium text-destructive"
+                  >
+                    <CircleAlert
+                      aria-hidden="true"
+                      className="size-4 flex-none"
+                      strokeWidth={1.75}
+                    />
+                    <span>{t('{n} 条异常', { n: traceProblems })}</span>
+                  </span>
+                )}
+                <NavChevron />
               </span>
             </button>
-          </div>
+          </AdvancedGroup>
 
-          <div className={ROW_STACK}>
-            <ProjectIconPicker
-              icon={projectId === null ? coordinatorIcon : activeProjectIcon}
-              color={projectId === null ? null : (activeLiveProject?.color ?? null)}
-              onChange={({ icon }) => {
-                if (projectId === null) {
-                  setCoordinatorIcon(icon ?? null);
-                } else if (live) {
-                  patchProject.mutate({ id: projectId, body: { icon } });
-                }
-              }}
-              triggerClassName={cn(DRAWER_ROW, 'size-auto h-(--row-h)')}
-              trigger={
-                <span data-slot="drawer-row-face" className="contents">
-                  <span>{t('图标')}</span>
-                  <span className="grid size-5 place-items-center text-content-secondary">
-                    {projectId === null ? (
-                      <CoordinatorGlyph className="size-4" />
-                    ) : (
-                      <ProjectGlyph
-                        icon={activeProjectIcon}
-                        name={activeIdentityName}
-                        className="size-4 text-content-secondary"
-                      />
-                    )}
-                  </span>
-                </span>
-              }
-            />
+          <AdvancedGroup id="manage" label={t('管理')}>
             <button
               type="button"
               data-slot="drawer-row"
@@ -1593,90 +1719,23 @@ export function HomeC({
               className={DRAWER_ROW}
             >
               <span>{projectId !== null ? t('项目设置') : t('设置')}</span>
-              <ChevronRight
-                aria-hidden="true"
-                className="size-4 text-content-faint"
-                strokeWidth={1.75}
-              />
+              <span className={ROW_TAIL}>
+                <NavChevron />
+              </span>
             </button>
             {projectId !== null && (
-              <>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <button
-                        type="button"
-                        data-slot="drawer-row"
-                        data-testid="advanced-row-group"
-                        className={DRAWER_ROW}
-                      />
-                    }
-                  >
-                    <span>{t('移到分组')}</span>
-                    <span className="flex min-w-0 items-center gap-1 text-content-secondary">
-                      {currentProjectGroup !== null && (
-                        <span className="max-w-32 truncate">{currentProjectGroup}</span>
-                      )}
-                      <ChevronRight
-                        aria-hidden="true"
-                        className="size-4 flex-none text-content-faint"
-                        strokeWidth={1.75}
-                      />
-                    </span>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="end"
-                    sideOffset={6}
-                    data-testid="advanced-group-menu"
-                    className="w-48"
-                  >
-                    {availableGroups.map((groupName) => (
-                      <DropdownMenuItem
-                        key={groupName}
-                        data-testid={`advanced-group-option-${groupName}`}
-                        onClick={() => moveCurrentProjectToGroup(groupName)}
-                        className="justify-between gap-2"
-                      >
-                        <span className="min-w-0 flex-1 truncate">{groupName}</span>
-                        {currentProjectGroup === groupName && (
-                          <Check className="size-4 flex-none text-foreground" />
-                        )}
-                      </DropdownMenuItem>
-                    ))}
-                    {currentProjectGroup !== null && (
-                      <DropdownMenuItem
-                        data-testid="advanced-group-remove"
-                        onClick={() => moveCurrentProjectToGroup(null)}
-                      >
-                        {t('移出分组')}
-                      </DropdownMenuItem>
-                    )}
-                    {(availableGroups.length > 0 || currentProjectGroup !== null) && (
-                      <DropdownMenuSeparator />
-                    )}
-                    <DropdownMenuItem
-                      data-testid="advanced-group-new"
-                      onClick={() => {
-                        setNewGroupName('');
-                        setNewGroupDialogOpen(true);
-                      }}
-                    >
-                      {t('新建分组')}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <button
-                  type="button"
-                  data-slot="drawer-row"
-                  data-testid="advanced-row-archive"
-                  onClick={toggleArchiveCurrentProject}
-                  className={cn(DRAWER_ROW, 'text-content-secondary hover:text-foreground')}
-                >
-                  <span>{archived !== null ? t('取消归档') : t('归档')}</span>
-                </button>
-              </>
+              // An action: body ink and no trailing part.
+              <button
+                type="button"
+                data-slot="drawer-row"
+                data-testid="advanced-row-archive"
+                onClick={toggleArchiveCurrentProject}
+                className={DRAWER_ROW}
+              >
+                <span>{archived !== null ? t('取消归档') : t('归档')}</span>
+              </button>
             )}
-          </div>
+          </AdvancedGroup>
         </div>
       )}
       {newGroupDialogOpen && projectId !== null && (

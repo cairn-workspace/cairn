@@ -23,6 +23,9 @@ export interface ProjectIconPickerProps {
   trigger: ReactNode;
   triggerClassName?: string;
   disabled?: boolean;
+  /** The trigger is a labelled drawer row (高级 → 图标): its label names it, so no tooltip, and it takes the row's
+   * shared hover and press (`data-slot="drawer-row"`). */
+  row?: boolean;
 }
 
 export function ProjectIconPicker({
@@ -32,25 +35,38 @@ export function ProjectIconPicker({
   trigger,
   triggerClassName,
   disabled = false,
+  row = false,
 }: ProjectIconPickerProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
   const shown = searchProjectIcons(query);
+  const triggerCls = cn('block size-full cursor-pointer', FOCUS, triggerClassName);
   return (
     <Popover onOpenChange={() => setQuery('')}>
-      <IconTooltip
-        label={t('更换项目图标')}
-        side="bottom"
-        trigger={
-          <PopoverTrigger
-            disabled={disabled}
-            data-testid="project-icon-trigger"
-            className={cn('block size-full cursor-pointer', FOCUS, triggerClassName)}
-          />
-        }
-      >
-        {trigger}
-      </IconTooltip>
+      {row ? (
+        <PopoverTrigger
+          disabled={disabled}
+          data-slot="drawer-row"
+          data-testid="project-icon-trigger"
+          className={triggerCls}
+        >
+          {trigger}
+        </PopoverTrigger>
+      ) : (
+        <IconTooltip
+          label={t('更换项目图标')}
+          side="bottom"
+          trigger={
+            <PopoverTrigger
+              disabled={disabled}
+              data-testid="project-icon-trigger"
+              className={triggerCls}
+            />
+          }
+        >
+          {trigger}
+        </IconTooltip>
+      )}
       <PopoverContent
         align="start"
         sideOffset={8}
