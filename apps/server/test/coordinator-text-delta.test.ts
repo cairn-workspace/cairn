@@ -29,10 +29,12 @@ function createStreamingFakeRuntime(): Runtime {
         for (const observer of observers) observer(record);
       };
       return {
-        sessionId,
-        observe(fn: (record: RawEvent) => void) {
-          observers.add(fn);
-          return () => observers.delete(fn);
+        id: sessionId,
+        rawEvents(observer: (record: RawEvent) => void) {
+          observers.add(observer);
+          return () => {
+            observers.delete(observer);
+          };
         },
         async prompt(_input: string) {
           emit({
