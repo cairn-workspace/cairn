@@ -31,6 +31,7 @@ export const session = sqliteTable(
         | 'parked_offline'
         | 'completed'
         | 'failed'
+        | 'interrupted'
       >()
       .notNull()
       .default('opening'),
@@ -39,6 +40,7 @@ export const session = sqliteTable(
     epochCursors: json<Record<string, number>>('epochCursors').notNull(),
     checkpointEveryRecords: integer('checkpointEveryRecords').notNull().default(1000),
     disposeAfterIdleMs: integer('disposeAfterIdleMs'),
+    dispatchLossCount: integer('dispatchLossCount').notNull().default(0),
     createdAt: epochMs('createdAt').notNull(),
     updatedAt: epochMs('updatedAt').notNull(),
     closedAt: epochMs('closedAt'),

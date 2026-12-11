@@ -671,6 +671,7 @@ export class OarStreamStore implements RecordStream {
       epochCursors: {},
       checkpointEveryRecords,
       disposeAfterIdleMs: null,
+      dispatchLossCount: 0,
       createdAt: now,
       updatedAt: now,
       closedAt: null,
@@ -741,12 +742,10 @@ export class OarStreamStore implements RecordStream {
       // while the JSONL already proves the runner streamed. That task is active, not a
       // dead opening: failing it here would misclassify live work after a server restart.
       if (this.hasDurableRecords(row.id)) continue;
+      // Cold boot / reconnect: a disconnected runner must not fail opening sessions on the
+      // first list call. Offline grace + presence reconciliation own that judgment (s25/b02).
       const reason: OpeningSessionFailureReason | null =
-        row.machineId === null || !input.isMachineConnected(row.machineId)
-          ? 'machine_disconnected'
-          : now - row.updatedAt >= timeoutMs
-            ? 'opening_timeout'
-            : null;
+        now - row.updatedAt >= timeoutMs ? 'opening_timeout' : null;
       if (reason === null) continue;
       const changed = this.deps.db
         .update(session)

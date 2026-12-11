@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensurePrivateDir, writePrivateFile } from '../../private-fs.js';
+import { ProcessTree, SESSION_TREE_ENV } from '../../process-tree.js';
 import type { OarWorkerLifecycleAdapterOptions, OarWorkerReopenContext } from './worker-adapter.js';
 import type { OarBufferedRecord, WorkerPersistedState } from './worker-lifecycle.js';
 
@@ -110,6 +111,15 @@ export function productionOarLifecycleOptions(homeDir: string): OarWorkerLifecyc
         ...context.sessionOptions,
         resume: nativeSessionId,
       }),
-    cleanupDescendants: () => undefined,
+    cleanupDescendants: async (nativeSessionId: string) => {
+      // Kill descendants carrying this session marker. Use a dummy root pid so we don't
+      // signal our own process group; marker scan finds the real holders.
+      const tree = new ProcessTree(
+        2_147_483_647,
+        { env: SESSION_TREE_ENV, value: nativeSessionId },
+        500,
+      );
+      await tree.kill();
+    },
   };
 }

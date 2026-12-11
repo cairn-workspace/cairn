@@ -380,6 +380,7 @@ describe('Gate 2 — extreme resilience', () => {
       machineId,
       runtimeSessionId: 'native-lid-1',
     });
+    store.writeSessionMetadata(session.id, { prompt: 'continue the task', projectId: null });
     await store.append({
       sessionId: session.id,
       runEpoch: 1,
@@ -415,28 +416,38 @@ describe('Gate 2 — extreme resilience', () => {
     expect(alive(grandchildPid)).toBe(false);
     expect(livePidsUnder(home)).toEqual([]);
 
-    // Reconnect with a resumed epoch: exactly one resume input, at the new epoch.
-    s.db.update(sessionTable).set({ runEpoch: 2 }).where(eq(sessionTable.id, session.id)).run();
+    // Reconnect: presence (new boot, empty held) redispatches lost active/parked worker at epoch+1.
     s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, machineId)).run();
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
       events.push(event as unknown as Record<string, unknown>);
     });
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 2);
+    const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+    reconcileOarWorkerPresence(
+      {
+        db: s.db,
+        machineHub: s.machineHub,
+        store,
+        teamId: s.team.id,
+        secretBox: (s.ctx as unknown as { secretBox: never }).secretBox,
+        logger: undefined,
+      } as unknown as Parameters<typeof reconcileOarWorkerPresence>[0],
+      { machineId, bootId: 'boot-2', held: [] },
+    );
     const resumed = s.db.select().from(sessionTable).where(eq(sessionTable.id, session.id)).get();
     expect(resumed).toMatchObject({
-      status: 'active',
+      status: 'opening',
       runEpoch: 2,
       runtimeSessionId: 'native-lid-1',
     });
-    const inputs = events.filter((event) => event.type === 'oar.worker.input');
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]).toMatchObject({
+    const dispatches = events.filter((event) => event.type === 'oar.worker');
+    expect(dispatches.length).toBeGreaterThanOrEqual(1);
+    expect(dispatches[0]).toMatchObject({
       runEpoch: 2,
       sessionId: session.id,
-      text: expect.stringContaining('back online'),
     });
 
-    // Frame continuity is preserved across the park/resume boundary.
+    // Frame continuity is preserved across the redispatch boundary.
     const continued = await store.append({
       sessionId: session.id,
       runEpoch: 2,

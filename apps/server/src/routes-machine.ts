@@ -84,6 +84,7 @@ import {
   toMachineRecord,
 } from './services/machines.js';
 import {
+  reconcileOarWorkerPresence,
   resendUnconfirmedOarWorkerInputsForMachine,
   resumeParkedOarWorkersForMachine,
 } from './services/oar-worker-dispatch.js';
@@ -369,11 +370,20 @@ export function createMachineRoutes(ctx: AppContext) {
           }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
           const update = presenceUpdateFor(ctx, row, body.capabilities);
+          const reconcile =
+            body.bootId !== undefined || body.held !== undefined
+              ? reconcileOarWorkerPresence(oarWorkerDispatchOf(ctx), {
+                  machineId: row.id,
+                  ...(body.bootId !== undefined ? { bootId: body.bootId } : {}),
+                  ...(body.held !== undefined ? { held: body.held } : {}),
+                })
+              : { actions: [] as const };
           return c.json({
             ok: true as const,
             ...(hasActiveDevinSubscription(deps, row.teamId) ? { installDevin: true } : {}),
             ...(githubRepos.length > 0 ? { githubRepos } : {}),
             ...(update !== undefined ? { update } : {}),
+            ...(reconcile.actions.length > 0 ? { actions: reconcile.actions } : {}),
           });
         },
       );

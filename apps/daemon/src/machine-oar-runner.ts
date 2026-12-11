@@ -1,3 +1,5 @@
+import { spawn as spawnChild } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OarStreamRecordPart } from '@cairn/oar-runtime';
@@ -49,6 +51,7 @@ import {
 } from './runtime/oar/worker-stream.js';
 import type { RunnerSelfUpdater } from './self-update.js';
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
+import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
@@ -102,6 +105,11 @@ export interface OarMachineRunnerOptions {
     OarWorkerMachineStreamOptions,
     'runSession' | 'adapter' | 'sleep' | 'initialBackoffMs' | 'maxBackoffMs'
   >;
+  readonly keepAwake?: {
+    readonly platform?: NodeJS.Platform;
+    readonly pid?: number;
+    readonly spawn?: import('./task-sleep-prevention.js').CaffeinateSpawn;
+  };
 }
 
 export interface OarMachineRunnerHandle {
@@ -332,6 +340,18 @@ export async function connectOarMachineRunner(
   const hostKey = host?.hostKey;
   const legacyHostKeys = collectLegacyHostKeys(hostKey, host?.legacyHostKeys ?? []);
   const presenceIntervalMs = options.presenceIntervalMs ?? DEFAULT_PRESENCE_INTERVAL_MS;
+  const bootId = randomUUID();
+  type DispatcherRef = {
+    abort: (ev: { type: 'oar.worker.abort'; sessionId: string; runEpoch: number }) => void;
+    heldSessions?: () => Array<{
+      sessionId: string;
+      runEpoch: number;
+      phase: string;
+      terminal?: boolean;
+    }>;
+  };
+  const streamHandleRef: { dispatcher?: DispatcherRef } = {};
+  let dispatcherRef: DispatcherRef | undefined;
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
   let presenceInFlight = false;
@@ -339,6 +359,18 @@ export async function connectOarMachineRunner(
   let serverShutdown = false;
   const workspaces = new WorkspaceManager({ logger: options.logger });
   const activeSessionIds = new Set<string>();
+  const keepAwake = createTaskSleepPrevention({
+    enabled: true,
+    platform: options.keepAwake?.platform ?? process.platform,
+    pid: options.keepAwake?.pid ?? process.pid,
+    hasPending: () => activeSessionIds.size > 0,
+    spawn:
+      options.keepAwake?.spawn ??
+      ((command, args, spawnOptions) =>
+        spawnChild(command, args, spawnOptions) as unknown as ReturnType<
+          import('./task-sleep-prevention.js').CaffeinateSpawn
+        >),
+  });
   const reclaimFinishedWorkspaces = async (): Promise<number> => {
     const localIds = workspaces.listConversationWorkspaces(options.paths.workspacesDir);
     if (localIds.length === 0) return 0;
@@ -397,6 +429,7 @@ export async function connectOarMachineRunner(
         }
       };
       const [disk, runtimes] = await Promise.all([diskGuard.check(), probeRuntimes()]);
+      const held = dispatcherRef?.heldSessions?.() ?? [];
       const presence = await authenticated.client.presence(
         {
           connectionId,
@@ -410,6 +443,8 @@ export async function connectOarMachineRunner(
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
+          bootId,
+          ...(held.length > 0 ? { held } : {}),
         },
         options.signal,
       );
@@ -422,6 +457,18 @@ export async function connectOarMachineRunner(
           .catch((error: unknown) => {
             options.logger.machine(`self-update offer failed: ${messageOf(error)}`);
           });
+      }
+      for (const action of presence.actions ?? []) {
+        if (action.type === 'close' || action.type === 'accept_terminal') {
+          // Server says this held epoch should not be running locally.
+          try {
+            dispatcherRef?.abort({
+              type: 'oar.worker.abort',
+              sessionId: action.sessionId,
+              runEpoch: action.runEpoch,
+            });
+          } catch {}
+        }
       }
     } catch (error) {
       options.selfUpdate?.updater.recordPresenceResult(false);
@@ -538,6 +585,7 @@ export async function connectOarMachineRunner(
       return reportWorkerRefusal(event, ctx, reason);
     }
     activeSessionIds.add(event.sessionId);
+    keepAwake.claim();
     try {
       const { workspace, ...eventWithoutWorkspace } = event;
       let resolvedEvent: OarWorkerRunInput;
@@ -593,6 +641,7 @@ export async function connectOarMachineRunner(
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
       activeSessionIds.delete(event.sessionId);
+      keepAwake.sync();
       await reclaimFinishedWorkspaces();
     }
   };
@@ -874,6 +923,8 @@ export async function connectOarMachineRunner(
       ? { maxBackoffMs: options.worker.maxBackoffMs }
       : {}),
   });
+  streamHandleRef.dispatcher = stream.dispatcher;
+  dispatcherRef = stream.dispatcher as unknown as DispatcherRef;
   let selfUpdateExitCode: number | null = null;
   if (options.selfUpdate !== undefined) {
     options.selfUpdate.wireControls({
@@ -926,6 +977,7 @@ export async function connectOarMachineRunner(
             .offline({ connectionId }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
             .catch(() => {});
         }
+        keepAwake.stop();
         await stream.dispose();
         stopAccess();
       })();

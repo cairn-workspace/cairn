@@ -109,10 +109,19 @@ export class OarWorkerInputQueue {
   }
 }
 
+export interface OarWorkerHeldSession {
+  sessionId: string;
+  runEpoch: number;
+  phase: string;
+  terminal?: boolean;
+}
+
 export class OarWorkerSessionDispatcher {
   private readonly tails = new Map<string, Promise<void>>();
   private readonly inputQueues = new Map<string, Map<number, OarWorkerInputQueue>>();
   private readonly controls = new Map<string, Map<number, OarWorkerControl>>();
+  private readonly runningEpochs = new Set<string>();
+  private readonly abortedEpochs = new Set<string>();
   private accepting = true;
 
   constructor(private readonly options: OarWorkerDispatcherOptions) {}
@@ -121,8 +130,25 @@ export class OarWorkerSessionDispatcher {
     return this.tails.size;
   }
 
+  heldSessions(): OarWorkerHeldSession[] {
+    const held: OarWorkerHeldSession[] = [];
+    for (const [sessionId, epochs] of this.controls.entries()) {
+      for (const [runEpoch] of epochs.entries()) {
+        held.push({ sessionId, runEpoch, phase: 'active' });
+      }
+    }
+    return held;
+  }
+
+  private epochKey(sessionId: string, runEpoch: number): string {
+    return `${sessionId}\0${runEpoch}`;
+  }
+
   enqueue(event: MachineOarWorkerEvent): void {
     if (!this.accepting) throw new Error('the OAR worker dispatcher is disposed');
+    const key = this.epochKey(event.sessionId, event.runEpoch);
+    if (this.abortedEpochs.has(key) || this.runningEpochs.has(key)) return;
+    this.runningEpochs.add(key);
     const queue = new OarWorkerInputQueue();
     const control = new OarWorkerControl();
     let epochQueues = this.inputQueues.get(event.sessionId);
@@ -141,6 +167,7 @@ export class OarWorkerSessionDispatcher {
     const next = prior.then(() => this.execute(event, queue, control));
     this.tails.set(event.sessionId, next);
     void next.finally(() => {
+      this.runningEpochs.delete(key);
       if (this.tails.get(event.sessionId) === next) this.tails.delete(event.sessionId);
       const liveEpochs = this.inputQueues.get(event.sessionId);
       if (liveEpochs?.get(event.runEpoch) === queue) {
@@ -166,8 +193,14 @@ export class OarWorkerSessionDispatcher {
   }
 
   abort(event: MachineOarWorkerAbortEvent): void {
+    const key = this.epochKey(event.sessionId, event.runEpoch);
     const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
-    if (!control) return;
+    if (!control) {
+      // Remember abort for an epoch we do not hold yet (rule 7/8).
+      this.abortedEpochs.add(key);
+      return;
+    }
+    this.abortedEpochs.add(key);
     void control.abort().catch((error: unknown) => this.emitError(error, event.sessionId));
   }
 

@@ -983,6 +983,233 @@ export function redispatchMeteredWorker(
   return { runEpoch };
 }
 
+const lastRunnerBootId = new Map<string, string>();
+
+const LIVE_STATUSES_FOR_RECONCILE = new Set([
+  'opening',
+  'active',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+  'rate_limited',
+  'parked_offline',
+]);
+
+const WAITING_HOLD = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
+
+export interface PresenceReconcileResult {
+  actions: Array<
+    | {
+        type: 'close';
+        sessionId: string;
+        runEpoch: number;
+        reason: 'session_closed' | 'stale_run_epoch' | 'stopping' | 'foreign' | 'duplicate';
+      }
+    | { type: 'accept_terminal'; sessionId: string; runEpoch: number }
+  >;
+}
+
+function noteLossAndMaybeInterrupt(
+  db: Db,
+  row: SessionRow,
+  now: number,
+): 'redispatch' | 'interrupted' {
+  const nextLoss = (row.dispatchLossCount ?? 0) + 1;
+  if (nextLoss >= 2) {
+    db.update(session)
+      .set({
+        dispatchLossCount: nextLoss,
+        status: 'interrupted',
+        closedAt: row.closedAt ?? now,
+        updatedAt: now,
+      })
+      .where(eq(session.id, row.id))
+      .run();
+    return 'interrupted';
+  }
+  db.update(session)
+    .set({ dispatchLossCount: nextLoss, updatedAt: now })
+    .where(eq(session.id, row.id))
+    .run();
+  return 'redispatch';
+}
+
+export function reconcileOarWorkerPresence(
+  deps: OarWorkerDispatchDeps,
+  input: {
+    machineId: string;
+    bootId?: string;
+    held?: Array<{ sessionId: string; runEpoch: number; phase: string; terminal?: boolean }>;
+  },
+): PresenceReconcileResult {
+  const actions: PresenceReconcileResult['actions'] = [];
+  const machineId = input.machineId;
+  const held = input.held ?? [];
+  const heldBySession = new Map<string, { runEpoch: number; phase: string; terminal?: boolean }>();
+  for (const h of held) heldBySession.set(h.sessionId, h);
+
+  const bootChanged =
+    input.bootId !== undefined && lastRunnerBootId.get(machineId) !== input.bootId;
+  if (input.bootId !== undefined) lastRunnerBootId.set(machineId, input.bootId);
+
+  // Accept held terminal reports through the normal status path (rule 5/8).
+  for (const h of held) {
+    if (!h.terminal) continue;
+    const row = deps.db.select().from(session).where(eq(session.id, h.sessionId)).get();
+    if (!row || row.machineId !== machineId) {
+      actions.push({
+        type: 'close',
+        sessionId: h.sessionId,
+        runEpoch: h.runEpoch,
+        reason: 'foreign',
+      });
+      continue;
+    }
+    if (row.runEpoch !== h.runEpoch) {
+      actions.push({
+        type: 'close',
+        sessionId: h.sessionId,
+        runEpoch: h.runEpoch,
+        reason: 'stale_run_epoch',
+      });
+      continue;
+    }
+    if (
+      row.status === 'completed' ||
+      row.status === 'failed' ||
+      row.status === 'disposed' ||
+      row.status === 'interrupted'
+    ) {
+      actions.push({
+        type: 'close',
+        sessionId: h.sessionId,
+        runEpoch: h.runEpoch,
+        reason: 'session_closed',
+      });
+      continue;
+    }
+    // Terminal held at current epoch: accept through status path by marking failed when no richer terminal is known.
+    try {
+      void deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
+    } catch {
+      // stale/closed - ignore
+    }
+    actions.push({
+      type: 'close',
+      sessionId: h.sessionId,
+      runEpoch: h.runEpoch,
+      reason: 'session_closed',
+    });
+  }
+
+  // Reconcile server-live sessions that runner no longer holds.
+  const rows = deps.db
+    .select()
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, deps.teamId),
+        eq(session.kind, 'worker'),
+        eq(session.machineId, machineId),
+      ),
+    )
+    .all();
+  const now = nowMs();
+  for (const row of rows) {
+    if (!LIVE_STATUSES_FOR_RECONCILE.has(row.status)) continue;
+    const heldInfo = heldBySession.get(row.id);
+    if (heldInfo && heldInfo.runEpoch === row.runEpoch) {
+      // Runner holds it at current epoch.
+      if (row.status === 'stopping') {
+        actions.push({
+          type: 'close',
+          sessionId: row.id,
+          runEpoch: row.runEpoch,
+          reason: 'stopping',
+        });
+      }
+      continue;
+    }
+    if (heldInfo && heldInfo.runEpoch !== row.runEpoch) {
+      actions.push({
+        type: 'close',
+        sessionId: row.id,
+        runEpoch: heldInfo.runEpoch,
+        reason: 'stale_run_epoch',
+      });
+      // fallthrough: server's current epoch not held
+    }
+
+    // Runner does not hold the server's current epoch.
+    if (row.status === 'stopping') {
+      // stopping: tell runner to close; server-side timeout will handle.
+      actions.push({
+        type: 'close',
+        sessionId: row.id,
+        runEpoch: row.runEpoch,
+        reason: 'stopping',
+      });
+      continue;
+    }
+    if (WAITING_HOLD.has(row.status)) {
+      // Keep waiting/rate_limited truthful. Do not redispatch, do not synthesize input.
+      continue;
+    }
+    if (row.status === 'needs_attention' || row.status === 'interrupted') continue;
+
+    // opening/active/parked_offline: needs re-dispatch or resend.
+    const lost = bootChanged || !heldInfo;
+    if (!lost) continue;
+
+    // Unacknowledged dispatch (opening) resent at same epoch.
+    if (row.status === 'opening') {
+      const meta = deps.store.readSessionMetadata(row.id);
+      if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
+      const event = buildOarWorkerEvent(deps, {
+        sessionId: row.id,
+        runtime: row.runtime,
+        runEpoch: row.runEpoch,
+        clientMessageId: row.dispatchClientMessageId ?? `${row.id}:resend:${row.runEpoch}`,
+        prompt: meta.prompt,
+        projectId: meta.projectId ?? null,
+        ...(meta.model !== undefined ? { model: meta.model } : {}),
+        ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+      });
+      if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
+      continue;
+    }
+
+    // active/parked_offline lost by runner: re-dispatch at epoch+1, or interrupt on second loss.
+    if (row.status === 'active' || row.status === 'parked_offline') {
+      const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
+      if (decision === 'interrupted') continue;
+      const meta = deps.store.readSessionMetadata(row.id);
+      if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
+      const nextEpoch = row.runEpoch + 1;
+      const claimed = deps.db
+        .update(session)
+        .set({ status: 'opening', runEpoch: nextEpoch, machineId, updatedAt: now, closedAt: null })
+        .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+        .run();
+      if (claimed.changes !== 1) continue;
+      const event = buildOarWorkerEvent(deps, {
+        sessionId: row.id,
+        runtime: row.runtime,
+        runEpoch: nextEpoch,
+        clientMessageId: row.dispatchClientMessageId ?? `${row.id}:redispatch:${nextEpoch}`,
+        prompt: meta.prompt,
+        projectId: meta.projectId ?? null,
+        ...(meta.model !== undefined ? { model: meta.model } : {}),
+        ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+      });
+      if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
+    }
+  }
+
+  return { actions };
+}
+
 const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
   'completed',
   'failed',

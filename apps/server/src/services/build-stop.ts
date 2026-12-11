@@ -50,7 +50,7 @@ export function stopOarWorker(
   options: { timeoutMs?: number } = {},
 ): { delivered: boolean; status: OarSessionStatus } {
   if (isEndedOarSessionStatus(sessionRow.status) || sessionRow.status === 'stopping') {
-    return { delivered: false, status: sessionRow.status };
+    return { delivered: false, status: sessionRow.status as OarSessionStatus };
   }
   const now = nowMs();
   if (sessionRow.status === 'warm_idle') {

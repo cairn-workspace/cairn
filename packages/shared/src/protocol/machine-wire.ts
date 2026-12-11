@@ -174,6 +174,14 @@ export const machineCredentialTokenResponseSchema = z.object({
 });
 export type MachineCredentialTokenResponse = z.infer<typeof machineCredentialTokenResponseSchema>;
 
+export const machinePresenceHeldSessionSchema = z.object({
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  phase: z.string().min(1).max(64),
+  terminal: z.boolean().optional(),
+});
+export type MachinePresenceHeldSession = z.infer<typeof machinePresenceHeldSessionSchema>;
+
 export const machinePresenceBodySchema = z.object({
   computers: computerPresenceListSchema.optional(),
   cliVersion: z.string().optional(),
@@ -182,9 +190,28 @@ export const machinePresenceBodySchema = z.object({
   connectionId: z.string().min(1).max(64).nullable().optional(),
   hostKey: hostKeySchema.optional(),
   legacyHostKeys: legacyHostKeysSchema.optional(),
+  bootId: z.string().min(1).max(128).optional(),
+  held: z.array(machinePresenceHeldSessionSchema).max(500).optional(),
 });
 export type MachinePresenceBody = z.infer<typeof machinePresenceBodySchema>;
 export const machineOkResponseSchema = z.object({ ok: z.literal(true) });
+
+export const machinePresenceActionSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('close'),
+    sessionId: recordId,
+    runEpoch: z.number().int().positive(),
+    reason: z
+      .enum(['session_closed', 'stale_run_epoch', 'stopping', 'foreign', 'duplicate'])
+      .optional(),
+  }),
+  z.object({
+    type: z.literal('accept_terminal'),
+    sessionId: recordId,
+    runEpoch: z.number().int().positive(),
+  }),
+]);
+export type MachinePresenceAction = z.infer<typeof machinePresenceActionSchema>;
 
 export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   installDevin: z.boolean().optional(),
@@ -192,6 +219,7 @@ export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   update: z
     .object({ targetVersion: z.string().min(1).max(64), required: z.boolean().optional() })
     .optional(),
+  actions: z.array(machinePresenceActionSchema).max(500).optional(),
 });
 export type MachinePresenceResponse = z.infer<typeof machinePresenceResponseSchema>;
 

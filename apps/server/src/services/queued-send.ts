@@ -347,7 +347,12 @@ export function dispatchOarWorkerSession(
 
 export type OarWorkerControlKind = 'abort' | 'dispose' | 'stopTask';
 
-const ENDED_OAR_SESSION_STATUSES: readonly string[] = ['completed', 'failed', 'disposed'];
+const ENDED_OAR_SESSION_STATUSES: readonly string[] = [
+  'completed',
+  'failed',
+  'disposed',
+  'interrupted',
+];
 
 export function isEndedOarSessionStatus(status: string): boolean {
   return ENDED_OAR_SESSION_STATUSES.includes(status);
