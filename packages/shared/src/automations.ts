@@ -20,6 +20,7 @@ export const automationRunStatusSchema = z.enum([
   'accepted',
   'skipped_precheck',
   'skipped_filter',
+  'skipped_running',
   'duplicate',
   'started',
   'no_update',

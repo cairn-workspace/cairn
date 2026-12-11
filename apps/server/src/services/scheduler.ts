@@ -25,6 +25,7 @@ import {
   latestAutomationRun,
   markAutomationRunStarted,
   markAutomationRunWakeFailed,
+  recordAutomationSkippedRunning,
 } from './automation-pipeline.js';
 import { releaseBlockedSteps } from './blockers.js';
 import {
@@ -217,6 +218,12 @@ export function createScheduler(
           ? 'manual'
           : 'schedule';
     if (row.skipIfRunning && triggerKind !== 'manual' && targetIsBusy(row)) {
+      recordAutomationSkippedRunning(deps.db, row, { triggerKind, now });
+      deps.db
+        .update(schedule)
+        .set({ lastRunStatus: 'skipped_running', lastRunError: 'target is still running' })
+        .where(eq(schedule.id, row.id))
+        .run();
       if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
       else if (row.kind === 'once') {
         deps.db.update(schedule).set({ nextRunAt: null }).where(eq(schedule.id, row.id)).run();

@@ -2,7 +2,15 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { automationRun, chiefThread, notification, project, schedule } from '../src/db/schema.js';
+import {
+  automationRun,
+  chiefThread,
+  notification,
+  project,
+  schedule,
+  session,
+  todo,
+} from '../src/db/schema.js';
 import { admitAutomationTrigger } from '../src/services/automation-pipeline.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { createScheduler, DISPATCH_CIRCUIT_BREAK_FAILURES } from '../src/services/scheduler.js';
@@ -162,10 +170,87 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
       .from(automationRun)
       .where(eq(automationRun.scheduleId, created.id))
       .all();
-    expect(runs).toHaveLength(0);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ status: 'skipped_running', tokensUsed: 0 });
+    expect(runs[0]?.finishedAt).not.toBeNull();
 
     const updated = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
     expect(updated.nextRunAt).toBeGreaterThan(now);
+    expect(updated.lastRunStatus).toBe('skipped_running');
+    scheduler.stop();
+  });
+
+  test('skipIfRunning records a skipped_running run for a busy worker target', async () => {
+    const s = boot();
+    const now = Date.now();
+    const projectId = await postProject(s.app, 'skip-worker-history');
+    const target = (await (
+      await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+        title: 'Busy worker target',
+        spec: 'Stay busy while the schedule fires',
+      })
+    ).json()) as { id: string };
+    const machineId = insertMachine(s);
+    s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    const workerId = 'worker-skip-history';
+    s.db
+      .insert(session)
+      .values({
+        id: workerId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'claude',
+        machineId,
+        status: 'active',
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .update(todo)
+      .set({ latestBuildId: workerId, phase: 'building' })
+      .where(eq(todo.id, target.id))
+      .run();
+
+    const created = (await (
+      await req(s.app, 'POST', '/api/schedules', {
+        todoId: target.id,
+        kind: 'cron',
+        cron: '* * * * *',
+        prompt: 'Check the worker',
+        skipIfRunning: true,
+      })
+    ).json()) as { id: string };
+    s.db
+      .update(schedule)
+      .set({ nextRunAt: now - 1_000 })
+      .where(eq(schedule.id, created.id))
+      .run();
+
+    const scheduler = createScheduler(
+      {
+        ...s.svc,
+        box: s.secretBox,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+      } as unknown as Parameters<typeof createScheduler>[0],
+      { tickMs: 60_000 },
+    );
+    await scheduler.tick(now);
+
+    const runs = s.db
+      .select()
+      .from(automationRun)
+      .where(eq(automationRun.scheduleId, created.id))
+      .all();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ status: 'skipped_running', tokensUsed: 0 });
+    expect(runs[0]?.finishedAt).not.toBeNull();
+
+    const updated = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    expect(updated.nextRunAt).toBeGreaterThan(now);
+    expect(updated.lastRunStatus).toBe('skipped_running');
     scheduler.stop();
   });
 

@@ -469,6 +469,25 @@ export function recordAutomationDuplicate(
   });
 }
 
+/**
+ * Record a `skipIfRunning` skip. The trigger advanced its own slot without
+ * waking a model because the target was still busy; keep it in run history
+ * so a skip is as auditable as a precheck or filter miss.
+ */
+export function recordAutomationSkippedRunning(
+  db: Db,
+  row: ScheduleAutomationRow,
+  input: { triggerKind: AutomationTriggerKind; now?: number },
+): AutomationRunRow {
+  return insertRun(db, row, {
+    triggerKind: input.triggerKind,
+    status: 'skipped_running',
+    error: 'target is still running',
+    now: input.now ?? nowMs(),
+    finished: true,
+  });
+}
+
 export type AutomationIngressDecision = 'accept' | 'duplicate' | 'skipped_filter';
 
 /**
