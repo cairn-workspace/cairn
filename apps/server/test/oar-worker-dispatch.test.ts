@@ -734,7 +734,7 @@ describe('OAR worker dispatch', () => {
     expect(row?.closedAt).toEqual(expect.any(Number));
   });
 
-  test('requires an owner caller on dispatch, input, session read, and records routes', async () => {
+  test('allows a paired device caller on dispatch, input, session read, and records routes', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'runner-one' });
@@ -782,10 +782,10 @@ describe('OAR worker dispatch', () => {
           )
         ).status,
       };
-      expect(deviceStatuses).toEqual({ dispatch: 403, input: 403, read: 403, records: 403 });
+      expect(deviceStatuses).toEqual({ dispatch: 200, input: 200, read: 200, records: 200 });
       expect(
         s.db.select().from(sessionTable).where(eq(sessionTable.machineId, machineId)).all(),
-      ).toHaveLength(1);
+      ).toHaveLength(2);
 
       const ownerHeaders = {
         authorization: `Bearer ${OWNER_TOKEN}`,
