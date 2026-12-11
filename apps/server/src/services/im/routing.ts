@@ -1,5 +1,10 @@
 import type { Locale } from '@cairn/shared';
-import { imPlatformOfTranscriptRow, imTranscriptRowId, serverText } from '@cairn/shared';
+import {
+  conversationPublicUrl,
+  imPlatformOfTranscriptRow,
+  imTranscriptRowId,
+  serverText,
+} from '@cairn/shared';
 import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   chiefMessage,
@@ -176,14 +181,18 @@ export function createImRouting(ctx: ImRoutingDeps) {
       .where(and(eq(externalEffect.kind, 'im-send'), eq(externalEffect.stepId, stepId)))
       .get() !== undefined;
 
-  const trackInboundLifecycle = (connId: string, msg: ImInboundMessage, stepId: string): void => {
+  const trackInboundLifecycle = (
+    connId: string,
+    msg: ImInboundMessage,
+    stepId: string,
+    threadId: string,
+  ): void => {
     const refs = ctx.stepInboundRefs.get(stepId) ?? [];
     refs.push({ connId, chatKey: msg.chat.key, messageId: msg.messageId });
     ctx.stepInboundRefs.set(stepId, refs);
     const chatStateKey = `${connId}\n${msg.chat.key}`;
     ctx.cancelPendingStatusTimer(chatStateKey);
-    const baseUrl = (ctx.publicUrl ?? process.env.CAIRN_PUBLIC_URL ?? '').replace(/\/+$/, '');
-    const deepLink = baseUrl !== '' ? `${baseUrl}/?thread=${encodeURIComponent(stepId)}` : '';
+    const deepLink = conversationPublicUrl(ctx.publicUrl ?? process.env.CAIRN_PUBLIC_URL, threadId);
     const statusText =
       deepLink !== ''
         ? `${serverText(ctx.imLocale(), 'im_working')} (${deepLink})`
@@ -390,7 +399,8 @@ export function createImRouting(ctx: ImRoutingDeps) {
     };
     if (deps.db.transaction(() => coalescePending())) {
       if (coalescedRow !== null) deps.convHub?.publishMessage(threadRow.id, coalescedRow);
-      if (coalescedStepId !== null) trackInboundLifecycle(connId, msg, coalescedStepId);
+      if (coalescedStepId !== null)
+        trackInboundLifecycle(connId, msg, coalescedStepId, threadRow.id);
       return;
     }
     const stepId = newRecordId();
@@ -419,7 +429,7 @@ export function createImRouting(ctx: ImRoutingDeps) {
       })
       .onConflictDoNothing()
       .run();
-    trackInboundLifecycle(connId, msg, stepId);
+    trackInboundLifecycle(connId, msg, stepId, threadRow.id);
   };
 
   const turnFinished = (stepRow: ImStepRow): void => {

@@ -765,11 +765,157 @@ describe('3-step non-streaming IM reply contract', () => {
     });
     expect(fake.statuses).toHaveLength(0);
 
-    // Step 2: after delay (>15s in prod, 30ms in test), deep-link status card is posted.
+    // Step 2: after delay (>15s in prod, 120ms in test), deep-link status card is posted.
+    const turn = latestCoordinatorInput(s);
+    expect(turn.threadId).not.toBe(turn.id);
     await vi.waitFor(() => {
       expect(fake.statuses).toHaveLength(1);
     });
-    expect(fake.statuses[0]?.text).toContain('https://cairn.example.com/?thread=');
+    expect(fake.statuses[0]?.text).toContain(
+      `https://cairn.example.com/app?chief=${encodeURIComponent(turn.threadId)}`,
+    );
+    expect(fake.statuses[0]?.text).not.toContain('/?thread=');
+    expect(fake.statuses[0]?.text).not.toContain(turn.id);
+
+    await im.shutdown();
+  });
+
+  test('coalesced inbound turns keep the thread deep-link and settle both message reactions', async () => {
+    const s = bootServer();
+    const fake = fakeSlackSetup();
+    const im = createImService({
+      db: s.db,
+      box: s.secretBox,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      user: s.user,
+      reposDir: s.reposDir,
+      attachmentsDir: s.attachmentsDir,
+      env: fakeImEnv(),
+      adapters: { slack: fake.adapter },
+      ownerAllowlist: 'U-OWNER',
+      publicUrl: 'https://cairn.example.com/',
+      statusCardDelayMs: 60,
+    });
+
+    await im.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1-test',
+      botToken: 'xoxb-test',
+    });
+
+    fake.emitMessage({
+      chat: { key: 'D-OWNER', kind: 'direct', title: null },
+      sender: { id: 'U-OWNER', name: 'Owner' },
+      text: 'First part',
+      images: [],
+      files: [],
+      messageId: 'm-coalesce-1',
+      mentioned: false,
+    });
+    fake.emitMessage({
+      chat: { key: 'D-OWNER', kind: 'direct', title: null },
+      sender: { id: 'U-OWNER', name: 'Owner' },
+      text: 'Second part',
+      images: [],
+      files: [],
+      messageId: 'm-coalesce-2',
+      mentioned: false,
+    });
+
+    const inputs = s.db.select().from(coordinatorInput).all();
+    expect(inputs).toHaveLength(1);
+    const turn = latestCoordinatorInput(s);
+    expect(turn.threadId).not.toBe(turn.id);
+
+    await vi.waitFor(() => {
+      expect(fake.statuses).toHaveLength(1);
+    });
+    expect(fake.statuses[0]?.text).toContain(
+      `https://cairn.example.com/app?chief=${encodeURIComponent(turn.threadId)}`,
+    );
+    expect(fake.statuses[0]?.text).not.toContain('/?thread=');
+    expect(fake.statuses[0]?.text).not.toContain(turn.id);
+    expect(fake.statuses[0]?.text).not.toContain('//app');
+
+    im.runtime.turnFinished({
+      id: turn.id,
+      buildId: turn.threadId,
+      kind: 'chief',
+      status: 'done',
+      claimedAt: turn.createdAt,
+      createdAt: turn.createdAt,
+    });
+
+    await vi.waitFor(() => {
+      expect(fake.cleared).toContain('status-1');
+      expect(fake.reactions).toContainEqual({
+        chatKey: 'D-OWNER',
+        messageRef: 'm-coalesce-1',
+        emoji: 'eyes',
+        action: 'remove',
+      });
+      expect(fake.reactions).toContainEqual({
+        chatKey: 'D-OWNER',
+        messageRef: 'm-coalesce-1',
+        emoji: 'white_check_mark',
+        action: 'add',
+      });
+      expect(fake.reactions).toContainEqual({
+        chatKey: 'D-OWNER',
+        messageRef: 'm-coalesce-2',
+        emoji: 'eyes',
+        action: 'remove',
+      });
+      expect(fake.reactions).toContainEqual({
+        chatKey: 'D-OWNER',
+        messageRef: 'm-coalesce-2',
+        emoji: 'white_check_mark',
+        action: 'add',
+      });
+    });
+
+    await im.shutdown();
+  });
+
+  test('omits deep-link parentheses when publicUrl is blank', async () => {
+    const s = bootServer();
+    const fake = fakeSlackSetup();
+    const im = createImService({
+      db: s.db,
+      box: s.secretBox,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      user: s.user,
+      reposDir: s.reposDir,
+      attachmentsDir: s.attachmentsDir,
+      env: fakeImEnv(),
+      adapters: { slack: fake.adapter },
+      ownerAllowlist: 'U-OWNER',
+      publicUrl: '',
+      statusCardDelayMs: 60,
+    });
+
+    await im.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1-test',
+      botToken: 'xoxb-test',
+    });
+
+    fake.emitMessage({
+      chat: { key: 'D-OWNER', kind: 'direct', title: null },
+      sender: { id: 'U-OWNER', name: 'Owner' },
+      text: 'Hello',
+      images: [],
+      files: [],
+      messageId: 'm-blank-url',
+      mentioned: false,
+    });
+
+    await vi.waitFor(() => {
+      expect(fake.statuses).toHaveLength(1);
+    });
+    expect(fake.statuses[0]?.text).not.toContain('http');
+    expect(fake.statuses[0]?.text).not.toContain('()');
+    expect(fake.statuses[0]?.text.trim().length).toBeGreaterThan(0);
 
     await im.shutdown();
   });
