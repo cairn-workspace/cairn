@@ -49,7 +49,7 @@ import {
 } from './chief-question-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
-import { isOwnerDecider } from './instance-owner.js';
+import { isPersonDecider } from './person-decider.js';
 import { deleteProject, type ProjectTx } from './projects.js';
 import { deleteTodo } from './todos.js';
 import { localeOfTeam } from './user-locale.js';
@@ -115,13 +115,15 @@ function approvedOnlyInteractively(deps: AnswerDeps, actionId: string): boolean 
   return sendsOutside(deps, actionId) || actionId === BROWSER_SECRET_AUTHORIZE_ACTION;
 }
 
-export function isOwnerOnlyProposalAction(
+export function requiresPersonInAppAction(
   actionId: string,
   registry: readonly ActionEntry[] = SLICE1_ACTIONS,
 ): boolean {
   const entry = registry.find((item) => item.id === actionId) ?? connectorActionForId(actionId);
   return (
-    (entry !== undefined && isExternalActionClass(entry.class)) || isConnectorActionId(actionId)
+    (entry !== undefined && isExternalActionClass(entry.class)) ||
+    isConnectorActionId(actionId) ||
+    actionId === BROWSER_SECRET_AUTHORIZE_ACTION
   );
 }
 
@@ -568,9 +570,12 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       }
       if (
         row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION &&
-        !isOwnerDecider(tx, input.decidedBy, input.teamId)
+        !isPersonDecider(tx, input.decidedBy, input.teamId)
       ) {
-        throw new HttpError(403, 'only the owner can approve filling a secret into a browser page');
+        throw new HttpError(
+          403,
+          'only a signed-in person in the app can approve filling a secret into a browser page',
+        );
       }
       const digest = storedCardDigest(row);
       if (digest !== null && input.viaCard !== true) {
@@ -590,7 +595,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       ) {
         throw new HttpError(
           403,
-          `proposal ${input.proposalId} is approved only by the owner on its card`,
+          `proposal ${input.proposalId} must be approved by a person on its card`,
         );
       }
       const standing =

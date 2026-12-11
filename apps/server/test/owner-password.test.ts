@@ -92,7 +92,7 @@ describe('signing in to a server with its password', () => {
     expect((await signIn(s, PASSWORD, '198.51.100.4')).status).toBe(204);
   });
 
-  test('only the owner sets the password; a paired device and a signed-out browser cannot', async () => {
+  test('any signed-in member or paired device can set the password; a signed-out browser gets 401', async () => {
     const s = boot();
     const { token } = createPairedDevice(s.db, { teamId: s.team.id, name: 'Phone' });
     const device = { authorization: `Bearer ${token}` };
@@ -100,11 +100,11 @@ describe('signing in to a server with its password', () => {
     const state = async (headers: Record<string, string>) =>
       (await s.app.request('/api/remote/sign-in-password', { headers })).json();
     expect(await state(owner)).toEqual({ available: true, set: false });
-    expect(await state(device)).toEqual({ available: false, set: false });
+    expect(await state(device)).toEqual({ available: true, set: false });
     expect((await setPassword(s, {})).status).toBe(401);
-    expect((await setPassword(s, device)).status).toBe(403);
     expect((await signIn(s, PASSWORD)).status).toBe(409);
-    expect((await setPassword(s, owner)).status).toBe(204);
+    expect((await setPassword(s, device)).status).toBe(204);
+    expect(await state(device)).toEqual({ available: true, set: true });
     expect(await state(owner)).toEqual({ available: true, set: true });
   });
 

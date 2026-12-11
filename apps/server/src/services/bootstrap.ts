@@ -7,7 +7,6 @@ import {
   tasksQuerySchema,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import type { Context } from 'hono';
 import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
 import { machine, project, session, team, todo } from '../db/schema.js';
@@ -22,7 +21,6 @@ import { listClaudeSubscriptions } from './claude-subscriptions.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
 import { listDevinSubscriptions } from './devin-subscriptions.js';
 import { toProjectRecord } from './git.js';
-import { isOwner } from './instance-owner.js';
 import { machineRunningCount, toMachineRecord } from './machines.js';
 import { getModelRouting } from './model-routing.js';
 import { listUnreadEntityIds } from './notifications.js';
@@ -39,17 +37,11 @@ import { listThreadPrs } from './thread-pr.js';
 import { listTodos } from './todos.js';
 import { readTopModels } from './top-models.js';
 
-export function isOwnerSession(ctx: AppContext, c: Context): boolean {
-  return (
-    (ctx.authToken === null || c.get('ownerIdentity') !== undefined) && isOwner(ctx.db, ctx.user.id)
-  );
-}
-
 export function listTeamProjects(
   ctx: AppContext,
   teamId: string,
   origin: string,
-  opts: { includeLocalPath: boolean; includeArchived: boolean },
+  opts: { includeArchived: boolean },
 ) {
   const rows = ctx.db
     .select()
@@ -61,7 +53,7 @@ export function listTeamProjects(
       ),
     )
     .all();
-  return rows.map((r) => toProjectRecord(r, origin, { includeLocalPath: opts.includeLocalPath }));
+  return rows.map((r) => toProjectRecord(r, origin));
 }
 
 function runningThreadsByMachine(db: Db, teamId: string): Map<string, MachineRunningThread[]> {
@@ -175,7 +167,7 @@ export function readTeamRoutingSettings(ctx: AppContext, teamId: string) {
 
 export async function buildBootstrapPayload(
   ctx: AppContext,
-  opts: { teamId: string; origin: string; includeLocalPath: boolean; canTestConnection: boolean },
+  opts: { teamId: string; origin: string },
 ) {
   const svc = {
     ...svcOf(ctx),
@@ -200,7 +192,6 @@ export async function buildBootstrapPayload(
     teams,
     teamId,
     projects: listTeamProjects(ctx, teamId, opts.origin, {
-      includeLocalPath: opts.includeLocalPath,
       includeArchived: true,
     }),
     todos: listTodos(svc, { teamId, archived: false }),
@@ -214,7 +205,7 @@ export async function buildBootstrapPayload(
     machines: listTeamMachines(ctx, teamId),
     providers: {
       ...getProvidersEnvelope(keysvc, teamId),
-      canTestConnection: opts.canTestConnection,
+      canTestConnection: true as boolean,
     },
     modelSources: getModelSources(keysvc, teamId),
     modelRouting: getModelRouting(ctx.db, teamId),

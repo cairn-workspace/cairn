@@ -5,7 +5,6 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { machine } from './db/schema.js';
 import { HttpError } from './lib/errors.js';
-import { requireOwnerCaller } from './lib/token-auth.js';
 import { zodJson } from './routes-helpers.js';
 
 export type SessionlessOperation =
@@ -210,13 +209,11 @@ export async function readAgySessionlessInventory(
 }
 
 export function createOarRuntimeRoutes(ctx: AppContext) {
-  const requireOwner = (c: Context): void => requireOwnerCaller(c, ctx.authToken);
   const noStore = (c: Context): void => {
     c.header('cache-control', 'no-store');
   };
 
   return new Hono().get('/api/oar/runtimes/antigravity', async (c) => {
-    requireOwner(c);
     noStore(c);
     if (ctx.agySessionless !== undefined) {
       return c.json(await readAgySessionlessInventory(ctx.agySessionless));

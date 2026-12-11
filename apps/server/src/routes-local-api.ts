@@ -143,11 +143,7 @@ export function createLocalApiApp(
       .from(project)
       .where(and(listedProjects(deps.team.id), isNull(project.archivedAt)))
       .all();
-    return c.json(
-      rows.map((row) =>
-        toProjectRecord(row, `http://127.0.0.1:${options.port()}`, { includeLocalPath: true }),
-      ),
-    );
+    return c.json(rows.map((row) => toProjectRecord(row, `http://127.0.0.1:${options.port()}`)));
   });
 
   app.get('/v1/schedules', (c) => c.json(listSchedules(svc, deps.team.id)));

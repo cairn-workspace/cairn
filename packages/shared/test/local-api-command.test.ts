@@ -120,7 +120,7 @@ describe('runLocalApiCommand', () => {
                 actionId: 'todo.delete',
                 targetId: 'todo-1',
                 threadId: 't-1',
-                requiresOwnerInApp: false,
+                requiresPersonInApp: false,
                 questions: [],
                 expiresAt: 9999999999999,
                 createdAt: 1,

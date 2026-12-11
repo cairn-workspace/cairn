@@ -13,7 +13,6 @@ import {
   ambientOwnerOf,
 } from './ambient-owner.js';
 import { sha256Hex } from './crypto.js';
-import { HttpError } from './errors.js';
 import { type OwnerChannel, ownerChannelAdmits } from './owner-channel.js';
 import { requestOrigin } from './request-origin.js';
 
@@ -59,12 +58,12 @@ export interface TokenAuthOptions extends AmbientOwnerOptions {
   trustedProxies?: ReadonlySet<string>;
 }
 
-export type OwnerIdentity = { via: 'session' | 'access' | 'device' | 'tailnet' | 'loopback' };
+export type CallerAuth = { via: 'session' | 'access' | 'device' | 'tailnet' | 'loopback' };
 
 declare module 'hono' {
   interface ContextVariableMap {
     pairedDeviceId: string;
-    ownerIdentity: OwnerIdentity;
+    callerAuth: CallerAuth;
   }
 }
 
@@ -124,12 +123,12 @@ function cookieValue(c: Context, name: string): string | undefined {
 
 function applySession(c: Context, session: ResolvedBrowserSession): Response | null {
   if (session.kind === 'owner' || session.kind === 'external') {
-    c.set('ownerIdentity', { via: session.kind === 'external' ? 'access' : 'session' });
+    c.set('callerAuth', { via: session.kind === 'external' ? 'access' : 'session' });
     return null;
   }
   if (session.deviceId === null) return c.json({ error: 'Unauthorized' }, 401);
   c.set('pairedDeviceId', session.deviceId);
-  c.set('ownerIdentity', { via: 'device' });
+  c.set('callerAuth', { via: 'device' });
   return null;
 }
 
@@ -137,29 +136,8 @@ export function pairedDeviceIdOf(c: Context): string | null {
   return c.get('pairedDeviceId') ?? null;
 }
 
-function bearerToken(c: Context): string | null {
-  const match = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
-  return match?.[1] ?? null;
-}
-
-export function isOwnerCaller(c: Context, authToken: string | null): boolean {
-  const owner = c.get('ownerIdentity');
-  if (pairedDeviceIdOf(c) !== null || owner?.via === 'device') return false;
-  if (
-    authToken === null ||
-    owner?.via === 'session' ||
-    owner?.via === 'access' ||
-    owner?.via === 'tailnet' ||
-    owner?.via === 'loopback'
-  ) {
-    return true;
-  }
-  const provided = bearerToken(c);
-  return provided !== null && matchesAuthToken(authToken, provided);
-}
-
-export function requireOwnerCaller(c: Context, authToken: string | null): void {
-  if (!isOwnerCaller(c, authToken)) throw new HttpError(403, 'owner session required');
+export function isAuthenticatedCaller(c: Context): boolean {
+  return c.get('callerAuth') !== undefined || pairedDeviceIdOf(c) !== null;
 }
 
 export function registerTokenAuth(
@@ -179,13 +157,13 @@ export function registerTokenAuth(
   app.use('*', async (c, next) => {
     const verify = (provided: string): boolean => {
       if (verifyOwner(provided)) {
-        c.set('ownerIdentity', { via: 'session' });
+        c.set('callerAuth', { via: 'session' });
         return true;
       }
       const deviceId = options.resolveDeviceId?.(provided) ?? null;
       if (deviceId === null) return false;
       c.set('pairedDeviceId', deviceId);
-      c.set('ownerIdentity', { via: 'device' });
+      c.set('callerAuth', { via: 'device' });
       return true;
     };
     const url = new URL(c.req.url);
@@ -193,7 +171,7 @@ export function registerTokenAuth(
     if (isBrowserAuthExempt(pathname)) {
       if (pathname === SIGN_IN_CONFIG_PATH && ambientFetchSiteAllowed(c)) {
         const ambient = await ambientOwnerOf(c, options);
-        if (ambient !== null) c.set('ownerIdentity', { via: ambient });
+        if (ambient !== null) c.set('callerAuth', { via: ambient });
       }
       return next();
     }
@@ -252,7 +230,7 @@ export function registerTokenAuth(
       ) {
         return c.json({ error: 'same-origin proof required' }, 403);
       }
-      c.set('ownerIdentity', { via: ambient });
+      c.set('callerAuth', { via: ambient });
       return admit();
     }
     const cookie = cookieValue(c, AUTH_COOKIE);

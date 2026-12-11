@@ -35,7 +35,7 @@ export function parseOwnerAllowlist(raw: string | undefined): Set<string> {
   return set;
 }
 
-export function isOwnerAllowlisted(senderId: string, allowlist: ReadonlySet<string>): boolean {
+export function isAllowlistedSender(senderId: string, allowlist: ReadonlySet<string>): boolean {
   return allowlist.size > 0 && allowlist.has(senderId);
 }
 

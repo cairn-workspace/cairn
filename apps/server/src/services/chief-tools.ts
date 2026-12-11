@@ -76,7 +76,7 @@ import {
 import { suggestQuickReplies } from './chief-quick-replies.js';
 import { assertToolNotRemoved, executeRouterTool, isRouterTool } from './chief-router-tools.js';
 import { showChart, showDiff } from './chief-show.js';
-import { isOwnerTurn } from './chief-store.js';
+import { isPersonTurn } from './chief-store.js';
 import { readConversationPage } from './conversation-page.js';
 import {
   citedRequestText,
@@ -457,7 +457,7 @@ export async function executeChiefTool(
 ): Promise<string> {
   const turnPrompt = ctx.turnPrompt ?? null;
   const turnMessageIds = ctx.turnMessageIds ?? [];
-  const ownerTurn = isOwnerTurn({ prompt: turnPrompt, ownerMessageIds: turnMessageIds });
+  const ownerTurn = isPersonTurn({ prompt: turnPrompt, ownerMessageIds: turnMessageIds });
   refuseRestrictedTurnTool(deps.db, turnPrompt, name, params, turnMessageIds);
   const { db } = deps;
   requireCurrentReportTurn(db, turnPrompt, turnMessageIds, name, params);

@@ -24,7 +24,7 @@ import {
 } from './routes-helpers.js';
 import { answerProposal } from './services/action-proposals.js';
 import { executeAction, undoJournalEntry } from './services/action-registry.js';
-import { listTeamProjects, isOwnerSession as ownerSessionOf } from './services/bootstrap.js';
+import { listTeamProjects } from './services/bootstrap.js';
 import { toBuildRecord } from './services/builds.js';
 import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { listDir } from './services/fs-list.js';
@@ -49,12 +49,6 @@ const answerProposalBodySchema = z.object({
 
 export function createProjectRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
-
-  const isOwnerSession = (c: Context): boolean => ownerSessionOf(ctx, c);
-
-  const requireOwnerSession = (c: Context): void => {
-    if (!isOwnerSession(c)) throw new HttpError(403, 'owner session required');
-  };
 
   const journalListLimit = (raw: string | undefined): number => {
     const parsed = raw === undefined ? Number.NaN : Number(raw);
@@ -83,11 +77,7 @@ export function createProjectRoutes(ctx: AppContext) {
     );
     const updated = ctx.db.select().from(project).where(eq(project.id, row.id)).get();
     if (updated === undefined) throw notFound(`project ${row.id}`);
-    return c.json(
-      toProjectRecord(updated, requestOrigin(c), {
-        includeLocalPath: isOwnerSession(c),
-      }),
-    );
+    return c.json(toProjectRecord(updated, requestOrigin(c)));
   };
 
   return new Hono()
@@ -96,9 +86,8 @@ export function createProjectRoutes(ctx: AppContext) {
       const teamId = q.teamId ?? ctx.team.id;
       requireTeam(ctx, teamId);
       const origin = requestOrigin(c);
-      const includeLocalPath = isOwnerSession(c);
       const includeArchived = q.includeArchived === '1';
-      return c.json(listTeamProjects(ctx, teamId, origin, { includeLocalPath, includeArchived }));
+      return c.json(listTeamProjects(ctx, teamId, origin, { includeArchived }));
     })
     .get('/api/projects/:id/todos', conditionalGet(), (c) => {
       const row = requireProject(ctx, c.req.param('id'));
@@ -125,7 +114,6 @@ export function createProjectRoutes(ctx: AppContext) {
             ...ctx,
             box: ctx.secretBox,
             githubApp: ctx.mcpGithubApp,
-            discloseLocalPath: isOwnerSession(c),
           },
           row.id,
           q.ref,
@@ -141,7 +129,6 @@ export function createProjectRoutes(ctx: AppContext) {
             ...ctx,
             box: ctx.secretBox,
             githubApp: ctx.mcpGithubApp,
-            discloseLocalPath: isOwnerSession(c),
           },
           row.id,
         ),
@@ -152,7 +139,6 @@ export function createProjectRoutes(ctx: AppContext) {
       const teamId = body.teamId ?? ctx.team.id;
       requireTeam(ctx, teamId);
       const local = (body.kind ?? body.repoKind) === 'local';
-      if (local) requireOwnerSession(c);
       const row = await createProject(
         {
           ...svc,
@@ -166,10 +152,7 @@ export function createProjectRoutes(ctx: AppContext) {
         { ...body, teamId },
         pairedDeviceIdOf(c),
       );
-      return c.json(
-        toProjectRecord(row, requestOrigin(c), { includeLocalPath: isOwnerSession(c) }),
-        201,
-      );
+      return c.json(toProjectRecord(row, requestOrigin(c)), 201);
     })
     .patch('/api/projects/:id', zodJson(patchProjectBodySchema), async (c) => {
       const row = requireProject(ctx, c.req.param('id'));
@@ -217,19 +200,13 @@ export function createProjectRoutes(ctx: AppContext) {
           );
         }
       }
-      return c.json(
-        toProjectRecord(updated, requestOrigin(c), {
-          includeLocalPath: isOwnerSession(c),
-        }),
-      );
+      return c.json(toProjectRecord(updated, requestOrigin(c)));
     })
     .post('/api/fs/pick', async (c) => {
-      requireOwnerSession(c);
       const path = await pickFolder(ctx.user.locale ?? 'zh');
       return c.json({ path } satisfies FsPickResult);
     })
     .get('/api/fs/list', zodQuery(fsListQuerySchema), (c) => {
-      requireOwnerSession(c);
       const result = listDir(c.req.valid('query').dir);
       return c.json(result satisfies FsListResult);
     })
@@ -280,7 +257,6 @@ export function createProjectRoutes(ctx: AppContext) {
       );
     })
     .get('/api/actions/journal', (c) => {
-      requireOwnerSession(c);
       const rows = ctx.db
         .select()
         .from(actionJournal)
@@ -291,7 +267,6 @@ export function createProjectRoutes(ctx: AppContext) {
       return c.json(rows);
     })
     .get('/api/actions/proposals', (c) => {
-      requireOwnerSession(c);
       const rows = ctx.db
         .select()
         .from(actionProposal)
@@ -301,7 +276,6 @@ export function createProjectRoutes(ctx: AppContext) {
       return c.json(rows);
     })
     .post('/api/actions/journal/:id/undo', (c) => {
-      requireOwnerSession(c);
       return c.json(
         undoJournalEntry(
           { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub, convHub: ctx.convHub },

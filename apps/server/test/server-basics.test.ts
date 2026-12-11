@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import * as schema from '../src/db/schema.js';
-import { chiefMessage, machine, user } from '../src/db/schema.js';
+import { chiefMessage, machine } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
 import { githubBranches } from '../src/lib/github-branches.js';
 import {
@@ -17,7 +17,6 @@ import {
   registerAppToken,
 } from '../src/lib/github-token.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { isOwner } from '../src/services/instance-owner.js';
 import { searchMemoryEntries } from '../src/services/memory.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, insertMachine, issueApiKey, req, type TestServer } from './helpers.js';
@@ -68,16 +67,6 @@ describe('IDs, capabilities, machines, memory search, and owner checks', () => {
     expect(searchMemoryEntries(entries, 'deploy QUEUE')).toEqual([entries[0]]);
     expect(searchMemoryEntries(entries, '   ')).toHaveLength(2);
     expect(searchMemoryEntries(entries, 'absent')).toEqual([]);
-  });
-
-  test('instance ownership remains the first inserted user, not lexical order', () => {
-    server = bootServer();
-    server.db.insert(user).values({ id: 'a-member', displayName: 'Member' }).run();
-    expect(isOwner(server.db, server.user.id)).toBe(true);
-    expect(isOwner(server.db, 'a-member')).toBe(false);
-    expect(isOwner(server.db, 'missing')).toBe(false);
-    server.db.delete(user).run();
-    expect(isOwner(server.db, server.user.id)).toBe(false);
   });
 
   test('GET /api/capabilities returns 200 envelope and reflects githubOAuth config', async () => {

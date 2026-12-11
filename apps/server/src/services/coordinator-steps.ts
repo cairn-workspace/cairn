@@ -11,7 +11,6 @@ import {
   formatSkillRouteSection,
   isInfoOutput,
   nextIndexFinder,
-  OWN_BROWSER_TOOL,
   orchestratedTodoIdOf,
   stripTurnContext,
   suggestSkillsForMessage,
@@ -52,7 +51,7 @@ import {
 } from './chief.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { chiefRowOf, stepScopeProject } from './chief-rows.js';
-import { isOwnerTurn } from './chief-store.js';
+import { isPersonTurn } from './chief-store.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
 import { coordinatorInServerEnabled, coordinatorRunsOnPi } from './coordinator-context.js';
 import {
@@ -63,7 +62,6 @@ import { coordinatorRoute } from './coordinator-route.js';
 import { openTurnCapture, sealCoordinatorTurnSnapshot } from './coordinator-turn-capture.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { imTurnFinished } from './im/runtime.js';
-import { isOwner } from './instance-owner.js';
 import {
   isChiefConversation,
   type MachineDeps,
@@ -505,7 +503,7 @@ function replyLanguageWords(db: Db, stepRow: StepRow, threadRow: ThreadRow): str
 
 function ownerWordsOfTurn(db: Db, stepRow: StepRow, threadRow: ThreadRow): string | null {
   if (parseChiefTrigger(stepRow.prompt) === 'user') return stepRow.prompt ?? '';
-  if (!isOwnerTurn(stepRow)) return null;
+  if (!isPersonTurn(stepRow)) return null;
   const ids = stepRow.ownerMessageIds ?? [];
   const rows = db
     .select({ id: chiefMessage.id, content: chiefMessage.content })
@@ -522,14 +520,6 @@ function ownerWordsOfTurn(db: Db, stepRow: StepRow, threadRow: ThreadRow): strin
     .map((id) => ownerTextOf(rows.find((row) => row.id === id)?.content))
     .filter((words) => words.trim() !== '')
     .join('\n');
-}
-
-function offlineOwnBrowserNote(deps: MachineDeps, threadRow: ThreadRow): string | null {
-  if (!isOwner(deps.db, threadRow.userId)) return null;
-  const hosts: { id: string; name: string }[] = [];
-  if (hosts.length === 0) return null;
-  if (hosts.some((row) => deps.machineHub.isConnected(row.id))) return null;
-  return `Owner browser (${OWN_BROWSER_TOOL}): offline (${hosts.map((row) => row.name).join(', ')})`;
 }
 
 export function chiefTurnContext(
@@ -605,7 +595,6 @@ export function chiefTurnContext(
     scheduledStep
       ? 'Scheduled run policy: a schedule sent the message above, not the user, and the user is not waiting on this turn, so the rule to say what is happening before the first tool call does not apply here: write nothing before or between tool calls, since only your final reply reaches their thread. Do the work the message asks for now, with your tools, reading every source again; never reuse content from earlier in this thread. If it asks for something to be delivered (a report, digest, summary or reminder), your final reply is that deliverable alone, exactly in the format it asks for: no line before it and no note, question or explanation of your choices after it; if you cannot produce it, reply with one line saying what failed. If it asks you to check on work and nothing is failed, stalled, blocked or waiting on the user, call schedule_no_update and write nothing; report an actionable anomaly or a waiting needs_input task once via notify_user (do not open a duplicate ask_user card for an existing task question).'
       : null,
-    ctx ? offlineOwnBrowserNote(deps, threadRow) : null,
   ].filter((note): note is string => note !== null);
   const turnState =
     teamState === null

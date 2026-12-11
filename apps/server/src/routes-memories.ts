@@ -5,13 +5,12 @@ import {
   patchMemoryBodySchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { type Context, Hono } from 'hono';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { agentMemory } from './db/schema.js';
 import { HttpError, notFound } from './lib/errors.js';
 import { requireTeam, svcOf, toMemoryRecord, zodJson, zodQuery } from './routes-helpers.js';
-import { isOwner } from './services/instance-owner.js';
 import {
   deleteMemoryEntry,
   isMemoryIndex,
@@ -46,10 +45,6 @@ import {
 const memoriesQuerySchema = z.object({ includeInvalid: z.string().optional() });
 
 export function createMemoryRoutes(ctx: AppContext) {
-  const isOwnerSession = (c: Context): boolean =>
-    (ctx.authToken === null || c.get('ownerIdentity') !== undefined) &&
-    isOwner(ctx.db, ctx.user.id);
-
   return new Hono()
     .get('/api/teams/:id/memories', zodQuery(memoriesQuerySchema), (c) => {
       const teamId = c.req.param('id');
@@ -94,7 +89,6 @@ export function createMemoryRoutes(ctx: AppContext) {
             ...ctx,
             box: ctx.secretBox,
             githubApp: ctx.mcpGithubApp,
-            discloseLocalPath: isOwnerSession(c),
           }),
         ),
       });
@@ -113,7 +107,6 @@ export function createMemoryRoutes(ctx: AppContext) {
               ...ctx,
               box: ctx.secretBox,
               githubApp: ctx.mcpGithubApp,
-              discloseLocalPath: isOwnerSession(c),
             }),
           ),
         },

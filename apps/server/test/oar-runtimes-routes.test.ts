@@ -173,7 +173,7 @@ test('owner reads the redacted AGY sessionless inventory without leaking email, 
   expect(JSON.stringify(body.quota)).toContain('[REDACTED_EMAIL]');
 });
 
-test('a paired device is forbidden before the inspector runs', async () => {
+test('a paired device receives the same runtime inventory as any signed-in member', async () => {
   const s = bootServer({ authToken: OWNER_TOKEN });
   let installationCalls = 0;
   setInspector(s, {
@@ -187,9 +187,8 @@ test('a paired device is forbidden before the inspector runs', async () => {
 
   const response = await request(s, { authorization: `Bearer ${token}` });
 
-  expect(response.status).toBe(403);
-  expect(await response.json()).toEqual({ error: 'owner session required' });
-  expect(installationCalls).toBe(0);
+  expect(response.status).toBe(200);
+  expect(installationCalls).toBe(1);
 });
 
 test('with no inspector every facet is unsupported instead of fabricating auth or quota', async () => {

@@ -26,8 +26,8 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposeAction, settlePendingProposal } from './action-proposals.js';
 import { stopProjectChiefTurns } from './chief-turns.js';
 import type { ConversationStreamHub } from './events.js';
-import { isOwnerDecider } from './instance-owner.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import { isPersonDecider } from './person-decider.js';
 import { isPersonalSpace } from './project-scope.js';
 import { deleteProject } from './projects.js';
 import { localeOfTeam } from './user-locale.js';
@@ -397,7 +397,7 @@ function coveringGrant(
       ),
     )
     .all()
-    .filter((row) => row.decidedBy !== null && isOwnerDecider(db, row.decidedBy, teamId));
+    .filter((row) => row.decidedBy !== null && isPersonDecider(db, row.decidedBy, teamId));
   const standing = rows.find((row) => row.decision === 'always');
   if (standing !== undefined) return standing;
   const hash = inputHash(input);

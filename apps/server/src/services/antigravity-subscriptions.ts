@@ -735,9 +735,7 @@ export async function verifyAntigravitySubscriptionConnection(
 }
 
 export async function antigravitySubscriptionUpstreamModels(
-  deps: Deps & {
-    ownerInitiated?: boolean;
-  },
+  deps: Deps,
   teamId: string,
   id: string,
   signal?: AbortSignal,
@@ -752,7 +750,6 @@ export async function antigravitySubscriptionUpstreamModels(
     httpStatus,
     models: defaultSeedModels(),
   });
-  if (deps.ownerInitiated === false) return fallback('auth');
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return fallback('auth');
   claimRateWindow(upstreamModelsWindows, deps.db, row.id, 'model list attempts');
   if (isHostModeRow(row) || row.tokenCipher === null) {

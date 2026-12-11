@@ -10,7 +10,7 @@ import type { Db } from '../db/client.js';
 import { coordinatorInput } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { isOwnerTurn, parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
+import { isPersonTurn, parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
 import { repliesInOwnerLanguage } from './coordinator-steps.js';
 import type { ConversationStreamHub } from './events.js';
 
@@ -44,7 +44,7 @@ export function suggestQuickReplies(
 ): string {
   const trigger = parseChiefTrigger(ctx.turnPrompt ?? null);
   const reachesUser =
-    isOwnerTurn({ prompt: ctx.turnPrompt ?? null, ownerMessageIds: ctx.turnMessageIds ?? [] }) ||
+    isPersonTurn({ prompt: ctx.turnPrompt ?? null, ownerMessageIds: ctx.turnMessageIds ?? [] }) ||
     trigger === 'settle';
   if (!reachesUser) {
     throw new HttpError(

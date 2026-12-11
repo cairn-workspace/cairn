@@ -16,7 +16,7 @@ import { actionProposal, build, chiefMessage, chiefThread, message, todo } from 
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { resolveToolAttachmentId } from './attachments.js';
-import { insertChiefMessageOnce, isOwnerTurn } from './chief-store.js';
+import { insertChiefMessageOnce, isPersonTurn } from './chief-store.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { REPORT_PROVENANCE_PREFIX, reportProvenance, turnProvenance } from './turn-provenance.js';
 
@@ -172,7 +172,7 @@ export function reportRefOfCall(
 ): ReportRef | null {
   const ref = reportRefOfPrompt(prompt);
   if (ref === null) return null;
-  return !isOwnerTurn({ prompt, ownerMessageIds }) || reportTurnAllows(db, ref, name, params)
+  return !isPersonTurn({ prompt, ownerMessageIds }) || reportTurnAllows(db, ref, name, params)
     ? ref
     : null;
 }
@@ -192,7 +192,7 @@ export function refuseRestrictedTurnTool(
     if ((MEMORY_TOOLS as readonly string[]).includes(name)) return;
     throw new HttpError(403, `memory-edit turn cannot call ${name}`);
   }
-  if (!isReportTurn(prompt) || isOwnerTurn({ prompt, ownerMessageIds })) return;
+  if (!isReportTurn(prompt) || isPersonTurn({ prompt, ownerMessageIds })) return;
   const ref = reportRefOfPrompt(prompt);
   if (ref !== null && reportTurnAllows(db, ref, name, params)) return;
   throw new HttpError(403, `report turn cannot call ${name}`);

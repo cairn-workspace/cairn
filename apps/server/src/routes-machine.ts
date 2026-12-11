@@ -35,7 +35,7 @@ import {
   requestPeerOf,
 } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
-import { requireOwnerCaller } from './lib/token-auth.js';
+import { isAuthenticatedCaller } from './lib/token-auth.js';
 import { githubAppOf, jsonBody, zodJson } from './routes-helpers.js';
 import { registerMachineOarRuntimeRoutes } from './routes-oar-runtimes.js';
 import { oarWorkerDispatchOf, registerMachineOarStreamRoutes } from './routes-oar-streams.js';
@@ -312,7 +312,7 @@ export function createMachineRoutes(ctx: AppContext) {
         ...('enrollId' in body ? { enrollId: body.enrollId } : { code: body.code }),
         teamId: ctx.team.id,
         serverUrl: originOf(c, ctx.trustedProxies),
-        ownerApproved: ctx.authToken === null || c.get('ownerIdentity') !== undefined,
+        ownerApproved: ctx.authToken === null || isAuthenticatedCaller(c),
         retireToken: body.retireToken,
       });
       return c.json({ machine });
@@ -570,7 +570,7 @@ export function createMachineRoutes(ctx: AppContext) {
         if (machineCaller.id !== machineId) throw unauthorized();
         teamId = machineCaller.teamId;
       } else {
-        requireOwnerCaller(c, ctx.authToken);
+        if (ctx.authToken !== null && !isAuthenticatedCaller(c)) throw unauthorized();
         teamId = ctx.team.id;
       }
       const rawIds = c.req.query('ids') ?? c.req.query('conversationIds');

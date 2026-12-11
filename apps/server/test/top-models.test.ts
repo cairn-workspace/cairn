@@ -144,7 +144,7 @@ describe('only the owner page changes the list', () => {
     const res = await call(s, 'PUT', path(s.team.id), { body: { models: [SOL] } });
     expect(res.status).toBe(403);
     const body = (await res.json()) as { error: string };
-    expect(body.error).toContain('owner');
+    expect(body.error).toContain('person');
     expect(body.error).toContain('Settings');
     expect(await read(s)).toEqual({ models: [OPUS] });
   });

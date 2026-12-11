@@ -49,7 +49,7 @@ export function policyBotIdentity(policy: CommitIdentityPolicy): GitIdentity {
 const sameIdentity = (a: GitIdentity, b: GitIdentity) =>
   a.name === b.name && a.email.toLowerCase() === b.email.toLowerCase();
 
-const isOwner = (policy: CommitIdentityPolicy, identity: GitIdentity) =>
+const matchesPolicyOwner = (policy: CommitIdentityPolicy, identity: GitIdentity) =>
   policy.owner.emails.some((email) => email.toLowerCase() === identity.email.toLowerCase());
 
 const isPlatformCommitter = (policy: CommitIdentityPolicy, identity: GitIdentity) =>
@@ -68,14 +68,14 @@ export function commitIdentityViolation(
   const bot = policyBotIdentity(policy);
   if (
     sameIdentity(commit.author, bot) ||
-    isOwner(policy, commit.author) ||
+    matchesPolicyOwner(policy, commit.author) ||
     isCloudAgent(policy, commit.author)
   ) {
     if (fromFork)
       return `${commit.sha} claims ${describe(commit.author)} but comes from a fork; only branches of this repository carry the App's, a cloud session's or ${policy.owner.login}'s identity`;
     if (
       sameIdentity(commit.committer, bot) ||
-      isOwner(policy, commit.committer) ||
+      matchesPolicyOwner(policy, commit.committer) ||
       isCloudAgent(policy, commit.committer) ||
       isPlatformCommitter(policy, commit.committer)
     )
@@ -111,7 +111,7 @@ export function localCommitViolation(
   if (local)
     return `${describe(local)} is an unpublished local Cairn identity: configure the product's GitHub user connection, or commit as ${policy.owner.login} with ${COMMIT_HELPER}`;
   if (isAgentEnvironment(policy, env)) {
-    if (isOwner(policy, author) && isOwner(policy, committer)) return null;
+    if (matchesPolicyOwner(policy, author) && matchesPolicyOwner(policy, committer)) return null;
     if (sameIdentity(author, bot) && sameIdentity(committer, bot)) return null;
     if (isCloudAgent(policy, author) && isCloudAgent(policy, committer)) return null;
     return `agent sessions use the same allowed identity for author and committer: configure ${policy.owner.login}'s registered email and run ${COMMIT_HELPER}, or retain an existing cloud or transitional App identity`;
@@ -119,7 +119,7 @@ export function localCommitViolation(
   for (const identity of [author, committer])
     if (
       !sameIdentity(identity, bot) &&
-      !isOwner(policy, identity) &&
+      !matchesPolicyOwner(policy, identity) &&
       !isCloudAgent(policy, identity)
     )
       return `${describe(identity)} is not an allowed commit identity: configure ${policy.owner.login}'s registered email and run ${COMMIT_HELPER}`;
@@ -130,7 +130,7 @@ export function pushViolation(policy: CommitIdentityPolicy, commits: CommitFacts
   const bot = policyBotIdentity(policy);
   for (const commit of commits) {
     if (sameIdentity(commit.author, bot) || isCloudAgent(policy, commit.author)) continue;
-    if (isOwner(policy, commit.author)) continue;
+    if (matchesPolicyOwner(policy, commit.author)) continue;
     return `${commit.sha} by ${describe(commit.author)} is not an allowed author: commit as ${policy.owner.login} with ${COMMIT_HELPER}`;
   }
   return null;

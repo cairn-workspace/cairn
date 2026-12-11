@@ -88,7 +88,7 @@ export interface RepoReadCtx extends RepoCtx {
   oauthClient?: OAuthClientConfig | null | undefined;
   githubAppTokenSocket?: string | null | undefined;
   githubApp?: Readonly<{ clientId: string; slug: string }> | null | undefined;
-  discloseLocalPath: boolean;
+  discloseLocalPath?: boolean;
 }
 
 export function slugifyRepoName(name: string): string {
@@ -283,11 +283,7 @@ export async function validateLocalRepoPath(
   return real;
 }
 
-export function toProjectRecord(
-  row: ProjectRow,
-  origin: string | undefined,
-  opts: { includeLocalPath: boolean },
-): ProjectRecord {
+export function toProjectRecord(row: ProjectRow, origin: string | undefined): ProjectRecord {
   const githubRef = githubRepoOfProject(row);
   return {
     id: row.id,
@@ -306,7 +302,7 @@ export function toProjectRecord(
     ...(row.repoKind !== null ? { repoKind: row.repoKind } : {}),
     ...(row.repoName !== null ? { repoName: row.repoName } : {}),
     ...(row.githubRepo !== null ? { githubRepo: row.githubRepo } : {}),
-    ...(row.localPath !== null && opts.includeLocalPath ? { localPath: row.localPath } : {}),
+    ...(row.localPath !== null ? { localPath: row.localPath } : {}),
     ...projectMergeConfigSchema.parse({}),
     ...(row.repoKind === 'hosted' && row.repoName !== null && origin !== undefined
       ? { cloneUrl: hostedCloneUrl(origin, row.teamId, row.repoName) }

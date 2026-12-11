@@ -32,7 +32,7 @@ import { questionCard, storeInboundFile } from './formatting.js';
 import {
   generatePairingCode,
   hasOwnerAccess,
-  isOwnerAllowlisted,
+  isAllowlistedSender,
   isPairingExpired,
   isValidPairingCode,
   PAIRING_MAX_PENDING,
@@ -152,7 +152,7 @@ export function createImService(deps: ImServiceDeps): ImService {
   const pairedSenderOf = (row: ConnectionRow, senderId: string) =>
     row.pairedSenders.find((sender) => sender.id === senderId);
   const persistAllowlistedOwnerSender = (row: ConnectionRow, msg: ImInboundMessage): void => {
-    if (msg.chat.kind !== 'direct' || !isOwnerAllowlisted(msg.sender.id, ownerAllowlist)) return;
+    if (msg.chat.kind !== 'direct' || !isAllowlistedSender(msg.sender.id, ownerAllowlist)) return;
     const existing = pairedSenderOf(row, msg.sender.id);
     if (existing !== undefined && existing.chatKey === msg.chat.key) return;
     const now = nowMs();
@@ -174,7 +174,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       .run();
   };
   const knownSender = (row: ConnectionRow, senderId: string): boolean =>
-    pairedSenderOf(row, senderId) !== undefined || isOwnerAllowlisted(senderId, ownerAllowlist);
+    pairedSenderOf(row, senderId) !== undefined || isAllowlistedSender(senderId, ownerAllowlist);
   const ownerAccessFor = (row: ConnectionRow, senderId: string): boolean =>
     hasOwnerAccess(pairedSenderOf(row, senderId), senderId, ownerAllowlist);
 

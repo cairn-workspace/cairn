@@ -25,7 +25,7 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
 import { announceQuestion } from './chief-questions.js';
-import { isOwnerDecider } from './instance-owner.js';
+import { isPersonDecider } from './person-decider.js';
 
 export interface ComputerThread {
   teamId: string;
@@ -348,7 +348,7 @@ function activeGrantProposal(
     .sort((a, b) => (b.decidedAt ?? b.createdAt) - (a.decidedAt ?? a.createdAt));
 
   for (const row of candidates) {
-    if (row.decidedBy === null || !isOwnerDecider(db, row.decidedBy, binding.teamId)) continue;
+    if (row.decidedBy === null || !isPersonDecider(db, row.decidedBy, binding.teamId)) continue;
     try {
       const stored = parseBrowserSecretBinding(JSON.parse(row.inputJson));
       if (

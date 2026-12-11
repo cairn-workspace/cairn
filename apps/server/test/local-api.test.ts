@@ -384,15 +384,15 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
     expect(pendingRes.status).toBe(200);
     const pending = (await pendingRes.json()) as {
       questions: Array<{ requestId: string; threadId: string }>;
-      approvals: Array<{ requestId: string; actionId: string; requiresOwnerInApp: boolean }>;
+      approvals: Array<{ requestId: string; actionId: string; requiresPersonInApp: boolean }>;
     };
     expect(pending.questions.some((q) => q.requestId === qId)).toBe(true);
     expect(
-      pending.approvals.find((a) => a.requestId === safeProposal.proposalId)?.requiresOwnerInApp,
+      pending.approvals.find((a) => a.requestId === safeProposal.proposalId)?.requiresPersonInApp,
     ).toBe(false);
     expect(
       pending.approvals.find((a) => a.requestId === ownerOnlyProposal.proposalId)
-        ?.requiresOwnerInApp,
+        ?.requiresPersonInApp,
     ).toBe(true);
 
     const ansRes = await fetch(`${baseUrl}/v1/questions/${qId}/answer`, {

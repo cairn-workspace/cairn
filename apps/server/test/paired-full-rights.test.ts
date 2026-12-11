@@ -7,9 +7,10 @@ import {
   machine as machineTable,
   project as projectTable,
   team as teamTable,
+  user as userTable,
 } from '../src/db/schema.js';
-import { isOwnerDecider } from '../src/services/instance-owner.js';
 import { deviceStreamsOf } from '../src/services/paired-devices.js';
+import { isPersonDecider } from '../src/services/person-decider.js';
 import { createSecret } from '../src/services/secrets.js';
 import { bootServer, redeemTestPairing, type TestServer } from './helpers.js';
 
@@ -301,15 +302,18 @@ describe('paired devices hold full owner rights', () => {
     }
   });
 
-  test('isOwnerDecider enforces active team-scoped device and DeviceStreamRegistry closes late binds on revoked devices', async () => {
+  test('isPersonDecider admits any user or active team-scoped device and DeviceStreamRegistry closes late binds on revoked devices', async () => {
     const s = bootServer({ authToken: OWNER });
     try {
       const paired = await pairDevice(s, 'decider-mac');
-      expect(isOwnerDecider(s.db, s.user.id, s.team.id)).toBe(true);
-      expect(isOwnerDecider(s.db, `device:${paired.deviceId}`, s.team.id)).toBe(true);
-      expect(isOwnerDecider(s.db, `device:${paired.deviceId}`, 'other-team')).toBe(false);
-      expect(isOwnerDecider(s.db, 'device:', s.team.id)).toBe(false);
-      expect(isOwnerDecider(s.db, 'im:sender-1', s.team.id)).toBe(false);
+      s.db.insert(userTable).values({ id: 'member-2', displayName: 'Member 2' }).run();
+      expect(isPersonDecider(s.db, s.user.id, s.team.id)).toBe(true);
+      expect(isPersonDecider(s.db, 'member-2', s.team.id)).toBe(true);
+      expect(isPersonDecider(s.db, `device:${paired.deviceId}`, s.team.id)).toBe(true);
+      expect(isPersonDecider(s.db, `device:${paired.deviceId}`, 'other-team')).toBe(false);
+      expect(isPersonDecider(s.db, 'device:', s.team.id)).toBe(false);
+      expect(isPersonDecider(s.db, 'im:sender-1', s.team.id)).toBe(false);
+      expect(isPersonDecider(s.db, 'local-api', s.team.id)).toBe(false);
 
       const revoked = await call(
         s,
@@ -318,7 +322,7 @@ describe('paired devices hold full owner rights', () => {
         ownerHeaders,
       );
       expect(revoked.status).toBe(204);
-      expect(isOwnerDecider(s.db, `device:${paired.deviceId}`, s.team.id)).toBe(false);
+      expect(isPersonDecider(s.db, `device:${paired.deviceId}`, s.team.id)).toBe(false);
 
       let closed = false;
       deviceStreamsOf(s.db).bind(paired.deviceId, () => {

@@ -2,7 +2,6 @@ import { COMPUTER_BROWSER_TOOLS } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computerCall, machine } from '../db/schema.js';
-import { isOwner } from './instance-owner.js';
 
 export interface ComputerThread {
   teamId: string;
@@ -82,11 +81,9 @@ export function agentBrowserCandidates(
   audience: BrowserAudience,
   thread?: ComputerThread,
 ): MachineRow[] {
-  const ownerThread = isOwner(db, audience.userId);
-  const able = teamMachines(db, audience.teamId).filter((row) => {
-    const drives = row.capabilities?.agentBrowser === true;
-    return ownerThread && drives;
-  });
+  const able = teamMachines(db, audience.teamId).filter(
+    (row) => row.capabilities?.agentBrowser === true,
+  );
   const remembered = lastAgentBrowserMachine(db, thread);
   const rank = (row: MachineRow) => (row.online ? 0 : 2) + (row.id === remembered ? 0 : 1);
   return able.sort((a, b) => rank(a) - rank(b));

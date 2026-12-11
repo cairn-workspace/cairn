@@ -7,7 +7,6 @@ import {
   COMPUTER_SCREEN_CAP_TTL_MS,
   COMPUTER_SCREEN_MAX_FRAME_BYTES,
   type ComputerScreenRequest,
-  chiefIdFormat,
   computerScreenRequestSchema,
   type OpenComputerScreen,
   openComputerScreenSchema,
@@ -17,7 +16,7 @@ import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
-import { chief, computer, machine as machineTable } from '../db/schema.js';
+import { computer, machine as machineTable } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { forwardedOrigin } from '../lib/forwarded-origin.js';
 import { nowMs } from '../lib/ids.js';
@@ -72,37 +71,24 @@ interface Channel {
   unbindDevice: () => void;
 }
 
-export function ownsBrowserScope(
-  db: Pick<Db, 'select'>,
-  row: ComputerRow,
-  teamId: string,
-  userId: string,
-): boolean {
-  if (row.scopeKey === `browser:${userId}`) return true;
-  if (row.scopeKey === `chief:${chiefIdFormat(userId, teamId)}`) return true;
-  if (!row.scopeKey.startsWith('browser:')) return false;
-  const chiefId = row.scopeKey.slice('browser:'.length);
-  return (
-    db
-      .select({ id: chief.id })
-      .from(chief)
-      .where(and(eq(chief.id, chiefId), eq(chief.userId, userId), eq(chief.teamId, row.teamId)))
-      .get() !== undefined
-  );
-}
-
-function ownedBrowserComputer(
+function teamBrowserComputer(
   db: Pick<Db, 'select'>,
   teamId: string,
-  userId: string,
   computerId: string,
 ): ComputerRow {
   const row = db
-    .select()
+    .select({ row: computer })
     .from(computer)
-    .where(and(eq(computer.id, computerId), eq(computer.teamId, teamId)))
-    .get();
-  if (!row || !ownsBrowserScope(db, row, teamId, userId)) {
+    .innerJoin(machineTable, eq(machineTable.id, computer.machineId))
+    .where(
+      and(
+        eq(computer.id, computerId),
+        eq(computer.teamId, teamId),
+        eq(machineTable.teamId, teamId),
+      ),
+    )
+    .get()?.row;
+  if (!row) {
     throw new HttpError(404, 'browser not found');
   }
   return row;
@@ -164,8 +150,8 @@ export class BrowserScreenGateway {
     }
   }
 
-  acquireControl(teamId: string, userId: string, computerId: string) {
-    const row = ownedBrowserComputer(this.deps.db, teamId, userId, computerId);
+  acquireControl(teamId: string, _userId: string, computerId: string) {
+    const row = teamBrowserComputer(this.deps.db, teamId, computerId);
     if (!this.deps.machineHub.isConnected(row.machineId)) {
       throw new HttpError(409, 'the browser host is not connected');
     }
@@ -189,8 +175,8 @@ export class BrowserScreenGateway {
     return { leaseId, expiresAt, controlFence: row.controlFence + 1 };
   }
 
-  renewControl(teamId: string, userId: string, computerId: string, leaseId: string) {
-    const row = ownedBrowserComputer(this.deps.db, teamId, userId, computerId);
+  renewControl(teamId: string, _userId: string, computerId: string, leaseId: string) {
+    const row = teamBrowserComputer(this.deps.db, teamId, computerId);
     if (!this.deps.machineHub.isConnected(row.machineId)) {
       throw new HttpError(409, 'the browser host is not connected');
     }
@@ -207,8 +193,8 @@ export class BrowserScreenGateway {
     return { leaseId, expiresAt, controlFence: row.controlFence };
   }
 
-  releaseControl(teamId: string, userId: string, computerId: string, leaseId: string): void {
-    const row = ownedBrowserComputer(this.deps.db, teamId, userId, computerId);
+  releaseControl(teamId: string, _userId: string, computerId: string, leaseId: string): void {
+    const row = teamBrowserComputer(this.deps.db, teamId, computerId);
     if (row.controlLeaseId === leaseId) {
       this.deps.db
         .update(computer)
@@ -244,7 +230,7 @@ export class BrowserScreenGateway {
     if (!parsed.success) throw new HttpError(400, 'invalid screen request');
     const { kind, leaseId } = parsed.data;
     if (kind === 'terminal') throw new HttpError(400, 'invalid screen request');
-    const row = ownedBrowserComputer(this.deps.db, teamId, userId, computerId);
+    const row = teamBrowserComputer(this.deps.db, teamId, computerId);
     this.sweep();
     if (!this.deps.machineHub.isConnected(row.machineId)) {
       throw new HttpError(409, 'the browser host is not connected');

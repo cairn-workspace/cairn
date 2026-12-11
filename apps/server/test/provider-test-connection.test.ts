@@ -251,20 +251,6 @@ describe('provider connection check', () => {
     });
   });
 
-  test('refuses a non-owner with 403 before outbound traffic', async () => {
-    const calls = transport({ status: 200, body: completion() });
-    const s = bootServer();
-    const path = await addProvider(s);
-    s.db.run(sql`INSERT INTO user (id, displayName) VALUES ('earlier-user', 'Earlier')`);
-    s.db.run(sql`UPDATE user SET rowid = 100000 WHERE id != 'earlier-user'`);
-    const envelope = (await (
-      await req(s.app, 'GET', `/api/teams/${s.team.id}/providers`)
-    ).json()) as { canTestConnection?: boolean };
-    expect(envelope.canTestConnection).toBe(false);
-    expect((await req(s.app, 'POST', path, {})).status).toBe(403);
-    expect(calls).toHaveLength(0);
-  });
-
   test('returns status and latency, with no model count or upstream metadata', async () => {
     transport({ status: 200, body: completion(`model-${KEY}`) });
     const s = bootServer();
@@ -545,16 +531,5 @@ describe('upstream model list', () => {
     const text = await response.text();
     expect(text.includes(KEY)).toBe(false);
     expect(JSON.parse(text)).toEqual({ status: 'failed', ...expected });
-  });
-
-  test('refuses a non-owner before outbound traffic', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    vi.stubGlobal('fetch', fetch);
-    const s = bootServer();
-    const path = await addProvider(s);
-    s.db.run(sql`INSERT INTO user (id, displayName) VALUES ('earlier-user', 'Earlier')`);
-    s.db.run(sql`UPDATE user SET rowid = 100000 WHERE id != 'earlier-user'`);
-    expect((await req(s.app, 'GET', listPath(path))).status).toBe(403);
-    expect(fetch).not.toHaveBeenCalled();
   });
 });

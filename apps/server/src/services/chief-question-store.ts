@@ -42,7 +42,7 @@ export function isForwardedCard(content: AskUserQuestionContent): boolean {
   return content.forwardedFrom !== undefined;
 }
 
-export function isOwnerAnswered(question: AskUserQuestionContent): boolean {
+export function isPersonAnswered(question: AskUserQuestionContent): boolean {
   return (
     question.status === 'answered' &&
     question.answeredBy !== 'coordinator' &&

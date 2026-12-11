@@ -27,7 +27,6 @@ import type { AppContext } from './context.js';
 import { chiefThread, machine, session, todo } from './db/schema.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { openSseStream } from './lib/sse-headers.js';
-import { requireOwnerCaller } from './lib/token-auth.js';
 import { jsonBody } from './routes-helpers.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
 import { settleAutomationRun } from './services/automation-pipeline.js';
@@ -690,7 +689,6 @@ export function createOarStreamRoutes(ctx: AppContext) {
 
   const sub1 = new Hono()
     .get('/api/oar/coordinator/threads/:threadId/records', async (c) => {
-      requireOwnerCaller(c, ctx.authToken);
       const threadId = c.req.param('threadId');
       const thread = ctx.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
       if (thread === undefined || thread.teamId !== ctx.team.id) {
@@ -734,7 +732,6 @@ export function createOarStreamRoutes(ctx: AppContext) {
     })
 
     .get('/api/oar/sessions', async (c) => {
-      requireOwnerCaller(c, ctx.authToken);
       reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
       const query = parseWith(oarSessionListQuerySchema, c.req.query(), 'query');
       const sessions = await oarStreamStoreOf(ctx).listSessions({
@@ -747,7 +744,6 @@ export function createOarStreamRoutes(ctx: AppContext) {
     })
 
     .post('/api/oar/worker-sessions', async (c) => {
-      requireOwnerCaller(c, ctx.authToken);
       const body = parseWith(oarWorkerDispatchBodySchema, await jsonBody(c), 'body');
       const deps = oarWorkerDispatchOf(ctx);
       reconcileOpeningWorkerSessions(deps, { teamId: ctx.team.id });
@@ -755,14 +751,12 @@ export function createOarStreamRoutes(ctx: AppContext) {
     })
 
     .post('/api/oar/sessions/:id/input', async (c) => {
-      requireOwnerCaller(c, ctx.authToken);
       const sessionId = c.req.param('id');
       const body = parseWith(oarWorkerInputRequestSchema, await jsonBody(c), 'body');
       return c.json(await relayOarWorkerInput(oarWorkerDispatchOf(ctx), sessionId, body));
     })
 
     .post('/api/oar/sessions/:id/handoff', async (c) => {
-      requireOwnerCaller(c, ctx.authToken);
       const sessionId = c.req.param('id');
       const body: OarHandoffRequest = parseWith(
         oarHandoffRequestSchema,
@@ -773,7 +767,6 @@ export function createOarStreamRoutes(ctx: AppContext) {
     })
 
     .get('/api/oar/sessions/:id', async (c) => {
-      requireOwnerCaller(c, ctx.authToken);
       const sessionId = c.req.param('id');
       reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
       const row = sessionRow(ctx, sessionId);
@@ -782,7 +775,6 @@ export function createOarStreamRoutes(ctx: AppContext) {
     })
 
     .get('/api/oar/sessions/:id/records', async (c) => {
-      requireOwnerCaller(c, ctx.authToken);
       const sessionId = c.req.param('id');
       const row = sessionRow(ctx, sessionId);
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
@@ -792,7 +784,6 @@ export function createOarStreamRoutes(ctx: AppContext) {
     })
 
     .get('/api/oar/sessions/:id/events', async (c) => {
-      requireOwnerCaller(c, ctx.authToken);
       const sessionId = c.req.param('id');
       const row = sessionRow(ctx, sessionId);
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);

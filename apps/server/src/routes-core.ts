@@ -40,10 +40,8 @@ import { requestOrigin, requestPeerOf } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
 import {
   isOpenRemotePath,
-  isOwnerCaller,
   matchesAuthToken,
   pairedDeviceIdOf,
-  requireOwnerCaller,
   sameOriginPageWrite,
 } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
@@ -69,7 +67,6 @@ import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { conversationUsage } from './services/conversation-usage.js';
 import { readDeployStatus } from './services/deploy-status.js';
 import { createSerialConnection } from './services/events.js';
-import { isOwner } from './services/instance-owner.js';
 import { getModelRouting } from './services/model-routing.js';
 import { handleDeliveryFailed, setNotificationVapidKeys } from './services/notification-router.js';
 import {
@@ -157,7 +154,7 @@ export function createCoreRoutes(ctx: AppContext) {
             };
       if (c.req.query('gate') !== '1') return c.json(base);
 
-      let authenticated = ctx.authToken === null || c.get('ownerIdentity') !== undefined;
+      let authenticated = ctx.authToken === null || c.get('callerAuth') !== undefined;
       if (!authenticated) {
         const cookie = getCookie(c, AUTH_COOKIE);
         if (cookie !== undefined && cookie !== '') {
@@ -218,7 +215,7 @@ export function createCoreRoutes(ctx: AppContext) {
     .get(OWNER_PASSWORD_SETTING_PATH, (c) => {
       c.header('cache-control', 'no-store');
       const state: OwnerPasswordState = {
-        available: ctx.authToken !== null && isOwnerCaller(c, ctx.authToken),
+        available: ctx.authToken !== null,
         set: hasOwnerPassword(ctx.homeDir),
       };
       return c.json(state);
@@ -226,7 +223,6 @@ export function createCoreRoutes(ctx: AppContext) {
     .put(OWNER_PASSWORD_SETTING_PATH, zodJson(ownerPasswordSetBodySchema), (c) => {
       c.header('cache-control', 'no-store');
       if (ctx.authToken === null) return c.json({ error: 'sign-in is off on this server' }, 409);
-      requireOwnerCaller(c, ctx.authToken);
       const body = c.req.valid('json');
       const cookie = getCookie(c, AUTH_COOKIE);
       const callerHasExternalSession =
@@ -286,7 +282,7 @@ export function createCoreRoutes(ctx: AppContext) {
       }
       const token = getCookie(c, AUTH_COOKIE);
       if (token !== undefined && token !== '') revokeBrowserSession(ctx.db, token);
-      if (c.req.query('all') === '1' && c.get('ownerIdentity') !== undefined) {
+      if (c.req.query('all') === '1' && c.get('callerAuth') !== undefined) {
         revokeAllExternalBrowserSessions(ctx.db);
       }
       clearAuthCookie(c, requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies));
@@ -294,15 +290,15 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .post('/api/auth/stream-ticket', (c) => {
       const deviceId = pairedDeviceIdOf(c);
-      const owner = c.get('ownerIdentity');
-      if (ctx.authToken !== null && owner === undefined && deviceId === null) {
+      const auth = c.get('callerAuth');
+      if (ctx.authToken !== null && auth === undefined && deviceId === null) {
         return c.json({ error: 'Unauthorized' }, 401);
       }
       const ticket = ctx.streamTickets.issue(
         deviceId !== null
           ? { kind: 'device', deviceId }
-          : owner !== undefined
-            ? { kind: owner.via === 'access' ? 'external' : 'owner', deviceId: null }
+          : auth !== undefined
+            ? { kind: auth.via === 'access' ? 'external' : 'owner', deviceId: null }
             : { kind: 'owner', deviceId: null },
       );
       c.header('cache-control', 'no-store');
@@ -455,10 +451,6 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .get('/api/local-api', (c) => {
       c.header('cache-control', 'no-store');
-      requireOwnerCaller(c, ctx.authToken);
-      if (!isOwner(ctx.db, ctx.user.id)) {
-        throw new HttpError(403, 'owner session required');
-      }
       if (ctx.localApi === undefined) {
         return c.json({
           enabled: false,
@@ -472,10 +464,6 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .put('/api/local-api', zodJson(putLocalApiBodySchema), async (c) => {
       c.header('cache-control', 'no-store');
-      requireOwnerCaller(c, ctx.authToken);
-      if (!isOwner(ctx.db, ctx.user.id)) {
-        throw new HttpError(403, 'owner session required');
-      }
       if (
         getCookie(c, AUTH_COOKIE) !== undefined &&
         !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
@@ -559,14 +547,10 @@ export function createCoreRoutes(ctx: AppContext) {
     .put('/api/teams/:id/top-models', zodJson(putTopModelsBodySchema), (c) => {
       const id = c.req.param('id');
       requireTeam(ctx, id);
-      const ownerPage =
-        (ctx.authToken === null || c.get('ownerIdentity') !== undefined) &&
-        isOwner(ctx.db, ctx.user.id) &&
-        sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies);
-      if (!ownerPage) {
+      if (!sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)) {
         throw new HttpError(
           403,
-          'only the owner can change the frequently used models — ask the owner to change the list in Settings > Model',
+          'frequently used models can only be changed by a person in Settings > Model',
         );
       }
       const body = c.req.valid('json');

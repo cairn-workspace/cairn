@@ -291,7 +291,7 @@ async function execute(
         ),
         ...data.approvals.map(
           (a) =>
-            `approval\t${a.requestId}\t${a.actionId}${a.requiresOwnerInApp ? '\t(owner-in-app)' : ''}`,
+            `approval\t${a.requestId}\t${a.actionId}${a.requiresPersonInApp ? '\t(person-in-app)' : ''}`,
         ),
       ];
       return {

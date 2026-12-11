@@ -29,7 +29,7 @@ import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
 import { attachmentIdsInUserText } from './attachment-authorization.js';
 import { taskLink } from './chief.js';
-import { askQuestionContentOf, isOwnerAnswered } from './chief-question-store.js';
+import { askQuestionContentOf, isPersonAnswered } from './chief-question-store.js';
 import { existingCoordinatorThread } from './chief-rows.js';
 import { insertChiefMessageOnce } from './chief-store.js';
 import { inOwnerLanguage } from './coordinator-steps.js';
@@ -61,7 +61,7 @@ interface CitableCandidate {
 function citableCandidate(row: typeof chiefMessage.$inferSelect): CitableCandidate | null {
   if (row.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)) return null;
   const question = askQuestionContentOf(row.content);
-  if (question !== null && isOwnerAnswered(question)) {
+  if (question !== null && isPersonAnswered(question)) {
     const answerText = (question.answers ?? [])
       .map((answer) => answer.text ?? answer.choices?.join('、') ?? '')
       .filter((line) => line !== '')
@@ -166,7 +166,7 @@ function citedMessages(db: Db, ctx: RequestCtx, cited: readonly string[]): Cited
     }
     const row = byId.get(id);
     const question = row === undefined ? null : askQuestionContentOf(row.content);
-    if (question !== null && isOwnerAnswered(question)) {
+    if (question !== null && isPersonAnswered(question)) {
       const text = (question.answers ?? [])
         .map((answer) => answer.text ?? answer.choices?.join('、') ?? '')
         .filter((line) => line !== '')
