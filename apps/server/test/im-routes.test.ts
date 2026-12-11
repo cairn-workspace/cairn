@@ -555,7 +555,7 @@ describe('im routes', () => {
   });
 
   test('slack adapter surfaces reactions.add failure instead of swallowing it', async () => {
-    const slack = createSlackAdapter(env, {
+    const slack = createSlackAdapter({
       createApp: () => ({
         app: {
           client: {

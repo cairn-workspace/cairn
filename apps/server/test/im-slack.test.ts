@@ -373,7 +373,7 @@ async function slackQuestionWorld() {
   const im = createImService({
     ...deps,
     env: slack.env,
-    adapters: { slack: createSlackAdapter(slack.env, slack.boltDeps) },
+    adapters: { slack: createSlackAdapter(slack.boltDeps) },
   });
   setImRuntime(im.runtime);
   onTestFinished(async () => {
@@ -655,7 +655,7 @@ describe('slack adapter', () => {
 
   beforeEach(() => {
     slack = fakeSlackEnv();
-    adapter = createSlackAdapter(slack.env, slack.boltDeps);
+    adapter = createSlackAdapter(slack.boltDeps);
   });
 
   async function readySession(handlers: ImConnectionHandlers) {
