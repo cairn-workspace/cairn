@@ -197,8 +197,7 @@ export function createChiefRoutes(ctx: AppContext) {
 
   return new Hono()
     .get('/api/teams/:id/chief', conditionalGet(), zodQuery(chiefThreadQuerySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.valid('query').threadId;
       const thread = threadId === undefined ? undefined : getChiefThread(svc, threadId);
       const envelope: ChiefGetResponse = {
@@ -208,8 +207,7 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(envelope);
     })
     .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.valid('query').threadId;
       return c.json(
         buildCoordinatorDiagnostics(
@@ -225,13 +223,11 @@ export function createChiefRoutes(ctx: AppContext) {
       );
     })
     .get('/api/teams/:id/chief/threads', conditionalGet(), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(listChiefThreads(svc, teamId));
     })
     .get('/api/teams/:id/chief/threads/:tid', conditionalGet(), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const row = getChiefThread(svc, c.req.param('tid'));
       if (row === undefined || row.teamId !== teamId || isChiefSideThreadId(row.id))
         throw notFound(`chief thread ${c.req.param('tid')}`);
@@ -241,38 +237,32 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(chiefThreadView(svc, teamId, row));
     })
     .get('/api/teams/:id/chief/threads/:tid/model-choices', conditionalGet(), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({ models: chiefModelChoices(svc, teamId, c.req.param('tid')) });
     })
     .post('/api/teams/:id/chief/threads/:tid/model', zodJson(pickModelBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(pickChiefTurnModel(svc, teamId, c.req.param('tid'), body), 202);
     })
     .put('/api/teams/:id/chief/threads/:tid/model', zodJson(conversationModelBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(setThreadModel(svc, teamId, c.req.param('tid'), body.model));
     })
     .get('/api/teams/:id/chief/memory-usage', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body: ChiefMemoryUsageResponse = {
         usage: latestChiefMemoryUsage(ctx.db, teamId),
       };
       return c.json(body);
     })
     .get('/api/teams/:id/chief/memory-corrections', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(listMemoryCorrections(ctx.db, teamId));
     })
     .post('/api/teams/:id/chief/threads', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const raw = (await jsonBody(c)) as {
         content?: unknown;
         projectId?: unknown;
@@ -316,8 +306,7 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(result, 201);
     })
     .post('/api/teams/:id/chief/channels/:projectId', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(chiefChannelOpenBodySchema, (await jsonBody(c)) ?? {}, 'body');
       const { thread, created } = openProjectChannel(
         svc,
@@ -331,8 +320,7 @@ export function createChiefRoutes(ctx: AppContext) {
       '/api/teams/:id/chief/threads/:tid/compactions/:cid',
       zodQuery(compactionQuerySchema),
       (c) => {
-        const teamId = c.req.param('id');
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, c.req.param('id'));
         const before = c.req.valid('query').before;
         return c.json(
           readCompactionSegment(
@@ -345,16 +333,14 @@ export function createChiefRoutes(ctx: AppContext) {
       },
     )
     .post('/api/teams/:id/chief/threads/:tid/retry-greeting/:stepId', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         retryProjectGreeting(svc, teamId, c.req.param('tid'), c.req.param('stepId')),
         201,
       );
     })
     .post('/api/teams/:id/chief/threads/:tid/rewind', zodJson(chiefRewindBodySchema), async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const body = c.req.valid('json');
       if (ctx.oarCoordinatorSupervisor?.hasSession(threadId)) {
@@ -363,22 +349,19 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(rewindChiefThread(svc, teamId, threadId, body));
     })
     .delete('/api/teams/:id/chief/threads/:tid/messages/:mid', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const messageId = c.req.param('mid');
       return c.json(await withdrawChiefMessage(svc, teamId, threadId, messageId));
     })
     .post('/api/teams/:id/chief/threads/:tid/messages/:mid/steer', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const messageId = c.req.param('mid');
       return c.json(steerChiefMessage(svc, teamId, threadId, messageId));
     })
     .post('/api/teams/:id/chief/threads/:tid/stop', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const body = parseWith(chiefStopBodySchema, (await jsonBody(c)) ?? {}, 'body');
       if (ctx.oarCoordinatorSupervisor?.hasActiveTurn(threadId)) {
@@ -387,8 +370,7 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(stopChiefTurn(svc, teamId, threadId, body.messageId));
     })
     .post('/api/teams/:id/chief/threads/:tid/questions/:requestId/answer', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const thread = getChiefThread(svc, threadId);
       if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
@@ -442,8 +424,7 @@ export function createChiefRoutes(ctx: AppContext) {
       );
     })
     .post('/api/teams/:id/chief/threads/:tid/questions/:requestId/cancel', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const thread = getChiefThread(svc, threadId);
       if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);

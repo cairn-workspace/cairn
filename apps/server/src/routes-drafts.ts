@@ -15,15 +15,14 @@ const putDraftBodySchema = z.object({ content: z.string().max(COMPOSER_DRAFT_MAX
 
 export function createDraftRoutes(ctx: AppContext) {
   function ownerOf(teamId: string, scope: string) {
-    requireTeam(ctx, teamId);
+    const resolvedTeamId = requireTeam(ctx, teamId);
     if (!COMPOSER_DRAFT_SCOPE_RE.test(scope)) throw new HttpError(400, 'invalid draft scope');
-    return { teamId, userId: ctx.user.id, scope };
+    return { teamId: resolvedTeamId, userId: ctx.user.id, scope };
   }
 
   return new Hono()
     .get('/api/teams/:id/composer-history', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(readComposerHistory(ctx.db, { teamId, userId: ctx.user.id }));
     })
     .get('/api/teams/:id/drafts/:scope', (c) =>

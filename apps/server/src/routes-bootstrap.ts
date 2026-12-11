@@ -6,8 +6,7 @@ import { buildBootstrapPayload } from './services/bootstrap.js';
 
 export function createBootstrapRoutes(ctx: AppContext) {
   return new Hono().get('/api/bootstrap', conditionalGet(), async (c) => {
-    const teamId = c.req.query('teamId') ?? ctx.team.id;
-    requireTeam(ctx, teamId);
+    const teamId = requireTeam(ctx, c.req.query('teamId') ?? ctx.team.id);
     return c.json(
       await buildBootstrapPayload(ctx, {
         teamId,

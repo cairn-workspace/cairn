@@ -83,8 +83,7 @@ export function createProjectRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/projects', conditionalGet(), zodQuery(projectsQuerySchema), (c) => {
       const q = c.req.valid('query');
-      const teamId = q.teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
       const origin = requestOrigin(c);
       const includeArchived = q.includeArchived === '1';
       return c.json(listTeamProjects(ctx, teamId, origin, { includeArchived }));
@@ -136,8 +135,7 @@ export function createProjectRoutes(ctx: AppContext) {
     })
     .post('/api/projects', zodJson(createProjectBodySchema), async (c) => {
       const body = c.req.valid('json');
-      const teamId = body.teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, body.teamId ?? ctx.team.id);
       const local = (body.kind ?? body.repoKind) === 'local';
       const row = await createProject(
         {

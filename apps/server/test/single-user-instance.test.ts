@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { bootServer } from './helpers.js';
+import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-single-user-instance';
 const disposables: Array<() => void> = [];
@@ -111,5 +111,60 @@ describe('single-user instance mode and singleton aliases (s101)', () => {
       headers: authHeaders(),
     });
     expect(foreignRes.status).toBe(404);
+  });
+
+  test('resolves /api/teams/default on providers, machines, and drafts without FK errors or empty lists', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+
+    const machineId = insertMachine(s, { name: 'runner-alias-test' });
+
+    const [canonicalMachinesRes, defaultMachinesRes] = await Promise.all([
+      s.app.request(`/api/teams/${s.team.id}/machines`, { headers: authHeaders() }),
+      s.app.request('/api/teams/default/machines', { headers: authHeaders() }),
+    ]);
+    expect(canonicalMachinesRes.status).toBe(200);
+    expect(defaultMachinesRes.status).toBe(200);
+    const canonicalMachines = (await canonicalMachinesRes.json()) as Array<{ id: string }>;
+    const defaultMachines = (await defaultMachinesRes.json()) as Array<{ id: string }>;
+    expect(defaultMachines.map((m) => m.id)).toContain(machineId);
+    expect(defaultMachines).toEqual(canonicalMachines);
+
+    const createProviderRes = await s.app.request('/api/teams/default/providers', {
+      method: 'POST',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({
+        providerId: 'alias-provider',
+        label: 'Alias Provider',
+        baseUrl: 'https://api.example.test/v1',
+        api: 'openai-completions',
+        apiKey: 'sk-test-alias-key-1234',
+      }),
+    });
+    expect(createProviderRes.status).toBe(201);
+    const createdProvider = (await createProviderRes.json()) as { id: string; providerId: string };
+    expect(createdProvider.providerId).toBe('alias-provider');
+
+    const [canonicalProvidersRes, defaultProvidersRes] = await Promise.all([
+      s.app.request(`/api/teams/${s.team.id}/providers`, { headers: authHeaders() }),
+      s.app.request('/api/teams/default/providers', { headers: authHeaders() }),
+    ]);
+    expect(canonicalProvidersRes.status).toBe(200);
+    expect(defaultProvidersRes.status).toBe(200);
+    expect(await defaultProvidersRes.json()).toEqual(await canonicalProvidersRes.json());
+
+    const putDraftRes = await s.app.request('/api/teams/default/drafts/chief', {
+      method: 'PUT',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ content: 'draft via alias' }),
+    });
+    expect(putDraftRes.status).toBe(200);
+
+    const getCanonicalDraftRes = await s.app.request(`/api/teams/${s.team.id}/drafts/chief`, {
+      headers: authHeaders(),
+    });
+    expect(getCanonicalDraftRes.status).toBe(200);
+    const draft = (await getCanonicalDraftRes.json()) as { content?: string };
+    expect(draft.content).toBe('draft via alias');
   });
 });

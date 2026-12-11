@@ -47,8 +47,7 @@ const memoriesQuerySchema = z.object({ includeInvalid: z.string().optional() });
 export function createMemoryRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/teams/:id/memories', zodQuery(memoriesQuerySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const rows = listMemoryEntries(
         ctx.db,
         { agentId: teamId, teamId },
@@ -61,26 +60,22 @@ export function createMemoryRoutes(ctx: AppContext) {
       return c.json(memories);
     })
     .post('/api/teams/:id/memory-edits', zodJson(memoryEditBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(submitMemoryEdit(svcOf(ctx), teamId, body), 201);
     })
     .get('/api/teams/:id/memory-edits/current', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const row = currentMemoryEdit(ctx.db, teamId);
       return c.json(row === undefined ? null : toMemoryEditRecord(ctx.db, row));
     })
     .post('/api/teams/:id/memory-edits/:eid/stop', zodJson(memoryEditStopBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(stopMemoryEdit(svcOf(ctx), teamId, c.req.param('eid'), body.attempt));
     })
     .get('/api/teams/:id/memory-imports/candidates', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({
         candidates: await listMemoryImportCandidates(
           ctx.db,
@@ -94,8 +89,7 @@ export function createMemoryRoutes(ctx: AppContext) {
       });
     })
     .post('/api/teams/:id/memory-imports', zodJson(memoryImportBodySchema), async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(
         {
@@ -114,8 +108,7 @@ export function createMemoryRoutes(ctx: AppContext) {
       );
     })
     .patch('/api/teams/:id/memories/:mid', zodJson(patchMemoryBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       const mid = c.req.param('mid');
       const projected = decodeProjectedMemoryId(ctx.db, ctx.dataDir, teamId, mid);
@@ -192,8 +185,7 @@ export function createMemoryRoutes(ctx: AppContext) {
       return c.json(toMemoryRecord(updated));
     })
     .delete('/api/teams/:id/memories/:mid', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const projected = decodeProjectedMemoryId(ctx.db, ctx.dataDir, teamId, c.req.param('mid'));
       if (projected !== null) {
         deleteMemoryDocument(

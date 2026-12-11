@@ -67,20 +67,17 @@ export function createTodoRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/todos', conditionalGet(), zodQuery(todosQuerySchema), (c) => {
       const q = c.req.valid('query');
-      const teamId = q.teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
       return c.json(listTodos(svc, { teamId, archived: q.archived === '1' }));
     })
     .get('/api/tasks', conditionalGet(), zodQuery(tasksRouteQuerySchema), (c) => {
       const q = c.req.valid('query');
-      const teamId = q.teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
       const sectionedOnly = q.sectioned === '1';
       return c.json(tasksQuerySchema.parse(listTasks(svc, teamId, { sectionedOnly })));
     })
     .get('/api/needs-you', zodQuery(teamOptionalQuerySchema), (c) => {
-      const teamId = c.req.valid('query').teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.valid('query').teamId ?? ctx.team.id);
       return c.json(needsYouQuerySchema.parse(listNeedsYou(svc, teamId)));
     })
     .get('/api/todos/:id', conditionalGet(), (c) => {
