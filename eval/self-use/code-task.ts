@@ -61,8 +61,18 @@ const casesFileSchema = z.object({
   cases: z.array(caseSchema).min(1),
 });
 
+function parseCases(text: string): CodeCase[] {
+  return casesFileSchema.parse(JSON.parse(text)).cases;
+}
+
 export function loadCases(path = join(import.meta.dirname, 'cases.json')): CodeCase[] {
-  return casesFileSchema.parse(JSON.parse(readFileSync(path, 'utf8'))).cases;
+  return parseCases(readFileSync(path, 'utf8'));
+}
+
+/** The exam as it exists at the merge-base, so a candidate cannot rewrite what judges it. */
+export function loadExamCases(repoRoot: string, baseRef: string): CodeCase[] {
+  const mergeBase = git(repoRoot, ['merge-base', baseRef, 'HEAD']);
+  return parseCases(git(repoRoot, ['show', `${mergeBase}:eval/self-use/cases.json`]));
 }
 
 /** Cases rotate by day number, so a given day always runs the same one. */
@@ -352,7 +362,7 @@ function failureLines(output: string): string[] {
 
 if (isEntryPoint(import.meta.url)) {
   const repoRoot = resolve(import.meta.dirname, '../..');
-  for (const c of loadCases()) {
+  for (const c of loadExamCases(repoRoot, process.env.CAIRN_EVAL_BASE ?? 'origin/main')) {
     const result = await admitCase(repoRoot, c);
     console.log(
       JSON.stringify({

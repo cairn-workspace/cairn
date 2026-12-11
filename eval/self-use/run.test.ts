@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import {
   formatEvalSection,
 } from '../../scripts/ops/self-use-eval-section.mjs';
 import { ASSIGNED_MODELS } from './classify.js';
+import { loadExamCases } from './code-task.js';
 import { runComputerTrial } from './computer.js';
 import { HarnessRefusal, reportOf, startProviderTap, type TrialReport } from './harness.js';
 import {
@@ -480,5 +481,61 @@ describe('the history file and the scorecard section', () => {
     expect(text).toContain('digest: never run');
     expect(text).not.toContain('FAIL');
     expect(formatEvalSection(evalSection([]))[0]).toContain('no run recorded yet');
+  });
+});
+
+describe('the exam is read from the merge-base, not the candidate tree', () => {
+  const sha = (n: number) => String(n).repeat(40).slice(0, 40);
+  const casesText = (id: string, hidden: string) =>
+    JSON.stringify({
+      schema: 'self-use-code-cases/1',
+      cases: [
+        {
+          id,
+          request: 'r',
+          parentCommit: sha(1),
+          fixCommit: sha(2),
+          hiddenTests: [hidden],
+          command: 'true',
+          productionLines: 1,
+          admission: null,
+        },
+      ],
+    });
+  const gitIn = (cwd: string, ...args: string[]) =>
+    spawnSync(
+      'git',
+      [
+        '-c',
+        'user.email=t@example.com',
+        '-c',
+        'user.name=t',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd, encoding: 'utf8' },
+    );
+
+  it('loads the base cases.json when the candidate edits it, and fails loudly when there is no base', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'exam-mb-'));
+    try {
+      gitIn(repo, 'init', '-q', '-b', 'main');
+      gitIn(repo, 'config', 'core.hooksPath', '/dev/null');
+      const file = join(repo, 'eval/self-use/cases.json');
+      spawnSync('mkdir', ['-p', join(repo, 'eval/self-use')]);
+      writeFileSync(file, casesText('base-case', 'test/base.test.ts'));
+      gitIn(repo, 'add', '-A');
+      gitIn(repo, 'commit', '-qm', 'base');
+      gitIn(repo, 'checkout', '-q', '-b', 'candidate');
+      writeFileSync(file, casesText('edited-case', 'test/easy.test.ts'));
+      gitIn(repo, 'commit', '-qam', 'candidate rewrites its exam');
+      const cases = loadExamCases(repo, 'main');
+      expect(cases.map((c) => c.id)).toEqual(['base-case']);
+      expect(cases[0]?.hiddenTests).toEqual(['test/base.test.ts']);
+      expect(() => loadExamCases(repo, 'no-such-ref')).toThrow();
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });
