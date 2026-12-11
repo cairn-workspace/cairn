@@ -464,6 +464,11 @@ test('390px light and dark layouts have no horizontal scroll', async ({ page }) 
     const dialog = await openDialog(page);
     await expect(dialog.getByTestId('tailnet-peer-list')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const clippedRows = await dialog
+      .getByTestId('tailnet-peer-list')
+      .getByRole('button')
+      .evaluateAll((rows) => rows.filter((row) => row.scrollHeight > row.clientHeight + 1).length);
+    expect(clippedRows).toBe(0);
     await page.keyboard.press('Escape');
   }
 });

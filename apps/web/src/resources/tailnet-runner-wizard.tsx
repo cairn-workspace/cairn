@@ -25,7 +25,7 @@ import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 
 const ACTIVE_STATUSES = new Set(['installing', 'enrolling', 'starting']);
 const ROW_CLS =
-  'flex min-h-13 w-full items-center gap-3 rounded-none px-3.5 py-3 text-left whitespace-normal pointer-coarse:min-h-11 aria-pressed:bg-secondary/40 disabled:hover:bg-transparent';
+  'flex h-auto min-h-13 w-full items-center gap-3 rounded-none px-3.5 py-3 text-left whitespace-normal pointer-coarse:min-h-11 aria-pressed:bg-secondary/40 disabled:hover:bg-transparent';
 
 function osLabel(os: string): string {
   if (os === 'linux') return 'Linux';
