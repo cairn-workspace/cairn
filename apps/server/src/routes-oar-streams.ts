@@ -121,14 +121,6 @@ const oarHostToolApprovalBodySchema = z.object({
   type: z.string().max(200).optional(),
 });
 
-const oarWorkerAttachmentBodySchema = z.object({
-  fileName: z.string().min(1).max(512),
-  caption: z.string().max(2000).optional(),
-  contentBase64: z.string().min(1),
-  todoId: recordId.optional(),
-  threadId: recordId.optional(),
-});
-
 const oarHostToolAttachmentBodySchema = z.object({
   ...oarHostToolSessionBindingShape,
   fileName: z.string().min(1).max(512),
@@ -570,37 +562,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       {
         sessionId: bound.id,
         todoId: linkedTodo?.id ?? null,
-        threadId: body.threadId ?? null,
-        fileName: body.fileName,
-        ...(body.caption !== undefined ? { caption: body.caption } : {}),
-        contentBase64: body.contentBase64,
-      },
-    );
-    return c.json(attached);
-  });
-
-  // OAR worker `attach_file` host tool: the runner prepares the file inside the worktree and
-  // submits it here; the artifact version is recorded against the session's todo/thread scope.
-  app.post('/api/machine/oar/sessions/:id/attachments', async (c) => {
-    const sessionId = c.req.param('id');
-    const { row } = machineSession(ctx, c, sessionId);
-    const body = parseWith(oarWorkerAttachmentBodySchema, await jsonBody(c), 'body');
-    if (
-      body.todoId !== undefined &&
-      ctx.db
-        .select({ id: todo.id })
-        .from(todo)
-        .where(and(eq(todo.id, body.todoId), eq(todo.teamId, row.teamId)))
-        .get() === undefined
-    ) {
-      throw new HttpError(404, 'task not found');
-    }
-    if (body.threadId !== undefined) assertThreadInTeam(ctx, row.teamId, body.threadId);
-    const attached = attachOarWorkerFile(
-      { db: ctx.db, attachmentsDir: ctx.attachmentsDir, convHub: ctx.convHub },
-      {
-        sessionId,
-        todoId: body.todoId ?? null,
         threadId: body.threadId ?? null,
         fileName: body.fileName,
         ...(body.caption !== undefined ? { caption: body.caption } : {}),

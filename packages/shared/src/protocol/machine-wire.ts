@@ -944,11 +944,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/oar/sessions/{id}/attachments',
-    reason: '[design] OAR runner session-scoped attachment upload',
-  },
-  {
-    method: 'POST',
     path: '/api/machine/oar/sessions/{id}/checkpoint',
     reason: '[design] OAR runner write of a view checkpoint for its owned session',
   },

@@ -7,6 +7,8 @@ const KIB = 1024;
 const MIB = 1024 * KIB;
 const DEFAULT_BODY_BYTES = 2 * MIB;
 const MULTIPART_BODY_BYTES = ATTACHMENT_MAX_BYTES + 64 * KIB;
+// OAR `attach_file` posts base64 inside JSON, so the body grows by 4/3 plus the envelope.
+const OAR_ATTACHMENT_BODY_BYTES = 4 * Math.ceil(ATTACHMENT_MAX_BYTES / 3) + 64 * KIB;
 
 function budgetOf(c: Context): number {
   switch (routePath(c, -1)) {
@@ -29,6 +31,8 @@ function budgetOf(c: Context): number {
     case '/api/machine/computer/:callId/attachment':
     case '/api/uploads/upload':
       return MULTIPART_BODY_BYTES;
+    case '/api/machine/oar/attachments':
+      return OAR_ATTACHMENT_BODY_BYTES;
     case '/api/server/backup/import':
       return 256 * MIB;
     case '/api/todos/:id/design/marks':
