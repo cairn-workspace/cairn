@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn } from 'node:child_process';
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
@@ -37,6 +38,7 @@ import {
   UnauthorizedError,
 } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import {
   StreamableHTTPClientTransport,
   StreamableHTTPError,
@@ -52,9 +54,12 @@ import type {
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js';
+import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   CallToolResultSchema,
   ErrorCode,
+  type JSONRPCMessage,
   ListToolsResultSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -73,7 +78,6 @@ import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
 import {
   assertSafeStdioCommand,
-  DetachedStdioTransport,
   defaultKillProcessTree,
   MCP_PASTE_PROBE_TIMEOUT_MS,
   type ParsedMcpPasteResult,
@@ -1697,6 +1701,81 @@ async function probePasteHttpTarget(
     statusReason: 'unreachable',
     message: message ?? 'Unable to reach MCP server',
   };
+}
+
+/**
+ * Stdio client transport for the probe. Same wire format as the SDK's StdioClientTransport
+ * (ReadBuffer/serializeMessage, default env) but the server is spawned `detached`, which the
+ * SDK transport cannot do, so the whole tree can be killed as one process group.
+ */
+class DetachedStdioTransport implements Transport {
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+  onmessage?: (message: JSONRPCMessage) => void;
+  private child: ChildProcess | undefined;
+  private readonly readBuffer = new ReadBuffer();
+
+  constructor(
+    private readonly params: { command: string; args: string[]; env?: Record<string, string> },
+  ) {}
+
+  get pid(): number | null {
+    return this.child?.pid ?? null;
+  }
+
+  start(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const child = spawn(this.params.command, this.params.args, {
+        env: { ...getDefaultEnvironment(), ...this.params.env },
+        stdio: ['pipe', 'pipe', 'ignore'],
+        shell: false,
+        detached: process.platform !== 'win32',
+        windowsHide: process.platform === 'win32',
+      });
+      this.child = child;
+      child.once('error', (err) => {
+        reject(err);
+        this.onerror?.(err);
+      });
+      child.once('spawn', () => resolve());
+      child.once('close', () => {
+        this.child = undefined;
+        this.onclose?.();
+      });
+      child.stdin?.on('error', (err) => this.onerror?.(err));
+      child.stdout?.on('error', (err) => this.onerror?.(err));
+      child.stdout?.on('data', (chunk: Buffer) => {
+        this.readBuffer.append(chunk);
+        for (;;) {
+          try {
+            const message = this.readBuffer.readMessage();
+            if (message === null) break;
+            this.onmessage?.(message);
+          } catch (err) {
+            this.onerror?.(err instanceof Error ? err : new Error(String(err)));
+          }
+        }
+      });
+    });
+  }
+
+  send(message: JSONRPCMessage): Promise<void> {
+    return new Promise((resolve) => {
+      const stdin = this.child?.stdin;
+      if (!stdin) throw new Error('Not connected');
+      if (stdin.write(serializeMessage(message))) resolve();
+      else stdin.once('drain', () => resolve());
+    });
+  }
+
+  async close(): Promise<void> {
+    const child = this.child;
+    this.child = undefined;
+    this.readBuffer.clear();
+    if (child?.pid !== undefined && child.exitCode === null) {
+      defaultKillProcessTree(child.pid);
+    }
+  }
 }
 
 export async function probeStdioTarget(
