@@ -405,11 +405,22 @@ html.light
   backdrop-filter: none;
 }
 
-[data-slot="dialog-overlay"],
-[data-slot="alert-dialog-overlay"],
-[data-slot="dialog-content"],
-[data-slot="alert-dialog-content"] {
-  transition-property: opacity, transform, translate, scale, visibility;
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    transition-property: opacity, transform, translate, scale, visibility;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    transition: none;
+  }
 }
 
 [data-slot="empty-title"] {
@@ -920,14 +931,16 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-[data-slot="task-ref-guide"] {
-  transition: color var(--dur-fast) var(--ease-standard);
-}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="task-ref-guide"] {
+    transition: color var(--dur-fast) var(--ease-standard);
+  }
 
-[data-slot="task-ref-trunk"],
-[data-slot="task-ref-elbow"],
-[data-slot="task-ref-stem"] {
-  transition: stroke var(--dur-fast) var(--ease-standard);
+  [data-slot="task-ref-trunk"],
+  [data-slot="task-ref-elbow"],
+  [data-slot="task-ref-stem"] {
+    transition: stroke var(--dur-fast) var(--ease-standard);
+  }
 }
 
 [data-slot="task-ref-line"][data-hl] [data-slot="task-ref-elbow"],
@@ -1163,9 +1176,11 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
   :is(.board-sheet, .page-main) {
     transform-origin: left center;
-    transition:
-      transform 260ms var(--ease-out-strong),
-      border-radius 260ms var(--ease-out-strong);
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        transform 260ms var(--ease-out-strong),
+        border-radius 260ms var(--ease-out-strong);
+    }
   }
 
   html[data-drawer-open] :is(.board-sheet, .page-main) {
