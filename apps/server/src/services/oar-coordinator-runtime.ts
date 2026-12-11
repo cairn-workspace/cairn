@@ -456,6 +456,7 @@ export async function openCoordinatorOarSession(
   const turnLockFile = opts.env?.[CAIRN_TURN_LOCK_ENV];
   const baseOptions: SessionOptions = {
     ...sanitized,
+    ...(opts.runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
     ...(typeof turnLockFile === 'string'
       ? { env: { ...(sanitized.env ?? {}), [CAIRN_TURN_LOCK_ENV]: turnLockFile } }
       : {}),

@@ -132,6 +132,17 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       githubAppIdentity: machine.githubAppIdentity,
       box: machine.box,
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
+      connectorBroker: {
+        deps: {
+          db,
+          mcp: mcpConnectorDepsOf(machine),
+          hub: machine.hub,
+          ...(machine.convHub !== undefined ? { convHub: machine.convHub } : {}),
+          user: machine.user,
+          ...(machine.vapidKeys !== undefined ? { vapidKeys: machine.vapidKeys } : {}),
+          reposDir: machine.reposDir,
+        },
+      },
       registry,
       stateMachine,
       logger: {

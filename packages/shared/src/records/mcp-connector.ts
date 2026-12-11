@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UI_SHARED } from '../i18n/ui/shared.js';
+import { isLoopbackHost } from '../loopback.js';
 import { epochMs, recordId } from './common.js';
 import { REMOTE_MCP_DIRECTORY } from './connector-directory.js';
 import { isSecretHeaderName } from './secret.js';
@@ -206,11 +207,25 @@ const connectorHeadersSchema = z
   .record(z.string().refine(isSecretHeaderName, 'header name is not allowed'), headerValue)
   .refine((headers) => Object.keys(headers).length <= 20, 'at most 20 headers');
 
+const PRIVATE_IPV4_OR_CGNAT =
+  /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})$/;
+const PRIVATE_IPV6 = /^(fc|fd|fe[89ab])[0-9a-f]{0,2}:/i;
+
+function isPrivateOrLocalMcpHost(hostname: string): boolean {
+  const bare = (
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
+  ).toLowerCase();
+  if (isLoopbackHost(bare) || bare.endsWith('.ts.net')) return true;
+  return PRIVATE_IPV4_OR_CGNAT.test(bare) || PRIVATE_IPV6.test(bare);
+}
+
 export const mcpConnectorUrlSchema = z.string().refine((value) => {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
-  return url.protocol === 'https:' && url.username === '' && url.password === '' && url.hash === '';
-}, 'url must be https without credentials or fragment');
+  if (url.username !== '' || url.password !== '' || url.hash !== '') return false;
+  if (url.protocol === 'https:') return true;
+  return url.protocol === 'http:' && isPrivateOrLocalMcpHost(url.hostname);
+}, 'url must be https (or http for a private/local host) without credentials or fragment');
 
 export const MCP_CONNECTOR_STATUSES = [
   'unchecked',

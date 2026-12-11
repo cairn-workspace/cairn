@@ -308,6 +308,7 @@ export function createOarHostTools(
   const coreTools: HostToolDefinition[] = [
     {
       name: 'ask_user',
+      alwaysLoad: true,
       description: 'Ask the owner a question; delivered as a Needs You card.',
       inputSchema: {
         type: 'object',
@@ -355,6 +356,7 @@ export function createOarHostTools(
     },
     {
       name: 'request_approval',
+      alwaysLoad: true,
       description: 'Ask the owner to approve a sensitive action; delivered as a Needs You card.',
       inputSchema: {
         type: 'object',
@@ -377,6 +379,7 @@ export function createOarHostTools(
     },
     {
       name: 'attach_file',
+      alwaysLoad: true,
       description:
         'Attach a generated deliverable (PPTX, XLSX, DOCX, PDF, HTML, etc.) or visual verification proof (screenshot, slide/page preview image) from the worktree so Cairn surfaces it directly in the owner chat; artifact names also enter the Artifacts version loop.',
       inputSchema: {
@@ -407,6 +410,7 @@ export function createOarHostTools(
     },
     {
       name: 'get_secret',
+      alwaysLoad: true,
       description: 'Read a granted secret value by name on demand; every access is audited.',
       inputSchema: {
         type: 'object',

@@ -38,6 +38,11 @@ import { addChiefWatch } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
 import { upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
+import {
+  type ConnectorBrokerDeps,
+  connectorToolDefsForTeam,
+  executeConnectorToolCall,
+} from './connector-broker.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import {
   callMachineTool,
@@ -46,6 +51,7 @@ import {
   resolveMachineToolMachine,
 } from './machine-tool-calls.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import { connectorSlugs } from './mcp-servers.js';
 import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
 import type { OarStreamStore } from './oar-stream-store.js';
@@ -137,6 +143,12 @@ export interface CoordinatorMcpDeps {
   readonly automations?: AutomationsHandler;
   /** Optional server-proxied external HTTP MCP servers (credential-free stdio/loopback entries). */
   readonly externalMcpServers?: readonly CredentialFreeMcpServerSpec[];
+  /** Optional connector-broker wiring to expose external MCP connectors on the single `cairn` bridge. */
+  readonly connectorBroker?: {
+    readonly deps: ConnectorBrokerDeps;
+    readonly mcpGrant?: readonly string[];
+    readonly assertTurnClaim?: () => void;
+  };
   /** Current in-flight turn prompt getter for mail-turn tool restriction checks. */
   readonly turnPrompt?: () => string | null;
 }
@@ -1128,6 +1140,48 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
   ];
 
+  const connectorTools: HostToolDefinition[] = [];
+  if (deps.connectorBroker !== undefined) {
+    const broker = deps.connectorBroker;
+    const connectorDefs = connectorToolDefsForTeam(deps.db, deps.teamId);
+    for (const def of connectorDefs) {
+      const rawParams = def.parameters;
+      const inputSchema = (
+        rawParams !== null &&
+        rawParams !== undefined &&
+        typeof rawParams === 'object' &&
+        !Array.isArray(rawParams)
+          ? rawParams
+          : { type: 'object', properties: {} }
+      ) as HostToolDefinition['inputSchema'];
+      connectorTools.push({
+        name: def.name,
+        description: def.description,
+        inputSchema,
+        alwaysLoad: false,
+        invoke: (args) => {
+          const prompt = deps.turnPrompt?.() ?? null;
+          const untrustedTurn = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
+          return executeConnectorToolCall(
+            broker.deps,
+            {
+              teamId: deps.teamId,
+              threadId: deps.threadId ?? deps.sessionId,
+              scopeProjectId: deps.projectId ?? null,
+              untrustedTurn,
+              mcpGrant: broker.mcpGrant ?? connectorSlugs(deps.db, deps.teamId),
+              ...(broker.assertTurnClaim !== undefined
+                ? { assertTurnClaim: broker.assertTurnClaim }
+                : {}),
+            },
+            def.name,
+            args,
+          );
+        },
+      });
+    }
+  }
+
   const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
     ...tool,
     invoke: async (args) => {
@@ -1139,9 +1193,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
   });
 
-  return [...coreTools, ...coordinatorActionTools(deps), ...machineToolHostTools(deps)].map(
-    guardTool,
-  );
+  const alwaysLoadCore = coreTools.map((tool) => ({ ...tool, alwaysLoad: true }));
+  const alwaysLoadMachine = machineToolHostTools(deps).map((tool) => ({
+    ...tool,
+    alwaysLoad: true,
+  }));
+  return [
+    ...alwaysLoadCore,
+    ...coordinatorActionTools(deps),
+    ...alwaysLoadMachine,
+    ...connectorTools,
+  ].map(guardTool);
 }
 
 export interface CoordinatorMcpMount {

@@ -104,7 +104,6 @@ export function connectorToolDefsForTeam(db: Db, teamId: string): RemoteToolDef[
   const defs: RemoteToolDef[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
-    if (row.slug === MAIL_CONNECTOR_SLUG) continue;
     const tools = cachedTools(row);
     if (row.status === 'error' && tools.length === 0) continue;
     for (const tool of tools) {

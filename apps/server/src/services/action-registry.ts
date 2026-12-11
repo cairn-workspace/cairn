@@ -483,7 +483,7 @@ export function executeAction(
   if (request.actor === 'coordinator' && asks) {
     const covered =
       isExternalActionClass(entry.class) &&
-      (request.untrustedTurn !== true ||
+      ((entry.class === 'send' && request.untrustedTurn !== true) ||
         coveringGrant(deps.db, request.teamId, entry, targetId, input) !== undefined);
     if (!covered) {
       if (!request.threadId)

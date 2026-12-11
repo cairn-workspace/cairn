@@ -66,7 +66,13 @@ import type { FetchLike } from '../lib/github.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import { readComposioKey } from './composio.js';
-import { createBrokerFetch, type DnsLookupFn } from './connector-url-safety.js';
+import {
+  allowedPrivateMcpHosts,
+  createBrokerFetch,
+  type DnsLookupFn,
+  isBlockedHostname,
+  isPrivateOrTailnetHost,
+} from './connector-url-safety.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
 import {
@@ -207,10 +213,40 @@ export interface McpConnectorDeps {
   dnsLookupFn?: DnsLookupFn;
 }
 
+export { allowedPrivateMcpHosts };
+
+export function assertAllowedMcpConnectorUrl(
+  rawUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const url = new URL(rawUrl);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new HttpError(
+      400,
+      'connector url must use https (or http for an allowlisted private host)',
+    );
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const allowlisted = allowedPrivateMcpHosts(env).has(host);
+  if (url.protocol === 'http:') {
+    if (!isPrivateOrTailnetHost(host) || !allowlisted) {
+      throw new HttpError(
+        400,
+        `http connector url host "${host}" is not in CAIRN_ALLOW_PRIVATE_MCP_HOSTS`,
+      );
+    }
+    return;
+  }
+  if (isBlockedHostname(host) && !allowlisted) {
+    throw new HttpError(403, `blocked private or metadata host: ${host}`);
+  }
+}
+
 /** Every connector HTTP request passes this guard before it leaves the server. */
 function brokerConnectorFetch(deps: McpConnectorDeps): typeof fetch {
   return createBrokerFetch({
     fetchImpl: deps.fetch,
+    allowPrivateMcpHosts: true,
     ...(deps.dnsLookupFn !== undefined ? { dnsLookupFn: deps.dnsLookupFn } : {}),
   });
 }
@@ -406,6 +442,9 @@ export function createMcpConnector(
     target = { url: body.url, headers: body.headers ?? {} };
   }
   assertSlugFree(deps, teamId, body.slug);
+  if (new URL(target.url).protocol === 'http:') {
+    assertAllowedMcpConnectorUrl(target.url);
+  }
   const now = nowMs();
   const id = newRecordId();
   deps.db
@@ -499,6 +538,9 @@ export function updateMcpConnector(
         throw new HttpError(400, 'a new origin needs its headers again');
       target = { url, headers: patch.headers ?? openHeaders(deps, row) };
     }
+  }
+  if (target !== null && new URL(target.url).protocol === 'http:') {
+    assertAllowedMcpConnectorUrl(target.url);
   }
   deps.db
     .update(mcpConnector)

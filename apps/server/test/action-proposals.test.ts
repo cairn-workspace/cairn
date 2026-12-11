@@ -839,13 +839,13 @@ describe('send and submit action classes', () => {
     s.dispose();
   });
 
-  test('a trusted turn runs send-class actions without asking', () => {
+  test('a trusted turn runs send-class actions directly while submit-class actions still ask', () => {
     const s = world();
     expect(call(s, sendMessage, sendInput, false)).toMatchObject({ status: 'executed' });
     expect(call(s, submitForm, { host: 'jobs.example.com', formId: 'apply' }, false)).toMatchObject(
-      { status: 'executed' },
+      { status: 'pending' },
     );
-    expect(s.db.select().from(actionProposal).all()).toEqual([]);
+    expect(s.db.select().from(actionProposal).all()).toHaveLength(1);
     s.dispose();
   });
 });

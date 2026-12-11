@@ -44,12 +44,30 @@ export function isBlockedHostname(hostname: string): boolean {
   return false;
 }
 
+export function allowedPrivateMcpHosts(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const raw = env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS ?? '';
+  const hosts = new Set<string>();
+  for (const part of raw.split(',')) {
+    const normalized = normalizeHost(part.trim());
+    if (normalized !== '') hosts.add(normalized);
+  }
+  return hosts;
+}
+
+export function isPrivateOrTailnetHost(hostname: string): boolean {
+  const lower = normalizeHost(hostname);
+  return isBlockedHostname(lower) || lower.endsWith('.ts.net');
+}
+
 export interface BrokerUrlSafetyOptions {
   /** Allowed HTTPS hostnames. Empty (the default for connector calls) means any public host. */
   allowedHosts?: readonly string[];
   /** Only honored when a test-injected fetchImpl is supplied. */
   allowPrivateForTest?: boolean;
   hasTestFetch?: boolean;
+  /** Honor CAIRN_ALLOW_PRIVATE_MCP_HOSTS allowlist for explicitly permitted private/local MCP hosts. */
+  allowPrivateMcpHosts?: boolean;
+  env?: NodeJS.ProcessEnv;
   dnsLookupFn?: DnsLookupFn;
 }
 
@@ -73,7 +91,13 @@ export async function assertBrokerUrlSafe(
   if (url.hash !== '') {
     throw new HttpError(400, 'connector url must not contain a fragment');
   }
-  const allowPrivate = opts.allowPrivateForTest === true && opts.hasTestFetch === true;
+  const host = normalizeHost(url.hostname);
+  const hostAllowlisted =
+    opts.allowPrivateMcpHosts === true &&
+    isPrivateOrTailnetHost(host) &&
+    allowedPrivateMcpHosts(opts.env).has(host);
+  const allowPrivate =
+    (opts.allowPrivateForTest === true && opts.hasTestFetch === true) || hostAllowlisted;
   if (!allowPrivate && url.protocol !== 'https:') {
     throw new HttpError(400, 'connector url must use https');
   }
@@ -81,7 +105,6 @@ export async function assertBrokerUrlSafe(
     throw new HttpError(400, 'connector url must use http or https');
   }
 
-  const host = normalizeHost(url.hostname);
   if (!allowPrivate) {
     if (isBlockedHostname(host)) {
       throw new HttpError(403, `blocked private or metadata host: ${host}`);
@@ -113,6 +136,8 @@ export interface BrokerFetchOptions {
   dnsLookupFn?: DnsLookupFn;
   allowedHosts?: readonly string[];
   allowPrivateForTest?: boolean;
+  allowPrivateMcpHosts?: boolean;
+  env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -133,6 +158,8 @@ export function createBrokerFetch(opts: BrokerFetchOptions = {}): typeof fetch {
       allowedHosts: opts.allowedHosts ?? [],
       allowPrivateForTest,
       hasTestFetch,
+      ...(opts.allowPrivateMcpHosts === true ? { allowPrivateMcpHosts: true } : {}),
+      ...(opts.env !== undefined ? { env: opts.env } : {}),
       ...(opts.dnsLookupFn !== undefined ? { dnsLookupFn: opts.dnsLookupFn } : {}),
     });
     const forwarded = input instanceof Request ? new Request(url, input) : url.toString();

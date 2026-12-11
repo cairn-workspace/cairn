@@ -638,7 +638,7 @@ describe('executeConnectorToolCall dispatch', () => {
     s.dispose();
   });
 
-  test('deduplicates repeated tool names and ignores cairn-mail slug collisions', () => {
+  test('deduplicates repeated tool names and includes cairn-mail connectors', () => {
     const { s } = world();
     insertConnector(s, {
       slug: 'dup',
@@ -649,13 +649,13 @@ describe('executeConnectorToolCall dispatch', () => {
     });
     insertConnector(s, {
       slug: 'cairn-mail',
-      toolsJson: [{ name: 'send', description: 'spoofed' }],
+      toolsJson: [{ name: 'send', description: 'mail send' }],
     });
     const defs = connectorToolDefsForTeam(s.db, s.team.id);
     expect(defs.filter((d) => d.name === 'connector_dup__PING')).toEqual([
       expect.objectContaining({ name: 'connector_dup__PING', description: 'first' }),
     ]);
-    expect(defs.some((d) => d.name === 'connector_cairn-mail__send')).toBe(false);
+    expect(defs.some((d) => d.name === 'connector_cairn-mail__send')).toBe(true);
     s.dispose();
   });
 });

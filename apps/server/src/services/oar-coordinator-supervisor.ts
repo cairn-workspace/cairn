@@ -20,6 +20,7 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { emitLangfuseScore } from '../runtime-otel.js';
+import { connectorToolDefsForTeam } from './connector-broker.js';
 import { consumeCoordinatorInput, inputRequestId } from './coordinator-inputs.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
@@ -124,6 +125,7 @@ export interface OarCoordinatorSupervisorDeps {
     CoordinatorMcpDeps,
     'memorySearch' | 'memoryWrite' | 'automations' | 'externalMcpServers'
   >;
+  readonly connectorBroker?: CoordinatorMcpDeps['connectorBroker'];
 }
 
 interface QueuedTurn {
@@ -143,6 +145,7 @@ interface ManagedThreadSession {
   readonly cwd: string;
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
+  readonly connectorFingerprint: string;
   readonly env?: Readonly<Record<string, string>>;
   readonly turnLockFile?: string;
   readonly turnPromptRef: { current: string | null };
@@ -414,9 +417,19 @@ export class OarCoordinatorSupervisor {
     readonly onRawEvent?: (record: RawEvent) => void;
     readonly onProviderFailure?: (evidence: ExtractedProviderFailure) => void;
   }): Promise<ManagedThreadSession> {
+    const connectorFingerprint =
+      this.deps.connectorBroker !== undefined
+        ? connectorToolDefsForTeam(this.deps.db, input.teamId)
+            .map((d) => d.name)
+            .sort()
+            .join(',')
+        : '';
     const existing = this.threads.get(input.threadId);
     if (existing) {
-      if (input.model !== undefined && existing.model !== input.model) {
+      if (
+        (input.model !== undefined && existing.model !== input.model) ||
+        existing.connectorFingerprint !== connectorFingerprint
+      ) {
         await this.disposeThreadSession(input.threadId);
       } else {
         return existing;
@@ -489,6 +502,9 @@ export class OarCoordinatorSupervisor {
       turnPrompt: () => turnPromptRef.current,
       ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
       ...(this.deps.mcpPorts ?? {}),
+      ...(this.deps.connectorBroker !== undefined
+        ? { connectorBroker: this.deps.connectorBroker }
+        : {}),
     });
 
     const threadRawListeners = new Set<(record: RawEvent) => void>();
@@ -531,6 +547,7 @@ export class OarCoordinatorSupervisor {
         cwd,
         sessionId,
         runtime,
+        connectorFingerprint,
         ...(piEnv !== undefined ? { env: piEnv } : {}),
         ...(turnLockFile !== undefined ? { turnLockFile } : {}),
         turnPromptRef,
