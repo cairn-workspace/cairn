@@ -535,6 +535,7 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
       headers: machineHeaders(token),
       body: JSON.stringify({
         sessionId,
+        runEpoch: 1,
         globalSeq: 2,
         viewKind: 'coordinator',
         state: { scope: 'coordinator' },
@@ -547,6 +548,7 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
       headers: machineHeaders(token),
       body: JSON.stringify({
         sessionId,
+        runEpoch: 1,
         globalSeq: 2,
         viewKind: 'worker',
         state: { scope: 'worker' },
@@ -682,6 +684,7 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
       headers: machineHeaders(token),
       body: JSON.stringify({
         sessionId,
+        runEpoch: 1,
         globalSeq: 2,
         viewKind: 'worker',
         state: { revision: 'c2' },
@@ -696,6 +699,7 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
       headers: machineHeaders(token),
       body: JSON.stringify({
         sessionId,
+        runEpoch: 1,
         globalSeq: 2,
         viewKind: 'worker',
         state: { revision: 'c3' },
@@ -741,6 +745,7 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
       headers: machineHeaders(token),
       body: JSON.stringify({
         sessionId,
+        runEpoch: 1,
         globalSeq: 2,
         viewKind: 'worker',
         state: { revision: 'c1-preexisting' },
@@ -779,6 +784,7 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
       headers: machineHeaders(token),
       body: JSON.stringify({
         sessionId,
+        runEpoch: 1,
         globalSeq: 2,
         viewKind: 'worker',
         state: { revision: 'c2-same-ms' },
