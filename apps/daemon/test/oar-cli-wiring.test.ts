@@ -25,7 +25,7 @@ import {
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { agentBrowserSessionName } from '../src/browser/agent-browser.js';
-import { buildOarWorkerRuntime, foregroundRunnerOptions } from '../src/cli.js';
+import { buildOarWorkerRuntime, buildProgram, foregroundRunnerOptions } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
@@ -203,6 +203,26 @@ describe('daemon CLI OAR worker wiring', () => {
       runnerCommand: '/opt/cairn/cairn-runner',
       runnerArgs: ['mcp-bridge'],
     });
+  });
+
+  test('--managed-by-desktop constructs no updater and presence reports it as the reason', () => {
+    const home = testTempDir('oar-cli-managed-');
+    const options = foregroundRunnerOptions({
+      config: testConfig(home),
+      paths: statePaths(home, join(home, 'workspaces')),
+      logger: noopLogger(),
+      signal: new AbortController().signal,
+      probeCapabilities: async () => ({}),
+      managedByDesktop: true,
+    });
+    expect(options.selfUpdate).toBeUndefined();
+    expect(options.release.autoUpdate()).toEqual({
+      supported: false,
+      state: 'unsupported',
+      reason: 'managed-by-desktop',
+    });
+    const start = buildProgram().commands.find((c) => c.name() === 'start');
+    expect(start?.options.map((o) => o.long)).toContain('--managed-by-desktop');
   });
 
   test('foreground runner options hand a live worker adapter and spawnable bridge to connectOarMachineRunner', () => {

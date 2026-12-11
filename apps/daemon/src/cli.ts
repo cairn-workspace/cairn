@@ -17,6 +17,7 @@ import {
   BRAND,
   machineOarWorkerCredentialResponseSchema,
   PROVIDER_COMMAND_NOTICE,
+  type RunnerAutoUpdateReport,
   sleep,
 } from '@cairn/shared';
 import { runLocalApiCommand } from '@cairn/shared/local-api-command';
@@ -46,6 +47,7 @@ import {
   connectOarMachineRunner,
   type OarMachineRunnerOptions,
   type OarRunnerRelease,
+  type OarRunnerSelfUpdateControls,
 } from './machine-oar-runner.js';
 import { createMachineToolService, type MachineToolService } from './machine-tools/service.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
@@ -106,6 +108,7 @@ interface StartOptions {
   server?: string;
   workspacesDir?: string;
   keepAwakeFile?: string;
+  managedByDesktop?: boolean;
 }
 
 function configInput(opts: StartOptions): DaemonConfigInput {
@@ -126,6 +129,7 @@ function passthroughArgv(opts: StartOptions): string[] {
   if (opts.server) argv.push('--server', opts.server);
   if (opts.workspacesDir) argv.push('--workspaces-dir', opts.workspacesDir);
   if (opts.keepAwakeFile) argv.push('--keep-awake-file', opts.keepAwakeFile);
+  if (opts.managedByDesktop) argv.push('--managed-by-desktop');
   return argv;
 }
 
@@ -443,12 +447,20 @@ export interface ForegroundRunnerOptionsInput {
   readonly signal: AbortSignal;
   readonly probeCapabilities?: OarMachineRunnerOptions['probeCapabilities'];
   readonly fetchImpl?: typeof fetch;
+  /** The desktop app owns this runner's binary; the runner never updates itself. */
+  readonly managedByDesktop?: boolean;
 }
 
-function runnerRelease(updater: RunnerSelfUpdater): OarRunnerRelease {
+const MANAGED_BY_DESKTOP_REPORT: RunnerAutoUpdateReport = {
+  supported: false,
+  state: 'unsupported',
+  reason: 'managed-by-desktop',
+};
+
+function runnerRelease(updater: RunnerSelfUpdater | null): OarRunnerRelease {
   return {
     version: readRunnerReleaseVersion(),
-    autoUpdate: () => updater.report(),
+    autoUpdate: () => (updater === null ? MANAGED_BY_DESKTOP_REPORT : updater.report()),
   };
 }
 
@@ -472,19 +484,22 @@ export function foregroundRunnerOptions(
     serverUrl: input.config.serverUrl,
     profilesRoot: join(input.paths.home, 'browser-profiles'),
   });
+  const managed = input.managedByDesktop === true;
   const probationMs = optionalNonNegativeMs(process.env.CAIRN_SELF_UPDATE_PROBATION_MS);
-  const updater = createRunnerSelfUpdater({
-    cairnHome: input.paths.home,
-    currentVersion: readRunnerReleaseVersion(),
-    isIdle: () => isIdleImpl(),
-    pauseClaims: () => pauseClaimsImpl(),
-    resumeClaims: () => resumeClaimsImpl(),
-    exitForSwap: (code) => exitForSwapImpl(code),
-    onStateChange: () => onStateChangeImpl(),
-    log: (line) => input.logger.machine(line),
-    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
-    ...(probationMs !== undefined ? { probationMs } : {}),
-  });
+  const updater = managed
+    ? null
+    : createRunnerSelfUpdater({
+        cairnHome: input.paths.home,
+        currentVersion: readRunnerReleaseVersion(),
+        isIdle: () => isIdleImpl(),
+        pauseClaims: () => pauseClaimsImpl(),
+        resumeClaims: () => resumeClaimsImpl(),
+        exitForSwap: (code) => exitForSwapImpl(code),
+        onStateChange: () => onStateChangeImpl(),
+        log: (line) => input.logger.machine(line),
+        ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+        ...(probationMs !== undefined ? { probationMs } : {}),
+      });
   const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
   const acpRuntime = createHomeAcpRuntime(input.paths.home);
   return {
@@ -493,16 +508,20 @@ export function foregroundRunnerOptions(
     logger: input.logger,
     signal: input.signal,
     release: runnerRelease(updater),
-    selfUpdate: {
-      updater,
-      wireControls(control) {
-        isIdleImpl = control.isIdle;
-        pauseClaimsImpl = control.pauseClaims;
-        resumeClaimsImpl = control.resumeClaims;
-        exitForSwapImpl = control.exitForSwap;
-        onStateChangeImpl = control.onStateChange;
-      },
-    },
+    ...(updater !== null
+      ? {
+          selfUpdate: {
+            updater,
+            wireControls(control: OarRunnerSelfUpdateControls) {
+              isIdleImpl = control.isIdle;
+              pauseClaimsImpl = control.pauseClaims;
+              resumeClaimsImpl = control.resumeClaims;
+              exitForSwapImpl = control.exitForSwap;
+              onStateChangeImpl = control.onStateChange;
+            },
+          },
+        }
+      : {}),
     probeCapabilities:
       input.probeCapabilities ??
       createOarPresenceCapabilitiesCollector({ signal: input.signal, acp: acpRuntime }),
@@ -681,6 +700,7 @@ export async function runForeground(opts: StartOptions): Promise<void> {
             paths,
             logger,
             signal: stopController.signal,
+            ...(opts.managedByDesktop ? { managedByDesktop: true } : {}),
           }),
         );
       } catch (error) {
@@ -728,6 +748,10 @@ export function buildProgram(): Command {
     .option('--server <url>', 'server URL')
     .option('--workspaces-dir <dir>', 'persistent workspaces root (parent must exist)')
     .option('--keep-awake-file <path>', 'desktop keep-awake mode file')
+    .option(
+      '--managed-by-desktop',
+      'the desktop app owns this runner binary; never update it in place',
+    )
     .action(async (opts: StartOptions) => {
       if (opts.foreground) {
         await runForeground(opts);

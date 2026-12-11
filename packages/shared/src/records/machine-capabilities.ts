@@ -226,6 +226,7 @@ export type RunnerAutoUpdateState = z.infer<typeof runnerAutoUpdateStateSchema>;
 
 export const RUNNER_AUTO_UPDATE_REASONS = [
   'desktop-bundled',
+  'managed-by-desktop',
   'homebrew',
   'docker',
   'development',
