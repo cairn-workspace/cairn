@@ -570,6 +570,43 @@ describe('provider credential state machine', () => {
     expect(row?.detail).toMatchObject({ failure: 'auth', credential: 'rejected', status: 403 });
   });
 
+  test('a runner refusal error does not mark the runtime provider failed', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-refusal' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-refusal');
+
+    await appendWorkerRecords(s, sessionId, headers, [
+      {
+        oarSeq: 0,
+        at: 1,
+        kind: 'error',
+        payload: {
+          event: 'runner_refused',
+          outcome: 'failed',
+          reason: 'workspace disk 256 MB is below floor 10000 MB',
+          message: 'workspace disk 256 MB is below floor 10000 MB',
+        },
+      },
+    ]);
+
+    const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
+    });
+    expect(reported.status).toBe(200);
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
+    expect(runtime).toBeDefined();
+    expect(rowOf(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`)).toBeUndefined();
+  });
+
   test('a later successful turn clears an earlier error in the same millisecond', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());

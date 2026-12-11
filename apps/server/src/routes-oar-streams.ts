@@ -248,6 +248,7 @@ function isFallbackErrorRecord(record: StreamRecord): boolean {
   if (record.kind !== 'error' || !isPlainObject(record.payload)) return false;
   if (isSubagentRecord(record.payload)) return false;
   const event = record.payload.event;
+  if (event === 'runner_refused') return false;
   return typeof event !== 'string' || !TEARDOWN_ERROR_EVENTS.has(event);
 }
 

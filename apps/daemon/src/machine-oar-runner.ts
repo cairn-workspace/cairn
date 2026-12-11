@@ -36,7 +36,11 @@ import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from './runtime/oar/presence-capabilities.js';
-import { type OarWorkerRunInput, runOarWorkerSession } from './runtime/oar/worker-adapter.js';
+import {
+  type OarWorkerAdapterOptions,
+  type OarWorkerRunInput,
+  runOarWorkerSession,
+} from './runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamHandle,
   type OarWorkerMachineStreamOptions,
@@ -444,6 +448,33 @@ export async function connectOarMachineRunner(
     error: 'the runner is shutting down',
   };
   const innerRunSession = options.worker?.runSession ?? runOarWorkerSession;
+  const reportWorkerRefusal = async (
+    event: OarWorkerRunInput,
+    ctx: OarWorkerAdapterOptions,
+    reason: string,
+  ) => {
+    try {
+      await appendAtNextOarSeq(ctx.append, {
+        sessionId: event.sessionId,
+        runEpoch: event.runEpoch,
+        record: {
+          at: Date.now(),
+          kind: 'error',
+          payload: { event: 'runner_refused', outcome: 'failed', reason, message: reason },
+        },
+      });
+    } catch (error) {
+      options.logger.machine(
+        `OAR worker ${event.sessionId} refusal stream append failed: ${messageOf(error)}`,
+      );
+    }
+    await ctx.reportStatus({
+      sessionId: event.sessionId,
+      runEpoch: event.runEpoch,
+      status: 'failed',
+    });
+    return { status: 'failed' as const, runtimeSessionId: null, unackedRecords: [], error: reason };
+  };
   const guardedRunSession: NonNullable<OarWorkerMachineStreamOptions['runSession']> = async (
     event,
     ctx,
@@ -492,18 +523,12 @@ export async function connectOarMachineRunner(
     const disk = await diskGuard.check();
     if (runnerDisposeStarted) return disposedWorkerResult;
     if (disk.blocked) {
-      options.logger.machine(
-        `refusing OAR worker ${event.sessionId}: workspace disk ${disk.freeMb} MB is below floor ${disk.floorMb} MB`,
-      );
+      const reason = `workspace disk ${disk.freeMb} MB is below floor ${disk.floorMb} MB`;
+      options.logger.machine(`refusing OAR worker ${event.sessionId}: ${reason}`);
       if (activeConnectionId !== undefined) {
         void sendPresence(activeConnectionId);
       }
-      await ctx.reportStatus({
-        sessionId: event.sessionId,
-        runEpoch: event.runEpoch,
-        status: 'failed',
-      });
-      return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
+      return reportWorkerRefusal(event, ctx, reason);
     }
     activeSessionIds.add(event.sessionId);
     try {
@@ -532,9 +557,8 @@ export async function connectOarMachineRunner(
           resolvedEvent = { ...eventWithoutWorkspace, cwd: prepared.cwd };
         } catch (error) {
           const detail = messageOf(error);
-          options.logger.machine(
-            `refusing OAR worker ${event.sessionId}: workspace prepare failed: ${detail}`,
-          );
+          const reason = `workspace prepare failed: ${detail}`;
+          options.logger.machine(`refusing OAR worker ${event.sessionId}: ${reason}`);
           // No runtime ever started, but a re-delivered epoch may already hold records: the receipt
           // goes at the epoch's next free oarSeq, ahead of the terminal status.
           await appendAtNextOarSeq(ctx.append, {
@@ -551,12 +575,7 @@ export async function connectOarMachineRunner(
               ),
             },
           });
-          await ctx.reportStatus({
-            sessionId: event.sessionId,
-            runEpoch: event.runEpoch,
-            status: 'failed',
-          });
-          return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
+          return reportWorkerRefusal(event, ctx, reason);
         }
       } else {
         const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);

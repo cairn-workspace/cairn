@@ -14,6 +14,28 @@ import { testTempDir } from './test-temp-dir.js';
 const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };
 const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;
 
+function oarSessionResponse(sessionId: string, status: 'active' | 'failed') {
+  return {
+    session: {
+      id: sessionId,
+      teamId: 'team-1',
+      kind: 'worker',
+      runtime: 'antigravity',
+      runtimeSessionId: null,
+      machineId: 'm-disk-test',
+      status,
+      runEpoch: 1,
+      nextGlobalSeq: 2,
+      epochCursors: {},
+      checkpointEveryRecords: 100,
+      disposeAfterIdleMs: null,
+      createdAt: 1,
+      updatedAt: 2,
+      closedAt: status === 'failed' ? 2 : null,
+    },
+  };
+}
+
 function fakeLogger(): DaemonLogger & { lines: string[] } {
   const lines: string[] = [];
   const push = (msg: string) => lines.push(msg);
@@ -141,6 +163,7 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
 
     const presenceBodies: Array<Record<string, unknown>> = [];
     const statusBodies: Array<Record<string, unknown>> = [];
+    const appendBodies: Array<Record<string, unknown>> = [];
     let workerInvoked = false;
     const ac = new AbortController();
 
@@ -182,10 +205,28 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       if (url.includes('/workspaces/reclaimable')) {
         return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
       }
+      if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/append')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> & {
+          records?: unknown[];
+        };
+        appendBodies.push(body);
+        return new Response(
+          JSON.stringify({
+            sessionId: CONV_CLEAN_OLD,
+            runEpoch: 1,
+            accepted: body.records?.length ?? 0,
+            duplicates: 0,
+            lastGlobalSeq: body.records?.length ?? 0,
+          }),
+          { status: 200 },
+        );
+      }
       if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/status')) {
         statusBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
         setTimeout(() => ac.abort(), 20);
-        return new Response(JSON.stringify({ session: { id: CONV_CLEAN_OLD } }), { status: 200 });
+        return new Response(JSON.stringify(oarSessionResponse(CONV_CLEAN_OLD, 'failed')), {
+          status: 200,
+        });
       }
       if (url.endsWith('/api/machine/stream')) {
         return new Response(sseBody, {
@@ -237,6 +278,23 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
 
     expect(workerInvoked).toBe(false);
     expect(statusBodies.some((b) => b.status === 'failed')).toBe(true);
+    expect(appendBodies).toEqual([
+      {
+        sessionId: CONV_CLEAN_OLD,
+        runEpoch: 1,
+        records: [
+          expect.objectContaining({
+            kind: 'error',
+            payload: expect.objectContaining({
+              event: 'runner_refused',
+              outcome: 'failed',
+              reason: 'workspace disk 256 MB is below floor 10000 MB',
+              message: 'workspace disk 256 MB is below floor 10000 MB',
+            }),
+          }),
+        ],
+      },
+    ]);
     expect(
       presenceBodies.some(
         (b) =>
