@@ -530,10 +530,12 @@
   animation-timing-function: var(--ease-out-strong);
 }
 
-[data-slot="switch-thumb"] {
-  transition:
-    transform var(--dur-overlay) var(--ease-out-strong),
-    background-color var(--dur-fast) var(--ease-standard);
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="switch-thumb"] {
+    transition:
+      transform var(--dur-overlay) var(--ease-out-strong),
+      background-color var(--dur-fast) var(--ease-standard);
+  }
 }
 
 [data-slot="checkbox"] {

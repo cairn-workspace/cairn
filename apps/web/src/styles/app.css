@@ -416,10 +416,12 @@ html.light
   letter-spacing: normal;
 }
 
-[data-slot="switch"],
-[data-slot="badge"],
-[data-slot="tabs-trigger"] {
-  transition-property: color, background-color, border-color;
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="switch"],
+  [data-slot="badge"],
+  [data-slot="tabs-trigger"] {
+    transition-property: color, background-color, border-color;
+  }
 }
 
 .report-doc {
