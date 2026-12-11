@@ -8,7 +8,22 @@ The computers live in the drawer's `电脑` tab (`board/machines-panel.tsx` `Com
 
 ## Panel
 
-The tab follows DuskBot's computer tab (principles, not values): one 16:10 screen frame for the selected runner (V37), a sheet inside the drawer sheet (`--radius-sheet`, `--sheet-edge`), its caption above (`Coordinator 的浏览器` or `<name> 的屏幕`) with the `…` menu (rename, runner settings, the manual terminal, then `添加执行机`), and the runner switcher under it: Rex rows with a 12px square mark (green fill online, outline offline with `离线 · <age>`), the current runner as the selection capsule. The tab opens on this computer's runner (the one the server matches to the page's address), else on the Coordinator's runner. Everything in the frame is about the selected runner. Coordinator's browser shows only in the frame of this computer's runner, and only while it runs there (toolbar, the live page at 16:10, the `接管`/`交还` strip under it). Any other runner shows its desktop: watching is the default, `接管` is explicit under the frame, an asleep runner carries `唤醒` in the frame, and the frame says `正在连接` or `离线`. A runner with nothing to show draws its empty state in the frame: its OS mark, what it is (`本机`, `Coordinator 在这台执行机上运行`, `Coordinator 的浏览器开在这台执行机上`, else `执行机在线`) and what will show there; the frame never names another runner. The desktop stream is a backend lane: until it ships, live data yields connecting, offline or the empty state, and the live and asleep states come from the `home-c-computers` fixture. While you hold control, every press, drag and key goes to the computer; `交还` is the way out.
+The tab follows DuskBot's computer tab (principles, not values): one 16:10 screen frame for the selected runner (V37), a sheet inside the drawer sheet (`--radius-sheet`, `--sheet-edge`), its caption above (`Coordinator 的浏览器` or `<name> 的屏幕`) with the `…` menu (rename, runner settings, the manual terminal, then `添加执行机`), and the runner switcher under it: Rex rows with a 12px square mark (green fill online, outline offline with `离线 · <age>`), the current runner as the selection capsule. The tab opens on this computer's runner (the one the server matches to the page's address), else on the Coordinator's runner. Everything in the frame is about the selected runner, and every runner is treated alike, this computer's included (equal devices, ian 12-11). Coordinator's browser shows only in the frame of this computer's runner, and only while it runs there (toolbar, the live page at 16:10, the `接管`/`交还` strip under it). Otherwise a runner whose desktop is ready shows it: watching is the default, `接管` is explicit under the frame, an asleep runner carries `唤醒` in the frame, and the frame says `正在连接` or `离线`. A runner with nothing to show draws its empty state in the frame: its OS mark, what it is (`本机`, `Coordinator 在这台执行机上运行`, `Coordinator 的浏览器开在这台执行机上`, else `执行机在线`) and what will show there; the frame never names another runner. The desktop stream is a backend lane: until it ships, live data yields connecting, offline or the empty state, and the live and asleep states come from the `home-c-computers` fixture. While you hold control, every press, drag and key goes to the computer; `交还` is the way out.
+
+## Desktop setup
+
+A runner reports its desktop in `capabilities.desktop` (BACKEND-LEAD s112/s113). When it is not ready, the frame says why and fixes it in place (`board/desktop-setup.tsx`). It shows the OS mark, one title, at most one line, and at most one action, which is the primary one. The frame keeps 16:10 and grows only when an install command needs the room. Each state clears by itself once the runner reports the change.
+
+| `reason` | Frame |
+|---|---|
+| `needs-permission` (a Mac) | The missing grants (`需要允许辅助功能和屏幕录制`, or one of them), `系统设置会在 <name> 上打开`, and `打开系统设置`, which opens that pane on that Mac and toasts `已在 <name> 上打开系统设置` |
+| `not-installed`, `install.auto` | `桌面尚未安装` and `安装桌面`; the button stays pending until the runner reports `installing` |
+| `not-installed`, a command | `桌面尚未安装`, `在 <name> 的终端里运行这条命令`, and the command with a copy button (the composer notice's `CommandLine`) |
+| `installing` | A spinner and `正在安装桌面` |
+| `install-failed` | `桌面未能安装`, the runner's `detail` (three lines at most, the full text on hover), and `重试`, or the command again when the runner cannot install on its own |
+| `unsupported-platform` / `no-display` | One line: `这台执行机的系统不支持显示桌面` / `这台执行机没有图形界面` |
+
+A runner that reports no `desktop` (one from before s112) keeps the older frame: `no-browser` on this computer, `not-streamed` elsewhere. A reason this web does not know falls through to the ready path.
 
 ## Tray page (V26)
 

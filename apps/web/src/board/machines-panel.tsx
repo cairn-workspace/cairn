@@ -23,6 +23,12 @@ import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { BrowserPane, useAgentBrowser } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
+import {
+  DesktopSetup,
+  type DesktopSetupState,
+  desktopSetupState,
+  isDesktopSetupState,
+} from './desktop-setup.js';
 import { DRAWER_ROW, DRAWER_ROW_CURRENT, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { desktopControlOnline } from './machine-capabilities.js';
 import { machineScreenComputer } from './machine-screen-target.js';
@@ -192,11 +198,12 @@ function RunnerLine({
   );
 }
 
-// What the tab shows for the selected runner (owner rule 12-10, DuskBot's computer tab): the runner on this computer
-// shows the Coordinator's browser; every other runner shows its desktop. Every state is about the selected runner:
-// `no-browser` and `not-streamed` say what the runner is and what will show there (owner 12-11). The desktop stream is a
-// backend lane, so live data yields offline, connecting or not-streamed; live and asleep come from fixtures until the
-// stream ships.
+// What the tab shows for the selected runner (DuskBot's computer tab). Every state is about the selected runner, and
+// every runner is treated alike (ian 12-11, equal devices): a desktop that is not ready says why and offers its fix
+// (`DesktopSetupState`); a ready one shows the desktop. The Coordinator's browser takes the frame of this computer's
+// runner while it runs there. A runner that reports no desktop at all (a runner from before s112) keeps the older
+// frame: `no-browser` on this computer, `not-streamed` elsewhere. The desktop stream is a backend lane, so live data
+// yields offline, connecting or not-streamed; live and asleep come from fixtures until the stream ships.
 export type ScreenState =
   | 'browser'
   | 'no-browser'
@@ -204,7 +211,8 @@ export type ScreenState =
   | 'asleep'
   | 'connecting'
   | 'offline'
-  | 'not-streamed';
+  | 'not-streamed'
+  | DesktopSetupState;
 
 export function screenStateOf({
   machine,
@@ -220,7 +228,11 @@ export function screenStateOf({
   fixture: FixtureScreen | undefined;
 }): ScreenState {
   if (machine.online !== true) return 'offline';
-  if (here) return browserHere ? 'browser' : 'no-browser';
+  if (here && browserHere) return 'browser';
+  const desktop = machine.capabilities?.desktop;
+  const setup = desktopSetupState(desktop);
+  if (setup !== null) return setup;
+  if (here && desktop === undefined) return 'no-browser';
   if (fixture !== undefined) return fixture.state;
   if (computer?.state === 'starting') return 'connecting';
   return 'not-streamed';
@@ -245,8 +257,11 @@ function useHere(
 }
 
 // The frame: a 16:10 sheet inside the drawer sheet (V37, Rex's window material), r10 with the sheet edge.
-const SCREEN_FRAME =
-  'relative flex aspect-[16/10] w-full flex-none flex-col items-center justify-center gap-2 overflow-hidden rounded-(--radius-sheet) bg-background px-6 text-center shadow-(--sheet-edge)';
+const SCREEN_FRAME_BASE =
+  'relative flex aspect-[16/10] w-full flex-none flex-col items-center justify-center gap-2 rounded-(--radius-sheet) bg-background px-6 text-center shadow-(--sheet-edge)';
+const SCREEN_FRAME = cn(SCREEN_FRAME_BASE, 'overflow-hidden');
+// A desktop fix holds 16:10 too, but a long install command may need more: the frame clips nothing and grows instead.
+const SETUP_FRAME = cn(SCREEN_FRAME_BASE, 'py-4');
 
 // What a runner is, for its empty frame: this computer, the Coordinator's runner, where its browser is open, else an
 // online runner (an offline one draws its own frame).
@@ -285,6 +300,14 @@ function ScreenFrame({
 }) {
   const { t } = useI18n();
   const seen = machine.lastSeenAt ?? 0;
+  const desktop = machine.capabilities?.desktop;
+  if (isDesktopSetupState(state) && desktop !== undefined) {
+    return (
+      <div data-testid="computer-screen-frame" className={SETUP_FRAME}>
+        <DesktopSetup state={state} machine={machine} name={name} desktop={desktop} />
+      </div>
+    );
+  }
   if (state === 'no-browser' || state === 'not-streamed') {
     return (
       <div data-testid="computer-screen-frame" className={SCREEN_FRAME}>
@@ -470,7 +493,7 @@ export function ComputersTab({
     const caption =
       state === 'browser'
         ? t('Coordinator 的浏览器')
-        : state === 'no-browser' || state === 'not-streamed'
+        : state === 'no-browser' || state === 'not-streamed' || isDesktopSetupState(state)
           ? name
           : t('{name} 的屏幕', { name });
     const terminalOpen = terminalFor === key;

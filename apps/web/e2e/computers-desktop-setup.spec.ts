@@ -1,0 +1,245 @@
+import { expect, type Page, test } from '@playwright/test';
+import { mockLive, THREAD } from './chief-home-mock.js';
+
+// The 电脑 tab fixes a runner's desktop where it is (ian 12-11): every runner gets desktop control, a Mac missing a
+// grant opens the matching System Settings pane on that Mac, and a Linux runner with no desktop gets one from one click.
+// The runner reports its state in `capabilities.desktop` (BACKEND-LEAD s112/s113); these mocks play the server.
+
+type Desktop = Record<string, unknown>;
+
+const runner = (id: string, name: string, osPlatform: string, desktop: Desktop) => ({
+  id,
+  kind: 'remote',
+  name,
+  online: true,
+  capabilities: { mcpServers: [], skills: [], osPlatform, desktop },
+});
+
+const panel = (page: Page) => page.getByRole('complementary', { name: '执行机' });
+const screen = (page: Page) => panel(page).getByTestId('computer-screen');
+const setup = (page: Page) => screen(page).getByTestId('computer-desktop-setup');
+
+// The server tells the page that a runner changed, as it does when a runner reports new capabilities.
+async function pushRunnerChange(page: Page, machineId: string) {
+  await page.evaluate((id) => {
+    for (const es of window.__es) es.emit({ type: 'machine_presence', machineId: id, online: true });
+  }, machineId);
+}
+
+test('a Mac missing grants names them, opens System Settings on that Mac, and clears by itself once they arrive', async ({
+  page,
+}) => {
+  const state = {
+    threads: [THREAD],
+    messages: [],
+    machines: [
+      runner('m-mini', 'Ians-Mac-mini', 'darwin', {
+        ready: false,
+        reason: 'needs-permission',
+        permissions: { accessibility: false, screenRecording: false },
+      }),
+    ],
+  };
+  const opened: string[] = [];
+  await mockLive(page, state, (path, route, json) => {
+    if (path === '/api/machines/m-mini/desktop/permission-settings') {
+      opened.push(route.request().method());
+      return json({ ok: true });
+    }
+    return undefined;
+  });
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'needs-permission');
+  await expect(setup(page).locator('h2')).toHaveText('需要允许辅助功能和屏幕录制');
+  await expect(setup(page).locator('p')).toHaveText('系统设置会在 Ians-Mac-mini 上打开');
+  const open = setup(page).getByTestId('desktop-permission-open');
+  await expect(open).toHaveText('打开系统设置');
+  await expect(open).toHaveAttribute('data-variant', 'primary');
+
+  await open.click();
+  await expect.poll(() => opened).toEqual(['POST']);
+  await expect(page.getByText('已在 Ians-Mac-mini 上打开系统设置')).toBeVisible();
+
+  state.machines = [
+    runner('m-mini', 'Ians-Mac-mini', 'darwin', {
+      ready: false,
+      reason: 'needs-permission',
+      permissions: { accessibility: true, screenRecording: false },
+    }),
+  ];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(setup(page).locator('h2')).toHaveText('需要允许屏幕录制');
+
+  state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true })];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(setup(page)).toHaveCount(0);
+});
+
+test('a Linux runner without a desktop installs one from one click, shows the install running, then its desktop', async ({
+  page,
+}) => {
+  const state = {
+    threads: [THREAD],
+    messages: [],
+    machines: [
+      runner('m-box', 'build-box', 'linux', {
+        ready: false,
+        reason: 'not-installed',
+        install: { auto: true },
+      }),
+    ],
+  };
+  const installs: string[] = [];
+  await mockLive(page, state, (path, route, json) => {
+    if (path === '/api/machines/m-box/desktop/install') {
+      installs.push(route.request().method());
+      state.machines = [
+        runner('m-box', 'build-box', 'linux', { ready: false, reason: 'installing' }),
+      ];
+      return json({ ok: true }, 202);
+    }
+    return undefined;
+  });
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-installed');
+  await expect(setup(page).locator('h2')).toHaveText('桌面尚未安装');
+  await expect(setup(page).getByRole('button')).toHaveCount(1);
+  const install = setup(page).getByTestId('desktop-install');
+  await expect(install).toHaveText('安装桌面');
+  await expect(install).toHaveAttribute('data-variant', 'primary');
+  await expect(setup(page).getByTestId('desktop-install-command')).toHaveCount(0);
+
+  await install.click();
+  await expect.poll(() => installs).toEqual(['POST']);
+  await expect(screen(page)).toHaveAttribute('data-state', 'installing');
+  await expect(screen(page)).toContainText('正在安装桌面');
+
+  state.machines = [runner('m-box', 'build-box', 'linux', { ready: true })];
+  await pushRunnerChange(page, 'm-box');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+});
+
+test('a failed install shows what the runner said and retries from the same frame', async ({ page }) => {
+  const reason = 'Only Debian and Ubuntu are supported; this runner runs Fedora 41.';
+  const state = {
+    threads: [THREAD],
+    messages: [],
+    machines: [
+      runner('m-fed', 'fedora-box', 'linux', {
+        ready: false,
+        reason: 'install-failed',
+        detail: reason,
+        install: { auto: true },
+      }),
+    ],
+  };
+  const installs: string[] = [];
+  await mockLive(page, state, (path, route, json) => {
+    if (path === '/api/machines/m-fed/desktop/install') {
+      installs.push(route.request().method());
+      state.machines = [
+        runner('m-fed', 'fedora-box', 'linux', { ready: false, reason: 'installing' }),
+      ];
+      return json({ ok: true }, 202);
+    }
+    return undefined;
+  });
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'install-failed');
+  await expect(setup(page).locator('h2')).toHaveText('桌面未能安装');
+  await expect(setup(page).getByTestId('desktop-install-detail')).toHaveText(reason);
+  const retry = setup(page).getByTestId('desktop-install');
+  await expect(retry).toHaveText('重试');
+  await retry.click();
+  await expect.poll(() => installs).toEqual(['POST']);
+  await expect(screen(page)).toHaveAttribute('data-state', 'installing');
+});
+
+test('without passwordless sudo the frame gives the exact command to run on that runner, and picks the desktop up once it exists', async ({
+  page,
+  context,
+}) => {
+  const command = 'curl -fsSL https://cairn.example/desktop-install.sh | sudo sh';
+  const state = {
+    threads: [THREAD],
+    messages: [],
+    machines: [
+      runner('m-tw', 'tw-dev', 'linux', {
+        ready: false,
+        reason: 'not-installed',
+        install: { auto: false, command },
+      }),
+    ],
+  };
+  const installs: string[] = [];
+  await mockLive(page, state, (path, route) => {
+    if (path.endsWith('/desktop/install')) installs.push(route.request().method());
+    return undefined;
+  });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-installed');
+  await expect(setup(page).locator('h2')).toHaveText('桌面尚未安装');
+  await expect(setup(page).locator('p')).toHaveText('在 tw-dev 的终端里运行这条命令');
+  await expect(setup(page).getByTestId('desktop-install')).toHaveCount(0);
+  await expect(setup(page).getByTestId('desktop-install-command').locator('code')).toHaveText(
+    `$ ${command}`,
+  );
+  await setup(page).getByTestId('desktop-install-copy').click();
+  await expect(setup(page).getByTestId('desktop-install-copy')).toHaveText('已复制');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+  expect(installs).toEqual([]);
+
+  state.machines = [runner('m-tw', 'tw-dev', 'linux', { ready: true })];
+  await pushRunnerChange(page, 'm-tw');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+});
+
+test('a runner that cannot show a desktop says why in one line, with nothing to press', async ({
+  page,
+}) => {
+  await mockLive(page, {
+    threads: [THREAD],
+    messages: [],
+    machines: [
+      runner('m-old', 'old-mac', 'darwin', { ready: false, reason: 'unsupported-platform' }),
+      runner('m-hl', 'headless', 'linux', { ready: false, reason: 'no-display' }),
+    ],
+  });
+  await page.goto('/app?pane=machines&machine=m-old');
+  await expect(screen(page)).toHaveAttribute('data-state', 'unsupported-platform');
+  await expect(setup(page).locator('h2, p')).toHaveText(['这台执行机的系统不支持显示桌面']);
+  await expect(setup(page).getByRole('button')).toHaveCount(0);
+
+  await panel(page).getByTestId('runner-row').filter({ hasText: 'headless' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'no-display');
+  await expect(setup(page).locator('h2, p')).toHaveText(['这台执行机没有图形界面']);
+  await expect(setup(page).getByRole('button')).toHaveCount(0);
+});
+
+// Equal devices (ian 12-11): once a desktop is ready, the runner this page is on shows the same desktop frame as any
+// other runner; only the Coordinator's own browser, while it runs here, still takes the frame.
+test('in the ready state the runner this page is on shows the same desktop frame as any other runner', async ({
+  page,
+}) => {
+  await mockLive(page, {
+    threads: [THREAD],
+    messages: [],
+    machines: [
+      runner('m-mac', 'xmonsMac', 'darwin', { ready: true }),
+      runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true }),
+    ],
+    hereMachineId: 'm-mac',
+  });
+  await page.goto('/app?pane=machines');
+  const rows = panel(page).getByTestId('runner-row');
+  await expect(rows.filter({ hasText: 'xmonsMac' })).toHaveAttribute('aria-current', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  const description = screen(page).getByTestId('computer-screen-empty').locator('p');
+  await expect(description).toHaveText('这台执行机的桌面接通后，会显示在这里');
+
+  await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(description).toHaveText('这台执行机的桌面接通后，会显示在这里');
+});

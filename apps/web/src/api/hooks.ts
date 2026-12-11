@@ -794,6 +794,27 @@ export function useTailnetBootstrap() {
   };
 }
 
+// The 电脑 tab's two desktop fixes (s112/s113): install a desktop on a runner, or open the System Settings pane a
+// missing grant lives in on that Mac. Progress comes back through the runner's `capabilities.desktop`, so an install
+// stays pending until the runners list is fetched again and shows it running.
+export function useDesktopSetup(teamId: string | undefined) {
+  const queryClient = useQueryClient();
+  const desktopPath = (machineId: string, action: string) =>
+    `/api/machines/${encodeURIComponent(machineId)}/desktop/${action}`;
+  return {
+    install: useMutation({
+      meta: { action: '安装桌面' },
+      mutationFn: (machineId: string) => api.post<unknown>(desktopPath(machineId, 'install')),
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: ['machines', teamId] }),
+    }),
+    openPermissionSettings: useMutation({
+      meta: { action: '打开系统设置' },
+      mutationFn: (machineId: string) =>
+        api.post<unknown>(desktopPath(machineId, 'permission-settings')),
+    }),
+  };
+}
+
 export function useApproveMachineEnrollment(teamId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({

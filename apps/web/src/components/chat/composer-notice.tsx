@@ -27,13 +27,27 @@ export const COMPOSER_NOTICE_WRAP_CLS = 'mx-auto mb-2 w-[calc(100%-2rem)] max-w-
 
 export const COMPOSER_NOTICE_ACTION_CLS = 'flex-none pointer-coarse:h-11';
 
-function CommandLine({ command }: { command: string }) {
+// A shell command to run by hand, with a copy button that confirms in place.
+export function CommandLine({
+  command,
+  testId = 'composer-notice-command',
+  copyTestId = 'composer-notice-copy',
+  className = 'mt-2',
+}: {
+  command: string;
+  testId?: string;
+  copyTestId?: string;
+  className?: string;
+}) {
   const { t } = useI18n();
   const { copied, copy } = useCopiedFlash();
   return (
     <div
-      data-testid="composer-notice-command"
-      className="mt-2 flex min-w-0 items-center gap-2 rounded-(--radius-control) bg-(--prose-code-fill) py-1 pr-1 pl-3 font-mono text-ui text-foreground"
+      data-testid={testId}
+      className={cn(
+        'flex min-w-0 items-center gap-2 rounded-(--radius-control) bg-(--prose-code-fill) py-1 pr-1 pl-3 text-left font-mono text-ui text-foreground',
+        className,
+      )}
     >
       <code translate="no" className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         $ {command}
@@ -41,7 +55,7 @@ function CommandLine({ command }: { command: string }) {
       <Button
         variant="ghost"
         size="xs"
-        data-testid="composer-notice-copy"
+        data-testid={copyTestId}
         className="flex-none font-sans text-content-secondary pointer-coarse:h-11"
         onClick={() => copy(command)}
       >
