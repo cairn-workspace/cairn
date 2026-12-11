@@ -160,7 +160,7 @@ test('a remote runner waiting on a login offers 接管, and 接管 takes the scr
   await takeOver.click();
   await expect.poll(() => control).toContain('POST');
   await expect(takeOver).toHaveText('交还');
-  await expect(panel(page).getByTestId('computer-screen-strip')).toContainText(
+  await expect(panel(page).getByTestId('computer-controls')).toContainText(
     '你在操作，Coordinator 先等着',
   );
   await evidencePanelShot(page, 'takeover-held.png', panel(page));

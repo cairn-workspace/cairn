@@ -353,3 +353,80 @@ test('a runner whose browser sits idle opens on 桌面', async ({ page }) => {
   await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
 });
+
+// One control row above the frame, the same height in every state (12-11): the runner list never moves.
+test('the runner list holds its place whichever runner is selected and whatever state it is in', async ({
+  page,
+}) => {
+  const machineComputer = (machineId: string, name: string, state: string, handoffReason: string | null) => ({
+    id: `comp-${machineId}`,
+    kind: 'machine',
+    scopeKey: `machine:${machineId}`,
+    state,
+    controlHolder: handoffReason === null ? 'none' : 'bot',
+    handoffReason,
+    machine: { id: machineId, name, online: true },
+    activity: null,
+  });
+  const computers = {
+    list: [
+      machineComputer('m-login', 'studio-linux', 'running', 'login'),
+      machineComputer('m-box', 'build-box', 'starting', null),
+      agentBrowser('m-web', 'web-box', true),
+    ],
+  };
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [
+        runner('m-ready', 'studioMac', 'darwin', { ready: true }),
+        runner('m-perm', 'Ians-Mac-mini', 'darwin', {
+          ready: false,
+          reason: 'needs-permission',
+          permissions: { accessibility: false, screenRecording: false },
+        }),
+        { ...runner('m-off', 'omarchy', 'linux', { ready: true }), online: false, lastSeenAt: Date.now() - 3_600_000 },
+        runner('m-login', 'studio-linux', 'linux', { ready: true }),
+        runner('m-box', 'build-box', 'linux', { ready: true }),
+        runner('m-web', 'web-box', 'linux', { ready: true }),
+      ],
+      hereMachineId: 'm-ready',
+    },
+    (path, route, json) =>
+      path === '/api/computers' && route.request().method() === 'GET'
+        ? json({ computers: computers.list })
+        : undefined,
+  );
+  await page.goto('/app?pane=machines');
+  const list = panel(page).getByTestId('runner-switcher');
+  const rows = panel(page).getByTestId('runner-row');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  const top = async () => (await list.boundingBox())?.y;
+  const first = await top();
+  expect(first).toBeDefined();
+
+  for (const [name, state] of [
+    ['Ians-Mac-mini', 'needs-permission'],
+    ['omarchy', 'offline'],
+    ['studio-linux', 'not-streamed'],
+    ['web-box', 'browser'],
+    ['build-box', 'connecting'],
+    ['studioMac', 'not-streamed'],
+  ] as const) {
+    await rows.filter({ hasText: name }).click();
+    await expect(screen(page)).toHaveAttribute('data-state', state);
+    expect(await top(), `the list moved when ${name} showed ${state}`).toBe(first);
+  }
+  await expect(panel(page).getByTestId('computer-controls')).toHaveCount(1);
+
+  // build-box finishes connecting while it is selected.
+  await rows.filter({ hasText: 'build-box' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'connecting');
+  computers.list = computers.list.map((computer) =>
+    computer.id === 'comp-m-box' ? { ...computer, state: 'running' } : computer,
+  );
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed', { timeout: 10_000 });
+  expect(await top(), 'the list moved when build-box came online').toBe(first);
+});

@@ -64,11 +64,15 @@ export function DesktopSetup({
   const [detailOpen, setDetailOpen] = useState(false);
   const detailId = useId();
   const machineId = machine.id;
-  const media = <MachineIcon machine={machine} className="size-8" />;
   const install = () => {
     if (machineId !== undefined) setup.install.mutate(machineId);
   };
   const command = desktop.install?.auto === true ? undefined : desktop.install?.command;
+  const showsCommand =
+    command !== undefined && (state === 'not-installed' || state === 'install-failed');
+  // The OS mark gives way to a command or an open 详情, so they fit the 16:10 frame.
+  const media =
+    showsCommand || detailOpen ? undefined : <MachineIcon machine={machine} className="size-8" />;
   const installAction =
     machineId === undefined || desktop.install?.auto !== true
       ? undefined
@@ -149,9 +153,21 @@ export function DesktopSetup({
     }
   })();
 
+  // The command, the way out, comes before 详情.
   return (
-    <div data-testid="computer-desktop-setup" className="flex w-full flex-col items-center gap-4">
+    <div
+      data-testid="computer-desktop-setup"
+      className="my-auto flex w-full flex-col items-center gap-2"
+    >
       {body}
+      {showsCommand && (
+        <CommandLine
+          command={command}
+          testId="desktop-install-command"
+          copyTestId="desktop-install-copy"
+          className="w-full max-w-sm"
+        />
+      )}
       {state === 'install-failed' && desktop.detail !== undefined && (
         <div className="flex w-full max-w-sm flex-col items-center">
           <NoticeDetailToggle
@@ -163,14 +179,6 @@ export function DesktopSetup({
             <RawError id={detailId} text={desktop.detail} testId="desktop-install-detail" />
           </Disclosure>
         </div>
-      )}
-      {command !== undefined && (state === 'not-installed' || state === 'install-failed') && (
-        <CommandLine
-          command={command}
-          testId="desktop-install-command"
-          copyTestId="desktop-install-copy"
-          className="w-full max-w-sm"
-        />
       )}
     </div>
   );

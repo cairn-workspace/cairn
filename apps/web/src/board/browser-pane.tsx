@@ -259,34 +259,15 @@ function normalizeNavUrl(raw: string): string {
 // The toolbar's icon buttons are chrome icon plates (D4); hover and press come from the shared plate rules.
 const TOOLBAR_ICON_BTN = cn(ICON_BTN, 'disabled:cursor-default disabled:opacity-35');
 
-/**
- * Coordinator's browser in the 电脑 tab's screen frame (plan S7): a sheet inside the drawer sheet holding the tab strip,
- * the toolbar and the live page at 16:10, with its status strip and 接管/交还 under it.
- */
-export function BrowserPane() {
+// The Coordinator's browser and who holds it. The 电脑 tab draws its frame (`BrowserPane`) and its status and 接管
+// (`BrowserControls`) in different rows, so both read this one state.
+export function useBrowserPane() {
   const { t } = useI18n();
   const { teamId } = useLiveData();
-  const location = useLocation();
-  const navigate = useNavigate();
   const computer = useAgentBrowser();
   const control = useBrowserControl(teamId, computer);
   const canTakeOver = useCanTakeOverBrowser();
-  const [url, setUrl] = useState<string | null>(null);
-  const [tabs, setTabs] = useState<BrowserTab[]>([]);
-  const [editingUrl, setEditingUrl] = useState(false);
-  const [draftUrl, setDraftUrl] = useState('');
   const [status, setStatus] = useState<BrowserLiveStatus>('connecting');
-  const wantsTakeOver = takeOverRequested(location.state);
-
-  useEffect(() => {
-    if (!wantsTakeOver || computer === null) return;
-    navigate(
-      { pathname: location.pathname, search: location.search },
-      { replace: true, state: null },
-    );
-    if (canTakeOver) control.take();
-  });
-
   const online = computer?.machine.online === true && computer.state !== 'failed';
   const held = control.leaseId !== null;
   const waiting = computer?.handoffReason != null && !held;
@@ -304,6 +285,88 @@ export function BrowserPane() {
             : control.handedBack
               ? t('你已交还 · Coordinator 已继续')
               : t('只看画面，Coordinator 照常工作');
+  return {
+    teamId,
+    computer,
+    control,
+    canTakeOver,
+    setStatus,
+    online,
+    held,
+    waiting,
+    closed,
+    statusLine,
+  };
+}
+
+export type BrowserPaneState = ReturnType<typeof useBrowserPane>;
+
+// The browser's status and 接管/交还, for the control row above the frame. A narrow window cannot take over, so the
+// line says where to do it instead.
+export function BrowserControls({ pane }: { pane: BrowserPaneState }) {
+  const { t } = useI18n();
+  const { control, canTakeOver, online, held, waiting, closed } = pane;
+  const elsewhere = !canTakeOver && online && !held && !closed && !waiting && !control.failed;
+  const line = elsewhere ? t('在桌面端或更宽的窗口里接管') : pane.statusLine;
+  return (
+    <>
+      {waiting && online && (
+        <span
+          aria-hidden="true"
+          data-slot="needs-you-dot"
+          className="size-1.5 flex-none rounded-full bg-(--card-button)"
+        />
+      )}
+      <span
+        data-testid="browser-pane-status"
+        data-held={held ? 'true' : 'false'}
+        title={line}
+        className="min-w-0 flex-1 truncate text-ui text-content-secondary"
+      >
+        {line}
+      </span>
+      {(held || (!closed && canTakeOver) || !online) && (
+        <Button
+          type="button"
+          size="sm"
+          variant={held || waiting ? 'primary' : 'secondary'}
+          data-testid="browser-pane-control"
+          data-held={held ? 'true' : 'false'}
+          disabled={!online || control.busy || (!held && !canTakeOver)}
+          className="flex-none px-3 pointer-coarse:h-11 pointer-coarse:px-4"
+          onClick={held ? control.giveBack : control.take}
+        >
+          {held ? t('交还') : t('接管')}
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * Coordinator's browser in the 电脑 tab's screen frame (plan S7): a 16:10 sheet inside the drawer sheet, the same box
+ * as a desktop frame, holding the tab strip, the toolbar and the live page letterboxed under them.
+ */
+export function BrowserPane({ pane }: { pane: BrowserPaneState }) {
+  const { t } = useI18n();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { teamId, computer, control, canTakeOver, online, setStatus } = pane;
+  const [url, setUrl] = useState<string | null>(null);
+  const [tabs, setTabs] = useState<BrowserTab[]>([]);
+  const [editingUrl, setEditingUrl] = useState(false);
+  const [draftUrl, setDraftUrl] = useState('');
+  const wantsTakeOver = takeOverRequested(location.state);
+
+  useEffect(() => {
+    if (!wantsTakeOver || computer === null) return;
+    navigate(
+      { pathname: location.pathname, search: location.search },
+      { replace: true, state: null },
+    );
+    if (canTakeOver) control.take();
+  });
+
   const host = hostOf(url);
   const secure = url?.startsWith('https://') === true;
   const runAction = (action: Parameters<typeof sendBrowserAction>[2]) => {
@@ -313,228 +376,188 @@ export function BrowserPane() {
 
   if (computer === null) return null;
   return (
-    <>
-      <div
-        data-testid="browser-pane-frame"
-        className="flex min-w-0 flex-none flex-col overflow-hidden rounded-(--radius-sheet) bg-background p-1 shadow-(--sheet-edge)"
-      >
-        {tabs.length > 1 && (
-          <div
-            role="tablist"
-            aria-label={t('浏览器标签页')}
-            data-testid="browser-pane-tabs"
-            className="flex h-9 flex-none items-center gap-1 overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {tabs.map((tab) => (
-              <div
-                key={tab.id}
-                role="presentation"
-                className="group/btab relative flex max-w-40 min-w-24 flex-none items-center"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab.active}
-                  data-testid={`browser-tab-${tab.id}`}
-                  onClick={() => runAction({ action: 'tab_select', target: tab.id })}
-                  className={cn(
-                    'flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-(--radius-control) border-0 px-2 pr-6 text-left text-caption',
-                    tab.active
-                      ? 'bg-(--select-fill) font-medium text-foreground shadow-(--select-edge)'
-                      : 'bg-transparent text-content-secondary hover:text-foreground',
-                  )}
-                >
-                  <Globe className="size-3.5 flex-none text-content-secondary" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{tab.title}</span>
-                </button>
-                <IconTooltip
-                  label={t('关闭标签页')}
-                  side="bottom"
-                  trigger={
-                    <button
-                      type="button"
-                      aria-label={t('关闭标签页')}
-                      data-testid={`browser-tab-close-${tab.id}`}
-                      onClick={() => runAction({ action: 'tab_close', target: tab.id })}
-                      className="icon-plate absolute top-1/2 right-1 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-(--cds-radius-md) border-0 bg-transparent p-0 text-content-secondary opacity-0 group-hover/btab:opacity-100 hover:text-foreground focus-visible:opacity-100"
-                    />
-                  }
-                >
-                  <X className="size-3" aria-hidden />
-                </IconTooltip>
-              </div>
-            ))}
-            <IconTooltip
-              label={t('新建标签页')}
-              side="bottom"
-              trigger={
-                <button
-                  type="button"
-                  data-testid="browser-new-tab"
-                  aria-label={t('新建标签页')}
-                  onClick={() => runAction({ action: 'tab_new' })}
-                  className={TOOLBAR_ICON_BTN}
-                />
-              }
-            >
-              <Plus className="size-4" aria-hidden />
-            </IconTooltip>
-          </div>
-        )}
-        <form
-          data-testid="browser-pane-toolbar"
-          className="flex h-9.5 flex-none items-center gap-1 px-1 py-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const target = normalizeNavUrl(draftUrl);
-            if (target !== '') runAction({ action: 'open', url: target });
-            setEditingUrl(false);
-            (event.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur();
-          }}
-        >
-          <IconTooltip
-            label={t('后退')}
-            side="bottom"
-            trigger={
-              <button
-                type="button"
-                data-testid="browser-back"
-                disabled={!online}
-                aria-label={t('后退')}
-                onClick={() => runAction({ action: 'back' })}
-                className={TOOLBAR_ICON_BTN}
-              />
-            }
-          >
-            <ArrowLeft className="size-4" aria-hidden />
-          </IconTooltip>
-          <IconTooltip
-            label={t('前进')}
-            side="bottom"
-            trigger={
-              <button
-                type="button"
-                data-testid="browser-forward"
-                disabled={!online}
-                aria-label={t('前进')}
-                onClick={() => runAction({ action: 'forward' })}
-                className={TOOLBAR_ICON_BTN}
-              />
-            }
-          >
-            <ArrowRight className="size-4" aria-hidden />
-          </IconTooltip>
-          <IconTooltip
-            label={t('刷新')}
-            side="bottom"
-            trigger={
-              <button
-                type="button"
-                data-testid="browser-reload"
-                disabled={!online}
-                aria-label={t('刷新')}
-                onClick={() => runAction({ action: 'reload' })}
-                className={TOOLBAR_ICON_BTN}
-              />
-            }
-          >
-            <RotateCw className="size-3.5" aria-hidden />
-          </IconTooltip>
-          <label
-            data-testid="browser-pane-url"
-            title={url ?? undefined}
-            className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-(--radius-button) bg-(--select-fill) px-2.5 shadow-(--select-edge) focus-within:ring-1 focus-within:ring-(--focus-ring)"
-          >
-            {secure && !editingUrl ? (
-              <Lock aria-hidden className="size-3 flex-none text-content-secondary" />
-            ) : (
-              <Search aria-hidden className="size-3 flex-none text-content-secondary" />
-            )}
-            <input
-              data-testid="browser-address-input"
-              aria-label={t('搜索或输入网址')}
-              spellCheck={false}
-              autoComplete="off"
-              value={editingUrl ? draftUrl : host === null ? '' : truncateMiddle(host, 60)}
-              placeholder={t('搜索或输入网址')}
-              onChange={(event) => setDraftUrl(event.target.value)}
-              onFocus={(event) => {
-                setDraftUrl(url ?? '');
-                setEditingUrl(true);
-                const field = event.target;
-                queueMicrotask(() => field.select());
-              }}
-              onBlur={() => setEditingUrl(false)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  setEditingUrl(false);
-                  event.currentTarget.blur();
-                }
-              }}
-              className="h-full min-w-0 flex-1 truncate border-0 bg-transparent text-ui text-foreground outline-none placeholder:text-content-secondary"
-            />
-          </label>
-          <span className="max-w-32 truncate px-1 text-ui text-content-secondary">
-            {computer.machine.name}
-          </span>
-        </form>
+    <div
+      data-testid="browser-pane-frame"
+      className="flex aspect-[16/10] w-full min-w-0 flex-none flex-col overflow-hidden rounded-(--radius-sheet) bg-background p-1 shadow-(--sheet-edge)"
+    >
+      {tabs.length > 1 && (
         <div
-          data-testid="browser-pane-page"
-          className="flex aspect-[16/10] w-full flex-none overflow-hidden rounded-(--radius-tile) bg-(--screen-letterbox)"
+          role="tablist"
+          aria-label={t('浏览器标签页')}
+          data-testid="browser-pane-tabs"
+          className="flex h-9 flex-none items-center gap-1 overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {teamId !== undefined && (
-            <BrowserLiveView
-              key={computer.id}
-              teamId={teamId}
-              computer={computer}
-              leaseId={online ? control.leaseId : null}
-              onStatus={setStatus}
-              onUrl={setUrl}
-              onTabs={setTabs}
-              onInput={control.touched}
-            />
-          )}
+          {tabs.map((tab) => (
+            <div
+              key={tab.id}
+              role="presentation"
+              className="group/btab relative flex max-w-40 min-w-24 flex-none items-center"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab.active}
+                data-testid={`browser-tab-${tab.id}`}
+                onClick={() => runAction({ action: 'tab_select', target: tab.id })}
+                className={cn(
+                  'flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-(--radius-control) border-0 px-2 pr-6 text-left text-caption',
+                  tab.active
+                    ? 'bg-(--select-fill) font-medium text-foreground shadow-(--select-edge)'
+                    : 'bg-transparent text-content-secondary hover:text-foreground',
+                )}
+              >
+                <Globe className="size-3.5 flex-none text-content-secondary" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{tab.title}</span>
+              </button>
+              <IconTooltip
+                label={t('关闭标签页')}
+                side="bottom"
+                trigger={
+                  <button
+                    type="button"
+                    aria-label={t('关闭标签页')}
+                    data-testid={`browser-tab-close-${tab.id}`}
+                    onClick={() => runAction({ action: 'tab_close', target: tab.id })}
+                    className="icon-plate absolute top-1/2 right-1 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-(--cds-radius-md) border-0 bg-transparent p-0 text-content-secondary opacity-0 group-hover/btab:opacity-100 hover:text-foreground focus-visible:opacity-100"
+                  />
+                }
+              >
+                <X className="size-3" aria-hidden />
+              </IconTooltip>
+            </div>
+          ))}
+          <IconTooltip
+            label={t('新建标签页')}
+            side="bottom"
+            trigger={
+              <button
+                type="button"
+                data-testid="browser-new-tab"
+                aria-label={t('新建标签页')}
+                onClick={() => runAction({ action: 'tab_new' })}
+                className={TOOLBAR_ICON_BTN}
+              />
+            }
+          >
+            <Plus className="size-4" aria-hidden />
+          </IconTooltip>
         </div>
-      </div>
-      <div
-        data-testid="browser-pane-strip"
-        data-held={held ? 'true' : 'false'}
-        className="flex min-h-11 flex-none flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pl-3"
+      )}
+      <form
+        data-testid="browser-pane-toolbar"
+        className="flex h-9.5 flex-none items-center gap-1 px-1 py-1"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const target = normalizeNavUrl(draftUrl);
+          if (target !== '') runAction({ action: 'open', url: target });
+          setEditingUrl(false);
+          (event.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur();
+        }}
       >
-        {waiting && online && (
-          <span
-            aria-hidden="true"
-            data-slot="needs-you-dot"
-            className="size-1.5 flex-none rounded-full bg-(--card-button)"
+        <IconTooltip
+          label={t('后退')}
+          side="bottom"
+          trigger={
+            <button
+              type="button"
+              data-testid="browser-back"
+              disabled={!online}
+              aria-label={t('后退')}
+              onClick={() => runAction({ action: 'back' })}
+              className={TOOLBAR_ICON_BTN}
+            />
+          }
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+        </IconTooltip>
+        <IconTooltip
+          label={t('前进')}
+          side="bottom"
+          trigger={
+            <button
+              type="button"
+              data-testid="browser-forward"
+              disabled={!online}
+              aria-label={t('前进')}
+              onClick={() => runAction({ action: 'forward' })}
+              className={TOOLBAR_ICON_BTN}
+            />
+          }
+        >
+          <ArrowRight className="size-4" aria-hidden />
+        </IconTooltip>
+        <IconTooltip
+          label={t('刷新')}
+          side="bottom"
+          trigger={
+            <button
+              type="button"
+              data-testid="browser-reload"
+              disabled={!online}
+              aria-label={t('刷新')}
+              onClick={() => runAction({ action: 'reload' })}
+              className={TOOLBAR_ICON_BTN}
+            />
+          }
+        >
+          <RotateCw className="size-3.5" aria-hidden />
+        </IconTooltip>
+        <label
+          data-testid="browser-pane-url"
+          title={url ?? undefined}
+          className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-(--radius-button) bg-(--select-fill) px-2.5 shadow-(--select-edge) focus-within:ring-1 focus-within:ring-(--focus-ring)"
+        >
+          {secure && !editingUrl ? (
+            <Lock aria-hidden className="size-3 flex-none text-content-secondary" />
+          ) : (
+            <Search aria-hidden className="size-3 flex-none text-content-secondary" />
+          )}
+          <input
+            data-testid="browser-address-input"
+            aria-label={t('搜索或输入网址')}
+            spellCheck={false}
+            autoComplete="off"
+            value={editingUrl ? draftUrl : host === null ? '' : truncateMiddle(host, 60)}
+            placeholder={t('搜索或输入网址')}
+            onChange={(event) => setDraftUrl(event.target.value)}
+            onFocus={(event) => {
+              setDraftUrl(url ?? '');
+              setEditingUrl(true);
+              const field = event.target;
+              queueMicrotask(() => field.select());
+            }}
+            onBlur={() => setEditingUrl(false)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setEditingUrl(false);
+                event.currentTarget.blur();
+              }
+            }}
+            className="h-full min-w-0 flex-1 truncate border-0 bg-transparent text-ui text-foreground outline-none placeholder:text-content-secondary"
+          />
+        </label>
+        <span className="max-w-32 truncate px-1 text-ui text-content-secondary">
+          {computer.machine.name}
+        </span>
+      </form>
+      <div
+        data-testid="browser-pane-page"
+        className="flex min-h-0 w-full flex-1 overflow-hidden rounded-(--radius-tile) bg-(--screen-letterbox)"
+      >
+        {teamId !== undefined && (
+          <BrowserLiveView
+            key={computer.id}
+            teamId={teamId}
+            computer={computer}
+            leaseId={online ? control.leaseId : null}
+            onStatus={setStatus}
+            onUrl={setUrl}
+            onTabs={setTabs}
+            onInput={control.touched}
           />
         )}
-        <span
-          data-testid="browser-pane-status"
-          className="min-w-0 flex-1 truncate text-ui text-content-secondary"
-        >
-          {statusLine}
-        </span>
-        {!canTakeOver && online && !held && !closed && (
-          <span className="basis-full text-ui text-content-secondary">
-            {t('在桌面端或更宽的窗口里接管')}
-          </span>
-        )}
-        {(held || (!closed && canTakeOver) || !online) && (
-          <Button
-            type="button"
-            size="sm"
-            variant={held || waiting ? 'primary' : 'secondary'}
-            data-testid="browser-pane-control"
-            data-held={held ? 'true' : 'false'}
-            disabled={!online || control.busy || (!held && !canTakeOver)}
-            className="flex-none px-3 pointer-coarse:h-11 pointer-coarse:px-4"
-            onClick={held ? control.giveBack : control.take}
-          >
-            {held ? t('交还') : t('接管')}
-          </Button>
-        )}
       </div>
-    </>
+    </div>
   );
 }

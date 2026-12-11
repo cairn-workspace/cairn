@@ -22,7 +22,7 @@ import { useI18n } from '../i18n/provider.js';
 import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
 import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
-import { BrowserPane, useAgentBrowser } from './browser-pane.js';
+import { BrowserControls, BrowserPane, useBrowserPane } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
 import {
   DesktopSetup,
@@ -170,7 +170,8 @@ const LINE_INK: Record<CardLine['kind'], string> = {
   quiet: 'text-content-secondary',
 };
 
-// The selected runner's one-line status under its frame: who is using it, a login it waits on, or a failure.
+// The selected runner's one-line status in the control row above its frame: who is using it, a login it waits on, or a
+// failure.
 function RunnerLine({
   machine,
   computer,
@@ -269,8 +270,9 @@ function useHere(
 const SCREEN_FRAME_BASE =
   'relative flex aspect-[16/10] w-full flex-none flex-col items-center justify-center gap-2 rounded-(--radius-sheet) bg-background px-6 text-center shadow-(--sheet-edge)';
 const SCREEN_FRAME = cn(SCREEN_FRAME_BASE, 'overflow-hidden');
-// A desktop fix holds 16:10 too, but a long install command may need more: the frame clips nothing and grows instead.
-const SETUP_FRAME = cn(SCREEN_FRAME_BASE, 'py-4');
+// A desktop fix holds the same 16:10 box, so the runner list never moves; what does not fit (an open 详情, a long
+// command in a narrow drawer) scrolls inside it, centred while it fits.
+const SETUP_FRAME = cn(SCREEN_FRAME_BASE, 'justify-start overflow-y-auto py-3');
 
 // What a runner is, for its empty frame: this computer, the Coordinator's runner, else an online runner (an offline
 // one draws its own frame; a runner with the Coordinator's browser says so with its 桌面/浏览器 switch).
@@ -432,7 +434,8 @@ export function ComputersTab({
   const auth = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const computersQ = useComputers(teamId, live && !auth.gateOpen, COMPUTERS_TAB_REFRESH_MS);
-  const agentBrowser = useAgentBrowser();
+  const browserPane = useBrowserPane();
+  const agentBrowser = browserPane.computer;
   const here = useHere(machines, COMPUTERS_TAB_REFRESH_MS);
   const hereKey = here.key;
   const [waking, setWaking] = useState<string | null>(null);
@@ -528,19 +531,6 @@ export function ComputersTab({
             >
               {caption}
             </span>
-            {browser !== null && (
-              <span data-testid="computer-view" className="flex flex-none">
-                <SegmentedTabs
-                  value={view}
-                  label={t('桌面或浏览器')}
-                  onChange={pickView}
-                  options={[
-                    { value: 'desktop', label: t('桌面'), testId: 'computer-view-desktop' },
-                    { value: 'browser', label: t('浏览器'), testId: 'computer-view-browser' },
-                  ]}
-                />
-              </span>
-            )}
             {state === 'browser' && (
               <IconTooltip
                 label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
@@ -572,8 +562,60 @@ export function ComputersTab({
               onTerminal={() => setTerminalFor(terminalOpen ? null : key)}
             />
           </figcaption>
+          <div
+            data-testid="computer-controls"
+            className="flex h-11 flex-none items-center gap-3 pl-3 pointer-coarse:h-12"
+          >
+            {browser !== null && (
+              <span data-testid="computer-view" className="flex flex-none">
+                <SegmentedTabs
+                  value={view}
+                  label={t('桌面或浏览器')}
+                  onChange={pickView}
+                  options={[
+                    { value: 'desktop', label: t('桌面'), testId: 'computer-view-desktop' },
+                    { value: 'browser', label: t('浏览器'), testId: 'computer-view-browser' },
+                  ]}
+                />
+              </span>
+            )}
+            {state === 'browser' ? (
+              <BrowserControls pane={browserPane} />
+            ) : (
+              <>
+                {takeover && (state === 'live' || screen.held || control.failed) ? (
+                  <span className="min-w-0 flex-1 truncate text-ui text-content-secondary">
+                    {screenControlStatus(control, screen.held, t)}
+                  </span>
+                ) : (
+                  <span className="flex min-w-0 flex-1">
+                    {state !== 'offline' && (
+                      <RunnerLine
+                        machine={selected}
+                        computer={computer}
+                        controlFailed={control.failed}
+                        className="px-0"
+                      />
+                    )}
+                  </span>
+                )}
+                {takeover && (
+                  <Button
+                    variant={screen.held ? 'primary' : 'secondary'}
+                    size="sm"
+                    data-testid="machine-take-over"
+                    disabled={control.busy}
+                    className="flex-none px-3 pointer-coarse:h-11"
+                    onClick={() => screen.want(!screen.held)}
+                  >
+                    {screen.held ? t('交还') : t('接管')}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
           {state === 'browser' ? (
-            <BrowserPane />
+            <BrowserPane pane={browserPane} />
           ) : (
             <ScreenFrame
               state={state}
@@ -583,40 +625,6 @@ export function ComputersTab({
               fixture={fixture}
               onWake={() => setWaking(key)}
             />
-          )}
-          {takeover && (
-            <div
-              data-testid="computer-screen-strip"
-              className="flex min-h-11 items-center gap-3 pl-3"
-            >
-              {state === 'live' || screen.held || control.failed ? (
-                <span className="min-w-0 flex-1 truncate text-ui text-content-secondary">
-                  {screenControlStatus(control, screen.held, t)}
-                </span>
-              ) : (
-                <span className="flex min-w-0 flex-1">
-                  <RunnerLine
-                    machine={selected}
-                    computer={computer}
-                    controlFailed={control.failed}
-                    className="px-0"
-                  />
-                </span>
-              )}
-              <Button
-                variant={screen.held ? 'primary' : 'secondary'}
-                size="sm"
-                data-testid="machine-take-over"
-                disabled={control.busy}
-                className="flex-none px-3 pointer-coarse:h-11"
-                onClick={() => screen.want(!screen.held)}
-              >
-                {screen.held ? t('交还') : t('接管')}
-              </Button>
-            </div>
-          )}
-          {!takeover && state !== 'browser' && state !== 'offline' && (
-            <RunnerLine machine={selected} computer={computer} controlFailed={control.failed} />
           )}
         </figure>
         {terminalOpen && (
