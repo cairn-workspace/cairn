@@ -33,7 +33,7 @@ import { nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
 import { attachOarCoordinatorFile } from './agent-attachments.js';
-import { pinAgentBrowserComputer } from './agent-browser-computer.js';
+import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-browser-computer.js';
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopOarWorker } from './build-stop.js';
 import { addChiefWatch } from './chief.js';
@@ -558,6 +558,26 @@ function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefinition[] 
   });
 }
 
+function resolveCoordinatorBrowserActivityTitle(deps: CoordinatorMcpDeps): string | null {
+  const prompt = deps.turnPrompt?.() ?? null;
+  if (prompt !== null) {
+    const body = prompt
+      .replace(/^\[(?:worker_completion|ask_user_followup|automation_wake)\]\r?\n/, '')
+      .trim();
+    const derived = derivePlaceholderTitle(body);
+    if (derived !== '') return derived;
+  }
+  if (deps.threadId) {
+    const row = deps.db
+      .select({ title: chiefThread.title })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, deps.threadId), eq(chiefThread.teamId, deps.teamId)))
+      .get();
+    if (row?.title) return row.title;
+  }
+  return PLACEHOLDER_TITLE_FALLBACK;
+}
+
 function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   return machineToolMounts(deps.db, deps.teamId).map(({ tool, machines }) => {
     const machineLines = machines
@@ -582,20 +602,39 @@ function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
         const target = resolveMachineToolMachine(deps.db, deps.teamId, machineName);
         const chiefId =
           deps.user !== undefined ? chiefIdFormat(deps.user.id, deps.teamId) : undefined;
-        if (tool.name.startsWith('browser_') && deps.user !== undefined && target !== undefined) {
-          pinAgentBrowserComputer(deps.db, deps.teamId, chiefId ?? '', target.id);
-        }
-        return callMachineTool(
-          { db: deps.db, machineHub: deps.machineHub },
-          {
+        const scopeKey =
+          chiefId !== undefined ? `browser:${chiefId}` : `browser:session-${deps.sessionId}`;
+        let endBrowserActivity: (() => void) | undefined;
+        if (tool.name.startsWith('browser_') && target !== undefined) {
+          if (deps.user !== undefined) {
+            pinAgentBrowserComputer(deps.db, deps.teamId, chiefId ?? '', target.id);
+          }
+          endBrowserActivity = beginAgentBrowserActivity({
+            db: deps.db,
+            hub: deps.hub,
             teamId: deps.teamId,
-            machine: machineName,
-            tool: tool.name,
-            args: toolArgs,
-            scopeKey:
-              chiefId !== undefined ? `browser:${chiefId}` : `browser:session-${deps.sessionId}`,
-          },
-        );
+            scopeKey,
+            machineId: target.id,
+            title: resolveCoordinatorBrowserActivityTitle(deps),
+            todoId: null,
+            threadId: deps.threadId ?? null,
+          });
+        }
+        try {
+          const outcome = await callMachineTool(
+            { db: deps.db, machineHub: deps.machineHub },
+            {
+              teamId: deps.teamId,
+              machine: machineName,
+              tool: tool.name,
+              args: toolArgs,
+              scopeKey,
+            },
+          );
+          return outcome;
+        } finally {
+          endBrowserActivity?.();
+        }
       },
     };
   });

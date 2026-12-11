@@ -1,7 +1,9 @@
+import type { ComputerActivity } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computer, machine } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import type { TeamStreamHub } from './events.js';
 
 type ComputerRow = typeof computer.$inferSelect;
 
@@ -12,6 +14,41 @@ const HANDOFF_CLEARED = {
 } as const;
 
 export const AGENT_BROWSER_PROVIDER_REF = 'agent-browser';
+export const BROWSER_ACTIVITY_IDLE_MS = 30_000;
+
+interface BrowserActivityEntry {
+  machineId: string;
+  teamId: string;
+  activeCalls: number;
+  idleUntil: number;
+  title: string | null;
+  todoId: string | null;
+  threadId: string | null;
+  at: number;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+const browserActivityByDb = new WeakMap<Pick<Db, 'select'>, Map<string, BrowserActivityEntry>>();
+
+function activityStoreOf(db: Pick<Db, 'select'>): Map<string, BrowserActivityEntry> {
+  let store = browserActivityByDb.get(db);
+  if (store === undefined) {
+    store = new Map();
+    browserActivityByDb.set(db, store);
+  }
+  return store;
+}
+
+function isEntryInUse(entry: BrowserActivityEntry, now: number): boolean {
+  return entry.activeCalls > 0 || now < entry.idleUntil;
+}
+
+function publishComputerState(
+  hub: Pick<TeamStreamHub, 'publish'> | undefined,
+  teamId: string,
+): void {
+  hub?.publish(teamId, () => ({ type: 'computer.state' }));
+}
 
 export function agentBrowserScopeKey(chiefId: string): string {
   return `browser:${chiefId}`;
@@ -39,6 +76,103 @@ export function canStreamAgentBrowser(db: Pick<Db, 'select'>, machineId: string)
         (tool) => tool.name === 'browser_navigate' && tool.ready,
       ) === true
   );
+}
+
+export function readAgentBrowserActivity(
+  db: Pick<Db, 'select'>,
+  scopeKey: string,
+  machineId: string,
+  now: number = nowMs(),
+): ComputerActivity | null {
+  const entry = browserActivityByDb.get(db)?.get(scopeKey);
+  if (entry === undefined || entry.machineId !== machineId) return null;
+  return {
+    inUse: isEntryInUse(entry, now),
+    title: entry.title,
+    todoId: entry.todoId,
+    threadId: entry.threadId,
+    at: entry.at,
+  };
+}
+
+export function beginAgentBrowserActivity(input: {
+  readonly db: Pick<Db, 'select'>;
+  readonly hub?: Pick<TeamStreamHub, 'publish'> | undefined;
+  readonly teamId: string;
+  readonly scopeKey: string;
+  readonly machineId: string;
+  readonly title: string | null;
+  readonly todoId?: string | null | undefined;
+  readonly threadId?: string | null | undefined;
+  readonly idleMs?: number | undefined;
+}): () => void {
+  const idleMs = input.idleMs ?? BROWSER_ACTIVITY_IDLE_MS;
+  const now = nowMs();
+  const store = activityStoreOf(input.db);
+  const prev = store.get(input.scopeKey);
+  if (prev?.timer !== null && prev?.timer !== undefined) {
+    clearTimeout(prev.timer);
+    prev.timer = null;
+  }
+  const sameMachine = prev !== undefined && prev.machineId === input.machineId;
+  const wasInUse = sameMachine && isEntryInUse(prev, now);
+  const prevTeamId = prev?.teamId;
+  const entry: BrowserActivityEntry =
+    prev !== undefined && sameMachine
+      ? prev
+      : {
+          machineId: input.machineId,
+          teamId: input.teamId,
+          activeCalls: 0,
+          idleUntil: 0,
+          title: null,
+          todoId: null,
+          threadId: null,
+          at: now,
+          timer: null,
+        };
+  entry.machineId = input.machineId;
+  entry.teamId = input.teamId;
+  entry.activeCalls += 1;
+  entry.idleUntil = now + idleMs;
+  entry.title = input.title ?? entry.title;
+  entry.todoId = input.todoId ?? null;
+  entry.threadId = input.threadId ?? null;
+  entry.at = now;
+  store.set(input.scopeKey, entry);
+
+  if (!wasInUse) {
+    publishComputerState(input.hub, input.teamId);
+    if (prevTeamId !== undefined && prevTeamId !== input.teamId) {
+      publishComputerState(input.hub, prevTeamId);
+    }
+  }
+
+  let finished = false;
+  return () => {
+    if (finished) return;
+    finished = true;
+    const current = store.get(input.scopeKey);
+    if (current !== entry) return;
+    entry.activeCalls = Math.max(0, entry.activeCalls - 1);
+    const endedAt = nowMs();
+    entry.at = endedAt;
+    entry.idleUntil = endedAt + idleMs;
+    if (entry.activeCalls > 0) return;
+    if (entry.timer !== null) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+    }
+    const timer = setTimeout(() => {
+      if (store.get(input.scopeKey) !== entry) return;
+      entry.timer = null;
+      if (entry.activeCalls === 0 && nowMs() >= entry.idleUntil) {
+        publishComputerState(input.hub, entry.teamId);
+      }
+    }, idleMs);
+    timer.unref?.();
+    entry.timer = timer;
+  };
 }
 
 export function pinAgentBrowserComputer(

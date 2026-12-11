@@ -13,6 +13,7 @@ import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError } from './lib/errors.js';
 import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { zodJson } from './routes-helpers.js';
+import { readAgentBrowserActivity } from './services/agent-browser-computer.js';
 import { browserScreensOf } from './services/browser-screen.js';
 
 const leaseIdBodySchema = computerControlLeaseSchema.pick({ leaseId: true }).strict();
@@ -52,7 +53,10 @@ export function createBrowserRoutes(ctx: AppContext) {
           online: machineRow.online,
           capabilities: machineRow.capabilities,
         },
-        activity: null,
+        activity:
+          row.kind === 'browser'
+            ? readAgentBrowserActivity(ctx.db, row.scopeKey, row.machineId)
+            : null,
       }));
       return c.json({ computers });
     })
