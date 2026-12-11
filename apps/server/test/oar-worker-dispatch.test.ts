@@ -526,7 +526,7 @@ describe('OAR worker dispatch', () => {
     }
   });
 
-  test('owner dispatch without an online team runner creates no partial session', async () => {
+  test('owner dispatch without an online team runner parks the session offline', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const offlineId = insertMachine(s, { name: 'runner-offline' });
@@ -539,10 +539,10 @@ describe('OAR worker dispatch', () => {
       },
       body: JSON.stringify({ prompt: 'Inspect the repository', cwd: '/tmp/project' }),
     });
-    expect(response.status).toBe(409);
-    expect(
-      s.db.select().from(sessionTable).where(eq(sessionTable.teamId, s.team.id)).all(),
-    ).toEqual([]);
+    expect(response.status).toBe(200);
+    const rows = s.db.select().from(sessionTable).where(eq(sessionTable.teamId, s.team.id)).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'parked_offline', machineId: null });
   });
 
   test('automatic runner choice cannot select a foreign team machine', async () => {
@@ -568,20 +568,24 @@ describe('OAR worker dispatch', () => {
         },
         body: JSON.stringify({ prompt: 'Inspect the repository', cwd: '/tmp/project' }),
       });
-      expect(automatic.status).toBe(409);
+      expect(automatic.status).toBe(200);
+      const parkedRows = s.db
+        .select()
+        .from(sessionTable)
+        .where(eq(sessionTable.teamId, s.team.id))
+        .all();
+      expect(parkedRows).toHaveLength(1);
+      expect(parkedRows[0]).toMatchObject({ status: 'parked_offline', machineId: null });
 
       const explicit = await ownerDispatch(s, foreignId);
       expect(explicit.status).toBe(404);
-      expect(
-        s.db.select().from(sessionTable).where(eq(sessionTable.teamId, s.team.id)).all(),
-      ).toEqual([]);
       expect(events).toEqual([]);
     } finally {
       release();
     }
   });
 
-  test('a dispatched worker session is failed when its runner disconnects before ack', async () => {
+  test('a dispatched worker session stays opening for reconnect reconciliation when its runner disconnects before ack', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'runner-one' });
@@ -600,9 +604,9 @@ describe('OAR worker dispatch', () => {
     expect(row).toMatchObject({
       id: dispatched.session.id,
       machineId,
-      status: 'failed',
+      status: 'opening',
+      closedAt: null,
     });
-    expect(row?.closedAt).toEqual(expect.any(Number));
   });
 
   test('an opening worker session past the opening timeout fails on the next owner read', async () => {
@@ -716,7 +720,7 @@ describe('OAR worker dispatch', () => {
     expect(row?.closedAt).toBeNull();
   });
 
-  test('disconnect reconciles an opening worker session before any owner route lazily initializes the store', async () => {
+  test('disconnect keeps an opening worker session opening until timeout or presence reconciliation even before any owner route lazily initializes the store', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'runner-one' });
@@ -736,8 +740,7 @@ describe('OAR worker dispatch', () => {
     release();
 
     const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, created.id)).all()[0];
-    expect(row).toMatchObject({ id: created.id, machineId, status: 'failed' });
-    expect(row?.closedAt).toEqual(expect.any(Number));
+    expect(row).toMatchObject({ id: created.id, machineId, status: 'opening', closedAt: null });
   });
 
   test('allows a paired device caller on dispatch, input, session read, and records routes', async () => {
@@ -872,7 +875,7 @@ describe('OAR worker dispatch', () => {
     }
   });
 
-  test('dispatchOarWorker sends workspace without cwd for local project, neither for non-local projects, and ignores a caller directory', async () => {
+  test('dispatchOarWorker sends workspace without cwd for local and github projects, neither for plain no-repo projects, refuses unusable repo projects, and ignores a caller directory', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'runner-ws-1' });
@@ -882,6 +885,9 @@ describe('OAR worker dispatch', () => {
     });
     const localProjectId = 'proj-local-ws-1';
     const githubProjectId = 'proj-gh-ws-1';
+    const plainProjectId = 'proj-plain-ws-1';
+    const brokenLocalProjectId = 'proj-broken-local-ws-1';
+    const brokenGithubProjectId = 'proj-broken-gh-ws-1';
     s.db
       .insert(projectTable)
       .values([
@@ -900,13 +906,37 @@ describe('OAR worker dispatch', () => {
           repoKind: 'github',
           githubRepo: 'acme/app',
           localPath: null,
+          baseBranch: 'release',
+        },
+        {
+          id: plainProjectId,
+          teamId: s.team.id,
+          name: 'Plain Research Project',
+          repoKind: null,
+          githubRepo: null,
+          localPath: null,
+        },
+        {
+          id: brokenLocalProjectId,
+          teamId: s.team.id,
+          name: 'Broken Local Repo',
+          repoKind: 'local',
+          localPath: null,
+        },
+        {
+          id: brokenGithubProjectId,
+          teamId: s.team.id,
+          name: 'Broken GitHub Repo',
+          repoKind: 'github',
+          githubRepo: null,
+          localPath: null,
         },
       ])
       .run();
 
     try {
       const deps = oarWorkerDispatchOf(s.ctx);
-      // 1. Local project + no cwd -> workspace, no cwd
+      // 1. Local project + no cwd -> local workspace, no cwd
       const localRes = await dispatchOarWorker(deps, {
         machineId,
         projectId: localProjectId,
@@ -934,19 +964,66 @@ describe('OAR worker dispatch', () => {
         baseBranch: 'main',
       });
 
-      // 2. Non-local project + no cwd -> neither cwd nor workspace
-      await dispatchOarWorker(deps, {
+      // 2. GitHub project without localPath -> github workspace derived via projectRepoRef, no cwd
+      const ghRes = await dispatchOarWorker(deps, {
         machineId,
         projectId: githubProjectId,
-        prompt: 'Research task without local repo',
+        prompt: 'Implement feature on github branch',
         clientMessageId: 'ws-gh-1',
       });
       const ghEvent = events.at(-1);
-      expect(ghEvent?.type).toBe('oar.worker');
+      expect(ghEvent).toMatchObject({
+        type: 'oar.worker',
+        sessionId: ghRes.workerSessionId,
+        workspace: {
+          repoKind: 'github',
+          projectId: githubProjectId,
+          cloneUrl: 'https://github.com/acme/app.git',
+          baseBranch: 'release',
+        },
+      });
       expect('cwd' in (ghEvent ?? {})).toBe(false);
-      expect('workspace' in (ghEvent ?? {})).toBe(false);
+      const ghMeta = oarStreamStoreOf(s.ctx).readSessionMetadata(ghRes.workerSessionId);
+      expect(ghMeta?.workspace).toEqual({
+        repoKind: 'github',
+        projectId: githubProjectId,
+        cloneUrl: 'https://github.com/acme/app.git',
+        baseBranch: 'release',
+      });
 
-      // 3. A caller-supplied directory is ignored; the local project still decides placement.
+      // 3. Plain no-repo project -> neither cwd nor workspace
+      await dispatchOarWorker(deps, {
+        machineId,
+        projectId: plainProjectId,
+        prompt: 'Research task without repo',
+        clientMessageId: 'ws-plain-1',
+      });
+      const plainEvent = events.at(-1);
+      expect(plainEvent?.type).toBe('oar.worker');
+      expect('cwd' in (plainEvent ?? {})).toBe(false);
+      expect('workspace' in (plainEvent ?? {})).toBe(false);
+
+      // 4. Repo-configured projects with missing/unusable repo config refuse instead of scratch-roaming
+      const sessionsBeforeRefusal = s.db.select().from(sessionTable).all().length;
+      await expect(
+        dispatchOarWorker(deps, {
+          machineId,
+          projectId: brokenLocalProjectId,
+          prompt: 'Should not drop into scratch',
+          clientMessageId: 'ws-broken-local-1',
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        dispatchOarWorker(deps, {
+          machineId,
+          projectId: brokenGithubProjectId,
+          prompt: 'Should not drop into scratch',
+          clientMessageId: 'ws-broken-gh-1',
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(s.db.select().from(sessionTable).all()).toHaveLength(sessionsBeforeRefusal);
+
+      // 5. A caller-supplied directory is ignored; the local project still decides placement.
       await dispatchOarWorker(deps, {
         machineId,
         projectId: localProjectId,
@@ -1169,6 +1246,64 @@ describe('OAR worker dispatch', () => {
         },
       });
       expect('cwd' in (handoffEvent ?? {})).toBe(false);
+
+      // 4. GitHub project without localPath gets the exact same Coordinator dispatch -> steer resume -> handoff path
+      const ghCoordProjectId = 'proj-coord-gh-1';
+      s.db
+        .insert(projectTable)
+        .values({
+          id: ghCoordProjectId,
+          teamId: s.team.id,
+          name: 'Coord GitHub Repo',
+          repoKind: 'github',
+          githubRepo: 'xiechimon/cairn',
+          localPath: null,
+        })
+        .run();
+      const ghDispatched = (await dispatchTool?.invoke({
+        prompt: 'Implement github branch task',
+        projectId: ghCoordProjectId,
+        clientMessageId: 'coord-ws-gh-1',
+      })) as { workerSessionId: string };
+      const ghDispatchEvent = events.at(-1);
+      expect(ghDispatchEvent).toMatchObject({
+        type: 'oar.worker',
+        sessionId: ghDispatched.workerSessionId,
+        workspace: {
+          repoKind: 'github',
+          projectId: ghCoordProjectId,
+          cloneUrl: 'https://github.com/xiechimon/cairn.git',
+          baseBranch: null,
+        },
+      });
+      expect('cwd' in (ghDispatchEvent ?? {})).toBe(false);
+
+      s.db
+        .update(projectTable)
+        .set({ githubRepo: 'xiechimon/cairn-moved' })
+        .where(eq(projectTable.id, ghCoordProjectId))
+        .run();
+      await store.updateSessionStatus({
+        sessionId: ghDispatched.workerSessionId,
+        status: 'completed',
+      });
+      const ghSteered = (await steerTool?.invoke({
+        sessionId: ghDispatched.workerSessionId,
+        text: 'List changed files',
+      })) as { mode: string; runEpoch: number };
+      expect(ghSteered.mode).toBe('followup_resume');
+      expect(ghSteered.runEpoch).toBe(2);
+      expect(events.at(-1)).toMatchObject({
+        type: 'oar.worker',
+        sessionId: ghDispatched.workerSessionId,
+        runEpoch: 2,
+        workspace: {
+          repoKind: 'github',
+          projectId: ghCoordProjectId,
+          cloneUrl: 'https://github.com/xiechimon/cairn.git',
+          baseBranch: null,
+        },
+      });
     } finally {
       release();
     }

@@ -475,13 +475,28 @@ export type AntigravityRemoteLoginFailReason = z.infer<
   typeof antigravityRemoteLoginFailReasonSchema
 >;
 
-export const oarWorkerWorkspaceSchema = z.object({
+export const oarWorkerLocalWorkspaceSchema = z.object({
   repoKind: z.literal('local'),
   projectId: recordId,
   localPath: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
   landingMode: projectLandingModeSchema.optional(),
 });
+export type OarWorkerLocalWorkspace = z.infer<typeof oarWorkerLocalWorkspaceSchema>;
+
+export const oarWorkerGithubWorkspaceSchema = z.object({
+  repoKind: z.literal('github'),
+  projectId: recordId,
+  cloneUrl: z.string().min(1).max(4096),
+  baseBranch: z.string().min(1).max(256).nullable().optional(),
+  landingMode: projectLandingModeSchema.optional(),
+});
+export type OarWorkerGithubWorkspace = z.infer<typeof oarWorkerGithubWorkspaceSchema>;
+
+export const oarWorkerWorkspaceSchema = z.discriminatedUnion('repoKind', [
+  oarWorkerLocalWorkspaceSchema,
+  oarWorkerGithubWorkspaceSchema,
+]);
 export type OarWorkerWorkspace = z.infer<typeof oarWorkerWorkspaceSchema>;
 
 export const machineOarWorkerEventSchema = z.object({

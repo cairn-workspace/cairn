@@ -63,6 +63,9 @@ const ENROLL_BACKOFF_BASE_MS = 1_000;
 const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
 const OFFLINE_REPORT_TIMEOUT_MS = 2_000;
 
+export const SCRATCH_NO_REPO_WORKER_NOTE =
+  'This workspace is an isolated scratch folder with no attached project git repository (.cairn-scratch-session). If the task asks you to modify, branch, commit, or push a project repository, state clearly that no usable repository is attached to this workspace and stop immediately — never search the host machine for other git checkouts or create worktrees or branches in external directories.';
+
 type MachineJson = NonNullable<ReturnType<typeof loadMachineJson>>;
 
 /** What this runner build says about itself on every presence. */
@@ -559,7 +562,8 @@ export async function connectOarMachineRunner(
       readonly cwd: string;
       readonly branch: string;
       readonly baseBranch: string;
-      readonly localPath: string;
+      readonly projectId: string;
+      readonly localPath?: string | undefined;
       readonly landingMode: 'branch' | 'main';
       readonly prompt: string;
       readonly commitIdentity: OarWorkerRunInput['commitIdentity'];
@@ -575,7 +579,8 @@ export async function connectOarMachineRunner(
         cwd: landing.cwd,
         branch: landing.branch,
         baseBranch: landing.baseBranch,
-        localPath: landing.localPath,
+        projectId: landing.projectId,
+        ...(landing.localPath !== undefined ? { localPath: landing.localPath } : {}),
         landingMode: landing.landingMode,
         sessionId: event.sessionId,
         prompt: landing.prompt,
@@ -615,13 +620,15 @@ export async function connectOarMachineRunner(
       let resolvedEvent: OarWorkerRunInput;
       if (workspace !== undefined) {
         try {
+          const isLocal = workspace.repoKind === 'local';
           const prepared = await workspaces.prepare({
             projectId: workspace.projectId,
             conversationId: event.sessionId,
-            cloneUrl: workspace.localPath,
-            repoKind: 'local',
+            cloneUrl: isLocal ? workspace.localPath : workspace.cloneUrl,
+            repoKind: workspace.repoKind,
             workspacesRoot: options.paths.workspacesDir,
             credentials: null,
+            ...(isLocal ? {} : { machineCredentialFallback: true }),
             baseBranch: workspace.baseBranch ?? null,
             branch: `cairn/task-${event.sessionId}`,
           });
@@ -630,8 +637,9 @@ export async function connectOarMachineRunner(
             cwd: prepared.cwd,
             branch: prepared.branch,
             baseBranch: prepared.defaultBranch,
-            localPath: workspace.localPath,
-            landingMode: workspace.landingMode ?? 'branch',
+            projectId: workspace.projectId,
+            ...(isLocal ? { localPath: workspace.localPath } : {}),
+            landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
             prompt: event.prompt,
             commitIdentity: event.commitIdentity,
           };
@@ -655,7 +663,7 @@ export async function connectOarMachineRunner(
             appendSystemPrompt: nextAppendSystemPrompt,
             worktreeBoundary: {
               worktreeCwd: prepared.cwd,
-              forbiddenRoots: [workspace.localPath],
+              ...(isLocal ? { forbiddenRoots: [workspace.localPath] } : {}),
             },
           };
         } catch (error) {
@@ -682,7 +690,11 @@ export async function connectOarMachineRunner(
         }
       } else {
         const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);
-        resolvedEvent = { ...eventWithoutWorkspace, cwd: sessionDir };
+        const appendSystemPrompt =
+          eventWithoutWorkspace.appendSystemPrompt === undefined
+            ? SCRATCH_NO_REPO_WORKER_NOTE
+            : `${eventWithoutWorkspace.appendSystemPrompt}\n\n${SCRATCH_NO_REPO_WORKER_NOTE}`;
+        resolvedEvent = { ...eventWithoutWorkspace, cwd: sessionDir, appendSystemPrompt };
       }
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {

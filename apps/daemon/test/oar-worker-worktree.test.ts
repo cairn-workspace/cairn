@@ -189,6 +189,7 @@ async function runFramesThroughRunner(
     },
   });
 
+  let nextExpectedSeq = opts.preexistingRecords;
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input.toString();
     if (url.includes('/api/machine/credential/')) {
@@ -202,7 +203,7 @@ async function runFramesThroughRunner(
     }
     if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/append')) {
       const appendBody = JSON.parse(String(init?.body ?? '{}')) as StreamAppendRequest;
-      const held = opts.preexistingRecords;
+      const held = nextExpectedSeq;
       const firstSeq = appendBody.records[0]?.oarSeq ?? 0;
       if (held !== undefined && firstSeq < held) {
         return new Response(
@@ -220,6 +221,9 @@ async function runFramesThroughRunner(
           }),
           { status: 409 },
         );
+      }
+      if (nextExpectedSeq !== undefined) {
+        nextExpectedSeq += appendBody.records.length;
       }
       appendBodies.push(appendBody);
       return new Response(
@@ -540,8 +544,9 @@ describe('OAR worker runner worktree preparation', () => {
     );
 
     const appended = appendBodies.flatMap((body) => body.records);
-    expect(appended).toHaveLength(1);
+    expect(appended).toHaveLength(2);
     expect(appended[0]?.oarSeq).toBe(4);
+    expect(appended[1]).toMatchObject({ oarSeq: 5, kind: 'error' });
     expect(gitReceiptOutputs(appendBodies)[0]).toMatchObject({
       reason: 'repo_missing',
       pushed: false,
@@ -855,6 +860,156 @@ describe('OAR worker runner worktree preparation', () => {
     const scratchDir = join(workspacesRoot, sessionId);
     expect(receivedEvents[0]?.cwd).toBe(scratchDir);
     expect(resolvedCwd).toBe(scratchDir);
+    expect(receivedEvents[0]?.appendSystemPrompt).toContain('.cairn-scratch-session');
+    expect(receivedEvents[0]?.appendSystemPrompt).toContain('no usable repository');
     expect(gitReceiptOutputs(appendBodies)).toEqual([]);
+  });
+
+  test('prepares github workspaces on cairn/task-<sessionId>, pushes distinct task branches without force to the remote, records git receipts, and refuses unreachable remotes without falling back to scratch', async () => {
+    const bareRemoteDir = join(tmpRoot, 'github-mirror.git');
+    await runGit(['clone', '--bare', localRepoDir, bareRemoteDir]);
+    await runGit(['config', 'daemon.receivepack', 'true'], { cwd: bareRemoteDir });
+
+    const sessionGhA = '01a0b880-bbbb-7000-8000-000000000011';
+    const sessionGhB = '01a0b880-cccc-7000-8000-000000000012';
+    const branchA = `cairn/task-${sessionGhA}`;
+    const branchB = `cairn/task-${sessionGhB}`;
+
+    const { appendBodies, statusBodies, receivedEvents } = await runFramesThroughRunner(
+      [
+        {
+          type: 'oar.worker',
+          sessionId: sessionGhA,
+          runtime: 'pi',
+          prompt: 'Implement github feature A',
+          workspace: {
+            repoKind: 'github',
+            projectId: 'proj-gh-1',
+            cloneUrl: bareRemoteDir,
+            baseBranch: null,
+          },
+          runEpoch: 1,
+          clientMessageId: `cm-${sessionGhA}`,
+          commitIdentity: { name: 'Owner', email: 'cairn@localhost' },
+        },
+        {
+          type: 'oar.worker',
+          sessionId: sessionGhB,
+          runtime: 'pi',
+          prompt: 'Append note B to README',
+          workspace: {
+            repoKind: 'github',
+            projectId: 'proj-gh-1',
+            cloneUrl: bareRemoteDir,
+            baseBranch: 'main',
+          },
+          runEpoch: 1,
+          clientMessageId: `cm-${sessionGhB}`,
+          commitIdentity: { name: 'Owner', email: 'cairn@localhost' },
+        },
+      ],
+      {
+        expectInvocations: 2,
+        expectTerminalStatusCount: 2,
+        runSession: async (event, adapter) => {
+          const cwd = event.cwd as string;
+          if (event.sessionId === sessionGhA) {
+            writeFileSync(join(cwd, 'feature-a.ts'), 'export const a = 1;\n');
+          } else {
+            // Even if the worker switches to a custom local branch inside its worktree,
+            // HEAD is still pushed to cairn/task-<sessionId>.
+            await runGit(['checkout', '-b', 'cairn/task-custom-slug'], { cwd });
+            writeFileSync(join(cwd, 'README.md'), '# local project\nJourney note B\n');
+            await runGit(['add', 'README.md'], { cwd });
+            await runGit(['commit', '-m', 'note B'], { cwd, env: commitEnv(IDENTITY) });
+          }
+          await appendTerminalReceipt(adapter, event, 0);
+          await adapter.reportStatus({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+          });
+          return {
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+            unackedRecords: [],
+          };
+        },
+      },
+    );
+
+    expect(receivedEvents).toHaveLength(2);
+    for (const ev of receivedEvents) {
+      expect(existsSync(join(ev.cwd as string, '.git'))).toBe(true);
+      expect(existsSync(join(ev.cwd as string, '.cairn-scratch-session'))).toBe(false);
+      expect(ev.appendSystemPrompt).toContain(ev.cwd as string);
+      expect(ev.appendSystemPrompt).toContain(`cairn/task-${ev.sessionId}`);
+    }
+    expect(statusBodies).toContainEqual(
+      expect.objectContaining({ sessionId: sessionGhA, status: 'completed' }),
+    );
+    expect(statusBodies).toContainEqual(
+      expect.objectContaining({ sessionId: sessionGhB, status: 'completed' }),
+    );
+
+    const receipts = gitReceiptOutputs(appendBodies);
+    const receiptA = receipts.find((r) => r.branch === branchA);
+    const receiptB = receipts.find((r) => r.branch === branchB);
+    expect(receiptA).toMatchObject({
+      branch: branchA,
+      ahead: 1,
+      files: ['feature-a.ts'],
+      pushed: true,
+      reason: null,
+    });
+    expect(receiptB).toMatchObject({
+      branch: branchB,
+      ahead: 1,
+      files: ['README.md'],
+      pushed: true,
+      reason: null,
+    });
+    expect(receiptA?.headSha).not.toBe(receiptB?.headSha);
+
+    const mirrorShaA = (
+      await runGit(['rev-parse', `refs/heads/${branchA}`], { cwd: bareRemoteDir })
+    ).stdout.trim();
+    const mirrorShaB = (
+      await runGit(['rev-parse', `refs/heads/${branchB}`], { cwd: bareRemoteDir })
+    ).stdout.trim();
+    expect(mirrorShaA).toBe(receiptA?.headSha);
+    expect(mirrorShaB).toBe(receiptB?.headSha);
+
+    // Unreachable github remote fails with repo_missing receipt and never invokes runSession
+    const missingGhSession = '01a0b880-dddd-7000-8000-000000000013';
+    const missingRun = await runFramesThroughRunner(
+      [
+        {
+          type: 'oar.worker',
+          sessionId: missingGhSession,
+          runtime: 'pi',
+          prompt: 'Should fail prepare cleanly',
+          workspace: {
+            repoKind: 'github',
+            projectId: 'proj-gh-missing',
+            cloneUrl: join(tmpRoot, 'nonexistent-remote.git'),
+            baseBranch: null,
+          },
+          runEpoch: 1,
+          clientMessageId: `cm-${missingGhSession}`,
+        },
+      ],
+      { expectInvocations: 0, expectFailedStatusCount: 1 },
+    );
+    expect(missingRun.receivedEvents).toHaveLength(0);
+    expect(existsSync(join(workspacesRoot, missingGhSession, '.cairn-scratch-session'))).toBe(
+      false,
+    );
+    expect(gitReceiptOutputs(missingRun.appendBodies)[0]).toMatchObject({
+      branch: `cairn/task-${missingGhSession}`,
+      pushed: false,
+      reason: 'repo_missing',
+    });
   });
 });

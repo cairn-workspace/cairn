@@ -9,7 +9,7 @@ import {
   type StreamRecordInput,
 } from '@cairn/shared';
 import { machineGitEnv } from '@cairn/shared/git';
-import { gitFailureMessage, gitPrim, runGit, runGitOk } from './git.js';
+import { gitFailureMessage, gitPrim, runGit, runGitOk, withGitNetRetries } from './git.js';
 import { landLocalMerge } from './local-merge.js';
 import { MachineApiError } from './machine-client.js';
 import type { WorkspaceManager } from './workspace.js';
@@ -38,14 +38,16 @@ function missingRepository(message: string): boolean {
 
 async function pushBranchNoForce(cwd: string, branch: string): Promise<void> {
   const ref = `refs/heads/${branch}`;
-  const result = await runGit(['push', '--no-force', 'origin', `${ref}:${ref}`], {
-    cwd,
-    env: machineGitEnv(),
-    timeoutMs: PUSH_TIMEOUT_MS,
+  await withGitNetRetries(async () => {
+    const result = await runGit(['push', '--no-force', 'origin', `${ref}:${ref}`], {
+      cwd,
+      env: machineGitEnv(),
+      timeoutMs: PUSH_TIMEOUT_MS,
+    });
+    if (result.code !== 0) {
+      throw new Error(gitFailureMessage('push', result, PUSH_TIMEOUT_MS));
+    }
   });
-  if (result.code !== 0) {
-    throw new Error(gitFailureMessage('push', result, PUSH_TIMEOUT_MS));
-  }
 }
 
 async function changedFiles(cwd: string, baseBranch: string): Promise<string[]> {
@@ -148,6 +150,16 @@ async function buildWorkspaceGitReceipt(input: {
       pushed: false,
       reason: commitError === null ? 'no_changes' : 'commit_failed',
       ...(commitError !== null ? { detail: `auto-commit failed: ${commitError}` } : {}),
+    });
+  }
+
+  // Keep `refs/heads/${input.branch}` aligned with the worktree's `HEAD` (which `headSha`, `ahead`,
+  // and `changedFiles` all inspect) so both `pushBranchNoForce` and `landLocalMerge` operate on the
+  // exact commit judged above even if the worker committed on a custom sub-branch inside its worktree.
+  if (headSha !== null) {
+    await runGit(['update-ref', `refs/heads/${input.branch}`, headSha], {
+      cwd: input.cwd,
+      timeoutMs: META_TIMEOUT_MS,
     });
   }
 
@@ -261,6 +273,7 @@ export async function workspaceGitReceipt(input: {
   cwd: string;
   branch: string;
   baseBranch: string;
+  projectId?: string | undefined;
   localPath?: string | undefined;
   landingMode?: ProjectLandingMode | undefined;
   sessionId: string;

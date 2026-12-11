@@ -44,6 +44,7 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForProvider, missingCapabilityItems } from './dispatch-eligibility.js';
+import { projectRepoRef } from './git.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
@@ -740,11 +741,65 @@ export type OarWorkerPlacement =
   | { kind: 'repo-worktree'; workspace: OarWorkerWorkspace }
   | { kind: 'scratch' };
 
+function resolveFreshProjectPlacement(db: Db, projectId: string): OarWorkerPlacement {
+  const projectRow = db.select().from(project).where(eq(project.id, projectId)).get();
+  if (
+    projectRow === undefined ||
+    projectRow.repoKind === null ||
+    projectRow.repoKind === 'hosted'
+  ) {
+    return { kind: 'scratch' };
+  }
+  const repo = projectRepoRef(projectRow, '');
+  const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
+  if (projectRow.repoKind === 'local') {
+    const localPath = repo?.kind === 'local' ? usableLocalPath(repo.cloneUrl) : undefined;
+    if (localPath === undefined) {
+      throw new HttpError(
+        409,
+        `Project "${projectRow.name}" has no usable local repository path; refusing to run in a scratch folder.`,
+        'project_repo_unusable',
+      );
+    }
+    const { landingMode } = projectMergeConfigSchema.parse(projectRow.autonomy ?? {});
+    return {
+      kind: 'repo-worktree',
+      workspace: {
+        repoKind: 'local',
+        projectId,
+        localPath,
+        baseBranch,
+        ...(landingMode !== 'branch' ? { landingMode } : {}),
+      },
+    };
+  }
+  if (projectRow.repoKind === 'github') {
+    if (repo?.kind !== 'github') {
+      throw new HttpError(
+        409,
+        `Project "${projectRow.name}" has no usable GitHub repository configured; refusing to run in a scratch folder.`,
+        'project_repo_unusable',
+      );
+    }
+    return {
+      kind: 'repo-worktree',
+      workspace: {
+        repoKind: 'github',
+        projectId,
+        cloneUrl: repo.cloneUrl,
+        baseBranch,
+      },
+    };
+  }
+  return { kind: 'scratch' };
+}
+
 /**
  * The single server-side placement decision for a worker session. A recorded
  * workspace wins so follow-up epochs resume where the session started; a local
- * project otherwise gets a runner-prepared worktree, and everything else is
- * runner-owned per-session scratch.
+ * or github project otherwise gets a runner-prepared worktree, a misconfigured
+ * repo project is refused rather than dropped into scratch, and non-repo work
+ * gets runner-owned per-session scratch.
  */
 export function resolveOarWorkerPlacement(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
@@ -758,33 +813,8 @@ export function resolveOarWorkerPlacement(
     return { kind: 'repo-worktree', workspace: metadata.workspace };
   }
   if (metadata !== null) return { kind: 'scratch' };
-  const projectId = input.projectId;
-  if (projectId !== null) {
-    const projectRow = deps.db
-      .select({
-        repoKind: project.repoKind,
-        localPath: project.localPath,
-        baseBranch: project.baseBranch,
-        autonomy: project.autonomy,
-      })
-      .from(project)
-      .where(eq(project.id, projectId))
-      .get();
-    const localPath = usableLocalPath(projectRow?.localPath);
-    if (projectRow?.repoKind === 'local' && localPath !== undefined) {
-      const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
-      const { landingMode } = projectMergeConfigSchema.parse(projectRow.autonomy ?? {});
-      return {
-        kind: 'repo-worktree',
-        workspace: {
-          repoKind: 'local',
-          projectId,
-          localPath,
-          baseBranch,
-          ...(landingMode !== 'branch' ? { landingMode } : {}),
-        },
-      };
-    }
+  if (input.projectId !== null) {
+    return resolveFreshProjectPlacement(deps.db, input.projectId);
   }
   return { kind: 'scratch' };
 }
@@ -900,6 +930,10 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
             );
       if (existing !== undefined) return { row: existing, created: false };
 
+      const projectId = body.projectId?.trim() ? body.projectId : null;
+      if (projectId !== null) {
+        resolveFreshProjectPlacement(deps.db, projectId);
+      }
       const route = resolveWorkerRoute(deps.db, deps.teamId, {
         explicitRuntime: body.runtime,
         overrideModel: body.routeOverrideModel ?? null,
@@ -923,7 +957,6 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       if (!created.created) return { row: created.session, created: false };
       const row = created.session;
       const requestId = body.clientMessageId ?? row.id;
-      const projectId = body.projectId?.trim() ? body.projectId : null;
       const grantTexts = [
         ...(body.grantPromptAttachments === false ? [] : [body.prompt]),
         ...(body.grantAttachmentTexts ?? []),

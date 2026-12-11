@@ -50,8 +50,8 @@ describe('OAR worker control machine wire events', () => {
     ).toBe(false);
   });
 
-  test('oar.worker accepts workspace without cwd, accepts neither, and rejects non-local workspace repoKind', () => {
-    const withWorkspace = {
+  test('oar.worker accepts local or github workspace without cwd, accepts neither, and rejects invalid workspace shapes', () => {
+    const withLocalWorkspace = {
       type: 'oar.worker',
       sessionId: 'session-1',
       runtime: 'antigravity',
@@ -65,7 +65,23 @@ describe('OAR worker control machine wire events', () => {
       runEpoch: 1,
       clientMessageId: 'cm-ws-1',
     };
-    expect(machineStreamEventSchema.parse(withWorkspace)).toEqual(withWorkspace);
+    expect(machineStreamEventSchema.parse(withLocalWorkspace)).toEqual(withLocalWorkspace);
+
+    const withGithubWorkspace = {
+      type: 'oar.worker',
+      sessionId: 'session-gh-1',
+      runtime: 'pi',
+      prompt: 'Implement webhook support',
+      workspace: {
+        repoKind: 'github',
+        projectId: 'proj-gh-1',
+        cloneUrl: 'https://github.com/acme/demo.git',
+        baseBranch: null,
+      },
+      runEpoch: 1,
+      clientMessageId: 'cm-ws-gh-1',
+    };
+    expect(machineStreamEventSchema.parse(withGithubWorkspace)).toEqual(withGithubWorkspace);
 
     const withNeither = {
       type: 'oar.worker',
@@ -89,7 +105,7 @@ describe('OAR worker control machine wire events', () => {
         type: 'oar.worker',
         sessionId: 'session-3',
         runtime: 'antigravity',
-        prompt: 'Bad repoKind',
+        prompt: 'Github workspace missing cloneUrl',
         workspace: {
           repoKind: 'github',
           projectId: 'proj-1',
@@ -97,6 +113,24 @@ describe('OAR worker control machine wire events', () => {
           baseBranch: 'main',
         },
         runEpoch: 1,
+        clientMessageId: 'cm-ws-bad-gh',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      machineStreamEventSchema.safeParse({
+        type: 'oar.worker',
+        sessionId: 'session-4',
+        runtime: 'antigravity',
+        prompt: 'Unsupported hosted repoKind',
+        workspace: {
+          repoKind: 'hosted',
+          projectId: 'proj-1',
+          cloneUrl: 'https://cairn.local/git/team/demo.git',
+          baseBranch: 'main',
+        },
+        runEpoch: 1,
+        clientMessageId: 'cm-ws-hosted',
       }).success,
     ).toBe(false);
   });
