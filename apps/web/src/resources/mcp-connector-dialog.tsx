@@ -552,6 +552,7 @@ export function CustomServerDialog({
                 <Input
                   id="mcp-slug"
                   className={FIELD_CLS}
+                  spellCheck={false}
                   value={slug}
                   placeholder={derived.slug !== '' ? derived.slug : t('例如：team-wiki')}
                   onChange={(event) => setSlug(event.target.value)}
@@ -564,6 +565,7 @@ export function CustomServerDialog({
                       <Input
                         id={`mcp-header-name-${index}`}
                         aria-label={t('请求头名称')}
+                        spellCheck={false}
                         className={cn(FIELD_CLS, 'w-32 flex-none sm:w-40')}
                         value={header.name}
                         placeholder="Authorization"
@@ -775,6 +777,7 @@ function ManageConnectorDialog({
             <Input
               id="mcp-manage-url"
               className={FIELD_CLS}
+              spellCheck={false}
               value={url}
               onChange={(event) => setUrl(event.target.value)}
             />
@@ -1038,6 +1041,7 @@ export function McpSignInDialog({
                 id="mcp-relay-callback"
                 data-testid="mcp-relay-callback-input"
                 className={FIELD_CLS}
+                spellCheck={false}
                 placeholder={t('例如：http://127.0.0.1:{port}{path}?code=…', {
                   port: relay.callback.port,
                   path: relay.callback.path,

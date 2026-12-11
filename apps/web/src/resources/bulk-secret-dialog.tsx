@@ -51,33 +51,41 @@ export function BulkSecretDialog({
   const emptySecrets = entries.filter((entry) => storesSecret(entry.name) && entry.value === '');
   const canSubmit = entries.length > 0 && badLines.length === 0 && emptySecrets.length === 0;
 
-  const close = () => {
+  const resetAndClose = () => {
     setText('');
     setSecret(false);
     setTouched(false);
     onClose();
   };
 
+  const close = () => {
+    if (busy) return;
+    resetAndClose();
+  };
+
   const submit = async () => {
     if (!canSubmit || busy) return;
     if (onCreate === undefined) {
-      close();
+      resetAndClose();
       return;
     }
     setBusy(true);
     const failed: string[] = [];
     let lastError: unknown = null;
-    for (const entry of entries) {
-      try {
-        await onCreate({ ...entry, kind: storesSecret(entry.name) ? 'secret' : 'env' });
-      } catch (error) {
-        failed.push(entry.name);
-        lastError = error;
+    try {
+      for (const entry of entries) {
+        try {
+          await onCreate({ ...entry, kind: storesSecret(entry.name) ? 'secret' : 'env' });
+        } catch (error) {
+          failed.push(entry.name);
+          lastError = error;
+        }
       }
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
     if (failed.length === 0) {
-      close();
+      resetAndClose();
       return;
     }
     setText(
@@ -87,7 +95,9 @@ export function BulkSecretDialog({
         .join('\n'),
     );
     toastError(
-      t('{names} 未能添加（可能已有同名条目），其余已添加。', { names: failed.join('、') }),
+      failed.length === entries.length
+        ? t('{names} 未能添加（可能已有同名条目）。', { names: failed.join('、') })
+        : t('{names} 未能添加（可能已有同名条目），其余已添加。', { names: failed.join('、') }),
       lastError,
     );
   };
@@ -107,7 +117,7 @@ export function BulkSecretDialog({
             onClick: () => void submit(),
             disabled: !canSubmit || busy,
           }}
-          secondary={{ label: t('取消'), onClick: close }}
+          secondary={{ label: t('取消'), onClick: close, disabled: busy }}
         />
       }
     >

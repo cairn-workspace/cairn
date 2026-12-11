@@ -951,6 +951,8 @@ export const EN: Record<string, string> = {
   '删除后，使用它的任务将无法获取这个值':
     'Once deleted, tasks that use it no longer get this value',
   '删除 {name}': 'Delete {name}',
+  '{names} 未能添加（可能已有同名条目）。':
+    '{names} could not be added (an entry with that name may already exist).',
   '{names} 未能添加（可能已有同名条目），其余已添加。':
     '{names} could not be added (an entry with that name may already exist); the rest were added.',
   批量添加密钥和环境变量: 'Bulk add secrets and env vars',
