@@ -136,12 +136,12 @@ function writeIfClean(
   content: string,
   report: MigrationReport,
   rowId: string,
-): void {
+): boolean {
   const existing = readMemoryDocument(deps.dataDir, scope, relPath);
   if (existing !== null && existing.content !== content) {
     const conflict = `${rowId}:${relPath}`;
     if (!report.conflicts.includes(conflict)) report.conflicts.push(conflict);
-    return;
+    return false;
   }
   if (existing === null) {
     writeMemoryDocumentAtomic(deps, {
@@ -153,6 +153,16 @@ function writeIfClean(
   }
   report.rowFiles[rowId] = relPath;
   if (!report.files.includes(relPath)) report.files.push(relPath);
+  return true;
+}
+
+/** Conflict entries read `<rowId>:<relPath>`; row ids themselves contain colons. */
+function conflictRowId(conflict: string): string {
+  return /^(.*?):(?:MEMORY\.md|memory\/.*)$/.exec(conflict)?.[1] ?? conflict;
+}
+
+function conflictRowIds(report: MigrationReport): Set<string> {
+  return new Set((report.conflicts ?? []).map(conflictRowId));
 }
 
 function migrateScope(
@@ -163,7 +173,10 @@ function migrateScope(
   const report = readReport(deps.dataDir, scope) ?? emptyReport(scope);
   // A row already in rowFiles has been handed to the owner: the Markdown file is the only
   // truth, so a re-run never rewrites, recreates or re-counts it.
-  const fresh = validRows(rows).filter((row) => report.rowFiles[row.id] === undefined);
+  const settled = conflictRowIds(report);
+  const fresh = validRows(rows).filter(
+    (row) => report.rowFiles[row.id] === undefined && !settled.has(row.id),
+  );
   const indexMapped = Object.values(report.rowFiles).includes(MEMORY_INDEX_TITLE);
   const core = fresh
     .filter((row) => row.layer === 'core')
@@ -178,8 +191,15 @@ function migrateScope(
   ];
   const primary = indexMapped ? undefined : core[0];
   if (primary !== undefined) {
-    writeIfClean(deps, scope, MEMORY_INDEX_TITLE, memoryIndexText(primary), report, primary.id);
-    for (const version of primary.history) {
+    const written = writeIfClean(
+      deps,
+      scope,
+      MEMORY_INDEX_TITLE,
+      memoryIndexText(primary),
+      report,
+      primary.id,
+    );
+    for (const version of written ? primary.history : []) {
       writeMemoryVersionBytes(deps.dataDir, scope, MEMORY_INDEX_TITLE, version.content);
       report.versions += 1;
     }
@@ -187,8 +207,15 @@ function migrateScope(
   for (const row of topics) {
     const fileName = allocateTopicName(row.title, used);
     used.add(fileName);
-    writeIfClean(deps, scope, `memory/${fileName}`, memoryIndexText(row), report, row.id);
-    for (const version of row.history) {
+    const written = writeIfClean(
+      deps,
+      scope,
+      `memory/${fileName}`,
+      memoryIndexText(row),
+      report,
+      row.id,
+    );
+    for (const version of written ? row.history : []) {
       writeMemoryVersionBytes(deps.dataDir, scope, `memory/${fileName}`, version.content);
       report.versions += 1;
     }
@@ -323,7 +350,7 @@ export function migratedMemoryRowIds(dataDir: string, teamId: string): Set<strin
   const ids = new Set<string>();
   for (const report of migrationReports(dataDir, teamId)) {
     for (const id of Object.keys(report.rowFiles)) ids.add(id);
-    for (const conflict of report.conflicts ?? []) ids.add(conflict.split(':')[0] ?? conflict);
+    for (const id of conflictRowIds(report)) ids.add(id);
   }
   return ids;
 }
