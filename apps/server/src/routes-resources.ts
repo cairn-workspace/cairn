@@ -147,12 +147,12 @@ import {
   startMachineAntigravityLogin,
   submitMachineAntigravityLoginCode,
 } from './services/machine-antigravity-login.js';
-import { revokeMachineToken } from './services/machine-revoke.js';
 import {
   listPendingEnrollments,
   publishEnrollmentsChanged,
   rejectEnrollment,
 } from './services/machine-enrollment.js';
+import { revokeMachineToken } from './services/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from './services/machines.js';
 import {
   bindGithubConnector,

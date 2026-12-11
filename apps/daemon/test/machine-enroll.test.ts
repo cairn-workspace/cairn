@@ -144,9 +144,10 @@ test('an expired enrollment reports a named error and leaves no machine.json', a
 test('a rejected enrollment names the owner and does not retry', async () => {
   const { home, paths } = world();
   const lines: string[] = [];
+  let polls = 0;
   await expect(
     enrollThroughBrowser(
-      clientOf(() => ({ status: 'rejected' })),
+      clientOf(() => (++polls > 3 ? { status: 'expired' } : { status: 'rejected' })),
       paths,
       SERVER,
       'omarchy',
