@@ -984,7 +984,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
                   const coveredByReplay =
                     replayMatchIndex >= 0
                       ? index <= replayMatchIndex
-                      : event.checkpoint.createdAt <= sentReplayCheckpointCreatedAt;
+                      : event.checkpoint.createdAt < sentReplayCheckpointCreatedAt;
                   if (
                     coveredByReplay ||
                     serializeCheckpointEvent(event.checkpoint) === sentReplayCheckpointWire
