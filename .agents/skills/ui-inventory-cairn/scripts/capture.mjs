@@ -99,7 +99,6 @@ const browser = await chromium.launch({ args: ['--font-render-hinting=none'] });
 try {
   for (const recipe of RECIPES) {
     if (only && !only.has(recipe.id)) continue;
-    if (recipe.unreachable !== undefined) continue;
     const live = recipe.live ? await serverFor(recipe.live) : null;
     const base = live ? live.server.base : args.base;
     const url = typeof recipe.url === 'function' ? recipe.url(live?.ctx ?? {}) : recipe.url;

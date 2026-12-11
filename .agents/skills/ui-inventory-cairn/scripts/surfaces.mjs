@@ -2,7 +2,7 @@
 // Derives the list of screens an interface inventory must capture, from apps/web/src:
 // every Dialog / Sheet / Popover surface and every route that renders a page.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const WEB_SRC = fileURLToPath(new URL('../../../../apps/web/src', import.meta.url));
@@ -116,12 +116,12 @@ export function deriveSurfaces(src = WEB_SRC) {
       surfaces.push({
         id: `${comp.file}:${comp.name}/${tag}${many ? `#${n}` : ''}`,
         kind: family,
-        file: comp.file,
+        files: [comp.file],
         component: comp.name,
       });
     }
   }
-  return { surfaces, routes: deriveRoutes(src), wrappers: [...wrappers].sort() };
+  return { surfaces, routes: deriveRoutes(src, comps), wrappers: [...wrappers].sort() };
 }
 
 function stringConsts(src) {
@@ -134,8 +134,30 @@ function stringConsts(src) {
 }
 
 // Routes come from the router in App.tsx. A route whose element only redirects shows no
-// screen of its own; the settings route expands to one route per section.
-export function deriveRoutes(src = WEB_SRC) {
+// screen of its own; the settings route expands to one route per section. Each route carries the
+// files that draw it: the module declaring its element (a lazy `const X = …Lazy(() => import('./x.js'))`
+// lives in the module it imports), and for a settings section the Settings window and the section's page.
+export function deriveRoutes(src = WEB_SRC, comps = components(src)) {
+  const fileOf = (name) => {
+    const found = comps.filter((c) => c.name === name).map((c) => c.file);
+    for (const file of found) {
+      const text = readFileSync(join(src, file), 'utf8');
+      const lazy = new RegExp(`const ${name} = \\w*[Ll]azy\\([\\s\\S]{0,200}?import\\('([^']+)'\\)`).exec(text);
+      if (lazy === null) return file;
+    }
+    for (const file of found) {
+      const text = readFileSync(join(src, file), 'utf8');
+      const lazy = new RegExp(`const ${name} = \\w*[Ll]azy\\([\\s\\S]{0,200}?import\\('([^']+)'\\)`).exec(text);
+      return relative(src, join(src, dirname(file), lazy[1])).replace(/\.js$/, '.tsx');
+    }
+    return 'App.tsx';
+  };
+  const settingsFile = fileOf('SettingsDialog');
+  const settingsText = readFileSync(join(src, settingsFile), 'utf8');
+  const sectionFile = (id) => {
+    const m = new RegExp(`id: '${id}',[\\s\\S]{0,1500}?element: \\(\\) => <([A-Z]\\w*)`).exec(settingsText);
+    return m === null ? null : fileOf(m[1]);
+  };
   const app = readFileSync(join(src, 'App.tsx'), 'utf8');
   const consts = stringConsts(src);
   const sections = /SETTINGS_SECTION_IDS = \[([^\]]*)\]/
@@ -152,7 +174,13 @@ export function deriveRoutes(src = WEB_SRC) {
   const routes = [];
   const ROUTE = /path:\s*('[^']*'|`[^`]*`|[A-Z_]+),\s*element:\s*(?=(null|\(?[\s\S]{0,240}))/g;
   const FRAMES = new Set(['Suspense', 'RouteBoundary', 'DelayedRouteFrame']);
-  const routeOf = (path, element) => ({ id: `route:${path}`, kind: 'route', path, element });
+  const routeOf = (path, element, files = [fileOf(element)]) => ({
+    id: `route:${path}`,
+    kind: 'route',
+    path,
+    element,
+    files,
+  });
   for (const m of app.matchAll(ROUTE)) {
     const path = resolve(m[1]);
     const element =
@@ -160,7 +188,14 @@ export function deriveRoutes(src = WEB_SRC) {
     if (element === 'Navigate' || element?.endsWith('Redirect')) continue;
     if (element === null) {
       if (path.startsWith('/app/settings/'))
-        for (const s of sections) routes.push(routeOf(`/app/settings/${s}`, 'SettingsDialog'));
+        for (const s of sections)
+          routes.push(
+            routeOf(
+              `/app/settings/${s}`,
+              'SettingsDialog',
+              [settingsFile, sectionFile(s)].filter((f) => f !== null),
+            ),
+          );
       continue;
     }
     routes.push(routeOf(path, element));

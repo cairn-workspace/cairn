@@ -30,7 +30,7 @@ export function reachOf(recipe, url) {
 }
 
 // grades: id -> [grade, note, renamedName?]. `href` prefixes image links (the capture dir as the
-// page sees it). `report.unreachable` lists the branches marked unreachable, for the page to show.
+// page sees it).
 export function inventoryRows({ dir, grades, href = 'inventory' }) {
   const report = checkCoverage(dir);
   if (!report.ok) {

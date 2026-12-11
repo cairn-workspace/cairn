@@ -5,7 +5,9 @@ window.__cairnAudit = function audit(rootSel) {
   const out = [];
   const seen = new Set();
   const visible = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 2 && r.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05; };
-  const painted = (cs) => (cs.backgroundColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor)) || (cs.boxShadow && cs.boxShadow !== 'none') || (parseFloat(cs.borderTopWidth) > 0 && !/rgba\(0, 0, 0, 0\)/.test(cs.borderTopColor));
+  // A shadow paints only when one of its layers has a colour that is not fully transparent (Tailwind leaves `rgba(0, 0, 0, 0) 0px 0px 0px 0px` layers on unshadowed boxes).
+  const shadowPaints = (sh) => !!sh && sh !== 'none' && sh.split(/,(?![^(]*\))/).some((l) => !/rgba\([^)]*,\s*0\)|\/\s*0\)|transparent/.test(l));
+  const painted = (cs) => (cs.backgroundColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor)) || shadowPaints(cs.boxShadow) || (parseFloat(cs.borderTopWidth) > 0 && !/rgba\(0, 0, 0, 0\)/.test(cs.borderTopColor));
   const name = (el) => { const t = el.getAttribute('data-testid') || el.getAttribute('data-slot') || el.getAttribute('role') || el.tagName.toLowerCase(); const txt = (el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 24); return `${t}${txt ? ` "${txt}"` : ''}`; };
   const push = (kind, el, detail) => { const k = kind + '|' + name(el) + '|' + detail; if (seen.has(k)) return; seen.add(k); out.push({ kind, el: name(el), detail }); };
   const blurs = (sh) => sh === 'none' ? [] : sh.split(/,(?![^(]*\))/).filter((l) => !/inset/.test(l)).map((l) => { const nums = l.replace(/rgba?\([^)]*\)|#[0-9a-f]+/gi, '').trim().split(/\s+/).map(parseFloat); return { y: nums[1] || 0, blur: nums[2] || 0, color: (l.match(/rgba?\([^)]*\)/) || [''])[0] }; }).filter((b) => !/, 0\)$/.test(b.color));

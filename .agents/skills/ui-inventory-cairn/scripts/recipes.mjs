@@ -151,7 +151,7 @@ const FIRST_COVERS = {
   'rename-machine': ['board/machines-panel.tsx:RenameMachineDialog/DialogShell'],
   'schedule-new': ['schedules/schedule-dialog.tsx:ScheduleEditor/DialogShell'],
   'context-meter': ['chief/context-meter-ring.tsx:ContextMeterRing/Popover'],
-  'model-chip': ['chief/composer-model-chip.tsx:ModelPicker/Popover#2'],
+  'model-chip': ['chief/composer-model-chip.tsx:ModelPicker/Popover'],
   'icon-picker': ['board/project-icon-picker.tsx:ProjectIconPicker/Popover'],
   'trace-scope': ['runs/run-trace.tsx:CoordinatorScopePicker/Popover'],
   'account-popover': ['board/sidebar-account.tsx:SidebarAccount/Popover'],
@@ -447,6 +447,12 @@ async function openMemory(p) {
   await click(p.getByRole('button', { name: /打开记忆：release-checklist/ }).first());
 }
 
+// The memory detail keeps the file's actions behind 更多操作 in its head.
+async function memoryAction(p, name) {
+  await click(p.getByRole('dialog').getByRole('button', { name: '更多操作' }));
+  await click(p.getByRole('menuitem', { name }));
+}
+
 const repoInput = (p) => p.getByRole('dialog').getByLabel('GitHub 仓库（owner/repo）');
 
 const LIVE = [
@@ -511,13 +517,16 @@ const LIVE = [
   // 记忆
   { group: '记忆', id: 'memory-detail', name: '记忆详情', live: 'installed', url: '/app', root: DLG,
     steps: openMemory, covers: [S('chief/memory-panel.tsx', 'MemoryPanel', 'DialogShell')] },
+  { group: '记忆', id: 'memory-actions', name: '记忆详情 · 更多操作菜单', live: 'installed', url: '/app', root: MENU,
+    steps: async (p) => { await openMemory(p); await click(p.getByRole('dialog').getByRole('button', { name: '更多操作' })); },
+    covers: [] },
   { group: '记忆', id: 'memory-delete', name: '删除记忆', live: 'installed', url: '/app', root: '[role=alertdialog]',
-    steps: async (p) => { await openMemory(p); await click(p.getByRole('dialog').getByRole('button', { name: '删除…' })); },
+    steps: async (p) => { await openMemory(p); await memoryAction(p, '删除…'); },
     covers: [S('chief/memory-panel.tsx', 'MemoryPanel', 'AlertDialogShell#1')] },
   { group: '记忆', id: 'memory-discard', name: '放弃未保存的记忆修改', live: 'installed', url: '/app', root: '[role=alertdialog]',
     steps: async (p) => {
       await openMemory(p);
-      await click(p.getByRole('dialog').getByRole('button', { name: '编辑' }));
+      await memoryAction(p, '编辑');
       await tid(p, 'memory-edit-content').fill('只保留第一步。');
       await p.keyboard.press('Escape');
       await p.waitForTimeout(500);
@@ -548,16 +557,17 @@ const LIVE = [
   { group: '项目', id: 'project-convert-confirm', name: '项目设置 · 转换为 GitHub 仓库', live: 'installed', url: (c) => `/app/project/${c.projectId}/settings`, root: '[role=alertdialog]',
     steps: async (p) => { await repoInput(p).fill('acme/harbor-api'); await click(p.getByRole('dialog').getByRole('button', { name: '转换', exact: true })); },
     covers: [S('pages/project-settings-page.tsx', 'ProjectSettingsPage', 'AlertDialogShell')] },
-  { group: '项目', id: 'project-convert-error', name: '项目设置 · 仓库格式不对（转换）', live: 'installed', url: (c) => `/app/project/${c.projectId}/settings`, root: POP,
-    steps: async (p) => { await repoInput(p).fill('harbor-api'); await click(p.getByRole('dialog').getByRole('button', { name: '转换', exact: true })); },
-    covers: [S('pages/project-settings-page.tsx', 'ProjectSettingsPage', 'Popover#2')] },
-  { group: '项目', id: 'project-repo-error', name: '项目设置 · 仓库格式不对（GitHub 项目）', live: 'installed', url: (c) => `/app/project/${c.githubProjectId}/settings`, root: POP,
-    steps: async (p) => { await repoInput(p).fill('harbor-api'); await click(p.getByRole('button', { name: '保存仓库' })); },
-    covers: [S('pages/project-settings-page.tsx', 'ProjectSettingsPage', 'Popover#1')] },
-  { group: '项目', id: 'project-branch-error', name: '项目设置 · 分支读取失败', live: 'installed', url: (c) => `/app/project/${c.projectId}/settings`, root: POP,
+  // A field error fills the field's own line in its row (C34), so these are states of the project settings window.
+  { group: '项目', id: 'project-convert-error', name: '项目设置 · 仓库格式不对（转换）', live: 'installed', url: (c) => `/app/project/${c.projectId}/settings`, root: DLG,
+    steps: async (p) => { await repoInput(p).fill('harbor-api'); await click(p.getByRole('dialog').getByRole('button', { name: '转换', exact: true })); await p.getByRole('alert').filter({ hasText: 'owner/repo' }).waitFor(); },
+    covers: [] },
+  { group: '项目', id: 'project-repo-error', name: '项目设置 · 仓库格式不对（GitHub 项目）', live: 'installed', url: (c) => `/app/project/${c.githubProjectId}/settings`, root: DLG,
+    steps: async (p) => { await repoInput(p).fill('harbor-api'); await repoInput(p).press('Enter'); await p.getByRole('alert').filter({ hasText: 'owner/repo' }).waitFor(); },
+    covers: [] },
+  { group: '项目', id: 'project-branch-error', name: '项目设置 · 分支读取失败', live: 'installed', url: (c) => `/app/project/${c.projectId}/settings`, root: DLG,
     before: (p) => json(p, '**/api/projects/*/branches', { error: 'git unavailable' }, 500),
-    steps: (p) => p.locator(POP).first().waitFor({ timeout: 15000 }),
-    covers: [S('pages/project-base-branch-select.tsx', 'ProjectBaseBranchSelect', 'Popover')] },
+    steps: (p) => p.getByRole('alert').filter({ hasText: '读取失败' }).waitFor({ timeout: 15000 }),
+    covers: [] },
 
   // Webhook、压缩、令牌门、首次启动
   { group: '定时', id: 'webhook-reveal', name: 'Webhook 地址（新建后）', live: 'installed', url: '/app?pane=tasks&tab=scheduled', root: '[role=alertdialog]',
@@ -662,18 +672,11 @@ const LIVE = [
     variants: ['390-light', '390-dark'],
     steps: async (p) => { await click(tid(p, 'composer-plus')); await click(tid(p, 'composer-model-row')); },
     covers: [S('chief/composer-model-chip.tsx', 'ModelPicker', 'Dialog')] },
-  // The plain chip popover is drawn only by the Coordinator composer, which shows the chip below
-  // 640px only, where it is the sheet above: no screen reaches this branch.
-  { group: '选择器', id: 'model-chip-wide', name: '模型选择 · 输入框宽屏浮层',
-    unreachable: {
-      why: '输入框只在 640px 以下画模型按钮，那时它是底部弹层；宽屏的默认浮层分支没有调用方',
-      pin: { file: 'chief/composer-surface.tsx', text: '{narrow && modelParts.chip}' },
-    },
-    covers: [S('chief/composer-model-chip.tsx', 'ModelPicker', 'Popover#3')] },
-  { group: '选择器', id: 'task-model', name: '任务的模型（抽屉标题栏）', live: 'installed', url: (c) => `/app?pane=tasks&task=${c.todoId}`, root: POP,
+  // A task keeps the model it started on: its head shows the model's mark, named by the tooltip, with no picker.
+  { group: '选择器', id: 'task-model', name: '任务的模型（抽屉标题栏）', live: 'installed', url: (c) => `/app?pane=tasks&task=${c.todoId}`, root: '[data-testid=task-stream-view]',
     variants: ['1440-light', '1440-dark'], before: taskSession,
-    steps: async (p) => { await click(p.getByTestId('task-stream-view').getByTestId('composer-model-chip')); },
-    covers: [S('chief/composer-model-chip.tsx', 'ModelPicker', 'Popover#1')] },
+    steps: async (p) => { await p.getByTestId('task-model').waitFor({ timeout: 15000 }); await p.getByTestId('task-model').hover(); await p.waitForTimeout(700); },
+    covers: [] },
   { group: '外壳', id: 'settings-load-error', name: '设置加载失败', url: '/app/settings/account?scenario=home-c', root: DLG,
     before: (p) => p.route('**/assets/settings-page-*.js', (route) => route.abort()),
     // A failed chunk preload can first reload the page once (stale-build-reload.ts).
