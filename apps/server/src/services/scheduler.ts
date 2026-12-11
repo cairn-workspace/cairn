@@ -305,7 +305,7 @@ export function createScheduler(
     // A manual: key arms exactly one run-now fire. Consume it here so the next
     // periodic fire is classified as a schedule fire instead of a duplicate.
     const manualKey = row.lastTriggerKey;
-    if (manualKey !== null && manualKey.startsWith(MANUAL_TRIGGER_KEY_PREFIX)) {
+    if (manualKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true) {
       deps.db
         .update(schedule)
         .set({ lastTriggerKey: null })

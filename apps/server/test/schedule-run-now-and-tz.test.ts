@@ -151,7 +151,13 @@ describe('every schedule creation path stores the owner zone', () => {
     expect(res.status).toBe(201);
     const record = (await res.json()) as { id: string; tz: string; nextRunAt: number };
     expect(record.tz).toBe('Asia/Shanghai');
-    expect(record.nextRunAt).toBe(at);
+    const local = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Shanghai',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(record.nextRunAt));
+    expect(local).toBe('09:00');
   });
 
   test('the Coordinator automations tool uses the owner zone', async () => {

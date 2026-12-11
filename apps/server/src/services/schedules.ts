@@ -36,6 +36,7 @@ import { databaseIdentity } from '../db/identity.js';
 import {
   automationRun,
   build,
+  chief,
   chiefMessage,
   chiefThread,
   dueEvent,
@@ -643,12 +644,7 @@ export function repairStuckManualTriggerKeys(db: Db): number {
     const consumed = db
       .select({ id: automationRun.id })
       .from(automationRun)
-      .where(
-        and(
-          eq(automationRun.scheduleId, row.id),
-          eq(automationRun.triggerKey, row.triggerKey),
-        ),
-      )
+      .where(and(eq(automationRun.scheduleId, row.id), eq(automationRun.triggerKey, row.triggerKey)))
       .get();
     if (consumed === undefined) continue;
     db.update(schedule)
