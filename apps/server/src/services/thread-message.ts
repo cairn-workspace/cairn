@@ -21,7 +21,6 @@ import {
   type BuildDeps,
   endDeadBuildTurn,
   sendBuildSteer,
-  startBuilds,
 } from './builds.js';
 import { coordinatorThreadRow, ensureChief } from './chief.js';
 import { publishQuestion, readQuestion, writeQuestion } from './chief-question-store.js';
@@ -86,24 +85,6 @@ function storedDelivery(
     return { conversationId, delivered };
   }
   return undefined;
-}
-
-export function startThreadBuild(
-  deps: BuildDeps,
-  row: TodoRow,
-  origin: ThreadMessageOrigin,
-  prompt?: string,
-  options?: { withPlan?: boolean },
-): string {
-  const [started] = startBuilds(deps, {
-    projectId: row.projectId,
-    todoIds: [row.id],
-    triggerSource: origin.origin === 'user' ? 'user' : 'chief',
-    prompt,
-    withPlan: options?.withPlan,
-  });
-  if (!started) throw new Error('build missing after start');
-  return started.id;
 }
 
 // A follow-up in these phases continues the task's own worker session: a running turn takes it

@@ -5,7 +5,6 @@ import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js'
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { chief as chiefTable, chiefThread, machine as machineTable } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import {
   bootServer,
   insertMachine,
@@ -29,39 +28,6 @@ export interface ChiefHarnessState {
   projectId: string;
 }
 export const H = {} as ChiefHarnessState;
-
-export function toolDeps() {
-  return {
-    db: H.s.db,
-    hub: H.s.hub,
-    machineHub: H.s.machineHub,
-    box: H.s.secretBox,
-    user: H.s.user,
-    reposDir: H.s.reposDir,
-    attachmentsDir: H.s.attachmentsDir,
-    skillsDir: H.s.skillsDir,
-    githubFetch: H.s.svc.githubFetch,
-  };
-}
-export function ctx(over: Partial<ChiefToolCtx> = {}): ChiefToolCtx {
-  return {
-    teamId: H.teamId,
-    userId: H.userId,
-    chiefId: H.chiefId,
-    threadId: H.threadId,
-    chiefAgentId: AGENT_ID,
-    conversationId: H.threadId,
-    ...over,
-  };
-}
-export async function relay(
-  name: string,
-  params: Record<string, unknown>,
-  over?: Partial<ChiefToolCtx>,
-) {
-  const text = await executeChiefTool(toolDeps(), ctx(over), name, params);
-  return JSON.parse(text) as unknown;
-}
 
 export function ownerTodo(words: string, projectId: string = H.projectId) {
   return ownerTodoParams(H.s.db, H.threadId, projectId, words);

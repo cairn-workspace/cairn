@@ -32,7 +32,6 @@ import {
   BuildContinuationPhaseError,
   type BuildDeps,
   sendBuildSteer,
-  startBuilds,
   sweepZombieQueuedTodos,
 } from './builds.js';
 import { fireDueChiefWakes, scheduleChiefThreadTurn, sweepAbandonedChiefSteps } from './chief.js';
@@ -471,23 +470,7 @@ export function createScheduler(
       );
       markAutomationRunStarted(deps.db, admission.run.id, buildId, now);
     } else {
-      const [started] = startBuilds(deps, {
-        projectId: row.projectId,
-        todoIds: [row.todoId],
-        triggerSource: 'schedule',
-        scheduledBy: row.createdBy,
-        prompt: workerCreated ? prompt : row.prompt || undefined,
-        schedule: {
-          id: wake.id,
-          expected: wake.expected,
-          at: wake.at,
-          next: wake.next,
-          triggered: wake.triggered,
-          ...(freshAtConfirm && buildId !== null ? { cancelConfirmBuildId: buildId } : {}),
-        },
-      });
-      buildId = started?.id ?? null;
-      markAutomationRunStarted(deps.db, admission.run.id, buildId, now);
+      throw new HttpError(503, 'Worker runtime is not available.');
     }
     if (row.kind === 'event' || row.kind === 'webhook' || triggerKind === 'timeout') {
       deps.db

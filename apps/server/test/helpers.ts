@@ -38,7 +38,7 @@ import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { createAntigravitySubscription } from '../src/services/antigravity-subscriptions.js';
 import { createStreamTicketBook } from '../src/services/browser-session.js';
-import { type BuildDeps, enqueueStep } from '../src/services/builds.js';
+import type { BuildDeps } from '../src/services/builds.js';
 import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { createDevinSubscription } from '../src/services/devin-subscriptions.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
@@ -872,35 +872,6 @@ export function pinSessionRoute(s: TestServer, machineId: string): void {
     .set({ machineId })
     .where(and(eq(routingRule.teamId, s.team.id), eq(routingRule.use, 'session')))
     .run();
-}
-
-export function startLegacyBuild(
-  s: TestServer,
-  todoId: string,
-  opts: {
-    withPlan: boolean;
-    prompt?: string;
-    triggerSource?: 'user' | 'schedule';
-  },
-): string {
-  const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
-  if (todoRow === undefined) throw new Error(`startLegacyBuild: todo ${todoId} missing`);
-  const id = newUuidv7();
-  const createdAt = Date.now();
-  s.db
-    .insert(buildTable)
-    .values({
-      id,
-      todoId,
-      withPlan: opts.withPlan,
-      prevPhase: todoRow.phase,
-      triggerSource: opts.triggerSource ?? 'user',
-      createdAt,
-    })
-    .run();
-  enqueueStep(s.svc, id, opts.withPlan ? 'plan' : 'build', todoRow.teamId, opts.prompt);
-  setTodoPhase(s.svc, todoId, 'queued', { latestBuildId: id, lastRunAt: createdAt });
-  return id;
 }
 
 export function machineIdByName(s: TestServer, name: string): string {

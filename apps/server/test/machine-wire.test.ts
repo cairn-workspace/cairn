@@ -17,7 +17,6 @@ import {
   issueApiKey,
   postProject,
   seedSessionRoute,
-  startLegacyBuild,
 } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;
@@ -49,7 +48,6 @@ interface World {
   projectId: string;
   todoId: string;
   sessionRouteId: string;
-  startBuild(withPlan?: boolean): Promise<{ buildId: string }>;
 }
 
 async function setupWorld(
@@ -103,15 +101,6 @@ async function setupWorld(
     projectId,
     todoId: todoBody.id,
     sessionRouteId,
-    async startBuild(withPlan = true) {
-      if (withPlan) return { buildId: startLegacyBuild(s, todoBody.id, { withPlan: true }) };
-      const res = await call(s.app, 'POST', `/api/projects/${projectId}/builds`, {
-        body: { todoIds: [todoBody.id] },
-      });
-      expect(res.status).toBe(201);
-      const body = (await res.json()) as { builds: { id: string }[] };
-      return { buildId: body.builds[0]!.id };
-    },
   };
 }
 

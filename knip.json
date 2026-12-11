@@ -129,12 +129,6 @@
       "exports",
       "files"
     ],
-    "apps/daemon/src/local-merge.ts": [
-      "files"
-    ],
-    "apps/daemon/src/merge-decision.ts": [
-      "files"
-    ],
     "apps/daemon/src/process-tree.ts": [
       "files"
     ],
@@ -263,17 +257,8 @@
     "apps/server/src/services/builds.ts": [
       "exports"
     ],
-    "apps/server/src/services/chief-router-tools.ts": [
-      "files"
-    ],
-    "apps/server/src/services/chief-show.ts": [
-      "files"
-    ],
     "apps/server/src/services/chief-store.ts": [
       "exports"
-    ],
-    "apps/server/src/services/chief-tools.ts": [
-      "files"
     ],
     "apps/server/src/services/chief-turns.ts": [
       "exports"
@@ -308,9 +293,6 @@
     "apps/server/src/services/coordinator-relay-responsiveness.ts": [
       "exports"
     ],
-    "apps/server/src/services/coordinator-request.ts": [
-      "files"
-    ],
     "apps/server/src/services/coordinator-steps.ts": [
       "exports"
     ],
@@ -332,17 +314,8 @@
     "apps/server/src/services/external-effects.ts": [
       "exports"
     ],
-    "apps/server/src/services/favorite-models.ts": [
-      "files"
-    ],
-    "apps/server/src/services/github-reads.ts": [
-      "files"
-    ],
     "apps/server/src/services/im/errors.ts": [
       "exports"
-    ],
-    "apps/server/src/services/inspect-run.ts": [
-      "files"
     ],
     "apps/server/src/services/machine-deliverables.ts": [
       "exports"
@@ -433,9 +406,6 @@
     ],
     "apps/server/src/services/task-message-queue.ts": [
       "exports"
-    ],
-    "apps/server/src/services/task-reply-context.ts": [
-      "files"
     ],
     "apps/server/src/services/todos.ts": [
       "exports"

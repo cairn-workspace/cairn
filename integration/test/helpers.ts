@@ -25,7 +25,7 @@ import { seed } from '../../apps/server/src/db/seed.js';
 import { newUuidv7 } from '../../apps/server/src/lib/ids.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { createStreamTicketBook } from '../../apps/server/src/services/browser-session.js';
-import { type BuildDeps, enqueueStep } from '../../apps/server/src/services/builds.js';
+import type { BuildDeps } from '../../apps/server/src/services/builds.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
 import { MachineWakeHub } from '../../apps/server/src/services/machine-wake-hub.js';
 import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js';
@@ -501,27 +501,3 @@ export function setDefaultRunner(server: RealServer, machineId: string): void {
     .run();
 }
 
-export function startLegacyBuild(
-  server: RealServer,
-  todoId: string,
-  opts: { withPlan: boolean; prompt?: string },
-): string {
-  const todoRow = server.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
-  if (todoRow === undefined) throw new Error(`startLegacyBuild: todo ${todoId} missing`);
-  const id = newUuidv7();
-  const createdAt = Date.now();
-  server.db
-    .insert(buildTable)
-    .values({
-      id,
-      todoId,
-      withPlan: opts.withPlan,
-      prevPhase: todoRow.phase,
-      triggerSource: 'user',
-      createdAt,
-    })
-    .run();
-  enqueueStep(server.svc, id, opts.withPlan ? 'plan' : 'build', todoRow.teamId, opts.prompt);
-  setTodoPhase(server.svc, todoId, 'queued', { latestBuildId: id, lastRunAt: createdAt });
-  return id;
-}
