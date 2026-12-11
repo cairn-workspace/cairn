@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
-import { workspaceGitReceipt } from '../src/oar-git-receipt.js';
+import { MachineApiError } from '../src/machine-client.js';
+import { appendAtNextOarSeq, workspaceGitReceipt } from '../src/oar-git-receipt.js';
 import { WorkspaceManager } from '../src/workspace.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -108,5 +109,45 @@ describe('workspaceGitReceipt', () => {
     expect(receipt.files).toHaveLength(10_000);
     expect(receipt.omittedFiles).toBe(3);
     expect(receipt.headSha).toMatch(/^[0-9a-f]{40}/);
+  });
+});
+
+describe('appendAtNextOarSeq under typed rejections', () => {
+  const record = { at: 1, kind: 'tool' as const, payload: { ok: true } };
+  const typed = (code: string) => new MachineApiError(409, JSON.stringify({ error: code, code }));
+
+  test.each(['session_closed', 'stale_run_epoch', 'future_run_epoch'])(
+    'a %s rejection is final: one attempt, the typed error is rethrown',
+    async (code) => {
+      let calls = 0;
+      const append = async () => {
+        calls += 1;
+        throw typed(code);
+      };
+      await expect(
+        appendAtNextOarSeq(append, { sessionId: 's', runEpoch: 1, record }),
+      ).rejects.toMatchObject({ code });
+      expect(calls).toBe(1);
+    },
+  );
+
+  test('a sequence gap still probes the next free seq', async () => {
+    const seen: number[] = [];
+    const append = async (input: { records: { oarSeq: number }[] }) => {
+      const seq = input.records[0]?.oarSeq ?? -1;
+      seen.push(seq);
+      if (seq !== 3) {
+        throw new MachineApiError(
+          409,
+          JSON.stringify({
+            reason: 'stream_sequence_gap',
+            code: 'stream_sequence_gap',
+            expectedSeq: 3,
+          }),
+        );
+      }
+    };
+    await appendAtNextOarSeq(append as never, { sessionId: 's', runEpoch: 1, record });
+    expect(seen).toEqual([0, 3]);
   });
 });

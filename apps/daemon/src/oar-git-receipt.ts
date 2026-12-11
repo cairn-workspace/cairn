@@ -219,7 +219,11 @@ function sequenceFields(error: unknown): { reason?: string; expectedSeq?: number
   try {
     const body: unknown = JSON.parse(error.body);
     if (typeof body !== 'object' || body === null) return null;
-    return body as { reason?: string; expectedSeq?: number };
+    const fields = body as { reason?: string; code?: string; expectedSeq?: number };
+    const kind = fields.reason ?? fields.code;
+    // Typed session rejections (session_closed, stale or future epoch) are final, not a gap.
+    if (kind !== 'stream_sequence_gap' && kind !== 'stream_sequence_conflict') return null;
+    return fields;
   } catch {
     return /stream_sequence_gap/.test(error.body)
       ? {}
