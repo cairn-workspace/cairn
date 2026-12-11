@@ -124,7 +124,14 @@ export const acpReportSchema = z
               id: z.string().min(1).max(100),
               name: z.string().min(1).max(200),
               status: z.literal('available'),
-              models: z.array(z.object({ id: z.string().min(1).max(256), name: z.string().min(1).max(256) }).strict()).max(500).optional(),
+              models: z
+                .array(
+                  z
+                    .object({ id: z.string().min(1).max(256), name: z.string().min(1).max(256) })
+                    .strict(),
+                )
+                .max(500)
+                .optional(),
             })
             .strict(),
           z

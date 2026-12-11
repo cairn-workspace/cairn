@@ -51,10 +51,10 @@ import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-r
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
+import { createAcpOarClient, createHomeAcpRuntime } from './runtime/acp/oar-client.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
-import { createAcpOarClient, createHomeAcpRuntime } from './runtime/acp/oar-client.js';
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
 import {
   createOarRuntimeClientFor,

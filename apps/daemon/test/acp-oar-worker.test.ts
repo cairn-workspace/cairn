@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StreamAppendRequest } from '@cairn/shared';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { buildOarWorkerRuntime } from '../src/cli.js';
 import { createHomeAcpRuntime } from '../src/runtime/acp/oar-client.js';
@@ -75,8 +75,7 @@ describe('runtime acp through the worker runtime factory', () => {
       expect(kinds).toContain('assistant');
       expect(
         appended.some(
-          (record) =>
-            (record.payload as { event?: string } | undefined)?.event === 'turn_ended',
+          (record) => (record.payload as { event?: string } | undefined)?.event === 'turn_ended',
         ),
       ).toBe(true);
     } finally {
@@ -90,13 +89,18 @@ describe('runtime acp through the worker runtime factory', () => {
     try {
       const collect = createOarPresenceCapabilitiesCollector({
         acp: createHomeAcpRuntime(home),
-        cacheTtlMs: 0,
         probeTimeoutMs: 10_000,
       });
-      const capabilities = await collect();
-      expect(capabilities.acp?.agents).toEqual([
-        expect.objectContaining({ id: 'fake', name: 'Fake ACP', status: 'available' }),
-      ]);
+      // The first presence may beat the probe (grace window); the next one carries the catalog.
+      await vi.waitFor(
+        async () => {
+          const capabilities = await collect();
+          expect(capabilities.acp?.agents).toEqual([
+            expect.objectContaining({ id: 'fake', name: 'Fake ACP', status: 'available' }),
+          ]);
+        },
+        { timeout: 20_000, interval: 250 },
+      );
     } finally {
       releaseTestTempDir(home);
     }
