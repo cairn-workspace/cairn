@@ -759,7 +759,7 @@ for (const locale of ['zh', 'en'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`the composer floats in the popover material: the popover edge on every side, unchanged by focus (${theme})`, async ({
+  test(`the composer rests on the sheet in the popover fill: the resting e1 edge on every side, no floating shadow, unchanged by focus (${theme})`, async ({
     page,
   }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -776,7 +776,7 @@ for (const theme of ['light', 'dark'] as const) {
             .map((layer) => layer.trim())
             .filter((layer) => !layer.startsWith('rgba(0, 0, 0, 0)'));
         const probe = document.createElement('div');
-        probe.style.boxShadow = 'var(--popover-edge)';
+        probe.style.boxShadow = 'var(--e1)';
         probe.style.backgroundColor = 'var(--popover)';
         el.parentElement?.append(probe);
         const material = getComputedStyle(probe);
@@ -784,10 +784,14 @@ for (const theme of ['light', 'dark'] as const) {
         probe.remove();
         const style = getComputedStyle(el);
         const edge = visible(style.boxShadow);
+        const blurs = edge
+          .filter((layer) => !layer.endsWith('inset'))
+          .map((layer) => Number.parseFloat(layer.replace(/rgba?\([^)]*\)/, '').trim().split(/\s+/)[2] ?? '0'));
         return {
           edge: edge.join(', '),
-          popoverEdge: edge.join(', ') === want.edge.join(', '),
-          aroundEveryside: edge.some((layer) => / 0px 0px 0px 0\.5px$/.test(layer)),
+          restingEdge: edge.join(', ') === want.edge.join(', '),
+          aroundEveryside: edge.some((layer) => / 0px 0px 0px 1px$/.test(layer)),
+          noFloatingShadow: Math.max(0, ...blurs) <= 4,
           popoverFill: style.backgroundColor === want.fill,
           radius: style.borderTopLeftRadius,
           height: Math.round(el.getBoundingClientRect().height),
@@ -796,8 +800,9 @@ for (const theme of ['light', 'dark'] as const) {
     const resting = await read();
     expect({ ...resting, edge: undefined }).toEqual({
       edge: undefined,
-      popoverEdge: true,
+      restingEdge: true,
       aroundEveryside: true,
+      noFloatingShadow: true,
       popoverFill: true,
       radius: '14px',
       height: 46,

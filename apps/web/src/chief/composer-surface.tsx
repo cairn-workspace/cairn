@@ -51,7 +51,7 @@ export const ROUND_FACE_CLS = 'grid size-8 place-items-center rounded-full';
 export const HOME_COMPOSER_CLS =
   'mx-auto mb-[max(var(--composer-bottom-gap),env(safe-area-inset-bottom))] w-[calc(100%-2rem)] max-w-chat flex-none';
 export const MENU_CONTENT_CLS = 'w-auto max-w-80 min-w-56';
-// The composer's edge stays the popover edge while focused: focus shows the caret only (Rex's palette field).
+// The composer's resting edge stays put while focused: focus shows the caret only (Rex's palette field).
 export const COMPOSER_FIELD_CLS = 'shadow-(--shadow-composer)';
 
 export function composerPlusVisible(input: {

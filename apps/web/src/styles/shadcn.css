@@ -207,10 +207,11 @@
   --e3: var(--top), var(--shadow-dialog), 0 0 0 1px var(--dialog-ring);
   --shadow-popover: var(--popover-edge);
   --dialog-shadow: var(--popover-edge);
-  /* The composer and the cards that stand in for it (question card, archived bar) float on the sheet in the popover
-     material (Rex L2); focus shows the caret only, as in Rex's palette field. */
+  /* The composer and the cards that stand in for it (question card, archived bar) are part of the page: the popover
+     fill, but the resting e1 edge (hairline on every side, a 2px drop), not the floating popover edge. Focus shows the
+     caret only, as in Rex's palette field. */
   --composer-fill: var(--popover);
-  --shadow-composer: var(--popover-edge);
+  --shadow-composer: var(--e1);
   --floating-shadow: var(--shadow-floating);
   --chief-launcher-size: 40px;
   --chief-launcher-inset: 8px;

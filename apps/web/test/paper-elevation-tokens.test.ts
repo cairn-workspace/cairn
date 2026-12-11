@@ -40,9 +40,9 @@ describe('elevation, Rex edge and crisp hairline tokens', () => {
     const css = readFileSync(SHADCN_CSS, 'utf8');
     expect(css).toContain('--shadow-popover: var(--popover-edge);');
     expect(css).toContain('--dialog-shadow: var(--popover-edge);');
-    // The composer and its stand-ins float in the same material in both themes.
+    // The composer and its stand-ins keep the popover fill but rest on the sheet at e1, below the floating edge.
     expect(css).toContain('--composer-fill: var(--popover);');
-    expect(css).toContain('--shadow-composer: var(--popover-edge);');
+    expect(css).toContain('--shadow-composer: var(--e1);');
   });
 
   test('keeps --hairline at 1px without retina half-pixel downscaling', () => {
