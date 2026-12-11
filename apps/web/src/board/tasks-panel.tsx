@@ -1,36 +1,25 @@
 import { IN_PROGRESS_PHASES } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronRight, CircleCheck, Plus, X } from 'lucide-react';
+import { ChevronRight, CircleCheck, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router';
 import { useApiMutations, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useListFlip } from '../components/continuity-motion.js';
 import { RollNumber } from '../components/growth.js';
-import { IconTooltip } from '../components/icon-tooltip.js';
+import { ICON_BTN, ICON_BTN_ICON, IconTooltip } from '../components/icon-tooltip.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
-import { SegmentedTabs } from '../components/segmented.js';
-import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
 import { TaskRelationLine } from '../components/thread/task-relation-line.js';
 import { TaskRow } from '../components/thread/task-row.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
-import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
-import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
-import { DRAWER_ROW, DRAWER_SECTION_LABEL } from './drawer-rows.js';
-import { newTaskRequest } from './open-composer.js';
+import { DRAWER_ROW, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { compactAge, relativeTime, shortDate } from './rel-time.js';
 import { StopAndDoneConfirm } from './stop-and-done-confirm.js';
 import { TaskRowMenu } from './task-row-menu.js';
-import { TasksAddInput } from './tasks-add-input.js';
-import type { TaskAddProjectChoice } from './tasks-add-model.js';
-import { TasksEmpty } from './tasks-empty.js';
-import { TasksScheduleList } from './tasks-schedule-list.js';
 import {
   ACTIVE_SECTIONS,
   type ActiveSection,
@@ -51,18 +40,6 @@ import {
   unfinishableLead,
 } from './tasks-sections.js';
 import { canMarkDone, useMarkDone } from './use-mark-done.js';
-import { TASKS_TAB_PARAM } from './work-panel.js';
-
-export type TasksTab = 'active' | 'next' | 'scheduled' | 'resolved';
-
-export type TaskAddOutcome = 'saved' | 'started' | 'sent';
-
-export const PANEL_HEAD = 'gap-0.5 pr-4 pl-4';
-export const PANEL_HEAD_BUTTON = 'size-9 text-foreground pointer-coarse:size-11 [&_svg]:size-5.5';
-export const PANEL_TITLE = 'text-title font-title';
-const PANEL_TABS = 'h-7.5 gap-0.5 group-data-horizontal/tabs:h-7.5';
-const PANEL_TAB =
-  'h-7.5 px-2.5 text-ui text-foreground data-active:font-normal dark:text-foreground';
 
 const SKELETON_BAR = 'animate-none rounded-sm bg-border';
 
@@ -83,20 +60,6 @@ function TasksSkeleton() {
 }
 
 const MOVE_FRESH_MS = 1500;
-
-const TASKS_TABS: readonly TasksTab[] = ['active', 'next', 'scheduled', 'resolved'];
-
-const TASKS_TAB_STORAGE_KEY = 'cairn.tasks-tab';
-
-function storedTasksTab(): TasksTab | null {
-  let stored: string | null = null;
-  try {
-    stored = safeLocalStorage()?.getItem(TASKS_TAB_STORAGE_KEY) ?? null;
-  } catch (error) {
-    console.debug('cairn: recoverable operation failed', error);
-  }
-  return TASKS_TABS.find((tab) => tab === stored) ?? null;
-}
 
 function useMoved(entries: readonly TaskEntry[], ready: boolean): ReadonlySet<string> {
   const placed = useRef<Map<string, TaskSection> | null>(null);
@@ -160,23 +123,28 @@ function SectionHeader({
   );
 }
 
+// A folded section (接下来, 已完成): its label row toggles it; the count flashes once when a task lands in it.
 function FoldSection({
   testId,
+  section,
   label,
   count,
+  flash,
   open,
   onToggle,
   children,
 }: {
   testId: string;
+  section: TaskSection;
   label: string;
   count: number;
+  flash: boolean;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
 }) {
   return (
-    <section data-testid={testId} className="flex flex-col gap-0.5">
+    <section data-testid={testId} data-section={section} className={ROW_STACK}>
       <button
         type="button"
         data-slot="drawer-row"
@@ -186,7 +154,13 @@ function FoldSection({
         className={cn(DRAWER_ROW, DRAWER_SECTION_LABEL, 'justify-start hover:text-foreground')}
       >
         <span>{label}</span>
-        <span className="tabular-nums">{count}</span>
+        <span
+          key={flash ? count : undefined}
+          data-flash={flash ? '' : undefined}
+          className={cn('tabular-nums', flash && 'grow-flash')}
+        >
+          {count}
+        </span>
         <ChevronRight
           aria-hidden="true"
           strokeWidth={1.75}
@@ -249,32 +223,32 @@ function SelectionBar({
     (IN_PROGRESS_PHASES as readonly string[]).includes(todo.phase),
   );
   const selectedParts = t('已选 {n} 个', { n: '__COUNT__' }).split('__COUNT__');
+  // A floating bar in the popover material (Rex's L2 with its edge), ink text, ghost buttons on the shared plates; groups
+  // by space, no dividers (V4, V28).
   return (
     <div
       data-slot="tasks-selection-bar"
-      className="dock-enter sticky bottom-2 z-10 mx-auto mt-auto flex h-11 w-fit items-center rounded-xl bg-foreground px-1.5 text-ui text-background shadow-(--e3)"
+      className="dock-enter sticky bottom-2 z-10 mx-auto mt-auto flex h-11 w-fit items-center gap-0.5 rounded-(--radius-button) bg-popover px-1.5 text-ui text-foreground shadow-(--popover-edge)"
     >
-      <span className="px-3 text-background/60 tabular-nums">
+      <span className="px-3 text-content-secondary tabular-nums">
         {selectedParts[0]}
         <RollNumber value={todos.length} />
         {selectedParts[1] ?? ''}
       </span>
-      <Separator orientation="vertical" className="h-5 self-auto bg-background/20" />
       <Button
         variant="ghost"
         data-testid="tasks-selection-resolve"
         disabled={resolving}
         onClick={() => (running ? setConfirming(true) : void resolve())}
-        className="h-8 gap-2 px-3 text-ui text-background hover:bg-background/12 hover:text-background dark:hover:bg-background/12"
+        className="h-8 gap-2 px-3 text-ui"
       >
         {resolving ? (
           <RingSpinner className="size-4" />
         ) : (
-          <CircleCheck aria-hidden className="size-5" />
+          <CircleCheck aria-hidden className="size-4" strokeWidth={1.75} />
         )}
         {t('完成')}
       </Button>
-      <Separator orientation="vertical" className="h-5 self-auto bg-background/20" />
       <IconTooltip
         label={t('取消选择')}
         trigger={
@@ -283,11 +257,11 @@ function SelectionBar({
             size="icon"
             aria-label={t('取消选择')}
             onClick={onClear}
-            className="size-8 text-background hover:bg-background/12 hover:text-background dark:hover:bg-background/12"
+            className={ICON_BTN}
           />
         }
       >
-        <X aria-hidden className="size-5" />
+        <X aria-hidden className={ICON_BTN_ICON} strokeWidth={1.75} />
       </IconTooltip>
       <StopAndDoneConfirm
         open={confirming}
@@ -382,64 +356,27 @@ export interface TasksPanelProps {
   questions: readonly StandaloneQuestion[];
   projectId: string | null;
   now: number;
-  onClose: () => void;
   openThreadId?: string | null;
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
-  onAddTask: (
-    text: string,
-    machineId: string | null,
-    targetProjectId: string | null,
-    start: boolean,
-  ) => Promise<TaskAddOutcome>;
-  machines: readonly MachineRow[];
-  projects?: readonly TaskAddProjectChoice[];
-  defaultProjectId?: string | null;
-  addBlocked?: string | null;
   query?: QueryLike;
-  hosted?: boolean;
-  cleanDetails?: boolean;
 }
 
+/**
+ * The drawer's 详情 tab (plan S7): what is active now in Duet order, then 接下来 and 已完成 as folded sections. Tasks
+ * start from the conversation; the drawer has no add field (owner-picked direction B, bdbb65f0f).
+ */
 export function TasksPanel({
   entries,
   questions,
   projectId,
   now,
-  onClose,
   openThreadId = null,
   onOpenThread,
   onOpenQuestion,
-  onAddTask,
-  machines,
-  projects: projectChoices,
-  defaultProjectId = null,
-  addBlocked = null,
   query,
-  hosted = false,
-  cleanDetails = false,
 }: TasksPanelProps) {
   const { t } = useI18n();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const linkedToScheduled = searchParams.get(TASKS_TAB_PARAM) === 'scheduled';
-  const [chosenTab, setChosenTab] = useState<TasksTab | null>(storedTasksTab);
-  const tabChoices = useRef(0);
-  const chooseTab = (next: TasksTab) => {
-    tabChoices.current += 1;
-    setChosenTab(next);
-    safeSetItem(TASKS_TAB_STORAGE_KEY, next);
-  };
-  const [adding, setAdding] = useState(false);
-  const newTaskRef = useRef<HTMLButtonElement | null>(null);
-  const wasAdding = useRef(false);
-  useEffect(() => {
-    if (wasAdding.current && !adding) newTaskRef.current?.focus();
-    wasAdding.current = adding;
-  }, [adding]);
-  const newTaskAt = newTaskRequest(useLocation().state);
-  useEffect(() => {
-    if (newTaskAt !== null) setAdding(true);
-  }, [newTaskAt]);
   const groups = bySection(entries);
   const listed = new Map(entries.map((entry) => [entry.todo.id, entry.todo]));
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -482,10 +419,9 @@ export function TasksPanel({
   const { live: connected, teamId } = useLiveData();
   const projects = useProjects(teamId, connected && projectId === null).data;
   const ambiguous = titlesNeedingProject(entries);
-  const placeOf = (entry: TaskEntry) =>
-    projectId === null ? projects?.find((p) => p.id === entry.todo.projectId)?.name : undefined;
   const rowPlace = (entry: TaskEntry) => {
-    const name = placeOf(entry);
+    if (projectId !== null) return undefined;
+    const name = projects?.find((p) => p.id === entry.todo.projectId)?.name;
     return name === undefined ? undefined : { name, shown: ambiguous.has(entry.todo.title) };
   };
   const moved = useMoved(entries, query === undefined || !query.isPending);
@@ -528,285 +464,79 @@ export function TasksPanel({
     groups[section].length + (section === 'needs_input' ? questions.length : 0);
   const nothingAtAll = entries.length === 0 && questions.length === 0;
   const activeCount = ACTIVE_SECTIONS.reduce((sum, section) => sum + count(section), 0);
-  const loaded = query === undefined || !query.isPending;
-  const openingTab: TasksTab = activeCount === 0 && groups.up_next.length > 0 ? 'next' : 'active';
-  useEffect(() => {
-    if (chosenTab === null && loaded) setChosenTab(openingTab);
-  }, [chosenTab, loaded, openingTab]);
-  const tab = linkedToScheduled ? 'scheduled' : (chosenTab ?? openingTab);
-  const flipSignature = `${tab}:${entries.map((entry) => `${entry.todo.id}:${entry.section}`).join(',')}`;
-  useListFlip(listRef, flipSignature);
-  const addAction = adding ? null : (
-    <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
-      {t('添加任务')}
-    </Button>
-  );
-  const activeEmpty =
-    groups.up_next.length > 0 ? (
-      <TasksEmpty
-        title={t('现在没有进行中的任务')}
-        hint={t('接下来有 {n} 个任务在排队', { n: groups.up_next.length })}
-        action={
-          <Button variant="secondary" size="sm" onClick={() => chooseTab('next')}>
-            {t('查看接下来')}
-          </Button>
-        }
-      />
-    ) : (
-      <TasksEmpty
-        title={t(nothingAtAll ? '现在没有任务' : '现在没有进行中的任务')}
-        action={addAction}
-      />
-    );
-  const active =
-    activeCount === 0 ? (
-      activeEmpty
-    ) : (
-      <div className="flex flex-col gap-2">
-        {ACTIVE_SECTIONS.map((section) => {
-          const n = count(section);
-          if (n === 0) return null;
-          return (
-            <section
-              key={section}
-              data-testid="tasks-section"
-              data-section={section}
-              className="flex flex-col gap-0.5"
-            >
-              <SectionHeader section={section} count={n} flash={received(section)} />
-              {section === 'needs_input' && questionRows}
-              {groups[section].map(row)}
-            </section>
-          );
-        })}
-      </div>
-    );
-  const listOf = (section: 'up_next' | 'resolved', emptyState: ReactNode) =>
-    groups[section].length === 0 ? (
-      emptyState
-    ) : (
-      <section data-testid="tasks-section" data-section={section} className="flex flex-col gap-0.5">
-        <SectionHeader section={section} count={groups[section].length} flash={received(section)} />
-        {groups[section].map(row)}
-      </section>
-    );
-  const body =
-    tab === 'active'
-      ? active
-      : tab === 'next'
-        ? listOf('up_next', <TasksEmpty title={t('接下来没有安排')} action={addAction} />)
-        : listOf('resolved', <TasksEmpty title={t('暂无已完成的任务')} action={null} />);
-  const newTaskButton = (
-    <IconTooltip
-      label={addBlocked ?? t('新任务')}
-      side="bottom"
-      trigger={
-        <Button
-          ref={newTaskRef}
-          variant="ghost"
-          size="icon"
-          data-testid="tasks-new"
-          aria-pressed={adding}
-          aria-disabled={addBlocked !== null || undefined}
-          onClick={() => {
-            if (addBlocked === null) setAdding((v) => !v);
-          }}
-          className={cn(
-            hosted
-              ? 'size-8 text-content-secondary hover:text-foreground [&_svg]:size-4.5'
-              : PANEL_HEAD_BUTTON,
-            'aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
-          )}
-        />
-      }
-    >
-      <Plus aria-hidden className={hosted ? 'size-4.5' : 'size-5.5'} strokeWidth={1.75} />
-    </IconTooltip>
-  );
-  const tabsControl = (
-    <SegmentedTabs
-      quiet
-      className={PANEL_TABS}
-      optionHandle={PANEL_TAB}
-      value={tab}
-      onPick={chooseTab}
-      onChange={(next) => {
-        chooseTab(next);
-        clearPicked();
-        if (linkedToScheduled)
-          setSearchParams(
-            (params) => {
-              params.delete(TASKS_TAB_PARAM);
-              return params;
-            },
-            { replace: true },
-          );
-      }}
-      options={[
-        { value: 'active', label: t('进行中') },
-        { value: 'next', label: t('接下来') },
-        { value: 'scheduled', label: t('定时') },
-        { value: 'resolved', label: t('已完成') },
-      ]}
-    />
-  );
   const [foldNextOpen, setFoldNextOpen] = useState(false);
   const [foldDoneOpen, setFoldDoneOpen] = useState(false);
+  const flipSignature = `${foldNextOpen}:${foldDoneOpen}:${entries.map((entry) => `${entry.todo.id}:${entry.section}`).join(',')}`;
+  useListFlip(listRef, flipSignature);
+  const note = (text: string) => (
+    <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">{text}</p>
+  );
 
-  if (hosted && cleanDetails) {
-    return (
-      <div ref={listRef} className="flex flex-col gap-3 px-2 pt-1 pb-4">
-        <QueryBoundary
-          query={query}
-          isEmpty={false}
-          errorWins={nothingAtAll}
-          loadingLabel={t('正在加载任务')}
-          skeleton={<TasksSkeleton />}
-          errorTitle={t('任务未能加载')}
-          empty={null}
-        >
-          {activeCount > 0 ? (
-            active
-          ) : (
-            <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">
-              {t('现在没有进行中的任务')}
-            </p>
-          )}
-          <div className="flex flex-col gap-0.5">
-            <FoldSection
-              testId="details-fold-next"
-              label={t('接下来')}
-              count={groups.up_next.length}
-              open={foldNextOpen}
-              onToggle={() => setFoldNextOpen((prev) => !prev)}
-            >
-              {groups.up_next.length > 0 ? (
-                groups.up_next.map(row)
-              ) : (
-                <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">
-                  {t('接下来没有安排')}
-                </p>
-              )}
-            </FoldSection>
-            <FoldSection
-              testId="details-fold-done"
-              label={t('已完成')}
-              count={groups.resolved.length}
-              open={foldDoneOpen}
-              onToggle={() => setFoldDoneOpen((prev) => !prev)}
-            >
-              {groups.resolved.length > 0 ? (
-                groups.resolved.map(row)
-              ) : (
-                <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">
-                  {t('暂无已完成的任务')}
-                </p>
-              )}
-            </FoldSection>
+  return (
+    <div ref={listRef} className="flex flex-col gap-3 px-2 pt-1 pb-4">
+      <QueryBoundary
+        query={query}
+        isEmpty={false}
+        errorWins={nothingAtAll}
+        loadingLabel={t('正在加载任务')}
+        skeleton={<TasksSkeleton />}
+        errorTitle={t('任务未能加载')}
+        empty={null}
+      >
+        {activeCount > 0 ? (
+          <div className="flex flex-col gap-2">
+            {ACTIVE_SECTIONS.map((section) => {
+              const n = count(section);
+              if (n === 0) return null;
+              return (
+                <section
+                  key={section}
+                  data-testid="tasks-section"
+                  data-section={section}
+                  className={ROW_STACK}
+                >
+                  <SectionHeader section={section} count={n} flash={received(section)} />
+                  {section === 'needs_input' && questionRows}
+                  {groups[section].map(row)}
+                </section>
+              );
+            })}
           </div>
-        </QueryBoundary>
-        {selectedTodos.length > 0 && (
-          <SelectionBar
-            todos={selectedTodos}
-            onClear={clearPicked}
-            onKeepFailed={(ids) => setPicked(new Set(ids))}
-          />
+        ) : (
+          note(t('现在没有进行中的任务'))
         )}
-      </div>
-    );
-  }
-
-  const content = (
-    <>
-      {hosted ? (
-        <div
-          data-testid="tasks-merged-head"
-          className="flex h-12 flex-none items-center justify-between gap-2 border-b border-border px-3"
-        >
-          {tabsControl}
-          <div className="flex items-center gap-1">{newTaskButton}</div>
-        </div>
-      ) : (
-        <>
-          <SidePanelHead
-            closeLabel={t('关闭')}
-            onClose={onClose}
-            className={PANEL_HEAD}
-            closeClassName={PANEL_HEAD_BUTTON}
+        <div className={ROW_STACK}>
+          <FoldSection
+            testId="details-fold-next"
+            section="up_next"
+            label={t('接下来')}
+            count={groups.up_next.length}
+            flash={received('up_next')}
+            open={foldNextOpen}
+            onToggle={() => setFoldNextOpen((prev) => !prev)}
           >
-            <SidePanelTitle className={PANEL_TITLE}>{t('任务')}</SidePanelTitle>
-            {newTaskButton}
-          </SidePanelHead>
-          <div className="flex flex-none px-2 pb-2">{tabsControl}</div>
-        </>
-      )}
-      {adding && addBlocked === null && (
-        <TasksAddInput
-          machines={machines}
-          projects={projectChoices}
-          defaultProjectId={defaultProjectId}
-          onClose={() => setAdding(false)}
-          onSubmit={async (text, machineId, targetProjectId, start) => {
-            const choicesAtSubmit = tabChoices.current;
-            const outcome = await onAddTask(text, machineId, targetProjectId, start);
-            if (outcome !== 'saved') setAdding(false);
-            if (outcome !== 'sent' && tabChoices.current === choicesAtSubmit) {
-              setChosenTab(outcome === 'started' ? 'active' : 'next');
-              if (linkedToScheduled)
-                setSearchParams(
-                  (params) => {
-                    params.delete(TASKS_TAB_PARAM);
-                    return params;
-                  },
-                  { replace: true },
-                );
-            }
-          }}
+            {groups.up_next.length > 0 ? groups.up_next.map(row) : note(t('接下来没有安排'))}
+          </FoldSection>
+          <FoldSection
+            testId="details-fold-done"
+            section="resolved"
+            label={t('已完成')}
+            count={groups.resolved.length}
+            flash={received('resolved')}
+            open={foldDoneOpen}
+            onToggle={() => setFoldDoneOpen((prev) => !prev)}
+          >
+            {groups.resolved.length > 0 ? groups.resolved.map(row) : note(t('暂无已完成的任务'))}
+          </FoldSection>
+        </div>
+      </QueryBoundary>
+      {selectedTodos.length > 0 && (
+        <SelectionBar
+          todos={selectedTodos}
+          onClear={clearPicked}
+          onKeepFailed={(ids) => setPicked(new Set(ids))}
         />
       )}
-      <div ref={listRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-2 pb-4">
-        {tab === 'scheduled' ? (
-          <TasksScheduleList
-            projectId={projectId}
-            now={now}
-            candidates={entries
-              .filter((entry) => entry.todo.archivedAt == null)
-              .map((entry) => {
-                const place = placeOf(entry);
-                return {
-                  id: entry.todo.id,
-                  title: entry.todo.title,
-                  projectId: entry.todo.projectId,
-                  ...(place === undefined ? {} : { place }),
-                };
-              })}
-          />
-        ) : (
-          <QueryBoundary
-            query={query}
-            isEmpty={nothingAtAll}
-            loadingLabel={t('正在加载任务')}
-            skeleton={<TasksSkeleton />}
-            errorTitle={t('任务未能加载')}
-            empty={body}
-          >
-            {body}
-          </QueryBoundary>
-        )}
-        {tab !== 'scheduled' && selectedTodos.length > 0 && (
-          <SelectionBar
-            todos={selectedTodos}
-            onClear={clearPicked}
-            onKeepFailed={(ids) => setPicked(new Set(ids))}
-          />
-        )}
-      </div>
-    </>
-  );
-  if (hosted) return content;
-  return (
-    <SidePanel label={t('任务')} onDismiss={onClose} phoneTab>
-      {content}
-    </SidePanel>
+    </div>
   );
 }

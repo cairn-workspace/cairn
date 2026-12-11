@@ -134,19 +134,18 @@ test('the selling points browse end to end with no backend traffic', async ({ pa
   await expect(home(page).getByText('购物车').first()).toBeVisible();
 
   await page.goto(`${demo.base}/app?pane=tasks`);
-  await page.getByRole('tab', { name: '已完成' }).click();
-  await expect(page.locator('[data-testid="tasks-section"][data-section="resolved"]')).toContainText(
-    '给登录接口加限流与防刷',
-  );
+  await page.getByTestId('details-fold-done-toggle').click();
+  await expect(page.locator('[data-section="resolved"]')).toContainText('给登录接口加限流与防刷');
 
   await page.goto(`${demo.base}/app/resources/machines`);
   await expect(page.getByTestId('machine-item').filter({ hasText: 'dev-mac' })).toBeVisible();
   await expect(page.getByTestId('machine-item').filter({ hasText: 'build-box' })).toBeVisible();
 
+  // Schedules live on the drawer's 高级 tab (S7); the old URL opens 高级 → 定时.
   await page.goto(`${demo.base}/app/schedules`);
-  const tasks = page.getByRole('complementary', { name: '任务' });
-  await expect(tasks.getByRole('tab', { name: '定时' })).toHaveAttribute('aria-selected', 'true');
-  await expect(tasks.locator('[data-slot="schedule-row"]', { hasText: '重建搜索索引' })).toBeVisible();
+  const schedules = page.getByRole('complementary', { name: '定时' });
+  await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(schedules.locator('[data-slot="schedule-row"]', { hasText: '重建搜索索引' })).toBeVisible();
 
   expectQuiet(traffic);
 });

@@ -273,12 +273,12 @@ function ScopePicker({
 function ScopePickerList({
   general,
   projects,
-  activeThreadId,
+  activeKey,
   onSelectEntry,
 }: {
   general: ScopeEntry;
   projects: ScopeEntry[];
-  activeThreadId: string | null;
+  activeKey: string;
   onSelectEntry: (entry: ScopeEntry) => void;
 }) {
   const { t } = useI18n();
@@ -286,7 +286,7 @@ function ScopePickerList({
   useScrollFade(listRef, { fadeSize: 20 });
 
   const renderEntry = (entry: ScopeEntry) => {
-    const selected = activeThreadId !== null && entry.threadId === activeThreadId;
+    const selected = entry.key === activeKey;
     return (
       <Fragment key={entry.key}>
         <Button
@@ -367,10 +367,12 @@ function CoordinatorScopePicker({
   const { t } = useI18n();
   const { general, projects } = useScopeEntries();
   const [open, setOpen] = useState(false);
-  const allEntries = [general, ...projects];
+  // A project channel is the narrower claim on a thread, so it is matched before 通用: a fixture's home thread can also
+  // be a project's channel, and the scope must name the project.
   const active =
-    allEntries.find((entry) => scope.threadId !== null && entry.threadId === scope.threadId) ??
-    general;
+    [...projects, general].find(
+      (entry) => scope.threadId !== null && entry.threadId === scope.threadId,
+    ) ?? general;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -409,7 +411,7 @@ function CoordinatorScopePicker({
         <ScopePickerList
           general={general}
           projects={projects}
-          activeThreadId={scope.threadId}
+          activeKey={active.key}
           onSelectEntry={(entry) => {
             setOpen(false);
             onSelectScope({ kind: 'coordinator', threadId: entry.threadId }, entry.projectId);

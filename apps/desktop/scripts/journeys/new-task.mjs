@@ -15,15 +15,27 @@ export default async function newTask({ window, mode, evidenceDir }) {
     created.status >= 200 && created.status < 300,
     `seed project ${created.status}: ${created.body}`,
   );
+  // The drawer has no add field (bdbb65f0f): the task is saved through the todos API, as the Coordinator does, and
+  // must show in the packaged app's Details tab under the 接下来 fold.
+  const project = JSON.parse(created.body);
+  const saved = await window.evaluate(
+    async ({ projectId, wanted }) => {
+      const response = await fetch(`/api/projects/${projectId}/todos`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: wanted, spec: wanted, start: false }),
+      });
+      return { status: response.status, body: await response.text() };
+    },
+    { projectId: project.id, wanted: title },
+  );
+  assert.ok(saved.status >= 200 && saved.status < 300, `save task ${saved.status}: ${saved.body}`);
   await window.goto(new URL('/app', window.url()).toString());
   await window.getByTestId('home-c').waitFor({ timeout: 15_000 });
-  await window.getByTestId('tasks-toggle').click();
-  const panel = window.getByRole('complementary').filter({ has: window.getByTestId('tasks-new') });
+  await window.getByTestId('drawer-toggle').click();
+  const panel = window.getByRole('complementary', { name: '任务' });
   await panel.waitFor({ timeout: 15_000 });
-  await panel.getByTestId('tasks-new').click();
-  await panel.getByTestId('tasks-add-defer').click();
-  await panel.getByTestId('tasks-add-input').fill(title);
-  await panel.getByTestId('tasks-add-submit').click();
+  await panel.getByTestId('details-fold-next-toggle').click();
   const row = panel.locator('[data-section="up_next"] [data-slot="task-row-title"]', {
     hasText: title,
   });

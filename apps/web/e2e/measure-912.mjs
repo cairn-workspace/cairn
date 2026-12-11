@@ -222,7 +222,6 @@ const PAIRS = [
   ['col-bg', '--foreground', '--col-bg', 'text', 'column body text'],
   ['col-head-text', '--col-head-text', '--col-bg', 'text', 'column header text'],
   ['sidebar-hover', '--sidebar-hover', '--surface', 'info', 'hover tint composited on surface'],
-  ['sidebar-active', '--sidebar-active', '--surface', 'info', 'active tint composited on surface'],
   ['surface', '--foreground', '--surface', 'text', 'body text on surface'],
   ['surface-secondary', '--foreground', '--surface-secondary', 'text', 'body text on surface-2'],
   ['surface-tertiary', '--foreground', '--surface-tertiary', 'text', 'body text on surface-3'],

@@ -23,8 +23,9 @@ import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { BrowserPane, useAgentBrowser } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
-import { DRAWER_ROW, DRAWER_ROW_CURRENT, DRAWER_SECTION_LABEL } from './drawer-rows.js';
+import { DRAWER_ROW, DRAWER_ROW_CURRENT, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { fleetStatus, fleetStatusLine } from './fleet-status.js';
+import { desktopControlOnline } from './machine-capabilities.js';
 import { machineScreenComputer } from './machine-screen-target.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import { screenControlStatus, useScreenControl } from './screen-control.js';
@@ -229,10 +230,12 @@ function RunnerLine({
   machine,
   computer,
   controlFailed,
+  className,
 }: {
   machine: MachineRow;
   computer: ComputerRecord | null;
   controlFailed: boolean;
+  className?: string;
 }) {
   const line = useCardLine({ machine, computer, controlFailed });
   if (line === null) return null;
@@ -244,6 +247,7 @@ function RunnerLine({
       className={cn(
         'flex h-8 min-w-0 items-center truncate px-3 text-ui tabular-nums',
         LINE_INK[line.kind],
+        className,
       )}
     >
       {line.node}
@@ -506,6 +510,13 @@ export function ComputersTab({
         ? t('Coordinator 的浏览器')
         : t('{name} 的屏幕', { name });
     const terminalOpen = terminalFor === key;
+    // 接管 pauses the Coordinator on this computer so the user can act on it: offered while the screen is live, and
+    // whenever the computer waits on the user (a login) while its runner is online, stream or not.
+    const takeover =
+      state === 'live' ||
+      (state !== 'browser' &&
+        computer?.handoffReason != null &&
+        desktopControlOnline(selected, computer));
     return (
       <>
         <figure
@@ -562,14 +573,25 @@ export function ComputersTab({
               onWake={() => setWaking(key)}
             />
           )}
-          {state === 'live' && (
+          {takeover && (
             <div
               data-testid="computer-screen-strip"
               className="flex min-h-11 items-center gap-3 pl-3"
             >
-              <span className="min-w-0 flex-1 truncate text-ui text-content-secondary">
-                {screenControlStatus(control, screen.held, t)}
-              </span>
+              {state === 'live' || screen.held || control.failed ? (
+                <span className="min-w-0 flex-1 truncate text-ui text-content-secondary">
+                  {screenControlStatus(control, screen.held, t)}
+                </span>
+              ) : (
+                <span className="flex min-w-0 flex-1">
+                  <RunnerLine
+                    machine={selected}
+                    computer={computer}
+                    controlFailed={control.failed}
+                    className="px-0"
+                  />
+                </span>
+              )}
               <Button
                 variant={screen.held ? 'primary' : 'secondary'}
                 size="sm"
@@ -582,7 +604,7 @@ export function ComputersTab({
               </Button>
             </div>
           )}
-          {state !== 'browser' && state !== 'live' && state !== 'offline' && (
+          {!takeover && state !== 'browser' && state !== 'offline' && (
             <RunnerLine machine={selected} computer={computer} controlFailed={control.failed} />
           )}
         </figure>
@@ -639,11 +661,7 @@ export function ComputersTab({
       >
         {body}
         {!wide && (
-          <section
-            data-testid="runner-switcher"
-            aria-label={t('执行机')}
-            className="flex flex-col gap-0.5"
-          >
+          <section data-testid="runner-switcher" aria-label={t('执行机')} className={ROW_STACK}>
             <h3 className={DRAWER_SECTION_LABEL}>
               {t('执行机')}
               <span className="tabular-nums">{machines.length}</span>

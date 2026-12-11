@@ -109,14 +109,13 @@ function CandidateList({
   );
   const shownSelected = candidates.some((c) => selected.has(c.sourcePath));
   const addable = addableCandidates(candidates, selected);
+  // Select-all sits above the list; the list is one group box (the group tint, no stroke and no lines between rows,
+  // V4 and V28), its rows told apart by space.
   return (
-    <div
-      data-testid="skill-candidates"
-      className="max-h-80 overflow-y-auto rounded-md border border-border bg-card"
-    >
+    <div data-testid="skill-candidates" className="flex flex-col gap-1">
       <label
         htmlFor="skill-candidate-all"
-        className="sticky top-0 z-[1] flex cursor-pointer items-center gap-3 border-b border-border bg-card px-3 py-2 text-ui text-foreground has-disabled:cursor-default dark:bg-popover"
+        className="flex cursor-pointer items-center gap-3 px-3 py-2 text-ui text-foreground has-disabled:cursor-default"
       >
         <Checkbox
           id="skill-candidate-all"
@@ -129,53 +128,57 @@ function CandidateList({
         />
         {t('全选')}
       </label>
-      {candidates.map((c, index) => {
-        const checkboxId = `skill-candidate-${index}`;
-        const checked = selected.has(c.sourcePath);
-        const reason = c.alreadyImported
-          ? t('已导入')
-          : c.problem !== null
-            ? t(PROBLEM_COPY[c.problem])
-            : !checked && selectedIds.has(c.id)
-              ? t('已勾选另一个同名技能')
-              : null;
-        const error = failed.get(c.sourcePath);
-        return (
-          <label
-            key={c.sourcePath}
-            htmlFor={checkboxId}
-            data-testid="skill-candidate"
-            data-skill-id={c.id}
-            className="flex cursor-pointer items-start gap-3 border-b border-border px-3 py-2 last:border-b-0 has-disabled:cursor-default"
-          >
-            <Checkbox
-              id={checkboxId}
-              className="mt-0.5"
-              checked={checked}
-              disabled={reason !== null}
-              onCheckedChange={() => onToggle(c)}
-              aria-label={c.id}
-            />
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex items-baseline gap-2">
-                <span className="truncate text-ui text-foreground">{c.id}</span>
-                {c.subtitle != null && c.subtitle !== '' && (
-                  <span className="truncate font-mono text-caption text-content-secondary">
-                    {c.subtitle}
+      <div className="flex max-h-80 flex-col gap-0.5 overflow-y-auto rounded-(--radius-card) bg-group p-1">
+        {candidates.map((c, index) => {
+          const checkboxId = `skill-candidate-${index}`;
+          const checked = selected.has(c.sourcePath);
+          const reason = c.alreadyImported
+            ? t('已导入')
+            : c.problem !== null
+              ? t(PROBLEM_COPY[c.problem])
+              : !checked && selectedIds.has(c.id)
+                ? t('已勾选另一个同名技能')
+                : null;
+          const error = failed.get(c.sourcePath);
+          return (
+            <label
+              key={c.sourcePath}
+              htmlFor={checkboxId}
+              data-testid="skill-candidate"
+              data-skill-id={c.id}
+              className="flex cursor-pointer items-start gap-3 rounded-(--radius-menu-item) px-2 py-2 has-disabled:cursor-default"
+            >
+              <Checkbox
+                id={checkboxId}
+                className="mt-0.5"
+                checked={checked}
+                disabled={reason !== null}
+                onCheckedChange={() => onToggle(c)}
+                aria-label={c.id}
+              />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex items-baseline gap-2">
+                  <span className="truncate text-ui text-foreground">{c.id}</span>
+                  {c.subtitle != null && c.subtitle !== '' && (
+                    <span className="truncate font-mono text-caption text-content-secondary">
+                      {c.subtitle}
+                    </span>
+                  )}
+                  {reason !== null && (
+                    <span className="shrink-0 text-ui text-content-secondary">{reason}</span>
+                  )}
+                </span>
+                {c.description !== null && (
+                  <span className="line-clamp-2 text-ui text-content-secondary">
+                    {c.description}
                   </span>
                 )}
-                {reason !== null && (
-                  <span className="shrink-0 text-ui text-content-secondary">{reason}</span>
-                )}
+                {error !== undefined && <ErrorLine error={error} />}
               </span>
-              {c.description !== null && (
-                <span className="line-clamp-2 text-ui text-content-secondary">{c.description}</span>
-              )}
-              {error !== undefined && <ErrorLine error={error} />}
-            </span>
-          </label>
-        );
-      })}
+            </label>
+          );
+        })}
+      </div>
     </div>
   );
 }

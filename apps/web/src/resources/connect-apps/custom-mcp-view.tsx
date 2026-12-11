@@ -5,6 +5,7 @@ import type { mapMcpServers } from '../../api/mappers.js';
 type LocalMcpRow = ReturnType<typeof mapMcpServers>[number];
 
 import { SettingsCard } from '../../components/settings-list.js';
+import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
 import {
   ResourceList,
@@ -17,9 +18,6 @@ import {
 } from '../parts.js';
 
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
-
-const TACTILE_PILL_CLS =
-  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-ui font-medium text-foreground select-none hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
 
 /** Direct Custom MCP panel: header and configured servers. */
 export function CustomMcpView({
@@ -41,25 +39,21 @@ export function CustomMcpView({
     <div className="mt-2 flex flex-col gap-5" data-testid="connect-apps-custom-mcp-view">
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={onBack}
             data-testid="connect-apps-back-apps"
-            className="inline-flex h-7 items-center gap-1.5 self-start rounded-(--radius-control) px-2 text-ui font-medium text-content-secondary select-none hover:bg-menu-hover hover:text-foreground active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+            className="gap-1.5 self-start text-content-secondary"
           >
             <ArrowLeft aria-hidden className="size-4" />
             {t('应用')}
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            onClick={onAddServer}
-            data-testid="mcp-add-server"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-ui font-medium text-background select-none hover:bg-foreground/90 active:bg-foreground/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
-          >
+          <Button variant="primary" onClick={onAddServer} data-testid="mcp-add-server">
             <Plus aria-hidden strokeWidth={1.75} className="size-4" />
             {t('添加 MCP 服务器')}
-          </button>
+          </Button>
         </div>
 
         <div className="flex flex-col gap-1">
@@ -102,14 +96,15 @@ export function CustomMcpView({
                       <p className="m-0 truncate text-ui text-content-secondary">{meta}</p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className={TACTILE_PILL_CLS}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="px-3"
                     onClick={() => onManageConnector(connector)}
                     aria-label={t('管理 {name}', { name: connector.label })}
                   >
                     {t('管理')}
-                  </button>
+                  </Button>
                 </div>
               );
             })}

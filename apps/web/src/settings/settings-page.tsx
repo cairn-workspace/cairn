@@ -655,7 +655,7 @@ export function SettingsDialog({
                     safeSetItem(SETTINGS_SECTION_STORAGE_KEY, 'account');
                     scrollActivePanelToTop();
                   }}
-                  className="flex-none rounded-sm text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex-none rounded-sm text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground"
                 >
                   {t('设置')}
                 </Link>
@@ -681,7 +681,7 @@ export function SettingsDialog({
                               safeSetItem(SETTINGS_SECTION_STORAGE_KEY, shown.id);
                               scrollActivePanelToTop();
                             }}
-                            className="rounded-sm text-inherit no-underline transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="rounded-sm text-inherit no-underline transition-colors hover:text-foreground"
                           >
                             {t(shown.label)}
                           </Link>
@@ -700,7 +700,7 @@ export function SettingsDialog({
                             setBreadcrumbTail(null);
                             scrollActivePanelToTop();
                           }}
-                          className="min-w-0 truncate rounded-sm text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="min-w-0 truncate rounded-sm text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground"
                         >
                           {t(shown.label)}
                         </Link>

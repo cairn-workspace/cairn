@@ -233,7 +233,7 @@
             "stack"
           ],
           "status": "current",
-          "purpose": "New-task add field end to end: row in the up_next section of the tasks panel, GET /api/todos row and SQLite row; seeds one hosted project so the direct save path resolves."
+          "purpose": "A task saved through POST /api/projects/:id/todos (start false) shows under the Details 接下来 fold of the drawer, with its GET /api/todos row and SQLite row; seeds one hosted project."
         }
       }
     },

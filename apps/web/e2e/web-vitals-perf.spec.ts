@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { mockLive, PROJECT, TASK, taskEntry, THREAD } from './chief-home-mock.js';
+import { mockLive, TASK, taskEntry, THREAD } from './chief-home-mock.js';
 import { draftOf } from './plain-field.js';
 import { measureScriptThroughput, REFERENCE_OPS_PER_MS, scaledBudgetMs } from './vitals-budget.js';
 
@@ -339,7 +339,7 @@ async function readSurfaceVitals(page: Page, surface: string): Promise<number> {
 }
 
 test.describe('C35: INP <= 200ms across interactions under 400ms slow network', () => {
-  test('new-task row, Coordinator composer, settings rows and thread panel paint within 200ms', async ({
+  test('Details fold, Coordinator composer, settings rows and thread panel paint within 200ms', async ({
     page,
   }) => {
     const allSamples: number[] = [];
@@ -403,12 +403,6 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
         ],
       },
       (path, route, json) => {
-        if (path === `/api/projects/${PROJECT.id}/todos` && route.request().method() === 'POST') {
-          return json(
-            taskEntry({ id: 'todo-new', title: 'New slow task', section: 'up_next', phase: 'todo' }),
-            201,
-          );
-        }
         if (path === '/api/teams/t1/claude-subscriptions') return json([subRecord]);
         if (path === '/api/teams/t1/providers') {
           return json({ presets: [], providers: [providerRecord], canTestConnection: true });
@@ -442,17 +436,14 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
     await projectsLoaded;
     const panel = page.getByRole('complementary', { name: '任务' });
     await expect(panel.getByTestId('tasks-section').first()).toBeVisible();
-    await expect(panel.getByTestId('tasks-new')).toBeVisible();
+    // Details has no add field since the 3-column port (bdbb65f0f); its fold rows are the panel's own interaction.
+    const fold = panel.getByTestId('details-fold-done-toggle');
     await resetInpCounter(page);
-    await panel.getByTestId('tasks-new').click();
-    const taskInput = panel.getByTestId('tasks-add-input');
-    await expect(taskInput).toBeFocused();
-    await taskInput.click();
-    await page.keyboard.type('Check INP', { delay: 20 });
-    await taskInput.press('Enter');
-    await expect(panel.getByTestId('tasks-add-submit'), 'C35: add-task pending state must paint within 200ms').toBeDisabled({ timeout: 200 });
-    await page.keyboard.press('Escape');
-    allSamples.push(...(await assertInpBudget(page, 'new-task row', inpBudget)));
+    await fold.click();
+    await expect(fold, 'C35: the opened fold must paint within 200ms').toHaveAttribute('aria-expanded', 'true', { timeout: 200 });
+    await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'false', { timeout: 200 });
+    allSamples.push(...(await assertInpBudget(page, 'Details fold', inpBudget)));
 
     const home = page.getByTestId('home-c');
     const chiefInput = home.getByTestId('chief-composer-input');
@@ -510,7 +501,7 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
 });
 
 test.describe('C36: zero long tasks over 50ms while typing', () => {
-  test('typing in Coordinator composer (fixture + live) and add-task row triggers no long tasks', async ({
+  test('typing in Coordinator composer (fixture + live) triggers no long tasks', async ({
     page,
   }) => {
     await page.goto('/app?scenario=home-c');
@@ -533,15 +524,6 @@ test.describe('C36: zero long tasks over 50ms while typing', () => {
       page.getByTestId('home-c').getByTestId('chief-composer-input'),
       'Coordinator composer (live mock)',
       '检查主对话实时草稿输入性能：live-draft-perf-0123456789',
-    );
-
-    const panel = page.getByRole('complementary', { name: '任务' });
-    await panel.getByTestId('tasks-new').click();
-    await measureTypingLongTasks(
-      page,
-      panel.getByTestId('tasks-add-input'),
-      'Add-task row',
-      '新增任务输入框性能测试：add-task-typing-perf-012345',
     );
   });
 });

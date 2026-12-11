@@ -2,22 +2,32 @@ import { todoDocEventSchema } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, TASK, taskEntry, THREAD } from './chief-home-mock';
 import { tops } from './live-stability';
-import { expectDraft } from './plain-field';
 
 const HOME = '/app?scenario=home-c';
 
 const panel = (page: Page) => page.getByRole('complementary', { name: '任务' });
 const madePanel = (page: Page) => page.getByRole('complementary', { name: '成果' });
-const tasksButton = (page: Page) => page.getByTestId('home-c').getByRole('button', { name: '任务' });
-const madeButton = (page: Page) => page.getByTestId('home-c').getByRole('button', { name: '成果' });
+const schedulesPanel = (page: Page) => page.getByRole('complementary', { name: '定时' });
+const drawerToggle = (page: Page) => page.getByTestId('drawer-toggle');
 
-test('the Tasks toggle carries the needs-you count and opens sections in Duet order', async ({
+// Details folds 接下来 and 已完成 under the active sections (S7); each label row opens its fold.
+const openFold = (page: Page, fold: 'next' | 'done') =>
+  panel(page).getByTestId(`details-fold-${fold}-toggle`).click();
+
+// Schedules live on the drawer's 高级 tab (S7): open 高级, then its 定时 row.
+async function openSchedules(page: Page, url = HOME) {
+  await page.goto(`${url}${url.includes('?') ? '&' : '?'}pane=memory`);
+  await page.getByTestId('advanced-row-schedules').click();
+  await expect(schedulesPanel(page)).toBeVisible();
+}
+
+test('the drawer toggle opens Details with sections in Duet order, the needs-you count in the tab title', async ({
   page,
 }) => {
   await page.goto(HOME);
   await expect(panel(page)).toHaveCount(0);
-  await expect(page.getByTestId('tasks-badge')).toHaveText('3');
-  await tasksButton(page).click();
+  await expect(page).toHaveTitle('(3) Cairn');
+  await drawerToggle(page).click();
   await expect(panel(page)).toBeVisible();
   await expect(page).toHaveURL(/[?&]pane=tasks/);
   const sections = panel(page).getByTestId('tasks-section');
@@ -28,12 +38,13 @@ test('the Tasks toggle carries the needs-you count and opens sections in Duet or
   await expect(sections.nth(0)).toContainText('Connect a Claude subscription token');
   await expect(sections.nth(1)).toContainText('Orb canary round 7');
   await expect(sections.nth(1)).toContainText('Rerun the relay probe');
-  await expect(panel(page).getByRole('tab')).toHaveText(['进行中', '接下来', '定时', '已完成']);
+  await expect(panel(page).getByTestId('details-fold-next-toggle')).toHaveText('接下来1');
+  await expect(panel(page).getByTestId('details-fold-done-toggle')).toHaveText(/^已完成\d+$/);
   await expect(panel(page)).not.toContainText('Sidebar status groups');
 
   await page.reload();
   await expect(panel(page)).toBeVisible();
-  await tasksButton(page).click();
+  await drawerToggle(page).click();
   await expect(panel(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/pane=/);
 });
@@ -151,28 +162,28 @@ test('every row leads with one 14px square mark on the label grid: the checkbox 
   );
 });
 
-test('Up next, Scheduled and Done tabs list their own entries', async ({ page }) => {
+test('the Up next and Done folds list their own entries, and Schedules list under 高级', async ({ page }) => {
   await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByRole('tab', { name: /接下来/ }).click();
   const next = panel(page).locator('[data-section="up_next"] [data-slot="task-row"]');
+  await expect(next).toHaveCount(0);
+  await openFold(page, 'next');
   await expect(next).toHaveCount(1);
   await expect(next).toContainText('Sidebar status groups');
-  await panel(page).getByRole('tab', { name: '定时' }).click();
-  await expect(panel(page).locator('[data-slot="schedule-row"]')).toHaveCount(3);
-  await expect(panel(page)).not.toContainText('管理定时');
-  await panel(page).getByRole('tab', { name: '已完成' }).click();
+  await openFold(page, 'done');
   await expect(panel(page).locator('[data-section="resolved"]')).toContainText(
     'Unread dot on threads',
   );
   await expect(panel(page).locator('[data-section="resolved"] [data-slot="task-row"]')).toContainText(
     /\d+月\d+日/,
   );
+  await openSchedules(page);
+  await expect(schedulesPanel(page).locator('[data-slot="schedule-row"]')).toHaveCount(3);
+  await expect(schedulesPanel(page)).not.toContainText('管理定时');
 });
 
 test('a schedule row opens a small editor next to it, not a dialog', async ({ page }) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByRole('tab', { name: '定时' }).click();
-  const row = panel(page).locator('[data-slot="schedule-row"]').first();
+  await openSchedules(page);
+  const row = schedulesPanel(page).locator('[data-slot="schedule-row"]').first();
   const title = (await row.locator('span.truncate').first().textContent()) ?? '';
   await row.click();
   const editor = page.getByTestId('schedule-popover');
@@ -184,33 +195,6 @@ test('a schedule row opens a small editor next to it, not a dialog', async ({ pa
   await expect(editor).toHaveCSS('width', '320px');
   await page.keyboard.press('Escape');
   await expect(editor).toHaveCount(0);
-});
-
-test('the plus button opens an inline add input; Escape closes it; without a server to save to, submit hands the text to the composer', async ({
-  page,
-}) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  const input = panel(page).getByTestId('tasks-add-input');
-  await expect(input).toHaveCount(0);
-  await panel(page).getByTestId('tasks-new').click();
-  await expect(input).toBeFocused();
-  await expect(input).toHaveAttribute('placeholder', '添加任务…');
-  const field = panel(page).getByTestId('tasks-add-field');
-  const tabsBox = await panel(page).getByRole('tablist').boundingBox();
-  const fieldBox = await field.boundingBox();
-  expect(fieldBox?.y ?? 0).toBeGreaterThan((tabsBox?.y ?? 0) + (tabsBox?.height ?? 0));
-  expect(fieldBox?.height).toBe(42);
-  await expect(field).not.toHaveCSS('outline-style', 'none');
-  await expect(panel(page).getByTestId('tasks-add-submit')).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await expect(input).toHaveCount(0);
-  await panel(page).getByTestId('tasks-new').click();
-  await input.fill('Audit the relay probe retries');
-  await input.press('Enter');
-  await expect(input).toHaveCount(0);
-  await expectDraft(page.locator('.chief-composer [data-compose-target]')).toBe(
-    'Audit the relay probe retries',
-  );
 });
 
 test('a row menu offers open, mark done, rename, archive and delete; delete asks first', async ({ page }) => {
@@ -228,7 +212,7 @@ test('an up-next row menu offers Move to project and Mark done with the current 
   page,
 }) => {
   await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByRole('tab', { name: /接下来/ }).click();
+  await openFold(page, 'next');
   const row = panel(page).locator('[data-slot="task-row-frame"]').filter({ hasText: 'Sidebar status groups' });
   await row.hover();
   await row.getByTestId('task-row-menu-button').click();
@@ -264,9 +248,8 @@ test('a started task cannot be moved to another project', async ({ page }) => {
 });
 
 test('a scheduled row menu offers run, pause and delete; delete asks first', async ({ page }) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByRole('tab', { name: '定时' }).click();
-  const rows = panel(page).locator('[data-slot="schedule-row-frame"]');
+  await openSchedules(page);
+  const rows = schedulesPanel(page).locator('[data-slot="schedule-row-frame"]');
   await expect(rows).toHaveCount(3);
   const menuSlot = rows.first().locator('[data-slot="schedule-row-menu"]');
   await expect(menuSlot).toHaveCSS('opacity', '0');
@@ -288,9 +271,8 @@ test('a scheduled row menu offers run, pause and delete; delete asks first', asy
 });
 
 test('Edit in the scheduled row menu opens the small editor', async ({ page }) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByRole('tab', { name: '定时' }).click();
-  const row = panel(page).locator('[data-slot="schedule-row-frame"]').first();
+  await openSchedules(page);
+  const row = schedulesPanel(page).locator('[data-slot="schedule-row-frame"]').first();
   await row.hover();
   await row.getByTestId('schedule-row-menu-button').click();
   await page.getByRole('menuitem', { name: /编辑/ }).click();
@@ -301,7 +283,7 @@ test('the task row menu groups open, move, mark done and rename above a divider,
   page,
 }) => {
   await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByRole('tab', { name: /接下来/ }).click();
+  await openFold(page, 'next');
   const row = panel(page).locator('[data-slot="task-row-frame"]').filter({ hasText: 'Sidebar status groups' });
   await row.hover();
   await row.getByTestId('task-row-menu-button').hover();
@@ -318,9 +300,8 @@ test('the task row menu groups open, move, mark done and rename above a divider,
 });
 
 test('a schedule whose task is running cannot be run again from the menu', async ({ page }) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByRole('tab', { name: '定时' }).click();
-  const row = panel(page).locator('[data-slot="schedule-row-frame"]').filter({ hasText: 'Orb canary round 7' });
+  await openSchedules(page);
+  const row = schedulesPanel(page).locator('[data-slot="schedule-row-frame"]').filter({ hasText: 'Orb canary round 7' });
   await row.hover();
   await row.getByTestId('schedule-row-menu-button').click();
   await expect(page.getByRole('menuitem', { name: /立即运行/ })).toHaveAttribute('data-disabled', '');
@@ -349,16 +330,17 @@ test('every open task has a checkbox, failed and done rows do not, and it does n
   await expect(rowOf('Connect a Claude subscription token').getByRole('checkbox')).toHaveCount(1);
   await expect(rowOf('Orb canary round 7').getByRole('checkbox')).toHaveCount(1);
   await expect(rowOf('Rerun the relay probe').getByRole('checkbox')).toHaveCount(0);
-  await panel(page).getByRole('tab', { name: /接下来/ }).click();
-  await expect(panel(page).getByRole('checkbox')).toHaveCount(1);
-  await panel(page).getByRole('tab', { name: '已完成' }).click();
-  await expect(panel(page).getByRole('checkbox')).toHaveCount(0);
-  await panel(page).getByRole('tab', { name: '进行中' }).click();
+  await openFold(page, 'next');
+  await expect(panel(page).locator('[data-section="up_next"]').getByRole('checkbox')).toHaveCount(1);
+  await openFold(page, 'done');
+  const done = panel(page).locator('[data-section="resolved"]');
+  await expect(done.locator('[data-slot="task-row"]')).not.toHaveCount(0);
+  await expect(done.getByRole('checkbox')).toHaveCount(0);
   await rowOf('Fold finished turns').getByRole('checkbox').click();
   await expect(page).not.toHaveURL(/[?&]thread=/);
 });
 
-test('ticking rows selects them into one bar; Escape, the close button and a tab switch clear it', async ({
+test('ticking rows selects them into one bar; Escape, the close button and leaving Details clear it', async ({
   page,
 }) => {
   await page.goto(`${HOME}&pane=tasks`);
@@ -382,8 +364,9 @@ test('ticking rows selects them into one bar; Escape, the close button and a tab
   await bar.getByRole('button', { name: '取消选择' }).click();
   await expect(bar).toHaveCount(0);
   await tick('Fold finished turns');
-  await panel(page).getByRole('tab', { name: /接下来/ }).click();
-  await panel(page).getByRole('tab', { name: '进行中' }).click();
+  await expect(bar).toHaveCount(1);
+  await page.getByTestId('drawer-tab-computer').click();
+  await page.getByTestId('drawer-tab-tasks').click();
   await expect(bar).toHaveCount(0);
   await expect(panel(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
 });
@@ -434,56 +417,22 @@ test('the menu offers Mark done on open tasks only and follows the checkbox', as
   await expect(page.getByRole('alertdialog', { name: '停止并标记完成' })).toBeVisible();
 });
 
-const emptyShape = (page: Page) =>
-  panel(page)
-    .getByTestId('tasks-empty')
-    .evaluate((note) => {
-      const list = note.parentElement!.closest('[class*="overflow-y-auto"]')!.getBoundingClientRect();
-      const box = note.getBoundingClientRect();
-      const lines = [...note.querySelectorAll('p')].map((line) => getComputedStyle(line).color);
-      return {
-        align: getComputedStyle(note).textAlign,
-        centred: Math.abs(box.left + box.width / 2 - (list.left + list.width / 2)) <= 1,
-        top: Math.round(box.top - list.top),
-        lines: lines.length,
-        sameInk: new Set(lines).size === 1,
-        buttons: note.querySelectorAll('button').length,
-      };
-    });
-
-test('every empty tab, with or without tasks elsewhere, is the same centred note with at most one action', async ({
+test('an empty section says so in one quiet line with no action, and an empty schedule list offers New schedule', async ({
   page,
 }) => {
-  await page.goto('/app?scenario=home-c-empty&pane=tasks');
-  const empty = panel(page).getByTestId('tasks-empty');
-  await expect(empty).toContainText('现在没有任务');
-  await expect(empty.locator('svg')).toHaveCount(0);
-  await expect(page.getByTestId('tasks-badge')).toHaveCount(0);
-  const firstRun = await emptyShape(page);
-  expect(firstRun).toMatchObject({ align: 'center', centred: true, lines: 1, sameInk: true, buttons: 1 });
-  const shapes: Awaited<ReturnType<typeof emptyShape>>[] = [];
-  await page.goto('/app?scenario=home-c-quiet&pane=tasks');
-  await expect(empty).toContainText('现在没有进行中的任务');
-  await expect(empty.getByRole('button', { name: '添加任务' })).toBeVisible();
-  shapes.push(await emptyShape(page));
-  await panel(page).getByRole('tab', { name: /接下来/ }).click();
-  await expect(empty).toContainText('接下来没有安排');
-  await expect(empty.getByRole('button', { name: '添加任务' })).toBeVisible();
-  shapes.push(await emptyShape(page));
-  await panel(page).getByRole('tab', { name: '定时' }).click();
+  for (const scenario of ['home-c-empty', 'home-c-quiet']) {
+    await page.goto(`/app?scenario=${scenario}&pane=tasks`);
+    await expect(panel(page)).toContainText('现在没有进行中的任务');
+    await expect(panel(page).getByRole('button', { name: '添加任务' })).toHaveCount(0);
+    await openFold(page, 'next');
+    await expect(panel(page).getByTestId('details-fold-next')).toContainText('接下来没有安排');
+  }
+  await openSchedules(page, '/app?scenario=home-c-quiet');
+  const empty = schedulesPanel(page).getByTestId('tasks-empty');
   await expect(empty).toContainText('暂无定时任务');
   await expect(empty).not.toContainText('也可以告诉 Coordinator');
-  await expect(empty.getByRole('button', { name: '新建定时' })).toBeVisible();
-  shapes.push(await emptyShape(page));
-  for (const shape of shapes) expect(shape).toEqual(firstRun);
   await empty.getByRole('button', { name: '新建定时' }).click();
   await expect(page.getByTestId('schedule-popover')).toContainText('新建定时');
-});
-
-test('with no tasks anywhere the note button opens the add field', async ({ page }) => {
-  await page.goto('/app?scenario=home-c-empty&pane=tasks');
-  await panel(page).getByTestId('tasks-empty').getByRole('button', { name: '添加任务' }).click();
-  await expect(panel(page).getByTestId('tasks-add-input')).toBeFocused();
 });
 
 const queued = taskEntry({
@@ -503,42 +452,36 @@ async function mockSlowTasks(page: Page, tasks: unknown[]) {
   );
 }
 
-test('with nothing in progress the panel opens on Up next once the tasks load, and the picked tab stays', async ({
+test('with nothing in progress Details says so once the tasks load, and the queued task waits in the Up next fold', async ({
   page,
 }) => {
   await mockSlowTasks(page, [queued]);
   await page.goto('/app?pane=tasks');
-  const next = panel(page).getByRole('tab', { name: '接下来' });
-  await expect(next).toHaveAttribute('aria-selected', 'true');
-  await expect(panel(page).locator('[data-section="up_next"]')).toContainText('Draft the release notes');
-  await panel(page).getByRole('tab', { name: '进行中' }).click();
-  const empty = panel(page).getByTestId('tasks-empty');
-  await expect(empty).toContainText('现在没有进行中的任务');
-  await expect(empty).toContainText('接下来有 1 个任务在排队');
-  await page.waitForTimeout(1000);
-  await expect(panel(page).getByRole('tab', { name: '进行中' })).toHaveAttribute('aria-selected', 'true');
-  await empty.getByRole('button', { name: '查看接下来' }).click();
-  await expect(next).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).getByTestId('details-fold-next-toggle')).toHaveText('接下来1');
+  await expect(panel(page)).toContainText('现在没有进行中的任务');
+  await openFold(page, 'next');
   await expect(panel(page).locator('[data-section="up_next"]')).toContainText('Draft the release notes');
 });
 
-test('with a task in progress the panel still opens on In progress', async ({ page }) => {
+test('with a task in progress Details lists it first and keeps the queued one folded', async ({ page }) => {
   await mockSlowTasks(page, [taskEntry({ section: 'working', title: TASK.title }), queued]);
   await page.goto('/app?pane=tasks');
+  await expect(panel(page).getByTestId('tasks-section').first()).toHaveAttribute('data-section', 'working');
   await expect(panel(page).locator('[data-section="working"]')).toContainText(TASK.title);
-  await expect(panel(page).getByRole('tab', { name: '进行中' })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).getByTestId('details-fold-next-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel(page)).not.toContainText('Draft the release notes');
 });
 
-test('the Made button swaps the panel to finished work', async ({ page }) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  await madeButton(page).click();
-  await expect(panel(page)).toHaveCount(0);
+test('the Made row under 高级 opens finished work, and back returns to 高级', async ({ page }) => {
+  await page.goto(`${HOME}&pane=memory`);
+  await page.getByTestId('advanced-row-made').click();
   await expect(madePanel(page)).toBeVisible();
   await expect(page).toHaveURL(/[?&]pane=made/);
   await expect(madePanel(page)).toContainText('Unread dot on threads');
   await expect(madePanel(page)).not.toContainText('Orb canary round 7');
-  await madeButton(page).click();
+  await page.getByTestId('advanced-back').click();
   await expect(madePanel(page)).toHaveCount(0);
+  await expect(page.getByTestId('advanced-row-made')).toBeVisible();
 });
 
 test('Made shows an empty state when nothing has finished', async ({ page }) => {
@@ -815,8 +758,7 @@ test('a research report waiting on the owner is already in Made, marked as waiti
   };
   const coding = { ...TASK, id: 'todo-code', seqNum: 11, title: 'Wire the export', phase: 'needs_input' };
   await mockLive(page, { threads: [THREAD], messages: [], todos: [research, coding] });
-  await page.goto('/app');
-  await madeButton(page).click();
+  await page.goto('/app?pane=made');
   const cards = madePanel(page).getByTestId('made-card');
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText('Research export formats');
@@ -880,18 +822,18 @@ test('the scheduled tab opens from the URL, creates and edits schedules in the s
     return json({ ...rows[0], ...body, id: `s-${body.todoId}` });
   });
   await page.goto('/app?pane=tasks&tab=scheduled');
-  await expect(panel(page).getByRole('tab', { name: '定时' })).toHaveAttribute('aria-selected', 'true');
-  await expect(panel(page).locator('[data-slot="schedule-row"]')).toHaveCount(1);
-  const ended = panel(page).getByTestId('schedules-ended');
+  await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(schedulesPanel(page).locator('[data-slot="schedule-row"]')).toHaveCount(1);
+  const ended = schedulesPanel(page).getByTestId('schedules-ended');
   const toggle = ended.getByRole('button', { name: /已结束/ });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(toggle).toContainText('1');
-  await expect(panel(page).getByText('Stop retry storms')).toHaveCount(0);
+  await expect(schedulesPanel(page).getByText('Stop retry storms')).toHaveCount(0);
   await toggle.click();
   await expect(ended.getByText('任务已归档，定时随之停用')).toBeVisible();
-  await expect(panel(page).getByText('Task archived')).toHaveCount(0);
+  await expect(schedulesPanel(page).getByText('Task archived')).toHaveCount(0);
 
-  await panel(page).getByTestId('schedule-new').click();
+  await schedulesPanel(page).getByTestId('schedule-new').click();
   const editor = page.getByTestId('schedule-popover');
   await expect(editor).toContainText('新建定时');
   await expect(editor.getByRole('combobox', { name: '任务' })).toContainText('Weekly dependency sweep');
@@ -899,7 +841,7 @@ test('the scheduled tab opens from the URL, creates and edits schedules in the s
   await expect(editor).toHaveCount(0);
   expect(posted[0]).toMatchObject({ todoId: 'todo-2', projectId: 'proj-1', kind: 'daily', enabled: true });
 
-  await panel(page).locator('[data-slot="schedule-row"]').first().click();
+  await schedulesPanel(page).locator('[data-slot="schedule-row"]').first().click();
   await expect(editor).toContainText('Nightly release checks');
   await editor.getByRole('button', { name: '保存' }).click();
   await expect(editor).toHaveCount(0);
@@ -907,9 +849,8 @@ test('the scheduled tab opens from the URL, creates and edits schedules in the s
 });
 
 test('the schedule editor keeps Save off while a custom cron has the wrong number of fields', async ({ page }) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByRole('tab', { name: '定时' }).click();
-  await panel(page).locator('[data-slot="schedule-row"]').first().click();
+  await openSchedules(page);
+  await schedulesPanel(page).locator('[data-slot="schedule-row"]').first().click();
   const editor = page.getByTestId('schedule-popover');
   const save = editor.getByRole('button', { name: '保存' });
   await expect(save).toBeEnabled();
@@ -938,7 +879,7 @@ test('a schedule deleted while its editor is open says so and cannot be saved', 
     return json(nightly);
   });
   await page.goto('/app?pane=tasks&tab=scheduled');
-  await panel(page).locator('[data-slot="schedule-row"]').first().click();
+  await schedulesPanel(page).locator('[data-slot="schedule-row"]').first().click();
   const editor = page.getByTestId('schedule-popover');
   await expect(editor).toContainText('Nightly release checks');
   await expect(editor.getByRole('button', { name: '保存' })).toBeEnabled();
@@ -954,7 +895,7 @@ test('a schedule deleted while its editor is open says so and cannot be saved', 
   expect(posted).toHaveLength(0);
   await editor.getByRole('button', { name: '关闭' }).click();
   await expect(editor).toHaveCount(0);
-  await expect(panel(page).locator('[data-slot="schedule-row"]')).toHaveCount(0);
+  await expect(schedulesPanel(page).locator('[data-slot="schedule-row"]')).toHaveCount(0);
 });
 
 test('A4: the loading skeleton has the shape of the list, so nothing moves when the tasks arrive', async ({ page }) => {
@@ -1134,6 +1075,7 @@ test('related DAG tasks cluster below their parent and clicking a relation link 
   const tasks = [parent, unrelated, child];
   await mockLive(page, { threads: [THREAD], messages: [], tasks, todos: tasks });
   await page.goto('/app?pane=tasks');
+  await openFold(page, 'next');
 
   const titles = panel(page).locator('[data-section="up_next"] [data-slot="task-row-title"]');
   await expect(titles).toHaveText([

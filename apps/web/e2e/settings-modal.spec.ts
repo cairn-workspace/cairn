@@ -40,13 +40,14 @@ test('a legacy settings URL opens the modal over the home and closes to it', asy
 });
 
 test('browser back closes the modal even after switching sections', async ({ page }) => {
-  await page.goto(`/app?${FLEET}&pane=tasks&tab=scheduled`);
+  // tab=scheduled is a one-shot redirect to 高级 → 定时 (S7), so the page under the modal is the plain drawer URL.
+  await page.goto(`/app?${FLEET}&pane=memory`);
   await page.getByTestId('sidebar-settings').click();
   await settings(page).locator('[data-settings-section="routing"]').click();
   await settings(page).locator('[data-settings-section="machines"]').click();
   await page.goBack();
   await expect(settings(page)).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`/app\\?${FLEET}&pane=tasks&tab=scheduled$`));
+  await expect(page).toHaveURL(new RegExp(`/app\\?${FLEET}&pane=memory$`));
 });
 
 test('the backdrop closes the modal and focus returns to the gear', async ({ page }) => {

@@ -136,7 +136,7 @@ test('every pending question shows as its own card and the tasks panel rows brin
   const second = stream.locator('[data-testid="chief-question"][data-request-id="ask-0000000b"]');
   await expect(first.getByTestId('chief-question-text')).toContainText('Which model?');
   await expect(second.getByTestId('chief-question-text')).toContainText('Who merges it?');
-  await page.getByTestId('home-c').getByRole('button', { name: /^任务/ }).first().click();
+  await page.getByTestId('drawer-toggle').click();
   const rows = page
     .getByRole('complementary', { name: '任务' })
     .locator('[data-section="needs_input"] [data-slot="task-row"]');

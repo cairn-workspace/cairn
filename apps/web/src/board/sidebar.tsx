@@ -71,6 +71,7 @@ import {
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { SETTINGS_HREF, settingsHref } from '../settings/settings-href.js';
 import { DesktopUpdateButton } from './desktop-update.js';
+import { ROW_STACK } from './drawer-rows.js';
 import { coordinatorSearch } from './open-composer.js';
 import { isArchivedProject } from './project-archive.js';
 import { SidebarAccount } from './sidebar-account.js';
@@ -1270,7 +1271,7 @@ export function BoardSidebar({
               </div>
             )}
             {layout.ungrouped.length > 0 && (
-              <div data-testid="sidebar-projects-list" className="flex flex-col gap-0.5">
+              <div data-testid="sidebar-projects-list" className={ROW_STACK}>
                 {projectRows(layout.ungrouped)}
               </div>
             )}
@@ -1292,7 +1293,7 @@ export function BoardSidebar({
                     onToggle={() => toggleGroup(group.name)}
                     actions={actions}
                   />
-                  <Disclosure open={expanded} contentClassName="flex flex-col gap-0.5 pt-0.5">
+                  <Disclosure open={expanded} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
                     {projectRows(group.projects)}
                   </Disclosure>
                 </div>
@@ -1323,10 +1324,7 @@ export function BoardSidebar({
                     <span className="tabular-nums">{archivedRows.length}</span>
                   )}
                 </button>
-                <Disclosure
-                  open={archivedSectionOpen}
-                  contentClassName="flex flex-col gap-0.5 pt-0.5"
-                >
+                <Disclosure open={archivedSectionOpen} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
                   {projectRows(archivedRows)}
                 </Disclosure>
               </div>

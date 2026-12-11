@@ -77,8 +77,7 @@ const cardB = (page: Page) => cardOf(page, 'ask-0000000b');
 
 async function focusQuestion(page: Page, header: string) {
   const panel = page.getByRole('complementary', { name: '任务' });
-  if (!(await panel.isVisible()))
-    await page.getByTestId('home-c').getByRole('button', { name: /^任务/ }).first().click();
+  if (!(await panel.isVisible())) await page.getByTestId('drawer-toggle').click();
   await panel.locator('[data-section="needs_input"] [data-slot="task-row"]').filter({ hasText: header }).click();
 }
 const NONE = { ...TWO, messages: TWO.messages.slice(0, 1) };
@@ -307,12 +306,11 @@ test('the tab title counts pending questions and the Coordinator row opens the q
   await expect(page.getByTestId('usage-empty')).toBeVisible();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page).toHaveTitle('(2) Cairn');
-  await page.goto('/app?pane=tasks&tab=scheduled');
+  await page.goto('/app?pane=memory');
   await expect(page).toHaveTitle('(2) Cairn');
-  await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: '高级' })).toBeVisible();
   await page.getByRole('complementary').getByRole('button', { name: /Coordinator/ }).first().click();
   await expect(page).toHaveURL(/\/app(\?|$)/);
-  await expect(page).not.toHaveURL(/tab=scheduled/);
   await expect(cardB(page)).toBeInViewport();
   await expect(cardB(page).getByTestId('chief-question-text')).toContainText('Who merges it?');
 });
@@ -1025,20 +1023,19 @@ test('a question that arrives while you watch rises into its card; a reload show
   await expect(page.getByTestId('chief-question')).not.toHaveClass(/dock-enter/);
 });
 
-test('header leaves Waiting for you after the question is answered', async ({ page }) => {
+// The header status mark and pill left with the 3-column port (bdbb65f0f); the waiting count lives in the tab title.
+test('the tab title stops counting the question once it is answered', async ({ page }) => {
   const answered: { path: string; body: unknown }[] = [];
   const state = structuredClone(ONE);
   await mockLive(page, state, answerRoute(state, answered));
   await page.goto('/app');
-  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'ask');
-  await expect(page.getByTestId('chief-status-pill')).toHaveText('等你确认');
+  await expect(page).toHaveTitle('(1) Cairn');
   await cardA(page).getByTestId('chief-question-option-0-0').click();
   await expect.poll(() => answered.length).toBe(1);
-  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'idle');
-  await expect(page.getByTestId('chief-status-pill')).not.toHaveText('等你确认');
+  await expect(page).toHaveTitle('Cairn');
 });
 
-test('header leaves Waiting for you after the question is skipped', async ({ page }) => {
+test('the tab title stops counting the question once it is skipped', async ({ page }) => {
   const cancelled: string[] = [];
   const state = structuredClone(ONE);
   await mockLive(page, state, (path, route, json) => {
@@ -1052,11 +1049,10 @@ test('header leaves Waiting for you after the question is skipped', async ({ pag
     return json({});
   });
   await page.goto('/app');
-  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'ask');
+  await expect(page).toHaveTitle('(1) Cairn');
   await cardA(page).getByTestId('chief-question-skip').click();
   await expect(cardA(page)).toHaveCount(0);
-  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'idle');
+  await expect(page).toHaveTitle('Cairn');
   await expect.poll(() => cancelled.length, { timeout: 8000 }).toBe(1);
-  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'idle');
-  await expect(page.getByTestId('chief-status-pill')).not.toHaveText('等你确认');
+  await expect(page).toHaveTitle('Cairn');
 });

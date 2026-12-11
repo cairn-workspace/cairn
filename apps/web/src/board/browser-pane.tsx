@@ -279,10 +279,7 @@ function normalizeNavUrl(raw: string): string {
 }
 
 // The toolbar's icon buttons are chrome icon plates (D4); hover and press come from the shared plate rules.
-const TOOLBAR_ICON_BTN = cn(
-  ICON_BTN,
-  'disabled:cursor-default disabled:opacity-35 focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none',
-);
+const TOOLBAR_ICON_BTN = cn(ICON_BTN, 'disabled:cursor-default disabled:opacity-35');
 
 /**
  * Coordinator's browser in the 电脑 tab's screen frame (plan S7): a sheet inside the drawer sheet holding the tab strip,

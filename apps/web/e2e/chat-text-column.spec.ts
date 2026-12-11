@@ -131,12 +131,13 @@ for (const scheme of ['light', 'dark'] as const) {
         const marker = mirror?.querySelector<HTMLElement>('[data-list-marker="ordered"]');
         const itemText = marker?.nextElementSibling?.firstChild;
         const send = root.querySelector('[data-testid="chief-composer-send"]');
+        const plus = root.querySelector('[data-testid="composer-plus"]');
         const nestedMarker = mirror?.querySelector<HTMLElement>('[data-list-marker="bullet"]');
         const nestedText = nestedMarker?.nextElementSibling?.firstChild;
         const sendGlyph = send?.querySelector('svg');
         const draftEnd = mirror?.lastElementChild?.firstChild;
         if (
-          !nestedMarker || !nestedText ||
+          !nestedMarker || !nestedText || !plus ||
           !send || !sendGlyph || !draftEnd ||
           !oneLine || !listReply || !tailed || !typing || !dot || !intro || !list || !longItem ||
           !textarea || !field || !mirror || !marker || !itemText
@@ -163,7 +164,8 @@ for (const scheme of ['light', 'dark'] as const) {
           lastLineCenter: lastLine === undefined ? 0 : lastLine.top + lastLine.height / 2,
           replyText: (rangeRects(intro)[0]?.left ?? 0) - rect(listReply).left,
           typingText: rect(dot).left - rect(typing).left,
-          composerText: (rangeRects(marker)[0]?.left ?? 0) - rect(field).left,
+          composerPlus: rect(plus).left - rect(field).left,
+          composerText: (rangeRects(marker)[0]?.left ?? 0) - rect(plus).right,
           oneLineHeight: rect(oneLine).height,
           typingHeight: rect(typing).height,
           typingGap: rect(typing).top - rect(listReply).bottom,
@@ -189,7 +191,9 @@ for (const scheme of ['light', 'dark'] as const) {
 
       expect(Math.round(geo.replyText), 'C56: reply bubble text starts 16px inside the bubble').toBe(16);
       expect(Math.round(geo.typingText), 'C56: the typing dots start on the same 16px line').toBe(16);
-      expect(Math.round(geo.composerText), 'C56: composer text starts 16px inside the field').toBe(16);
+      // Rex's L2 composer (6399f3200) leads with the + control inside the field; the text follows it.
+      expect(Math.round(geo.composerPlus), 'C56: the composer + sits 14px inside the field').toBe(14);
+      expect(Math.round(geo.composerText), 'C56: composer text starts 10px after the +').toBe(10);
       expect(Math.round(geo.typingHeight), 'C56: the typing bubble is the size of a one-line reply').toBe(
         Math.round(geo.oneLineHeight),
       );

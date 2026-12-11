@@ -128,9 +128,14 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(sidePanel.getByRole('tab')).toHaveText(['详情', '电脑', '高级']);
     await expect(page).toHaveURL(/pane=tasks/);
 
+    // The landmark is named for what the drawer shows: 高级, then the 记忆 page inside it.
     await sidePanel.getByTestId('drawer-tab-advanced').click();
-    await expect(sidePanel).toHaveAttribute('aria-label', '记忆');
+    await expect(sidePanel).toHaveAttribute('aria-label', '高级');
     await expect(page).toHaveURL(/pane=memory/);
+    await sidePanel.getByTestId('advanced-row-memory').click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '记忆');
+    await sidePanel.getByTestId('advanced-back').click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '高级');
 
     await page.waitForFunction(() =>
       document

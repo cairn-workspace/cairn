@@ -12,13 +12,19 @@ describe('viewport dialog dismissal', () => {
     expect(shell).toContain("document.addEventListener('click',dismissOutside)");
     expect(shell).toContain("document.addEventListener('keydown',dismissEscape)");
     expect(shell).toContain("if(event.key!=='Escape'||!ownsTopLayer())return;");
-    expect(shell).toContain('if(!ownsTopLayer()||!outsideOwnLayer(event.target))return;');
+    expect(shell).toContain('if(!ownsTopLayer()||!outsideOwnLayer(event))return;');
   });
 
   it('dismisses only the dialog that sits on top of the layer stack', () => {
     expect(shell).toContain('constownsTopLayer=()=>{');
     expect(shell).toContain('layers[layers.length-1]===ownLayer()');
-    expect(shell).toContain('returntarget.closest(FLOATING_LAYER_SEL)==null');
+    expect(shell).toContain('nodeinstanceofElement&&node.matches(FLOATING_LAYER_SEL)');
+  });
+
+  it('reads where a click landed from the event path, so a control that removes itself still counts as inside', () => {
+    expect(shell).toContain('constpath=event.composedPath();');
+    expect(shell).toContain('if(path.includes(layer))returnfalse;');
+    expect(shell).not.toContain('layer.contains(target)');
   });
 
   it('locks the reported palette cases in e2e', () => {

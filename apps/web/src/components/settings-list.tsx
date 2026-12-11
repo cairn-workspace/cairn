@@ -199,7 +199,7 @@ export function SettingsRow({
           data-testid={labelTestId}
           className={cn(
             'text-ui text-foreground',
-            matched && 'underline decoration-(--card-button) decoration-wavy underline-offset-4',
+            matched && 'underline decoration-(--focus-ring) decoration-wavy underline-offset-4',
             labelClassName,
           )}
         >

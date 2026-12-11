@@ -14,7 +14,7 @@ test('the home is one Coordinator conversation: no greeting once it has messages
   await page.goto(home('home-c'));
   await expect(page.getByTestId('chief-stream')).toBeVisible();
   await expect(page.getByTestId('home-c').locator('.voice-greeting')).toHaveCount(0);
-  await expect(page.getByTestId('tasks-badge')).toHaveText('3');
+  await expect(page).toHaveTitle('(3) Cairn');
   await expect(page.getByTestId('needs-you')).toHaveCount(0);
   const words = page
     .getByTestId('chief-stream')
@@ -55,7 +55,6 @@ test('the sidebar lists project names only, and the project chat filters the tas
   await expect(rows).toHaveCount(2);
   await rows.filter({ hasText: 'cairn' }).click();
   await expect(page).toHaveURL(new RegExp(`project=${PROJECT_ID}&chat=1`));
-  await expect(page.getByTestId('tasks-badge')).toHaveText('2');
   const words = page.getByTestId('chief-stream').locator('a[data-slot="task-mention"], [data-testid="chief-task-ref"]');
   await expect(words.filter({ hasText: 'Fold finished turns into purpose and duration' })).not.toHaveCount(0);
   await expect(words.filter({ hasText: 'Orb canary round 7' })).toHaveCount(0);
@@ -63,6 +62,9 @@ test('the sidebar lists project names only, and the project chat filters the tas
   await expect(page.getByTestId('chief-stream')).toContainText('Fold finished turns before review');
   await expect(composer(page)).toHaveAttribute('aria-placeholder', /in cairn|Or reply directly/);
   await expect(page.getByTestId('home-c').getByRole('heading', { level: 1 })).toHaveText('cairn');
+  await page.getByTestId('drawer-toggle').click();
+  const needsYou = page.locator('[data-testid="tasks-section"][data-section="needs_input"]');
+  await expect(needsYou.locator('[data-slot="task-row-frame"]')).toHaveCount(2);
 });
 
 test('a project link lands on that project conversation', async ({ page }) => {
@@ -72,23 +74,21 @@ test('a project link lands on that project conversation', async ({ page }) => {
   await expect(composer(page)).toBeVisible();
 });
 
-test('a project scheduled-tab link keeps the query and opens that project schedules', async ({
+test('a project scheduled-tab link keeps the project and opens its schedules under Advanced', async ({
   page,
 }) => {
   await page.goto(`/app/project/${PROJECT_ID}?scenario=home-c&tab=scheduled`);
-  const panel = page.getByRole('complementary', { name: 'Tasks', exact: true });
-  await expect(panel.getByRole('tab', { name: 'Schedules' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  // Schedules live on the drawer's Advanced tab (S7); the old tab link opens that page once and leaves the URL.
+  const panel = page.getByRole('complementary', { name: 'Schedules', exact: true });
+  await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(page).not.toHaveURL(/[?&]tab=/);
   const url = new URL(page.url());
   expect(url.pathname).toBe('/app');
   expect(Object.fromEntries(url.searchParams)).toEqual({
     scenario: 'home-c',
     project: PROJECT_ID,
     chat: '1',
-    pane: 'tasks',
-    tab: 'scheduled',
+    pane: 'memory',
   });
   const rows = panel.locator('[data-slot="schedule-row"]');
   await expect(rows).toHaveCount(2);
@@ -125,8 +125,6 @@ test('a first run greets in a bubble and offers starter replies, with nothing pi
   await page.goto(home('home-c-empty'));
   await expect(page.getByTestId('chief-stream')).toContainText('What would you like me to do?');
   await expect(page.getByTestId('home-spiral')).toHaveCount(0);
-  await expect(page.getByTestId('chief-status-mark')).toBeVisible();
-  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'idle');
   await expect(page.getByTestId('home-c').getByRole('heading', { level: 2 })).toHaveCount(0);
   await expect(page.getByTestId('needs-you')).toHaveCount(0);
   await expect(page.getByTestId('chief-quick-reply')).toHaveText([
@@ -211,7 +209,7 @@ test('a failed conversation load shows Retry instead of the greeting, with no co
   await expect(error).toBeVisible();
   await expect(page.getByTestId('chief-quick-reply')).toHaveCount(0);
   await expect(page.getByTestId('chief-composer-input')).toHaveCount(0);
-  await page.getByTestId('home-c').getByRole('button', { name: 'Tasks' }).click();
+  await page.getByTestId('drawer-toggle').click();
   await expect(page.getByRole('complementary', { name: 'Tasks' })).toBeVisible();
   messagesFail = false;
   await error.getByRole('button', { name: 'Retry' }).click();
@@ -238,7 +236,6 @@ test('the tab title carries the Tasks count on every page and the sidebar carrie
   page,
 }) => {
   await page.goto(home('home-c'));
-  await expect(page.getByTestId('tasks-badge')).toHaveText('3');
   await expect(page).toHaveTitle('(3) Cairn');
   await expect(page.getByRole('complementary').getByTestId('attention-badge')).toHaveCount(0);
   await page.goto('/app/usage?scenario=home-c');
@@ -255,12 +252,12 @@ test('nothing sits above the first loaded message, also when the conversation ha
   await expect(page.getByTestId('home-c')).not.toContainText('Scroll up for earlier messages');
 });
 
-test('unbound Coordinator omits the top-of-stream chief-gate notice below the status mark', async ({
+test('unbound Coordinator omits the top-of-stream chief-gate notice', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(home('01'));
-  await expect(page.getByTestId('chief-status-mark')).toBeVisible();
+  await expect(page.getByTestId('home-c').getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.getByTestId('chief-gate')).toHaveCount(0);
 });
 

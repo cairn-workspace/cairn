@@ -248,8 +248,11 @@ test('chips hide while a newer Coordinator turn is running', async ({ page }) =>
   await mockLive(page, state({ threads: running as unknown as MockState['threads'] }));
   await page.goto('/app');
   await expect(page.getByTestId('home-c').getByText('要不要先只看 README？')).toBeVisible();
+  // The step that offered the chips shows them; a newer step hides them. (The header's "running a command" mark left
+  // with the 3-column port, bdbb65f0f, so the shown chips are the sync point.)
+  await runningActivity(page, 's1');
+  await expect(chips(page)).toHaveText(REPLIES);
   await runningActivity(page, 's2');
-  await expect(page.getByTestId('home-c').getByText('正在运行命令')).toBeAttached();
   await expect(page.getByTestId('chief-quick-replies')).toHaveCount(0);
 });
 

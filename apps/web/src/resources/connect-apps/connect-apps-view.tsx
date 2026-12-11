@@ -1,5 +1,4 @@
 import type { DirectoryCategory, McpCatalogEntry, McpConnectorRecord } from '@cairn/shared';
-import { cn } from 'cn';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { mapMcpServers } from '../../api/mappers.js';
@@ -34,11 +33,9 @@ import {
 const PAGE_SIZE = 40;
 const SCROLL_BATCH_SIZE = 60;
 
-const TACTILE_PILL_CLS =
-  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-ui font-medium text-foreground select-none hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
-
-const TACTILE_CHIP_CLS =
-  'inline-flex h-7 items-center justify-center gap-1 rounded-full px-3 text-caption font-medium select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
+// A category filter is a ghost capsule: ink-2 text at rest, the shared plate on hover and press, and the toggled-on
+// plate while it is the chosen one (aria-pressed); styles/app.css paints all of them (V38).
+const CATEGORY_CHIP_CLS = 'px-3 text-content-secondary aria-pressed:text-foreground';
 
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 
@@ -132,15 +129,16 @@ export function ConnectAppsView({
         <h2 className="m-0 font-heading text-title font-semibold text-foreground">
           {t('连接应用')}
         </h2>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           data-testid="connect-apps-view-plugins"
           onClick={onOpenPlugins}
-          className="inline-flex h-7 items-center gap-1 rounded-(--radius-control) px-2 text-ui font-medium text-content-secondary tabular-nums select-none hover:bg-menu-hover hover:text-foreground active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+          className="text-content-secondary tabular-nums"
         >
           <span>{t('{count} 个已连接', { count: String(connectors.length) })}</span>
           <ChevronRight aria-hidden className="size-3.5" />
-        </button>
+        </Button>
       </div>
 
       <div className="relative flex h-8 items-center rounded-(--radius-button) bg-search-field px-3 pointer-coarse:h-11">
@@ -158,17 +156,18 @@ export function ConnectAppsView({
           className="h-full min-w-0 flex-1 border-0 bg-transparent pl-0.5 pr-0 text-ui shadow-none focus-visible:ring-0"
         />
         {query !== '' && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-xs"
             aria-label={t('清空搜索')}
             onClick={() => {
               setQuery('');
               setVisibleLimit(PAGE_SIZE);
             }}
-            className="ml-1 inline-flex size-6 flex-none items-center justify-center rounded-full text-content-secondary hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_10%)] hover:text-foreground"
+            className="ml-1 flex-none text-content-secondary hover:text-foreground"
           >
             <X aria-hidden className="size-3.5" />
-          </button>
+          </Button>
         )}
       </div>
 
@@ -176,42 +175,34 @@ export function ConnectAppsView({
         {INLINE_CATEGORIES.map((cat) => {
           const active = category === cat;
           return (
-            <button
+            <Button
               key={cat}
-              type="button"
+              variant="ghost"
+              size="sm"
               aria-pressed={active}
               onClick={() => handleSelectCategory(cat)}
-              className={cn(
-                TACTILE_CHIP_CLS,
-                active
-                  ? 'bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/85'
-                  : 'bg-secondary text-foreground hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)]',
-              )}
+              className={CATEGORY_CHIP_CLS}
             >
               {t(CATEGORY_LABELS[cat])}
-            </button>
+            </Button>
           );
         })}
 
         <Popover open={moreOpen} onOpenChange={setMoreOpen}>
           <PopoverTrigger
             render={
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 aria-pressed={isMoreActive}
                 data-testid="connect-apps-category-more"
-                className={cn(
-                  TACTILE_CHIP_CLS,
-                  isMoreActive
-                    ? 'bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/85'
-                    : 'bg-secondary text-foreground hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)]',
-                )}
+                className={CATEGORY_CHIP_CLS}
               >
                 <span>
                   {isMoreActive ? t(CATEGORY_LABELS[category as DirectoryCategory]) : t('更多')}
                 </span>
                 <ChevronDown aria-hidden className="size-3.5" />
-              </button>
+              </Button>
             }
           />
           <PopoverContent align="start" className="w-56 p-2">
@@ -224,13 +215,9 @@ export function ConnectAppsView({
                     type="button"
                     variant="ghost"
                     size="sm"
+                    aria-pressed={active}
                     onClick={() => handleSelectCategory(cat)}
-                    className={cn(
-                      'h-8 justify-start rounded-(--radius-menu-item) px-2.5 text-ui font-normal',
-                      active
-                        ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground'
-                        : 'text-foreground hover:bg-menu-hover',
-                    )}
+                    className="h-8 justify-start rounded-(--radius-menu-item) px-2.5 text-ui font-normal text-foreground"
                   >
                     {t(CATEGORY_LABELS[cat])}
                   </Button>
@@ -288,14 +275,15 @@ export function ConnectAppsView({
                         : hostOf(record.url ?? '')}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className={TACTILE_PILL_CLS}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="px-3"
                     onClick={() => onManageConnector(record)}
                     aria-label={t('管理 {name}', { name: record.label })}
                   >
                     {t('管理')}
-                  </button>
+                  </Button>
                 </div>
               );
             })}
@@ -329,18 +317,20 @@ export function ConnectAppsView({
                   </p>
                 </div>
                 {connected !== undefined ? (
-                  <button
-                    type="button"
-                    className={TACTILE_PILL_CLS}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="px-3"
                     onClick={() => onManageConnector(connected)}
                     aria-label={t('管理 {name}', { name: connected.label })}
                   >
                     {t('管理')}
-                  </button>
+                  </Button>
                 ) : (
-                  <button
-                    type="button"
-                    className={TACTILE_PILL_CLS}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="px-3"
                     disabled={isBusy}
                     aria-busy={isBusy ? 'true' : undefined}
                     onClick={() => {
@@ -361,7 +351,7 @@ export function ConnectAppsView({
                     ) : (
                       t('接入')
                     )}
-                  </button>
+                  </Button>
                 )}
               </div>
             );

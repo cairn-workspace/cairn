@@ -71,11 +71,11 @@ test('no needs-you thread and no question means a plain tab title', async ({ pag
   await expect(page).toHaveTitle('Cairn');
 });
 
-test('a pending question counts as needs-you on the Tasks toggle and tab title, and the conversation shows no working row above it', async ({
+// The header Tasks badge left with the 3-column port (bdbb65f0f); the needs-you count lives in the tab title.
+test('a pending question counts as needs-you in the tab title, and the conversation shows no working row above it', async ({
   page,
 }) => {
   await openWithQuestion(page);
-  await expect(page.getByTestId('tasks-badge')).toHaveText('1');
   await expect(page).toHaveTitle('(1) Cairn');
   await expect(page.getByTestId('chief-question-option-0-0')).toBeVisible();
   const stream = page.getByTestId('chief-stream');

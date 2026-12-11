@@ -187,6 +187,7 @@
   --radius-composer: 14px;
   --radius-code: 10px;
   --radius-tile: 6px;
+  --radius-compact: 6px;
   --radius-bubble: 18px;
   --radius-control: 8px;
   --radius-button: 9999px;
@@ -220,6 +221,7 @@
   --voice-response-weight: 400;
   --rem-scale: calc(16 / 17);
   --sidebar-w: 240px;
+  --phone-sidebar-w: 85vw;
   --sheet-inset: 8px;
   --sheet-gap: 8px;
   --corner-line: 25px;
@@ -274,7 +276,6 @@
   --border-strong: #84888d;
   --ring: #4cabff;
   --sidebar-hover: rgb(255 255 255 / 0.05);
-  --sidebar-active: rgb(255 255 255 / 0.08);
   --sidebar-press: rgb(255 255 255 / 0.13);
   --sidebar-ink: var(--text-secondary);
   --tree-line: #4a4e53;
@@ -454,7 +455,6 @@
   --border-strong: #8a8b8f;
   --ring: #0062f6;
   --sidebar-hover: rgb(105 109 113 / 0.08);
-  --sidebar-active: rgb(0 0 0 / 0.08);
   --sidebar-press: rgb(0 0 0 / 0.13);
   --sidebar-ink: var(--text-secondary);
   --tree-line: #c7c8cb;

@@ -641,7 +641,7 @@ export const GENUI_CATALOG: Record<string, GenuiRenderer> = {
           : tone === 'warning'
             ? 'text-(--waiting-ink)'
             : tone === 'accent'
-              ? 'text-(--accent-text)'
+              ? 'text-(--chat-link)'
               : tone === 'running'
                 ? 'text-running'
                 : 'text-muted-foreground';

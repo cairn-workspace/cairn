@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { attentionTitle, routeTitleLabel } from '../src/board/attention-title.js';
 import { channelIdentityLabel, setSidebarRailed, useSidebarRailed } from '../src/board/sidebar-state.js';
-import { resolveTargetProjectId, tasksAddProjectPickerVisible } from '../src/board/tasks-add-model.js';
 
 const IDENTITY_DICT: Record<string, string> = {
   设置: 'Settings',
@@ -14,7 +13,7 @@ const IDENTITY_DICT: Record<string, string> = {
 
 const enT = (key: string) => IDENTITY_DICT[key] ?? key;
 
-describe('UI-11 collapsed/mobile channel identity, task-add project picker, and route titles', () => {
+describe('UI-11 collapsed/mobile channel identity and route titles', () => {
   test('shows channel identity only when desktop sidebar is collapsed or mobile project channel is open', () => {
     expect(typeof useSidebarRailed).toBe('function');
     setSidebarRailed(true);
@@ -62,18 +61,6 @@ describe('UI-11 collapsed/mobile channel identity, task-add project picker, and 
     setSidebarRailed(false);
   });
 
-  test('renders task-add project picker only when unscoped with multiple active projects', () => {
-    const two = [
-      { id: 'p1', name: 'cairn' },
-      { id: 'p2', name: 'relay' },
-    ];
-    expect(tasksAddProjectPickerVisible(two, null)).toBe(true);
-    expect(tasksAddProjectPickerVisible(two, 'p1')).toBe(false);
-    expect(tasksAddProjectPickerVisible([{ id: 'p1', name: 'cairn' }], null)).toBe(false);
-    expect(resolveTargetProjectId('p2', null)).toBe('p2');
-    expect(resolveTargetProjectId(null, 'p1')).toBe('p1');
-  });
-
   test('formats per-route document titles while preserving Coordinator home attention count', () => {
     expect(attentionTitle(0, null)).toBe('Cairn');
     expect(attentionTitle(3, null)).toBe('(3) Cairn');
@@ -92,13 +79,5 @@ describe('UI-11 collapsed/mobile channel identity, task-add project picker, and 
     expect(homeSrc).toContain('useSidebarRailed');
     expect(homeSrc).toContain('channel-identity');
     expect(homeSrc).toContain('CoordinatorGlyph');
-    expect(homeSrc).toContain('resolveTargetProjectId');
-
-    const addInputSrc = readFileSync(
-      resolve(import.meta.dirname, '../src/board/tasks-add-input.tsx'),
-      'utf8',
-    );
-    expect(addInputSrc).toContain('tasks-add-project');
-    expect(addInputSrc).toContain('tasksAddProjectPickerVisible');
   });
 });

@@ -100,6 +100,13 @@ describe('V8 spacing steps', () => {
   });
 });
 
+describe('A2 visible keyboard focus', () => {
+  test('no class turns the focus outline off for a ring: the app.css focus rule clears rings on buttons, links and fields, so the control would show nothing', () => {
+    const outlineOff = hits(/(["'`])(?:(?!\1)[^\n])*focus-visible:outline-none(?:(?!\1)[^\n])*\1/g);
+    expect(outlineOff.filter((hit) => /focus-visible:ring-(?!0)/.test(hit))).toEqual([]);
+  });
+});
+
 describe('T10 line clamp', () => {
   test('a clamp never shows more than five lines', () => {
     const deep = hits(/line-clamp-(\d+)/g).filter((hit) => Number(hit.split('-').at(-1)) > 5);

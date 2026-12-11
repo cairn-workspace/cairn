@@ -76,7 +76,6 @@ const FROZEN_HEX: Record<'dark' | 'light', Record<string, string>> = {
 const FROZEN_RGB: Record<'dark' | 'light', Record<string, string>> = {
   dark: {
     'sidebar-hover': 'rgb(255 255 255 / 0.05)',
-    'sidebar-active': 'rgb(255 255 255 / 0.08)',
     'sidebar-press': 'rgb(255 255 255 / 0.13)',
     'menu-hover': 'rgb(255 255 255 / 0.08)',
     'menu-press': 'rgb(255 255 255 / 0.15)',
@@ -88,7 +87,6 @@ const FROZEN_RGB: Record<'dark' | 'light', Record<string, string>> = {
   },
   light: {
     'sidebar-hover': 'rgb(105 109 113 / 0.08)',
-    'sidebar-active': 'rgb(0 0 0 / 0.08)',
     'sidebar-press': 'rgb(0 0 0 / 0.13)',
     'menu-hover': 'rgb(0 0 0 / 0.08)',
     'menu-press': 'rgb(0 0 0 / 0.15)',

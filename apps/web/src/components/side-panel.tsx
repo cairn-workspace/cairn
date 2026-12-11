@@ -213,6 +213,7 @@ function ResizeHandle({
           />
         }
       >
+        {/* The drag line sits on the middle of the gap between the sheets: the zone starts 20px left of the panel. */}
         <hr
           ref={handleRef}
           aria-orientation="vertical"
@@ -228,7 +229,7 @@ function ResizeHandle({
           onPointerCancel={onPointerCancel}
           onDoubleClick={(event) => commitEndingDrag(event.currentTarget, PANEL_WIDTH_DEFAULT)}
           onKeyDown={onKeyDown}
-          className="absolute inset-0 m-0 h-auto w-full border-0 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-[15px] after:w-0.5 after:bg-transparent after:transition-colors after:duration-(--dur-fast) after:ease-(--ease-standard) hover:after:bg-(--border) focus-visible:after:bg-(--focus-ring) active:after:bg-(--focus-ring)"
+          className="absolute inset-0 m-0 h-auto w-full border-0 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-[calc(--spacing(5)-var(--sheet-gap)/2)] after:w-0.5 after:-translate-x-1/2 after:bg-transparent after:transition-colors after:duration-(--dur-fast) after:ease-(--ease-standard) hover:after:bg-(--border) focus-visible:after:bg-(--focus-ring) active:after:bg-(--focus-ring)"
         />
       </TooltipTrigger>
       <TooltipContent

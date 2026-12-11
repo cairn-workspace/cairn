@@ -126,9 +126,9 @@ test.describe('fluid motion system', () => {
       const targetRadio = dialog.locator('[role="radio"]').last();
       const beforeX = await indicator.evaluate((el) => getComputedStyle(el).transform);
       await targetRadio.click();
-      await page.waitForTimeout(260);
-      const afterX = await indicator.evaluate((el) => getComputedStyle(el).transform);
-      expect(afterX).not.toBe(beforeX);
+      await expect
+        .poll(() => indicator.evaluate((el) => getComputedStyle(el).transform))
+        .not.toBe(beforeX);
     }
   });
 
@@ -228,9 +228,10 @@ test.describe('fluid motion system', () => {
     expect(indicatorStyle.timing).toContain(MOTION_OUT_STRONG);
 
     await panel.getByRole('tab', { name: '已归档' }).click();
-    await page.waitForTimeout(260);
-    const leftAfter = await indicator.evaluate((el) => getComputedStyle(el).left);
-    expect(leftAfter).not.toBe(indicatorStyle.leftBefore);
+    // Wait on the indicator itself, not a timer: it leaves its old place once the tab change has painted.
+    await expect
+      .poll(() => indicator.evaluate((el) => getComputedStyle(el).left))
+      .not.toBe(indicatorStyle.leftBefore);
   });
 
   test('direct-manipulation SidePanel resize tracks 1:1 with smooth rAF intervals', async ({
@@ -323,9 +324,9 @@ test.describe('fluid motion system', () => {
       expect(before.timing).toBe(MOTION_OUT_STRONG);
 
       await page.getByRole('link', { name: /任务/ }).click();
-      await page.waitForTimeout(260);
-      const afterTransform = await indicator.evaluate((el) => getComputedStyle(el).transform);
-      expect(afterTransform).not.toBe(before.transform);
+      await expect
+        .poll(() => indicator.evaluate((el) => getComputedStyle(el).transform))
+        .not.toBe(before.transform);
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

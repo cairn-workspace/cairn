@@ -6,17 +6,20 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'zh'));
 });
 
+// The phone header keeps the Coordinator status mark, which opens the run log there.
 const markButton = (page: Page) => page.getByRole('button', { name: 'Coordinator 运行记录' });
 const traceToggle = (page: Page) => page.getByTestId('trace-toggle');
 const traceDialog = (page: Page) => page.getByRole('dialog', { name: '运行记录' });
 
-test('the top-right trace icon button and status mark open the master-detail run log dialog', async ({
+// The header status mark left with the 3-column port (bdbb65f0f); the trace button shows only while a run has a problem
+// and carries the count for screen readers.
+test('the top-right trace button opens the master-detail run log dialog, and focus returns to it', async ({
   page,
 }) => {
   await page.goto(SCENARIO);
   await expect(page.getByTestId('trace-tab')).toHaveCount(0);
   await expect(traceToggle(page)).toHaveAttribute('aria-pressed', 'false');
-  await expect(traceToggle(page).locator('[data-slot="trace-problem-dot"]')).toHaveCount(1);
+  await expect(traceToggle(page).getByTestId('trace-badge')).toHaveText(/^[1-9]\d*$/);
   await traceToggle(page).click();
   await expect(page).toHaveURL(/trace=1/);
   await expect(traceToggle(page)).toHaveAttribute('aria-pressed', 'true');
@@ -38,10 +41,10 @@ test('the top-right trace icon button and status mark open the master-detail run
   await dialog.getByRole('button', { name: '关闭' }).click();
   await expect(traceDialog(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/trace=1/);
-  await markButton(page).click();
+  await traceToggle(page).click();
   await expect(traceDialog(page)).toHaveCount(1);
   await dialog.getByRole('button', { name: '关闭' }).click();
-  await expect(markButton(page)).toBeFocused();
+  await expect(traceToggle(page)).toBeFocused();
 });
 
 test('a click outside the run log closes it', async ({ page }) => {
@@ -201,7 +204,7 @@ test('an old run bookmark opens the same run log dialog', async ({ page }) => {
 
 test('Escape closes the run log dialog', async ({ page }) => {
   await page.goto(SCENARIO);
-  await markButton(page).click();
+  await traceToggle(page).click();
   await expect(page.getByTestId('run-trace-view')).toHaveCount(1);
   const search = page.getByRole('textbox', { name: '搜索轨迹' });
   await search.fill('turn');

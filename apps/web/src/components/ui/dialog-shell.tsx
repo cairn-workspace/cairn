@@ -168,16 +168,21 @@ function useViewportDismissal(
       const layers = document.querySelectorAll(DIALOG_LAYER_SEL);
       return layers.length > 0 && layers[layers.length - 1] === ownLayer();
     };
-    const outsideOwnLayer = (target: EventTarget | null) => {
+    // Read where the click happened from the event's path, fixed when it was dispatched: a control that removes itself
+    // (a chip's remove button, the syntax help's close) is detached by the time the click reaches the document, and
+    // asking the live tree would call it outside and close the palette.
+    const outsideOwnLayer = (event: Event) => {
+      const path = event.composedPath();
+      const target = path[0];
       if (!(target instanceof Element)) return false;
       const layer = ownLayer();
       if (layer == null) return false;
       if (target === layer) return true;
-      if (layer.contains(target)) return false;
-      return target.closest(FLOATING_LAYER_SEL) == null;
+      if (path.includes(layer)) return false;
+      return !path.some((node) => node instanceof Element && node.matches(FLOATING_LAYER_SEL));
     };
     const dismissOutside = (event: MouseEvent) => {
-      if (!ownsTopLayer() || !outsideOwnLayer(event.target)) return;
+      if (!ownsTopLayer() || !outsideOwnLayer(event)) return;
       close.current({ reason: 'outside-press', event });
     };
     const dismissEscape = (event: KeyboardEvent) => {

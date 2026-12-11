@@ -96,11 +96,7 @@ import { useRunTrace } from '../runs/run-trace-api.js';
 import { TRACE_NONE, useTraceNav } from '../runs/trace-nav.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { toastArchived } from './archive-toast.js';
-import {
-  ARCHIVED_PROJECT_WRITE_REASON,
-  ArchivedProjectBar,
-  type ArchivedProjectState,
-} from './archived-project-bar.js';
+import { ArchivedProjectBar, type ArchivedProjectState } from './archived-project-bar.js';
 import { ArtifactBody, ArtifactFocusSwitch } from './artifact/artifact-panel.js';
 import {
   ARTIFACT_FROM_PARAM,
@@ -109,7 +105,7 @@ import {
   withArtifact,
 } from './artifact/artifact-route.js';
 import { BrowserGlobeButton, useAgentBrowser, useBrowserDot } from './browser-pane.js';
-import { DRAWER_ROW, DRAWER_TAB } from './drawer-rows.js';
+import { DRAWER_ROW, DRAWER_TAB, ROW_STACK } from './drawer-rows.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
 import { ComputersTab, MachineChip } from './machines-panel.js';
@@ -136,7 +132,6 @@ import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import { SidePanelTabBar } from './side-panel-tab-bar.js';
 import { channelIdentityLabel, useSidebarRailed } from './sidebar-state.js';
 import { TasksPaneBody } from './task-stream-view.js';
-import { resolveTargetProjectId } from './tasks-add-model.js';
 import { TasksScheduleList } from './tasks-schedule-list.js';
 import {
   needsYouBadge,
@@ -459,7 +454,7 @@ export function HomeC({
     prevArtifactKeyRef.current = null;
   }
   const trace = useTraceNav();
-  const { createTodo, patchProject, setProjectArchived } = useApiMutations(teamId);
+  const { patchProject, setProjectArchived } = useApiMutations(teamId);
   const projectsQuery = useProjects(teamId, live, { includeArchived: true });
   const memoriesQuery = useMemories(teamId, live);
   const archiveEdits = useFixtureArchiveEdits();
@@ -471,8 +466,6 @@ export function HomeC({
   const modelsMissing = setupStep?.next === 'models';
   const activeProjects = splitProjectsByArchive(projectsQuery.data ?? []).active;
   const shownProjects = fixtureProjects ?? activeProjects;
-  const saveProjectId =
-    projectId ?? (activeProjects.length === 1 ? (activeProjects[0]?.id ?? null) : null);
   const activePane: SidePanelPane | null =
     urlArtifact !== null
       ? 'artifact'
@@ -1228,37 +1221,11 @@ export function HomeC({
           openedTaskId={openedTaskId}
           onOpenTask={openTaskView}
           panel={{
-            hosted: true,
-            cleanDetails: true,
             entries: scopedTasks.entries,
             questions: scopedTasks.questions,
             projectId,
             now,
-            onClose: collapsePanel,
             onOpenQuestion: openQuestion,
-            addBlocked: archived === null ? null : t(ARCHIVED_PROJECT_WRITE_REASON),
-            onAddTask: async (text, machineId, targetProjectId, start) => {
-              const chosenProjectId = resolveTargetProjectId(targetProjectId, saveProjectId);
-              if (live && chosenProjectId !== null) {
-                await createTodo.mutateAsync({
-                  projectId: chosenProjectId,
-                  spec: text,
-                  machineId,
-                  start,
-                });
-                return start ? 'started' : 'saved';
-              }
-              if (surface.onSend == null) setPrefill({ text, key: Date.now() });
-              else await surface.onSend(text, targetProjectId ?? projectId);
-              if (narrow) collapsePanel();
-              return 'sent';
-            },
-            machines:
-              live && (saveProjectId !== null || activeProjects.length > 1) ? computers : [],
-            projects: live
-              ? activeProjects.map((project) => ({ id: project.id, name: project.name }))
-              : [],
-            defaultProjectId: saveProjectId,
             query: tasksQuery,
           }}
         />
@@ -1509,7 +1476,7 @@ export function HomeC({
           )}
         >
           {/* One grouped list (plan S7): rows on the sheet, groups told apart by space, no card and no rule. */}
-          <div className="flex flex-col gap-0.5">
+          <div className={ROW_STACK}>
             {modelRow}
             <button
               type="button"
@@ -1594,7 +1561,7 @@ export function HomeC({
             </button>
           </div>
 
-          <div className="flex flex-col gap-0.5">
+          <div className={ROW_STACK}>
             <ProjectIconPicker
               icon={projectId === null ? coordinatorIcon : activeProjectIcon}
               color={projectId === null ? null : (activeLiveProject?.color ?? null)}
@@ -1787,7 +1754,17 @@ export function HomeC({
   );
 
   const isArtifactPane = activePane === 'artifact' && activeFile !== null;
-  const panelTitle = activePane === null ? t('侧边面板') : t(SIDE_PANEL_PANES[activePane].label);
+  // The drawer landmark is named for what it shows: pane=memory is the 高级 tab, or the 记忆 / 定时 page inside it.
+  const panelTitle =
+    activePane === null
+      ? t('侧边面板')
+      : activePane === 'memory'
+        ? advancedSubPane === 'memory-detail'
+          ? t('记忆')
+          : advancedSubPane === 'schedules'
+            ? t('定时')
+            : t('高级')
+        : t(SIDE_PANEL_PANES[activePane].label);
   const browserExpandedWidth =
     typeof window !== 'undefined'
       ? Math.min(760, Math.max(540, Math.round((window.innerWidth - 264) * 0.56)))

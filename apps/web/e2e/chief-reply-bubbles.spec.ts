@@ -73,7 +73,8 @@ test('headings, inline styles, quote and a task list with the dashed-circle and 
     probe.remove();
     return value;
   });
-  expect(['rgb(47, 86, 176)', 'rgb(122, 165, 224)']).toContain(linkInk);
+  // Rex's blue accent (95d6b674e): dark #4cabff, light #0667d8.
+  expect(['rgb(76, 171, 255)', 'rgb(6, 103, 216)']).toContain(linkInk);
   await expect(message.getByRole('link', { name: '链接示例' })).toHaveCSS('color', linkInk);
   await expect(message.getByRole('link', { name: '链接示例' })).toHaveCSS('text-decoration-line', 'underline');
   await expect(message.getByRole('link', { name: '链接示例' })).toHaveAttribute(

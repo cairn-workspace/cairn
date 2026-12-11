@@ -1,6 +1,6 @@
 # Tasks panel and task thread
 
-The right-hand Tasks panel (the `任务` button) and the Worker view it opens. Reference shots: t3code and Amp and the Claude Duet frames in Claude.ai and Claude Duet.
+The drawer's Details tab (opened with the drawer toggle) and the Worker view it opens. Reference shots: t3code and Amp and the Claude Duet frames in Claude.ai and Claude Duet.
 
 ## Rules
 
@@ -12,9 +12,9 @@ Scope: `apps/web/src/board/tasks-`, `apps/web/src/board/task-`, `apps/web/src/bo
 
 ## Tasks panel
 
-- TaskRow (thread/task-row.tsx): single quiet line grouped by owner attention; shows status glyph, title, "word · what -> where · age" in ink-2, and a single tree-elbow line beneath for PRs (#n - state / N 个已合并, tokens --pr-open, --pr-pending, --pr-failed, --pr-merged). Selecting rows reveals bottom bulk bar 已选 N 个 · 完成 · ×.
-- Tabs & schedules: plain ink labels 进行中, 接下来, 定时, 已完成 without counts (/app?pane=tasks&tab=scheduled); scheduled row menu offers 打开任务, 立即运行, 暂停定时, 编辑, 删除…, plus 新建定时.
-- Inline add (board/tasks-add-input.tsx): + toggles inline --radius-tile composer (添加任务…, 添加并开始 / 添加到待开始 / 先放待开始, tasks-add-defer), posting to POST /api/projects/:id/todos.
+- TaskRow (thread/task-row.tsx): single quiet line grouped by owner attention; shows status glyph, title, "word · what -> where · age" in ink-2, and a single tree-elbow line beneath for PRs (#n - state / N 个已合并, tokens --pr-open, --pr-pending, --pr-failed, --pr-merged). Ticking rows shows a floating bar in the popover material: 已选 N 个 · 完成 · ×.
+- Details (the drawer's 详情 tab, board/tasks-panel.tsx): the active sections (待你回答, 进行中) with counts, then the 接下来 and 已完成 folds, closed by default; an empty part says so in one quiet line. No add field: a task starts from the Coordinator conversation, and the desktop New Task item focuses its composer.
+- Schedules live on the drawer's 高级 tab (高级 → 定时; the old ?tab=scheduled link opens it once); the scheduled row menu offers 打开任务, 立即运行, 暂停定时, 编辑, 删除…, plus 新建定时.
 
 ## Task (Worker) view
 

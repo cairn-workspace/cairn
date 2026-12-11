@@ -62,9 +62,11 @@ async function setup(page: Page, patch: Partial<ProbeSchedule> = {}) {
   };
 }
 
+// Schedules live on the drawer's Advanced tab (S7); the old tab link opens Advanced → Schedules once.
 const SCHEDULES = '/app?pane=tasks&tab=scheduled';
 const editor = (page: Page) => page.getByTestId('schedule-popover');
-const panel = (page: Page) => page.getByRole('complementary', { name: 'Tasks', exact: true });
+const panel = (page: Page) => page.getByRole('complementary', { name: 'Schedules', exact: true });
+const details = (page: Page) => page.getByRole('complementary', { name: 'Tasks', exact: true });
 const scheduleRow = (page: Page) =>
   page.locator('[data-slot="schedule-row"]', { hasText: 'Nightly release checks' });
 const rowMenu = (page: Page) =>
@@ -81,7 +83,8 @@ async function expandEnded(page: Page) {
 }
 async function visit(page: Page, ended = false) {
   await page.goto(SCHEDULES);
-  await expect(panel(page).getByRole('tab', { name: 'Schedules' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page)).toBeVisible();
   if (ended) await expandEnded(page);
   await expect(scheduleRow(page)).toBeVisible();
 }
@@ -167,42 +170,42 @@ test('Run now calls the actual run endpoint and then reads as queued', async ({ 
   await expect((await menu(page)).getByRole('menuitem', { name: /Run now/ })).toBeDisabled();
 });
 
-test('the Tasks panel lists schedules in the Schedules tab only, and the row menu edits in the small editor', async ({ page }) => {
+test('Details lists no schedules; Advanced → Schedules lists them, and the row menu edits in the small editor', async ({ page }) => {
   await setup(page);
   await page.goto('/app?pane=tasks');
-  const panel = page.getByRole('complementary', { name: 'Tasks', exact: true });
-  await expect(panel.locator('[data-slot="schedule-row"]')).toHaveCount(0);
-  await panel.getByRole('tab', { name: 'Schedules' }).click();
-  await expect(panel.locator('[data-slot="schedule-row"]')).toContainText('Nightly release checks');
-  await expect(panel).not.toContainText('Manage schedules');
-  const frame = panel.locator('[data-slot="schedule-row-frame"]').first();
+  await expect(details(page).locator('[data-slot="schedule-row"]')).toHaveCount(0);
+  await page.getByTestId('drawer-tab-advanced').click();
+  await page.getByTestId('advanced-row-schedules').click();
+  await expect(panel(page).locator('[data-slot="schedule-row"]')).toContainText('Nightly release checks');
+  await expect(panel(page)).not.toContainText('Manage schedules');
+  const frame = panel(page).locator('[data-slot="schedule-row-frame"]').first();
   await frame.hover();
   await frame.getByTestId('schedule-row-menu-button').click();
   await page.getByRole('menuitem', { name: /Edit/ }).click();
   await expect(page.getByTestId('schedule-popover')).toContainText('Nightly release checks');
 });
 
-test('the Schedules tab lists schedules while the tasks request has failed', async ({ page }) => {
+test('Schedules list while the tasks request has failed', async ({ page }) => {
   await setup(page);
   await page.route('**/api/tasks?*', (route) => route.fulfill({ status: 500, body: '{}' }));
   await page.goto('/app?pane=tasks');
-  const panel = page.getByRole('complementary', { name: 'Tasks', exact: true });
-  await expect(panel.getByTestId('query-error')).toBeVisible();
-  await panel.getByRole('tab', { name: 'Schedules' }).click();
-  await expect(panel.getByTestId('query-error')).toHaveCount(0);
-  await expect(panel.locator('[data-slot="schedule-row"]')).toContainText('Nightly release checks');
+  await expect(details(page).getByTestId('query-error')).toBeVisible();
+  await page.getByTestId('drawer-tab-advanced').click();
+  await page.getByTestId('advanced-row-schedules').click();
+  await expect(panel(page).getByTestId('query-error')).toHaveCount(0);
+  await expect(panel(page).locator('[data-slot="schedule-row"]')).toContainText('Nightly release checks');
 });
 
-const PROJECT_SCHEDULES = '/app?project=proj-1&chat=1&pane=tasks';
+const PROJECT_SCHEDULES = '/app?project=proj-1&chat=1&pane=memory';
 
 async function openProjectSchedules(page: Page) {
   await page.goto(PROJECT_SCHEDULES);
-  await panel(page).getByRole('tab', { name: 'Schedules' }).click();
+  await page.getByTestId('advanced-row-schedules').click();
 }
 
 async function openGlobalSchedules(page: Page) {
-  await page.goto('/app?pane=tasks');
-  await panel(page).getByRole('tab', { name: 'Schedules' }).click();
+  await page.goto('/app?pane=memory');
+  await page.getByTestId('advanced-row-schedules').click();
 }
 
 for (const surface of ['global', 'project'] as const) {

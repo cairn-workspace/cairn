@@ -1,6 +1,7 @@
 import type { DesktopProviderImportInput, DesktopProviderImportResult } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, PROJECT } from './chief-home-mock';
+import { evidenceShot } from './evidence.js';
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -216,6 +217,7 @@ test('C9: a team with no projects lands on the setup page, and confirming saves 
   await expect(page.getByTestId('first-run-step-2')).toHaveAttribute('data-state', 'now');
   await expect(page.getByTestId('first-run-pick-coordinator')).toHaveText(/Claude Opus 5\.5/);
   await expect(page.getByTestId('first-run-pick-session')).toHaveCount(0);
+  await evidenceShot(page, 'first-run-step-now.png');
   await expect(setup).toContainText('任务默认用 Coordinator 的模型');
   await expect(setup).not.toContainText('因为');
   await page.getByTestId('first-run-confirm').click();

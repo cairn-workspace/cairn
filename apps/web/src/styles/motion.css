@@ -445,20 +445,6 @@
   }
 }
 
-@keyframes composer-glyph-in {
-  from {
-    opacity: 0;
-    transform: scale(0.5);
-  }
-}
-
-@keyframes composer-stop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.4) rotate(-45deg);
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .panel-tab-swap,
   .settings-pane-swap {
@@ -471,14 +457,6 @@
 
   .panel-subpage-pop {
     animation: panel-subpage-pop 160ms var(--ease-out-strong) both;
-  }
-
-  .composer-glyph-in {
-    animation: composer-glyph-in 200ms var(--ease-out-strong) both;
-  }
-
-  .composer-stop-in {
-    animation: composer-stop-in 260ms var(--ease-out-strong) both;
   }
 }
 
@@ -552,8 +530,6 @@
   .panel-subpage-push,
   .panel-subpage-pop,
   .settings-pane-swap,
-  .composer-glyph-in,
-  .composer-stop-in,
   .settings-sheet-backdrop,
   .settings-sheet-panel {
     animation: none;

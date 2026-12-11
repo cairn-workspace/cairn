@@ -4,12 +4,15 @@
 // A section tab: 28px, fully round, ink-2 at rest; the selected one is the selection capsule. The after: inset keeps a
 // 44px hit area on touch (A8).
 export const DRAWER_TAB =
-  'relative h-7 flex-none cursor-pointer rounded-(--radius-button) border-0 px-3 text-ui font-normal focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none after:absolute after:inset-x-0 after:-inset-y-1 pointer-coarse:after:-inset-y-2';
+  'relative h-7 flex-none cursor-pointer rounded-(--radius-button) border-0 px-3 text-ui font-normal after:absolute after:inset-x-0 after:-inset-y-1 pointer-coarse:after:-inset-y-2';
 
 // A list row (Details folds, Advanced, the runner switcher): Rex's 32px capsule with its label at x 20 from the sheet
 // edge (the list's 8px inset plus the row's 12px padding).
 export const DRAWER_ROW =
-  'flex h-(--row-h) w-full cursor-pointer items-center justify-between gap-2 rounded-(--radius-button) border-0 bg-transparent px-3 text-left text-ui text-foreground no-underline focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none pointer-coarse:h-11';
+  'flex h-(--row-h) w-full cursor-pointer items-center justify-between gap-2 rounded-(--radius-button) border-0 bg-transparent px-3 text-left text-ui text-foreground no-underline pointer-coarse:h-11';
+
+// A stack of rows: 32px rows on Rex's 34px pitch, so the gap is whatever --row-pitch leaves over --row-h.
+export const ROW_STACK = 'flex flex-col gap-[calc(var(--row-pitch)-var(--row-h))]';
 
 // The current row: the selection capsule (D4).
 export const DRAWER_ROW_CURRENT = 'bg-(--select-fill) shadow-(--select-edge)';

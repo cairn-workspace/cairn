@@ -169,24 +169,20 @@ async function main() {
     }
 
     if (probe === 'new-task') {
+      // The drawer has no add field (bdbb65f0f): a task is saved through the todos API, as the Coordinator does, and
+      // must show in the drawer's Details tab under the 接下来 fold.
       const title = `验证任务 ${Date.now() % 100000}`;
-      await postJson(`${API}/api/projects`, { name: '验证项目', repoKind: 'hosted' });
+      const project = await postJson(`${API}/api/projects`, { name: '验证项目', repoKind: 'hosted' });
       await waitForBoardWithProjects(page, gotoBoard);
       await page.getByTestId('home-c').waitFor({ state: 'visible', timeout: 15_000 });
-      check(true, '首页工作台渲染(任务面板入口在顶栏)', 'home');
+      check(true, '首页工作台渲染(抽屉开关在顶栏)', 'home');
       await shot(page, '01-board-before.png');
 
-      await page.getByTestId('tasks-toggle').click();
-      const panel = page
-        .getByRole('complementary')
-        .filter({ has: page.getByTestId('tasks-new') });
+      await postJson(`${API}/api/projects/${project.id}/todos`, { title, spec: title, start: false });
+      await page.getByTestId('drawer-toggle').click();
+      const panel = page.getByRole('complementary', { name: '任务' });
       await panel.waitFor({ state: 'visible', timeout: 15_000 });
-      await panel.getByTestId('tasks-new').click();
-      const input = panel.getByTestId('tasks-add-input');
-      await input.waitFor({ state: 'visible', timeout: 5000 });
-      await panel.getByTestId('tasks-add-defer').click();
-      await input.fill(title);
-      await panel.getByTestId('tasks-add-submit').click();
+      await panel.getByTestId('details-fold-next-toggle').click();
 
       const row = panel.locator('[data-section="up_next"] [data-slot="task-row-title"]', {
         hasText: title,

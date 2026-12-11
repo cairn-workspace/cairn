@@ -26,8 +26,11 @@ interface PickGroup {
 export const FILTER_THRESHOLD = 10;
 
 // Rex's search field: a tinted capsule with the glyph in ink and no rule under it (plan D4).
-const FIELD_SHOWN =
+export const FIELD_SHOWN =
   'mb-1 flex h-7.5 flex-none items-center gap-2 rounded-(--radius-button) bg-search-field pr-3 pl-2.5 text-content-secondary pointer-coarse:h-11';
+
+export const FIELD_INPUT =
+  'h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground outline-hidden placeholder:text-content-secondary';
 
 const COARSE_SHOWN =
   'pointer-coarse:mb-1 pointer-coarse:flex pointer-coarse:h-11 pointer-coarse:flex-none pointer-coarse:items-center pointer-coarse:gap-2 pointer-coarse:rounded-(--radius-button) pointer-coarse:bg-search-field pointer-coarse:pr-3 pointer-coarse:pl-2.5 pointer-coarse:text-content-secondary';
@@ -264,7 +267,7 @@ export function FilterPicker({
                 placeholder={placeholder}
                 aria-label={filterLabel ?? t('筛选{noun}', { noun })}
                 readOnly={!filterable}
-                className="h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground outline-hidden placeholder:text-content-secondary"
+                className={FIELD_INPUT}
               />
               {filterable && !loading && (
                 <span className="flex-none text-caption text-content-secondary">

@@ -173,7 +173,7 @@ function StepMark({ n, state, className }: { n: number; state: StepState; classN
       className={cn(
         'grid size-6 flex-none place-items-center rounded-full bg-background font-mono text-ui',
         state === 'now'
-          ? 'border border-(--card-button) text-foreground'
+          ? 'border border-primary text-foreground'
           : 'border border-dashed border-content-faint text-content-secondary',
         className,
       )}
@@ -474,7 +474,7 @@ function LanguageSwitch() {
       value={locale}
       onChange={setLocale}
       className="pointer-coarse:h-8"
-      optionHandle="dark:data-active:bg-(--sidebar-active) pointer-coarse:h-7 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2 pointer-coarse:before:content-['']"
+      optionHandle="pointer-coarse:h-7 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2 pointer-coarse:before:content-['']"
       options={LOCALES.map((code) => ({
         value: code,
         label: LOCALE_NAMES[code],
@@ -622,7 +622,7 @@ function Segments({
           state === 'done'
             ? 'bg-content-secondary'
             : state === 'now'
-              ? 'bg-(--card-button)'
+              ? 'bg-primary'
               : 'bg-content-faint',
         );
         return (

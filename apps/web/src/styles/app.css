@@ -1451,7 +1451,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 
   html[data-drawer-open] :is(.board-sheet, .page-main) {
-    transform: translateX(85vw) scale(0.95);
+    transform: translateX(var(--phone-sidebar-w)) scale(0.95);
     border-radius: var(--radius-3xl);
     overflow: hidden;
   }

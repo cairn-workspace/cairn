@@ -166,7 +166,7 @@ test.describe('⌘J leaves overlay routes for the Coordinator page', () => {
   });
 });
 
-test('the Mac app menu opens search, settings and the Tasks panel', async ({ page }) => {
+test('the Mac app menu opens search and settings, and New Task focuses the Coordinator composer', async ({ page }) => {
   await page.addInitScript(() => {
     const listeners = new Set<(command: string) => void>();
     const shell = window as unknown as {
@@ -205,13 +205,15 @@ test('the Mac app menu opens search, settings and the Tasks panel', async ({ pag
   await expect(settings).toBeVisible();
   await expect(page).toHaveURL(/\/app\/settings\/account\?scenario=01$/);
 
+  // A task starts from the conversation: the drawer has no add field since the 3-column port (bdbb65f0f).
   await send('new-task');
   await expect(settings).toBeHidden();
-  await expect(tasksPanel(page)).toBeVisible();
-  await expect(page).toHaveURL(/\/app\?scenario=01&pane=tasks$/);
+  await expect(page).toHaveURL(/\/app\?scenario=01$/);
+  await expect(page.getByTestId('chief-composer-input')).toBeFocused();
 
-  await page.goto('/app?scenario=01');
-  await expect(tasksPanel(page)).toHaveCount(0);
-  await send('new-task');
+  await page.goto(TASKS);
   await expect(tasksPanel(page)).toBeVisible();
+  await send('new-task');
+  await expect(page).toHaveURL(/\/app\?scenario=01$/);
+  await expect(page.getByTestId('chief-composer-input')).toBeFocused();
 });

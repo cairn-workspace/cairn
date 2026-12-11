@@ -2,8 +2,9 @@ import { expect, type Page, test } from '@playwright/test';
 import { mockLive, taskEntry, THREAD } from './chief-home-mock.js';
 
 const panel = (page: Page) => page.getByRole('complementary', { name: '任务' });
-const section = (page: Page, name: string) =>
-  panel(page).locator(`[data-testid="tasks-section"][data-section="${name}"]`);
+// An active section, or the 已完成 fold (S7 Details), by its data-section.
+const section = (page: Page, name: string) => panel(page).locator(`[data-section="${name}"]`);
+const openDone = (page: Page) => panel(page).getByTestId('details-fold-done-toggle').click();
 
 async function resync(page: Page) {
   await page.waitForFunction(() => window.__es.some((es) => es.url.includes('/api/teams/t1/stream')));
@@ -27,7 +28,7 @@ test('a task that moves group grows in at its new place and the receiving count 
 
   state.tasks = [{ ...moving, phase: 'done', section: 'resolved' }, staying];
   await resync(page);
-  await page.getByRole('tab', { name: '已完成' }).click();
+  await openDone(page);
   const landed = section(page, 'resolved');
   await expect(landed.getByText('Fix the drag count')).toBeVisible();
   await expect(section(page, 'working').getByText('Fix the drag count')).toHaveCount(0);
@@ -44,10 +45,10 @@ test('a reload lays the groups out still', async ({ page }) => {
   };
   await mockLive(page, state);
   await page.goto('/app?pane=tasks');
-  await page.getByRole('tab', { name: '已完成' }).click();
+  await openDone(page);
   await expect(section(page, 'resolved').getByText('Fix the drag count')).toBeVisible();
   await page.reload();
-  await page.getByRole('tab', { name: '已完成' }).click();
+  await openDone(page);
   await expect(section(page, 'resolved').getByText('Fix the drag count')).toBeVisible();
   expect(await panel(page).locator('[data-grow], [data-flash]').count()).toBe(0);
 });

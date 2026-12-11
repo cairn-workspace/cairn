@@ -236,9 +236,9 @@ export function Gallery() {
                   href={`#${id}`}
                   aria-current={active === id ? 'location' : undefined}
                   className={cn(
-                    'flex h-8 items-center rounded-(--radius-control) px-2.5 text-ui no-underline transition-colors duration-(--dur-fast)',
+                    'flex h-8 items-center rounded-(--radius-button) px-2.5 text-ui no-underline',
                     active === id
-                      ? 'bg-(--sidebar-active) font-medium text-foreground'
+                      ? 'bg-(--select-fill) font-medium text-foreground shadow-(--select-edge)'
                       : 'text-content-secondary hover:bg-sidebar-hover hover:text-foreground',
                   )}
                 >

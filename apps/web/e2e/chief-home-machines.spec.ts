@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock.js';
+import { evidencePanelShot } from './evidence.js';
 
 const MIDDAY_IN_BEIJING = Date.UTC(2026, 10, 12, 4);
 const COMPUTERS = '/app?scenario=home-c-computers&pane=machines';
@@ -84,6 +85,79 @@ test('this computer shows the Coordinator browser slot, and the … menu carries
   await panel(page).getByTestId('machine-menu').click();
   await page.getByTestId('machines-add').click();
   await expect(page).toHaveURL(/\/app\/settings\/machines/);
+});
+
+test('keyboard focus on a runner row and on an Advanced row draws the focus outline (A2)', async ({
+  page,
+}) => {
+  const outline = (el: Element) => getComputedStyle(el).outlineStyle;
+  await page.goto(COMPUTERS);
+  await rows(page).first().focus();
+  await page.keyboard.press('Tab');
+  await expect(rows(page).nth(1)).toBeFocused();
+  expect(await rows(page).nth(1).evaluate(outline)).not.toBe('none');
+  await evidencePanelShot(page, 'runner-row-focus.png', page.getByTestId('runner-switcher'));
+  await page.keyboard.press('Shift+Tab');
+  await expect(rows(page).first()).toBeFocused();
+  expect(await rows(page).first().evaluate(outline)).not.toBe('none');
+
+  await page.goto('/app?scenario=home-c-computers&pane=memory');
+  const memoryRow = page.getByTestId('advanced-row-memory');
+  await memoryRow.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(memoryRow).toBeFocused();
+  expect(await memoryRow.evaluate(outline)).not.toBe('none');
+  await evidencePanelShot(page, 'advanced-row-focus.png', page.getByTestId('advanced-list'));
+});
+
+test('a remote runner waiting on a login offers 接管 under its frame, and 接管 takes the screen', async ({
+  page,
+}) => {
+  const control: string[] = [];
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [{ id: 'm-r', kind: 'remote', name: 'studio-linux', online: true }],
+    },
+    (path, route, json) => {
+      if (path === '/api/computers' && route.request().method() === 'GET')
+        return json({
+          computers: [
+            {
+              id: 'comp-m',
+              kind: 'machine',
+              scopeKey: 'machine:m-r',
+              state: 'running',
+              controlHolder: 'bot',
+              handoffReason: 'login',
+              machine: { id: 'm-r', name: 'studio-linux', online: true },
+              activity: null,
+            },
+          ],
+        });
+      if (path === '/api/teams/t1/computers/comp-m/control') {
+        control.push(route.request().method());
+        return json({ leaseId: 'lease-1', expiresAt: Date.now() + 600_000, controlFence: 1 });
+      }
+      return undefined;
+    },
+  );
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'unavailable');
+  await expect(panel(page).getByTestId('machine-screen-note')).toHaveText('需要你登录');
+  const takeOver = panel(page).getByTestId('machine-take-over');
+  await expect(takeOver).toHaveText('接管');
+  await evidencePanelShot(page, 'takeover-offered.png', panel(page));
+  await takeOver.click();
+  await expect.poll(() => control).toContain('POST');
+  await expect(takeOver).toHaveText('交还');
+  await expect(panel(page).getByTestId('computer-screen-strip')).toContainText(
+    '你在操作，Coordinator 先等着',
+  );
+  await evidencePanelShot(page, 'takeover-held.png', panel(page));
 });
 
 test('Runner settings in the … menu opens the selected runner in settings', async ({ page }) => {

@@ -12,7 +12,7 @@ import {
 import { type RouteObject, useLocation, useNavigate, useRoutes } from 'react-router';
 import { useLiveData } from '../api/provider.js';
 import { ArtifactHost } from '../board/artifact/artifact-host.js';
-import { coordinatorSearch, useOpenComposer, useOpenNewTask } from '../board/open-composer.js';
+import { coordinatorSearch, useOpenComposer } from '../board/open-composer.js';
 import { RemoteUpdateToasts } from '../board/remote-update-toast.js';
 import { DelayedDialogFallback, DelayedRouteFrame } from '../components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
@@ -78,7 +78,8 @@ function useOpenCoordinatorKey(): void {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [openComposer]);
-  useDesktopMenu('new-task', useOpenNewTask());
+  // A task starts from the conversation (the drawer has no add field, bdbb65f0f), so New Task focuses the composer.
+  useDesktopMenu('new-task', openComposer);
 }
 
 function useOpenSettingsMenu(): void {

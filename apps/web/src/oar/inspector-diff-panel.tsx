@@ -713,7 +713,7 @@ export function OarInspectorDiffPanel({
                   data-path={file.path}
                   onClick={() => selectFile(file.path)}
                   style={{ height: rowHeight }}
-                  className="flex w-full min-w-0 items-center gap-2 border-b border-border px-3 text-left text-ui select-none hover:bg-(--hover-1) aria-selected:bg-(--hover-1) focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="flex w-full min-w-0 items-center gap-2 border-b border-border px-3 text-left text-ui select-none hover:bg-(--hover-1) aria-selected:bg-(--hover-1)"
                 >
                   <span
                     aria-hidden
