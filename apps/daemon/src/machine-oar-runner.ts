@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import {
@@ -559,8 +559,7 @@ export async function connectOarMachineRunner(
           return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
         }
       } else {
-        const sessionDir = join(options.paths.workspacesDir, event.sessionId);
-        mkdirSync(sessionDir, { recursive: true });
+        const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);
         resolvedEvent = { ...eventWithoutWorkspace, cwd: sessionDir };
       }
       return await innerRunSession(resolvedEvent, observedCtx);

@@ -162,4 +162,75 @@ describe('a finished task gives its workspace back', () => {
     expect(removed).toEqual([]);
     expect(existsSync(join(root, CONV_A))).toBe(true);
   }, 30_000);
+  const SESSION_A = '8sQmfu2OHk7duEx3FgMIG';
+  const SESSION_B = 'Zk3-pQ9_wLmN0aBcDeFgH';
+  const PROJECT_ID_21 = 'Pq7rS5tUvW1xYz2AbCdEf';
+
+  test('OAR session ids (21-char record ids) name project worktrees the runner can list and reclaim', async () => {
+    await ws.prepare({ ...prepareInput(SESSION_A), projectId: PROJECT_ID_21 });
+    await ws.prepare({ ...prepareInput(SESSION_B), projectId: PROJECT_ID_21 });
+    expect(ws.listConversationWorkspaces(root).sort()).toEqual([SESSION_A, SESSION_B].sort());
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [SESSION_A],
+      activeConversationIds: [],
+    });
+
+    expect(removed).toEqual([SESSION_A]);
+    expect(existsSync(join(root, SESSION_A))).toBe(false);
+    expect(existsSync(join(root, SESSION_B))).toBe(true);
+  }, 30_000);
+
+  test('a finished no-project scratch folder is reclaimed only when the server lists it', async () => {
+    const kept = ws.prepareScratch(root, SESSION_A);
+    const gone = ws.prepareScratch(root, SESSION_B);
+    writeFileSync(join(gone, 'notes.txt'), 'x');
+    expect(ws.listConversationWorkspaces(root).sort()).toEqual([SESSION_A, SESSION_B].sort());
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [SESSION_B],
+      activeConversationIds: [],
+    });
+
+    expect(removed).toEqual([SESSION_B]);
+    expect(existsSync(gone)).toBe(false);
+    expect(existsSync(kept)).toBe(true);
+  });
+
+  test('a project private clone dir is never listed, reclaimed or swept, even if its id is asked for', async () => {
+    await ws.prepare({ ...prepareInput(SESSION_A), projectId: PROJECT_ID_21 });
+    const projectDir = join(root, PROJECT_ID_21);
+    expect(existsSync(join(projectDir, 'repo'))).toBe(true);
+    expect(ws.listConversationWorkspaces(root)).not.toContain(PROJECT_ID_21);
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [PROJECT_ID_21, SESSION_A],
+      activeConversationIds: [],
+    });
+    const swept = await ws.cleanupOrphans({
+      workspacesRoot: root,
+      activeConversationIds: [],
+      ttlMs: 1,
+      now: Date.now() + 10 * 24 * 3600_000,
+    });
+
+    expect(removed).toEqual([SESSION_A]);
+    expect(swept).not.toContain(PROJECT_ID_21);
+    expect(existsSync(join(projectDir, 'repo'))).toBe(true);
+  }, 30_000);
+
+  test('an unmarked folder with a record-id name is not a session workspace', async () => {
+    mkdirSync(join(root, PROJECT_ID_21, 'repo'), { recursive: true });
+    expect(ws.listConversationWorkspaces(root)).toEqual([]);
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [PROJECT_ID_21],
+      activeConversationIds: [],
+    });
+    expect(removed).toEqual([]);
+    expect(existsSync(join(root, PROJECT_ID_21, 'repo'))).toBe(true);
+  });
 });

@@ -125,7 +125,13 @@ function readSetupDrift(file: string): PathFingerprints {
   );
 }
 
-const CONV_DIR_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Legacy conversations are named by UUID; OAR worker sessions by a 21-character record id
+// (newRecordId). Project dirs (`<projectId>/repo`) share the record-id shape, so a name match alone
+// never makes a dir removable: every sweep also needs the dir to be a worktree, a read-only export
+// or a marked scratch folder.
+const CONV_DIR_PATTERN =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9][A-Za-z0-9_-]{20})$/i;
+const SCRATCH_MARKER = '.cairn-scratch-session';
 
 export interface ReclaimFinishedInput {
   workspacesRoot: string;
@@ -724,8 +730,16 @@ export class WorkspaceManager implements WorktreeOps {
     return entries.filter((name) => {
       if (!CONV_DIR_PATTERN.test(name)) return false;
       const dir = join(workspacesRoot, name);
-      return isWorktreeDir(dir);
+      return isWorktreeDir(dir) || isScratchDir(dir);
     });
+  }
+
+  /** Create the folder of a no-project OAR session and mark it as a session scratch folder. */
+  prepareScratch(workspacesRoot: string, sessionId: string): string {
+    const dir = join(workspacesRoot, sessionId);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, SCRATCH_MARKER), `${sessionId}\n`);
+    return dir;
   }
 
   async reclaimFinished(input: ReclaimFinishedInput): Promise<string[]> {
@@ -742,7 +756,8 @@ export class WorkspaceManager implements WorktreeOps {
         CONV_DIR_PATTERN.test(name) &&
         wanted.has(name) &&
         !active.has(name) &&
-        isWorktreeDir(join(input.workspacesRoot, name)),
+        (isWorktreeDir(join(input.workspacesRoot, name)) ||
+          isScratchDir(join(input.workspacesRoot, name))),
     );
     const aged = await Promise.all(
       candidates.map(async (name) => ({
@@ -756,6 +771,12 @@ export class WorkspaceManager implements WorktreeOps {
     for (const candidate of aged) {
       const { dir, name } = candidate;
       if (!existsSync(dir)) continue;
+      if (isScratchDir(dir)) {
+        rmSync(dir, { recursive: true, force: true });
+        this.logger.workspace(`released finished scratch folder ${name}`);
+        removed.push(name);
+        continue;
+      }
       try {
         const dirty = await gitPrim.dirtyPaths(dir);
         if (dirty.length > 0) {
@@ -836,6 +857,10 @@ export class WorkspaceManager implements WorktreeOps {
 
 function isWorktreeDir(dir: string): boolean {
   return existsSync(join(dir, '.git'));
+}
+
+function isScratchDir(dir: string): boolean {
+  return existsSync(join(dir, SCRATCH_MARKER)) && !isWorktreeDir(dir);
 }
 
 function isReadonlyExportDir(dir: string): boolean {
