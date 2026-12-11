@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
+import { createMachineToolService } from '../src/machine-tools/service.js';
 import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
@@ -138,6 +139,10 @@ async function runFramesThroughRunner(
   };
 
   const handle = await connectOarMachineRunner({
+    machineTools: createMachineToolService({
+      serverUrl: 'http://127.0.0.1:1',
+      profilesRoot: join(home, 'browser-profiles'),
+    }),
     config: {
       home,
       workspacesDir: workspacesRoot,

@@ -176,6 +176,7 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
       db: s.db,
       store: oarStreamStoreOf(s.ctx),
       machineHub: s.machineHub,
+      secretBox: s.secretBox,
       teamId: s.team.id,
       sessionId: 'coord-session-no-machines',
       attachmentsDir: s.attachmentsDir,

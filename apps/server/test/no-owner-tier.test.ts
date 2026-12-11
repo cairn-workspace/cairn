@@ -16,7 +16,6 @@ import { hashCredential } from '../src/lib/hash.js';
 import { answerProposal, proposalById, proposeAction } from '../src/services/action-proposals.js';
 import { BrowserScreenGateway } from '../src/services/browser-screen.js';
 import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/browser-vault.js';
-import { agentBrowserCandidates } from '../src/services/coordinator-browser.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
 import { createSecret } from '../src/services/secrets.js';
 import { bootServer, type TestServer } from './helpers.js';
@@ -103,7 +102,7 @@ describe('s96: one access level for every signed-in member and paired device of 
         name: 'runner-1',
         tokenHash: hashCredential('runner-1-token'),
         online: true,
-        capabilities: { mcpServers: [], skills: [], agentBrowser: true, agentBrowserStream: true },
+        capabilities: { mcpServers: [], skills: [] },
       })
       .run();
 
@@ -122,9 +121,6 @@ describe('s96: one access level for every signed-in member and paired device of 
 
     // Swap active user to a second member (not the first row in user table)
     addSecondMember(s, 'member-2');
-
-    // Coordinator browser candidates should include team machines for the second member too
-    expect(agentBrowserCandidates(s.db, { teamId: s.team.id, userId: 'member-2' })).toHaveLength(1);
 
     for (const [label, headers] of [
       ['second-member', ownerHeaders],
@@ -320,7 +316,7 @@ describe('s96: one access level for every signed-in member and paired device of 
         name: 'Shared Runner',
         tokenHash: hashCredential('runner-token'),
         online: true,
-        capabilities: { mcpServers: [], skills: [], agentBrowser: true, agentBrowserStream: true },
+        capabilities: { mcpServers: [], skills: [] },
       })
       .run();
     s.db
@@ -415,7 +411,7 @@ describe('s96: one access level for every signed-in member and paired device of 
         name: 'Runner B',
         tokenHash: hashCredential('runner-b-token'),
         online: true,
-        capabilities: { mcpServers: [], skills: [], agentBrowser: true, agentBrowserStream: true },
+        capabilities: { mcpServers: [], skills: [] },
       })
       .run();
     s.db

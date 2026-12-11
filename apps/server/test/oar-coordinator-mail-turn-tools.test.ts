@@ -24,7 +24,9 @@ async function setupHarness(turnPrompt?: () => string | null) {
   const machineId = insertMachine(s, { name: 'runner-mail-guard' });
   const sendToMachine = vi.fn(() => true);
   const machineHub = {
+    connectionId: () => undefined,
     isConnected: (id: string) => id === machineId,
+    onDisconnect: () => () => {},
     sendToMachine,
   };
 

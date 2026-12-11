@@ -21,7 +21,12 @@ function setup() {
   const tools = buildCoordinatorMcpTools({
     db: s.db,
     store,
-    machineHub: { isConnected: () => false, sendToMachine: () => false },
+    machineHub: {
+      connectionId: () => undefined,
+      isConnected: () => false,
+      onDisconnect: () => () => {},
+      sendToMachine: () => false,
+    },
     secretBox: s.secretBox,
     teamId: s.team.id,
     sessionId: 'coordinator-memory-stale',

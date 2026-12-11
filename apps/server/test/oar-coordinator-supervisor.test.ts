@@ -524,7 +524,6 @@ describe('OAR Coordinator Supervisor', () => {
     const dispatched = await callTool('dispatch_task', {
       title: 'Fix test suite',
       prompt: 'Fix tests',
-      cwd: '/tmp/repo',
       clientMessageId: 'disp-1',
     });
     const workerSessionId = dispatched.workerSessionId as string;
