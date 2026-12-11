@@ -719,6 +719,9 @@ const LIVE = [
   { group: '页面', id: 'oar-sessions', name: '轨迹列表', live: 'installed', url: '/oar/sessions', root: 'body', covers: ['route:/oar/sessions'] },
   { group: '页面', id: 'oar-session', name: '任务运行记录流', live: 'installed', url: '/oar/sessions/oar-inventory', root: 'body',
     before: taskSession, covers: ['route:/oar/sessions/:sessionId'] },
+  { group: '页面', id: 'oar-session-details', name: '任务运行记录流 · 详情', live: 'installed', url: '/oar/sessions/oar-inventory', root: 'body',
+    before: taskSession, steps: async (p) => { await click(p.getByTestId('oar-worker-inspector-toggle')); await p.getByTestId('oar-inspector').waitFor(); },
+    covers: [] },
   { group: '页面', id: 'oar-coordinator', name: 'Coordinator 运行记录流', live: 'installed', url: (c) => `/oar/coordinator/${c.threadId}`, root: 'body',
     covers: ['route:/oar/coordinator/:threadId'] },
   // Last on the installed server: typing "@" leaves a draft in the Coordinator composer.
