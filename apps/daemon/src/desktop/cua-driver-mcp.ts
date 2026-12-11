@@ -430,37 +430,84 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const MAX_STEP_DEPTH = 16;
+
+function isDesktopScopeValue(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase() === 'desktop';
+}
+
+function isForbiddenToolName(value: unknown): value is string {
+  return typeof value === 'string' && FORBIDDEN_TOOLS.includes(value.trim().toLowerCase());
+}
+
+function assertNoDesktopScopeInStep(node: unknown, depth = 0): void {
+  if (depth > MAX_STEP_DEPTH) {
+    throw new Error('run_steps exceeds maximum nesting depth');
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) assertNoDesktopScopeInStep(item, depth + 1);
+    return;
+  }
+  if (!isRecord(node)) return;
+  for (const field of ['tool', 'name', 'action'] as const) {
+    const candidate = node[field];
+    if (isForbiddenToolName(candidate)) {
+      throw new Error(`run_steps refuses ${candidate} to preserve user focus and cursor`);
+    }
+  }
+  for (const forbidden of FORBIDDEN_TOOLS) {
+    if (forbidden in node) {
+      throw new Error(`run_steps refuses ${forbidden} to preserve user focus and cursor`);
+    }
+  }
+  if (
+    isDesktopScopeValue(node.scope) ||
+    (isRecord(node.target) && isDesktopScopeValue(node.target.kind))
+  ) {
+    throw new Error('run_steps refuses desktop-scoped input to preserve user focus and cursor');
+  }
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value) || isRecord(value)) {
+      assertNoDesktopScopeInStep(value, depth + 1);
+    }
+  }
+}
+
+function sanitizeStepTree(node: unknown, depth = 0): unknown {
+  if (depth > MAX_STEP_DEPTH) return node;
+  if (Array.isArray(node)) {
+    return node.map((item) => sanitizeStepTree(item, depth + 1));
+  }
+  if (!isRecord(node)) return node;
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'delivery_mode') {
+      copy[key] = 'background';
+    } else if (key === 'foreground_fallback') {
+      copy[key] = false;
+    } else if (Array.isArray(value) || isRecord(value)) {
+      copy[key] = sanitizeStepTree(value, depth + 1);
+    } else {
+      copy[key] = value;
+    }
+  }
+  return copy;
+}
+
 function assertNoDesktopScope(toolName: string, args: Record<string, unknown>): void {
   if (!DESKTOP_SCOPE_GUARDED_TOOLS.includes(toolName)) return;
-  if (args.scope === 'desktop') {
+  if (isDesktopScopeValue(args.scope)) {
     throw new Error(
       `${toolName} refuses scope="desktop" because desktop-wide input moves the real cursor or takes focus; target an app window instead`,
     );
   }
-  if (isRecord(args.target) && args.target.kind === 'desktop') {
+  if (isRecord(args.target) && isDesktopScopeValue(args.target.kind)) {
     throw new Error(
       `${toolName} refuses target.kind="desktop" because desktop-wide input moves the real cursor or takes focus; target an app window instead`,
     );
   }
   if (toolName === 'run_steps' && Array.isArray(args.steps)) {
-    for (const step of args.steps) {
-      if (!isRecord(step)) continue;
-      if (typeof step.tool === 'string' && FORBIDDEN_TOOLS.includes(step.tool)) {
-        throw new Error(`run_steps refuses ${step.tool} to preserve user focus and cursor`);
-      }
-      for (const forbidden of FORBIDDEN_TOOLS) {
-        if (forbidden in step) {
-          throw new Error(`run_steps refuses ${forbidden} to preserve user focus and cursor`);
-        }
-      }
-      const stepArgs = isRecord(step.args) ? step.args : step;
-      if (
-        stepArgs.scope === 'desktop' ||
-        (isRecord(stepArgs.target) && stepArgs.target.kind === 'desktop')
-      ) {
-        throw new Error('run_steps refuses desktop-scoped input to preserve user focus and cursor');
-      }
-    }
+    assertNoDesktopScopeInStep(args.steps, 0);
   }
 }
 
@@ -493,17 +540,7 @@ export function prepareCuaToolArguments(
     if (toolName === 'run_steps') {
       next.foreground_fallback = false;
       if (Array.isArray(next.steps)) {
-        next.steps = next.steps.map((step) => {
-          if (!isRecord(step)) return step;
-          const copy: Record<string, unknown> = { ...step };
-          if ('delivery_mode' in copy) copy.delivery_mode = 'background';
-          if (isRecord(copy.args)) {
-            const inner = { ...copy.args };
-            if ('delivery_mode' in inner) inner.delivery_mode = 'background';
-            copy.args = inner;
-          }
-          return copy;
-        });
+        next.steps = sanitizeStepTree(next.steps, 0);
       }
     }
   }
