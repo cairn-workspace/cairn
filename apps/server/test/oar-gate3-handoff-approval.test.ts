@@ -8,6 +8,7 @@ import {
   chiefMessage,
   machine as machineTable,
   session as sessionTable,
+  workPolicy,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
@@ -19,6 +20,7 @@ import {
 } from '../src/services/oar-session-handoff.js';
 import { readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
 import { quotaWaitForSession } from '../src/services/quota-wait.js';
+import { createSecret } from '../src/services/secrets.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-gate3';
@@ -479,6 +481,54 @@ describe('Gate 3: workspace handoff', () => {
     expect(dispatches).toHaveLength(1);
     expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2, cwd: workspace });
     expect(String(dispatches[0]?.prompt)).toBe(body.brief);
+  });
+
+  test('handoff carries env grants onto the resumed worker event', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'gate3-env-handoff-runner' });
+    const token = machineToken(s, machineId);
+    const events = machineEvents(s, machineId);
+    const workspace = makeGitWorkspace();
+    const envGrant = createSecret(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        name: 'GH_TOKEN',
+        value: 'ghp-handoff-resume',
+        kind: 'env',
+      },
+    );
+    s.db
+      .insert(workPolicy)
+      .values({
+        id: 'wp-session-handoff-env-test',
+        teamId: s.team.id,
+        use: 'session',
+        tools: [],
+        mcpServers: [],
+        skillsAllowlist: null,
+        defaultSkill: null,
+        secrets: [envGrant.id],
+        seededFromAgentId: null,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
+    const dispatched = await dispatchWorker(s, machineId, workspace);
+    const sessionId = dispatched.workerSessionId;
+    await parkRateLimited(s, token, sessionId);
+
+    const response = await s.app.request(`/api/oar/sessions/${sessionId}/handoff`, {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({}),
+    });
+
+    expect(response.status).toBe(200);
+    const dispatches = handoffDispatches(events, sessionId);
+    expect(dispatches).toHaveLength(1);
+    expect(dispatches[0]?.env).toEqual({ GH_TOKEN: 'ghp-handoff-resume' });
   });
 
   test('handoff can retarget the resumed run to another configured runner', async () => {

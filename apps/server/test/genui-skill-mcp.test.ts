@@ -85,6 +85,7 @@ describe('genui bundled skill and unified cairn MCP resources', () => {
     server = s;
     const socketDirectory = mkdtempSync(join('/tmp', 'genui-mcp-'));
     const mount = await mountCoordinatorMcpServers({
+      secretBox: s.secretBox,
       db: s.db,
       store: new OarStreamStore({ db: s.db, streamsDir: s.dataDir }),
       machineHub: s.machineHub,

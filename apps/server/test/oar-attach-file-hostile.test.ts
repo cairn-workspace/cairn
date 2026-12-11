@@ -39,6 +39,7 @@ describe('OAR attach_file & Coordinator MCP hostile-input regression', () => {
 
     await expect(
       mountCoordinatorMcpServers({
+        secretBox: s.secretBox,
         db: s.db,
         store,
         machineHub: { isConnected: () => false, sendToMachine: () => false },

@@ -90,6 +90,7 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
         machineHub: fakeHub,
         store: oarStreamStoreOf(s.ctx),
         teamId: s.team.id,
+        secretBox: s.secretBox,
         hub: s.ctx.hub,
       },
       {
@@ -535,6 +536,7 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
         machineHub: fakeHub,
         store: oarStreamStoreOf(s.ctx),
         teamId: s.team.id,
+        secretBox: s.secretBox,
         hub: s.ctx.hub,
       },
       {
@@ -606,6 +608,7 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
         machineHub: fakeHub,
         store: oarStreamStoreOf(s.ctx),
         teamId: s.team.id,
+        secretBox: s.secretBox,
         hub: s.ctx.hub,
       },
       {

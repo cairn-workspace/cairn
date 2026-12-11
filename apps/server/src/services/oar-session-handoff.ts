@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
-  machineOarWorkerEventSchema,
   oarSessionStatusSchema,
   recordId,
   redactSecrets,
@@ -24,7 +23,7 @@ import { fairSectionBudgets, HANDOFF_SECTION_BUDGETS, historyExcerpt } from './h
 import { createLightweightModels, summarizerFor } from './lightweight-model.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
-import { resolveOarWorkerRunner, workerDispatchSecretNames } from './oar-worker-dispatch.js';
+import { buildOarWorkerEvent, resolveOarWorkerRunner } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 
 const execFileAsync = promisify(execFile);
@@ -71,6 +70,7 @@ export interface OarSessionHandoffDeps {
   db: Db;
   store: OarStreamStore;
   machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  secretBox: SecretBox;
   teamId: string;
   hub: TeamStreamHub;
   user: UserRecord;
@@ -375,15 +375,14 @@ export async function handoffOarSession(
   if (brief === null) brief = deterministicHandoffBrief(facts);
 
   const nextEpoch = row.runEpoch + 1;
-  const event = machineOarWorkerEventSchema.parse({
-    type: 'oar.worker',
+  const event = buildOarWorkerEvent(deps, {
     sessionId: input.sessionId,
     runtime: row.runtime,
     prompt: brief,
     cwd,
     runEpoch: nextEpoch,
-    secretNames: workerDispatchSecretNames(deps.db, deps.teamId, projectId),
     clientMessageId: `oar-handoff-${input.sessionId}-${nextEpoch}`,
+    projectId,
   });
   if (!deps.machineHub.sendToMachine(runner.id, event))
     throw new HttpError(409, 'Runner is offline.');

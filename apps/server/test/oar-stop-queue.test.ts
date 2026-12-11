@@ -1,4 +1,9 @@
-import { BUILD_FAILURE_ROW_KIND, machineStreamEventSchema, systemRowOf } from '@cairn/shared';
+import {
+  BUILD_FAILURE_ROW_KIND,
+  machineStreamEventSchema,
+  type ProjectRepoKind,
+  systemRowOf,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -9,6 +14,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { restartFailedBuild } from '../src/services/build-restart.js';
 import { sendBuildSteer } from '../src/services/build-steer.js';
 import { applyBuildStepAction } from '../src/services/build-step-action.js';
@@ -44,7 +50,8 @@ function insertOarTask(
     withBuild?: boolean;
     withSession?: boolean;
     spec?: string;
-    localPath?: string;
+    repoKind?: ProjectRepoKind;
+    localPath?: string | null;
   },
 ) {
   const now = nowMs();
@@ -57,8 +64,9 @@ function insertOarTask(
       id: projectId,
       name: projectId,
       teamId: s.team.id,
-      repoKind: 'local',
-      localPath: input.localPath ?? '/tmp/project',
+      repoKind: input.repoKind ?? 'local',
+      ...(input.repoKind === 'github' ? { githubRepo: 'acme/restart-repo' } : {}),
+      localPath: input.localPath === undefined ? '/tmp/project' : input.localPath,
     })
     .run();
   s.db
@@ -300,6 +308,56 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       const prompt = (task.events[0] as { prompt?: unknown }).prompt;
       expect(String(prompt)).toContain('Fix the flaky integration test');
       expect(String(prompt)).toContain('Use the fixed runner image this time');
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('restart of a github project without localPath uses a safe cwd and records dispatch metadata', async () => {
+    const s = bootServer();
+    const oldBuildId = 'build-restart-github-no-local-path';
+    const task = insertOarTask(s, {
+      buildId: oldBuildId,
+      phase: 'failed',
+      sessionStatus: 'failed',
+      spec: 'Fix the github project',
+      repoKind: 'github',
+      localPath: null,
+    });
+    s.db
+      .update(buildTable)
+      .set({ errorMessage: 'temporary runner failure', retryAttempt: 0 })
+      .where(eq(buildTable.id, oldBuildId))
+      .run();
+    try {
+      const oldRow = s.db.select().from(buildTable).where(eq(buildTable.id, oldBuildId)).get();
+      const todoRecord = getTodo(s.svc, task.todoId);
+      if (oldRow === undefined || todoRecord === null) throw new Error('missing restart fixture');
+
+      await restartFailedBuild(
+        s.svc,
+        oldRow,
+        todoRecord,
+        { feedback: 'Retry the release repair', clientMessageId: 'restart-github-cwd-1' },
+        'Owner',
+        'person',
+        undefined,
+      );
+
+      const newBuildId = getTodo(s.svc, task.todoId)?.latestBuildId ?? '';
+      expect(newBuildId).not.toBe(oldBuildId);
+      const event = task.events.find(
+        (item): item is Record<string, unknown> =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as { type?: unknown }).type === 'oar.worker',
+      );
+      expect(event?.sessionId).toBe(newBuildId);
+      expect(event?.cwd).not.toBe('/');
+      const metadata = oarStreamStoreOf(s.ctx).readSessionMetadata(newBuildId);
+      expect(metadata).not.toBeNull();
+      expect(metadata?.cwd).toBe(event?.cwd);
     } finally {
       task.release();
       s.dispose();

@@ -15,6 +15,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
+import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { resolveRunTarget } from '../src/services/run-target.js';
@@ -41,7 +42,14 @@ function world() {
       instructions: 'Always run tests.',
     })
     .run();
-  return { db, teamId: seeded.team.id, userId: seeded.user.id, store, streamsDir };
+  return {
+    db,
+    teamId: seeded.team.id,
+    userId: seeded.user.id,
+    store,
+    streamsDir,
+    secretBox: createEphemeralSecretBox(),
+  };
 }
 
 type World = ReturnType<typeof world>;
@@ -602,6 +610,7 @@ describe('dispatch metadata', () => {
         },
         store: w.store,
         teamId: w.teamId,
+        secretBox: w.secretBox,
       },
       {
         prompt: 'Fix the bug',

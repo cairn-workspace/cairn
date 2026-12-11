@@ -10,6 +10,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { handoffOarSession } from '../src/services/oar-session-handoff.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createSecret } from '../src/services/secrets.js';
@@ -87,11 +88,15 @@ function linkTodo(s: TestServer, sessionId: string, projectId: string): void {
     .run();
 }
 
-function grantSessionSecrets(s: TestServer, secretIds: readonly string[]): void {
+function grantSessionSecrets(
+  s: TestServer,
+  secretIds: readonly string[],
+  id = `wp-${newRecordId()}`,
+): void {
   s.db
     .insert(workPolicy)
     .values({
-      id: `wp-${newRecordId()}`,
+      id,
       teamId: s.team.id,
       use: 'session',
       tools: [],
@@ -106,7 +111,7 @@ function grantSessionSecrets(s: TestServer, secretIds: readonly string[]): void 
     .run();
 }
 
-async function dispatchWithoutSecretBox(
+async function dispatchOwnerWorker(
   s: TestServer,
   machineId: string,
   input: { projectId?: string; clientMessageId: string },
@@ -117,6 +122,7 @@ async function dispatchWithoutSecretBox(
       machineHub: s.machineHub,
       store: oarStreamStoreOf(s.ctx),
       teamId: s.team.id,
+      secretBox: s.secretBox,
     },
     {
       machineId,
@@ -126,6 +132,18 @@ async function dispatchWithoutSecretBox(
       clientMessageId: input.clientMessageId,
     },
   );
+}
+
+function coordinatorTools(s: TestServer) {
+  return buildCoordinatorMcpTools({
+    db: s.db,
+    store: oarStreamStoreOf(s.ctx),
+    machineHub: s.machineHub,
+    secretBox: s.secretBox,
+    teamId: s.team.id,
+    sessionId: 'coordinator-session-secrets-test',
+    attachmentsDir: s.attachmentsDir,
+  });
 }
 
 function workerEvents(sent: readonly unknown[]): Array<Record<string, unknown>> {
@@ -279,39 +297,6 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
     }
   });
 
-  test('dispatch without a secret box still carries runner ACL secret names', async () => {
-    const { s, machineId, sent } = setupServer();
-    const deps = { db: s.db, box: s.secretBox };
-    const projectId = insertProject(s, 'project-no-box');
-    const envGrant = createSecret(deps, {
-      teamId: s.team.id,
-      name: 'SAFE_BUILD_ENV',
-      value: 'production',
-      kind: 'env',
-    });
-    const secretGrant = createSecret(deps, {
-      teamId: s.team.id,
-      projectId,
-      name: 'DEPLOY_API_KEY',
-      value: 'super-secret-token-value',
-      kind: 'secret',
-    });
-    grantSessionSecrets(s, [envGrant.id, secretGrant.id]);
-
-    const dispatched = await dispatchWithoutSecretBox(s, machineId, {
-      projectId,
-      clientMessageId: 'client-no-secret-box',
-    });
-
-    const events = workerEvents(sent);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({
-      sessionId: dispatched.workerSessionId,
-      secretNames: ['DEPLOY_API_KEY', 'SAFE_BUILD_ENV'],
-    });
-    expect(events[0]).not.toHaveProperty('env');
-  });
-
   test('handoff carries runner ACL secret names for its linked project', async () => {
     const { s, machineId, sent } = setupServer();
     const deps = { db: s.db, box: s.secretBox };
@@ -324,7 +309,7 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
       kind: 'secret',
     });
     grantSessionSecrets(s, [secretGrant.id]);
-    const dispatched = await dispatchWithoutSecretBox(s, machineId, {
+    const dispatched = await dispatchOwnerWorker(s, machineId, {
       clientMessageId: 'client-handoff-secret-names',
     });
     const sessionId = dispatched.workerSessionId;
@@ -340,6 +325,7 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
         db: s.db,
         store: oarStreamStoreOf(s.ctx),
         machineHub: s.machineHub,
+        secretBox: s.secretBox,
         teamId: s.team.id,
         hub: s.hub,
         user: s.user,
@@ -352,5 +338,90 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
       (event) => event.clientMessageId === `oar-handoff-${sessionId}-2`,
     );
     expect(handoff).toMatchObject({ secretNames: ['DEPLOY_API_KEY'] });
+  });
+
+  test('dispatch_task injects kind: env grants onto oar.worker.env', async () => {
+    const { s, machineId, sent } = setupServer();
+    const envGrant = createSecret(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        name: 'GH_TOKEN',
+        value: 'ghp-coordinator-dispatch',
+        kind: 'env',
+      },
+    );
+    grantSessionSecrets(s, [envGrant.id], 'wp-session-dispatch-task-test');
+
+    const dispatchTask = coordinatorTools(s).find((tool) => tool.name === 'dispatch_task');
+    expect(dispatchTask).toBeDefined();
+    await dispatchTask?.invoke({
+      prompt: 'Push the fix and open a PR',
+      cwd: '/tmp/project',
+      machineId,
+      clientMessageId: 'coordinator-env-dispatch-1',
+    });
+
+    const event = workerEvents(sent).at(-1);
+    expect(event).toBeDefined();
+    expect(event?.env).toEqual({ GH_TOKEN: 'ghp-coordinator-dispatch' });
+  });
+
+  test('steer_task follow-up carries the original project prompt and env grants', async () => {
+    const { s, machineId, sent } = setupServer();
+    const envGrant = createSecret(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        name: 'GH_TOKEN',
+        value: 'ghp-steer-followup',
+        kind: 'env',
+      },
+    );
+    grantSessionSecrets(s, [envGrant.id], 'wp-session-steer-followup-test');
+    const projectId = 'project-steer-followup';
+    s.db
+      .insert(project)
+      .values({
+        id: projectId,
+        name: 'Followup project',
+        teamId: s.team.id,
+        repoKind: 'github',
+        githubRepo: 'acme/followup',
+        instructions: 'Always run the focused test first.',
+      })
+      .run();
+
+    const tools = coordinatorTools(s);
+    const dispatchTask = tools.find((tool) => tool.name === 'dispatch_task');
+    const steerTask = tools.find((tool) => tool.name === 'steer_task');
+    expect(dispatchTask).toBeDefined();
+    expect(steerTask).toBeDefined();
+    const dispatched = (await dispatchTask?.invoke({
+      prompt: 'Repair the release workflow',
+      cwd: '/tmp/project',
+      projectId,
+      machineId,
+      clientMessageId: 'coordinator-steer-dispatch-1',
+    })) as { workerSessionId: string };
+    const original = workerEvents(sent).at(-1);
+    expect(original?.appendSystemPrompt).toEqual(expect.any(String));
+    expect(original?.env).toEqual({ GH_TOKEN: 'ghp-steer-followup' });
+    s.db
+      .update(sessionTable)
+      .set({ status: 'completed' })
+      .where(eq(sessionTable.id, dispatched.workerSessionId))
+      .run();
+
+    const followed = (await steerTask?.invoke({
+      sessionId: dispatched.workerSessionId,
+      text: 'Continue with the release fix',
+      clientMessageId: 'coordinator-steer-followup-1',
+    })) as { mode: string; runEpoch: number };
+    expect(followed).toMatchObject({ mode: 'followup_resume', runEpoch: 2 });
+    const followup = workerEvents(sent).at(-1);
+    expect(followup?.runEpoch).toBe(2);
+    expect(followup?.appendSystemPrompt).toBe(original?.appendSystemPrompt);
+    expect(followup?.env).toEqual(original?.env);
   });
 });

@@ -262,6 +262,7 @@ describe('OAR Coordinator Supervisor', () => {
     const threadId = seedChiefThread(s);
 
     const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
       db: s.db,
       store,
       streamsDir,
@@ -352,6 +353,7 @@ describe('OAR Coordinator Supervisor', () => {
     const memoryCalls: unknown[] = [];
     const automationCalls: unknown[] = [];
     const mount = await mountCoordinatorMcpServers({
+      secretBox: s.secretBox,
       db: s.db,
       store,
       machineHub,
@@ -603,6 +605,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
     const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
       db: s.db,
       store,
       streamsDir,
@@ -757,6 +760,7 @@ describe('OAR Coordinator Supervisor', () => {
 
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
     const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
       db: s.db,
       store,
       streamsDir,
@@ -832,6 +836,7 @@ describe('OAR Coordinator Supervisor', () => {
       streamsDir,
       attachmentsDir: s.attachmentsDir,
       machineHub: s.machineHub,
+      box: s.secretBox,
       registry,
       loadAppendSystemPrompt: () => memory,
     });
@@ -871,6 +876,7 @@ describe('OAR Coordinator Supervisor', () => {
       streamsDir,
       attachmentsDir: s.attachmentsDir,
       machineHub: s.machineHub,
+      box: s.secretBox,
       registry,
       socketDirectory,
       loadAppendSystemPrompt: () => {
@@ -927,6 +933,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
     const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
       db: s.db,
       store,
       streamsDir,
@@ -975,6 +982,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     const threadId = seedChiefThread(s, 'chief-zero-proj-1');
     const mount = await mountCoordinatorMcpServers({
+      secretBox: s.secretBox,
       db: s.db,
       store,
       machineHub,
@@ -1099,6 +1107,7 @@ describe('OAR Coordinator Supervisor', () => {
       .run();
 
     const mount = await mountCoordinatorMcpServers({
+      secretBox: s.secretBox,
       db: s.db,
       store,
       machineHub: { isConnected: () => false, sendToMachine: () => false },
@@ -1277,6 +1286,7 @@ describe('OAR Coordinator Supervisor', () => {
 
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: wrappedFake } });
     const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
       db: s.db,
       store,
       streamsDir,
@@ -1409,6 +1419,7 @@ describe('OAR Coordinator Supervisor', () => {
     } as unknown as Runtime;
 
     const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
       db: s.db,
       store,
       streamsDir,

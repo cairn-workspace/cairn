@@ -17,6 +17,7 @@ import { type agentMemory, project } from './db/schema.js';
 import { sha256Hex } from './lib/crypto.js';
 import { notFound, parseWith } from './lib/errors.js';
 import { type ResolvedGitAuth, resolveGitAuth } from './services/credentials.js';
+import { oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import { assertDeviceActive } from './services/paired-devices.js';
 import { isPersonalSpace } from './services/project-scope.js';
 
@@ -131,6 +132,7 @@ export function svcOf(ctx: AppContext) {
     mcpConfigPath: ctx.mcpConfigPath,
     box: ctx.secretBox,
     oauthClient: ctx.oauthClient,
+    oarWorkers: () => oarWorkerDispatchOf(ctx),
     ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),
   };
 }

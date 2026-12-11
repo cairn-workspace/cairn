@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
@@ -33,7 +34,7 @@ export interface OarWorkerDispatchDeps {
   machineHub: SessionHub;
   store: OarStreamStore;
   teamId: string;
-  secretBox?: SecretBox | undefined;
+  secretBox: SecretBox;
   hub?: TeamHub | undefined;
   logger?: Pick<Logger, 'warn'>;
 }
@@ -41,11 +42,10 @@ export interface OarWorkerDispatchDeps {
 /** Resolves `kind: 'env'` plaintext grants for safe worker environment injection. */
 export function workerDispatchEnv(
   db: Db,
-  secretBox: SecretBox | undefined,
+  secretBox: SecretBox,
   teamId: string,
   projectId: string | null,
 ): Record<string, string> | undefined {
-  if (secretBox === undefined) return undefined;
   const grantedIds = workPolicyFor(db, teamId, 'session').secrets;
   if (grantedIds.length === 0) return undefined;
   const env = openEnvSecretValues({ db, box: secretBox }, teamId, grantedIds, projectId);
@@ -215,7 +215,7 @@ function charCount(text: string): number {
  * project context, so the trace reads this sidecar for `promptMeta`.
  */
 function recordDispatchMetadata(
-  deps: OarWorkerDispatchDeps,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'logger'>,
   input: {
     sessionId: string;
     prompt: string;
@@ -276,6 +276,92 @@ const UI_PROTOTYPE_WORKER_NOTE = [
   'When delivering a standalone self-contained HTML prototype via `attach_file`, size it for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.',
 ].join(' ');
 
+function usableCwd(cwd: string | null | undefined): string | undefined {
+  if (cwd === null || cwd === undefined) return undefined;
+  const trimmed = cwd.trim();
+  return trimmed === '' || trimmed === '/' ? undefined : cwd;
+}
+
+export function resolveOarWorkerCwd(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  input: {
+    sessionId: string;
+    projectId: string | null;
+    cwd?: string | undefined;
+    fallbackCwd?: string | undefined;
+  },
+): string {
+  const explicit = usableCwd(input.cwd);
+  if (explicit !== undefined) return explicit;
+  const recorded = usableCwd(deps.store.readSessionMetadata(input.sessionId)?.cwd);
+  if (recorded !== undefined) return recorded;
+  const projectLocalPath =
+    input.projectId === null
+      ? undefined
+      : deps.db
+          .select({ localPath: project.localPath })
+          .from(project)
+          .where(eq(project.id, input.projectId))
+          .get()?.localPath;
+  const projectCwd = usableCwd(projectLocalPath);
+  if (projectCwd !== undefined) return projectCwd;
+  return usableCwd(input.fallbackCwd) ?? '/tmp';
+}
+
+export function buildOarWorkerEvent(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'secretBox' | 'logger'>,
+  input: {
+    sessionId: string;
+    runtime: MachineOarWorkerEvent['runtime'];
+    runEpoch: number;
+    clientMessageId: string;
+    prompt: string;
+    cwd: string;
+    projectId: string | null;
+  },
+): MachineOarWorkerEvent {
+  const row = deps.db
+    .select({ teamId: session.teamId })
+    .from(session)
+    .where(eq(session.id, input.sessionId))
+    .get();
+  if (row === undefined) throw notFound(`OAR session ${input.sessionId}`);
+  const promptContext = buildOarAppendSystemPrompt(deps.db, {
+    teamId: row.teamId,
+    agentId: null,
+    projectId: input.projectId,
+  });
+  const baseAppendPrompt = promptContext.appendSystemPrompt;
+  const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(input.prompt)
+    ? baseAppendPrompt === null
+      ? UI_PROTOTYPE_WORKER_NOTE
+      : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
+    : baseAppendPrompt;
+  const env = workerDispatchEnv(deps.db, deps.secretBox, row.teamId, input.projectId);
+  const event = machineOarWorkerEventSchema.parse({
+    type: 'oar.worker',
+    sessionId: input.sessionId,
+    runtime: input.runtime,
+    prompt: input.prompt,
+    cwd: input.cwd,
+    runEpoch: input.runEpoch,
+    clientMessageId: input.clientMessageId,
+    ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
+    ...(env !== undefined ? { env } : {}),
+    secretNames: workerDispatchSecretNames(deps.db, row.teamId, input.projectId),
+  });
+  recordDispatchMetadata(deps, {
+    sessionId: input.sessionId,
+    prompt: input.prompt,
+    cwd: input.cwd,
+    projectId: input.projectId,
+    appendSystemPrompt,
+    memoryIds: promptContext.memoryIds,
+    memoriesOmitted: promptContext.memoriesOmitted,
+  });
+  return event;
+}
+
 export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWorkerDispatchInput) {
   const dispatch = await coalesceClientMessage(
     deps.db,
@@ -309,45 +395,16 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
       const row = created.session;
       const requestId = body.clientMessageId ?? row.id;
       const projectId = body.projectId?.trim() ? body.projectId : null;
-      const promptContext =
-        projectId === null
-          ? null
-          : buildOarAppendSystemPrompt(deps.db, {
-              teamId: deps.teamId,
-              agentId: null,
-              projectId,
-            });
-      const baseAppendPrompt = promptContext?.appendSystemPrompt ?? null;
-      const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(body.prompt)
-        ? baseAppendPrompt === null
-          ? UI_PROTOTYPE_WORKER_NOTE
-          : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
-        : baseAppendPrompt;
-      const env = workerDispatchEnv(deps.db, deps.secretBox, deps.teamId, projectId);
-      const secretNames = workerDispatchSecretNames(deps.db, deps.teamId, projectId);
-      const event = machineOarWorkerEventSchema.parse({
-        type: 'oar.worker',
+      const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
-        prompt: body.prompt,
-        cwd: body.cwd,
         runEpoch: row.runEpoch,
         clientMessageId: requestId,
-        ...(env !== undefined ? { env } : {}),
-        secretNames,
-      });
-      // AGY/OAR workers only ever receive appended context; the base prompt is never replaced.
-      const dispatched = appendSystemPrompt === null ? event : { ...event, appendSystemPrompt };
-      recordDispatchMetadata(deps, {
-        sessionId: row.id,
         prompt: body.prompt,
         cwd: body.cwd,
         projectId,
-        appendSystemPrompt,
-        memoryIds: promptContext?.memoryIds ?? [],
-        memoriesOmitted: promptContext?.memoriesOmitted ?? 0,
       });
-      if (!deps.machineHub.sendToMachine(runner.id, dispatched)) {
+      if (!deps.machineHub.sendToMachine(runner.id, event)) {
         await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
         throw new HttpError(409, 'Runner is offline.');
       }
@@ -365,6 +422,40 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
   });
 }
 
+const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
+  'completed',
+  'failed',
+  'disposed',
+  'warm_idle',
+  'parked_offline',
+  'rate_limited',
+];
+
+export function relayOarWorkerInputSync(
+  deps: { machineHub?: SessionHub | undefined },
+  row: { id: string; machineId: string | null; status: string; runEpoch: number },
+  text: string,
+  clientMessageId?: string,
+): void {
+  if (
+    row.machineId === null ||
+    deps.machineHub === undefined ||
+    !deps.machineHub.isConnected(row.machineId)
+  ) {
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  const event = machineOarWorkerInputEventSchema.parse({
+    type: 'oar.worker.input',
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    text,
+    ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+  });
+  if (!deps.machineHub.sendToMachine(row.machineId, event)) {
+    throw new HttpError(409, 'Runner is offline.');
+  }
+}
+
 export async function relayOarWorkerInput(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
@@ -376,26 +467,10 @@ export async function relayOarWorkerInput(
   // A worker blocked on a question or approval is still live: answering it relays
   // through this same channel (see sendOarControlInput in routes-chief.ts). Only
   // settled sessions refuse owner input.
-  if (
-    ['completed', 'failed', 'disposed', 'warm_idle', 'parked_offline', 'rate_limited'].includes(
-      row.status,
-    )
-  ) {
+  if (SETTLED_OAR_INPUT_STATUSES.includes(row.status)) {
     throw new HttpError(409, `OAR session is ${row.status}.`);
   }
-  const event = machineOarWorkerInputEventSchema.parse({
-    type: 'oar.worker.input',
-    sessionId,
-    runEpoch: row.runEpoch,
-    text: body.text,
-    ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
-  });
-  if (
-    !deps.machineHub.isConnected(row.machineId) ||
-    !deps.machineHub.sendToMachine(row.machineId, event)
-  ) {
-    throw new HttpError(409, 'Runner is offline.');
-  }
+  relayOarWorkerInputSync(deps, row, body.text, body.clientMessageId);
   if (row.status !== 'active' && row.status !== 'opening') {
     await deps.store.updateSessionStatus({ sessionId, status: 'active' });
   }

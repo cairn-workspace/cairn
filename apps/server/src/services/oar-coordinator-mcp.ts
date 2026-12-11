@@ -13,9 +13,9 @@ import {
 import {
   derivePlaceholderTitle,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
-  machineOarWorkerEventSchema,
   PLACEHOLDER_TITLE_FALLBACK,
   runnerOutOfWindow,
+  type SecretBox,
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
@@ -35,11 +35,12 @@ import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
+  buildOarWorkerEvent,
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
+  resolveOarWorkerCwd,
   resolveOarWorkerRunner,
-  workerDispatchSecretNames,
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
 import { sendOarWorkerControl, settleOarSessionAfterControl } from './queued-send.js';
@@ -98,6 +99,7 @@ export interface CoordinatorMcpDeps {
   readonly db: Db;
   readonly store: OarStreamStore;
   readonly machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  readonly secretBox: SecretBox;
   readonly convHub?: ConversationStreamHub;
   readonly hub?: TeamStreamHub;
   readonly user?: UserRecord;
@@ -419,6 +421,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     machineHub: deps.machineHub,
     store: deps.store,
     teamId: deps.teamId,
+    secretBox: deps.secretBox,
     ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
   };
@@ -568,7 +571,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const runner = resolveOarWorkerRunner(dispatchDeps, row.machineId ?? undefined);
         const nextEpoch = row.runEpoch + 1;
         const meta = deps.store.readSessionMetadata(targetSessionId);
-        const cwd = str(args, 'cwd') ?? meta?.cwd ?? deps.defaultCwd ?? process.cwd();
         const linkedTodo =
           meta?.projectId == null
             ? deps.db
@@ -578,15 +580,20 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
                 .get()
             : undefined;
         const projectId = meta?.projectId ?? linkedTodo?.projectId ?? null;
-        const event = machineOarWorkerEventSchema.parse({
-          type: 'oar.worker',
+        const cwd = resolveOarWorkerCwd(deps, {
+          sessionId: targetSessionId,
+          projectId,
+          ...(str(args, 'cwd') !== undefined ? { cwd: str(args, 'cwd') } : {}),
+          ...(deps.defaultCwd !== undefined ? { fallbackCwd: deps.defaultCwd } : {}),
+        });
+        const event = buildOarWorkerEvent(dispatchDeps, {
           sessionId: row.id,
           runtime: row.runtime,
           prompt: text,
           cwd,
           runEpoch: nextEpoch,
-          secretNames: workerDispatchSecretNames(deps.db, deps.teamId, projectId),
           clientMessageId: clientMessageId ?? `steer-followup-${row.id}-${nextEpoch}`,
+          projectId,
         });
         if (!deps.machineHub.sendToMachine(runner.id, event)) {
           throw new HttpError(409, 'Runner is offline.');

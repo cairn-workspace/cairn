@@ -32,13 +32,12 @@ import {
 } from './client-message.js';
 import { projectOfTodo } from './git.js';
 import { withPublishFencedTransaction } from './machine-deps.js';
-import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
+import { relayOarWorkerInputSync } from './oar-worker-dispatch.js';
 import {
   dispatchOarWorkerSession,
   externalClientMessageId,
   isLiveOarSessionStatus,
   refuseRemovedSend,
-  relayOarWorkerInput,
   workerSessionById,
   workerSessionForBuild,
 } from './queued-send.js';
@@ -143,19 +142,13 @@ async function relayLiveOarSteer(
         isLiveOarSessionStatus(sessionRow.status) &&
         !(sessionRow.status === 'warm_idle' && startsNextTurn);
       if (liveInput) {
-        relayOarWorkerInput(fencedDeps, sessionRow, body.content, body.clientMessageId);
+        relayOarWorkerInputSync(fencedDeps, sessionRow, body.content, body.clientMessageId);
       } else {
-        const append = buildOarAppendSystemPrompt(fencedDeps.db, {
-          teamId: task.teamId,
-          agentId: null,
-          projectId: task.projectId,
-        });
         dispatchOarWorkerSession(fencedDeps, {
           sessionId: sessionRow.id,
           teamId: task.teamId,
           projectId: task.projectId,
           prompt: body.content,
-          appendSystemPrompt: append.appendSystemPrompt,
           ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
         });
         if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
@@ -482,11 +475,6 @@ export async function sendBuildSteer(
           }
         }
         const continuationStepId = scheduledStepId ?? targetBuildId;
-        const append = buildOarAppendSystemPrompt(fencedDeps.db, {
-          teamId: todoRow.teamId,
-          agentId: null,
-          projectId: todoRow.projectId,
-        });
         dispatchOarWorkerSession(fencedDeps, {
           sessionId: targetBuildId,
           teamId: todoRow.teamId,
@@ -494,7 +482,6 @@ export async function sendBuildSteer(
           prompt: [todoRow.spec, body.content, answered ? ANSWERS_CONTINUE_PROMPT : null]
             .filter((part) => part != null && part !== '')
             .join('\n\n'),
-          appendSystemPrompt: append.appendSystemPrompt,
           ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
         });
         if (continuationOptions.schedule) {

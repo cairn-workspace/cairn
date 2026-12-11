@@ -35,6 +35,7 @@ import { seed } from '../src/db/seed.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { createAntigravitySubscription } from '../src/services/antigravity-subscriptions.js';
 import { createStreamTicketBook } from '../src/services/browser-session.js';
 import { type BuildDeps, enqueueStep } from '../src/services/builds.js';
@@ -373,6 +374,7 @@ export function bootServer(
         machineHub,
         convHub,
         user,
+        box: secretBox,
         reposDir,
         skillsDir,
         homeDir,
@@ -380,6 +382,7 @@ export function bootServer(
         workspacesDir,
         vapidKeys,
         githubFetch: opts.githubFetch ?? rejectingGithubFetch,
+        oarWorkers: () => oarWorkerDispatchOf(appContext),
       },
       dispose,
     };

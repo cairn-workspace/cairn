@@ -133,7 +133,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       ...(machine.convHub !== undefined ? { convHub: machine.convHub } : {}),
       hub: machine.hub,
       user: machine.user,
-      ...(machine.box !== undefined ? { box: machine.box } : {}),
+      box: machine.box,
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
       registry,
       logger: {

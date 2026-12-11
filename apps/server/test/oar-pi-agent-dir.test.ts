@@ -113,7 +113,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
   });
 
   test('records Coordinator usage into token_usage and chief_turn_usage on usage RawEvents', async () => {
-    const { db, team } = bootServer();
+    const { db, team, secretBox } = bootServer();
     const root = makeTempDir('cairn-oar-usage-');
     const streamsDir = join(root, 'streams');
     mkdirSync(streamsDir, { recursive: true });
@@ -180,6 +180,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     } as unknown as Runtime;
 
     const supervisor = new OarCoordinatorSupervisor({
+      box: secretBox,
       db,
       store,
       streamsDir,

@@ -84,7 +84,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly convHub?: CoordinatorMcpDeps['convHub'];
   readonly hub?: TeamStreamHub;
   readonly user?: UserRecord;
-  readonly box?: SecretBox;
+  readonly box: SecretBox;
   readonly dataDir?: string;
   readonly stateMachine?: ProviderCredentialStateMachine;
   readonly registry?: CoordinatorRuntimeRegistry;
@@ -351,7 +351,7 @@ export class OarCoordinatorSupervisor {
       runtime === 'pi'
         ? syncCoordinatorPiAgentDir({
             db: this.deps.db,
-            ...(this.deps.box !== undefined ? { box: this.deps.box } : {}),
+            box: this.deps.box,
             ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
             teamId: input.teamId,
           })
@@ -381,6 +381,7 @@ export class OarCoordinatorSupervisor {
       db: this.deps.db,
       store: this.deps.store,
       machineHub: this.deps.machineHub,
+      secretBox: this.deps.box,
       ...(this.deps.convHub !== undefined ? { convHub: this.deps.convHub } : {}),
       ...(this.deps.hub !== undefined ? { hub: this.deps.hub } : {}),
       ...(this.deps.user !== undefined ? { user: this.deps.user } : {}),

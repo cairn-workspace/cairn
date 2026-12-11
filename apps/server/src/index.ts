@@ -489,6 +489,7 @@ const scheduler = createScheduler(
     oauthClient: config.githubOauth,
     githubAppTokenSocket: config.githubAppTokenSocket,
     githubAppIdentity: config.githubAppIdentity,
+    oarWorkers: () => oarWorkerDispatchOf(ctx),
   },
   {
     tickMs: config.schedulerTickMs,

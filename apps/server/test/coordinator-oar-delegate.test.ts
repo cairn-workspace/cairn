@@ -38,6 +38,7 @@ function toolDeps(s: TestServer, store: OarStreamStore): ChiefToolDeps {
       machineHub: s.machineHub,
       store,
       teamId: s.team.id,
+      secretBox: s.secretBox,
     }),
   };
 }

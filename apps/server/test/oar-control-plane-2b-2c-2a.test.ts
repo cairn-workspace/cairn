@@ -295,6 +295,7 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
           } as never,
           store,
           teamId: server.team.id,
+          secretBox: server.secretBox,
           hub: server.hub,
         }),
       },

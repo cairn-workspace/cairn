@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, session as sessionTable, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { dispatchOarWorkerSession } from '../src/services/queued-send.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -91,7 +91,7 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
     let refusal: unknown;
     try {
       dispatchOarWorkerSession(
-        { db: s.db, machineHub: s.machineHub },
+        { db: s.db, machineHub: s.machineHub, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
         {
           sessionId: 'worker-queued-1',
           teamId: s.team.id,
@@ -121,6 +121,7 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
       db: s.db,
       store: oarStreamStoreOf(s.ctx),
       machineHub: s.machineHub,
+      secretBox: s.secretBox,
       teamId: s.team.id,
       sessionId: 'coord-session-window',
       attachmentsDir: s.attachmentsDir,

@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import {
   askUserQuestionSchema,
   machineOarSessionStatusBodySchema,
@@ -52,21 +51,23 @@ import {
   oarHandoffRequestSchema,
 } from './services/oar-session-handoff.js';
 import {
-  OarStreamStore,
+  type OarStreamStore,
   StreamSequenceConflictError,
   StreamSequenceGapError,
 } from './services/oar-stream-store.js';
 import {
   dispatchOarWorker,
-  type OarWorkerDispatchDeps,
   reconcileOpeningWorkerSessions,
   relayOarWorkerInput,
 } from './services/oar-worker-dispatch.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
 import { applyOarQuotaWait } from './services/quota-wait.js';
 import { workPolicyFor } from './services/routing-rules.js';
 import { settleScheduledOarOutcome } from './services/schedules.js';
 import { openGrantedSecretValue } from './services/secrets.js';
+
+export { oarStreamStoreOf, oarWorkerDispatchOf };
 
 function payloadText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -88,26 +89,6 @@ function latestAssistantStreamText(store: OarStreamStore, sessionId: string): st
     if (text !== '') return text;
   }
   return '';
-}
-
-export function oarStreamStoreOf(ctx: AppContext): OarStreamStore {
-  ctx.oarStreamStore ??= new OarStreamStore({
-    db: ctx.db,
-    streamsDir: join(ctx.homeDir, 'streams'),
-  });
-  return ctx.oarStreamStore;
-}
-
-export function oarWorkerDispatchOf(ctx: AppContext): OarWorkerDispatchDeps {
-  return {
-    db: ctx.db,
-    machineHub: ctx.machineHub,
-    store: oarStreamStoreOf(ctx),
-    teamId: ctx.team.id,
-    secretBox: ctx.secretBox,
-    hub: ctx.hub,
-    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
-  };
 }
 
 const oarHostToolSessionBindingShape = {
@@ -169,6 +150,7 @@ function oarHandoffDepsOf(ctx: AppContext): OarSessionHandoffDeps {
     db: ctx.db,
     store: oarStreamStoreOf(ctx),
     machineHub: ctx.machineHub,
+    secretBox: ctx.secretBox,
     teamId: ctx.team.id,
     hub: ctx.hub,
     user: ctx.user,

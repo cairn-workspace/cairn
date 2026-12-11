@@ -295,6 +295,7 @@ describe('OAR worker lifecycle sync', () => {
         machineHub: s.machineHub,
         store,
         teamId: s.team.id,
+        secretBox: s.secretBox,
         hub: s.hub,
       },
       { teamId: s.team.id },
