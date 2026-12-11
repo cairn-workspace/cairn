@@ -331,7 +331,8 @@ function createSessionMcpServer(
           'resources/read requires a resource uri',
         );
       }
-      const resList = typeof resources === 'function' ? await Promise.resolve(resources()) : resources;
+      const resList =
+        typeof resources === 'function' ? await Promise.resolve(resources()) : resources;
       const resource = resList.find((candidate) => candidate.uri === uri);
       if (resource === undefined) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown resource: ${uri}`);

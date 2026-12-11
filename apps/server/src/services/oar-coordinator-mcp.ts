@@ -40,7 +40,6 @@ import { addChiefWatch } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
 import { upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
-import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
 import {
   type ConnectorBrokerDeps,
   connectorToolDefsForTeam,
@@ -67,6 +66,7 @@ import {
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
 
@@ -594,7 +594,9 @@ function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   });
 }
 
-export function buildCoordinatorSkillResources(skillsDir: string | undefined): HostResourceDefinition[] {
+export function buildCoordinatorSkillResources(
+  skillsDir: string | undefined,
+): HostResourceDefinition[] {
   const builtin = CAIRN_BUILTIN_SKILL_RESOURCES;
   if (!skillsDir) return [...builtin];
   let skills: ReturnType<typeof scanLocalSkills> = [];
@@ -640,7 +642,7 @@ export function buildCoordinatorSkillResources(skillsDir: string | undefined): H
   return merged;
 }
 
-function coordinatorToolNames(db: Db, teamId: string): string[] {
+export function coordinatorToolNames(db: Db, teamId: string): string[] {
   return [
     ...COORDINATOR_CORE_TOOL_NAMES,
     ...machineToolMounts(db, teamId).map(({ tool }) => coordinatorMachineToolName(tool.name)),

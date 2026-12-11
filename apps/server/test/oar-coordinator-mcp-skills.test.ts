@@ -1,17 +1,10 @@
-import { createServer } from 'node:http';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import {
-  CAIRN_MCP_SERVER_NAME,
-  runStdioMcpBridge,
-} from '@cairn/oar-runtime';
-import { eq } from 'drizzle-orm';
+import { runStdioMcpBridge } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { mountCoordinatorMcpServers } from '../src/services/oar-coordinator-mcp.js';
+import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let server: TestServer | undefined;
@@ -96,12 +89,18 @@ async function connectBridgePeer(socketPath: string, clientName: string) {
   input.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
 
   return {
-    async listResources(): Promise<{ resources: Array<{ uri: string; name?: string; description?: string; mimeType?: string }> }> {
+    async listResources(): Promise<{
+      resources: Array<{ uri: string; name?: string; description?: string; mimeType?: string }>;
+    }> {
       const res = await request('resources/list', {});
       expect(res.error).toBeUndefined();
-      return res.result as { resources: Array<{ uri: string; name?: string; description?: string; mimeType?: string }> };
+      return res.result as {
+        resources: Array<{ uri: string; name?: string; description?: string; mimeType?: string }>;
+      };
     },
-    async readResource(uri: string): Promise<{ contents: Array<{ uri: string; mimeType?: string; text?: string }> }> {
+    async readResource(
+      uri: string,
+    ): Promise<{ contents: Array<{ uri: string; mimeType?: string; text?: string }> }> {
       const res = await request('resources/read', { uri });
       expect(res.error).toBeUndefined();
       return res.result as { contents: Array<{ uri: string; mimeType?: string; text?: string }> };
