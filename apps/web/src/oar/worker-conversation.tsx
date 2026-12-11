@@ -368,12 +368,13 @@ export function WorkerConversationView({
         }
         hero={
           showEmpty ? (
-            <p
+            <div
               data-testid="oar-worker-empty"
               className="py-8 text-center text-ui text-content-secondary"
             >
-              {t('暂无记录')}
-            </p>
+              <p className="m-0 text-foreground">{t('暂无记录')}</p>
+              <p className="m-0">{t('任务开始运行后，它的每一步会出现在这里。')}</p>
+            </div>
           ) : undefined
         }
         heroCollapsed={!showEmpty}

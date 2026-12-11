@@ -59,6 +59,10 @@ export const EN: Record<string, string> = {
   '任务的模型：{model}': 'Task model: {model}',
   'Coordinator 开始回复后，它的每一步会出现在这里。':
     'Each step the Coordinator takes shows here once it starts replying.',
+  '任务开始运行后，它的每一步会出现在这里。':
+    'Once the task runs, each of its steps shows up here.',
+  'Coordinator 或任务运行后，每一次运行会列在这里。':
+    'Once the Coordinator or a task runs, each run is listed here.',
   给这个任务补充说明: 'Add a note to this task',
   '给这个任务补充说明…': 'Add a note to this task…',
   操作被运行方式拒绝: 'The runtime rejected this action',

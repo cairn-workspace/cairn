@@ -297,9 +297,11 @@ describe('task conversation notices', () => {
     expect(html).not.toContain('data-testid="oar-worker-older-error"');
   });
 
-  test('shows the empty line only after loading settles', () => {
+  test('shows the empty line only after loading settles, saying what will appear', () => {
     expect(renderView(streamState({ status: 'loading' }))).not.toContain('暂无记录');
-    expect(renderView(streamState({ status: 'live' }))).toContain('暂无记录');
+    const html = renderView(streamState({ status: 'live' }));
+    expect(html).toContain('暂无记录');
+    expect(html).toContain('任务开始运行后，它的每一步会出现在这里。');
   });
 
   test('keeps the failed state from claiming there are no records', () => {

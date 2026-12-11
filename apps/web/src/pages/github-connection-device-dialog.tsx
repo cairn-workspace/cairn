@@ -112,7 +112,7 @@ export function GithubConnectionDeviceDialog({
     const [before, after] = t('打开 {url}，输入下面这个码。').split('{url}');
     body = (
       <>
-        <p className="m-0 text-ui text-foreground">
+        <p className="m-0 text-ui text-pretty text-foreground">
           {before}
           <span className="font-mono text-code whitespace-nowrap">
             {step.verificationUri.replace(/^https?:\/\//, '')}

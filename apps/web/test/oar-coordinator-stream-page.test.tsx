@@ -460,10 +460,11 @@ describe('SessionsListPanel', () => {
     expect(html).not.toContain('href="/oar/coordinator/coordinator-2"');
   });
 
-  test('shows an honest empty state when there are no sessions', () => {
+  test('shows an honest empty state when there are no sessions, saying what will appear', () => {
     const html = renderSessions({ status: 'ready', sessions: [], error: null });
     expect(html).toContain('data-testid="oar-sessions-empty"');
     expect(html).toContain('暂无记录');
+    expect(html).toContain('Coordinator 或任务运行后，每一次运行会列在这里。');
   });
 });
 

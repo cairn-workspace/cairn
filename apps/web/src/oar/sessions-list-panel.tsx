@@ -164,7 +164,12 @@ export function SessionsListPanel({ state, onRetry }: SessionsListPanelProps) {
         />
       )}
       {state.status === 'ready' && state.sessions.length === 0 && (
-        <EmptyState testId="oar-sessions-empty" icon={ScrollText} title={t('暂无记录')} />
+        <EmptyState
+          testId="oar-sessions-empty"
+          icon={ScrollText}
+          title={t('暂无记录')}
+          description={t('Coordinator 或任务运行后，每一次运行会列在这里。')}
+        />
       )}
       {state.status === 'ready' && state.sessions.length > 0 && (
         <ListCard>
