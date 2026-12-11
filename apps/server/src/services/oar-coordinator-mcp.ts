@@ -650,7 +650,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           .get();
         if (!row) throw notFound(`OAR session ${targetSessionId}`);
         const reason = str(args, 'reason') ?? 'Stopped by Coordinator';
-        const stopped = stopOarWorker({ db: deps.db, machineHub: deps.machineHub }, row, reason);
+        const stopped = stopOarWorker(
+          { db: deps.db, machineHub: deps.machineHub, convHub: deps.convHub },
+          row,
+          reason,
+        );
         return {
           ok: true,
           sessionId: row.id,

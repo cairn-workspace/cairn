@@ -13,10 +13,21 @@ import type { Db } from '../db/client.js';
 import { chief, chiefMessage, chiefThread, notification, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { publishQuestion, readQuestion, writeQuestion } from './chief-question-store.js';
+import {
+  closeTaskCardsForSession,
+  publishQuestion,
+  readQuestion,
+  type StoreDeps,
+  writeQuestion,
+} from './chief-question-store.js';
 import { announceQuestion, type ChiefQuestionDeps, validateAnswers } from './chief-questions.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
+import {
+  OAR_APPROVAL_REQUEST_PREFIX,
+  OAR_APPROVAL_SESSION_PREFIX,
+  OAR_QUESTION_SESSION_PREFIX,
+} from './oar-card-markers.js';
 import { type NotificationDeps, notifyTodo } from './notifications.js';
 import { projectTurnContextTraced } from './project-instructions.js';
 import { evaluatePresenceRouting, type PresenceRoutingDecision } from './thread-presence.js';
@@ -309,8 +320,6 @@ export function routeOarLifecycleOutcome(
   return { notificationType, decision, notification: notificationRecord, delivery };
 }
 
-export const OAR_QUESTION_SESSION_PREFIX = 'oar-question-session:';
-
 export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: string } | null {
   for (const marker of content.askedFor ?? []) {
     if (marker.startsWith(OAR_QUESTION_SESSION_PREFIX)) {
@@ -320,8 +329,12 @@ export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: 
   return null;
 }
 
-export const OAR_APPROVAL_SESSION_PREFIX = 'oar-session:';
-export const OAR_APPROVAL_REQUEST_PREFIX = 'oar-approval-request:';
+export const OAR_TASK_ENDED_REASON = '任务已结束';
+
+/** A session's pending cards belong to the task: they close only when it ends. */
+export function closeOarWorkerCardsForSession(deps: StoreDeps, sessionId: string): number {
+  return closeTaskCardsForSession(deps, sessionId, OAR_TASK_ENDED_REASON);
+}
 
 export interface OarApprovalStreamRecord {
   requestId: string;

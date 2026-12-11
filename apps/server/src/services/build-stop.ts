@@ -13,6 +13,7 @@ import {
   settleAfterStopPhase,
 } from './build-stop-phase.js';
 import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.js';
+import { closeOarWorkerCardsForSession } from './oar-control-plane-hooks.js';
 import {
   isEndedOarSessionStatus,
   liveWorkerSessionForBuild,
@@ -42,7 +43,7 @@ type WorkerSessionStopRow = Pick<
 >;
 
 export function stopOarWorker(
-  deps: Pick<BuildDeps, 'db'> & OarSessionControlDeps,
+  deps: Pick<BuildDeps, 'db' | 'convHub'> & OarSessionControlDeps,
   sessionRow: WorkerSessionStopRow,
   reason: string,
   options: { timeoutMs?: number } = {},
@@ -61,6 +62,7 @@ export function stopOarWorker(
       .set({ status: 'disposed', closedAt: now, updatedAt: now })
       .where(eq(session.id, sessionRow.id))
       .run();
+    closeOarWorkerCardsForSession(deps, sessionRow.id);
     return { delivered, status: 'disposed' };
   }
 
@@ -74,6 +76,7 @@ export function stopOarWorker(
     .set({ status, closedAt: null, updatedAt: now })
     .where(eq(session.id, sessionRow.id))
     .run();
+  closeOarWorkerCardsForSession(deps, sessionRow.id);
   if (delivered) {
     const timeoutMs = options.timeoutMs ?? STOP_ACK_TIMEOUT_MS;
     const timer = setTimeout(() => {

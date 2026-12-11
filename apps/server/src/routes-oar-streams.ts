@@ -36,6 +36,7 @@ import { openClaudeSubscription } from './services/claude-subscriptions.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
 import {
   approvalRecordOf,
+  closeOarWorkerCardsForSession,
   forwardOarApproval,
   forwardOarQuestion,
   isCoordinatorWatchedWorker,
@@ -606,6 +607,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         status: 'disposed',
         ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
       });
+      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), stopped.id);
       settleOarWorkerTodoStopped(
         {
           db: ctx.db,
@@ -630,6 +632,15 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       status: body.status,
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
     });
+    if (
+      updated.kind === 'worker' &&
+      row.status !== updated.status &&
+      (updated.status === 'completed' ||
+        updated.status === 'failed' ||
+        updated.status === 'disposed')
+    ) {
+      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id);
+    }
     let automationQuiet = false;
     const watchedByCoordinator =
       updated.kind === 'worker' &&
