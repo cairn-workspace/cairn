@@ -104,7 +104,7 @@ function providerCredentialKind(providerId: string): ProviderCredentialKind {
     : 'api_key';
 }
 
-function providerIdOfModel(model: string | undefined): string | undefined {
+export function providerIdOfModel(model: string | undefined): string | undefined {
   if (model === undefined) return undefined;
   const slash = model.indexOf('/');
   return slash > 0 ? model.slice(0, slash) : undefined;
@@ -137,15 +137,21 @@ function allowedPiProviderIds(
 
 /**
  * Keys the Coordinator's own pi turns may see: every subscription provider plus the
- * providers the owner routed a use to. An unrouted pay-per-token key stays out until
- * a worker is explicitly allowed onto it.
+ * provider this turn routes to. Without a known route, the owner's `coordinator`
+ * routing rules stand in; `session`/`review` routes belong to workers and never
+ * reach the Coordinator.
  */
-export function coordinatorPiProviderIds(db: Pick<Db, 'select'>, teamId: string): Set<string> {
-  const allowed = allowedPiProviderIds(db, teamId, undefined);
+export function coordinatorPiProviderIds(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  routedProvider?: string,
+): Set<string> {
+  const allowed = allowedPiProviderIds(db, teamId, routedProvider);
+  if (routedProvider !== undefined) return allowed;
   const routed = db
     .select({ provider: routingRule.provider })
     .from(routingRule)
-    .where(eq(routingRule.teamId, teamId))
+    .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'coordinator')))
     .all();
   for (const rule of routed) allowed.add(rule.provider);
   return allowed;

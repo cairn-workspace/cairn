@@ -302,7 +302,11 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             box: machine.box,
             dataDir: options.storageDir,
             teamId,
-            allowedProviderIds: coordinatorPiProviderIds(db, teamId),
+            allowedProviderIds: coordinatorPiProviderIds(
+              db,
+              teamId,
+              providers?.summary.provider ?? providers?.router.provider,
+            ),
           });
           const suggestionTask = generateAndStoreSuggestedReplies(
             { db, convHub: machine.convHub, registry, logger },

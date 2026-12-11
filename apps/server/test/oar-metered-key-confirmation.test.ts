@@ -420,6 +420,49 @@ describe('metered API key confirmation', () => {
     }
   });
 
+  test('the Coordinator key set follows this turn\'s route, not worker routing rules', () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    seedProviders(s);
+    for (const use of ['session', 'review'] as const) {
+      s.db
+        .insert(routingRule)
+        .values({
+          id: `worker-rule-${use}`,
+          teamId: s.team.id,
+          use,
+          provider: 'openrouter',
+          modelId: MODEL_ID,
+          createdAt: 1,
+          updatedAt: 1,
+        })
+        .run();
+    }
+    // Worker-only routes to a metered provider stay out of the Coordinator's keys.
+    expect([...coordinatorPiProviderIds(s.db, s.team.id)]).toEqual(['openai-codex']);
+    // A thread/project override that routes the Coordinator to the metered provider keeps its key.
+    expect([...coordinatorPiProviderIds(s.db, s.team.id, 'openrouter')].sort()).toEqual([
+      'openai-codex',
+      'openrouter',
+    ]);
+    s.db
+      .insert(routingRule)
+      .values({
+        id: 'coordinator-rule',
+        teamId: s.team.id,
+        use: 'coordinator',
+        provider: 'openrouter',
+        modelId: MODEL_ID,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    expect([...coordinatorPiProviderIds(s.db, s.team.id)].sort()).toEqual([
+      'openai-codex',
+      'openrouter',
+    ]);
+  });
+
   test('a signed-out subscription row does not hide the metered fallback', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
