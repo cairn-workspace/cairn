@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildCredentialFreeMcpServers,
@@ -38,7 +39,7 @@ import { executeAutomationsTool } from './automations-tool.js';
 import { stopOarWorker } from './build-stop.js';
 import { addChiefWatch } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
-import { upsertChiefMessage } from './chief-store.js';
+import { parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
 import {
   type ConnectorBrokerDeps,
@@ -66,12 +67,15 @@ import {
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
-import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
+import {
+  createLocalSkill,
+  FOREGROUND_SKILL_CREATOR_ID,
+  listSkillFiles,
+  readSkillFile,
+  scanLocalSkills,
+} from './skills.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
-import { createLocalSkill, FOREGROUND_SKILL_CREATOR_ID, scanLocalSkills } from './skills.js';
-import { parseChiefTrigger } from './chief-store.js';
-import { join } from 'node:path';
 
 // A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
 // package's own bin.
@@ -1203,7 +1207,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         properties: {
           name: { type: 'string', description: 'Skill id / directory name' },
           description: { type: 'string', description: 'One-line skill description' },
-          content: { type: 'string', description: 'Full SKILL.md content including YAML frontmatter' },
+          content: {
+            type: 'string',
+            description: 'Full SKILL.md content including YAML frontmatter',
+          },
         },
         required: ['name', 'description', 'content'],
         additionalProperties: false,

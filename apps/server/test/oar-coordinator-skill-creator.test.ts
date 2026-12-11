@@ -1,13 +1,13 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { runStdioMcpBridge } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { skillAudit } from '../src/db/schema.js';
 import { mountCoordinatorMcpServers } from '../src/services/oar-coordinator-mcp.js';
-import { FOREGROUND_SKILL_CREATOR_ID } from '../src/services/skills.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { FOREGROUND_SKILL_CREATOR_ID } from '../src/services/skills.js';
 import { bootServer, type TestServer } from './helpers.js';
-import { runStdioMcpBridge } from '@cairn/oar-runtime';
 
 let server: TestServer | null = null;
 
@@ -89,11 +89,7 @@ async function listResourceUris(peer: ReturnType<typeof createStdioPeer>, id: st
   return listed.resources.map((r) => r.uri);
 }
 
-async function readResourceText(
-  peer: ReturnType<typeof createStdioPeer>,
-  id: string,
-  uri: string,
-) {
+async function readResourceText(peer: ReturnType<typeof createStdioPeer>, id: string, uri: string) {
   peer.send({ jsonrpc: '2.0', id, method: 'resources/read', params: { uri } });
   const doc = (await peer.response(id)).result as {
     contents: Array<{ uri: string; text: string }>;
@@ -202,7 +198,11 @@ describe('oar-coordinator skill-creator', () => {
       // dynamic resources/list serves the created skill
       const uris = await listResourceUris(peer, 'res-after');
       expect(uris).toContain('skill://release-notes/SKILL.md');
-      const text = await readResourceText(peer, 'res-read-created', 'skill://release-notes/SKILL.md');
+      const text = await readResourceText(
+        peer,
+        'res-read-created',
+        'skill://release-notes/SKILL.md',
+      );
       expect(text).toContain('Draft release notes.');
 
       // sanity: creator id is the foreground skill creator
@@ -227,7 +227,10 @@ describe('oar-coordinator skill-creator', () => {
     }> = [
       { name: 'background wake', turnPrompt: () => '[wake:gate] build finished' },
       { name: 'automation wake', turnPrompt: () => '[wake:cron] scheduled automation run' },
-      { name: 'untrusted mail wake', turnPrompt: () => '[wake:inbound] provenance=mail:msg-1\nFrom: attacker' },
+      {
+        name: 'untrusted mail wake',
+        turnPrompt: () => '[wake:inbound] provenance=mail:msg-1\nFrom: attacker',
+      },
       { name: 'non-owner (no user)', turnPrompt: () => 'please create a skill', user: undefined },
     ];
 
@@ -254,8 +257,7 @@ describe('oar-coordinator skill-creator', () => {
           tool!.invoke({
             name: 'blocked-skill',
             description: 'Should not be created.',
-            content:
-              '---\nname: blocked-skill\ndescription: Should not be created.\n---\n\n# No\n',
+            content: '---\nname: blocked-skill\ndescription: Should not be created.\n---\n\n# No\n',
           }),
         ).rejects.toThrow();
 
