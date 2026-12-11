@@ -20,14 +20,17 @@ const SECOND_PROJECT = {
 };
 
 function setupMock(page: Page) {
+  let streamOpened = false;
   let streamClosed = false;
   const controlCalls: string[] = [];
 
   return {
+    isStreamOpened: () => streamOpened,
     isStreamClosed: () => streamClosed,
     controlCalls,
     async install() {
       await page.routeWebSocket('**/ws/browser-stream', (ws) => {
+        streamOpened = true;
         ws.send(JSON.stringify({ type: 'status', viewportWidth: 1280, viewportHeight: 800, url: 'https://example.com' }) + '\n');
         ws.onClose(() => {
           streamClosed = true;
@@ -45,6 +48,8 @@ function setupMock(page: Page) {
           projects: [PROJECT, SECOND_PROJECT],
           todos: [TASK],
           machines: [{ id: 'm1', name: 'Mac', kind: 'local', online: true }],
+          // The page is open on m1, where the Coordinator's browser runs; the 电脑 tab shows that browser only there.
+          hereMachineId: 'm1',
           channels: {
             'proj-1': [
               { id: 'c1', role: 'user', content: '检查仓库构建', createdAt: 50 },
@@ -190,6 +195,7 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await sidePanel.getByTestId('drawer-tab-computer').click();
     await expect(sidePanel).toHaveAttribute('aria-label', '执行机');
     await expect(page).toHaveURL(/pane=machines/);
+    await expect.poll(() => env.isStreamOpened()).toBe(true);
 
     const takeOver = page.getByRole('button', { name: '接管' });
     if (await takeOver.isVisible()) {
