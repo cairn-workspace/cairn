@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { machine, session as sessionTable } from '../src/db/schema.js';
+import { machine, project, session as sessionTable, todo } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-attachment-limit';
@@ -40,6 +40,25 @@ function insertWorker(s: TestServer, machineId: string): string {
   return id;
 }
 
+function seedLinkedTodo(s: TestServer, sessionId: string): void {
+  const projectId = newUuidv7();
+  const at = nowMs();
+  s.db.insert(project).values({ id: projectId, name: 'attachment-limit', teamId: s.team.id }).run();
+  s.db
+    .insert(todo)
+    .values({
+      id: newRecordId(),
+      teamId: s.team.id,
+      projectId,
+      title: 'attachment limit',
+      phase: 'building',
+      phaseAt: at,
+      seqNum: 1,
+      latestBuildId: sessionId,
+    })
+    .run();
+}
+
 function attach(s: TestServer, token: string, sessionId: string, bytes: Buffer) {
   return s.app.request('/api/machine/oar/attachments', {
     method: 'POST',
@@ -59,12 +78,14 @@ test('attach_file accepts a file of exactly ATTACHMENT_MAX_BYTES', async () => {
     const machineId = insertMachine(s, { name: 'tw-dev-attachment-limit' });
     const token = machineToken(s, machineId);
     const sessionId = insertWorker(s, machineId);
+    seedLinkedTodo(s, sessionId);
     const bytes = Buffer.alloc(ATTACHMENT_MAX_BYTES, 0x61);
 
     const response = await attach(s, token, sessionId, bytes);
+    const payload = await response.json();
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    expect(response.status, JSON.stringify(payload)).toBe(200);
+    expect(payload).toMatchObject({
       sha256: createHash('sha256').update(bytes).digest('hex'),
     });
   } finally {
