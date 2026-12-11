@@ -2,10 +2,12 @@ import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import {
+  copyProtectedLines,
   MEMORY_TRAILING_LINE_BREAK_RE,
   type MemoryDiskFile,
   type MemoryScope,
   memoryLineRef,
+  memoryScopeRoot,
   normalizeMemoryDocumentPath,
   splitMemoryLines,
 } from './memory-file-layout.js';
@@ -323,7 +325,6 @@ function copyWithinScope(
   source: MemoryDiskFile,
   destinationPath: string,
   actor: MemoryWriteParams['actor'],
-  protectOwnerRule?: boolean,
 ) {
   const destination = canonicalPath(destinationPath);
   if (destination === source.relPath) throw new HttpError(400, 'memory destination equals source');
@@ -336,8 +337,14 @@ function copyWithinScope(
     content: source.content,
     createOnly: true,
     actor,
-    ...(protectOwnerRule !== undefined ? { protectOwnerRule } : {}),
+    protectOwnerRule: false,
   });
+  copyProtectedLines(
+    memoryScopeRoot(deps.dataDir, scope),
+    source.relPath,
+    destination,
+    splitMemoryLines(source.content),
+  );
   deleteMemoryDocument(deps, {
     scope,
     relPath: source.relPath,
@@ -438,14 +445,7 @@ export function executeMemoryWriteTool(
     if (relPath === 'MEMORY.md') throw new HttpError(400, 'MEMORY.md cannot move or rename');
     if (input.destination === undefined)
       throw new HttpError(400, `${input.op} requires destination`);
-    const written = copyWithinScope(
-      deps,
-      scope,
-      current,
-      input.destination,
-      input.actor,
-      input.protectOwnerRule,
-    );
+    const written = copyWithinScope(deps, scope, current, input.destination, input.actor);
     return {
       ...writeResult(written),
       previousPath: relPath,

@@ -36,8 +36,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/browser-vault.ts:callRedactionValues':
     'in-flight call-scoped secret redaction buffers keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
-  'apps/server/src/services/coordinator-steps.ts:ENGLISH_ONLY_WORDS': 'constant lookup table',
-  'apps/server/src/services/coordinator-steps.ts:ENGLISH_SHARED_WORDS': 'constant lookup table',
   'apps/server/src/services/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
@@ -45,8 +43,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
   'apps/server/src/services/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
   'apps/server/src/services/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
-  'apps/server/src/services/memory-files.ts:fileMutexes':
-    'per-file async mutex queue keyed on resolved filesystem path; entries delete themselves on settle',
   'apps/server/src/services/memory-import.ts:IMPORT_BASENAMES': 'constant lookup table',
   'apps/server/src/services/merge-gate/readiness.ts:PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/model-liveness.ts:catalogCache':
@@ -70,6 +66,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
     'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
   'apps/server/src/routes-helpers.ts:SINGLETON_INSTANCE_ALIASES': 'constant lookup table',
+  'apps/server/src/routes-oar-streams.ts:TEARDOWN_ERROR_EVENTS': 'constant lookup table',
   'apps/server/src/services/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
     'constant lookup table inside the generated extension source',
   'apps/server/src/services/scheduler.ts:INPUT_ACCEPTING_OAR_WORKER_STATUSES':

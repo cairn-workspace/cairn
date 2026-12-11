@@ -328,4 +328,49 @@ describe('markdown memory FTS', () => {
     }) as { totalLines: number };
     expect(readRes.totalLines).toBe(2);
   });
+
+  test('rename carries protected owner lines to the destination', () => {
+    const f = fixture();
+    const ownerLine = '- owner-approved deploy rule';
+    const created = executeMemoryWriteTool(f.tools, {
+      op: 'create_file',
+      path: 'deploy-rules.md',
+      text: `${ownerLine}\n`,
+      actor: 'owner',
+    }) as { version: string };
+    const renamed = executeMemoryWriteTool(f.tools, {
+      op: 'rename',
+      path: 'memory/deploy-rules.md',
+      destination: 'release-rules.md',
+      baseVersion: created.version,
+      actor: 'coordinator',
+    }) as { version: string };
+
+    let conflict: unknown;
+    try {
+      executeMemoryWriteTool(f.tools, {
+        op: 'replace',
+        path: 'memory/release-rules.md',
+        baseVersion: renamed.version,
+        text: '- coordinator-only note\n',
+        actor: 'coordinator',
+      });
+    } catch (error) {
+      conflict = error;
+    }
+    expect(conflict).toMatchObject({ status: 409 });
+    expect((conflict as Error).message).toContain(ownerLine);
+    expect(readMemoryDocument(f.dataDir, f.scope, 'memory/release-rules.md')?.content).toBe(
+      `${ownerLine}\n`,
+    );
+
+    const kept = executeMemoryWriteTool(f.tools, {
+      op: 'replace',
+      path: 'memory/release-rules.md',
+      baseVersion: renamed.version,
+      text: `${ownerLine}\n- coordinator-only note\n`,
+      actor: 'coordinator',
+    }) as { changed: boolean };
+    expect(kept.changed).toBe(true);
+  });
 });

@@ -1,9 +1,9 @@
-import { resolve } from 'node:path';
 import type { Db } from '../db/client.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import {
   type AtomicMemoryWriteResult,
+  copyProtectedLines,
   deleteMemoryDocumentLayout,
   listMemoryVersions,
   MEMORY_TRAILING_LINE_BREAK_RE,
@@ -12,6 +12,7 @@ import {
   memorySnapshotContent,
   memoryTombstoneVersion,
   readMemoryDocument,
+  splitMemoryLines,
   updateMemoryProtection,
   writeMemoryDocumentAtomicLayout,
 } from './memory-file-layout.js';
@@ -30,112 +31,15 @@ export interface MemoryWriteActor {
   protectOwnerRule?: boolean;
 }
 
-const fileMutexes = new Map<string, Promise<void>>();
-
-/**
- * Serialize async read-modify-write operations on the same memory file path (eta#1257).
- */
-async function withMemoryFileMutex<T>(fileKey: string, fn: () => Promise<T> | T): Promise<T> {
-  const key = resolve(fileKey);
-  const prev = fileMutexes.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const gate = new Promise<void>((r) => {
-    release = r;
-  });
-  const tail = prev.then(() => gate);
-  fileMutexes.set(key, tail);
-  await prev;
-  try {
-    return await fn();
-  } finally {
-    release();
-    if (fileMutexes.get(key) === tail) {
-      fileMutexes.delete(key);
-    }
-  }
-}
-
-function memoryFileMutexKey(dataDir: string, scope: MemoryScope, relPath: string): string {
-  return resolve(memoryScopeRoot(dataDir, scope), relPath);
-}
-
-/**
- * Replace or append a single `## <heading>` Markdown section while preserving all
- * other hand-written Markdown sections and preamble verbatim (eta#1257).
- */
-export function upsertMarkdownSection(
-  existingContent: string,
-  heading: string,
-  body: string,
-): string {
-  const cleanHeading = heading.replace(/^#+\s*/, '').trim();
-  const sectionHeader = `## ${cleanHeading}`;
-  const normalizedBody = body.replace(MEMORY_TRAILING_LINE_BREAK_RE, '');
-  const replacementBlock =
-    normalizedBody === '' ? sectionHeader : `${sectionHeader}\n${normalizedBody}`;
-
-  if (existingContent.trim() === '') {
-    return `${replacementBlock}\n`;
-  }
-
-  const lines = existingContent.split(/\r?\n/);
-  const headingLineRe = /^##\s+(.*)$/;
-  let startIdx = -1;
-  let endIdx = lines.length;
-  for (let i = 0; i < lines.length; i++) {
-    const match = headingLineRe.exec(lines[i] ?? '');
-    if (!match) continue;
-    if (startIdx === -1) {
-      if ((match[1] ?? '').trim() === cleanHeading) {
-        startIdx = i;
-      }
-    } else {
-      endIdx = i;
-      break;
-    }
-  }
-
-  if (startIdx === -1) {
-    const prefix = existingContent.replace(MEMORY_TRAILING_LINE_BREAK_RE, '');
-    return `${prefix}\n\n${replacementBlock}\n`;
-  }
-
-  const before = lines.slice(0, startIdx);
-  const after = lines.slice(endIdx);
-  const joined = [...before, replacementBlock, ...(after.length > 0 ? ['', ...after] : [])]
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(MEMORY_TRAILING_LINE_BREAK_RE, '');
-  return `${joined}\n`;
-}
-
-export async function updateMemorySectionAtomic(
-  deps: MemoryFileDeps,
-  input: {
-    scope: MemoryScope;
-    relPath: string;
-    heading: string;
-    body: string;
-  } & MemoryWriteActor,
-): Promise<AtomicMemoryWriteResult> {
-  return withMemoryFileMutex(memoryFileMutexKey(deps.dataDir, input.scope, input.relPath), () => {
-    const current = readMemoryDocument(deps.dataDir, input.scope, input.relPath);
-    const nextContent = upsertMarkdownSection(current?.content ?? '', input.heading, input.body);
-    return writeMemoryDocumentAtomic(deps, {
-      scope: input.scope,
-      relPath: input.relPath,
-      content: nextContent,
-      ...(current !== null ? { expectedBaseVersion: current.sha256 } : { createOnly: true }),
-      ...(input.actor !== undefined ? { actor: input.actor } : {}),
-      ...(input.protectOwnerRule !== undefined ? { protectOwnerRule: input.protectOwnerRule } : {}),
-    });
-  });
-}
-
 function ownerWritten(actor: MemoryWriteActor): boolean {
   return (
-    actor.protectOwnerRule === true || actor.actor === 'owner' || actor.actor === 'memory-edit'
+    actor.protectOwnerRule === true ||
+    (actor.protectOwnerRule !== false && (actor.actor === 'owner' || actor.actor === 'memory-edit'))
   );
+}
+
+function enforcesProtectedLines(actor: MemoryWriteActor): boolean {
+  return actor.actor !== 'migration' && !ownerWritten(actor);
 }
 
 export function writeMemoryDocumentAtomic(
@@ -158,6 +62,7 @@ export function writeMemoryDocumentAtomic(
         ? { expectedBaseVersion: input.expectedBaseVersion }
         : {}),
       ...(input.createOnly !== undefined ? { createOnly: input.createOnly } : {}),
+      enforceProtectedLines: enforcesProtectedLines(input),
     },
   );
   updateMemoryProtection(
@@ -209,8 +114,14 @@ export function renameMemoryDocument(
     content: current.content,
     createOnly: true,
     actor: input.actor,
-    ...(input.protectOwnerRule !== undefined ? { protectOwnerRule: input.protectOwnerRule } : {}),
+    protectOwnerRule: false,
   }).document;
+  copyProtectedLines(
+    memoryScopeRoot(deps.dataDir, input.scope),
+    input.fromRelPath,
+    input.toRelPath,
+    splitMemoryLines(current.content),
+  );
   deleteMemoryDocument(deps, {
     scope: input.scope,
     relPath: input.fromRelPath,
@@ -356,28 +267,26 @@ function formatRemovedEntries(entries: readonly RemovedEntry[]): string {
     .join('\n\n')}\n`;
 }
 
-async function appendToRemovedTrash(
+function appendToRemovedTrash(
   deps: MemoryFileDeps,
   scope: MemoryScope,
   relPath: string,
   body: string,
   now: number,
-): Promise<void> {
+): void {
   if (body.trim() === '') return;
-  await withMemoryFileMutex(memoryFileMutexKey(deps.dataDir, scope, MEMORY_REMOVED_FILE), () => {
-    const current = readMemoryDocument(deps.dataDir, scope, MEMORY_REMOVED_FILE);
-    const entries = parseRemovedEntries(current?.content ?? '');
-    entries.push({ removedAt: now, relPath, body: body.trim() });
-    writeMemoryDocumentAtomicLayout(
-      deps.dataDir,
-      scope,
-      MEMORY_REMOVED_FILE,
-      formatRemovedEntries(entries),
-      {
-        ...(current !== null ? { expectedBaseVersion: current.sha256 } : { createOnly: true }),
-      },
-    );
-  });
+  const current = readMemoryDocument(deps.dataDir, scope, MEMORY_REMOVED_FILE);
+  const entries = parseRemovedEntries(current?.content ?? '');
+  entries.push({ removedAt: now, relPath, body: body.trim() });
+  writeMemoryDocumentAtomicLayout(
+    deps.dataDir,
+    scope,
+    MEMORY_REMOVED_FILE,
+    formatRemovedEntries(entries),
+    {
+      ...(current !== null ? { expectedBaseVersion: current.sha256 } : { createOnly: true }),
+    },
+  );
 }
 
 /**
@@ -394,14 +303,9 @@ export async function softDeleteMemoryDocument(
   } & MemoryWriteActor,
 ): Promise<{ before: NonNullable<AtomicMemoryWriteResult['before']>; tombstoneVersion: string }> {
   const now = input.now ?? nowMs();
-  return withMemoryFileMutex(
-    memoryFileMutexKey(deps.dataDir, input.scope, input.relPath),
-    async () => {
-      const result = deleteMemoryDocument(deps, input);
-      await appendToRemovedTrash(deps, input.scope, input.relPath, result.before.content, now);
-      return result;
-    },
-  );
+  const result = deleteMemoryDocument(deps, input);
+  appendToRemovedTrash(deps, input.scope, input.relPath, result.before.content, now);
+  return result;
 }
 
 /**
@@ -417,31 +321,26 @@ export async function purgeExpiredRemovedMemory(
 ): Promise<number> {
   const now = input.now ?? nowMs();
   const retentionMs = input.retentionMs ?? MEMORY_REMOVED_RETENTION_MS;
-  return withMemoryFileMutex(
-    memoryFileMutexKey(deps.dataDir, input.scope, MEMORY_REMOVED_FILE),
-    () => {
-      const current = readMemoryDocument(deps.dataDir, input.scope, MEMORY_REMOVED_FILE);
-      if (current === null) return 0;
-      const entries = parseRemovedEntries(current.content);
-      const kept = entries.filter((entry) => now - entry.removedAt < retentionMs);
-      const purged = entries.length - kept.length;
-      if (purged === 0) return 0;
-      if (kept.length === 0) {
-        deleteMemoryDocumentLayout(deps.dataDir, input.scope, MEMORY_REMOVED_FILE, {
-          expectedBaseVersion: current.sha256,
-        });
-      } else {
-        writeMemoryDocumentAtomicLayout(
-          deps.dataDir,
-          input.scope,
-          MEMORY_REMOVED_FILE,
-          formatRemovedEntries(kept),
-          { expectedBaseVersion: current.sha256 },
-        );
-      }
-      return purged;
-    },
-  );
+  const current = readMemoryDocument(deps.dataDir, input.scope, MEMORY_REMOVED_FILE);
+  if (current === null) return 0;
+  const entries = parseRemovedEntries(current.content);
+  const kept = entries.filter((entry) => now - entry.removedAt < retentionMs);
+  const purged = entries.length - kept.length;
+  if (purged === 0) return 0;
+  if (kept.length === 0) {
+    deleteMemoryDocumentLayout(deps.dataDir, input.scope, MEMORY_REMOVED_FILE, {
+      expectedBaseVersion: current.sha256,
+    });
+  } else {
+    writeMemoryDocumentAtomicLayout(
+      deps.dataDir,
+      input.scope,
+      MEMORY_REMOVED_FILE,
+      formatRemovedEntries(kept),
+      { expectedBaseVersion: current.sha256 },
+    );
+  }
+  return purged;
 }
 
 /**
@@ -461,38 +360,33 @@ export async function rotateMemoryFileIfNeeded(
 ): Promise<{ rotated: boolean; trimmedBytes: number }> {
   const keepBytes = input.keepBytes ?? Math.floor(input.maxBytes * 0.6);
   const now = input.now ?? nowMs();
-  return withMemoryFileMutex(
-    memoryFileMutexKey(deps.dataDir, input.scope, input.relPath),
-    async () => {
-      const current = readMemoryDocument(deps.dataDir, input.scope, input.relPath);
-      if (current === null) return { rotated: false, trimmedBytes: 0 };
-      const totalBytes = Buffer.byteLength(current.content, 'utf8');
-      if (totalBytes <= input.maxBytes) return { rotated: false, trimmedBytes: 0 };
+  const current = readMemoryDocument(deps.dataDir, input.scope, input.relPath);
+  if (current === null) return { rotated: false, trimmedBytes: 0 };
+  const totalBytes = Buffer.byteLength(current.content, 'utf8');
+  if (totalBytes <= input.maxBytes) return { rotated: false, trimmedBytes: 0 };
 
-      const lines = current.content.split(/\r?\n/);
-      let cutIndex = 0;
-      let remainingBytes = totalBytes;
-      while (cutIndex < lines.length - 1 && remainingBytes > keepBytes) {
-        const lineBytes = Buffer.byteLength(`${lines[cutIndex] ?? ''}\n`, 'utf8');
-        remainingBytes -= lineBytes;
-        cutIndex += 1;
-      }
-      if (cutIndex === 0) return { rotated: false, trimmedBytes: 0 };
+  const lines = current.content.split(/\r?\n/);
+  let cutIndex = 0;
+  let remainingBytes = totalBytes;
+  while (cutIndex < lines.length - 1 && remainingBytes > keepBytes) {
+    const lineBytes = Buffer.byteLength(`${lines[cutIndex] ?? ''}\n`, 'utf8');
+    remainingBytes -= lineBytes;
+    cutIndex += 1;
+  }
+  if (cutIndex === 0) return { rotated: false, trimmedBytes: 0 };
 
-      const trimmedContent = lines.slice(0, cutIndex).join('\n').trim();
-      const keptContent = `${lines.slice(cutIndex).join('\n').replace(MEMORY_TRAILING_LINE_BREAK_RE, '')}\n`;
-      await appendToRemovedTrash(deps, input.scope, input.relPath, trimmedContent, now);
-      writeMemoryDocumentAtomic(deps, {
-        scope: input.scope,
-        relPath: input.relPath,
-        content: keptContent,
-        expectedBaseVersion: current.sha256,
-        actor: 'migration',
-      });
-      return {
-        rotated: true,
-        trimmedBytes: totalBytes - Buffer.byteLength(keptContent, 'utf8'),
-      };
-    },
-  );
+  const trimmedContent = lines.slice(0, cutIndex).join('\n').trim();
+  const keptContent = `${lines.slice(cutIndex).join('\n').replace(MEMORY_TRAILING_LINE_BREAK_RE, '')}\n`;
+  appendToRemovedTrash(deps, input.scope, input.relPath, trimmedContent, now);
+  writeMemoryDocumentAtomic(deps, {
+    scope: input.scope,
+    relPath: input.relPath,
+    content: keptContent,
+    expectedBaseVersion: current.sha256,
+    actor: 'migration',
+  });
+  return {
+    rotated: true,
+    trimmedBytes: totalBytes - Buffer.byteLength(keptContent, 'utf8'),
+  };
 }

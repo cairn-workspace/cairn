@@ -459,7 +459,12 @@ export function writeMemoryDocumentAtomicLayout(
   scope: MemoryScope,
   relPath: string,
   content: string,
-  options: { expectedBaseVersion?: string; snapshot?: boolean; createOnly?: boolean } = {},
+  options: {
+    expectedBaseVersion?: string;
+    snapshot?: boolean;
+    createOnly?: boolean;
+    enforceProtectedLines?: boolean;
+  } = {},
 ): AtomicMemoryWriteResult {
   const normalized = normalizeMemoryDocumentPath(relPath);
   const abs = memoryAbsPath(dataDir, scope, normalized);
@@ -482,6 +487,32 @@ export function writeMemoryDocumentAtomicLayout(
     }
     const redacted = redactMemorySecrets(content);
     const nextContent = redacted.value;
+    if (options.enforceProtectedLines === true && before !== null) {
+      const protectedHashes = protectedMemoryLineHashes(
+        memoryScopeRoot(dataDir, scope),
+        normalized,
+      );
+      if (protectedHashes.size > 0) {
+        const nextHashes = new Set(splitMemoryLines(nextContent).map(memoryLineHash));
+        const missing: string[] = [];
+        const missingHashes = new Set<string>();
+        for (const line of splitMemoryLines(before.content)) {
+          const hash = memoryLineHash(line);
+          if (!protectedHashes.has(hash) || nextHashes.has(hash) || missingHashes.has(hash)) {
+            continue;
+          }
+          missingHashes.add(hash);
+          missing.push(line);
+        }
+        if (missing.length > 0) {
+          const label = missing.length === 1 ? 'line' : 'lines';
+          throw new HttpError(
+            409,
+            `protected owner ${label} missing from ${normalized}: ${missing.join('; ')}`,
+          );
+        }
+      }
+    }
     if (before !== null && before.content === nextContent) {
       return { document: before, before, changed: false, redactedCount: redacted.count };
     }
@@ -618,6 +649,10 @@ function writeMemoryProtection(root: string, manifest: ProtectionManifest): void
   writeAtomic(protectionPath(root), `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+export function protectedMemoryLineHashes(root: string, relPath: string): Set<string> {
+  return new Set(readMemoryProtection(root).paths[normalizeMemoryDocumentPath(relPath)] ?? []);
+}
+
 export function updateMemoryProtection(
   root: string,
   relPath: string,
@@ -628,10 +663,15 @@ export function updateMemoryProtection(
   const normalized = normalizeMemoryDocumentPath(relPath);
   const manifest = readMemoryProtection(root);
   const existing = new Set(manifest.paths[normalized] ?? []);
-  const beforeLines = new Set(splitMemoryLines(before ?? '').map(memoryLineHash));
+  const beforeLines = new Set(
+    splitMemoryLines(before ?? '')
+      .filter((line) => normalizedMemoryLine(line) !== '')
+      .map(memoryLineHash),
+  );
   const next = new Set<string>();
   if (after !== null) {
     for (const line of splitMemoryLines(after)) {
+      if (normalizedMemoryLine(line) === '') continue;
       const hash = memoryLineHash(line);
       if (existing.has(hash)) next.add(hash);
       if (ownerWritten && (before === null || !beforeLines.has(hash))) next.add(hash);
@@ -639,5 +679,28 @@ export function updateMemoryProtection(
   }
   if (next.size === 0) delete manifest.paths[normalized];
   else manifest.paths[normalized] = [...next].sort();
+  writeMemoryProtection(root, manifest);
+}
+
+export function copyProtectedLines(
+  root: string,
+  sourcePath: string,
+  destinationPath: string,
+  lines: readonly string[],
+): void {
+  const manifest = readMemoryProtection(root);
+  const source = new Set(manifest.paths[normalizeMemoryDocumentPath(sourcePath)] ?? []);
+  const destination = new Set(manifest.paths[normalizeMemoryDocumentPath(destinationPath)] ?? []);
+  let changed = false;
+  for (const line of lines) {
+    if (normalizedMemoryLine(line) === '') continue;
+    const hash = memoryLineHash(line);
+    if (source.has(hash) && !destination.has(hash)) {
+      destination.add(hash);
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  manifest.paths[normalizeMemoryDocumentPath(destinationPath)] = [...destination].sort();
   writeMemoryProtection(root, manifest);
 }

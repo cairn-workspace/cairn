@@ -10,8 +10,6 @@ import {
   rotateMemoryFileIfNeeded,
   searchMemoryFts,
   softDeleteMemoryDocument,
-  updateMemorySectionAtomic,
-  upsertMarkdownSection,
   writeMemoryDocumentAtomic,
 } from '../src/services/memory-files.js';
 import {
@@ -27,60 +25,6 @@ afterEach(() => {
 });
 
 describe('W2-C deterministic Markdown memory, prefix freeze, 30d trash & FTS5', () => {
-  test('concurrent atomic section updates serialize via mutex and preserve hand-written sections (eta#1257)', async () => {
-    s = bootServer();
-    const scope = { teamId: s.team.id, projectId: null, agentId: s.team.id };
-    const deps = { db: s.db, dataDir: s.dataDir };
-
-    writeMemoryDocumentAtomic(deps, {
-      scope,
-      relPath: 'memory/notes.md',
-      content: [
-        '# Team Notes',
-        '',
-        '## Hand-Written Rules',
-        '- Never force push to main.',
-        '- Always verify migrations.',
-        '',
-        '## Build Cache',
-        '- Initial cache note',
-        '',
-      ].join('\n'),
-      actor: 'owner',
-      protectOwnerRule: true,
-    });
-
-    await Promise.all([
-      updateMemorySectionAtomic(deps, {
-        scope,
-        relPath: 'memory/notes.md',
-        heading: 'Build Cache',
-        body: '- Updated build cache note',
-        actor: 'coordinator',
-      }),
-      updateMemorySectionAtomic(deps, {
-        scope,
-        relPath: 'memory/notes.md',
-        heading: 'Deploy Target',
-        body: '- Production runs on tw-dev',
-        actor: 'coordinator',
-      }),
-    ]);
-
-    const doc = readMemoryDocument(s.dataDir, scope, 'memory/notes.md');
-    expect(doc).not.toBeNull();
-    expect(doc?.content).toContain(
-      '## Hand-Written Rules\n- Never force push to main.\n- Always verify migrations.',
-    );
-    expect(doc?.content).toContain('## Build Cache\n- Updated build cache note');
-    expect(doc?.content).toContain('## Deploy Target\n- Production runs on tw-dev');
-
-    // Also verify upsertMarkdownSection preserves unrelated sections directly
-    const merged = upsertMarkdownSection(doc!.content, 'Build Cache', '- Second update');
-    expect(merged).toContain('## Hand-Written Rules\n- Never force push to main.');
-    expect(merged).toContain('## Build Cache\n- Second update');
-  });
-
   test('session-start Prompt Cache prefix freeze keeps prefix unchanged and appends mid-session delta at tail (eta#1259)', () => {
     const sessionKey = 'chief-session-freeze-test';
     clearSessionMemoryPrefix(sessionKey);

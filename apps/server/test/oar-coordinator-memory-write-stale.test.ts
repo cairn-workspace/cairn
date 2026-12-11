@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { ensureMemoryIndex } from '../src/services/memory.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
 import { executeMemoryWriteTool } from '../src/services/memory-tools-vnext.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { bootServer } from './helpers.js';
+import { bootServer, req } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
 
@@ -64,6 +65,35 @@ function setup() {
 }
 
 describe('coordinator memory_write version check', () => {
+  test('a coordinator rewrite that drops an owner-written line conflicts and leaves it on disk', async () => {
+    const { s, scope, tool, readDocument } = setup();
+    const index = ensureMemoryIndex(s.db, {
+      agentId: s.team.id,
+      teamId: s.team.id,
+      projectId: null,
+    });
+    const ownerContent = '- 不要直接推 main';
+    const patch = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${index.id}`, {
+      content: ownerContent,
+    });
+    expect(patch.status).toBe(200);
+    expect(readMemoryDocument(s.dataDir, scope, 'MEMORY.md')?.content).toBe(ownerContent);
+
+    const read = await readDocument();
+    const write = Promise.resolve(
+      tool('memory_write').invoke({
+        action: 'update',
+        path: 'MEMORY.md',
+        content: '- coordinator note\n',
+        baseVersion: read.version,
+      }),
+    );
+
+    await expect(write).rejects.toMatchObject({ status: 409 });
+    await expect(write).rejects.toThrow(/protected owner line[\s\S]*- 不要直接推 main/);
+    expect(readMemoryDocument(s.dataDir, scope, 'MEMORY.md')?.content).toBe(ownerContent);
+  });
+
   test('a write based on a stale read leaves the owner edit in place and asks for a re-read', async () => {
     const { s, scope, tool, ownerWrite, searchVersion } = setup();
     ownerWrite({ op: 'create_file', path: 'MEMORY.md', text: '# Memory\nalpha owner line\n' });
