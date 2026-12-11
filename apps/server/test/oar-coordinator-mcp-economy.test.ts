@@ -613,27 +613,21 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
     });
 
     let capturedOptions: SessionOptions | undefined;
-    const fakeRuntime: Runtime = {
-      probeInstallation: async (): Promise<AvailableInstallation> => ({
-        kind: 'available',
-        version: '1.0.0',
-        binaryPath: '/usr/bin/true',
-      }),
-      openSession: async (options: SessionOptions) => {
+    const fakeRuntime = {
+      async installation() {
+        return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+      },
+      async session(_installation: AvailableInstallation, options: SessionOptions) {
         capturedOptions = options;
         return {
           id: 'native-s34-iso',
-          subscribe: () => () => {},
-          prompt: async () => ({ kind: 'accepted' }),
-          deliver: async () => ({ landed: 'steered', inputId: 'i1', result: { kind: 'accepted' } }),
+          rawEvents: () => () => {},
+          send: async () => ({ kind: 'accepted' }),
           abort: async () => ({ kind: 'accepted' }),
           dispose: async () => {},
         };
       },
-      resumeSession: async () => {
-        throw new Error('unexpected resume');
-      },
-    };
+    } as unknown as Runtime;
     const registry = createCoordinatorRuntimeRegistry({ overrides: { claude: fakeRuntime } });
     const created = await store.createSessionIfAbsent({
       teamId: s.team.id,
