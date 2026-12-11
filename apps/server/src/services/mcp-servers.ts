@@ -1745,7 +1745,13 @@ class DetachedStdioTransport implements Transport {
       child.stdin?.on('error', (err) => this.onerror?.(err));
       child.stdout?.on('error', (err) => this.onerror?.(err));
       child.stdout?.on('data', (chunk: Buffer) => {
-        this.readBuffer.append(chunk);
+        try {
+          this.readBuffer.append(chunk);
+        } catch (err) {
+          this.onerror?.(err instanceof Error ? err : new Error(String(err)));
+          void this.close().catch(() => {});
+          return;
+        }
         for (;;) {
           try {
             const message = this.readBuffer.readMessage();

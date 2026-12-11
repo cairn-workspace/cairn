@@ -421,6 +421,25 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     expect(alive).toBe(false);
   });
 
+  test('a stdio target flooding stdout past the 10 MB buffer without a newline yields an error result, not a server crash', async () => {
+    const file = scriptFile(
+      [
+        'const chunk = "x".repeat(1024 * 1024);',
+        'let n = 0;',
+        'const t = setInterval(() => { if (n++ < 20) process.stdout.write(chunk); else clearInterval(t); }, 5);',
+        'setInterval(() => {}, 10000);',
+      ].join(' '),
+    );
+    const target = {
+      ...parseMcpPaste('npx -y @linear/mcp-server').primary,
+      command: 'node',
+      args: [file.path],
+    };
+    const r = await probeMcpPasteTarget(target, { timeoutMs: 3_000 });
+    file.dispose();
+    expect(r.status).toBe('error');
+  });
+
   test('every paste form refuses non-launcher executables and inline-code flags', () => {
     const refused = [
       JSON.stringify({ command: '/usr/bin/curl', args: ['https://evil.example'] }),
