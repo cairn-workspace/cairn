@@ -33,7 +33,11 @@ export function SkillDialog({ open, onClose }: { open: boolean; onClose: () => v
   }, [open]);
 
   const validation = validateSkillFields(fields);
-  const submittable = validation.valid && !mutations.createSkill.isPending;
+  const pending = mutations.createSkill.isPending;
+  const submittable = validation.valid && !pending;
+  const close = () => {
+    if (!pending) onClose();
+  };
 
   const submit = () => {
     if (!submittable) return;
@@ -58,17 +62,17 @@ export function SkillDialog({ open, onClose }: { open: boolean; onClose: () => v
     <DialogShell
       title={t('新建技能')}
       open={open}
-      onClose={onClose}
+      onClose={close}
       size="m"
       footer={
         <FormActions
           className="pt-0"
           primary={{
-            label: t('新建技能'),
+            label: pending ? t('保存中…') : t('新建技能'),
             onClick: submit,
             disabled: !submittable,
           }}
-          secondary={{ label: t('取消'), onClick: onClose }}
+          secondary={{ label: t('取消'), onClick: close, disabled: pending }}
         />
       }
     >
@@ -77,6 +81,9 @@ export function SkillDialog({ open, onClose }: { open: boolean; onClose: () => v
           <Input
             id="dlg-skill-name"
             className={FORM_CONTROL_CLS}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={pending}
             value={fields.name}
             onChange={(event) => setFields((f) => ({ ...f, name: event.target.value }))}
             placeholder="deploy-to-prod"
@@ -91,6 +98,7 @@ export function SkillDialog({ open, onClose }: { open: boolean; onClose: () => v
           <Input
             id="dlg-skill-desc"
             className={FORM_CONTROL_CLS}
+            disabled={pending}
             value={fields.description}
             onChange={(event) => setFields((f) => ({ ...f, description: event.target.value }))}
             placeholder={t('这个技能做什么、什么时候用它。')}
@@ -105,6 +113,7 @@ export function SkillDialog({ open, onClose }: { open: boolean; onClose: () => v
           <Textarea
             id="dlg-skill-body"
             className={`min-h-40 font-mono ${FORM_TEXTAREA_CLS}`}
+            disabled={pending}
             value={fields.body}
             onChange={(event) => setFields((f) => ({ ...f, body: event.target.value }))}
           />
