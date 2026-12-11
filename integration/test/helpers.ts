@@ -27,6 +27,7 @@ import { createStreamTicketBook } from '../../apps/server/src/services/browser-s
 import type { BuildDeps } from '../../apps/server/src/services/builds.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
 import { MachineWakeHub } from '../../apps/server/src/services/machine-wake-hub.js';
+import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js';
 import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
