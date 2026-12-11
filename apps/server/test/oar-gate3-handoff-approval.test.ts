@@ -700,11 +700,8 @@ describe('s46: todoRelations.quotaWait, handoff env+prompt, and removal of relea
         id: projectId,
         teamId: s.team.id,
         name: 'S46 Quota Project',
-        slug: 's46-quota-project',
-        kind: 'local',
+        repoKind: 'local',
         localPath: '/tmp/s46-quota',
-        createdAt: now,
-        updatedAt: now,
       })
       .run();
     s.db
@@ -720,8 +717,6 @@ describe('s46: todoRelations.quotaWait, handoff env+prompt, and removal of relea
         seqNum: 1,
         orderIndex: 1,
         latestBuildId: sessionId,
-        createdAt: now,
-        updatedAt: now,
       })
       .run();
 
@@ -772,12 +767,9 @@ describe('s46: todoRelations.quotaWait, handoff env+prompt, and removal of relea
         id: projectId,
         teamId: s.team.id,
         name: 'S46 Handoff Project',
-        slug: 's46-handoff-project',
         instructions: 'Always run strict typecheck before committing.',
-        kind: 'local',
+        repoKind: 'local',
         localPath: workspace,
-        createdAt: now,
-        updatedAt: now,
       })
       .run();
 
