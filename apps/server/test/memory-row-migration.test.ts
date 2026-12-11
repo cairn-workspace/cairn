@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { agentMemory } from '../src/db/schema.js';
-import { deleteMemoryDocument, readMemoryDocument, writeMemoryDocumentAtomic } from '../src/services/memory-files.js';
+import {
+  deleteMemoryDocument,
+  readMemoryDocument,
+  writeMemoryDocumentAtomic,
+} from '../src/services/memory-files.js';
 import {
   memoryMigrationReport,
   migratedMemoryRowIds,
