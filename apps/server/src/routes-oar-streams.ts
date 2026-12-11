@@ -170,25 +170,43 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 const TEARDOWN_ERROR_EVENTS = new Set(['exited', 'cleanup']);
 
+const QUOTA_TEXT = /quota|rate.?limit|usage limit/i;
+
+/**
+ * The one place quota and rate-limit evidence is recognised. A 429 or quota wording on any
+ * non-auth failure is `quota`; an auth failure keeps its own verdict.
+ */
 function providerFailureEvidenceOf(
   payload: Record<string, unknown>,
 ): Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'> {
   const credential = payload.credential;
+  const status = typeof payload.status === 'number' ? payload.status : null;
+  const reason =
+    typeof payload.reason === 'string'
+      ? payload.reason
+      : typeof payload.message === 'string'
+        ? payload.message
+        : typeof payload.error === 'string'
+          ? payload.error
+          : null;
+  const rawFailure =
+    typeof payload.failure === 'string'
+      ? payload.failure
+      : typeof payload.code === 'string'
+        ? payload.code
+        : 'provider';
+  const failure =
+    rawFailure !== 'auth' &&
+    rawFailure !== 'quota' &&
+    rawFailure !== 'rate_limited' &&
+    (status === 429 || (reason !== null && QUOTA_TEXT.test(reason)))
+      ? 'quota'
+      : rawFailure;
   return {
-    failure:
-      typeof payload.failure === 'string'
-        ? payload.failure
-        : typeof payload.code === 'string'
-          ? payload.code
-          : 'provider',
+    failure,
     credential: credential === 'missing' || credential === 'rejected' ? credential : null,
-    status: typeof payload.status === 'number' ? payload.status : null,
-    reason:
-      typeof payload.reason === 'string'
-        ? payload.reason
-        : typeof payload.message === 'string'
-          ? payload.message
-          : null,
+    status,
+    reason,
     resetsAt:
       typeof payload.resetsAt === 'string' || typeof payload.resetsAt === 'number'
         ? payload.resetsAt
@@ -205,7 +223,7 @@ function providerFailureEvidenceOf(
  * subprocess ended, not why the turn failed.
  */
 function isStructuredProviderRecord(record: StreamRecord): boolean {
-  if (!isPlainObject(record.payload)) return false;
+  if (!isPlainObject(record.payload) || isSubagentRecord(record.payload)) return false;
   const payload = record.payload;
   const event = typeof payload.event === 'string' ? payload.event : undefined;
   if (event !== undefined && TEARDOWN_ERROR_EVENTS.has(event)) return false;
@@ -215,8 +233,13 @@ function isStructuredProviderRecord(record: StreamRecord): boolean {
   return typeof payload.failure === 'string' || typeof payload.code === 'string';
 }
 
+function isSubagentRecord(payload: Record<string, unknown>): boolean {
+  return Array.isArray(payload.agentPath) && payload.agentPath.length > 0;
+}
+
 function isFallbackErrorRecord(record: StreamRecord): boolean {
   if (record.kind !== 'error' || !isPlainObject(record.payload)) return false;
+  if (isSubagentRecord(record.payload)) return false;
   const event = record.payload.event;
   return typeof event !== 'string' || !TEARDOWN_ERROR_EVENTS.has(event);
 }
@@ -231,33 +254,35 @@ function isFallbackErrorRecord(record: StreamRecord): boolean {
 function workerProviderFailureOf(
   records: readonly StreamRecord[],
 ): Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'> | null {
-  let decisive: StreamRecord | undefined;
+  let fallback: StreamRecord | undefined;
   for (let index = records.length - 1; index >= 0; index -= 1) {
     const record = records[index];
-    if (record !== undefined && isStructuredProviderRecord(record)) {
-      decisive = record;
-      break;
+    if (record === undefined) continue;
+    if (!isStructuredProviderRecord(record)) {
+      if (fallback === undefined && isFallbackErrorRecord(record)) fallback = record;
+      continue;
     }
-  }
-  if (decisive === undefined) {
-    for (let index = records.length - 1; index >= 0; index -= 1) {
-      const record = records[index];
-      if (record !== undefined && isFallbackErrorRecord(record)) {
-        decisive = record;
-        break;
-      }
+    const payload = record.payload as Record<string, unknown>;
+    const outcome = typeof payload.outcome === 'string' ? payload.outcome : payload.state;
+    if (record.kind === 'lifecycle' && outcome !== 'failed') {
+      // A successful turn clears earlier failures, but an error written after it belongs to a
+      // later turn that has not reached a boundary yet.
+      return fallback !== undefined && isPlainObject(fallback.payload)
+        ? providerFailureEvidenceOf(fallback.payload)
+        : null;
     }
+    return providerFailureEvidenceOf(payload);
   }
-  if (decisive === undefined || !isPlainObject(decisive.payload)) return null;
-  const payload = decisive.payload;
-  const outcome = typeof payload.outcome === 'string' ? payload.outcome : payload.state;
-  if (decisive.kind === 'lifecycle' && outcome !== 'failed') return null;
-  return providerFailureEvidenceOf(payload);
+  return fallback !== undefined && isPlainObject(fallback.payload)
+    ? providerFailureEvidenceOf(fallback.payload)
+    : null;
 }
 
 function workerProviderKey(ctx: AppContext, row: typeof session.$inferSelect): string {
   const model = oarStreamStoreOf(ctx).readSessionMetadata(row.id)?.model;
-  return typeof model === 'string' && model.includes('/')
+  // Only pi writes `${provider}/${modelId}`; other runtimes store a bare model id that may
+  // itself contain a slash.
+  return row.runtime === 'pi' && typeof model === 'string' && model.indexOf('/') > 0
     ? model.slice(0, model.indexOf('/'))
     : row.runtime;
 }
@@ -301,6 +326,13 @@ function recordWorkerProviderFailure(ctx: AppContext, row: typeof session.$infer
       },
       'OAR worker provider state update failed',
     );
+    return;
+  }
+  if (row.status === 'rate_limited') {
+    // The session itself says rate limited, whatever the stream wording was; only an auth
+    // verdict outranks it.
+    const base = evidence ?? providerFailureEvidenceOf({});
+    recordWorkerFailure(ctx, row, base.failure === 'auth' ? base : { ...base, failure: 'quota' });
     return;
   }
   if (evidence !== null) recordWorkerFailure(ctx, row, evidence);
@@ -572,13 +604,12 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
               // resumed without ever reporting a terminal `/status` failed, so recording here
               // is the only point that reliably latches usage_limit. recordFailure is idempotent.
               if (applied !== null) {
-                recordWorkerFailure(ctx, row, {
-                  ...providerFailureEvidenceOf(payload),
-                  failure:
-                    payload.failure === 'quota' || payload.failure === 'rate_limited'
-                      ? payload.failure
-                      : 'quota',
-                });
+                const evidence = providerFailureEvidenceOf(payload);
+                recordWorkerFailure(
+                  ctx,
+                  row,
+                  evidence.failure === 'auth' ? evidence : { ...evidence, failure: 'quota' },
+                );
               }
             } catch (error) {
               ctx.logger?.warn(
