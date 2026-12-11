@@ -48,7 +48,7 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | T1 | One language per screen: UI strings go through `t()`, no English inside Chinese labels; use the `CONTEXT.md` glossary term for thread, task and agent. | M `test/i18n-coverage.test.ts` |
 | T4 | Copy is plain: no exclamation mark, emoji or hype word in UI strings; a one-sentence title ends without a period; visible copy states what is, never why (no `因为`, `所以`, `because`); a reason or background sentence goes behind an `InfoTip` (the `info` prop on `SettingsSection`, `SettingsRow`, `IntegrationRow` or `DialogShell`), shown on hover and focus. | H |
 | T5 | One word per state and one name per concept: copy uses the status words and the register of `CONTEXT.md` (`## Status words`, `## Copy register`) — neutral written Chinese, no spoken softeners, no English contractions. | M `test/design-vocabulary-rules.test.ts` reads the Avoid columns of `CONTEXT.md` |
-| A2 | Keyboard focus is visible (`--focus-ring`); `prefers-reduced-motion` respected; animate only `opacity` and `transform` except the named Growth utilities. | H |
+| A2 | Keyboard focus is visible (`--focus-ring`); `prefers-reduced-motion` makes every transition and animation instant; animate only `opacity` and `transform` except the named Growth utilities and motion.md's Layout row. | H |
 | A3 | axe reports 0 violations at `wcag2a/aa/21aa/22aa` in light and dark. | M `e2e/a11y-axe.spec.ts` |
 | A4 | Loading shows nothing for 150 to 300ms, then a skeleton in the final shape whose rows sit at the loaded tops. | M `e2e/chief-home-tasks-panel.spec.ts`; other panels H |
 | A7 | Interactive controls use semantic `<button>`, `<a>` or native controls rather than clickable `<div>`/`<span>` or bare `<select>`. | G biome `lint/a11y` (`noStaticElementInteractions`, `useKeyWithClickEvents`, `useSemanticElements`) |
@@ -93,7 +93,7 @@ Keyboard-first self-hosted engineering workbench in the manner of a native Mac a
 ## Layout, Spacing, A11y & Copy
 
 - 4px grid (V8): spacing/padding tokens live in apps/web/DESIGN.md frontmatter (card-padding, column-gap, board-padding, header-height 56px, sidebar-width 240px, sheet-inset 8px, sheet-gap 8px, corner-line 25px for the mac-desktop traffic-light row, row-height 32px at a 34px pitch). Full viewport heights use dvh; gate hover styles with @media (hover: hover).
-- Motion tokens: `--dur-sidebar` 250ms for the sidebar slide, `--dur-panel` 333ms for a pane opening or closing, both on `--ease-panel` (a critically damped spring sampled with `linear()`, no overshoot).
+- Motion tokens: `--dur-sidebar` 250ms for the sidebar slide, `--dur-panel` 333ms for a pane opening or closing, both on `--ease-panel` (Rex's measured layout curve, an exponential settle with a 38ms time constant sampled with `linear()`, no overshoot).
 - Accessibility: route changes move focus to heading, set document.title, keep aria-current; settled replies announce via role="status" (errors via role="alert"); dialogs share dialog-shell.tsx / alert-dialog-shell.tsx trap + restore; form errors bind aria-invalid + aria-describedby.
 - Copy: zh source is authoritative (src/i18n/en.ts + CONTEXT.md); verb-first buttons (保存, 删除任务, never 确定); destructive confirmations state action and irreversibility (确定删除该任务？此操作不可撤销。); format English plurals/dates with Intl.
 

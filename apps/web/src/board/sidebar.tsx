@@ -1049,7 +1049,7 @@ export function BoardSidebar({
         'board-sidebar relative z-(--z-docked) flex w-(--sidebar-w) flex-none flex-col border-0 bg-transparent',
         resizing && !snapping
           ? 'transition-none'
-          : 'transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+          : 'transition-[width] duration-(--dur-sidebar) ease-(--ease-panel)',
         SEARCH_OPEN_DIM_CURRENT,
       )}
     >
@@ -1314,7 +1314,7 @@ export function BoardSidebar({
                   <ChevronRight
                     aria-hidden="true"
                     className={cn(
-                      'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                      'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
                       archivedSectionOpen && 'rotate-90',
                     )}
                     strokeWidth={STROKE}

@@ -1091,9 +1091,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   transition:
     opacity var(--dur-fast) var(--ease-standard),
     scale var(--dur-spring) var(--ease-check-spring);
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
 }
 
 @keyframes first-run-enter {
@@ -1445,11 +1442,12 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     padding-top: revert-layer;
   }
 
+  /* The page steps aside with the phone sidebar, in step with it (--dur-sidebar on the pane curve). */
   :is(.board-sheet, .page-main) {
     transform-origin: left center;
     transition:
-      transform 260ms var(--ease-out-strong),
-      border-radius 260ms var(--ease-out-strong);
+      transform var(--dur-sidebar) var(--ease-panel),
+      border-radius var(--dur-sidebar) var(--ease-panel);
   }
 
   html[data-drawer-open] :is(.board-sheet, .page-main) {
@@ -1480,12 +1478,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   .app-drawer [data-slot="sidebar-project-row"],
   .app-drawer [data-slot="sidebar-new-project"] {
     min-height: 2.75rem;
-  }
-}
-
-@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
-  :is(.board-sheet, .page-main) {
-    transition: none;
   }
 }
 

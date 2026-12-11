@@ -24,7 +24,7 @@ const JOINED_CLS: Record<MessageSide, Record<BubbleRun, string>> = {
 
 export const REPLY_BUBBLE_SKIN_CLS = 'rounded-(--radius-bubble) bg-(--reply-bubble-fill) px-4';
 
-const BUBBLE_CLS = `relative w-fit max-w-full min-w-0 rounded-(--radius-bubble) px-4 py-2 font-sans ${CHAT_BODY_CLS} text-(--foreground) [overflow-wrap:anywhere] transition-[opacity] duration-200 ease-out motion-reduce:transition-none`;
+const BUBBLE_CLS = `relative w-fit max-w-full min-w-0 rounded-(--radius-bubble) px-4 py-2 font-sans ${CHAT_BODY_CLS} text-(--foreground) [overflow-wrap:anywhere] transition-[opacity] duration-200 ease-out`;
 
 const SIDE_CLS: Record<MessageSide, string> = {
   owner: 'bg-(--bubble-fill) data-reply-highlight:bg-(--bubble-highlight)',

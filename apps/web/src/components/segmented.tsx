@@ -62,10 +62,10 @@ const PILL_BASE_CLS =
   'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-(--radius-button)';
 
 const PILL_TRANSITION_CLS =
-  '[transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)] motion-reduce:[transition:none]';
+  '[transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)]';
 
 const RADIO_PILL_CLS =
-  'pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-button) transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong) motion-reduce:transition-none';
+  'pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-button) transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong)';
 
 const PILL_SURFACE_CLS =
   'block size-full rounded-[inherit] bg-(--select-fill) shadow-(--select-edge)';

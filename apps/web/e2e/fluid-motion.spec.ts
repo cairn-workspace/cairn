@@ -1,9 +1,89 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock.js';
 
 const MOTION_OUT_STRONG = 'cubic-bezier(0.23, 1, 0.32, 1)';
 
+// Rex 1.0 sidebar hide and show, default "Snappy" style, from 60 fps recordings on the Mac mini (plan S0c): ms since the
+// motion started, share of the travel covered. The two clips disagree by up to 0.2 in their second frame, hence the
+// wider early tolerance below.
+const REX_LAYOUT_MS = 250;
+const REX_LAYOUT_CURVE: [number, number][] = [
+  [6.4, 0.166], [8.3, 0.203], [23, 0.359], [25, 0.56], [39.7, 0.672], [41.7, 0.694], [56.4, 0.775], [73, 0.851],
+  [75, 0.86], [89.7, 0.901], [91.7, 0.907], [106.4, 0.935], [108.3, 0.94], [123, 0.959], [125, 0.961], [141.7, 0.974],
+  [156.4, 0.985], [158.3, 0.983], [173, 0.989], [175, 0.989], [189.7, 0.994], [191.7, 0.994], [206.4, 0.996],
+  [208.3, 0.996], [223, 0.998], [241.7, 0.998],
+];
+
+// Replays the width transition the click started on `selector` and reads its eased progress every millisecond, so the
+// check does not depend on how many frames a loaded runner paints.
+async function layoutMotion(page: Page, selector: string) {
+  return page.evaluate(async (sel) => {
+    // The docked drawer writes its width in the frame after the click, so wait a few frames for the transition.
+    let run: CSSTransition | undefined;
+    for (let frame = 0; frame < 20 && run === undefined; frame += 1) {
+      run = document
+        .querySelector(sel)
+        ?.getAnimations()
+        .find((a): a is CSSTransition => a instanceof CSSTransition && a.transitionProperty === 'width');
+      if (run === undefined) await new Promise((r) => requestAnimationFrame(r));
+    }
+    if (run?.effect == null) return null;
+    const { duration, easing } = run.effect.getTiming();
+    const ms = Number(duration);
+    const replay = new Animation(new KeyframeEffect(null, null, { duration: ms, easing, fill: 'both' }));
+    replay.pause();
+    const curve: number[] = [];
+    for (let t = 0; t <= ms; t += 1) {
+      replay.currentTime = t;
+      curve.push(replay.effect?.getComputedTiming().progress ?? Number.NaN);
+    }
+    return { ms, curve };
+  }, selector);
+}
+
+function expectRexLayoutCurve(motion: { ms: number; curve: number[] } | null, rexMs: number) {
+  expect(motion, 'a width transition runs').not.toBeNull();
+  if (motion === null) return;
+  expect(Math.abs(motion.ms - rexMs)).toBeLessThanOrEqual(17);
+  // Settles without overshoot: never past the end, never backwards.
+  expect(Math.max(...motion.curve)).toBeLessThanOrEqual(1);
+  expect(motion.curve.every((p, i) => i === 0 || p >= (motion.curve[i - 1] ?? 0))).toBe(true);
+  // Same shape as Rex's: the drawer's longer move is Rex's curve stretched to its duration (one style for every pane).
+  const scale = motion.ms / REX_LAYOUT_MS;
+  for (const [t, rex] of REX_LAYOUT_CURVE) {
+    const at = Math.min(motion.ms, Math.round(t * scale));
+    expect(Math.abs((motion.curve[at] ?? 0) - rex), `${t} ms`).toBeLessThanOrEqual(t < 30 ? 0.13 : 0.05);
+  }
+}
+
 test.describe('fluid motion system', () => {
+  test('V24: the sidebar and the docked drawer move on Rex’s layout curve: 250 ms and 333 ms, settling without overshoot', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/app?scenario=home-c');
+    const drawerToggle = page.getByTestId('drawer-toggle');
+    await expect(drawerToggle).toBeVisible();
+    if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') {
+      await drawerToggle.click();
+      await expect(drawerToggle).toHaveAttribute('aria-expanded', 'true');
+      await page.waitForTimeout(500);
+    }
+
+    await page.getByTestId('sidebar-toggle').click();
+    expectRexLayoutCurve(await layoutMotion(page, '.board-sidebar'), 250);
+    await page.waitForTimeout(400);
+    await page.getByTestId('sidebar-toggle').click();
+    expectRexLayoutCurve(await layoutMotion(page, '.board-sidebar'), 250);
+    await page.waitForTimeout(400);
+
+    await drawerToggle.click();
+    expectRexLayoutCurve(await layoutMotion(page, '[data-slot="docked-panel-slot"]'), 333);
+    await page.waitForTimeout(500);
+    await drawerToggle.click();
+    expectRexLayoutCurve(await layoutMotion(page, '[data-slot="docked-panel-slot"]'), 333);
+  });
+
   test('menus and tooltips appear whole: no enter or exit animation (plan S8)', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/app?scenario=home-c');
@@ -285,23 +365,43 @@ test.describe('fluid motion system', () => {
     expect(stats.p95).toBeLessThan(65);
   });
 
-  test('prefers-reduced-motion zeroes keyframe and indicator durations', async ({ page }) => {
+  test('V24: under reduced motion every transition is instant and the sidebar and drawer move at once', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    // Every element and pseudo-element, so a transition added later without its own guard is caught too.
+    const moving = () =>
+      page.evaluate(() => {
+        const slow = (cs: CSSStyleDeclaration) =>
+          cs.transitionProperty !== 'none' &&
+          cs.transitionDuration.split(',').some((d) => Number.parseFloat(d) > 0);
+        const hits: string[] = [];
+        for (const el of document.querySelectorAll('*')) {
+          for (const pseudo of [null, '::before', '::after']) {
+            const cs = getComputedStyle(el, pseudo);
+            if (slow(cs)) hits.push(`${el.tagName.toLowerCase()}${pseudo ?? ''}.${el.className} ${cs.transitionProperty} ${cs.transitionDuration}`);
+          }
+        }
+        return hits;
+      });
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/app?scenario=home-c');
-
-    const indicatorDur = await page
-      .locator('[data-slot="phone-tabs-indicator"]')
-      .evaluate((el) => Number.parseFloat(getComputedStyle(el).transitionDuration));
-    expect(indicatorDur).toBeLessThanOrEqual(0.01);
+    await expect(page.locator('[data-slot="phone-tabs-indicator"]')).toBeVisible();
+    expect(await moving()).toEqual([]);
 
     await page.goto('/app?scenario=sidebar-ref');
     await page.getByRole('button', { name: '展开侧边栏' }).click();
-    const disclosure = page.locator('[data-slot="disclosure"]').first();
-    await expect(disclosure).toHaveCount(1);
-    const gridDur = await disclosure.evaluate((el) =>
-      Number.parseFloat(getComputedStyle(el).transitionDuration),
-    );
-    expect(gridDur).toBe(0);
+    await expect(page.locator('[data-slot="disclosure"]').first()).toHaveCount(1);
+    expect(await moving()).toEqual([]);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/app?scenario=home-c');
+    await expect(page.getByTestId('drawer-toggle')).toBeVisible();
+    const sidebarWidth = () => page.locator('.board-sidebar').evaluate((el) => el.getBoundingClientRect().width);
+    const before = await sidebarWidth();
+    await page.getByTestId('sidebar-toggle').click();
+    expect(await page.locator('.board-sidebar').evaluate((el) => el.getAnimations().length)).toBe(0);
+    expect(await sidebarWidth()).not.toBe(before);
+    await page.getByTestId('drawer-toggle').click();
+    expect(await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition).length)).toBe(0);
   });
 });

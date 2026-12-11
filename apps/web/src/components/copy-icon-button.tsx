@@ -92,7 +92,7 @@ export function CopyIconButton({
         <span
           data-slot="copy-icon"
           className={cn(
-            'col-start-1 row-start-1 grid place-items-center transition-[opacity,scale] duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+            'col-start-1 row-start-1 grid place-items-center transition-[opacity,scale] duration-(--dur-fast) ease-(--ease-out-strong)',
             copied ? 'scale-50 opacity-0' : 'scale-100 opacity-100',
           )}
         >

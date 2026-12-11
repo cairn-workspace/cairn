@@ -173,7 +173,6 @@ describe('pick 5: the done check springs in with no bounce', () => {
   test('the check scale transition rides --ease-check-spring over --dur-spring', () => {
     const util = ruleBody(appCss, 'check-scale');
     expect(util).toContain('scale var(--dur-spring) var(--ease-check-spring)');
-    expect(util).toContain('prefers-reduced-motion: reduce');
     expect(shadcnCss).toMatch(/--dur-spring:\s*600ms/);
   });
 

@@ -315,10 +315,11 @@ for (const activation of ['click', 'Enter', 'Space', 'reduced-motion', 'phone-li
         .evaluate((node) => getComputedStyle(node).contentVisibility),
     ).toBe('auto');
     await jump.hover();
+    // The face is its fill plus the press veil, which the shared press rule paints as a background-image (plan D7).
     const resting = await jump.evaluate((node) => ({
       property: getComputedStyle(node).transitionProperty,
       duration: getComputedStyle(node).transitionDuration,
-      background: getComputedStyle(node).backgroundColor,
+      background: `${getComputedStyle(node).backgroundColor} ${getComputedStyle(node).backgroundImage}`,
     }));
     await jump.evaluate((button) => {
       button.addEventListener(
@@ -364,7 +365,7 @@ for (const activation of ['click', 'Enter', 'Space', 'reduced-motion', 'phone-li
       await page.mouse.down();
       const pressed = await jump.evaluate((node) => ({
         duration: getComputedStyle(node).transitionDuration,
-        background: getComputedStyle(node).backgroundColor,
+        background: `${getComputedStyle(node).backgroundColor} ${getComputedStyle(node).backgroundImage}`,
       }));
       expect.soft(pressed.duration).toBe('0s');
       expect.soft(pressed.background).not.toBe(resting.background);

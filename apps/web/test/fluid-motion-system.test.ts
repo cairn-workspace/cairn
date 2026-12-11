@@ -15,21 +15,19 @@ describe('fluid motion system: unified overlay & modal choreography', () => {
     expect(motionCss).toContain('var(--ease-out-strong)');
   });
 
-  test('reduced motion disables transform/travel on switches, checkboxes, indicators, and toasts', () => {
-    expect(motionCss).toContain('check-pop-in');
-    expect(motionCss).toContain('[data-slot="switch-thumb"]');
-    expect(motionCss).toContain('[data-slot="phone-tabs-indicator"]');
-    expect(motionCss).toContain('[data-sonner-toast]');
+  test('reduced motion: one rule makes every transition instant and every keyframe run to its end at once', () => {
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*::before,\s*::after \{([^}]*)\}/.exec(motionCss);
+    expect(reduced?.[1]).toMatch(/transition-duration: 0s !important;/);
+    expect(reduced?.[1]).toMatch(/animation-duration: 0\.01ms !important;/);
   });
 });
 
 describe('fluid motion system: unified disclosure & single-chevron rotation', () => {
-  test('shared Disclosure uses CSS grid collapse with --ease-out-strong and motion-reduce guard', () => {
+  test('shared Disclosure uses CSS grid collapse with --ease-out-strong', () => {
     const disclosure = read('components/disclosure.tsx');
     expect(disclosure).toContain('grid-rows-[1fr]');
     expect(disclosure).toContain('grid-rows-[0fr]');
     expect(disclosure).toContain('ease-(--ease-out-strong)');
-    expect(disclosure).toContain('motion-reduce:transition-none');
     expect(disclosure).toContain('inert={!open}');
   });
 
@@ -102,7 +100,7 @@ describe('fluid motion system: icon cross-fade, gliding indicators, and direct-m
 });
 
 describe('fluid motion system: compositor bars, numbers, mobile tap highlight, and jump button', () => {
-  test('app.css sets transparent tap-highlight-color and jump-to-latest uses compositor jump-enter', () => {
+  test('app.css sets transparent tap-highlight-color and jump-to-latest shows and hides in one frame', () => {
     const appCss = read('styles/app.css');
     const motionCss = read('styles/motion.css');
     const tasksPanel = read('board/tasks-panel.tsx');
@@ -111,8 +109,9 @@ describe('fluid motion system: compositor bars, numbers, mobile tap highlight, a
     const taskRow = read('components/thread/task-row.tsx');
 
     expect(appCss).toContain('-webkit-tap-highlight-color: transparent');
-    expect(motionCss).toContain('@keyframes jump-enter');
-    expect(motionCss).toContain('[data-slot="message-scroller-jump"][data-active="true"]');
+    expect(motionCss).not.toContain('jump-enter');
+    expect(motionCss).not.toContain('[data-slot="message-scroller-jump"]');
+    expect(read('components/chat/jump-to-latest.tsx')).toContain('transition-none');
 
     expect(tasksPanel).toContain('dock-enter');
     expect(tasksPanel).toContain('RollNumber');

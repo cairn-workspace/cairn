@@ -66,8 +66,7 @@ function HeadingTag({ level, segments }: { level: number; segments: DocSegment[]
 
 const TASK_ICON_BOX = 'mt-0.5 flex size-4 flex-none items-center justify-center rounded-full';
 
-const TASK_FADE =
-  'transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none';
+const TASK_FADE = 'transition-[opacity,transform] duration-200 ease-out';
 
 function TaskIcon({ state, grow = false }: { state: TaskState; grow?: boolean }) {
   return (
@@ -124,7 +123,7 @@ export function TaskCard({ items, live = false }: { items: TaskItem[]; live?: bo
             <TaskIcon state={item.state} grow={justDone.has(keys[i] ?? '')} />
             <span
               className={cn(
-                'min-w-0 line-through transition-[color,text-decoration-color] duration-200 ease-out motion-reduce:transition-none',
+                'min-w-0 line-through transition-[color,text-decoration-color] duration-200 ease-out',
                 item.state === 'done'
                   ? 'text-(--text-secondary) decoration-(--text-secondary)'
                   : 'text-(--foreground) decoration-transparent',

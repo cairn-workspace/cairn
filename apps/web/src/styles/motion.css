@@ -1,8 +1,12 @@
+/* Reduced motion: every transition is instant and every keyframe runs to its end at once, for each element and
+   pseudo-element, so a surface needs no guard of its own (Rex: motion "Off while Reduce Motion is on"). */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
-    /* biome-ignore lint/complexity/noImportantStyles: see the reset note above. */
+    /* biome-ignore lint/complexity/noImportantStyles: must outrank every component and inline transition. */
+    transition-duration: 0s !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must outrank every component animation. */
     animation-duration: 0.01ms !important;
     /* biome-ignore lint/complexity/noImportantStyles: iteration cap stops any
        infinite keyframe (caret-blink family) under reduced motion. */
@@ -253,13 +257,6 @@
   }
 }
 
-@keyframes jump-enter {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-}
-
 @keyframes artifact-panel-enter {
   from {
     opacity: 0;
@@ -296,21 +293,6 @@
     animation: check-pop-in 160ms var(--ease-out-strong) both;
   }
 
-  [data-slot="message-scroller-jump"] {
-    transition:
-      opacity var(--dur-fast) var(--ease-out-expo),
-      transform var(--dur-fast) var(--ease-out-expo);
-  }
-
-  [data-slot="message-scroller-jump"][data-active="true"] {
-    animation: jump-enter 200ms var(--ease-out-expo) both;
-  }
-
-  [data-slot="message-scroller-jump"][data-active="false"] {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-
   .artifact-panel-enter:not([hidden]) {
     animation: artifact-panel-enter 220ms var(--ease-out-expo) both;
   }
@@ -329,18 +311,7 @@
   }
 
   [data-slot="disclosure-inner"] {
-    transition: none;
     transform: none;
-  }
-
-  [data-slot="switch-thumb"],
-  [data-slot="checkbox-indicator"] > svg,
-  [data-slot="phone-tabs-indicator"] {
-    transition-duration: 0.01ms;
-  }
-
-  :root [data-sonner-toast] {
-    transition-duration: 0.01ms;
   }
 
   [data-slot="dialog-content"],
@@ -361,9 +332,10 @@
   }
 }
 
+/* The drawer floating over the scrim (1100px and below, a full sheet on a phone) arrives on the pane curve. */
 @media (max-width: 1100px) {
   .side-panel {
-    animation: side-panel-in 220ms var(--ease-out-strong);
+    animation: side-panel-in var(--dur-panel) var(--ease-panel);
   }
 }
 
@@ -412,14 +384,10 @@
   animation-timing-function: var(--ease-out-strong);
 }
 
-[data-slot="dialog-content"].app-drawer[data-open] {
-  animation-duration: var(--dur-overlay);
-  animation-timing-function: var(--ease-out-strong);
-}
-
-[data-slot="dialog-content"].app-drawer[data-closed] {
-  animation-duration: var(--dur-fast);
-  animation-timing-function: var(--ease-out-strong);
+/* The phone sidebar is the sidebar: it shows and hides as Rex's does, 250 ms both ways on the pane curve. */
+[data-slot="dialog-content"].app-drawer:is([data-open], [data-closed]) {
+  animation-duration: var(--dur-sidebar);
+  animation-timing-function: var(--ease-panel);
 }
 
 :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"])[data-open] {
@@ -455,10 +423,6 @@
 
 [data-slot="message-scroller-button"][data-active="false"] {
   transition-duration: var(--dur-fast);
-}
-
-[data-slot="message-scroller-jump"][data-active="false"] {
-  animation: none;
 }
 
 @keyframes panel-tab-swap {
@@ -584,13 +548,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-slot="docked-panel-slot"],
-  [data-slot="docked-panel-inner"],
-  .settings-sheet-backdrop,
-  .settings-sheet-panel {
-    transition: none;
-  }
-
   .panel-tab-swap,
   .panel-subpage-push,
   .panel-subpage-pop,

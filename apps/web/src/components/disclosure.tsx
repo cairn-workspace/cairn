@@ -32,7 +32,7 @@ export function Disclosure({
       {...dataAttr}
       inert={!open}
       className={cn(
-        'grid transition-[grid-template-rows,opacity] duration-(--dur-overlay) ease-(--ease-out-strong) motion-reduce:transition-none motion-reduce:duration-0',
+        'grid transition-[grid-template-rows,opacity] duration-(--dur-overlay) ease-(--ease-out-strong)',
         open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
         className,
       )}

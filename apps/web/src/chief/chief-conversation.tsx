@@ -446,32 +446,8 @@ export function ChiefConversation({
     (keyAtSend == null || sentRowPosition >= 0) &&
     latestUserPosition > sentRowPosition;
   const activeEnteringKey = isNewSentRow ? latestUserKey : enteringKey;
-  const lastScrollSnapshotRef = useRef<{ top: number; max: number; thread: string }>({
-    top: 0,
-    max: 0,
-    thread: chief.threadId ?? chief.threadTitle ?? '',
-  });
-  useEffect(() => {
-    const vp = viewportRef.current;
-    if (!vp) return;
-    const threadKey = chief.threadId ?? chief.threadTitle ?? '';
-    const record = () => {
-      lastScrollSnapshotRef.current = {
-        top: vp.scrollTop,
-        max: Math.max(0, vp.scrollHeight - vp.clientHeight),
-        thread: threadKey,
-      };
-    };
-    record();
-    vp.addEventListener('scroll', record, { passive: true });
-    const ro = new ResizeObserver(record);
-    ro.observe(vp);
-    return () => {
-      vp.removeEventListener('scroll', record);
-      ro.disconnect();
-    };
-  }, [chief.threadId, chief.threadTitle]);
 
+  // A send lands the transcript at its end in the same frame: the user's own input is instant (motion.md).
   useLayoutEffect(() => {
     if (!followSentRef.current || latestUserPosition < 0) return;
     if (keyAtSend != null && sentRowPosition < 0) {
@@ -482,47 +458,13 @@ export function ChiefConversation({
     followSentRef.current = false;
     setEnteringKey(latestUserKey);
     const vp = viewportRef.current;
-    const prev = lastScrollSnapshotRef.current;
-    const threadKey = chief.threadId ?? chief.threadTitle ?? '';
-    const wasTop = prev.thread === threadKey ? prev.top : (vp?.scrollTop ?? 0);
     reader.follow();
     scrollToEnd();
     if (vp) {
       const targetMax = Math.max(0, vp.scrollHeight - vp.clientHeight);
       if (vp.scrollTop < targetMax) vp.scrollTop = targetMax;
-      const shift = Math.max(0, vp.scrollTop - wasTop);
-      const reduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      const streamEl = vp.querySelector<HTMLElement>('[data-testid="chief-stream"]');
-      if (
-        !reduced &&
-        streamEl &&
-        typeof streamEl.animate === 'function' &&
-        shift >= 4 &&
-        shift <= 360
-      ) {
-        streamEl.animate(
-          [{ transform: `translateY(${shift}px)` }, { transform: 'translateY(0px)' }],
-          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-        );
-      }
-      lastScrollSnapshotRef.current = {
-        top: vp.scrollTop,
-        max: targetMax,
-        thread: threadKey,
-      };
     }
-  }, [
-    latestUserKey,
-    keyAtSend,
-    sentRowPosition,
-    latestUserPosition,
-    scrollToEnd,
-    reader,
-    chief.threadId,
-    chief.threadTitle,
-  ]);
+  }, [latestUserKey, keyAtSend, sentRowPosition, latestUserPosition, scrollToEnd, reader]);
   const queuedMessages: QueuedMessage[] = allRows.flatMap(({ item }) =>
     item.kind === 'user' && (item.pending === 'queued' || item.pending === 'held')
       ? [

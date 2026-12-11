@@ -92,7 +92,7 @@ export function PhoneTabs({
             width: 'calc((100% - 10px) / 3)',
             transform: `translateX(${activeIndex * 100}%)`,
           }}
-          className="pointer-events-none absolute inset-y-1.25 left-1.25 z-0 rounded-full bg-(--hover-1) transition-transform duration-(--dur-overlay) ease-(--ease-out-strong) motion-reduce:transition-none"
+          className="pointer-events-none absolute inset-y-1.25 left-1.25 z-0 rounded-full bg-(--hover-1) transition-transform duration-(--dur-overlay) ease-(--ease-out-strong)"
         />
         <TabLink search={withPane(null)} current={pane === null}>
           <MessageCircle aria-hidden className={NARROW_ICON_CLS} strokeWidth={1.75} />

@@ -89,7 +89,7 @@ export function TraceChevron({ open }: { open: boolean }) {
       aria-hidden="true"
       data-trace-triangle={open ? 'open' : 'closed'}
       className={cn(
-        'size-4 flex-none text-(--text-secondary) transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+        'size-4 flex-none text-(--text-secondary) transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
         open && 'rotate-90',
       )}
     />

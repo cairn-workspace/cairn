@@ -48,7 +48,7 @@ export function NoticeDetailToggle({
       <ChevronDown
         aria-hidden="true"
         className={cn(
-          'transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+          'transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
           open && 'rotate-180',
         )}
       />

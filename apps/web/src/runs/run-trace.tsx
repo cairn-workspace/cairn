@@ -396,7 +396,7 @@ function CoordinatorScopePicker({
         )}
         <ChevronDown
           aria-hidden="true"
-          className="size-4 flex-none text-content-secondary transition-transform duration-150 group-aria-expanded/button:rotate-180 motion-reduce:transition-none"
+          className="size-4 flex-none text-content-secondary transition-transform duration-150 group-aria-expanded/button:rotate-180"
         />
       </PopoverTrigger>
       <PopoverContent

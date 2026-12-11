@@ -206,7 +206,7 @@ export function SkillsPage() {
             <ChevronRight
               aria-hidden
               className={cn(
-                'size-5 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                'size-5 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
                 archivedOpen && 'rotate-90',
               )}
             />
@@ -256,7 +256,7 @@ export function SkillsPage() {
             <ChevronRight
               aria-hidden
               className={cn(
-                'size-5 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                'size-5 flex-none text-content-secondary transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
                 hostOpen && 'rotate-90',
               )}
             />

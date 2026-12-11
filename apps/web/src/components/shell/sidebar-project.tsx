@@ -352,7 +352,7 @@ export function SidebarProjectGroupHeader({
         <ChevronRight
           aria-hidden
           className={cn(
-            'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+            'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
             expanded && 'rotate-90',
           )}
           strokeWidth={1.75}

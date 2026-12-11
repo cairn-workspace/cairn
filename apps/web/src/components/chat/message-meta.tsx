@@ -17,7 +17,7 @@ const TOOL_CLS =
   'size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground';
 
 const REVEAL_CLS =
-  'opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-hover/message:opacity-100 focus-within:opacity-100 motion-reduce:transition-none';
+  'opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-hover/message:opacity-100 focus-within:opacity-100';
 
 const PLACE_CLS = {
   owner: 'absolute right-full bottom-1 mr-2',

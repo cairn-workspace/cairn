@@ -137,7 +137,7 @@ function CheckBox({ on }: { on: boolean }) {
       aria-hidden
       data-slot="dock-check"
       className={cn(
-        'm-1 grid size-4 place-items-center rounded-sm transition-colors duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+        'm-1 grid size-4 place-items-center rounded-sm transition-colors duration-(--dur-fast) ease-(--ease-out-strong)',
         on
           ? 'bg-primary text-primary-foreground'
           : 'shadow-[inset_0_0_0_1.5px_var(--border-strong)]',
@@ -146,7 +146,7 @@ function CheckBox({ on }: { on: boolean }) {
       <Check
         strokeWidth={1.75}
         className={cn(
-          'size-4 transition-[opacity,transform] duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+          'size-4 transition-[opacity,transform] duration-(--dur-fast) ease-(--ease-out-strong)',
           on ? 'scale-100 opacity-100' : 'scale-50 opacity-0',
         )}
       />

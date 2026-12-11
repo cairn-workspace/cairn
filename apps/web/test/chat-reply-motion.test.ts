@@ -86,7 +86,6 @@ describe('S12 live chat send, reply, typing pill, and quick-reply motion', () =>
   test('renders reply-enter on inner reply bubble while keeping outer chief-reply wrapper transform-free', () => {
     const bubbleSrc = readFileSync(MESSAGE_BUBBLE, 'utf8');
     expect(bubbleSrc).toContain('transition-[opacity]');
-    expect(bubbleSrc).toContain('motion-reduce:transition-none');
     expect(bubbleSrc).not.toContain('transition-all');
 
     const mdHtml = renderWithChat(
