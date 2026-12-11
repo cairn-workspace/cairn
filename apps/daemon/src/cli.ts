@@ -271,6 +271,13 @@ function workerToolTransport(
   };
 }
 
+export interface WorkerConnectorToolDescriptor {
+  name: string;
+  description?: string;
+  inputSchema: Readonly<Record<string, unknown>>;
+  annotations?: Record<string, unknown>;
+}
+
 /** The four core Worker HostTools mounted on the runner-private OAR host-tools bridge. */
 export function createOarHostTools(
   config: DaemonConfig,
@@ -283,6 +290,9 @@ export function createOarHostTools(
     onSessionClosed: () => void;
   },
   machineTools?: MachineToolService,
+  options?: {
+    connectorTools?: readonly WorkerConnectorToolDescriptor[];
+  },
 ): readonly HostToolDefinition[] {
   const transport = workerToolTransport(config, paths);
   const sessionBinding = () => ({ sessionId: worker.sessionId, runEpoch: worker.runEpoch() });
@@ -432,6 +442,21 @@ export function createOarHostTools(
       },
     },
   ];
+  const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
+    name: tool.name,
+    ...(tool.description !== undefined ? { description: tool.description } : {}),
+    inputSchema: tool.inputSchema,
+    ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
+    invoke: async (args) => {
+      const result = await transport.post<{ output: string }>('/api/machine/oar/connectors/call', {
+        ...sessionBinding(),
+        requestId: requestIdOf(args),
+        toolName: tool.name,
+        arguments: args,
+      });
+      return result.output;
+    },
+  }));
   const machineHostTools =
     machineTools === undefined
       ? []
@@ -439,7 +464,7 @@ export function createOarHostTools(
           scopeKey: `browser:worker-${worker.sessionId}`,
           signal: new AbortController().signal,
         });
-  return [...coreTools, ...machineHostTools].map(guard);
+  return [...coreTools, ...connectorTools, ...machineHostTools].map(guard);
 }
 
 export interface ForegroundRunnerOptionsInput {
@@ -538,8 +563,25 @@ export function foregroundRunnerOptions(
         machineOarWorkerCredentialResponseSchema.parse(
           await credentialTransport.post('/api/machine/oar/credential', request),
         ),
-      createTools: (worker, live) =>
-        createOarHostTools(
+      createTools: (async (
+        worker: { cwd: string; sessionId: string; runEpoch: number },
+        live: { runEpoch: () => number; isClosed: () => boolean; onSessionClosed: () => void },
+      ) => {
+        let connectorTools: WorkerConnectorToolDescriptor[] = [];
+        try {
+          const listed = await credentialTransport.post<{
+            tools?: WorkerConnectorToolDescriptor[];
+          }>('/api/machine/oar/connectors', {
+            sessionId: worker.sessionId,
+            runEpoch: live.runEpoch(),
+          });
+          connectorTools = Array.isArray(listed.tools) ? listed.tools : [];
+        } catch {
+          // Best-effort: missing/older server, not enrolled, or transient fetch failure.
+          // Core host tools must still mount.
+          connectorTools = [];
+        }
+        return createOarHostTools(
           input.config,
           input.paths,
           {
@@ -550,7 +592,9 @@ export function foregroundRunnerOptions(
             onSessionClosed: live.onSessionClosed,
           },
           machineTools,
-        ),
+          { connectorTools },
+        );
+      }) as any,
     }),
   };
 }

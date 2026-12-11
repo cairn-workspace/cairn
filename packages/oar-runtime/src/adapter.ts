@@ -964,7 +964,9 @@ export async function runOarWorkerSession(
         },
       };
       const hostTools =
-        bridgeOptions.createTools?.(resolvedInput, live) ?? bridgeOptions.tools ?? [];
+        (await Promise.resolve(bridgeOptions.createTools?.(resolvedInput, live))) ??
+        bridgeOptions.tools ??
+        [];
       hostToolsBridge = await startHostToolsBridge({
         directory: bridgeOptions.directory,
         sessionId: input.sessionId,

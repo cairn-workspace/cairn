@@ -88,7 +88,14 @@ function inputHash(input: unknown): string {
   return createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }
 
-export function connectorToolDefsForTeam(db: Db, teamId: string): RemoteToolDef[] {
+export interface ConnectorToolDescriptor {
+  name: string;
+  description: string;
+  inputSchema: Readonly<Record<string, unknown>>;
+  annotations?: Record<string, unknown>;
+}
+
+export function connectorToolDescriptorsForTeam(db: Db, teamId: string): ConnectorToolDescriptor[] {
   const rows = db
     .select()
     .from(mcpConnector)
@@ -101,7 +108,7 @@ export function connectorToolDefsForTeam(db: Db, teamId: string): RemoteToolDef[
     )
     .orderBy(asc(mcpConnector.slug))
     .all();
-  const defs: RemoteToolDef[] = [];
+  const defs: ConnectorToolDescriptor[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
     const tools = cachedTools(row);
@@ -111,15 +118,30 @@ export function connectorToolDefsForTeam(db: Db, teamId: string): RemoteToolDef[
       if (name.length > CONNECTOR_TOOL_NAME_MAX || seen.has(name)) continue;
       seen.add(name);
       const parameters = sanitizeToolParameters(tool.inputSchema);
+      const inputSchema = (
+        parameters !== undefined && typeof parameters === 'object' && !Array.isArray(parameters)
+          ? (parameters as Record<string, unknown>)
+          : { type: 'object', properties: {} }
+      ) as Readonly<Record<string, unknown>>;
       defs.push({
         name,
-        label: `${row.label}: ${tool.name}`,
         description: tool.description ?? `${row.label} tool ${tool.name}`,
-        ...(parameters === undefined ? {} : { parameters }),
+        inputSchema,
+        ...(tool.annotations !== undefined
+          ? { annotations: tool.annotations as Record<string, unknown> }
+          : {}),
       });
     }
   }
   return defs;
+}
+
+export function connectorToolDefsForTeam(db: Db, teamId: string): RemoteToolDef[] {
+  return connectorToolDescriptorsForTeam(db, teamId).map((def) => ({
+    name: def.name,
+    description: def.description,
+    ...(def.inputSchema === undefined ? {} : { parameters: def.inputSchema }),
+  }));
 }
 
 function journalRow(

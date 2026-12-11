@@ -29,13 +29,16 @@ import {
   publicOAuthFetch,
 } from '../src/services/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const publicDnsLookup: DnsLookupFn = async () => [{ address: '93.184.216.34', family: 4 }];
 
 function world(opts: { untrustedTurn?: boolean; dnsLookupFn?: DnsLookupFn } = {}) {
   const mcp = fakeMcp();
-  const s = bootServer({ mcpFetch: mcp.fetch });
+  const s = bootServer({
+    mcpFetch: mcp.fetch,
+    mcpDnsLookupFn: opts.dnsLookupFn ?? publicDnsLookup,
+  });
   s.db
     .insert(chief)
     .values({ id: 'chief-a', userId: s.user.id, teamId: s.team.id, createdAt: 1 })
@@ -656,6 +659,91 @@ describe('executeConnectorToolCall dispatch', () => {
       expect.objectContaining({ name: 'connector_dup__PING', description: 'first' }),
     ]);
     expect(defs.some((d) => d.name === 'connector_cairn-mail__send')).toBe(true);
+    s.dispose();
+  });
+
+  test('worker gateway route lists connector tools and executes calls through broker without leaking secrets', async () => {
+    const { s, mcp } = world();
+    insertConnector(s);
+    const machineId = insertMachine(s, { name: 'runner-1' });
+    const token = 'machine-token-1';
+    s.db
+      .update((await import('../src/db/schema.js')).machine)
+      .set({ tokenHash: (await import('../src/lib/crypto.js')).sha256Hex(token) })
+      .where(
+        (await import('drizzle-orm')).eq(
+          (await import('../src/db/schema.js')).machine.id,
+          machineId,
+        ),
+      )
+      .run();
+    const sessionId = (await import('../src/lib/ids.js')).newRecordId();
+    const now = (await import('../src/lib/ids.js')).nowMs();
+    s.db
+      .insert((await import('../src/db/schema.js')).session)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+        status: 'active',
+        runEpoch: 1,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+
+    const listRes = await s.app.request('/api/machine/oar/connectors', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, runEpoch: 1 }),
+    });
+    expect(listRes.status).toBe(200);
+    const listed = (await listRes.json()) as {
+      tools: Array<{ name: string; inputSchema: unknown; annotations?: unknown }>;
+    };
+    expect(listed.tools.map((t) => t.name)).toContain('connector_gmail__GMAIL_FETCH');
+    const fetchTool = listed.tools.find((t) => t.name === 'connector_gmail__GMAIL_FETCH');
+    expect(fetchTool?.inputSchema).toMatchObject({ type: 'object' });
+    expect(JSON.stringify(listed)).not.toMatch(
+      /Bearer|sk-[A-Za-z0-9]|api[_-]?key|secretValue|mcp-secret-token/i,
+    );
+
+    const callRes = await s.app.request('/api/machine/oar/connectors/call', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-1',
+        toolName: 'connector_gmail__GMAIL_FETCH',
+        arguments: { max: 5 },
+      }),
+    });
+    expect(callRes.status).toBe(200);
+    const called = (await callRes.json()) as { output: string };
+    expect(called.output).toBe('inbox-ok');
+    expect(mcp.calls).toMatchObject([{ name: 'GMAIL_FETCH', args: { max: 5 } }]);
+    expect(JSON.stringify(called)).not.toMatch(/mcp-secret-token|Bearer\s+mcp-secret-token/i);
+
+    // stale epoch is rejected (b01 session epoch admission)
+    const stale = await s.app.request('/api/machine/oar/connectors/call', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 99,
+        requestId: 'req-2',
+        toolName: 'connector_gmail__GMAIL_FETCH',
+        arguments: {},
+      }),
+    });
+    expect(stale.status).toBe(409);
+
     s.dispose();
   });
 });

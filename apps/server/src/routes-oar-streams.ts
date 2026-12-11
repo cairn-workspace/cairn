@@ -31,11 +31,17 @@ import { chiefThread, machine, session, todo } from './db/schema.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { openSseStream } from './lib/sse-headers.js';
 import { jsonBody } from './routes-helpers.js';
+import { proposalCardId } from './services/action-proposals.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
 import { settleAutomationRun } from './services/automation-pipeline.js';
 import { readQuestion } from './services/chief-question-store.js';
 import { openClaudeSubscription } from './services/claude-subscriptions.js';
+import {
+  connectorToolDescriptorsForTeam,
+  executeConnectorToolCall,
+} from './services/connector-broker.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
+import { connectorSlugs, mcpConnectorDepsOf } from './services/mcp-servers.js';
 import {
   closeOarWorkerCardsForSession,
   forwardOarApproval,
@@ -151,6 +157,17 @@ const oarHostToolAttachmentBodySchema = z.object({
   caption: z.string().max(2000).optional(),
   contentBase64: z.string().min(1),
   threadId: recordId.optional(),
+});
+
+const oarHostToolConnectorListBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
+});
+
+const oarHostToolConnectorCallBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
+  requestId: z.string().min(1).max(256),
+  toolName: z.string().min(1).max(256),
+  arguments: z.record(z.string(), z.unknown()).default({}),
 });
 
 function oarControlPlaneDepsOf(ctx: AppContext) {
@@ -753,6 +770,109 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       throw new HttpError(403, `secret ${body.name} is not granted to this worker`);
     }
     return c.json({ name: body.name, value });
+  });
+
+  app.post('/api/machine/oar/connectors', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolConnectorListBodySchema, await jsonBody(c), 'body');
+    hostToolWorkerSession(ctx, runner, body);
+    const tools = connectorToolDescriptorsForTeam(ctx.db, runner.teamId);
+    return c.json({ tools });
+  });
+
+  app.post('/api/machine/oar/connectors/call', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolConnectorCallBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const metadata = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
+    const linkedTodo = ctx.db
+      .select({ projectId: todo.projectId })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, bound.id), eq(todo.teamId, runner.teamId)))
+      .get();
+    const scopeProjectId = metadata?.projectId ?? linkedTodo?.projectId ?? null;
+    const threadId = bound.parentChiefThreadId ?? bound.id;
+    const brokerDeps = {
+      db: ctx.db,
+      mcp: mcpConnectorDepsOf({
+        db: ctx.db,
+        box: ctx.secretBox,
+        mcpConfigPath: ctx.mcpConfigPath,
+        ...(ctx.mcpFetch !== undefined ? { mcpFetch: ctx.mcpFetch } : {}),
+        mcpOAuthState: ctx.mcpOAuthState,
+        ...(ctx.mcpDnsLookupFn !== undefined ? { dnsLookupFn: ctx.mcpDnsLookupFn } : {}),
+      }),
+      reposDir: ctx.reposDir,
+      hub: ctx.hub,
+      ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+      user: ctx.user,
+      ...(ctx.vapidKeys !== undefined ? { vapidKeys: ctx.vapidKeys } : {}),
+    };
+    const callCtx = {
+      teamId: runner.teamId,
+      threadId,
+      scopeProjectId,
+      untrustedTurn: true,
+      mcpGrant: connectorSlugs(ctx.db, runner.teamId),
+      assertTurnClaim: () => {
+        const fresh = sessionRow(ctx, bound.id);
+        if (
+          !fresh ||
+          fresh.kind !== 'worker' ||
+          fresh.teamId !== runner.teamId ||
+          fresh.machineId !== runner.id
+        ) {
+          throw new HttpError(404, `OAR session ${bound.id} not found`, undefined, {
+            code: 'session_not_found',
+          });
+        }
+        admitOarSessionWrite(fresh, body.runEpoch);
+      },
+    };
+    const args = (body as { arguments?: Record<string, unknown> }).arguments ?? {};
+    const output = await executeConnectorToolCall(brokerDeps, callCtx, body.toolName, args);
+    let pending: { status?: string; proposalId?: string } | null = null;
+    try {
+      pending = JSON.parse(output) as { status?: string; proposalId?: string };
+    } catch {
+      pending = null;
+    }
+    if (pending?.status === 'pending' && typeof pending.proposalId === 'string') {
+      const cardId = proposalCardId(pending.proposalId);
+      for (;;) {
+        const content = readQuestion(ctx.db, threadId, cardId);
+        if (content?.status === 'answered' && content.answers !== null) {
+          const choice = content.answers[0]?.choices?.[0] ?? content.answers[0]?.text ?? 'Decline';
+          const option = content.questions[0]?.options.find(
+            (candidate) => candidate.label === choice,
+          );
+          const approved = option?.decision === 'allow-once' || choice === 'Approve';
+          if (!approved) {
+            return c.json({
+              output: JSON.stringify({ status: 'declined', proposalId: pending.proposalId }),
+            });
+          }
+          const retried = await executeConnectorToolCall(brokerDeps, callCtx, body.toolName, args);
+          return c.json({ output: retried });
+        }
+        if (content?.status === 'cancelled') {
+          return c.json({
+            output: JSON.stringify({ status: 'cancelled', proposalId: pending.proposalId }),
+          });
+        }
+        const row = sessionRow(ctx, bound.id);
+        if (
+          !row ||
+          isEndedOarSessionStatus(row.status) ||
+          row.status === 'stopping' ||
+          row.status === 'disposed'
+        ) {
+          throw new HttpError(409, 'session closed', undefined, { code: 'session_closed' });
+        }
+        await sleep(400);
+      }
+    }
+    return c.json({ output });
   });
 
   app.post('/api/machine/oar/credential', async (c) => {
