@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
-  agentMemory,
   build as buildTable,
   chiefMessage,
   chiefThread,
