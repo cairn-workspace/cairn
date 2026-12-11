@@ -3,6 +3,8 @@ import type {
   ProviderRecord,
   RouteUse,
   RoutingConnection,
+  RuleFix,
+  RuleIssue,
   TeamRoutingSettings,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -130,20 +132,49 @@ function targetOfRule(
   );
 }
 
-export type RuleFixTarget =
-  | { kind: 'issue'; use: RouteUse }
-  | { kind: 'provider'; item?: string }
+/** What 修复 does for a rule that cannot run, the same wherever the rule shows. */
+export type RuleRepair =
+  | { kind: 'apply'; use: RouteUse; fix: RuleFix }
+  | { kind: 'provider'; item?: string; name?: string }
+  | { kind: 'machines' }
   | { kind: 'project'; projectId: string };
 
-// A rule is broken when the server lists an issue for it, its target is unavailable, or the provider it names is gone.
+function ruleModel(settings: TeamRoutingSettings, use: RouteUse) {
+  const rule = settings.rules.find((r) => r.use === use);
+  const fallback = rule === undefined && use === 'session' ? settings.sessionDefault : undefined;
+  const provider = rule?.provider ?? fallback?.provider ?? null;
+  const modelId = rule?.modelId ?? fallback?.modelId ?? null;
+  return provider === null || modelId === null ? null : { rule, provider, modelId };
+}
+
+// A server-listed issue applies its suggested change; without one, 修复 opens the place that fixes the reason.
+export function issueRepair(
+  issue: RuleIssue,
+  settings: TeamRoutingSettings,
+  targets: readonly RoutingTargetRow[],
+  options: readonly ModelOption[],
+): RuleRepair {
+  if (issue.suggested !== null) return { kind: 'apply', use: issue.use, fix: issue.suggested };
+  if (issue.reason === 'runtime-disabled' || issue.reason === 'machine-unusable') {
+    return { kind: 'machines' };
+  }
+  const model = ruleModel(settings, issue.use);
+  const target =
+    issue.reason === 'provider-no-key' && issue.provider !== undefined && model !== null
+      ? targetOfRule(issue.provider, model.modelId, targets, options)
+      : undefined;
+  return target === undefined
+    ? { kind: 'provider' }
+    : { kind: 'provider', item: target.id, name: target.name };
+}
+
+// Without a server issue, a rule is broken when its target is unavailable or the provider it names is gone.
 function ruleState(
   provider: string,
   target: RoutingTargetRow | undefined,
-  issueUse: RouteUse | null,
-): { broken: boolean; fix?: RuleFixTarget } {
-  if (issueUse !== null) return { broken: true, fix: { kind: 'issue', use: issueUse } };
+): { broken: boolean; fix?: RuleRepair } {
   if (target?.unavailable === true)
-    return { broken: true, fix: { kind: 'provider', item: target.id } };
+    return { broken: true, fix: { kind: 'provider', item: target.id, name: target.name } };
   if (target === undefined && SUBSCRIPTION_TARGETS[provider] === undefined)
     return { broken: true, fix: { kind: 'provider' } };
   return { broken: false };
@@ -157,7 +188,9 @@ function modelName(provider: string, modelId: string, options: readonly ModelOpt
   );
 }
 
-export type RuleGraphNode = RoutingSourceGroup['nodes'][number] & { repair?: RuleFixTarget };
+export type RuleGraphNode = Omit<RoutingSourceGroup['nodes'][number], 'fix'> & {
+  repair?: RuleRepair;
+};
 
 export function ruleGraphGroups(
   settings: TeamRoutingSettings,
@@ -173,7 +206,7 @@ export function ruleGraphGroups(
 ): { label: string; nodes: RuleGraphNode[] }[] {
   const projects = projectChoices.map(({ id, projectId, name, choice }) => {
     const target = targetOfRule(choice.provider, choice.modelId, targets, options);
-    const state = ruleState(choice.provider, target, null);
+    const state = ruleState(choice.provider, target);
     return {
       id: `project:${id}`,
       name,
@@ -185,15 +218,16 @@ export function ruleGraphGroups(
   });
   const agents: RuleGraphNode[] = [];
   for (const use of GRAPH_USES) {
-    const rule = settings.rules.find((r) => r.use === use);
-    const fallback = rule === undefined && use === 'session' ? settings.sessionDefault : undefined;
-    const provider = rule?.provider ?? fallback?.provider ?? null;
-    const modelId = rule?.modelId ?? fallback?.modelId ?? null;
-    if (provider === null || modelId === null) continue;
+    const model = ruleModel(settings, use);
+    if (model === null) continue;
+    const { rule, provider, modelId } = model;
     const target = targetOfRule(provider, modelId, targets, options);
     const name = modelName(provider, modelId, options);
-    const issue = settings.ruleIssues?.some((item) => item.use === use) === true ? use : null;
-    const state = ruleState(provider, target, issue);
+    const issue = settings.ruleIssues?.find((item) => item.use === use);
+    const state =
+      issue === undefined
+        ? ruleState(provider, target)
+        : { broken: true, fix: issueRepair(issue, settings, targets, options) };
     agents.push({
       id: use,
       name: t(ROUTE_USE_LABELS[use]),

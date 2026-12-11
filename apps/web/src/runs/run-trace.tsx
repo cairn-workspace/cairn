@@ -39,7 +39,6 @@ import { IconTooltip } from '../components/icon-tooltip.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
-import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
@@ -252,6 +251,9 @@ function useScopeEntries(): { general: ScopeEntry; projects: ScopeEntry[] } {
   };
 }
 
+// The failed runs already carry the red; the count beside a scope is a plain ink-2 label.
+const ANOMALY_COUNT_CLS = 'flex-none text-caption tabular-nums text-content-secondary';
+
 function ScopeIcon({ entry, className = 'size-4' }: { entry: ScopeEntry; className?: string }) {
   if (entry.projectId === null) {
     return <BrandGlyph className={cn('flex-none text-sidebar-ink', className)} />;
@@ -307,13 +309,9 @@ function ScopePickerList({
           <ScopeIcon entry={entry} className={cn('size-4', selected && 'text-foreground')} />
           <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
           {entry.count > 0 && (
-            <Badge
-              variant="destructive"
-              aria-label={t('{n} 条出问题', { n: entry.count })}
-              className="h-5 flex-none rounded-(--cds-radius-md) px-1.5 text-caption font-medium tabular-nums"
-            >
+            <span data-slot="run-trace-anomaly-count" className={ANOMALY_COUNT_CLS}>
               {t('异常 {n}', { n: entry.count })}
-            </Badge>
+            </span>
           )}
           <span aria-hidden="true" className="flex size-4 flex-none items-center justify-center">
             {selected && <Check className="size-4 text-foreground" />}
@@ -402,12 +400,9 @@ function CoordinatorScopePicker({
         <ScopeIcon entry={active} className="size-3.5" />
         <span className="truncate">{active.name}</span>
         {active.count > 0 && (
-          <Badge
-            variant="destructive"
-            className="h-5 flex-none rounded-(--cds-radius-md) px-1.5 text-caption font-medium tabular-nums"
-          >
+          <span data-slot="run-trace-anomaly-count" className={ANOMALY_COUNT_CLS}>
             {t('异常 {n}', { n: active.count })}
-          </Badge>
+          </span>
         )}
         <ChevronDown
           aria-hidden="true"

@@ -3,7 +3,7 @@ import type {
   ProjectModelOverrides,
   RouteUse,
   RoutingRuleRecord,
-  RuleFix,
+  RuleIssue,
   TeamRoutingSettings,
   ThinkingLevel,
   TopModel,
@@ -11,11 +11,10 @@ import type {
 import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
-import { ApiError } from '../api/client.js';
 import { useFrequentModels, useFrequentModelsMutations } from '../api/frequent-models.js';
 import { useApiMutations, useMachines, useModelSources, useProjects } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
-import { ROUTE_USE_LABELS } from '../api/model-routing.js';
+import { ROUTE_USE_LABELS, type RuleRepair } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings, useRoutingSettingsMutations } from '../api/routing-settings.js';
 import { InfoTip } from '../components/info-tip.js';
@@ -33,6 +32,7 @@ import { useI18n } from '../i18n/provider.js';
 import { FrequentModelsCard } from './frequent-models-card.js';
 import { COORDINATOR_ROUTE_ANCHOR } from './hrefs.js';
 import { RuleIssueNotices } from './rule-issue-notices.js';
+import type { useRuleFix } from './rule-repair.js';
 import { ThinkingLevelSelect } from './thinking-level-select.js';
 
 const AGENT_USES: readonly RouteUse[] = ['coordinator'];
@@ -278,7 +278,13 @@ function ProjectOverrides({ options }: { options: ModelOption[] }) {
   );
 }
 
-export function ModelRulesSection() {
+export function ModelRulesSection({
+  repairOf,
+  fixer,
+}: {
+  repairOf: (issue: RuleIssue) => RuleRepair;
+  fixer: ReturnType<typeof useRuleFix>;
+}) {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
@@ -342,22 +348,6 @@ export function ModelRulesSection() {
       );
     };
   const agentUses = AGENT_USES;
-  const fixing = mutations.fixRule.isPending ? (mutations.fixRule.variables?.use ?? null) : null;
-  const fix = (use: RouteUse, body: RuleFix) => {
-    if (!live) return;
-    mutations.fixRule.mutate(
-      { use, fix: body },
-      {
-        onError: (error) =>
-          toastError(
-            error instanceof ApiError && error.status === 409
-              ? t('这条规则刚被修改，已重新读取，请再次确认。')
-              : t('修复失败，请重试。'),
-            error,
-          ),
-      },
-    );
-  };
   return (
     <QueryBoundary
       query={live ? settingsQ : undefined}
@@ -371,9 +361,8 @@ export function ModelRulesSection() {
           issues={settings.ruleIssues ?? []}
           options={options}
           machineName={(id) => machineRows.find((m) => m.id === id)?.name ?? id}
-          editableUses={new Set<RouteUse>(['session', ...agentUses])}
-          pendingUse={fixing}
-          onFix={fix}
+          repairOf={repairOf}
+          fixer={fixer}
         />
         <SettingsCard>
           {agentUses.map((use) => (

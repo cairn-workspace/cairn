@@ -101,7 +101,7 @@ test('the model menu groups by runtime and greys nothing, not for the Coordinato
   ).not.toHaveAttribute('data-disabled', '');
 });
 
-test('rules that cannot run say why, preview what the fix changes, and offer no fix without a default', async ({
+test('rules that cannot run say why, say what 修复 does, and every one offers it', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=routing-rule-issues&tab=routing');
@@ -112,9 +112,9 @@ test('rules that cannot run say why, preview what the fix changes, and offer no 
   await expect(session).toContainText('并清空首选执行机、思考强度。');
   await expect(session.getByTestId('routing-rule-fix-session')).toBeVisible();
   const review = issues.getByTestId('routing-rule-issue-review');
-  await expect(review).toContainText('评审：');
-  await expect(review).toContainText('这个用途没有能自动换上的模型。');
-  await expect(review.getByRole('button')).toHaveCount(0);
+  await expect(review).toContainText('评审：服务商 R3 网关 没有 API key');
+  await expect(review).toContainText('修复会打开 R3 网关，在那里填上 API key。');
+  await expect(review.getByRole('link', { name: '修复 评审' })).toBeVisible();
 });
 
 const FIX = {

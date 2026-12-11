@@ -65,18 +65,33 @@ test('routing graph: a rule kept from the old pi runtime is drawn to the provide
   ).toHaveCount(1);
 });
 
-test('routing graph: a broken rule says so once and leads to its fix', async ({ page }) => {
+test('a rule that cannot run: one red glyph and the same 修复 in the list and the graph', async ({
+  page,
+}) => {
   await page.goto('/app/settings/routing?scenario=routing-rule-issues&tab=routing');
   const settings = settingsDialog(page);
-  const session = settings.locator('[data-routing-source="session"]');
-  await expect(session).toHaveAttribute('data-broken', '');
   const red = await destructiveInk(page);
-  const name = session.getByText('任务', { exact: true });
-  expect(await name.evaluate((node) => getComputedStyle(node).color)).not.toBe(red);
-  const fix = session.getByRole('link', { name: /修复/ });
-  await expect(fix).toBeVisible();
-  await fix.click();
-  await expect(settings.getByTestId('routing-rule-issue-session')).toBeInViewport();
+  const listed = settings.getByTestId('routing-rule-issues').locator('[data-reason]');
+  await expect(listed).toHaveCount(2);
+  for (const use of ['session', 'review'] as const) {
+    const row = settings.getByTestId(`routing-rule-issue-${use}`);
+    const node = settings.locator(`[data-routing-source="${use}"]`);
+    await expect(node).toHaveAttribute('data-broken', '');
+    const ink = (glyph: import('@playwright/test').Locator) =>
+      glyph.evaluate((svg) => getComputedStyle(svg).color);
+    expect(await ink(row.locator('svg').first())).toBe(red);
+    expect(await ink(node.getByRole('img', { name: '不可用' }))).toBe(red);
+    expect(await ink(node.getByText(use === 'session' ? '任务' : '评审', { exact: true }))).not.toBe(red);
+    const inList = row.getByTestId(`routing-rule-fix-${use}`);
+    const inGraph = node.getByTestId(`routing-graph-fix-${use}`);
+    await expect(inList).toHaveText('修复');
+    await expect(inGraph).toHaveText('修复');
+    expect(await inGraph.getAttribute('data-repair')).toBe(await inList.getAttribute('data-repair'));
+    expect(await inGraph.getAttribute('href')).toBe(await inList.getAttribute('href'));
+  }
+  await settings.getByTestId('routing-graph-fix-review').click();
+  await expect(page).toHaveURL(/[?&]item=provider%3A/);
+  await expect(settings.getByTestId('routing-rule-issues')).toHaveCount(0);
 });
 
 test('machines: the opened machine is marked with the selection capsule, not a square focus box', async ({

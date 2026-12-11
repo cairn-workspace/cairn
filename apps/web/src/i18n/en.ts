@@ -87,7 +87,6 @@ export const EN: Record<string, string> = {
   缓存写: 'Cache write',
   你发的: 'Sent by you',
   '第 {n} 轮': 'Turn {n}',
-  '{n} 条出问题': '{n#1 problem|# problems}',
   '第 {step} 步': 'Step {step}',
   '输入 {input} · 输出 {output} · 缓存读 {cacheRead} · 缓存写 {cacheWrite}':
     'input {input} · output {output} · cache read {cacheRead} · cache write {cacheWrite}',
@@ -1808,7 +1807,6 @@ export const EN: Record<string, string> = {
   '{window} 剩余': '{window} left',
   未上报: 'not reported',
   不可用: 'Unavailable',
-  用途: 'Uses',
   连接: 'Connections',
   模型路由: 'Model routing',
   正在加载路由图: 'Loading routing graph',
@@ -1893,9 +1891,11 @@ export const EN: Record<string, string> = {
   '服务商 {provider} 没有 API key': 'Provider {provider} has no API key',
   '修复后改用 {target}。': 'Fix switches it to {target}.',
   '修复后改用 {target}，并清空{resets}。': 'Fix switches it to {target} and clears {resets}.',
-  '没有能自动换上的模型，在下面给它选一个能用的。':
-    'No model can replace it automatically; pick a working one below.',
-  '这个用途没有能自动换上的模型。': 'No model can replace this one automatically.',
+  '修复会打开执行机，在一台上启用 {runtime}。':
+    'Fix opens Runners; turn on {runtime} on one of them.',
+  '修复会打开执行机，换一台能用的。': 'Fix opens Runners; pick one that works.',
+  '修复会打开 {provider}，在那里填上 API key。': 'Fix opens {provider}; add its API key there.',
+  '修复会打开服务商，重新添加它或换一个。': 'Fix opens Providers; add it again or pick another.',
   执行机要求: 'Runner requirements',
   修复: 'Fix',
   '修复 {use}': 'Fix {use}',

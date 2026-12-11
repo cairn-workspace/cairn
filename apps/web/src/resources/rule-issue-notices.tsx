@@ -1,16 +1,15 @@
 import {
   MODEL_SOURCE_RUNTIME_LABELS,
   ROUTE_USES,
-  type RouteUse,
   type RuleFix,
   type RuleIssue,
 } from '@cairn/shared';
 import { TriangleAlert } from 'lucide-react';
-import { ROUTE_USE_LABELS } from '../api/model-routing.js';
+import { ROUTE_USE_LABELS, type RuleRepair } from '../api/model-routing.js';
 import { SettingsCard, SettingsSection } from '../components/settings-list.js';
-import { Button } from '../components/ui/button.js';
 import type { ModelOption } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { RuleRepairButton, type useRuleFix } from './rule-repair.js';
 
 const RESET_LABELS = {
   machineId: '首选执行机',
@@ -27,22 +26,20 @@ export function RuleIssueNotices({
   issues,
   options,
   machineName,
-  editableUses,
-  pendingUse,
-  onFix,
+  repairOf,
+  fixer,
 }: {
   issues: readonly RuleIssue[];
   options: readonly ModelOption[];
   machineName: (id: string) => string;
-  editableUses: ReadonlySet<RouteUse>;
-  pendingUse: RouteUse | null;
-  onFix: (use: RouteUse, fix: RuleFix) => void;
+  repairOf: (issue: RuleIssue) => RuleRepair;
+  fixer: ReturnType<typeof useRuleFix>;
 }) {
   const { t } = useI18n();
   if (issues.length === 0) return null;
   const providerLabel = (provider: string) =>
     options.find((o) => o.provider === provider)?.providerLabel ?? provider;
-  const problem = (issue: RuleIssue) => {
+  const problem = (issue: RuleIssue, repair: RuleRepair) => {
     switch (issue.reason) {
       case 'runtime-disabled':
         return t('没有执行机启用 {runtime}', {
@@ -56,16 +53,27 @@ export function RuleIssueNotices({
         return t('服务商 {provider} 已不存在', { provider: providerLabel(issue.provider ?? '') });
       case 'provider-no-key':
         return t('服务商 {provider} 没有 API key', {
-          provider: providerLabel(issue.provider ?? ''),
+          provider:
+            repair.kind === 'provider' && repair.name !== undefined
+              ? repair.name
+              : providerLabel(issue.provider ?? ''),
         });
     }
   };
-  const remedy = (issue: RuleIssue) => {
+  const remedy = (issue: RuleIssue, repair: RuleRepair) => {
     const fix = issue.suggested;
-    if (fix === null) {
-      return editableUses.has(issue.use)
-        ? t('没有能自动换上的模型，在下面给它选一个能用的。')
-        : t('这个用途没有能自动换上的模型。');
+    if (fix === null || repair.kind !== 'apply') {
+      if (repair.kind === 'machines') {
+        return issue.reason === 'runtime-disabled'
+          ? t('修复会打开执行机，在一台上启用 {runtime}。', {
+              runtime:
+                issue.runtime === undefined ? '' : MODEL_SOURCE_RUNTIME_LABELS[issue.runtime],
+            })
+          : t('修复会打开执行机，换一台能用的。');
+      }
+      return repair.kind === 'provider' && repair.name !== undefined
+        ? t('修复会打开 {provider}，在那里填上 API key。', { provider: repair.name })
+        : t('修复会打开服务商，重新添加它或换一个。');
     }
     const option = optionFor(options, fix.provider, fix.modelId);
     const target = `${option?.modelName ?? fix.modelId} · ${option?.providerLabel ?? providerLabel(fix.provider)}`;
@@ -81,41 +89,35 @@ export function RuleIssueNotices({
     <SettingsSection testId="routing-rule-issues" title={t('需要处理的规则')}>
       <SettingsCard>
         {ordered.map((issue) => {
-          const fix = issue.suggested;
+          const repair = repairOf(issue);
           const use = t(ROUTE_USE_LABELS[issue.use]);
           return (
             <div
               key={issue.use}
-              id={`rule-issue-${issue.use}`}
               data-testid={`routing-rule-issue-${issue.use}`}
               data-reason={issue.reason}
               className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 px-4 py-3 max-sm:grid-cols-[auto_1fr]"
             >
               <TriangleAlert
                 aria-hidden
-                className="size-5 flex-none self-start text-(--waiting-ink) max-sm:size-4 max-sm:mt-0.5"
+                className="size-5 flex-none self-start text-destructive max-sm:size-4 max-sm:mt-0.5"
               />
               <div className="min-w-0 flex-1">
                 <div className="text-ui font-medium text-pretty break-keep text-foreground max-sm:text-ui">
-                  {t('{use}：{problem}', { use, problem: problem(issue) })}
+                  {t('{use}：{problem}', { use, problem: problem(issue, repair) })}
                 </div>
                 <div className="mt-0.5 text-ui text-pretty break-keep text-content-secondary">
-                  {remedy(issue)}
+                  {remedy(issue, repair)}
                 </div>
               </div>
-              {fix !== null && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid={`routing-rule-fix-${issue.use}`}
-                  aria-label={t('修复 {use}', { use })}
-                  disabled={pendingUse !== null}
-                  className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-2 max-sm:col-start-2 max-sm:mt-2 max-sm:justify-self-start"
-                  onClick={() => onFix(issue.use, fix)}
-                >
-                  {t('修复')}
-                </Button>
-              )}
+              <RuleRepairButton
+                repair={repair}
+                label={use}
+                size="sm"
+                fixer={fixer}
+                testId={`routing-rule-fix-${issue.use}`}
+                className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-2 max-sm:col-start-2 max-sm:mt-2 max-sm:justify-self-start"
+              />
             </div>
           );
         })}

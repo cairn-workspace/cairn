@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { ChevronRight, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import {
   type ComponentType,
   Fragment,
@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link, type To } from 'react-router';
 import { useI18n } from '../../i18n/provider.js';
 import { SETTINGS_SECTION_TITLE_CLS } from '../settings-list.js';
 
@@ -19,8 +18,8 @@ export interface RoutingSource {
   tag?: string;
   target?: string;
   broken?: boolean;
-  /** Where a broken rule gets fixed: its notice, its provider or its project. */
-  fix?: To;
+  /** The 修复 control a broken rule shows in place of its tag. */
+  fix?: ReactNode;
   lead?: ReactNode;
 }
 
@@ -191,13 +190,7 @@ export function RoutingGraph({
                         {node.name}
                       </span>
                       {node.broken === true && node.fix !== undefined ? (
-                        <Link
-                          to={node.fix}
-                          className="ml-auto flex flex-none items-center gap-0.5 rounded-(--radius-control) text-caption text-content-secondary no-underline hover:text-foreground"
-                        >
-                          {t('修复')}
-                          <ChevronRight aria-hidden className="size-3.5" />
-                        </Link>
+                        <span className="ml-auto flex flex-none">{node.fix}</span>
                       ) : (
                         node.tag != null && (
                           <span className="ml-auto min-w-0 truncate text-caption text-content-secondary max-sm:hidden">

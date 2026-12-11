@@ -58,7 +58,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 ## Trace & Live run
 
-- Run log (RunTraceDialog / RunTraceView in RouteDialog, trigger ScrollText, C27) holds full step execution (DurationStrip, StepText, TraceGroup, TraceRows, WorkTrace, Export JSON). A failure is red once per region: the run row's ✕ (its status word sits in the ink-2 meta line, no chip) and the DurationStrip segment; the detail head's status, step verbs, the inspector state and the error block stay ink-2 or foreground.
+- Run log (RunTraceDialog / RunTraceView in RouteDialog, trigger ScrollText, C27) holds full step execution (DurationStrip, StepText, TraceGroup, TraceRows, WorkTrace, Export JSON). A failure is red once per region: the run row's ✕ (its status word sits in the ink-2 meta line, no chip) and the DurationStrip segment; the scope picker's 异常 n count, the detail head's status, step verbs, the inspector state and the error block stay ink-2 or foreground.
 - Code block (detail/chat-markdown.tsx): 展开 opens an L (640px) DialogShell with the 18px title and copy as the header's icon action (C27); the code sits straight on the dialog face, no inner frame and no 完成 foot (Escape, ✕ or the backdrop close it).
 - Tool calls stay out of chat rows (C26); tool activity only shows in task threads (TraceGroupSummary, components/chat/trace-parts.tsx, 36px hairline rows on 12px --cds-radius-xl cards).
 - While Coordinator works, a bare typing-dot row / LiveRow variant="chief" shows status and elapsed time after 5s; --chat-end-space (32px pb-8) in FadeScrollerViewport keeps space above the composer. Replies arrive whole without token streaming (owner decision 2026-12-01).

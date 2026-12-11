@@ -308,4 +308,15 @@ for (const [surface, url] of [
     expect(await redMarks(page, '[data-testid="run-trace-inspector"]')).toBe(0);
     expect(await redMarks(page, '[data-testid="run-trace-overview"]')).toBeGreaterThanOrEqual(1);
   });
+
+  test(`the scope picker counts problems without a second red (${surface})`, async ({ page }) => {
+    await page.goto(url);
+    const scope = page.getByTestId('run-trace-scope');
+    await expect(scope).toContainText(/异常 \d+/);
+    expect(await redMarks(page, '[data-testid="run-trace-scope"]')).toBe(0);
+    await scope.click();
+    const rail = page.getByTestId('run-trace-rail');
+    await expect(rail).toContainText(/异常 \d+/);
+    expect(await redMarks(page, '[data-testid="run-trace-rail"]')).toBe(0);
+  });
 }

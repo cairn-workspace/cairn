@@ -1,6 +1,6 @@
 import type { RouteUse, TeamRoutingSettings } from '@cairn/shared';
 import type { ReactNode } from 'react';
-import { Navigate, type To, useLocation, useSearchParams } from 'react-router';
+import { Navigate, useLocation, useSearchParams } from 'react-router';
 import {
   toAntigravityAccount,
   useAntigravitySubscriptions,
@@ -11,8 +11,8 @@ import { toDevinAccount, useDevinSubscriptions } from '../api/devin-subscription
 import { useModelSources, useProjects, useProviders } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import {
+  issueRepair,
   type ModelRouting,
-  type RuleFixTarget,
   routingTargets,
   ruleGraphGroups,
   useModelRouting,
@@ -34,6 +34,7 @@ import { MODEL_ROUTING_HREF } from './hrefs.js';
 import { providerMark } from './provider-editors.js';
 import { ProvidersSection } from './providers-page.js';
 import { ModelRulesSection } from './routing-settings-page.js';
+import { RuleRepairButton, useRuleFix } from './rule-repair.js';
 
 export type ModelRoutingTab = 'providers' | 'routing';
 
@@ -147,21 +148,25 @@ function RoutingContent() {
         ] as const,
     ),
   ]);
-  const fixHref = (repair: RuleFixTarget): To => {
-    if (repair.kind === 'project') return `/app/project/${repair.projectId}/settings`;
-    const params = new URLSearchParams(searchParams);
-    if (repair.kind === 'issue') return { search: `?${params}`, hash: `rule-issue-${repair.use}` };
-    params.delete('tab');
-    if (repair.item === undefined) params.delete('item');
-    else params.set('item', repair.item);
-    return { search: `?${params}` };
-  };
+  const fixer = useRuleFix();
   const groups = ruleGraphGroups(settings, targets, options, t, projectChoices).map((group) => ({
     ...group,
     nodes: group.nodes.map(({ repair, ...node }) => ({
       ...node,
       lead: leads.get(node.id),
-      ...(repair === undefined ? {} : { fix: fixHref(repair) }),
+      ...(repair === undefined
+        ? {}
+        : {
+            fix: (
+              <RuleRepairButton
+                repair={repair}
+                label={node.name}
+                size="xs"
+                fixer={fixer}
+                testId={`routing-graph-fix-${node.id}`}
+              />
+            ),
+          }),
     })),
   }));
 
@@ -208,7 +213,10 @@ function RoutingContent() {
           <ProvidersSection />
         ) : (
           <div className="flex min-w-0 flex-col gap-8">
-            <ModelRulesSection />
+            <ModelRulesSection
+              repairOf={(issue) => issueRepair(issue, settings, targets, options)}
+              fixer={fixer}
+            />
             <QueryBoundary
               query={live ? routingQ : undefined}
               isEmpty={live && routingQ.data === undefined}
