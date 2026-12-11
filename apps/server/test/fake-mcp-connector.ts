@@ -91,6 +91,7 @@ export function insertConnector(
   opts: {
     slug?: string;
     status?: McpConnectorStatus;
+    url?: string;
     toolsJson?: McpConnectorTool[] | null;
     toolCount?: number | null;
     checkedAt?: number | null;
@@ -104,7 +105,7 @@ export function insertConnector(
       teamId: s.team.id,
       slug: opts.slug ?? 'gmail',
       label: 'Gmail',
-      url: 'https://mcp.test/s/sess-1',
+      url: opts.url ?? 'https://mcp.test/s/sess-1',
       headerNames: [],
       authKind: 'none',
       status: opts.status ?? 'connected',

@@ -22,7 +22,12 @@ import {
   OFFICIAL_SAAS_MCP_ENDPOINTS,
   sanitizeBrokerText,
 } from '../src/services/connector-broker.js';
-import { newMcpOAuthState } from '../src/services/mcp-servers.js';
+import { createBrokerFetch } from '../src/services/connector-url-safety.js';
+import {
+  mcpConnectorDepsOf,
+  newMcpOAuthState,
+  publicOAuthFetch,
+} from '../src/services/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, type TestServer } from './helpers.js';
 
@@ -382,6 +387,66 @@ describe('executeConnectorToolCall validation', () => {
     s.dispose();
   });
 
+  test.each(['https://127.0.0.1:8443/mcp', 'https://[::1]/mcp', 'https://evil.localhost/mcp'])(
+    'refuses the loopback connector url %s before dispatching',
+    async (url) => {
+      const { s, mcp, deps, ctx } = world();
+      insertConnector(s, { url });
+      await expectHttpError(
+        () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', {}),
+        403,
+        /blocked private or metadata host/,
+      );
+      expect(mcp.calls).toHaveLength(0);
+      s.dispose();
+    },
+  );
+
+  test('rejects an input schema that is not a JSON Schema object or boolean', async () => {
+    const { s, mcp, deps, ctx } = world();
+    insertConnector(s, {
+      toolsJson: [
+        {
+          name: 'GMAIL_FETCH',
+          description: 'read mail',
+          inputSchema: [],
+        },
+      ],
+    });
+    await expectHttpError(
+      () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', {}),
+      400,
+      /schema/,
+    );
+    expect(mcp.calls).toHaveLength(0);
+    expect(journalRows(s).filter((row) => row.kind === 'error')).toHaveLength(1);
+    s.dispose();
+  });
+
+  test('turns a schema the validator cannot compile into a 400 with an error journal', async () => {
+    const { s, mcp, deps, ctx } = world();
+    insertConnector(s, {
+      toolsJson: [
+        {
+          name: 'GMAIL_FETCH',
+          description: 'read mail',
+          inputSchema: {
+            type: 'object',
+            properties: { q: { $ref: '#/$defs/missing' } },
+          },
+        },
+      ],
+    });
+    await expectHttpError(
+      () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', { q: 42 }),
+      400,
+      /schema/,
+    );
+    expect(mcp.calls).toHaveLength(0);
+    expect(journalRows(s).filter((row) => row.kind === 'error')).toHaveLength(1);
+    s.dispose();
+  });
+
   test('validates $ref/$defs input schemas instead of ignoring the reference', async () => {
     const { s, mcp, deps, ctx } = world();
     insertConnector(s, {
@@ -648,6 +713,64 @@ describe('P1-3 Dual-Mode Zero-Credential SaaS Token Broker', () => {
     expect(sanitizeBrokerText(`Authorization: Bearer ${secretToken}`, [secretToken])).not.toContain(
       secretToken,
     );
+    s.dispose();
+  });
+
+  test('a caller-supplied fetch does not by itself permit private targets', async () => {
+    let calls = 0;
+    const brokerFetch = createBrokerFetch({
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response('ok');
+      },
+    });
+    await expect(brokerFetch('https://10.0.0.5/mcp')).rejects.toBeInstanceOf(HttpError);
+    await expect(brokerFetch('http://169.254.169.254/latest/meta-data')).rejects.toBeInstanceOf(
+      HttpError,
+    );
+    expect(calls).toBe(0);
+  });
+
+  test('production connector deps use the connect-validated public fetch by default', () => {
+    const { s } = world();
+    const deps = mcpConnectorDepsOf({ db: s.db, box: s.secretBox });
+    expect(deps.fetch).toBe(publicOAuthFetch);
+    expect(deps.oauthFetch).toBe(publicOAuthFetch);
+    s.dispose();
+  });
+
+  test('forwards a Request method and body through the token broker', async () => {
+    const { s } = world();
+    const secretToken = 'lin_api_secret_request_body';
+    const cipher = s.secretBox.seal(secretToken);
+    let captured: { method: string; body: string; auth: string | null } | null = null;
+
+    const brokerFetch = createTokenBrokerFetch({
+      secretSource: { kind: 'sealed', box: s.secretBox, cipher },
+      dnsLookupFn: publicDns,
+      fetchImpl: async (input, init) => {
+        const request = new Request(input, init);
+        captured = {
+          method: request.method,
+          body: await request.text(),
+          auth: request.headers.get('authorization'),
+        };
+        return new Response('ok');
+      },
+    });
+
+    const res = await brokerFetch(
+      new Request(OFFICIAL_SAAS_MCP_ENDPOINTS.linear, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer spoofed_caller_token',
+          'content-type': 'application/json',
+        },
+        body: '{"q":1}',
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(captured).toEqual({ method: 'POST', body: '{"q":1}', auth: `Bearer ${secretToken}` });
     s.dispose();
   });
 

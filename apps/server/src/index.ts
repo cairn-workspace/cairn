@@ -461,7 +461,7 @@ void hydrateMissingConnectorTools({
   db,
   box: secretBox,
   mcpConfigPath: config.mcpConfigPath,
-  fetch: globalThis.fetch,
+  fetch: publicOAuthFetch,
   oauthFetch: publicOAuthFetch,
   oauthState: mcpOAuthState,
   githubFetch,

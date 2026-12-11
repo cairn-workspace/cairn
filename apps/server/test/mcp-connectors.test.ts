@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { githubConnection, mcpConnector } from '../src/db/schema.js';
+import type { DnsLookupFn } from '../src/services/connector-url-safety.js';
 import {
   adoptGithubConnectorGrants,
   pollGithubConnectorDevice,
@@ -60,6 +61,8 @@ function fakeMcp(
   return { fetch: mcpFetch, seen };
 }
 
+const publicDnsLookup: DnsLookupFn = async () => [{ address: '93.184.216.34', family: 4 }];
+
 function boot(
   fetch: typeof globalThis.fetch,
   claudeJson?: unknown,
@@ -71,6 +74,7 @@ function boot(
   if (claudeJson !== undefined) writeFileSync(mcpConfigPath, JSON.stringify(claudeJson));
   const s = bootServer({
     mcpFetch: fetch,
+    mcpDnsLookupFn: publicDnsLookup,
     mcpConfigPath,
     ...(githubApp !== undefined ? { mcpGithubApp: githubApp } : {}),
     ...(githubFetch !== undefined ? { githubFetch } : {}),
@@ -86,6 +90,7 @@ function boot(
     oauthState: s.mcpOAuthState,
     githubFetch,
     oauthClient: null,
+    dnsLookupFn: publicDnsLookup,
     ...(githubApp !== undefined ? { githubApp } : {}),
   };
   return { s, base, deps };
@@ -120,6 +125,21 @@ describe('MCP connectors', () => {
       expect(body).not.toContain('QUERY-SECRET');
     }
     expect(s.db.select().from(mcpConnector).get()?.valuesCipher).not.toContain('tok-SECRET-1');
+  });
+
+  test('a loopback or .localhost connector is refused before the probe reaches the network', async () => {
+    const mcp = fakeMcp();
+    const { s, deps } = boot(mcp.fetch);
+    const created = createMcpConnector(deps, s.team.id, {
+      kind: 'custom',
+      slug: 'loopback',
+      label: 'Loopback',
+      url: 'https://127.0.0.1:8443/mcp',
+    });
+    expect(await checkMcpConnector(deps, s.team.id, created.id)).toMatchObject({
+      status: 'error',
+    });
+    expect(mcp.seen).toHaveLength(0);
   });
 
   test('a rejected token is needs_auth and a server error is error, neither echoing the body', async () => {

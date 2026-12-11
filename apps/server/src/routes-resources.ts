@@ -1153,12 +1153,13 @@ export function createResourceRoutes(ctx: AppContext) {
     db: ctx.db,
     box: ctx.secretBox,
     mcpConfigPath: ctx.mcpConfigPath,
-    fetch: ctx.mcpFetch ?? globalThis.fetch,
+    fetch: ctx.mcpFetch ?? publicOAuthFetch,
     oauthFetch: ctx.mcpFetch ?? publicOAuthFetch,
     oauthState: ctx.mcpOAuthState,
     githubFetch: ctx.githubFetch,
     oauthClient: ctx.oauthClient,
     ...(ctx.mcpGithubApp !== undefined ? { githubApp: ctx.mcpGithubApp } : {}),
+    ...(ctx.mcpDnsLookupFn !== undefined ? { dnsLookupFn: ctx.mcpDnsLookupFn } : {}),
   });
 
   const oauthDeps = (): OAuthDeps => ({

@@ -214,7 +214,6 @@ export interface McpConnectorDeps {
 function brokerConnectorFetch(deps: McpConnectorDeps): typeof fetch {
   return createBrokerFetch({
     fetchImpl: deps.fetch,
-    allowLoopback: true,
     ...(deps.dnsLookupFn !== undefined ? { dnsLookupFn: deps.dnsLookupFn } : {}),
   });
 }
@@ -1335,7 +1334,7 @@ export function mcpConnectorDepsOf(deps: McpConnectorHostDeps): McpConnectorDeps
     db: deps.db,
     box: deps.box,
     mcpConfigPath: deps.mcpConfigPath ?? defaultMcpConfigPath(),
-    fetch: deps.mcpFetch ?? globalThis.fetch,
+    fetch: deps.mcpFetch ?? publicOAuthFetch,
     oauthFetch: deps.mcpFetch ?? publicOAuthFetch,
     oauthState: deps.mcpOAuthState ?? newMcpOAuthState(),
     ...(deps.githubFetch !== undefined ? { githubFetch: deps.githubFetch } : {}),

@@ -69,8 +69,13 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
     'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
-  'apps/server/src/services/scheduler.ts:LIVE_OAR_WORKER_STATUSES': 'constant lookup table',
-  'apps/server/src/services/connector-broker.ts:BLOCKED_HOSTNAMES': 'constant lookup table',
+  'apps/server/src/routes-helpers.ts:SINGLETON_INSTANCE_ALIASES': 'constant lookup table',
+  'apps/server/src/services/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
+    'constant lookup table inside the generated extension source',
+  'apps/server/src/services/scheduler.ts:INPUT_ACCEPTING_OAR_WORKER_STATUSES':
+    'constant lookup table',
+  'apps/server/src/services/scheduler.ts:BUSY_OAR_WORKER_STATUSES': 'constant lookup table',
+  'apps/server/src/services/connector-url-safety.ts:BLOCKED_HOSTNAMES': 'constant lookup table',
   'apps/server/src/services/connector-broker.ts:SENSITIVE_HEADER_NAMES': 'constant lookup table',
   'apps/server/src/services/mcp-paste-parser.ts:DIRECT_COMMAND_EXECUTABLES':
     'constant lookup table',

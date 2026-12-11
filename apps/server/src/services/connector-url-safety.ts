@@ -34,20 +34,6 @@ function normalizeHost(hostname: string): string {
   return hostname.toLowerCase().replace(/^\[|\]$/g, '');
 }
 
-function isLoopbackAddress(address: string): boolean {
-  const family = isIP(address);
-  if (family === 4) return address.startsWith('127.');
-  if (family === 6) return address === '::1' || address === '0:0:0:0:0:0:0:1';
-  return false;
-}
-
-export function isLoopbackHostname(hostname: string): boolean {
-  const lower = normalizeHost(hostname);
-  if (lower === 'localhost' || lower === 'ip6-localhost' || lower === 'ip6-loopback') return true;
-  if (lower.endsWith('.localhost')) return true;
-  return isIP(lower) !== 0 && isLoopbackAddress(lower);
-}
-
 export function isBlockedHostname(hostname: string): boolean {
   const lower = normalizeHost(hostname);
   if (BLOCKED_HOSTNAMES.has(lower)) return true;
@@ -65,8 +51,6 @@ export interface BrokerUrlSafetyOptions {
   allowPrivateForTest?: boolean;
   hasTestFetch?: boolean;
   dnsLookupFn?: DnsLookupFn;
-  /** Local MCP servers legitimately live on loopback; other private ranges stay blocked. */
-  allowLoopback?: boolean;
 }
 
 /**
@@ -98,8 +82,7 @@ export async function assertBrokerUrlSafe(
   }
 
   const host = normalizeHost(url.hostname);
-  const loopbackAllowed = opts.allowLoopback === true && isLoopbackHostname(host);
-  if (!allowPrivate && !loopbackAllowed) {
+  if (!allowPrivate) {
     if (isBlockedHostname(host)) {
       throw new HttpError(403, `blocked private or metadata host: ${host}`);
     }
@@ -129,7 +112,6 @@ export interface BrokerFetchOptions {
   fetchImpl?: typeof fetch;
   dnsLookupFn?: DnsLookupFn;
   allowedHosts?: readonly string[];
-  allowLoopback?: boolean;
   allowPrivateForTest?: boolean;
 }
 
@@ -140,18 +122,16 @@ export interface BrokerFetchOptions {
  */
 export function createBrokerFetch(opts: BrokerFetchOptions = {}): typeof fetch {
   const baseFetch = opts.fetchImpl ?? globalThis.fetch;
-  // A caller-supplied fetch is a test or local stub; private targets are then
-  // permitted unless the caller also supplies a resolver or asks not to.
+  // A caller-supplied fetch is a test or local stub, but private targets stay
+  // blocked unless the caller explicitly opts in for that test.
   const hasTestFetch = opts.fetchImpl !== undefined && opts.fetchImpl !== globalThis.fetch;
-  const allowPrivateForTest =
-    opts.allowPrivateForTest ?? (hasTestFetch && opts.dnsLookupFn === undefined);
+  const allowPrivateForTest = opts.allowPrivateForTest === true;
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const rawUrl =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const url = await assertBrokerUrlSafe(rawUrl, {
       allowedHosts: opts.allowedHosts ?? [],
       allowPrivateForTest,
-      ...(opts.allowLoopback !== undefined ? { allowLoopback: opts.allowLoopback } : {}),
       hasTestFetch,
       ...(opts.dnsLookupFn !== undefined ? { dnsLookupFn: opts.dnsLookupFn } : {}),
     });

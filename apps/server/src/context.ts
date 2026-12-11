@@ -10,6 +10,7 @@ import type { KeySecretBox } from './lib/secret-box.js';
 import type { BackupService } from './services/backup-service.js';
 import type { StreamTicketBook } from './services/browser-session.js';
 import type { CodexDeviceState } from './services/codex-device-login.js';
+import type { DnsLookupFn } from './services/connector-url-safety.js';
 import type { ConversationStreamHub, TeamStreamHub } from './services/events.js';
 import type { GithubConnectionDeviceAttempt } from './services/github-connection-device.js';
 import type { ImService } from './services/im/core.js';
@@ -107,6 +108,8 @@ export interface AppContext {
   clerkAuth?: ClerkAuthContext | null;
   mcpConfigPath: string;
   mcpFetch?: typeof fetch;
+  /** Test/harness resolver for connector DNS checks; production uses the system resolver. */
+  mcpDnsLookupFn?: DnsLookupFn;
   composioFetch?: typeof fetch;
   mcpOAuthState: McpOAuthState;
   mcpGithubApp?: GithubAppRegistration;

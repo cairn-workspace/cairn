@@ -15,7 +15,12 @@ import {
   sanitizeToolParameters,
   type UserRecord,
 } from '@cairn/shared';
-import { type OutputUnit, type Schema, Validator } from '@cfworker/json-schema';
+import {
+  type OutputUnit,
+  type Schema,
+  type ValidationResult,
+  Validator,
+} from '@cfworker/json-schema';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { actionJournal, mcpConnector } from '../db/schema.js';
@@ -27,6 +32,7 @@ import { announceQuestion } from './chief-questions.js';
 import {
   assertBrokerUrlSafe,
   type BrokerUrlSafetyOptions,
+  createBrokerFetch,
   type DnsLookupFn,
   OFFICIAL_SAAS_MCP_HOSTS,
 } from './connector-url-safety.js';
@@ -158,9 +164,16 @@ function mappedValidationError(unit: OutputUnit): string | null {
 }
 
 function validateConnectorArgs(schema: unknown, params: unknown): string | null {
-  const target: Schema =
-    schema === undefined || schema === null ? { type: 'object' } : (schema as Schema);
-  const result = new Validator(target, '2020-12', true).validate(params);
+  if (schema === undefined || schema === null) schema = { type: 'object' };
+  if (typeof schema !== 'boolean' && (typeof schema !== 'object' || Array.isArray(schema))) {
+    return 'tool schema must be a JSON Schema object or boolean';
+  }
+  let result: ValidationResult;
+  try {
+    result = new Validator(schema as Schema, '2020-12', true).validate(params);
+  } catch {
+    return 'tool schema is not a valid JSON Schema';
+  }
   if (result.valid) return null;
   for (const unit of result.errors) {
     const message = mappedValidationError(unit);
@@ -445,23 +458,18 @@ export interface TokenBrokerFetchOptions {
  * from thrown errors.
  */
 export function createTokenBrokerFetch(opts: TokenBrokerFetchOptions): typeof fetch {
-  const baseFetch = opts.fetchImpl ?? globalThis.fetch;
-  const hasTestFetch = opts.fetchImpl !== undefined;
   const headerName = opts.headerName ?? 'Authorization';
   const headerPrefix = opts.headerPrefix ?? 'Bearer ';
+  const brokerFetch = createBrokerFetch({
+    allowedHosts: opts.allowedHosts ?? OFFICIAL_SAAS_MCP_HOSTS,
+    ...(opts.fetchImpl !== undefined ? { fetchImpl: opts.fetchImpl } : {}),
+    ...(opts.allowPrivateForTest !== undefined
+      ? { allowPrivateForTest: opts.allowPrivateForTest }
+      : {}),
+    ...(opts.dnsLookupFn !== undefined ? { dnsLookupFn: opts.dnsLookupFn } : {}),
+  });
 
   return (async (input: string | URL | Request, init?: RequestInit) => {
-    const rawUrl =
-      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-    const url = await assertBrokerUrlSafe(rawUrl, {
-      ...(opts.allowedHosts !== undefined ? { allowedHosts: opts.allowedHosts } : {}),
-      ...(opts.allowPrivateForTest !== undefined
-        ? { allowPrivateForTest: opts.allowPrivateForTest }
-        : {}),
-      hasTestFetch,
-      ...(opts.dnsLookupFn !== undefined ? { dnsLookupFn: opts.dnsLookupFn } : {}),
-    });
-
     const headers = stripSensitiveHeaders(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
@@ -469,12 +477,11 @@ export function createTokenBrokerFetch(opts: TokenBrokerFetchOptions): typeof fe
     headers.set(headerName, `${headerPrefix}${token}`);
 
     try {
-      return await baseFetch(url.toString(), {
-        ...init,
-        headers,
-        redirect: 'manual',
-      });
+      // The shared broker rejects unsafe targets and keeps redirects manual
+      // for both string targets and Request objects.
+      return await brokerFetch(input, { ...init, headers });
     } catch (err) {
+      if (err instanceof HttpError) throw err;
       const rawMsg = err instanceof Error ? err.message : String(err);
       throw new HttpError(
         502,
