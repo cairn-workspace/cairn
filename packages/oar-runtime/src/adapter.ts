@@ -490,6 +490,8 @@ export async function runOarWorkerSession(
     signalRuntimeTerminal({ status: 'failed', error: message });
   }
 
+  const stopTaskRequestIds = new Set<string>();
+
   function observeTerminal(record: RawEvent): void {
     const controlTerminal = options.control?.terminalState;
     if (controlTerminal !== undefined) {
@@ -513,8 +515,13 @@ export async function runOarWorkerSession(
       }
       return;
     }
+    if (record.kind === 'request') {
+      if (record.body.kind === 'stop_task') stopTaskRequestIds.add(record.id);
+      return;
+    }
     if (record.kind !== 'response') return;
     if (record.body.kind === 'rejected') {
+      if (stopTaskRequestIds.has(record.requestId)) return;
       signalRuntimeTerminal({
         status: 'failed',
         error: `${record.body.code}: ${record.body.reason}`,

@@ -378,8 +378,8 @@ export class MachineClient implements MachineApi {
 
   private reportUnknownStreamEvent(raw: unknown): void {
     const record = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-    if (typeof record.sessionId === 'string') {
-      const sessionId = record.sessionId;
+    const sessionId = typeof record.sessionId === 'string' ? record.sessionId.trim() : undefined;
+    if (sessionId) {
       void this.reportOarSessionStatus(sessionId, { sessionId, status: 'failed' }).catch(() => {});
       return;
     }

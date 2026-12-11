@@ -165,6 +165,40 @@ describe('machine client OAR stream contracts', () => {
     expect(seen).toEqual([{ type: 'hello', connectionId: 'connection-3' }]);
   });
 
+  test('logs an unknown frame with a blank sessionId instead of posting a status', async () => {
+    const seen: MachineStreamEvent[] = [];
+    const posts: string[] = [];
+    const warnings: unknown[][] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
+      warnings.push(args);
+    });
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/machine/stream') {
+        return new Response(
+          sseBody([
+            { type: 'oar.worker.blank-session', sessionId: '   ' },
+            { type: 'hello', connectionId: 'connection-blank' },
+          ]),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        );
+      }
+      posts.push(url.pathname);
+      return Response.json(oarSessionStatusResponse('failed'));
+    };
+    const client = new MachineClient({ serverUrl: 'http://server', fetchImpl });
+
+    try {
+      await client.stream(new AbortController().signal, (event) => seen.push(event));
+    } finally {
+      warn.mockRestore();
+    }
+
+    expect(posts).toEqual([]);
+    expect(warnings).toHaveLength(1);
+    expect(seen).toEqual([{ type: 'hello', connectionId: 'connection-blank' }]);
+  });
+
   test('posts worker appends and status updates to the owning session endpoints with machine auth', async () => {
     const posts: {
       method: string | undefined;

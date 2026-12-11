@@ -3,6 +3,7 @@ import type {
   ControlOutcome,
   DeliverResult,
   RawEvent,
+  RequestBody,
   RequestRecord,
   ResponseRecord,
 } from '@botiverse/oar';
@@ -69,6 +70,7 @@ class HangingOarSession implements OarRuntimeSession {
   abortCalls = 0;
   disposeCalls = 0;
   abortEmitsTurnEnd = false;
+  stopTaskRejects = false;
   private observer: ((record: RawEvent) => void) | undefined;
   private nextSeq = 0;
 
@@ -98,7 +100,23 @@ class HangingOarSession implements OarRuntimeSession {
 
   async stopTask(taskId: string): Promise<ControlOutcome> {
     this.stopTaskCalls.push(taskId);
-    return acceptedControlOutcome(this.id, `stop-${this.stopTaskCalls}`);
+    const id = `stop-${this.stopTaskCalls.length}`;
+    if (!this.stopTaskRejects) return acceptedControlOutcome(this.id, id);
+    const request = this.request(id, { kind: 'stop_task', taskId });
+    const response = this.respond(id, {
+      kind: 'rejected',
+      code: 'runtime_refused',
+      reason: 'the background task already finished',
+    });
+    return {
+      kind: 'rejected',
+      seq: request.seq,
+      requestId: id,
+      code: 'runtime_refused',
+      reason: 'the background task already finished',
+      request,
+      response,
+    };
   }
 
   async dispose(): Promise<void> {
@@ -115,6 +133,38 @@ class HangingOarSession implements OarRuntimeSession {
       kind: 'frame',
       body: { type: 'fake/frame', native: { fake: true }, events },
     });
+  }
+
+  private request(id: string, body: RequestBody): RequestRecord {
+    const seq = this.nextSeq++;
+    return this.emit({
+      sessionId: this.id,
+      agentPath: [],
+      seq,
+      receivedAt: 1_000 + seq,
+      kind: 'request',
+      id,
+      direction: 'toRuntime',
+      body,
+    });
+  }
+
+  private respond(requestId: string, body: ResponseRecord['body']): ResponseRecord {
+    const seq = this.nextSeq++;
+    return this.emit({
+      sessionId: this.id,
+      agentPath: [],
+      seq,
+      receivedAt: 1_000 + seq,
+      kind: 'response',
+      requestId,
+      body,
+    });
+  }
+
+  private emit<T extends RawEvent>(record: T): T {
+    this.observer?.(record);
+    return record;
   }
 }
 
@@ -255,6 +305,31 @@ describe('OAR worker abort control', () => {
     expect(statuses.some((status) => status.status === 'failed')).toBe(false);
 
     handler(workerControlEvent('oar.worker.abort'));
+    await waitFor(() =>
+      statuses.some(
+        (status) => status.sessionId === DISPATCH.sessionId && status.status === 'failed',
+      ),
+    );
+    await dispatcher.dispose();
+  });
+
+  test('a rejected stopTask response does not fail or dispose the healthy root turn', async () => {
+    const { session, statuses, dispatcher, handler } = createRunningWorker();
+    session.stopTaskRejects = true;
+
+    handler(DISPATCH);
+    await waitFor(() => session.promptCalls.length === 1);
+    handler(workerControlEvent('oar.worker.stopTask', { taskId: 'task-1' }));
+
+    await waitFor(() => session.stopTaskCalls.length === 1);
+    await flushMicrotasks(30);
+
+    expect(session.abortCalls).toBe(0);
+    expect(session.disposeCalls).toBe(0);
+    expect(statuses.some((status) => status.status === 'failed')).toBe(false);
+
+    handler(workerControlEvent('oar.worker.abort'));
+    await waitFor(() => session.abortCalls === 1);
     await waitFor(() =>
       statuses.some(
         (status) => status.sessionId === DISPATCH.sessionId && status.status === 'failed',
