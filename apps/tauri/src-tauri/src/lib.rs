@@ -101,11 +101,16 @@ pub fn run() {
             .user_agent(DESKTOP_USER_AGENT)
             .initialization_script(include_str!("bridge.js"));
 
+            // The traffic lights centre on the web toolbar's corner line, 25pt from the window's top and left edge
+            // (Rex, --corner-line). tao's inset keeps the close button 9pt above its 14pt-taller titlebar, so its
+            // centre lands at y - 2: x 18 / y 27 puts it at (25, 25). Measured on the Mac mini (macOS 27.2) with
+            // tao's inset replayed; the default Overlay position is (16, 16).
             #[cfg(target_os = "macos")]
             {
                 win_builder = win_builder
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
-                    .hidden_title(true);
+                    .hidden_title(true)
+                    .traffic_light_position(tauri::LogicalPosition::new(18.0, 27.0));
             }
 
             win_builder.build()?;
