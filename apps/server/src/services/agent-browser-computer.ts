@@ -163,15 +163,22 @@ export function beginAgentBrowserActivity(input: {
       clearTimeout(entry.timer);
       entry.timer = null;
     }
-    const timer = setTimeout(() => {
-      if (store.get(input.scopeKey) !== entry) return;
-      entry.timer = null;
-      if (entry.activeCalls === 0 && nowMs() >= entry.idleUntil) {
+    const scheduleIdleFlip = (delayMs: number) => {
+      const timer = setTimeout(() => {
+        if (store.get(input.scopeKey) !== entry) return;
+        entry.timer = null;
+        if (entry.activeCalls !== 0) return;
+        const remaining = entry.idleUntil - nowMs();
+        if (remaining > 0) {
+          scheduleIdleFlip(remaining);
+          return;
+        }
         publishComputerState(input.hub, entry.teamId);
-      }
-    }, idleMs);
-    timer.unref?.();
-    entry.timer = timer;
+      }, delayMs);
+      timer.unref?.();
+      entry.timer = timer;
+    };
+    scheduleIdleFlip(idleMs);
   };
 }
 
