@@ -56,7 +56,7 @@ export function resolveOarTargetThread(
   input: { teamId: string; sessionId?: string | null; parentChiefThreadId?: string | null },
 ) {
   let parentThreadId = input.parentChiefThreadId?.trim() || null;
-  if (parentThreadId === null && input.sessionId && !input.sessionId.startsWith('host-tools:')) {
+  if (parentThreadId === null && input.sessionId) {
     parentThreadId =
       deps.db
         .select({ parentChiefThreadId: session.parentChiefThreadId })

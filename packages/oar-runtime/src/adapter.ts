@@ -554,6 +554,9 @@ export async function runOarWorkerSession(
         directory: bridgeOptions.directory,
         sessionId: input.sessionId,
         tools: hostTools,
+        ...(input.secretNames !== undefined
+          ? { acl: { allowedSecretNames: new Set(input.secretNames) } }
+          : {}),
         ...(bridgeOptions.serverName !== undefined ? { serverName: bridgeOptions.serverName } : {}),
       });
       mcpServers.push(

@@ -110,7 +110,13 @@ export function oarWorkerDispatchOf(ctx: AppContext): OarWorkerDispatchDeps {
   };
 }
 
+const oarHostToolSessionBindingShape = {
+  sessionId: z.string().min(1).max(256),
+  runEpoch: z.number().int().positive(),
+};
+
 const oarHostToolSecretBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
   name: z.string().min(1).max(200),
 });
 
@@ -119,12 +125,14 @@ const oarWorkerDispatchBodySchema = oarWorkerDispatchRequestSchema.extend({
 });
 
 const oarHostToolQuestionBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
   requestId: z.string().min(1).max(256),
   questions: z.array(askUserQuestionSchema).min(1).max(4),
   provenance: z.string().max(200).optional(),
   askedFor: z.array(z.string().max(256)).max(20).optional(),
 });
 const oarHostToolApprovalBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
   requestId: z.string().min(1).max(256),
   text: z.string().max(2000).optional(),
   type: z.string().max(200).optional(),
@@ -135,6 +143,14 @@ const oarWorkerAttachmentBodySchema = z.object({
   caption: z.string().max(2000).optional(),
   contentBase64: z.string().min(1),
   todoId: recordId.optional(),
+  threadId: recordId.optional(),
+});
+
+const oarHostToolAttachmentBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
+  fileName: z.string().min(1).max(512),
+  caption: z.string().max(2000).optional(),
+  contentBase64: z.string().min(1),
   threadId: recordId.optional(),
 });
 
@@ -257,6 +273,29 @@ function machineSession(ctx: AppContext, c: Context, sessionId: string) {
     throw notFound(`OAR session ${sessionId}`);
   }
   return { row, runner };
+}
+
+function hostToolWorkerSession(
+  ctx: AppContext,
+  runner: { id: string; teamId: string },
+  body: { sessionId: string; runEpoch: number },
+) {
+  const row = sessionRow(ctx, body.sessionId);
+  if (row?.kind !== 'worker' || row.teamId !== runner.teamId || row.machineId !== runner.id) {
+    throw notFound(`OAR session ${body.sessionId}`);
+  }
+  if (row.status === 'completed' || row.status === 'failed') {
+    throw new HttpError(409, `OAR session is ${row.status}`);
+  }
+  if (body.runEpoch < row.runEpoch) {
+    throw new HttpError(
+      409,
+      `OAR session runEpoch ${body.runEpoch} is superseded by ${row.runEpoch}`,
+      undefined,
+      { code: 'stale_run_epoch' },
+    );
+  }
+  return row;
 }
 
 function appendError(error: unknown): never {
@@ -406,25 +445,14 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
 
   // Worker `ask_user` / `request_approval` host tools. The Runner holds the question/approval
   // locally while the owner answers through the same Needs You card the stream relay uses.
-  const activeWorkerForRunner = (machineId: string) =>
-    ctx.db
-      .select()
-      .from(session)
-      .where(and(eq(session.machineId, machineId), eq(session.kind, 'worker')))
-      .orderBy(desc(session.updatedAt))
-      .all()
-      .find((row) => !['completed', 'failed'].includes(row.status));
-
   app.post('/api/machine/oar/questions', async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolQuestionBodySchema, await jsonBody(c), 'body');
-    const active = activeWorkerForRunner(runner.id);
+    const bound = hostToolWorkerSession(ctx, runner, body);
     const forwarded = forwardOarQuestion(oarControlPlaneDepsOf(ctx), {
       teamId: runner.teamId,
-      ...(active !== undefined ? { sessionId: active.id } : {}),
-      ...(active?.parentChiefThreadId !== undefined
-        ? { parentChiefThreadId: active.parentChiefThreadId }
-        : {}),
+      sessionId: bound.id,
+      parentChiefThreadId: bound.parentChiefThreadId,
       record: {
         kind: 'ask_user',
         requestId: body.requestId,
@@ -439,13 +467,11 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
   app.post('/api/machine/oar/approvals', async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolApprovalBodySchema, await jsonBody(c), 'body');
-    const active = activeWorkerForRunner(runner.id);
+    const bound = hostToolWorkerSession(ctx, runner, body);
     const forwarded = forwardOarApproval(oarControlPlaneDepsOf(ctx), {
       teamId: runner.teamId,
-      sessionId: active?.id ?? `host-tools:${runner.id}`,
-      ...(active?.parentChiefThreadId !== undefined
-        ? { parentChiefThreadId: active.parentChiefThreadId }
-        : {}),
+      sessionId: bound.id,
+      parentChiefThreadId: bound.parentChiefThreadId,
       record: body,
     });
     return c.json({ threadId: forwarded.threadId, cardId: forwarded.cardId });
@@ -454,18 +480,15 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
   app.post('/api/machine/oar/secrets', async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolSecretBodySchema, await jsonBody(c), 'body');
-    const active = activeWorkerForRunner(runner.id);
-    if (active === undefined) throw new HttpError(409, 'no active OAR worker session');
-    if (active.teamId !== runner.teamId)
-      throw new HttpError(403, 'session belongs to another team');
-    const metadata = oarStreamStoreOf(ctx).readSessionMetadata(active.id);
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const metadata = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
     const linkedTodo =
       metadata?.projectId !== undefined
         ? undefined
         : ctx.db
             .select({ projectId: todo.projectId })
             .from(todo)
-            .where(and(eq(todo.latestBuildId, active.id), eq(todo.teamId, runner.teamId)))
+            .where(and(eq(todo.latestBuildId, bound.id), eq(todo.teamId, runner.teamId)))
             .get();
     const projectId = metadata?.projectId ?? linkedTodo?.projectId ?? null;
     const grantedIds = workPolicyFor(ctx.db, runner.teamId, 'session').secrets;
@@ -483,7 +506,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         event: 'get_secret',
         teamId: runner.teamId,
         machineId: runner.id,
-        sessionId: active.id,
+        sessionId: bound.id,
         secretName: body.name,
         granted,
       },
@@ -495,34 +518,19 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     return c.json({ name: body.name, value });
   });
 
-  // Machine-scoped `attach_file`: the host tool has no session id in its MCP arguments, so the
-  // server resolves the runner's active worker session and its owning todo before recording.
   app.post('/api/machine/oar/attachments', async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
-    const body = parseWith(
-      oarWorkerAttachmentBodySchema.omit({ todoId: true }),
-      await jsonBody(c),
-      'body',
-    );
-    const active = ctx.db
-      .select()
-      .from(session)
-      .where(and(eq(session.machineId, runner.id), eq(session.kind, 'worker')))
-      .orderBy(desc(session.updatedAt))
-      .all()
-      .find((row) => !['completed', 'failed'].includes(row.status));
-    if (active === undefined) throw new HttpError(409, 'no active OAR worker session to attach to');
-    if (active.teamId !== runner.teamId)
-      throw new HttpError(403, 'session belongs to another team');
+    const body = parseWith(oarHostToolAttachmentBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
     const linkedTodo = ctx.db
       .select({ id: todo.id })
       .from(todo)
-      .where(and(eq(todo.latestBuildId, active.id), eq(todo.teamId, runner.teamId)))
+      .where(and(eq(todo.latestBuildId, bound.id), eq(todo.teamId, runner.teamId)))
       .get();
     const attached = attachOarWorkerFile(
       { db: ctx.db, attachmentsDir: ctx.attachmentsDir, convHub: ctx.convHub },
       {
-        sessionId: active.id,
+        sessionId: bound.id,
         todoId: linkedTodo?.id ?? null,
         threadId: body.threadId ?? null,
         fileName: body.fileName,

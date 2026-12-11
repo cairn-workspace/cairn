@@ -441,6 +441,7 @@ export const machineOarWorkerEventSchema = z.object({
   clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
   appendSystemPrompt: z.string().min(1).optional(),
   env: z.record(z.string(), z.string()).optional(),
+  secretNames: z.array(z.string().min(1).max(200)).optional(),
 });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
 

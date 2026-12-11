@@ -121,6 +121,7 @@ describe('OAR worker dispatch', () => {
           cwd: '/tmp/project',
           runEpoch: 1,
           clientMessageId: 'client-1',
+          secretNames: [],
         },
       ]);
       const row = s.db
@@ -493,6 +494,7 @@ describe('OAR worker dispatch', () => {
           cwd: '/tmp/project',
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
+          secretNames: [],
         },
       ]);
     } finally {

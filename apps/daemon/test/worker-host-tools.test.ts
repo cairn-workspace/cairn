@@ -40,6 +40,10 @@ function fixture(): { config: DaemonConfig; home: string; paths: ReturnType<type
   return { config, home, paths };
 }
 
+function workerFor(paths: ReturnType<typeof statePaths>) {
+  return { cwd: paths.workspacesDir, sessionId: 'worker-session-1', runEpoch: 7 };
+}
+
 function capturePosts(): {
   calls: Array<{ path: string; authorization: string | null; body: unknown }>;
 } {
@@ -66,30 +70,43 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 describe('worker HostTools', () => {
   test('mounts ask_user, request_approval, attach_file, and get_secret', () => {
     const { config, paths } = fixture();
-    expect(createOarHostTools(config, paths, paths.workspacesDir).map((tool) => tool.name)).toEqual(
-      ['ask_user', 'request_approval', 'attach_file', 'get_secret'],
-    );
+    expect(createOarHostTools(config, paths, workerFor(paths)).map((tool) => tool.name)).toEqual([
+      'ask_user',
+      'request_approval',
+      'attach_file',
+      'get_secret',
+    ]);
   });
 
   test('get_secret posts secret name to /api/machine/oar/secrets with machine auth', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'get_secret');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'get_secret');
 
-    const result = await tool.invoke({ name: 'DEPLOY_TOKEN' });
+    const result = await tool.invoke({
+      name: 'DEPLOY_TOKEN',
+      sessionId: 'other-session',
+      runEpoch: 99,
+    });
 
     expect(JSON.parse(String(result))).toEqual({ ok: true, requestId: 'req-1', cardId: 'card-1' });
     expect(calls[0]?.path).toBe('/api/machine/oar/secrets');
-    expect(calls[0]?.body).toEqual({ name: 'DEPLOY_TOKEN' });
+    expect(calls[0]?.body).toEqual({
+      name: 'DEPLOY_TOKEN',
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+    });
   });
 
   test('ask_user posts a validated question card with machine auth', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'ask_user');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'ask_user');
 
     const result = await tool.invoke({
       requestId: 'req-1',
+      sessionId: 'other-session',
+      runEpoch: 99,
       questions: [
         {
           header: 'Choice',
@@ -106,6 +123,8 @@ describe('worker HostTools', () => {
       authorization: `Bearer ${'a'.repeat(64)}`,
     });
     expect(calls[0]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
       questions: [
         {
           header: 'Choice',
@@ -118,15 +137,25 @@ describe('worker HostTools', () => {
   test('request_approval posts an approval card', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'request_approval');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'request_approval');
 
-    await tool.invoke({ requestId: 'req-2', text: 'Deploy to production?' });
+    await tool.invoke({
+      requestId: 'req-2',
+      text: 'Deploy to production?',
+      sessionId: 'other-session',
+      runEpoch: 99,
+    });
 
     expect(calls[0]).toMatchObject({
       path: '/api/machine/oar/approvals',
       authorization: `Bearer ${'a'.repeat(64)}`,
     });
-    expect(calls[0]?.body).toMatchObject({ requestId: 'req-2', text: 'Deploy to production?' });
+    expect(calls[0]?.body).toMatchObject({
+      requestId: 'req-2',
+      text: 'Deploy to production?',
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+    });
   });
 
   test('attach_file prepares the file inside the worktree and submits it', async () => {
@@ -134,16 +163,23 @@ describe('worker HostTools', () => {
     const { calls } = capturePosts();
     mkdirSync(paths.workspacesDir, { recursive: true });
     writeFileSync(join(paths.workspacesDir, 'notes.md'), 'hello, cairn\n');
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'attach_file');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attach_file');
 
     const result = await tool.invoke({
       path: 'notes.md',
       caption: 'notes',
+      sessionId: 'other-session',
+      runEpoch: 99,
     });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.path).toBe('/api/machine/oar/attachments');
-    expect(calls[0]?.body).toMatchObject({ fileName: 'notes.md', caption: 'notes' });
+    expect(calls[0]?.body).toMatchObject({
+      fileName: 'notes.md',
+      caption: 'notes',
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+    });
     expect(calls[0]?.body).toMatchObject({ contentBase64: expect.any(String) });
     expect(JSON.parse(String(result))).toMatchObject({ ok: true });
   });
@@ -154,7 +190,7 @@ describe('worker HostTools', () => {
     mkdirSync(paths.workspacesDir, { recursive: true });
     writeFileSync(join(paths.workspacesDir, 'notes.md'), 'inside\n');
     writeFileSync(join(paths.home, 'secret.txt'), 'outside\n');
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'attach_file');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attach_file');
 
     expect(tool.inputSchema.properties).not.toHaveProperty('cwd');
     expect(tool.inputSchema.additionalProperties).toBe(false);

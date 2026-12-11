@@ -15,7 +15,11 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { completeClientMessage, findClientMessage, removedFromQueue } from './client-message.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { runnersInProtocolWindow, workerDispatchEnv } from './oar-worker-dispatch.js';
+import {
+  runnersInProtocolWindow,
+  workerDispatchEnv,
+  workerDispatchSecretNames,
+} from './oar-worker-dispatch.js';
 
 export interface QueuedReceipt {
   via: 'queue';
@@ -352,6 +356,12 @@ export function dispatchOarWorkerSession(
       ? undefined
       : deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
   const env = workerDispatchEnv(deps.db, deps.secretBox, input.teamId, input.projectId);
+  const secretNames = workerDispatchSecretNames(
+    deps.db,
+    deps.secretBox,
+    input.teamId,
+    input.projectId,
+  );
   const event = machineOarWorkerEventSchema.parse({
     type: 'oar.worker',
     sessionId: input.sessionId,
@@ -362,6 +372,7 @@ export function dispatchOarWorkerSession(
       ? { appendSystemPrompt: input.appendSystemPrompt }
       : {}),
     ...(env !== undefined ? { env } : {}),
+    ...(secretNames !== undefined ? { secretNames } : {}),
     runEpoch,
     clientMessageId: dispatchClientMessageId,
   });

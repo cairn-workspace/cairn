@@ -23,7 +23,7 @@ import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
 import { workPolicyFor } from './routing-rules.js';
-import { openEnvSecretValues } from './secrets.js';
+import { openEnvSecretValues, openSecretGrants } from './secrets.js';
 
 type SessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
 type TeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
@@ -50,6 +50,20 @@ export function workerDispatchEnv(
   if (grantedIds.length === 0) return undefined;
   const env = openEnvSecretValues({ db, box: secretBox }, teamId, grantedIds, projectId);
   return Object.keys(env).length > 0 ? env : undefined;
+}
+
+export function workerDispatchSecretNames(
+  db: Db,
+  secretBox: SecretBox | undefined,
+  teamId: string,
+  projectId: string | null,
+): string[] | undefined {
+  if (secretBox === undefined) return undefined;
+  const grantedIds = workPolicyFor(db, teamId, 'session').secrets;
+  if (grantedIds.length === 0) return [];
+  return Object.keys(
+    openSecretGrants({ db, box: secretBox }, teamId, grantedIds, projectId).values,
+  ).sort();
 }
 
 type SessionRow = typeof session.$inferSelect;
@@ -316,6 +330,12 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
           : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
         : baseAppendPrompt;
       const env = workerDispatchEnv(deps.db, deps.secretBox, deps.teamId, projectId);
+      const secretNames = workerDispatchSecretNames(
+        deps.db,
+        deps.secretBox,
+        deps.teamId,
+        projectId,
+      );
       const event = machineOarWorkerEventSchema.parse({
         type: 'oar.worker',
         sessionId: row.id,
@@ -325,6 +345,7 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
         runEpoch: row.runEpoch,
         clientMessageId: requestId,
         ...(env !== undefined ? { env } : {}),
+        ...(secretNames !== undefined ? { secretNames } : {}),
       });
       // AGY/OAR workers only ever receive appended context; the base prompt is never replaced.
       const dispatched = appendSystemPrompt === null ? event : { ...event, appendSystemPrompt };

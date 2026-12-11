@@ -218,9 +218,10 @@ function workerToolTransport(config: DaemonConfig, paths: StatePaths): WorkerToo
 export function createOarHostTools(
   config: DaemonConfig,
   paths: StatePaths,
-  worktreeCwd: string,
+  worker: { cwd: string; sessionId: string; runEpoch: number },
 ): readonly HostToolDefinition[] {
   const transport = workerToolTransport(config, paths);
+  const sessionBinding = { sessionId: worker.sessionId, runEpoch: worker.runEpoch };
   const requestIdOf = (args: Readonly<Record<string, unknown>>): string =>
     typeof args.requestId === 'string' && args.requestId.trim() !== ''
       ? args.requestId
@@ -267,7 +268,7 @@ export function createOarHostTools(
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
         const result = await transport.post<{ threadId: string; requestId: string }>(
           '/api/machine/oar/questions',
-          { requestId: requestIdOf(args), questions },
+          { ...sessionBinding, requestId: requestIdOf(args), questions },
         );
         return JSON.stringify(result);
       },
@@ -288,6 +289,7 @@ export function createOarHostTools(
         const result = await transport.post<{ threadId: string; cardId: string }>(
           '/api/machine/oar/approvals',
           {
+            ...sessionBinding,
             requestId: requestIdOf(args),
             ...(typeof args.text === 'string' ? { text: args.text } : {}),
             ...(typeof args.type === 'string' ? { type: args.type } : {}),
@@ -311,13 +313,13 @@ export function createOarHostTools(
       },
       invoke: async (args) => {
         if ('cwd' in args) throw new Error('attach_file cwd is pinned by the worker session');
-        const prepared = prepareFileAttachment(worktreeCwd, args);
+        const prepared = prepareFileAttachment(worker.cwd, args);
         const result = await transport.post<{
           id: string;
           key: string;
           token: string;
           sha256: string;
-        }>('/api/machine/oar/attachments', prepared);
+        }>('/api/machine/oar/attachments', { ...prepared, ...sessionBinding });
         return JSON.stringify(result);
       },
     },
@@ -337,7 +339,7 @@ export function createOarHostTools(
         if (!name) throw new Error('get_secret requires a non-empty secret name');
         const result = await transport.post<{ name: string; value: string }>(
           '/api/machine/oar/secrets',
-          { name },
+          { ...sessionBinding, name },
         );
         return JSON.stringify(result);
       },
@@ -413,7 +415,7 @@ export function foregroundRunnerOptions(
       home: input.paths.home,
       runnerCommand: runner.command,
       runnerArgs: runner.args,
-      createTools: (worker) => createOarHostTools(input.config, input.paths, worker.cwd),
+      createTools: (worker) => createOarHostTools(input.config, input.paths, worker),
     }),
   };
 }

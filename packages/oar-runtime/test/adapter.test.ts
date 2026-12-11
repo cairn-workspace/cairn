@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type {
   AvailableInstallation,
   ControlOutcome,
@@ -17,6 +20,12 @@ import type {
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+import { startHostToolsBridge } from '../src/mcp.js';
+
+vi.mock('../src/mcp.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/mcp.js')>();
+  return { ...actual, startHostToolsBridge: vi.fn(actual.startHostToolsBridge) };
+});
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -187,5 +196,66 @@ describe('shared OAR session adapter', () => {
       kind: 'lifecycle',
       payload: { event: 'turn_ended', outcome: 'completed' },
     });
+  });
+
+  test('binds dispatched secret names into the host-tools bridge ACL', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'oar-adapter-acl-'));
+    try {
+      const startBridge = vi.mocked(startHostToolsBridge);
+      const run = async (secretNames?: string[]) => {
+        const session = new FakeOarSession();
+        const client: OarRuntimeClient = {
+          probeInstallation: async () => INSTALLATION,
+          openSession: async () => session,
+        };
+        let lastGlobalSeq = 0;
+        const result = await runOarSession(
+          {
+            sessionId: secretNames === undefined ? 'session-no-acl' : 'session-acl',
+            runEpoch: 1,
+            prompt: 'Inspect the repository',
+            cwd: '/tmp/project',
+            ...(secretNames !== undefined ? { secretNames } : {}),
+          },
+          {
+            createClient: () => client,
+            append: (input) => {
+              lastGlobalSeq += input.records.length;
+              return Promise.resolve({
+                sessionId: input.sessionId,
+                runEpoch: input.runEpoch,
+                accepted: input.records.length,
+                duplicates: 0,
+                lastGlobalSeq,
+              });
+            },
+            reportStatus: async () => undefined,
+            retryBaseMs: 0,
+            retryMaxMs: 0,
+            sleep: async () => {},
+            hostToolsBridge: {
+              directory,
+              runnerCommand: 'cairn',
+              tools: [],
+            },
+          },
+        );
+        expect(result.status).toBe('completed');
+      };
+
+      startBridge.mockClear();
+      await run(['DEPLOY_API_KEY']);
+      expect(startBridge).toHaveBeenCalledTimes(1);
+      expect(startBridge.mock.calls[0]?.[0].acl?.allowedSecretNames).toEqual(
+        new Set(['DEPLOY_API_KEY']),
+      );
+
+      startBridge.mockClear();
+      await run();
+      expect(startBridge).toHaveBeenCalledTimes(1);
+      expect(startBridge.mock.calls[0]?.[0]).not.toHaveProperty('acl');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

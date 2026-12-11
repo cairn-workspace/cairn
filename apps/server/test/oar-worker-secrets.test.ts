@@ -1,9 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine as machineTable, workPolicy } from '../src/db/schema.js';
+import {
+  machine as machineTable,
+  project,
+  session as sessionTable,
+  todo,
+  workPolicy,
+} from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createSecret } from '../src/services/secrets.js';
-import { bootServer, insertMachine } from './helpers.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-worker-secrets';
 const disposables: Array<() => void> = [];
@@ -30,10 +37,59 @@ function setupServer() {
   return { s, machineId, machineToken: mToken, sent };
 }
 
+function insertProject(s: TestServer, name: string): string {
+  const id = newRecordId();
+  s.db.insert(project).values({ id, name, teamId: s.team.id }).run();
+  return id;
+}
+
+function insertWorker(
+  s: TestServer,
+  input: { machineId: string; runEpoch?: number; updatedAt?: number },
+): string {
+  const id = newRecordId();
+  const at = nowMs();
+  s.db
+    .insert(sessionTable)
+    .values({
+      id,
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId: input.machineId,
+      status: 'active',
+      runEpoch: input.runEpoch ?? 1,
+      epochCursors: {},
+      createdAt: at,
+      updatedAt: input.updatedAt ?? at,
+    })
+    .run();
+  return id;
+}
+
+function linkTodo(s: TestServer, sessionId: string, projectId: string): void {
+  const at = nowMs();
+  s.db
+    .insert(todo)
+    .values({
+      id: newRecordId(),
+      teamId: s.team.id,
+      projectId,
+      title: 'project-scoped secret task',
+      phase: 'building',
+      phaseAt: at,
+      seqNum: 1,
+      latestBuildId: sessionId,
+    })
+    .run();
+}
+
 describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
-  test('dispatch injects kind: env grants onto oar.worker.env and withholds kind: secret for get_secret', async () => {
+  test('dispatch injects env grants, advertises readable secret names, and binds get_secret to the caller session', async () => {
     const { s, machineId, machineToken, sent } = setupServer();
     const deps = { db: s.db, box: s.secretBox };
+    const projectA = insertProject(s, 'project-a');
+    const projectB = insertProject(s, 'project-b');
 
     const envGrant = createSecret(deps, {
       teamId: s.team.id,
@@ -43,6 +99,7 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
     });
     const secretGrant = createSecret(deps, {
       teamId: s.team.id,
+      projectId: projectA,
       name: 'DEPLOY_API_KEY',
       value: 'super-secret-token-value',
       kind: 'secret',
@@ -97,77 +154,83 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
       },
       body: JSON.stringify({
         machineId,
+        projectId: projectA,
         prompt: 'Deploy app',
         cwd: '/tmp/project',
         clientMessageId: 'client-secret-1',
       }),
     });
     expect(dispatchRes.status).toBe(200);
+    const dispatch = (await dispatchRes.json()) as { workerSessionId: string };
 
     const workerEvent = sent.find(
-      (item): item is { type: string; env?: Record<string, string> } =>
+      (
+        item,
+      ): item is {
+        type: string;
+        sessionId: string;
+        runEpoch: number;
+        env?: Record<string, string>;
+        secretNames?: string[];
+      } =>
         typeof item === 'object' &&
         item !== null &&
         (item as { type?: string }).type === 'oar.worker',
     );
-    expect(workerEvent).toBeDefined();
+    expect(workerEvent).toMatchObject({ sessionId: dispatch.workerSessionId, runEpoch: 1 });
     expect(workerEvent?.env).toEqual({ SAFE_BUILD_ENV: 'production' });
     expect(workerEvent?.env?.DEPLOY_API_KEY).toBeUndefined();
     expect(workerEvent?.env?.['mail.gmail.refresh']).toBeUndefined();
     expect(workerEvent?.env?.['im.slack.bot_token']).toBeUndefined();
     expect(workerEvent?.env?.['oauth.anthropic.refresh']).toBeUndefined();
+    expect(workerEvent?.secretNames).toContain('DEPLOY_API_KEY');
+    expect(workerEvent?.secretNames).not.toContain('mail.gmail.refresh');
+    expect(workerEvent?.secretNames).not.toContain('im.slack.bot_token');
+    expect(workerEvent?.secretNames).not.toContain('oauth.anthropic.refresh');
+    if (workerEvent === undefined) throw new Error('missing oar.worker event');
 
-    // Runner calls get_secret for granted kind: 'secret' -> 200
-    const secretRes = await s.app.request('/api/machine/oar/secrets', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${machineToken}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ name: 'DEPLOY_API_KEY' }),
-    });
+    const workerTwo = insertWorker(s, { machineId, updatedAt: nowMs() + 1_000 });
+    linkTodo(s, workerTwo, projectB);
+    const getSecret = (body: Record<string, unknown>) =>
+      s.app.request('/api/machine/oar/secrets', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${machineToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+    const caller = { sessionId: workerEvent.sessionId, runEpoch: workerEvent.runEpoch };
+
+    const secretRes = await getSecret({ ...caller, name: 'DEPLOY_API_KEY' });
     expect(secretRes.status).toBe(200);
     expect(await secretRes.json()).toEqual({
       name: 'DEPLOY_API_KEY',
       value: 'super-secret-token-value',
     });
 
-    // Runner calls get_secret for ungranted secret -> 403
-    const deniedRes = await s.app.request('/api/machine/oar/secrets', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${machineToken}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ name: ungranted.name }),
+    const otherProjectRes = await getSecret({
+      sessionId: workerTwo,
+      runEpoch: 1,
+      name: 'DEPLOY_API_KEY',
     });
+    expect(otherProjectRes.status).toBe(403);
+
+    const unboundRes = await getSecret({ name: 'DEPLOY_API_KEY' });
+    expect(unboundRes.status).toBe(400);
+
+    const deniedRes = await getSecret({ ...caller, name: ungranted.name });
     expect(deniedRes.status).toBe(403);
 
-    // Runner calls get_secret for unknown/ungranted secret -> 403
-    const deniedUnknownRes = await s.app.request('/api/machine/oar/secrets', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${machineToken}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ name: 'UNGRANTED_SECRET' }),
-    });
+    const deniedUnknownRes = await getSecret({ ...caller, name: 'UNGRANTED_SECRET' });
     expect(deniedUnknownRes.status).toBe(403);
 
-    // Reserved secret prefixes (mail.* / im.* / oauth.*) must be rejected (403) even when listed in grants
     for (const reservedName of [
       'mail.gmail.refresh',
       'im.slack.bot_token',
       'oauth.anthropic.refresh',
     ]) {
-      const reservedRes = await s.app.request('/api/machine/oar/secrets', {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${machineToken}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ name: reservedName }),
-      });
+      const reservedRes = await getSecret({ ...caller, name: reservedName });
       expect(reservedRes.status).toBe(403);
     }
   });
