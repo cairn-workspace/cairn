@@ -94,7 +94,7 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     );
     expect(cfg.serverUrl).toBe('http://10.0.0.2:9999');
     expect(cfg.apiKey).toBe('cairn_key');
-    expect(cfg.teamId).toBe('team-1');
+    expect(cfg.teamId).toBeUndefined();
     expect(cfg.home).toBe(defaultHome);
     expect(cfg.workspacesDir).toBe(resolve(join(defaultHome, 'workspaces')));
     expect(cfg.skillsDir).toBe(resolve(join(homedir(), '.agents', 'skills')));

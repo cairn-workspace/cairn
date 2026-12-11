@@ -13,7 +13,7 @@ import type { Context } from 'hono';
 import { validator } from 'hono/validator';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { type agentMemory, project } from './db/schema.js';
+import { type agentMemory, project, team } from './db/schema.js';
 import { sha256Hex } from './lib/crypto.js';
 import { notFound, parseWith } from './lib/errors.js';
 import { type ResolvedGitAuth, resolveGitAuth } from './services/credentials.js';
@@ -25,8 +25,26 @@ export const SESSION_COOKIE = BRAND.sessionCookieName;
 
 export const GIT_AUTH_REALM = 'cairn-git';
 
-export function requireTeam(ctx: AppContext, id: string): void {
-  if (id !== ctx.team.id) throw notFound(`team ${id}`);
+export const SINGLETON_INSTANCE_ALIASES = new Set(['default', 'self', 'local', 'singleton']);
+
+export function resolveInstanceId(ctx: AppContext, requestedId?: string): string {
+  if (requestedId === undefined || requestedId === ctx.team.id) {
+    return ctx.team.id;
+  }
+  if (SINGLETON_INSTANCE_ALIASES.has(requestedId)) {
+    if (requestedId === 'singleton') {
+      const teamCount = ctx.db.select({ id: team.id }).from(team).limit(2).all().length;
+      if (teamCount > 1) {
+        throw notFound(`team ${requestedId}`);
+      }
+    }
+    return ctx.team.id;
+  }
+  throw notFound(`team ${requestedId}`);
+}
+
+export function requireTeam(ctx: AppContext, id: string): string {
+  return resolveInstanceId(ctx, id);
 }
 
 export function requireProject(ctx: AppContext, id: string): typeof project.$inferSelect {

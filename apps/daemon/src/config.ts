@@ -57,7 +57,7 @@ export function loadDaemonConfig(
     throw new WorkspacesDirError(workspacesDir);
   }
   const apiKey = input.apiKey ?? env[ENV_VARS.apiKey];
-  const teamId = input.teamId ?? env[ENV_VARS.team];
+  const teamId = input.teamId;
   const serverUrl =
     input.serverUrl ??
     env[ENV_VARS.server] ??

@@ -514,39 +514,46 @@ export function createCoreRoutes(ctx: AppContext) {
   };
 
   const teamCoreRoutes = new Hono()
+    .get('/api/instance', conditionalGet(), (c) => {
+      const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
+      return c.json({
+        instance: row === undefined ? null : toTeamRecord(row),
+        singleUser: true,
+      });
+    })
     .get('/api/teams', conditionalGet(), (c) => {
       const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
       return c.json(row === undefined ? [] : [toTeamRecord(row)]);
     })
+    .post('/api/teams', () => {
+      throw new HttpError(
+        409,
+        'Cairn runs in single-user mode and does not support creating multiple teams.',
+      );
+    })
     .get('/api/teams/:id/model-routing', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(getModelRouting(ctx.db, id));
     })
     .get('/api/teams/:id/routing-settings', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(readTeamRoutingSettings(ctx, id));
     })
     .get('/api/teams/:id/usage/daily', conditionalGet(), zodQuery(dailyUsageQuerySchema), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const { days, tz } = c.req.valid('query');
       return c.json(dailyUsage(ctx.db, id, { days, tz, now: Date.now() }));
     })
     .get('/api/teams/:id/usage/conversations', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(conversationUsage(ctx.db, id));
     })
     .get('/api/teams/:id/top-models', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(readTopModels(ctx.db, id, ctx.logger));
     })
     .put('/api/teams/:id/top-models', zodJson(putTopModelsBodySchema), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       if (!sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)) {
         throw new HttpError(
           403,
@@ -563,8 +570,7 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(written);
     })
     .patch('/api/teams/:id/routing-rules/:use', zodJson(patchRoutingRuleBodySchema), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const use = parseWith(routeUseSchema, c.req.param('use'), 'use');
       const body = c.req.valid('json');
       const beforeCoordinator = use === 'coordinator' ? coordinatorProfile(ctx.db, id) : null;
@@ -611,8 +617,7 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(saved);
     })
     .patch('/api/teams/:id/work-policies/:use', zodJson(patchWorkPolicyBodySchema), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const use = parseWith(policyUseSchema, c.req.param('use'), 'use');
       const body = c.req.valid('json');
       const known: typeof body = { ...body };
@@ -625,8 +630,7 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(upsertWorkPolicy(ctx.db, id, use, known));
     })
     .get('/api/teams/:id/members', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const rows: TeamMember[] = [
         {
           id: `member-${ctx.user.id}`,
@@ -639,18 +643,15 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(rows);
     })
     .get('/api/teams/:id/notifications', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json({ unreadThreadIds: listUnreadEntityIds(notificationDeps, id) });
     })
     .post('/api/teams/:id/notifications/:entityId/read', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(markNotificationRead(notificationDeps, id, c.req.param('entityId')));
     })
     .post('/api/teams/:id/notifications/:entityId/unread', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(markNotificationUnread(notificationDeps, id, c.req.param('entityId')));
     })
     .post(
