@@ -1,4 +1,4 @@
-import type { StreamRecord } from '@cairn/shared';
+import type { ModelRef, StreamRecord } from '@cairn/shared';
 
 type UnknownObject = Record<string, unknown>;
 
@@ -728,6 +728,56 @@ export function streamBadgeStatusOf(input: {
   if (input.connection === 'error') return 'failed';
   if (input.connection === 'loading') return null;
   return input.items.length > 0 ? 'running' : null;
+}
+
+/** The payload of the latest record of `kind` the worker's own agent wrote (empty `agentPath`) that `read` accepts. */
+function latestRootReading<T>(
+  records: readonly StreamRecord[],
+  kind: StreamRecord['kind'],
+  read: (payload: UnknownObject) => T | null,
+): T | null {
+  let found: { seq: number; value: T } | null = null;
+  for (const record of records) {
+    if (record.kind !== kind || !isObject(record.payload)) continue;
+    const path = safeGet(record.payload, 'agentPath');
+    if (Array.isArray(path) && path.length > 0) continue;
+    if (found !== null && found.seq > record.globalSeq) continue;
+    const value = read(record.payload);
+    if (value !== null) found = { seq: record.globalSeq, value };
+  }
+  return found?.value ?? null;
+}
+
+/**
+ * The model a worker runs on, from its latest `model` lifecycle record: `provider/modelId` on pi, a bare model id on
+ * runtimes that name no provider.
+ */
+export function workerModelOf(records: readonly StreamRecord[]): ModelRef | null {
+  return latestRootReading(records, 'lifecycle', (payload) => {
+    if (safeGet(payload, 'event') !== 'model') return null;
+    const model = nonEmptyString(safeGet(payload, 'model'));
+    if (model === null) return null;
+    const slash = model.indexOf('/');
+    return slash <= 0 || slash === model.length - 1
+      ? { provider: '', modelId: model }
+      : { provider: model.slice(0, slash), modelId: model.slice(slash + 1) };
+  });
+}
+
+/** How full the worker's context was when its latest turn settled, from its latest `usage.context` record. */
+export function workerContextOf(
+  records: readonly StreamRecord[],
+): { tokens: number; contextWindow: number } | null {
+  return latestRootReading(records, 'usage', (payload) => {
+    const usage = safeGet(payload, 'usage');
+    const context = isObject(usage) ? safeGet(usage, 'context') : undefined;
+    if (!isObject(context)) return null;
+    const tokens = safeGet(context, 'tokens');
+    const contextWindow = safeGet(context, 'contextWindow');
+    return typeof tokens === 'number' && typeof contextWindow === 'number' && contextWindow > 0
+      ? { tokens, contextWindow }
+      : null;
+  });
 }
 
 export function displayItemOfStreamRecord(record: StreamRecord): OarStreamDisplayItem {

@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useThreadModelControl } from '../api/conversation-model.js';
+import { type ModelControl, useThreadModelControl } from '../api/conversation-model.js';
 import { useChief, useComposerHistory } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { coordinatorCanAnswer } from '../board/first-run-checklist-model.js';
@@ -66,6 +66,13 @@ export function composerPlusVisible(input: {
   return canAttach || (input.narrow && (input.hasModelRow || input.showMeter === true));
 }
 
+/** What the composer's model and context controls show about the conversation it talks to. */
+export interface ComposerFacts {
+  model: ModelControl | null;
+  context: ChiefContextUsage | null;
+  loading: boolean;
+}
+
 export interface ComposerSurfaceHandle {
   focus: (options?: FocusOptions) => void;
   attach: (files: File[]) => void;
@@ -85,6 +92,8 @@ export interface ComposerSurfaceProps {
   editable: boolean;
   onSend?: ((text: string) => void | Promise<void>) | undefined;
   onAttachment?: ((files: File[]) => string[] | Promise<string[]>) | undefined;
+  /** Why this conversation takes no attachments: 添加附件 stays in the + menu, disabled, saying it. */
+  attachBlocked?: string | undefined;
   mentionGroups?: MentionGroups | undefined;
   onPickProject?: ((project: { id: string }) => void) | undefined;
   stop?: { available: boolean; onStop: () => void } | undefined;
@@ -101,8 +110,8 @@ export interface ComposerSurfaceProps {
   context?: ChiefContextUsage | null | undefined;
   running?: boolean | undefined;
   threadId?: string | null;
-  /** The Coordinator thread's model chip and context meter; off for a composer that does not talk to a thread. */
-  threadControls?: boolean;
+  /** The model and context the controls show; left out, the Coordinator thread `threadId`'s own. */
+  facts?: ComposerFacts | undefined;
   handleRef?: Ref<ComposerSurfaceHandle>;
   dropActive?: boolean;
   seededFiles?: ComposerFileSeed[] | undefined;
@@ -115,6 +124,7 @@ export function ComposerSurface({
   editable,
   onSend,
   onAttachment,
+  attachBlocked,
   mentionGroups,
   onPickProject,
   stop,
@@ -131,7 +141,7 @@ export function ComposerSurface({
   context = null,
   running = false,
   threadId = null,
-  threadControls = true,
+  facts,
   handleRef,
   dropActive = false,
   seededFiles,
@@ -140,18 +150,23 @@ export function ComposerSurface({
 }: ComposerSurfaceProps) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
-  const chiefQ = useChief(teamId, live && threadControls, threadId);
+  const thread = facts === undefined;
+  const chiefQ = useChief(teamId, live && thread, threadId);
   const historyQ = useComposerHistory(teamId, live && editable);
-  const shownContext = live ? chiefQ.data?.context : context;
+  const shownContext = facts !== undefined ? facts.context : live ? chiefQ.data?.context : context;
   const contextPercent = contextPercentOf(shownContext);
   const meterContext = contextPercent == null ? null : (shownContext ?? null);
-  const contextLoading = live && (chiefQ.isLoading || (running && meterContext == null));
+  const contextLoading =
+    facts !== undefined
+      ? facts.loading || (running && meterContext == null)
+      : live && (chiefQ.isLoading || (running && meterContext == null));
   const wire = useComposerWire({
     editable,
     draft: binding.draft,
     onDraftChange: binding.setDraft,
     onSend,
     onAttachment,
+    ...(attachBlocked !== undefined ? { attachBlocked } : {}),
     ...(mentionGroups !== undefined ? { mentionGroups } : {}),
     ...(onPickProject !== undefined ? { onPickProject } : {}),
     ...(stop !== undefined ? { stop } : {}),
@@ -209,14 +224,14 @@ export function ComposerSurface({
         wire.draft !== '' ||
         wire.tokens.length > 0 ||
         pendingAttachments.some((entry) => !entry.failed);
-  const noModel = live && threadControls && coordinatorCanAnswer(chiefQ.data) === false;
-  const modelControl = useThreadModelControl(threadId, noModel);
-  const modelParts = useComposerModel(active && threadControls ? modelControl : null, narrow);
-  const showMeter =
-    threadControls && (!live || contextPercent != null || contextLoading || running);
+  const noModel = live && thread && coordinatorCanAnswer(chiefQ.data) === false;
+  const threadModel = useThreadModelControl(thread ? threadId : null, noModel);
+  const modelControl = facts !== undefined ? facts.model : threadModel;
+  const modelParts = useComposerModel(active ? modelControl : null, narrow);
+  const showMeter = !live || contextPercent != null || contextLoading || running;
   const showPlus = composerPlusVisible({
     editable,
-    hasAttachment: onAttachment != null,
+    hasAttachment: onAttachment != null || attachBlocked !== undefined,
     narrow,
     hasModelRow: modelParts.menuRow !== null,
     showMeter,
@@ -264,7 +279,7 @@ export function ComposerSurface({
         <KeyedMenuItem
           shortcut="A"
           disabled={attaching || onAttachment == null || !editable || noModel}
-          reason={noModel ? t('先接入模型') : undefined}
+          reason={noModel ? t('先接入模型') : attachBlocked}
           onClick={openFilePicker}
         >
           <Paperclip className="size-5" />
@@ -293,7 +308,7 @@ export function ComposerSurface({
     >
       {tab}
       <div
-        data-drop-target={dropActive && active ? '' : undefined}
+        data-drop-target={dropActive && active && attachBlocked === undefined ? '' : undefined}
         className={cn(
           active && 'chief-composer',
           'relative z-1',
@@ -367,7 +382,7 @@ export function ComposerSurface({
                 data-testid={active ? 'chief-composer-placeholder' : undefined}
                 className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 indent-0.5 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-secondary)`}
               >
-                {dropActive ? t('松开即可添加附件') : placeholder}
+                {dropActive ? (attachBlocked ?? t('松开即可添加附件')) : placeholder}
               </span>
             )}
             <MentionHighlight

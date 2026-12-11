@@ -76,6 +76,8 @@ export interface ComposerWireOptions {
   onQueue?: (text: string) => void | Promise<void>;
   onStopAndSend?: (text: string) => void | Promise<void>;
   onAttachment?: (files: File[]) => string[] | Promise<string[]>;
+  /** Why this composer takes no attachments: a pasted file is refused with this line. */
+  attachBlocked?: string;
   mentionGroups?: MentionGroups;
   mentionFiles?: FileMentionEntry[];
   stop?: {
@@ -138,6 +140,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     onQueue,
     onStopAndSend,
     onAttachment,
+    attachBlocked,
     mentionGroups,
     mentionFiles,
     stop: stopOptions,
@@ -416,10 +419,14 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
-    if (!onAttachment) return;
+    if (!onAttachment && attachBlocked === undefined) return;
     const files = filesFromClipboardData(event.clipboardData);
     if (files.length === 0) return;
     event.preventDefault();
+    if (!onAttachment) {
+      toast(attachBlocked);
+      return;
+    }
     closeInline();
     const counter = pastedNameCounterRef.current as PastedNameCounter;
     counter.begin(draftRef.current.trim() === '');

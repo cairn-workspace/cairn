@@ -234,11 +234,19 @@ describe('a task conversation is the Coordinator conversation at the steps discl
     expect(rowsAt('replies').map(({ item }) => item.kind)).toEqual(['user', 'robot']);
   });
 
-  test('the composer has no Coordinator model chip, context meter or attachment menu', () => {
-    const html = renderView(worked());
-    expect(html).not.toContain('data-testid="composer-plus"');
-    expect(html).not.toContain('context-meter');
-    expect(html).not.toContain('composer-model');
+  test("the composer carries the Coordinator's + menu and context meter, the meter reading the task's context", () => {
+    const usage = {
+      sessionId: 'session-1',
+      runEpoch: 1,
+      oarSeq: 6,
+      at: 1_796_992_000_006,
+      globalSeq: 6,
+      kind: 'usage' as const,
+      payload: { agentPath: [], usage: { context: { tokens: 32_000, contextWindow: 128_000 } } },
+    };
+    const html = renderView({ ...worked(), records: [usage] });
+    expect(html).toContain('data-testid="composer-plus"');
+    expect(tagWith(html, 'composer-context-meter')).toContain('data-percent="25"');
   });
 
 });

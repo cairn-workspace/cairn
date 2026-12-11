@@ -1,4 +1,4 @@
-import type { ChiefGetResponse, ConversationModel, TopModel } from '@cairn/shared';
+import type { ChiefGetResponse, ConversationModel, ModelRef, TopModel } from '@cairn/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -15,6 +15,27 @@ export interface ModelControl {
   model: ConversationModel | null;
   noModel: boolean;
   choose: (model: TopModel | null) => void;
+  /** Why this conversation's model cannot be changed: the picker still shows it, every row disabled, with this line. */
+  locked?: string;
+}
+
+/** The model control for a task: the model it runs on, shown in the Coordinator's picker but locked with `locked`. */
+export function taskModelControl(model: ModelRef | null, locked: string): ModelControl {
+  return {
+    model:
+      model === null
+        ? null
+        : {
+            choice: { ...model, thinkingLevel: null },
+            next: model,
+            projectDefault: null,
+            fromNextTurn: false,
+            out: null,
+          },
+    noModel: false,
+    choose: () => undefined,
+    locked,
+  };
 }
 
 export function useModelCatalog(): {

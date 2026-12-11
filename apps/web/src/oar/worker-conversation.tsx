@@ -1,12 +1,23 @@
+import type { ModelRef, StreamRecord } from '@cairn/shared';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { ChiefConversation, ChiefScrollProvider } from '../chief/chief-conversation.js';
+import { taskModelControl } from '../api/conversation-model.js';
+import { useLiveData } from '../api/provider.js';
+import {
+  ChiefConversation,
+  ChiefScrollProvider,
+  useMentionGroups,
+} from '../chief/chief-conversation.js';
+import type { ComposerFacts } from '../chief/composer-surface.js';
 import type { UnsentSends } from '../chief/outbox.js';
 import { COMPOSER_NOTICE_WRAP_CLS } from '../components/chat/composer-notice.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
+import { toast } from '../components/ui/toaster.js';
 import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
+import { readOarSessionRecords } from './api.js';
 import {
   type OarWorkerControlCapabilities,
   type OarWorkerTerminalStatus,
@@ -18,6 +29,8 @@ import {
   type OarStreamDisplayItem,
   settleStreamToolItems,
   streamBadgeStatusOf,
+  workerContextOf,
+  workerModelOf,
 } from './stream-model.js';
 import {
   type OarWorkerStreamControllerHandle,
@@ -132,6 +145,23 @@ export function useWorkerSends(
   return { rows, send, unsent };
 }
 
+const NO_RECORDS: readonly StreamRecord[] = [];
+
+/**
+ * The first records of a worker session, which hold the `model` record of its first run. The stream itself opens on
+ * its newest page, so for a long session that record is not among the records it has read.
+ */
+function useWorkerSessionHead(sessionId: string): readonly StreamRecord[] {
+  const { live } = useLiveData();
+  const head = useQuery({
+    queryKey: ['oar-worker-head', sessionId],
+    queryFn: () => readOarSessionRecords(sessionId, { viewKind: 'worker', afterSeq: 0, limit: 10 }),
+    enabled: live,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  return head.data?.records ?? NO_RECORDS;
+}
+
 export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   sessionId: string;
   /** Where the unsent draft is kept (`todo:<id>`). */
@@ -142,6 +172,8 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   onTerminalStatus?: ((status: OarWorkerTerminalStatus | null) => void) | undefined;
   /** Lifecycle and error records feed the header status chip, never chat rows. */
   onStreamStatus?: ((status: OarStreamBadgeStatus | null) => void) | undefined;
+  /** The model the task runs on, for the head's model chip. */
+  onModel?: ((model: ModelRef | null) => void) | undefined;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -152,6 +184,7 @@ export function WorkerConversation({
   rateLimited = false,
   onTerminalStatus,
   onStreamStatus,
+  onModel,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -162,19 +195,27 @@ export function WorkerConversation({
     createClientMessageId,
   });
   const { state } = stream;
+  const head = useWorkerSessionHead(sessionId);
   const badge = streamBadgeStatusOf({ items: state.items, connection: state.status });
   const terminal = terminalStatusOfRecords(state.records);
+  const model = useMemo(() => workerModelOf([...head, ...state.records]), [head, state.records]);
+  const provider = model?.provider ?? null;
+  const modelId = model?.modelId ?? null;
   useEffect(() => {
     onTerminalStatus?.(terminal);
   }, [onTerminalStatus, terminal]);
   useEffect(() => {
     onStreamStatus?.(badge);
   }, [onStreamStatus, badge]);
+  useEffect(() => {
+    onModel?.(provider === null || modelId === null ? null : { provider, modelId });
+  }, [onModel, provider, modelId]);
   return (
     <WorkerConversationView
       sessionId={sessionId}
       draftScope={draftScope}
       stream={stream}
+      model={model}
       rateLimited={rateLimited || terminal === 'rate_limited'}
     />
   );
@@ -184,18 +225,28 @@ export function WorkerConversationView({
   sessionId,
   draftScope,
   stream: { state, sendInput, loadOlder },
+  model = workerModelOf(state.records),
   rateLimited = false,
 }: {
   sessionId: string;
   draftScope: string;
   stream: OarWorkerStreamControllerHandle;
+  /** The model the task runs on; left out, read from the records the stream holds. */
+  model?: ModelRef | null;
   rateLimited?: boolean;
 }) {
   const { t } = useI18n();
+  const mentionGroups = useMentionGroups();
   const badge = streamBadgeStatusOf({ items: state.items, connection: state.status });
   const recorded = useMemo(() => workerChiefStream(state.items, badge), [state.items, badge]);
   const sends = useWorkerSends(sendInput, recorded);
   const stream = [...recorded, ...sends.rows];
+  const context = useMemo(() => workerContextOf(state.records), [state.records]);
+  const composerFacts: ComposerFacts = {
+    model: taskModelControl(model, t('任务的模型暂不支持更换')),
+    context,
+    loading: state.status === 'loading',
+  };
 
   const unsupported = unsupportedOperationsOf(state.capabilities);
   const steerUnsupported = unsupported.includes('steer');
@@ -284,8 +335,13 @@ export function WorkerConversationView({
           threadTitle: sessionId,
           stream,
           hasEarlier: state.hasOlder === true,
+          running: badge === 'running',
         }}
+        composerFacts={composerFacts}
+        attachBlocked={t('任务暂不支持附件')}
+        mentionGroups={mentionGroups}
         onSend={steerUnsupported ? undefined : sends.send}
+        onStop={() => toast(t('任务暂不支持停止当前回复'))}
         unsent={sends.unsent}
         earlier={{
           loading: state.loadingOlder === true,
@@ -328,6 +384,7 @@ export function WorkerConversationView({
         draftScope={draftScope}
         draftStorageKey={`cairn.draft.${draftScope}`}
         placeholder={placeholder}
+        steeringPlaceholder={placeholder}
         notice={
           notices.length > 0 ? (
             <div data-testid="oar-worker-notices" className={COMPOSER_NOTICE_WRAP_CLS}>

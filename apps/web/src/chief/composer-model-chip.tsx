@@ -4,6 +4,7 @@ import { ChevronRight, Key } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { type ModelControl, useModelCatalog } from '../api/conversation-model.js';
+import { IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../components/menu-keys.js';
 import { modelMarkFor } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
@@ -26,12 +27,14 @@ function ModelPicker({
   open,
   onOpenChange,
   sheet,
+  glyph,
 }: {
   control: ModelControl;
   model: ConversationModel;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sheet: boolean;
+  glyph: boolean;
 }) {
   const { t } = useI18n();
   const { options, favorites, loading } = useModelCatalog();
@@ -63,12 +66,13 @@ function ModelPicker({
         column={column}
         onColumnChange={setColumn}
         sheet={sheet}
+        locked={control.locked !== undefined}
         onChoose={(choice) => {
           control.choose(choice);
           change(false);
         }}
       />
-      <PaneFooter />
+      <PaneFooter locked={control.locked} />
     </>
   );
   if (sheet) {
@@ -84,6 +88,38 @@ function ModelPicker({
           {panes}
         </DialogContent>
       </Dialog>
+    );
+  }
+  const content = (
+    <PopoverContent
+      side={glyph ? 'bottom' : 'top'}
+      align="end"
+      sideOffset={6}
+      collisionPadding={16}
+      data-testid="composer-model-picker"
+      aria-label={label}
+      className="max-h-(--available-height) w-115 gap-0 overflow-hidden p-0"
+    >
+      {panes}
+    </PopoverContent>
+  );
+  if (glyph) {
+    return (
+      <Popover open={open} onOpenChange={change}>
+        <IconTooltip
+          label={label}
+          side="bottom"
+          trigger={
+            <PopoverTrigger
+              data-testid="composer-model-chip"
+              render={<Button variant="ghost" size="icon" className={PANE_ICON_BTN} />}
+            />
+          }
+        >
+          <Mark aria-hidden className="size-4" />
+        </IconTooltip>
+        {content}
+      </Popover>
     );
   }
   return (
@@ -113,24 +149,19 @@ function ModelPicker({
           </span>
         )}
       </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="end"
-        sideOffset={6}
-        collisionPadding={16}
-        data-testid="composer-model-picker"
-        aria-label={label}
-        className="max-h-(--available-height) w-115 gap-0 overflow-hidden p-0"
-      >
-        {panes}
-      </PopoverContent>
+      {content}
     </Popover>
   );
 }
 
+/**
+ * The model chip and, on a phone, the + menu's 模型 row for `control`. `glyph` draws the chip as the model's mark
+ * alone, its name in the tooltip, for a head row too narrow for the name.
+ */
 export function useComposerModel(
   control: ModelControl | null,
   narrow: boolean,
+  { glyph = false }: { glyph?: boolean } = {},
 ): { chip: ReactNode; menuRow: ReactNode } {
   const { t } = useI18n();
   const { options, ready } = useModelCatalog();
@@ -158,6 +189,7 @@ export function useComposerModel(
       open={open}
       onOpenChange={setOpen}
       sheet={narrow}
+      glyph={glyph && !narrow}
     />
   );
   if (!narrow) return { chip: picker, menuRow: null };

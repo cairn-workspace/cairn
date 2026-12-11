@@ -57,7 +57,11 @@ import { QuestionArrivals } from './chief-question.js';
 import { foldTaskCards, todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';
 import { serverDraftBinding } from './composer-binding.js';
-import { ComposerSurface, type ComposerSurfaceHandle } from './composer-surface.js';
+import {
+  type ComposerFacts,
+  ComposerSurface,
+  type ComposerSurfaceHandle,
+} from './composer-surface.js';
 import { resolveCoordinatorNotice } from './coordinator-outage.js';
 import type { UnsentSends } from './outbox.js';
 import { awaitingStream } from './question-lifecycle.js';
@@ -189,12 +193,15 @@ export function useMentionGroups(): MentionGroups {
 export interface ChiefConversationProps {
   chief: ChiefContent;
   /**
-   * The one difference between the Coordinator chat and a task's conversation. `replies` (the Coordinator): messages,
-   * replies and cards, with the Coordinator thread's model, context meter and attachments on the composer. `steps` (a
-   * worker's task): the same messages and replies, plus each run of thinking and tool steps as one closed trace; the
-   * composer sends plain text, so it drops the Coordinator-only model, meter and attachments.
+   * How the transcript discloses work. `replies` (the Coordinator): messages, replies and cards. `steps` (a worker's
+   * task): the same messages and replies, plus each run of thinking and tool steps as one closed trace. The composer is
+   * the same either way.
    */
   disclosure?: ChiefDisclosure;
+  /** The model and context the composer shows; left out, the Coordinator thread's own (`chief.threadId`). */
+  composerFacts?: ComposerFacts;
+  /** Why this conversation takes no attachments; the composer keeps 添加附件, disabled, saying it. */
+  attachBlocked?: string;
   /** Names the stream for its scroll memory when it is not a Coordinator thread (a worker session). */
   streamKey?: string;
   mentionGroups?: MentionGroups;
@@ -218,6 +225,8 @@ export interface ChiefConversationProps {
   initialDraft?: string;
   prefill?: { text: string; key: number; merge?: boolean } | null;
   placeholder?: string;
+  /** What the composer says while a turn runs; the Coordinator's steering line by default. */
+  steeringPlaceholder?: string;
   composerReplacement?: ReactNode;
   hideComposer?: boolean;
   notice?: ReactNode;
@@ -228,6 +237,8 @@ export interface ChiefConversationProps {
 export function ChiefConversation({
   chief,
   disclosure = 'replies',
+  composerFacts,
+  attachBlocked,
   streamKey = chief.threadId ?? '',
   mentionGroups,
   onSettings,
@@ -250,6 +261,7 @@ export function ChiefConversation({
   initialDraft = '',
   prefill = null,
   placeholder,
+  steeringPlaceholder,
   composerReplacement,
   hideComposer = false,
   notice,
@@ -277,13 +289,12 @@ export function ChiefConversation({
       : chief.waitingTurn !== undefined || (chief.running === true && chief.noRunningTurn === true)
         ? t(CHIEF_INPUT_PLACEHOLDER_QUEUED)
         : chief.running === true
-          ? t(CHIEF_INPUT_PLACEHOLDER_STEERING)
+          ? (steeringPlaceholder ?? t(CHIEF_INPUT_PLACEHOLDER_STEERING))
           : (placeholder ?? t(CHIEF_INPUT_PLACEHOLDER)));
   const { live, teamId } = useLiveData();
   const todosQ = useTodos(teamId, live);
-  const threadControls = disclosure === 'replies';
   const onAttachment =
-    onSend != null && threadControls
+    onSend != null && attachBlocked === undefined
       ? (files: File[]) => uploadMessageAttachments(files, t)
       : undefined;
   const { scrollToEnd, scrollToMessage } = useMessageScroller();
@@ -315,9 +326,10 @@ export function ChiefConversation({
   const stopTurnRef = useRef<(() => void) | undefined>(undefined);
   const surfaceRef = useRef<ComposerSurfaceHandle | null>(null);
   const drop = useFileDrop(
-    onAttachment === undefined || composerReplacement != null
+    (onAttachment === undefined && attachBlocked === undefined) || composerReplacement != null
       ? undefined
       : (files) => surfaceRef.current?.attach(files),
+    { refused: onAttachment === undefined },
   );
   const restoreToThread = (update: (current: string) => string) => {
     setLiveDraft(update);
@@ -936,6 +948,7 @@ export function ChiefConversation({
                 editable={onSend != null}
                 onSend={sendFromComposer}
                 onAttachment={onAttachment}
+                attachBlocked={attachBlocked}
                 mentionGroups={mentionGroups}
                 stop={{
                   available: canStop,
@@ -950,7 +963,7 @@ export function ChiefConversation({
                 context={chief.context}
                 running={chief.running}
                 threadId={chief.threadId ?? null}
-                threadControls={threadControls}
+                facts={composerFacts}
                 dropActive={drop.active}
                 seededFiles={live ? undefined : chief.composerFiles}
               />

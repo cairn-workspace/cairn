@@ -1,5 +1,6 @@
 import type { StreamRecord } from '@cairn/shared';
-import { act, createElement } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, createElement, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -25,7 +26,12 @@ import { DocumentNode, descendants, ElementNode, installDom, TestEvent, TextNode
 vi.mock('../src/chief/chief-conversation.js', () => ({
   ChiefConversation: () => createElement('div', { 'data-testid': 'chief-conversation' }),
   ChiefScrollProvider: ({ children }: { children: unknown }) => children,
+  useMentionGroups: () => ({ todo: [], agent: [], project: [], skill: [], machine: [] }),
 }));
+
+/** The conversation reads the task's first records through the query cache. */
+const withQueries = (children: ReactNode) =>
+  createElement(QueryClientProvider, { client: new QueryClient(), children });
 
 function count(html: string, needle: string): number {
   return html.split(needle).length - 1;
@@ -41,15 +47,17 @@ function tagOf(html: string, needle: string): string {
 
 function renderView(props: Partial<OarWorkerStreamPageViewProps> = {}): string {
   return renderToStaticMarkup(
-    createElement(I18nProvider, {
-      initialLocale: 'zh',
-      children: createElement(TooltipProvider, {
-        children: createElement(OarWorkerStreamPageView, {
-          sessionId: 'session-1',
-          ...props,
+    withQueries(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(TooltipProvider, {
+          children: createElement(OarWorkerStreamPageView, {
+            sessionId: 'session-1',
+            ...props,
+          }),
         }),
       }),
-    }),
+    ),
   );
 }
 
@@ -270,15 +278,17 @@ describe('OarWorkerStreamPageView live terminal status', () => {
 
     await act(async () => {
       root?.render(
-        createElement(I18nProvider, {
-          initialLocale: 'zh',
-          children: createElement(TooltipProvider, {
-            children: createElement(OarWorkerStreamPageView, {
-              sessionId: 'session-1',
-              createController: factory,
+        withQueries(
+          createElement(I18nProvider, {
+            initialLocale: 'zh',
+            children: createElement(TooltipProvider, {
+              children: createElement(OarWorkerStreamPageView, {
+                sessionId: 'session-1',
+                createController: factory,
+              }),
             }),
           }),
-        }),
+        ),
       );
     });
 

@@ -11,7 +11,14 @@ export function carriesFiles(data: Pick<DataTransfer, 'types'> | null): boolean 
   return data != null && Array.from(data.types).includes('Files');
 }
 
-export function useFileDrop(onFiles: ((files: File[]) => void) | undefined): {
+/**
+ * Files dragged over the bound element: `active` while they hover, `onFiles` once dropped. A `refused` target still
+ * reports the hover, so it can say why, but shows the drag as not allowed and takes no drop.
+ */
+export function useFileDrop(
+  onFiles: ((files: File[]) => void) | undefined,
+  { refused = false }: { refused?: boolean } = {},
+): {
   active: boolean;
   bind: FileDropBind;
 } {
@@ -43,7 +50,7 @@ export function useFileDrop(onFiles: ((files: File[]) => void) | undefined): {
       onDragOver: (event) => {
         if (!carriesFiles(event.dataTransfer)) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = 'copy';
+        event.dataTransfer.dropEffect = refused ? 'none' : 'copy';
       },
       onDragLeave: (event) => {
         if (!carriesFiles(event.dataTransfer)) return;
@@ -56,7 +63,7 @@ export function useFileDrop(onFiles: ((files: File[]) => void) | undefined): {
         depthRef.current = 0;
         setActive(false);
         const files = Array.from(event.dataTransfer.files);
-        if (files.length > 0) onFiles(files);
+        if (files.length > 0 && !refused) onFiles(files);
       },
     },
   };

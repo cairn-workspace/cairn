@@ -1,5 +1,8 @@
+import type { ModelRef } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
+import { taskModelControl } from '../api/conversation-model.js';
+import { useComposerModel } from '../chief/composer-model-chip.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
@@ -16,6 +19,7 @@ import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
 import { hasBlockingLayer } from './artifact/viewers/zoom.js';
 import { DrawerHead } from './drawer-head.js';
+import { useNarrow } from './use-narrow.js';
 
 interface StreamDependencies extends OarWorkerStreamDependencies {
   /** Session/runtime flags passed to the right-panel controls. */
@@ -49,8 +53,20 @@ function statusChipOf(
 }
 
 /**
- * An opened task in the drawer (C14): the drawer's one head row with back, the task's title, its status and 详情, then
- * the task's conversation, the Coordinator's own one at the steps disclosure, its composer docked at the bottom.
+ * The task's model in its head on a desktop, as the Coordinator's sits in the drawer this view replaces: the model's
+ * mark alone, leaving the title its room. A phone has it in the composer's + menu, as the Coordinator's.
+ */
+function TaskModelChip({ model }: { model: ModelRef }) {
+  const { t } = useI18n();
+  const narrow = useNarrow();
+  const control = narrow ? null : taskModelControl(model, t('任务的模型暂不支持更换'));
+  return useComposerModel(control, false, { glyph: true }).chip;
+}
+
+/**
+ * An opened task in the drawer (C14): the drawer's one head row with back, the task's title, its model, its status and
+ * 详情, then the task's conversation, the Coordinator's own one at the steps disclosure, its composer docked at the
+ * bottom.
  */
 export function TaskStreamView({
   todo,
@@ -63,6 +79,7 @@ export function TaskStreamView({
 }: TaskStreamViewProps) {
   const { t } = useI18n();
   const [streamStatus, setStreamStatus] = useState<OarStreamBadgeStatus | null>(null);
+  const [model, setModel] = useState<ModelRef | null>(null);
   const sessionId = oarSessionIdOfTodo(todo);
   const chip = statusChipOf(streamStatus);
   // The 详情 link opens the one global RunTrace dialog on this OAR session,
@@ -115,6 +132,7 @@ export function TaskStreamView({
         >
           {todo.title}
         </h2>
+        {sessionId !== null && model !== null && <TaskModelChip model={model} />}
         {sessionId !== null ? (
           chip !== null && (
             <span
@@ -147,6 +165,7 @@ export function TaskStreamView({
             sessionId={sessionId}
             draftScope={`todo:${todo.id}`}
             onStreamStatus={setStreamStatus}
+            onModel={setModel}
             {...(capabilities !== undefined ? { capabilities } : {})}
             {...(createController !== undefined ? { createController } : {})}
             {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
