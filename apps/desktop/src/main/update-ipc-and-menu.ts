@@ -64,8 +64,6 @@ export function serveUpdates(
   connectionKind: 'local' | 'remote',
   deps: {
     restartApp: DesktopRestartActions['restartApp'];
-    hostMenuEntries: (userData: string) => { id: string; label: string; active: boolean }[];
-    switchDesktopHost: DesktopRestartActions['switchDesktopHost'];
   },
 ): void {
   const allowLocalCredentials = connectionKind === 'local';
@@ -114,10 +112,6 @@ export function serveUpdates(
           },
         },
         locale,
-        {
-          entries: deps.hostMenuEntries(app.getPath('userData')),
-          switchHost: (id) => deps.switchDesktopHost(app.getPath('userData'), id),
-        },
       ),
     );
     localizeApplicationMenu(menu, locale);

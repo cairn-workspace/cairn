@@ -1,5 +1,6 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { MenuItemConstructorOptions } from 'electron';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { appMenuTemplate } from '../src/app-menu.js';
@@ -144,50 +145,62 @@ describe('isOfflineHttpStatus and isSameOriginUrl', () => {
   });
 });
 
-describe('Switch Host native menus', () => {
-  test('appMenuTemplate includes Switch Host submenu when multiple hosts exist', () => {
-    const switchHost = vi.fn();
-    const menu = appMenuTemplate(
-      { status: 'idle', version: '0.1.0' } as never,
-      { check: vi.fn(), install: vi.fn() },
-      { send: vi.fn(), back: vi.fn(), forward: vi.fn() },
-      'en',
-      {
-        entries: [
-          { id: 'local', label: 'This computer', active: false },
-          { id: 'remote-1', label: 'Cloud', active: true },
-        ],
-        switchHost,
-      },
-    );
-    const appSubmenu = menu[0]?.submenu as Array<{
-      label?: string;
-      submenu?: Array<{ click?: () => void }>;
-    }>;
-    const switcher = appSubmenu.find((item) => item.label === 'Switch Host');
-    expect(switcher).toBeDefined();
-    switcher?.submenu?.[0]?.click?.();
-    expect(switchHost).toHaveBeenCalledWith('local');
+// 12-11: a host is changed in one place, the 更换主机 dialog, which confirms before it changes anything. The menus
+// open that dialog; they carry no list of hosts to switch to.
+describe('更换主机 in the native menus', () => {
+  const radios = (entries: MenuItemConstructorOptions[]): string[] =>
+    entries.flatMap((item) => [
+      ...(item.type === 'radio' ? [String(item.label)] : []),
+      ...(Array.isArray(item.submenu) ? radios(item.submenu) : []),
+    ]);
+  const click = (item: MenuItemConstructorOptions | undefined): void =>
+    (item?.click as (() => void) | undefined)?.();
+
+  test('the menu bar has 更换主机…, which opens the 更换主机 dialog, and no list of hosts', () => {
+    for (const [locale, label] of [
+      ['zh', '更换主机…'],
+      ['en', 'Change Host…'],
+    ] as const) {
+      const send = vi.fn();
+      const menu = appMenuTemplate(
+        { status: 'idle' },
+        { check: vi.fn(), install: vi.fn() },
+        { send, back: vi.fn(), forward: vi.fn() },
+        locale,
+      );
+      const change = ((menu[0]?.submenu ?? []) as MenuItemConstructorOptions[]).find(
+        (item) => item.label === label,
+      );
+      expect(change, `${locale}: ${label} in the Cairn menu`).toBeDefined();
+      click(change);
+      expect(send).toHaveBeenCalledWith('change-host');
+      expect(radios(menu)).toEqual([]);
+    }
   });
 
-  test('trayMenuTemplate includes Switch Host submenu when multiple hosts exist', () => {
-    const switchHost = vi.fn();
-    const items = trayMenuTemplate('cloud.example.com', 'system', false, {
-      open: vi.fn(),
-      setKeepAwake: vi.fn(),
-      hosts: [
-        { id: 'local', label: 'This computer', active: false },
-        { id: 'remote-1', label: 'Cloud', active: true },
-      ],
-      switchHost,
-      quit: vi.fn(),
-    });
-    const switcher = items.find((item) => item.label === 'Switch Host') as
-      | { submenu?: Array<{ click?: () => void }> }
-      | undefined;
-    expect(switcher).toBeDefined();
-    switcher?.submenu?.[0]?.click?.();
-    expect(switchHost).toHaveBeenCalledWith('local');
+  test('the tray menu has 更换主机…, which opens the dialog in the window, and no list of hosts', () => {
+    for (const [locale, label] of [
+      ['zh', '更换主机…'],
+      ['en', 'Change Host…'],
+    ] as const) {
+      const changeHost = vi.fn();
+      const items = trayMenuTemplate(
+        'cloud.example.com',
+        'system',
+        false,
+        { open: vi.fn(), setKeepAwake: vi.fn(), changeHost, quit: vi.fn() },
+        locale,
+      );
+      const change = items.find((item) => item.label === label);
+      expect(change, `${locale}: ${label} in the tray`).toBeDefined();
+      click(change);
+      expect(changeHost).toHaveBeenCalledOnce();
+      expect(radios(items)).toEqual(
+        locale === 'zh'
+          ? ['屏幕常亮', '屏幕可熄灭']
+          : ['Keep the screen on', 'Let the screen sleep'],
+      );
+    }
   });
 
   test('trayMenuTemplate says the local runner is served when this computer already runs one', () => {
@@ -203,7 +216,7 @@ describe('Switch Host native menus', () => {
     });
   });
 
-  test('切换主机 to a host saved at plain http says to use its https address and stays put', () => {
+  test('更换主机 to a host saved at plain http says to use its https address and stays put', () => {
     const dir = makeTestTempDir('cairn-switch-http-');
     tempDirs.push(dir);
     writeFileSync(
@@ -218,40 +231,20 @@ describe('Switch Host native menus', () => {
     );
     const said: string[] = [];
     const restartedOn: string[] = [];
-    const items = trayMenuTemplate(
-      null,
-      'system',
-      false,
-      {
-        open: vi.fn(),
-        setKeepAwake: vi.fn(),
-        hosts: [
-          { id: 'local', label: 'This computer', active: true },
-          { id: 'remote-mini', label: 'Mac mini', active: false },
-          { id: 'remote-studio', label: 'Studio', active: false },
-        ],
-        switchHost: (id) =>
-          switchActiveHost(dir, id, {
-            locale: 'zh',
-            say: (line) => said.push(line),
-            restart: () => restartedOn.push(readConnectionCatalog(dir).activeId),
-          }),
-        quit: vi.fn(),
-      },
-      'zh',
-    );
-    const switcher = items.find((item) => item.label === '切换主机') as
-      | { submenu?: Array<{ label?: string; click?: () => void }> }
-      | undefined;
-    const pick = (label: string) =>
-      switcher?.submenu?.find((item) => item.label === label)?.click?.();
+    // What the 更换主机 dialog's 更换 runs (desktop-host:switch).
+    const change = (id: string) =>
+      switchActiveHost(dir, id, {
+        locale: 'zh',
+        say: (line) => said.push(line),
+        restart: () => restartedOn.push(readConnectionCatalog(dir).activeId),
+      });
 
-    pick('Mac mini');
+    change('remote-mini');
     expect(said).toEqual(['请使用主机的 https:// 地址。']);
     expect(restartedOn).toEqual([]);
     expect(readConnectionCatalog(dir).activeId).toBe('local');
 
-    pick('Studio');
+    change('remote-studio');
     expect(said).toHaveLength(1);
     expect(restartedOn).toEqual(['remote-studio']);
   });

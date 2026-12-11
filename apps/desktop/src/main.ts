@@ -136,22 +136,6 @@ function switchDesktopHost(userData: string, id: string): void {
   });
 }
 
-function hostMenuEntries(userData: string) {
-  const catalog = readConnectionCatalog(userData);
-  return [
-    {
-      id: LOCAL_CONNECTION_ID,
-      label: 'This computer',
-      active: catalog.activeId === LOCAL_CONNECTION_ID,
-    },
-    ...catalog.items.map((item) => ({
-      id: item.id,
-      label: item.name,
-      active: catalog.activeId === item.id,
-    })),
-  ];
-}
-
 function ensureBootSplashWindow(userData: string): BrowserWindow {
   if (desktopRuntime.bootSplashWindow !== null && !desktopRuntime.bootSplashWindow.isDestroyed()) {
     return desktopRuntime.bootSplashWindow;
@@ -358,8 +342,6 @@ async function boot(): Promise<void> {
           });
           serveUpdates(activeConn.url, notice, '', activeConn.kind, {
             restartApp,
-            hostMenuEntries,
-            switchDesktopHost,
           });
           return { origin: activeConn.url, ownerToken: '', activeConn };
         }
@@ -397,8 +379,6 @@ async function boot(): Promise<void> {
           runner: runnerControls.runnerState,
           setRunner: runnerControls.setRunner,
           stepsInFlight: () => trayStepsInFlight(activeRunnerHome),
-          hosts: () => hostMenuEntries(app.getPath('userData')),
-          switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
         });
         registerHostIpc({
           userData,
@@ -412,8 +392,6 @@ async function boot(): Promise<void> {
         });
         serveUpdates(origin, notice, ownerToken, activeConn.kind, {
           restartApp,
-          hostMenuEntries,
-          switchDesktopHost,
         });
         serveNotifications(origin);
         servePageActivity(origin);

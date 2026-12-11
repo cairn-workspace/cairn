@@ -28,7 +28,7 @@ const LABELS = {
       `正在下载更新 ${version}（${percent}%）`,
     installingUpdate: (version: string) => `正在安装更新 ${version}…`,
     checkUpdates: '检查更新…',
-    switchHost: '切换主机',
+    changeHost: '更换主机…',
     settings: '设置…',
     file: '文件',
     newTask: '新建任务',
@@ -74,7 +74,7 @@ const LABELS = {
       `Downloading Update ${version} (${percent}%)`,
     installingUpdate: (version: string) => `Installing Update ${version}…`,
     checkUpdates: 'Check for Updates…',
-    switchHost: 'Switch Host',
+    changeHost: 'Change Host…',
     settings: 'Settings…',
     file: 'File',
     newTask: 'New Task',
@@ -178,40 +178,13 @@ export interface PageMenuActions {
   forceReload?: () => void;
 }
 
-export interface HostMenuEntry {
-  id: string;
-  label: string;
-  active: boolean;
-}
-
-export interface HostMenuActions {
-  entries: readonly HostMenuEntry[];
-  switchHost: (id: string) => void;
-}
-
 export function appMenuTemplate(
   state: DesktopUpdateState,
   actions: UpdateMenuActions,
   page: PageMenuActions,
   locale: DesktopLocale = 'en',
-  hosts?: HostMenuActions,
 ): MenuItemConstructorOptions[] {
   const copy = LABELS[locale];
-  const hostSubmenu: MenuItemConstructorOptions[] =
-    hosts !== undefined && hosts.entries.length > 1
-      ? [
-          {
-            label: copy.switchHost,
-            submenu: hosts.entries.map((entry) => ({
-              label: entry.label,
-              type: 'radio' as const,
-              checked: entry.active,
-              click: () => hosts.switchHost(entry.id),
-            })),
-          },
-          { type: 'separator' },
-        ]
-      : [];
   return [
     {
       label: copy.appName,
@@ -219,7 +192,9 @@ export function appMenuTemplate(
         { role: 'about', label: copy.about },
         updateItem(state, actions, locale),
         { type: 'separator' },
-        ...hostSubmenu,
+        // The host changes in the page's 更换主机 dialog, which confirms first; the menu lists no hosts.
+        { label: copy.changeHost, click: () => page.send('change-host') },
+        { type: 'separator' },
         {
           label: copy.settings,
           accelerator: 'CommandOrControl+,',

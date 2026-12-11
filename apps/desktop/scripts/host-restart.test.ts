@@ -194,10 +194,10 @@ describe('host switch restart', () => {
   test('the host switch path starts the waiter instead of asking Electron to relaunch', () => {
     const source = readFileSync(join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
     const start = source.indexOf('function switchDesktopHost(');
-    const end = source.indexOf('\nfunction hostMenuEntries(', start);
+    const end = source.indexOf('\n}\n', start);
     expect(start, 'switchDesktopHost is missing from main.ts').toBeGreaterThan(-1);
     const body = source.slice(start, end);
-    expect(body).toContain('restartForSwitch()');
+    expect(body).toContain('restart: restartForSwitch');
     expect(body).not.toContain('app.relaunch');
   });
 

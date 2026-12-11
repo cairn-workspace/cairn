@@ -71,8 +71,6 @@ export interface TrayControls {
   runner: () => DesktopRunnerState;
   stepsInFlight: () => number;
   setRunner: (on: boolean) => Promise<void>;
-  hosts: () => { id: string; label: string; active: boolean }[];
-  switchHost: (id: string) => void;
 }
 
 function createTrayPopover(): BrowserWindow {
@@ -170,8 +168,7 @@ export function showTray(
       {
         open: focusWindow,
         setKeepAwake,
-        hosts: controls.hosts(),
-        switchHost: controls.switchHost,
+        changeHost: () => sendToWindow('desktop-menu', 'change-host'),
         runnerServed: controls.runner() === 'served',
         quit: () => app.quit(),
       },

@@ -45,10 +45,7 @@ function menuOf(
 }
 
 test('every Chinese application-menu item has an explicit label', () => {
-  const template = appMenuTemplate({ status: 'idle' }, update, page, 'zh', {
-    entries: [],
-    switchHost: () => {},
-  });
+  const template = appMenuTemplate({ status: 'idle' }, update, page, 'zh');
   expect(template.map((item) => item.label)).toEqual([
     'Cairn',
     '文件',

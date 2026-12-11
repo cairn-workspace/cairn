@@ -92,8 +92,8 @@ pub fn update_entry(locale: Locale, status: &UpdateStatus) -> Entry {
     }
 }
 
-/// The menu bar: what the Electron app's menu carries (apps/desktop/src/app-menu.ts), minus its everyday host
-/// switcher: 更换主机… opens the page's one 更换主机 dialog, as the tray does.
+/// The menu bar: what the Electron app's menu carries (apps/desktop/src/app-menu.ts). 更换主机… opens the page's one
+/// 更换主机 dialog, as the tray does; no menu lists hosts to switch to.
 pub fn app_menu(locale: Locale, updates: Option<&UpdateStatus>) -> Vec<Section> {
     let c: &Copy = locale::copy(locale);
     let mut app = vec![Entry::Native(Native::About, c.about)];
