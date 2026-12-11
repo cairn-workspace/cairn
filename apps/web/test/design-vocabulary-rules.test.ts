@@ -66,10 +66,10 @@ describe('V34 count badge', () => {
 });
 
 describe('T9 inline code', () => {
-  test('the one inline code skin is JetBrains Mono at text-code with the 6px compact radius', () => {
+  test('the one inline code skin is JetBrains Mono at text-code with the 6px tile radius', () => {
     expect(CODE_PILL_CLS).toContain('font-mono');
     expect(CODE_PILL_CLS).toContain('text-code');
-    expect(CODE_PILL_CLS).toContain('rounded-(--cds-radius-md)');
+    expect(CODE_PILL_CLS).toContain('rounded-(--radius-tile)');
   });
 
   test('no inline code uses the system mono or a scaled code size', () => {

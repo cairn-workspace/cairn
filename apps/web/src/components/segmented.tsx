@@ -34,17 +34,23 @@ interface SegmentedProps<T extends string> {
   optionHandle?: string;
 }
 
+// The track is 32px on every pointer, so it sits in a header with the same inset on a phone as on a desktop. A coarse
+// pointer gets its 44px target from each option's before: box, centred on the option (A8), not from a taller pill
+// (before:, because a tab trigger's after: is its line-variant underline).
 const TRACK_CLS =
-  'inline-flex h-8 w-fit items-center justify-center gap-0.5 rounded-(--radius-button) bg-tonal p-0.5 text-foreground group-data-horizontal/tabs:h-8 pointer-coarse:h-12 pointer-coarse:group-data-horizontal/tabs:h-12';
+  'inline-flex h-8 w-fit items-center justify-center gap-0.5 rounded-full bg-tonal p-0.5 text-foreground group-data-horizontal/tabs:h-8';
+
+const OPTION_HIT_CLS =
+  'pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-11 pointer-coarse:before:-translate-y-1/2';
 
 const OPTION_CLS =
-  "relative inline-flex h-7 flex-none pointer-coarse:h-11 items-center justify-center gap-1.5 rounded-(--radius-button) border-0 px-3 py-0 text-ui font-normal whitespace-nowrap text-foreground dark:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+  "relative inline-flex h-7 flex-none items-center justify-center gap-1.5 rounded-full border-0 px-3 py-0 text-ui font-normal whitespace-nowrap text-foreground dark:text-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 const QUIET_TRACK_CLS =
-  'inline-flex h-7 w-fit items-center gap-1 bg-transparent p-0 text-foreground group-data-horizontal/tabs:h-7 pointer-coarse:h-11 pointer-coarse:group-data-horizontal/tabs:h-11';
+  'inline-flex h-7 w-fit items-center gap-1 bg-transparent p-0 text-foreground group-data-horizontal/tabs:h-7';
 
 const QUIET_OPTION_CLS =
-  'rounded-(--radius-button) px-3 text-ui data-active:bg-(--select-fill) data-active:shadow-(--select-edge) dark:data-active:border-transparent dark:data-active:bg-(--select-fill) group-data-[variant=default]/tabs-list:data-active:shadow-(--select-edge)';
+  'rounded-full px-3 text-ui data-active:bg-(--select-fill) data-active:shadow-(--select-edge) dark:data-active:border-transparent dark:data-active:bg-(--select-fill) group-data-[variant=default]/tabs-list:data-active:shadow-(--select-edge)';
 
 const OPTION_ICON_CLS = 'w-7 px-0 pointer-coarse:w-11';
 
@@ -59,19 +65,24 @@ const OPTION_UNDER_PILL_CLS =
   'z-[1] data-active:bg-transparent data-active:shadow-none dark:data-active:bg-transparent group-data-[variant=default]/tabs-list:data-active:shadow-none';
 
 const PILL_BASE_CLS =
-  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-(--radius-button)';
+  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-full';
 
 const PILL_TRANSITION_CLS =
   '[transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)]';
 
 const RADIO_PILL_CLS =
-  'pointer-events-none absolute top-0 left-0 z-0 rounded-(--radius-button) transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong)';
+  'pointer-events-none absolute top-0 left-0 z-0 rounded-full transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong)';
 
 const PILL_SURFACE_CLS =
   'block size-full rounded-[inherit] bg-(--select-fill) shadow-(--select-edge)';
 
 function optionClass(option: SegmentedOption<string>) {
-  return cn(OPTION_CLS, option.label === undefined && OPTION_ICON_CLS, OPTION_SELECTED_CLS);
+  return cn(
+    OPTION_CLS,
+    OPTION_HIT_CLS,
+    option.label === undefined && OPTION_ICON_CLS,
+    OPTION_SELECTED_CLS,
+  );
 }
 
 function OptionContent({ option }: { option: SegmentedOption<string> }) {
@@ -198,11 +209,16 @@ export function SegmentedRadio<T extends string>({
     height: number;
     animate: boolean;
   } | null>(null);
+  // A track that wraps to a second row is no longer a single-line control, so it leaves the pill for the 8px control
+  // corner with 6px options inside its 2px pad, concentric (V33).
+  const [wrapped, setWrapped] = useState(false);
   const enabled = options.flatMap((option, index) => (option.disabled === true ? [] : [index]));
   const checkedIndex = options.findIndex((option) => option.value === value);
   const tabStop = checkedIndex >= 0 ? checkedIndex : (enabled[0] ?? -1);
   const measure = useCallback(
     (animate: boolean) => {
+      const tops = refs.current.flatMap((el) => (el == null ? [] : [el.offsetTop]));
+      setWrapped(tops.some((top) => top !== tops[0]));
       const target = checkedIndex >= 0 ? refs.current[checkedIndex] : null;
       if (target == null || target.offsetWidth === 0 || target.offsetHeight === 0) {
         setPill(null);
@@ -285,7 +301,8 @@ export function SegmentedRadio<T extends string>({
       role="radiogroup"
       aria-label={label}
       data-segmented="track"
-      className={cn(TRACK_CLS, 'relative', className)}
+      data-wrapped={wrapped ? '' : undefined}
+      className={cn(TRACK_CLS, 'relative', className, wrapped && 'rounded-(--radius-control)')}
     >
       {pill !== null && (
         <span
@@ -297,7 +314,7 @@ export function SegmentedRadio<T extends string>({
             transform: `translate3d(${pill.left}px, ${pill.top}px, 0)`,
             ...(pill.animate ? {} : { transition: 'none' }),
           }}
-          className={RADIO_PILL_CLS}
+          className={cn(RADIO_PILL_CLS, wrapped && 'rounded-(--radius-tile)')}
         >
           <span ref={stretchRef} aria-hidden="true" className={PILL_SURFACE_CLS} />
         </span>
@@ -324,6 +341,7 @@ export function SegmentedRadio<T extends string>({
               optionClass(option),
               RADIO_BUTTON_NEUTRAL_CLS,
               pill !== null ? OPTION_UNDER_PILL_CLS : OPTION_SELECTED_FACE_CLS,
+              wrapped && 'rounded-(--radius-tile)',
               optionHandle,
             )}
             onClick={() => onChange(option.value)}

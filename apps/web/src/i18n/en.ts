@@ -963,8 +963,8 @@ export const EN: Record<string, string> = {
   '把 {name} 转为机密？': 'Convert {name} to a secret?',
   '转为机密后，这里不再显示它的值，也不能再转回环境变量。已经出现在浏览器、对话或其他系统里的值不会被收回。':
     'Once converted, its value is no longer shown here and it cannot become an env var again. Copies already in a browser, a conversation or another system are not recalled.',
-  '删除后，使用它的任务将无法获取这个值':
-    'Once deleted, tasks that use it no longer get this value',
+  '删除后，使用它的任务将无法获取这个值。':
+    'Once deleted, tasks that use it no longer get this value.',
   '删除 {name}': 'Delete {name}',
   '{names} 未能添加（可能已有同名条目），其余已添加。':
     '{names} could not be added (an entry with that name may already exist); the rest were added.',
@@ -1003,7 +1003,8 @@ export const EN: Record<string, string> = {
   删除执行机: 'Delete Runner',
   '删除后，这台执行机要重新注册才能再接任务':
     'Once deleted, the Runner has to enroll again before it takes work',
-  '确定删除这台执行机？此操作不可撤销。': 'Delete this Runner? This cannot be undone.',
+  '删除执行机？': 'Delete Runner?',
+  '此操作不可撤销。': 'This cannot be undone.',
   尚无执行机: 'No Runners yet',
   '在要执行任务的执行机上运行注册命令，它就会出现在这里。':
     'Run the enroll command on the Runner that should run tasks and it appears here.',
@@ -1070,7 +1071,7 @@ export const EN: Record<string, string> = {
   新主题: 'New thread',
   '有什么可以帮你的？': 'How can I help?',
   记忆: 'Memory',
-  '删除技能「{name}」？': 'Delete skill “{name}”?',
+  '删除技能？': 'Delete skill?',
   '技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。':
     'The skill leaves Cairn and its files go to the Trash; your own folder is untouched.',
   '副本不在废纸篓，已移到 {path}': 'The Trash would not take it, so the copy is at {path}',
@@ -1159,9 +1160,9 @@ export const EN: Record<string, string> = {
   '远程（HTTP）': 'Remote (HTTP)',
   '2 天前': '2d ago',
   删除任务: 'Delete todo',
-  '确定删除该任务？此操作不可撤销。': 'Delete this todo? This cannot be undone.',
+  '删除任务？': 'Delete todo?',
   删除定时: 'Delete schedule',
-  '确定删除该定时？此操作不可撤销。': 'Delete this schedule? This cannot be undone.',
+  '删除定时？': 'Delete schedule?',
   复制链接: 'Copy link',
   撤销: 'Undo',
   负责人: 'Owner',
@@ -1435,7 +1436,7 @@ export const EN: Record<string, string> = {
   概要: 'Summary',
   '删除…': 'Delete…',
   删除这条记忆: 'Delete this memory',
-  '删除这条记忆？': 'Delete this memory?',
+  '删除记忆？': 'Delete memory?',
   删除记忆: 'Delete memory',
   '正在删除…': 'Deleting…',
   '只删除这条记忆，不影响保存它的对话。':
@@ -1844,7 +1845,8 @@ export const EN: Record<string, string> = {
   'Devin 接受了这个凭据。': 'Devin accepted these credentials.',
   'Antigravity 接受了这个凭据。': 'Antigravity accepted these credentials.',
   '重命名失败，请重试。': 'Could not rename. Try again.',
-  '移除「{name}」？': 'Remove {name}?',
+  '移除服务商？': 'Remove provider?',
+  '移除订阅？': 'Remove subscription?',
   '移除失败，请重试。': 'Could not remove. Try again.',
   'API key': 'API key',
   订阅: 'Subscription',
@@ -2309,11 +2311,12 @@ export const EN: Record<string, string> = {
     'Up-to-date library docs and code examples; sign-in also supported',
   '登录没有完成，在下面重新接入一次。': 'The sign-in did not finish. Connect again below.',
   未能完成登录: 'Could not finish the sign-in',
-  '{name}：删除后任务不能再用它的工具。':
-    '{name}: Tasks can no longer use its tools after deletion.',
+  '删除后任务不能再用它的工具。': 'Tasks can no longer use its tools after deletion.',
   '加密保存在本机，保存后看不到原文。':
     'Encrypted on this computer; it cannot be viewed after saving.',
-  '确定删除这个连接？此操作不可撤销。': 'Delete this connection? This cannot be undone.',
+  '删除连接？': 'Delete connection?',
+  '删除密钥？': 'Delete secret?',
+  '删除环境变量？': 'Delete environment variable?',
   '新建细粒度令牌，选好仓库，给 Contents、Issues、Pull\u00a0requests 读写权限。':
     'Create a fine-grained token, pick the repositories, and give Contents, Issues and Pull requests read and write access.',
   未知版本: 'Unknown version',
@@ -2509,8 +2512,8 @@ export const EN: Record<string, string> = {
   '已配对 {count} 个联系人': '{count#1 paired contact|# paired contacts}',
   聊天应用: 'Chat apps',
   再连接一个: 'Connect another',
-  '删除后，配对的联系人就不能再通过它找 Coordinator':
-    'Once deleted, paired contacts can no longer reach the Coordinator through it',
+  '删除后，配对的联系人就不能再通过它找 Coordinator。':
+    'Once deleted, paired contacts can no longer reach the Coordinator through it.',
   重连: 'Reconnect',
   '重连失败，请重试。': 'Could not reconnect. Try again.',
   最近一次回复发送失败: 'Last reply failed to send',
@@ -2817,8 +2820,9 @@ export const EN: Record<string, string> = {
     'Tasks will clone from {repo} on GitHub instead of the local folder, and this cannot be switched back.',
   取消授权: 'Cancel authorization',
   '接入失败，请重试。': 'Could not connect. Try again.',
-  '撤销后，这台已配对设备需要重新扫码配对才能访问':
-    'This paired device will need a new QR code scan to reconnect',
+  '撤销后，这台已配对设备需要重新扫码配对才能访问。':
+    'This paired device will need a new QR code scan to reconnect.',
+  '撤销设备？': 'Revoke device?',
   '已通知停止，执行端确认后这 {n} 个任务会标记为完成。':
     'Stop requested; {n#1 task|# tasks} will be marked done after runner confirmation.',
   '已停止，重新运行后才能完成': 'Stopped; rerun before marking complete',

@@ -131,7 +131,7 @@ test('C11: a pending question is a card in the conversation where it was asked: 
   const composer = (await page.getByTestId('home-c').locator('.chief-composer').boundingBox())!;
   expect(card.y).toBeGreaterThan(asked.y + asked.height);
   expect(card.y + card.height).toBeLessThanOrEqual(composer.y);
-  await expect(question).toHaveCSS('border-top-left-radius', '14px');
+  await expect(question).toHaveCSS('border-top-left-radius', '12px');
   const first = question.getByTestId('chief-question-option-0-0');
   const second = question.getByTestId('chief-question-option-0-1');
   await expect(first).toHaveText('1Claude subscription推荐Verified');
@@ -804,7 +804,7 @@ for (const theme of ['light', 'dark'] as const) {
       aroundEveryside: true,
       noFloatingShadow: true,
       popoverFill: true,
-      radius: '14px',
+      radius: '12px',
       height: 46,
     });
     await composer.locator('[data-compose-target]').focus();

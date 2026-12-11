@@ -35,7 +35,7 @@ function TooltipContent({
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            'z-(--z-dialog) inline-flex w-fit max-w-xs items-center gap-1.5 rounded-(--radius-menu-item) bg-tooltip px-2.5 py-1 text-caption text-popover-foreground shadow-(--shadow-popover) has-data-[slot=kbd]:pr-1.5',
+            'z-(--z-dialog) inline-flex w-fit max-w-xs items-center gap-1.5 rounded-(--radius-control) bg-tooltip px-2.5 py-1 text-caption text-popover-foreground shadow-(--popover-edge) has-data-[slot=kbd]:pr-1.5',
             className,
           )}
           {...props}

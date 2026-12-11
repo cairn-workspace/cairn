@@ -87,7 +87,7 @@ export function TaskRow({
   const stamped = !dated && stamp !== undefined && stamp !== '';
   const mark = taskMarkOf(glyph, waiting);
   const twoLine = waiting || showWhat || placeLine !== undefined;
-  const shape = twoLine ? 'rounded-(--radius-card)' : 'rounded-(--radius-button)';
+  const shape = twoLine ? 'rounded-(--radius-card)' : 'rounded-full';
   const row = (
     <Tooltip>
       <TooltipTrigger

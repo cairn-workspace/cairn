@@ -15,7 +15,7 @@ export const WorkspaceFileSourceContext = createContext<
 >(null);
 
 const INLINE_LINK_CLS =
-  'inline h-auto min-w-0 shrink cursor-pointer rounded-sm border-0 p-0 text-start whitespace-normal [font:inherit] [overflow-wrap:anywhere]';
+  'inline h-auto min-w-0 shrink cursor-pointer rounded-(--radius-tile) border-0 p-0 text-start whitespace-normal [font:inherit] [overflow-wrap:anywhere]';
 
 const NOTICE = {
   gone: '这个文件已不在该步骤的工作区中',

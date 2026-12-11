@@ -25,8 +25,8 @@ const STONES = [
     name: 'popover',
     cssVar: '--popover',
     width: '46%',
-    radius: 'var(--radius-popover)',
-    shadow: 'var(--e2)',
+    radius: 'var(--radius-card)',
+    shadow: 'var(--popover-edge)',
   },
   {
     name: 'card',
@@ -47,7 +47,7 @@ const STONES = [
     cssVar: '--canvas',
     width: '100%',
     radius: 'var(--radius-sheet)',
-    shadow: '0 0 0 1px var(--border)',
+    shadow: 'var(--edge-ring)',
   },
 ];
 
@@ -144,15 +144,31 @@ const TYPE = [
 
 const RADII = [
   {
-    use: 'Buttons, inputs, selects, menu rows, avatars',
+    use: 'Marks, checkboxes, keycaps, inline tags',
+    expr: 'var(--radius-mark)',
+    token: '--radius-mark',
+  },
+  { use: 'Tiles, chips, inline code', expr: 'var(--radius-tile)', token: '--radius-tile' },
+  {
+    use: 'Fields, menu rows, icon plates, a panel-head search field',
     expr: 'var(--radius-control)',
     token: '--radius-control',
   },
-  { use: 'Cards', expr: 'var(--radius-card)', token: '--radius-card' },
+  { use: 'Sheets only', expr: 'var(--radius-sheet)', token: '--radius-sheet' },
   {
-    use: 'Menus, dialogs, composer',
-    expr: 'var(--radius-popover)',
-    token: '--radius-popover',
+    use: 'Cards, in-text blocks, the composer, menus, popovers, every dialog',
+    expr: 'var(--radius-card)',
+    token: '--radius-card',
+  },
+  {
+    use: 'The Settings window, chat bubbles',
+    expr: 'var(--radius-window)',
+    token: '--radius-window',
+  },
+  {
+    use: 'Single-line controls up to 36px: buttons, search fields, segments (rounded-full)',
+    expr: 'var(--radius-pill)',
+    token: '--radius-pill',
   },
 ];
 
@@ -164,21 +180,21 @@ const MOTION = [
 
 const ELEVATIONS = [
   {
-    name: 'Card',
-    token: '--e1',
-    cls: 'rounded-(--radius-card) bg-card shadow-(--e1)',
+    name: 'L0 flat',
+    token: 'fill only',
+    cls: 'rounded-(--radius-card) bg-group',
     box: { top: '30%', left: '5%', height: '46%', width: '27%' },
   },
   {
-    name: 'Menu',
-    token: '--e2',
-    cls: 'rounded-(--radius-popover) bg-popover shadow-(--e2)',
+    name: 'L1 resting',
+    token: '--e1',
+    cls: 'rounded-(--radius-card) bg-card shadow-(--e1)',
     box: { top: '20%', left: '37%', height: '46%', width: '26%' },
   },
   {
-    name: 'Dialog',
-    token: '--e3',
-    cls: 'rounded-(--edge-radius) bg-dialog-surface shadow-(--e3)',
+    name: 'L2 floating',
+    token: '--popover-edge',
+    cls: 'rounded-(--radius-card) bg-popover shadow-(--popover-edge)',
     box: { top: '10%', left: '68%', height: '56%', width: '27%' },
   },
 ];
@@ -213,9 +229,9 @@ export function FoundationsHero({ theme }: { theme: GalleryTheme }) {
       </div>
       <div className="flex flex-col items-center">
         <div className="mb-1 flex items-center gap-2">
-          <span className="h-6 w-11 rounded-full bg-primary shadow-(--e2)" />
+          <span className="h-6 w-11 rounded-full bg-primary shadow-(--e1)" />
           <span className="text-ui text-content-secondary">accent {tokenHex('--primary')}</span>
-          <span className="h-6 w-11 rounded-full bg-(--card-button) shadow-(--e2)" />
+          <span className="h-6 w-11 rounded-full bg-(--card-button) shadow-(--e1)" />
           <span className="text-ui text-content-secondary">
             attention {tokenHex('--card-button')}
           </span>
@@ -420,7 +436,7 @@ function GlyphAlignmentSheet() {
           data-glyph-cell={name}
           className="m-0 flex flex-col items-center gap-1.5"
         >
-          <span className="relative grid size-12 place-items-center rounded-md bg-background text-foreground">
+          <span className="relative grid size-12 place-items-center rounded-(--radius-control) bg-background text-foreground">
             <span
               aria-hidden
               className="absolute inset-x-0 top-1/2 h-px bg-(--focus-ring) opacity-50"
@@ -442,7 +458,7 @@ function GlyphAlignmentSheet() {
 
 export function ShapeSection() {
   const pad = Number.parseFloat(computedLength('var(--menu-pad)'));
-  const menu = Number.parseFloat(computedLength('var(--radius-popover)'));
+  const menu = Number.parseFloat(computedLength('var(--radius-card)'));
   return (
     <Section
       id="shape"
@@ -457,8 +473,8 @@ export function ShapeSection() {
           stage="canvas"
         >
           <div
-            className="w-60 bg-popover shadow-(--e2)"
-            style={{ borderRadius: 'var(--radius-popover)', padding: 'var(--menu-pad)' }}
+            className="w-60 bg-popover shadow-(--popover-edge)"
+            style={{ borderRadius: 'var(--radius-card)', padding: 'var(--menu-pad)' }}
           >
             {['Rename', 'Duplicate', 'Move to project'].map((label, i) => (
               <div
@@ -467,7 +483,7 @@ export function ShapeSection() {
                   'flex h-8 items-center px-2.5 text-ui',
                   i === 0 && 'bg-(--menu-hover)',
                 )}
-                style={{ borderRadius: 'var(--radius-menu-item)' }}
+                style={{ borderRadius: 'var(--radius-control)' }}
               >
                 {label}
               </div>
@@ -511,9 +527,9 @@ export function ElevationSection() {
     <Section
       id="elevation"
       title="Elevation"
-      lede="Three tokens with the hairline ring built in. Cards sit, menus float, dialogs lift. Never add a second ring or a raw shadow."
+      lede="Three layers. L0 is flat and layered by fill, L1 rests on the page, L2 floats off it: menus, popovers, toasts and every dialog share one edge and differ by the scrim. Sheets and the selection capsule are materials, not layers. No other shadow."
     >
-      <Specimen id="three-heights" title="Three heights" stage="canvas" className="p-0">
+      <Specimen id="three-heights" title="Three layers" stage="canvas" className="p-0">
         <div className="relative h-72 w-full">
           {ELEVATIONS.map((e) => (
             <div key={e.token} className={cn('absolute p-4', e.cls)} style={e.box}>
@@ -643,7 +659,7 @@ function DocSwatch({ value, kind }: { value: string; kind: 'color' | 'length' })
     );
   return (
     <span
-      className="size-4 flex-none rounded-(--cds-radius-xs) ring-1 ring-foreground/10"
+      className="size-4 flex-none rounded-(--radius-mark) ring-1 ring-foreground/10"
       style={{ background: value }}
     />
   );
@@ -712,7 +728,7 @@ export function DocCheckSection({ theme }: { theme: GalleryTheme }) {
               failed.map((f) => (
                 <div
                   key={f.key}
-                  className="grid grid-cols-[1.2fr_1fr_1fr] items-center gap-3 rounded-(--radius-menu-item) bg-danger-soft px-3 py-2.5"
+                  className="grid grid-cols-[1.2fr_1fr_1fr] items-center gap-3 rounded-(--radius-control) bg-danger-soft px-3 py-2.5"
                 >
                   <span className="font-mono text-code font-medium">{f.key}</span>
                   <span className="flex items-center gap-2">

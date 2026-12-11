@@ -62,19 +62,13 @@ export const COLOR_VARS: Record<string, string> = {
 };
 
 export const RADIUS_EXPRS: Record<string, string> = {
-  compact: 'var(--cds-radius-md)',
+  mark: 'var(--radius-mark)',
   tile: 'var(--radius-tile)',
-  field: 'var(--radius-md)',
   control: 'var(--radius-control)',
-  plate: 'var(--radius-plate)',
-  'menu-item': 'var(--radius-menu-item)',
   sheet: 'var(--radius-sheet)',
-  dialog: 'var(--edge-radius)',
-  button: 'var(--radius-button)',
-  menu: 'var(--radius-popover)',
-  bubble: 'var(--radius-bubble)',
   card: 'var(--radius-card)',
-  composer: 'var(--radius-composer)',
+  window: 'var(--radius-window)',
+  pill: 'var(--radius-pill)',
 };
 
 const SECTION_RE = /^([\w-]+):\s*$/;

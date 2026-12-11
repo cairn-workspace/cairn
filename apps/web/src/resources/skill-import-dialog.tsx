@@ -19,6 +19,7 @@ import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Empty } from '../components/ui/empty.js';
 import { FieldError } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toastError } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { resolveScenario } from '../fixtures/scenario.js';
@@ -146,7 +147,7 @@ function CandidateList({
               htmlFor={checkboxId}
               data-testid="skill-candidate"
               data-skill-id={c.id}
-              className="flex cursor-pointer items-start gap-3 rounded-(--radius-menu-item) px-2 py-2 has-disabled:cursor-default"
+              className="flex cursor-pointer items-start gap-3 rounded-(--radius-control) px-2 py-2 has-disabled:cursor-default"
             >
               <Checkbox
                 id={checkboxId}
@@ -431,13 +432,14 @@ export function SkillImportDialog({
             {tab === 'computers' ? (
               <>
                 {computerCandidates.length > 0 && (
-                  <Input
-                    aria-label={t('搜索技能')}
-                    className={FORM_CONTROL_CLS}
-                    value={computersQuery}
-                    onChange={(event) => setComputersQuery(event.target.value)}
-                    placeholder={t('搜索技能')}
-                  />
+                  <SearchField>
+                    <SearchInput
+                      aria-label={t('搜索技能')}
+                      value={computersQuery}
+                      onChange={(event) => setComputersQuery(event.target.value)}
+                      placeholder={t('搜索技能')}
+                    />
+                  </SearchField>
                 )}
                 {shownComputers.length === 0 ? (
                   <Empty
@@ -569,13 +571,14 @@ export function SkillImportDialog({
                   {githubRepo !== '' && (
                     <>
                       {githubCandidates.length > 0 && (
-                        <Input
-                          aria-label={t('搜索技能')}
-                          className={FORM_CONTROL_CLS}
-                          value={githubQuery}
-                          onChange={(event) => setGithubQuery(event.target.value)}
-                          placeholder={t('搜索技能')}
-                        />
+                        <SearchField>
+                          <SearchInput
+                            aria-label={t('搜索技能')}
+                            value={githubQuery}
+                            onChange={(event) => setGithubQuery(event.target.value)}
+                            placeholder={t('搜索技能')}
+                          />
+                        </SearchField>
                       )}
                       {githubCandidatesQ.isError ? (
                         <ErrorLine error={serverErrorCopy(githubCandidatesQ.error, t)} />

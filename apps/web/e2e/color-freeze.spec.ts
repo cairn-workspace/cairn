@@ -160,12 +160,18 @@ test('structural tokens land at the Rex geometry', async ({ page }) => {
   await page.waitForSelector('.board-sidebar');
   const vals = await page.evaluate(() => {
     const cs = getComputedStyle(document.documentElement);
+    const px = (name: string) => {
+      const probe = document.createElement('div');
+      probe.style.width = `var(${name})`;
+      document.body.append(probe);
+      const width = getComputedStyle(probe).width;
+      probe.remove();
+      return width;
+    };
     return {
-      composer: cs.getPropertyValue('--radius-composer').trim(),
-      sheet: cs.getPropertyValue('--radius-sheet').trim(),
-      tile: cs.getPropertyValue('--radius-tile').trim(),
-      button: cs.getPropertyValue('--radius-button').trim(),
-      plate: cs.getPropertyValue('--radius-plate').trim(),
+      radii: ['mark', 'tile', 'control', 'sheet', 'card', 'window', 'pill'].map((step) =>
+        px(`--radius-${step}`),
+      ),
       inset: cs.getPropertyValue('--sheet-inset').trim(),
       gap: cs.getPropertyValue('--sheet-gap').trim(),
       corner: cs.getPropertyValue('--corner-line').trim(),
@@ -173,33 +179,20 @@ test('structural tokens land at the Rex geometry', async ({ page }) => {
       rowPitch: cs.getPropertyValue('--row-pitch').trim(),
       panel: cs.getPropertyValue('--dur-panel').trim(),
       sidebarDur: cs.getPropertyValue('--dur-sidebar').trim(),
-      bubble: cs.getPropertyValue('--radius-bubble').trim(),
       sidebar: cs.getPropertyValue('--sidebar-w').trim(),
       chat: cs.getPropertyValue('--chat-max-w').trim(),
-      edge: cs.getPropertyValue('--edge-radius').trim(),
-      card: cs.getPropertyValue('--radius-card').trim(),
-      cdsMd: cs.getPropertyValue('--cds-radius-md').trim(),
-      shadcnMd: cs.getPropertyValue('--radius-md').trim(),
       expo: cs.getPropertyValue('--ease-out-expo').trim(),
       hairline: cs.getPropertyValue('--hairline').trim(),
     };
   });
-  expect(vals.composer).toBe('14px');
-  expect(vals.sheet).toBe('10px');
-  expect(vals.tile).toBe('6px');
-  expect(vals.button).toBe('9999px');
-  expect(vals.plate).toBe('8px');
+  // The one radius scale (V33): 4 · 6 · 8 · 10 for sheets · 12 · 18 · the pill.
+  expect(vals.radii).toEqual(['4px', '6px', '8px', '10px', '12px', '18px', '9999px']);
   expect([vals.inset, vals.gap, vals.corner]).toEqual(['8px', '8px', '25px']);
   expect([vals.rowH, vals.rowPitch]).toEqual(['32px', '34px']);
   const ms = (value: string) => Number.parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
   expect([ms(vals.panel), ms(vals.sidebarDur)]).toEqual([333, 250]);
-  expect(vals.bubble).toBe('18px');
   expect(vals.sidebar).toBe('240px');
   expect(vals.chat).toBe('768px');
-  expect(vals.edge).toBe('12px');
-  expect(vals.card).toBe('12px');
-  expect(vals.cdsMd).toBe('6px');
-  expect(vals.shadcnMd.length).toBeGreaterThan(0);
   expect(vals.expo.replace(/0\./g, '.')).toBe('cubic-bezier(.16, 1, .3, 1)');
   expect(vals.hairline.length).toBeGreaterThan(0);
   expect(vals.hairline === '1px' || vals.hairline.startsWith('0.') || vals.hairline.startsWith('calc(')).toBe(true);

@@ -6,7 +6,7 @@ import { DIALOG_BUTTON } from './ui/dialog-shell.js';
 import { Field, FieldDescription, FieldGroup, FieldLabel } from './ui/field.js';
 
 export const FORM_CONTROL_CLS =
-  'h-8 rounded-md border-border-strong bg-popover text-ui shadow-xs pointer-coarse:h-11 pointer-coarse:data-[size=default]:h-11 md:text-ui dark:bg-(--field-fill)';
+  'h-8 rounded-(--radius-control) border-border-strong bg-popover text-ui pointer-coarse:h-11 pointer-coarse:data-[size=default]:h-11 md:text-ui dark:bg-(--field-fill)';
 
 export function FormStack({ className, children }: { className?: string; children: ReactNode }) {
   return <FieldGroup className={cn('max-w-130 gap-4', className)}>{children}</FieldGroup>;

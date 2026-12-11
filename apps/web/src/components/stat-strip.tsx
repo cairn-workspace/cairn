@@ -16,7 +16,7 @@ export function StatStrip({
     <dl
       data-slot="stat-strip"
       className={cn(
-        'm-0 grid grid-cols-3 gap-px overflow-hidden rounded-xl bg-border shadow-(--e1)',
+        'm-0 grid grid-cols-3 gap-px overflow-hidden rounded-(--radius-card) bg-border shadow-(--e1)',
         className,
       )}
     >

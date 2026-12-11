@@ -84,7 +84,7 @@ function ModelPicker({
       {model.fromNextTurn && (
         <span
           data-testid="composer-model-next-turn"
-          className="flex-none rounded-(--radius-compact) bg-(--menu-hover) px-1.5 text-caption"
+          className="flex-none rounded-(--radius-tile) bg-(--menu-hover) px-1.5 text-caption"
         >
           {t('下一轮起')}
         </span>

@@ -106,7 +106,8 @@ test('row menu: 删除 opens one confirm naming the skill; 取消 keeps the row 
 
   const dialog = await openDelete(page);
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.delete-confirm-title')).toHaveText('删除技能「deploy」？');
+  await expect(dialog.locator('.delete-confirm-title')).toHaveText('删除技能？');
+  await expect(dialog.locator('.delete-confirm-summary')).toHaveText('deploy');
   await expect(dialog).toContainText('技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。');
   const primary = dialog.getByRole('button', { name: '删除' });
   await expect(primary).toBeVisible();
@@ -230,7 +231,7 @@ test('390px dark: the row menu, the confirm and both of its buttons stay usable'
 
   const dialog = await openDelete(page);
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.delete-confirm-title')).toHaveText(`删除技能「${longName}」？`);
+  await expect(dialog.locator('.delete-confirm-title')).toHaveText('删除技能？');
   const cancel = dialog.getByRole('button', { name: '取消' });
   const confirm = dialog.getByRole('button', { name: '删除' });
   await expect(confirm).toBeInViewport();
@@ -241,7 +242,7 @@ test('390px dark: the row menu, the confirm and both of its buttons stay usable'
   const dialogBox = await dialog.boundingBox();
   expect(dialogBox?.width ?? 0).toBeLessThanOrEqual(390);
   const summary = dialog.locator('.delete-confirm-summary');
-  await expect(summary).toContainText('你自己的文件夹不动。');
+  await expect(summary).toContainText(longName);
   const clipped = await summary.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(clipped).toBeLessThanOrEqual(1);
 });

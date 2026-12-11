@@ -5,10 +5,10 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { type ComponentProps, isValidElement, type ReactElement } from 'react';
 
-// Labelled buttons are Rex capsules (--radius-button); icon buttons are rounded-square plates (--radius-plate).
+// Labelled buttons are pills (rounded-full); icon buttons are 8px plates (--radius-control), V33.
 // Hover and press faces come from the shared press rules in styles/app.css (plan D7): one instant ink step, no motion.
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-(--radius-button) border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-5",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-5",
   {
     variants: {
       variant: {
@@ -24,14 +24,15 @@ const buttonVariants = cva(
       size: {
         default:
           'h-8 gap-1.5 px-3 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5',
-        xs: "h-6 gap-1 px-2 text-caption in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1 px-2.5 text-ui in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
+        xs: "h-6 gap-1 px-2 text-caption in-data-[slot=button-group]:rounded-(--radius-control) has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-7 gap-1 px-2.5 text-ui in-data-[slot=button-group]:rounded-(--radius-control) has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 [&_svg:not([class*='size-'])]:size-4",
         lg: 'h-9 gap-1.5 px-4 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3',
-        icon: 'size-8 rounded-(--radius-plate)',
+        icon: 'size-8 rounded-(--radius-control)',
         'icon-xs':
-          "size-6 rounded-(--cds-radius-md) in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
-        'icon-sm': 'size-7 rounded-(--radius-plate) in-data-[slot=button-group]:rounded-lg',
-        'icon-lg': 'size-9 rounded-(--radius-plate)',
+          "size-6 rounded-(--radius-tile) in-data-[slot=button-group]:rounded-(--radius-control) [&_svg:not([class*='size-'])]:size-3",
+        'icon-sm':
+          'size-7 rounded-(--radius-control) in-data-[slot=button-group]:rounded-(--radius-control)',
+        'icon-lg': 'size-9 rounded-(--radius-control)',
       },
     },
     compoundVariants: [

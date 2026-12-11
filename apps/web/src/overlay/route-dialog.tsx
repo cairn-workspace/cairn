@@ -85,7 +85,7 @@ export function RouteDialog({
         'settings-sheet-panel text-foreground',
         size === 'window'
           ? 'route-page-dialog h-(--settings-h) rounded-(--radius-window)! bg-canvas! max-[640px]:rounded-none! max-[640px]:bg-background!'
-          : 'rounded-(--radius-sheet)!',
+          : 'rounded-(--radius-card)!',
         size === 'page' && 'route-page-dialog h-(--settings-h)',
       )}
     >

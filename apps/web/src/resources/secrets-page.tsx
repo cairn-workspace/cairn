@@ -1,6 +1,6 @@
 import type { SecretListEntry } from '@cairn/shared';
 import { cn } from 'cn';
-import { Ellipsis, Lock, Search, ShieldEllipsis } from 'lucide-react';
+import { Ellipsis, Lock, ShieldEllipsis } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useApiMutations, useProjects, useSecrets } from '../api/hooks.js';
@@ -17,12 +17,7 @@ import { AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  SEARCH_CAPSULE_CLS,
-} from '../components/ui/input-group.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toastError } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -168,13 +163,8 @@ export function SecretsPage() {
         }
       >
         <div data-testid="secrets-toolbar" className="mt-2 flex flex-wrap items-center gap-2">
-          <InputGroup
-            className={cn(SEARCH_CAPSULE_CLS, 'min-w-44 flex-1 pointer-coarse:h-11 sm:max-w-80')}
-          >
-            <InputGroupAddon>
-              <Search className="size-5" />
-            </InputGroupAddon>
-            <InputGroupInput
+          <SearchField className="min-w-44 flex-1 sm:max-w-80">
+            <SearchInput
               ref={filterRef}
               type="text"
               value={query}
@@ -182,7 +172,7 @@ export function SecretsPage() {
               placeholder={t('按名称筛选')}
               aria-label={t('按名称筛选')}
             />
-          </InputGroup>
+          </SearchField>
           <div className="ml-auto flex flex-none items-center gap-2">
             <Button
               variant="ghost"
@@ -392,8 +382,9 @@ export function SecretsPage() {
       </AlertDialogShell>
       <DeleteConfirm
         open={deleting !== null}
-        title={t('删除后，使用它的任务将无法获取这个值')}
-        summary={deleting?.name ?? ''}
+        title={deleting?.kind === 'env' ? t('删除环境变量？') : t('删除密钥？')}
+        name={deleting?.name ?? ''}
+        consequence={t('删除后，使用它的任务将无法获取这个值。')}
         ariaLabel={t('删除 {name}', { name: deleting?.name ?? '' })}
         onClose={() => setDeleting(null)}
         onConfirm={remove}

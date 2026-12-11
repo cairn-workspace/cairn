@@ -328,7 +328,7 @@ function DetailBlock({ label, value, testId }: { label: string; value: unknown; 
         translate="no"
         /* biome-ignore lint/a11y/noNoninteractiveTabindex: this block scrolls, so WCAG 2.1.1 needs a keyboard entry point (axe scrollable-region-focusable). */
         tabIndex={0}
-        className="m-0 mt-1 max-h-80 overflow-auto rounded-md bg-card px-2.5 py-2 font-mono text-code leading-5 whitespace-pre-wrap wrap-anywhere text-content-secondary"
+        className="m-0 mt-1 max-h-80 overflow-auto rounded-(--radius-control) bg-card px-2.5 py-2 font-mono text-code leading-5 whitespace-pre-wrap wrap-anywhere text-content-secondary"
       >
         {formatUnknown(value)}
       </pre>

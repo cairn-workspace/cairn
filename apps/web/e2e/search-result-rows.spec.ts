@@ -29,11 +29,10 @@ const tokenColor = (page: Page, token: string) =>
 const isLit = async (locator: Locator) =>
   (await rowBg(locator)) === (await tokenColor(locator.page(), '--menu-hover'));
 
-/** The keyboard row is the Enter target: solid accent with white ink (Rex palette, plan D1). */
-const isAccent = async (locator: Locator) =>
-  (await rowBg(locator)) === (await tokenColor(locator.page(), '--primary')) &&
-  (await locator.evaluate((el) => getComputedStyle(el).color)) ===
-    (await tokenColor(locator.page(), '--primary-foreground'));
+/** The keyboard row is the Enter target: the same grey menu tint as hover, never the accent fill (V40). */
+const isCursor = async (locator: Locator) =>
+  (await isLit(locator)) &&
+  (await rowBg(locator)) !== (await tokenColor(locator.page(), '--primary'));
 
 async function openPanel(page: Page) {
   await expect(page.getByRole('complementary')).toBeVisible();
@@ -102,13 +101,13 @@ test('↑↓ keyboard cursor takes over the highlight; Enter jumps to the cursor
   const first = todoRows(page).first();
   await expect(first).toHaveAttribute('data-selected', '');
   await expect(panel(page).getByText('打开', { exact: true })).toBeVisible();
-  await expect.poll(() => isAccent(first)).toBe(true);
+  await expect.poll(() => isCursor(first)).toBe(true);
 
   await page.keyboard.press('ArrowDown');
   const second = todoRows(page).nth(1);
   await expect(second).toHaveAttribute('data-selected', '');
   await expect(first).not.toHaveAttribute('data-selected');
-  await expect.poll(() => isAccent(second)).toBe(true);
+  await expect.poll(() => isCursor(second)).toBe(true);
   await expect.poll(() => rowBg(first)).toBe(TRANSPARENT);
 
   await page.keyboard.press('Enter');

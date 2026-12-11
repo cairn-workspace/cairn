@@ -30,7 +30,7 @@ function GenuiErrorView({ diagnostics }: { diagnostics: GenuiDiagnostic[] }) {
   const { t } = useI18n();
   return (
     <div
-      className="rounded-lg bg-destructive/10 p-2.5 text-xs leading-relaxed text-destructive"
+      className="rounded-(--radius-control) bg-destructive/10 p-2.5 text-xs leading-relaxed text-destructive"
       role="alert"
     >
       <div>{t('该模块无法渲染。')}</div>

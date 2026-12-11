@@ -201,7 +201,7 @@ export function AccountPage() {
             <SettingsSegmented
               label={t('颜色主题')}
               value={theme}
-              className="h-7 pointer-coarse:h-12 [&_[data-segmented=option]]:size-6 [&_[data-segmented=option]]:px-0 pointer-coarse:[&_[data-segmented=option]]:size-11"
+              className="h-7 [&_[data-segmented=option]]:size-6 [&_[data-segmented=option]]:px-0 pointer-coarse:[&_[data-segmented=option]]:w-11"
               onChange={(next) => {
                 applyTheme(next);
                 setTheme(next);

@@ -4,8 +4,8 @@ import type { ReactNode } from 'react';
 import { DropdownMenuTrigger } from './ui/dropdown-menu.js';
 
 const SIZE_CLS = {
-  page: '-ml-1.5 h-8 gap-2 rounded-md px-1.5 voice-title text-title',
-  pane: 'h-7 gap-1 rounded-lg px-2 text-ui font-semibold',
+  page: '-ml-1.5 h-8 gap-2 rounded-(--radius-control) px-1.5 voice-title text-title',
+  pane: 'h-7 gap-1 rounded-(--radius-control) px-2 text-ui font-semibold',
 } as const;
 
 const CHEVRON_PX = { page: 14, pane: 12 } as const;

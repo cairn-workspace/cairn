@@ -161,7 +161,7 @@ export function OarWorkerStreamPageView({
           aria-expanded={inspectorOpen}
           aria-controls={inspectorOpen ? inspectorId : undefined}
           data-testid="oar-worker-inspector-toggle"
-          className="ml-auto flex-none aria-expanded:bg-(--select-fill)"
+          className="ml-auto flex-none aria-expanded:bg-menu-hover"
           onClick={() => setInspectorOpen((open) => !open)}
         >
           {t('详情')}

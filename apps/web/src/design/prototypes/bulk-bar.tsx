@@ -20,7 +20,7 @@ export function BulkBar({ count, onResolve, onArchive, onClear, className }: Bul
       aria-label="Bulk actions"
       data-slot="bulk-bar"
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-(--radius-card) bg-primary py-1.5 pr-1.5 pl-3.5 text-ui whitespace-nowrap text-primary-foreground shadow-(--e2)',
+        'inline-flex items-center gap-1.5 rounded-(--radius-card) bg-primary py-1.5 pr-1.5 pl-3.5 text-ui whitespace-nowrap text-primary-foreground shadow-(--popover-edge)',
         className,
       )}
     >

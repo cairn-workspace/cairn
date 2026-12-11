@@ -18,20 +18,20 @@ export type BubbleRun = 'first' | 'middle' | 'last';
 
 const JOINED_CLS: Record<MessageSide, Record<BubbleRun, string>> = {
   owner: {
-    first: 'rounded-br-(--radius-sm)',
-    middle: 'rounded-r-(--radius-sm)',
-    last: 'rounded-tr-(--radius-sm)',
+    first: 'rounded-br-(--radius-tile)',
+    middle: 'rounded-r-(--radius-tile)',
+    last: 'rounded-tr-(--radius-tile)',
   },
   coordinator: {
-    first: 'rounded-bl-(--radius-sm)',
-    middle: 'rounded-l-(--radius-sm)',
-    last: 'rounded-tl-(--radius-sm)',
+    first: 'rounded-bl-(--radius-tile)',
+    middle: 'rounded-l-(--radius-tile)',
+    last: 'rounded-tl-(--radius-tile)',
   },
 };
 
-export const REPLY_BUBBLE_SKIN_CLS = 'rounded-(--radius-bubble) bg-(--reply-bubble-fill) px-4';
+export const REPLY_BUBBLE_SKIN_CLS = 'rounded-(--radius-window) bg-(--reply-bubble-fill) px-4';
 
-const BUBBLE_CLS = `relative w-fit max-w-full min-w-0 rounded-(--radius-bubble) px-4 py-2 font-sans ${CHAT_BODY_CLS} text-(--foreground) [overflow-wrap:anywhere] transition-[opacity] duration-200 ease-out`;
+const BUBBLE_CLS = `relative w-fit max-w-full min-w-0 rounded-(--radius-window) px-4 py-2 font-sans ${CHAT_BODY_CLS} text-(--foreground) [overflow-wrap:anywhere] transition-[opacity] duration-200 ease-out`;
 
 const SIDE_CLS: Record<MessageSide, string> = {
   owner: 'bg-(--bubble-fill) data-reply-highlight:bg-(--bubble-highlight)',

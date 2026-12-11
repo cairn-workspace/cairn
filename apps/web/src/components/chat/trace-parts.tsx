@@ -33,7 +33,7 @@ const SUMMARY_BTN =
   "chat-interaction -ml-3 h-7 min-h-0 w-fit max-w-full cursor-pointer justify-start gap-2 rounded-(--radius-control) border-0 bg-transparent px-3 py-0 text-left text-ui leading-5 font-normal text-(--text-secondary) hover:bg-transparent hover:text-(--foreground) dark:hover:bg-transparent dark:hover:text-(--foreground) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) aria-expanded:hover:bg-transparent aria-expanded:hover:text-(--foreground) dark:aria-expanded:hover:bg-transparent [&_svg:not([class*='size-'])]:size-auto";
 
 const ROW_BTN =
-  "chat-interaction flex h-9 min-h-9 w-full min-w-0 cursor-pointer justify-start gap-1.5 rounded-(--cds-radius-xs) border-0 bg-transparent px-3 text-left font-normal text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) dark:hover:bg-(--menu-hover) [&_svg:not([class*='size-'])]:size-auto";
+  "chat-interaction flex h-9 min-h-9 w-full min-w-0 cursor-pointer justify-start gap-1.5 rounded-(--radius-mark) border-0 bg-transparent px-3 text-left font-normal text-(--text-secondary) hover:bg-(--menu-hover) hover:text-(--text-secondary) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) dark:hover:bg-(--menu-hover) [&_svg:not([class*='size-'])]:size-auto";
 
 export const RUNNING_VERB =
   'data-running:[&_[data-trace-verb]]:shimmer motion-reduce:data-running:[&_[data-trace-verb]]:shimmer-none';
@@ -182,7 +182,7 @@ export function TraceCard({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-trace-card=""
       className={cn(
-        'mt-0.5 min-w-0 divide-y divide-(--border) overflow-hidden rounded-(--cds-radius-xl) ring-1 ring-(--border) ring-inset',
+        'mt-0.5 min-w-0 divide-y divide-(--border) overflow-hidden rounded-(--radius-card) ring-1 ring-(--border) ring-inset',
         className,
       )}
       {...props}
@@ -275,7 +275,7 @@ export function TraceCommandBox({
     <div
       translate="no"
       className={cn(
-        'rounded-lg bg-(--menu-hover) px-3 py-2 font-mono text-code leading-5 whitespace-pre-wrap text-(--foreground) [overflow-wrap:anywhere]',
+        'rounded-(--radius-control) bg-(--menu-hover) px-3 py-2 font-mono text-code leading-5 whitespace-pre-wrap text-(--foreground) [overflow-wrap:anywhere]',
         className,
       )}
       data-trace-command=""

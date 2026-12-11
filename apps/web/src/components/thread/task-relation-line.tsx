@@ -18,7 +18,7 @@ export function TaskRelationLine({
     >
       <span
         aria-hidden
-        className="absolute -top-1 left-6 h-4 w-4 rounded-bl-md border-b border-l border-(--tree-line)"
+        className="absolute -top-1 left-6 h-4 w-4 rounded-bl-(--radius-control) border-b border-l border-(--tree-line)"
       />
       {links.map((link, index) => {
         const text = t(link.label.key, link.label.params);
@@ -35,7 +35,7 @@ export function TaskRelationLine({
                 variant="link"
                 data-slot="task-relation-link"
                 onClick={() => onOpenThread(targetId)}
-                className="relative h-auto min-h-6 max-w-full min-w-0 justify-start rounded-sm px-0 py-0 text-left text-ui font-normal leading-5 text-content-secondary no-underline underline-offset-4 decoration-1 after:absolute after:-inset-x-1 after:-inset-y-1 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline pointer-coarse:min-h-11"
+                className="relative h-auto min-h-6 max-w-full min-w-0 justify-start rounded-(--radius-tile) px-0 py-0 text-left text-ui font-normal leading-5 text-content-secondary no-underline underline-offset-4 decoration-1 after:absolute after:-inset-x-1 after:-inset-y-1 hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:underline pointer-coarse:min-h-11"
               >
                 <span className="truncate tabular-nums">{text}</span>
               </Button>

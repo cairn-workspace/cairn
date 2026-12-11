@@ -109,7 +109,7 @@ export function TaskCard({ items, live = false }: { items: TaskItem[]; live?: bo
   const justDone = useJustDone(items, live);
   return (
     <ul
-      className="flex list-none flex-col gap-2 rounded-2xl border border-(--border) bg-(--card) px-4 py-3.5 font-sans font-normal shadow-sm"
+      className="flex list-none flex-col gap-2 rounded-(--radius-card) bg-(--card) px-4 py-3.5 font-sans font-normal shadow-(--e1)"
       data-testid="md-tasks"
     >
       {items.map((item, i) => (
@@ -263,7 +263,7 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
     <div
       ref={scrollerRef}
       className={cn(
-        'w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-control) border border-border bg-card dark:bg-background focus-visible:outline-2 focus-visible:outline-(--focus-ring) focus-visible:outline-offset-0',
+        'w-fit max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-card) border border-border bg-card dark:bg-background focus-visible:outline-2 focus-visible:outline-(--focus-ring) focus-visible:outline-offset-0',
         scrollFadeClassName('horizontal'),
       )}
       data-testid="md-table"
@@ -540,7 +540,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
     name ?? (lang === undefined ? t('代码') : t('{lang} 代码', { lang: capitalize(lang) }));
   return (
     <div
-      className="w-fit min-w-48 max-w-full rounded-(--radius-code) border border-border bg-card dark:bg-background"
+      className="w-fit min-w-48 max-w-full rounded-(--radius-card) border border-border bg-card dark:bg-background"
       data-testid="md-code-block"
     >
       <div className="flex h-10 items-center gap-0 border-b border-border pr-1.5 pl-5">
@@ -609,7 +609,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
 }
 
 const REPLY_TEXT_CLS =
-  'w-fit max-w-full rounded-sm text-pretty [overflow-wrap:anywhere] data-reply-highlight:bg-(--reply-bubble-highlight) data-reply-highlight:outline-4 data-reply-highlight:outline-solid data-reply-highlight:outline-(--reply-bubble-highlight)';
+  'w-fit max-w-full rounded-(--radius-tile) text-pretty [overflow-wrap:anywhere] data-reply-highlight:bg-(--reply-bubble-highlight) data-reply-highlight:outline-4 data-reply-highlight:outline-solid data-reply-highlight:outline-(--reply-bubble-highlight)';
 
 const isFullWidthBlock = (group: ChatBubbleGroup) =>
   group.blocks.length === 1 &&

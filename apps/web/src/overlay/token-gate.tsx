@@ -126,7 +126,7 @@ function ClerkSignInCard({
 
   return (
     <div
-      className="token-gate flex w-104 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-sheet) bg-card p-6 shadow-(--e2) ring-1 ring-border"
+      className="token-gate flex w-104 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-card) bg-card p-6 shadow-(--e1)"
       data-testid="clerk-sign-in-gate"
     >
       <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>
@@ -245,7 +245,7 @@ function PasswordSignInCard({
 
   return (
     <div
-      className="token-gate flex w-90 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-sheet) bg-card p-6 shadow-(--e2) ring-1 ring-border"
+      className="token-gate flex w-90 max-w-[calc(100vw-48px)] flex-col gap-3 rounded-(--radius-card) bg-card p-6 shadow-(--e1)"
       data-testid="password-sign-in-gate"
     >
       <h1 className="m-0 text-title font-semibold text-foreground">{t('登录 Cairn')}</h1>

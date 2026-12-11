@@ -4,7 +4,6 @@ import {
   CircleHelp,
   Clock,
   MessageSquare,
-  Search,
   Settings,
   TriangleAlert,
   X,
@@ -27,7 +26,7 @@ import { ShortcutHint } from '../components/shortcut-hint.js';
 import { StatusGlyph } from '../components/status-glyph.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_FACE, DialogShell } from '../components/ui/dialog-shell.js';
-import { Input } from '../components/ui/input.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -65,10 +64,10 @@ const NAV_ROWS: Array<{
   { label: '设置', Icon: Settings, href: SETTINGS_HREF, command: 'settings.open' },
 ];
 
-// Rex's palette rows: 28px on a 28px pitch, 6px in from the panel edge. Hover, press and the keyboard row's solid
-// accent come from the search-row rules in styles/app.css.
+// Rex's palette rows: 28px on a 28px pitch, 4px in from the panel edge so the 8px row corner is concentric with the
+// panel's 12px (V33). Hover, press and the keyboard row's grey tint come from the search-row rules in styles/app.css.
 const ROW_BASE =
-  'flex h-7 pointer-coarse:h-11 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-menu-item) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground [&>svg]:flex-none [&>svg:not([data-glyph])]:text-content-secondary';
+  'flex h-7 pointer-coarse:h-11 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-control) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground [&>svg]:flex-none [&>svg:not([data-glyph])]:text-content-secondary';
 
 const GROUP_LABEL = 'px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary';
 const ROW_END = 'ml-auto flex flex-none items-center gap-1.5 pl-3 text-ui text-content-secondary';
@@ -438,7 +437,7 @@ export function SearchPanel({
       >
         {activeContext != null && (
           <div className="flex flex-none px-3.5 pt-3" data-testid="search-context">
-            <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-(--cds-radius-md) bg-secondary pr-1 pl-2 text-ui text-content-secondary">
+            <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-(--radius-tile) bg-secondary pr-1 pl-2 text-ui text-content-secondary">
               <span className="truncate">{activeContext.title}</span>
               <IconTooltip
                 label={t('移除上下文')}
@@ -446,7 +445,7 @@ export function SearchPanel({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="size-4.5 flex-none rounded-sm text-content-secondary hover:text-foreground"
+                    className="size-4.5 flex-none rounded-(--radius-tile) text-content-secondary hover:text-foreground"
                     onClick={dropContext}
                   />
                 }
@@ -456,13 +455,11 @@ export function SearchPanel({
             </span>
           </div>
         )}
-        <div className="flex-none px-1.5 pt-1.5">
-          <div
-            data-slot="search-field"
-            className="flex min-h-7.5 flex-wrap items-center gap-1.5 rounded-(--radius-button) bg-search-field py-0.5 pr-3 pl-2.5 text-content-secondary pointer-coarse:min-h-11"
-          >
-            <Search aria-hidden className="size-4 flex-none text-foreground" />
-            {chips.map((chip, index) => (
+        <div className="flex-none px-1 pt-1">
+          <SearchField
+            head
+            className="h-auto min-h-8 flex-wrap gap-1.5 py-0.5 pointer-coarse:h-auto pointer-coarse:min-h-11"
+            leading={chips.map((chip, index) => (
               <QueryChip
                 key={`${chip.raw}-${index}`}
                 chip={chip}
@@ -473,9 +470,10 @@ export function SearchPanel({
                 }}
               />
             ))}
-            <Input
+          >
+            <SearchInput
               ref={attachInput}
-              className="flex-1 min-w-24 h-auto border-none shadow-none ring-0 -ml-0.5 py-0 pr-0 pl-0.5 text-ui md:text-ui pointer-coarse:text-body leading-5 rounded-none bg-transparent dark:bg-transparent text-foreground placeholder:text-content-secondary focus-visible:border-transparent focus-visible:!ring-0 focus-visible:outline-none"
+              className="h-auto min-w-24 leading-5 pointer-coarse:text-body"
               value={text}
               aria-label={t('搜索')}
               placeholder={t(
@@ -532,7 +530,7 @@ export function SearchPanel({
                 }
               }}
             />
-          </div>
+          </SearchField>
         </div>
         <ChipProblems chips={chips} problems={chipProblems} />
         {searchFailed && (
@@ -577,7 +575,7 @@ export function SearchPanel({
           <div
             data-slot="search-list"
             data-kbd={kbd ? '' : undefined}
-            className="min-h-12 flex-1 overflow-y-auto px-1.5 pt-1 pb-1.5"
+            className="min-h-12 flex-1 overflow-y-auto px-1 pt-1 pb-1"
             ref={listRef}
           >
             {commands.length > 0 && (

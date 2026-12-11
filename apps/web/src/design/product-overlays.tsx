@@ -102,7 +102,7 @@ function PickersSpecimen() {
       stage="canvas"
     >
       <Cell label="MentionInline">
-        <div className="relative mt-80 h-10 w-80 rounded-(--radius-composer) bg-card px-3 py-2.5 text-ui shadow-(--shadow-composer)">
+        <div className="relative mt-80 h-10 w-80 rounded-(--radius-card) bg-card px-3 py-2.5 text-ui shadow-(--e1)">
           @
           <MentionInline
             open
@@ -143,12 +143,13 @@ function ConfirmsSpecimen() {
         </Button>
       ))}
       <DeleteConfirm
-        title="删除任务"
+        title="删除任务？"
         ariaLabel="删除任务"
         open={open === 'delete'}
         onClose={close}
         onConfirm={() => done('deleted')}
-        summary={<span className="truncate">#44 Fix the stale branch badge on cards</span>}
+        name={<span className="truncate">#44 Fix the stale branch badge on cards</span>}
+        consequence="此操作不可撤销。"
       />
     </Specimen>
   );

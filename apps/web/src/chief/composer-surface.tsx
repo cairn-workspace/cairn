@@ -42,7 +42,7 @@ export const TOOL_BTN_CLS =
 // Send is a 28px plate (plan D4): a quiet glyph while there is nothing to send, the accent once there is (plan D1).
 // The fill comes from the Button variant (ghost or primary) so the shared press rules paint hover and press.
 export const SEND_BTN_CLS =
-  'ml-auto size-7 flex-none cursor-pointer rounded-(--radius-plate) border-0 p-0 aria-expanded:bg-transparent';
+  'ml-auto size-7 flex-none cursor-pointer rounded-(--radius-control) border-0 p-0 aria-expanded:bg-transparent';
 const SEND_OFF_CLS = 'text-content-secondary hover:text-content-secondary';
 export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
@@ -52,7 +52,7 @@ export const HOME_COMPOSER_CLS =
   'mx-auto mb-[max(var(--composer-bottom-gap),env(safe-area-inset-bottom))] w-[calc(100%-2rem)] max-w-chat flex-none';
 export const MENU_CONTENT_CLS = 'w-auto max-w-80 min-w-56';
 // The composer's resting edge stays put while focused: focus shows the caret only (Rex's palette field).
-export const COMPOSER_FIELD_CLS = 'shadow-(--shadow-composer)';
+export const COMPOSER_FIELD_CLS = 'shadow-(--e1)';
 
 export function composerPlusVisible(input: {
   editable: boolean;
@@ -313,7 +313,7 @@ export function ComposerSurface({
           active && 'chief-composer',
           'relative z-1',
           COMPOSER_FIELD_CLS,
-          'data-drop-target:ring-2 data-drop-target:ring-(--focus-ring) rounded-(--radius-composer) border-0 bg-(--composer-fill)',
+          'data-drop-target:ring-2 data-drop-target:ring-(--focus-ring) rounded-(--radius-card) border-0 bg-(--composer-fill)',
           narrow ? 'px-2 py-2' : 'px-3.5 py-2.25',
         )}
       >

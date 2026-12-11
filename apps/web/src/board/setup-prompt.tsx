@@ -168,7 +168,7 @@ function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean })
           variant="primary"
           data-testid="setup-prompt-action"
           size="lg"
-          className="h-11 gap-2 rounded-md px-5 text-title"
+          className="h-11 gap-2 rounded-(--radius-control) px-5 text-title"
           render={<Link to={href} />}
         >
           <Key className="size-5" />

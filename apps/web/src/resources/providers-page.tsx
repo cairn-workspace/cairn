@@ -76,7 +76,6 @@ import { EmptyState } from '../components/empty-state.js';
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
-import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
@@ -85,6 +84,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { oauthReasonCopy } from '../i18n/oauth-reason.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import {
   AddProviderFlow,
   type AddProviderView,
@@ -1115,39 +1115,33 @@ export function ProvidersSection() {
           }}
         />
       )}
-      <AlertDialogShell
-        title={t('移除「{name}」？', { name: removingSubscription?.label ?? '' })}
+      <DeleteConfirm
+        title={t('移除订阅？')}
+        name={removingSubscription?.label ?? ''}
+        consequence={t('移除后，后续步骤不再使用这个订阅。')}
+        confirmLabel={t('移除')}
         ariaLabel={t('移除订阅')}
         open={removingSubscription !== null}
         onClose={() => setRemovingSubscription(null)}
-        footer={
-          <AlertDialogActions
-            cancelLabel={t('取消')}
-            confirmLabel={t('移除')}
-            confirmDisabled={
-              deleteSubscription.isPending ||
-              deleteDevinSubscription.isPending ||
-              deleteAntigravitySubscription.isPending
-            }
-            onCancel={() => setRemovingSubscription(null)}
-            onConfirm={() => {
-              const target = removingSubscription;
-              setRemovingSubscription(null);
-              if (target === null || !live) return;
-              const remove = deleteByVendor[target.vendor] ?? deleteSubscription;
-              remove.mutate(target.id, {
-                onSuccess: () => {
-                  void client.invalidateQueries({ queryKey: [MODEL_ROUTING_KEY, teamId] });
-                  toastSuccess(t('已移除服务商'));
-                },
-                onError: (error) => toastError(t('移除失败，请重试。'), error),
-              });
-            }}
-          />
+        pending={
+          deleteSubscription.isPending ||
+          deleteDevinSubscription.isPending ||
+          deleteAntigravitySubscription.isPending
         }
-      >
-        <p className="m-0">{t('移除后，后续步骤不再使用这个订阅。')}</p>
-      </AlertDialogShell>
+        onConfirm={() => {
+          const target = removingSubscription;
+          setRemovingSubscription(null);
+          if (target === null || !live) return;
+          const remove = deleteByVendor[target.vendor] ?? deleteSubscription;
+          remove.mutate(target.id, {
+            onSuccess: () => {
+              void client.invalidateQueries({ queryKey: [MODEL_ROUTING_KEY, teamId] });
+              toastSuccess(t('已移除服务商'));
+            },
+            onError: (error) => toastError(t('移除失败，请重试。'), error),
+          });
+        }}
+      />
     </>
   );
 }

@@ -23,10 +23,10 @@ import {
 export type PaneColumn = 'provider' | 'model';
 
 const ROW_CLS =
-  'h-8 pointer-coarse:h-11 w-full min-w-0 justify-start gap-2 rounded-(--radius-menu-item) px-2.5 text-ui font-normal text-foreground focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-disabled:text-content-secondary';
+  'h-8 pointer-coarse:h-11 w-full min-w-0 justify-start gap-2 rounded-(--radius-control) px-2.5 text-ui font-normal text-foreground focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) aria-disabled:text-content-secondary';
 
 const LINK_CLS =
-  'flex flex-none items-center text-(--text-secondary) hover:text-foreground focus-visible:rounded-(--radius-compact) focus-visible:ring-2 focus-visible:ring-(--focus-ring) outline-none';
+  'flex flex-none items-center text-(--text-secondary) hover:text-foreground focus-visible:rounded-(--radius-tile) focus-visible:ring-2 focus-visible:ring-(--focus-ring) outline-none';
 
 function ModelRow({
   row,
@@ -153,7 +153,7 @@ function PanesLoading({ sheet }: { sheet: boolean }) {
   const bars = (count: number) =>
     Array.from({ length: count }, (_, i) => (
       <div key={i} className={cn('flex items-center px-2.5', sheet ? 'h-11' : 'h-8')}>
-        <Skeleton className="h-3 w-3/5 animate-none rounded-sm bg-border" />
+        <Skeleton className="h-3 w-3/5 animate-none rounded-(--radius-tile) bg-border" />
       </div>
     ));
   return (

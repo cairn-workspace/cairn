@@ -20,7 +20,7 @@ const POPOVER_AVATAR_CLS = 'size-8 flex-none';
 const MENU_ICON_CLS = 'size-4 flex-none text-muted-foreground';
 // The account panel is a menu: menu rows (32px, the menu-item corner) and dividers inset to the text column.
 const PANEL_ROW_CLS =
-  'h-8 w-full justify-start gap-2 rounded-(--radius-menu-item) px-2.5 font-normal pointer-coarse:h-11';
+  'h-8 w-full justify-start gap-2 rounded-(--radius-control) px-2.5 font-normal pointer-coarse:h-11';
 const PANEL_SEPARATOR_CLS = `${MENU_SEPARATOR_CLS} data-horizontal:w-auto`;
 
 export interface SidebarAccountPanelProps {
@@ -195,7 +195,7 @@ export function SidebarAccount({
             className={
               compact
                 ? 'size-9 justify-center rounded-full p-0 text-foreground'
-                : 'h-8 max-w-full min-w-0 justify-start gap-2 rounded-(--radius-button) pr-2 pl-1.5 font-normal text-content-secondary hover:text-foreground aria-expanded:text-foreground'
+                : 'h-8 max-w-full min-w-0 justify-start gap-2 rounded-full pr-2 pl-1.5 font-normal text-content-secondary hover:text-foreground aria-expanded:text-foreground'
             }
           />
         }
@@ -256,7 +256,7 @@ export function SidebarAccount({
             </p>
             <div
               data-testid="shortcut-list"
-              className="flex flex-col gap-2 rounded-xl bg-card p-3 text-foreground"
+              className="flex flex-col gap-2 rounded-(--radius-card) bg-card p-3 text-foreground"
             >
               {listedKeyCommands().map(({ id, title }) => (
                 <div key={id} className="flex items-center justify-between gap-2">

@@ -1,6 +1,6 @@
 import { cn } from 'cn';
+import { CheckIcon } from 'lucide-react';
 import { type KeyboardEvent, useState } from 'react';
-import { DRAWER_ROW_CURRENT } from '../board/drawer-rows.js';
 import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
@@ -126,7 +126,8 @@ export function HostChangeDialog({
       key={id}
       className={cn(
         'flex items-center gap-1 rounded-(--radius-control) pr-1',
-        choice === id && DRAWER_ROW_CURRENT,
+        // The chosen host is a chosen value: the grey highlight and a check, as in every Select (V40).
+        choice === id && 'bg-(--menu-hover)',
       )}
     >
       <label
@@ -148,6 +149,13 @@ export function HostChangeDialog({
           <span className="max-w-full truncate text-ui text-content-secondary">{origin}</span>
         )}
       </label>
+      {choice === id && (
+        <CheckIcon
+          aria-hidden="true"
+          data-testid="host-change-check"
+          className="mx-1.5 size-4 flex-none text-foreground"
+        />
+      )}
       {removeLabel !== null && (
         <IconTooltip
           label={removeLabel}

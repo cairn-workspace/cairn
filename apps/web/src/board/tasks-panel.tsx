@@ -42,7 +42,7 @@ import {
 } from './tasks-sections.js';
 import { canMarkDone, useMarkDone } from './use-mark-done.js';
 
-const SKELETON_BAR = 'animate-none rounded-sm bg-border';
+const SKELETON_BAR = 'animate-none rounded-(--radius-tile) bg-border';
 
 function TasksSkeleton() {
   return (
@@ -229,7 +229,7 @@ function SelectionBar({
   return (
     <div
       data-slot="tasks-selection-bar"
-      className="dock-enter sticky bottom-2 z-10 mx-auto mt-auto flex h-11 w-fit items-center gap-0.5 rounded-(--radius-button) bg-popover px-1.5 text-ui text-foreground shadow-(--popover-edge)"
+      className="dock-enter sticky bottom-2 z-10 mx-auto mt-auto flex h-11 w-fit items-center gap-0.5 rounded-full bg-popover px-1.5 text-ui text-foreground shadow-(--popover-edge)"
     >
       <span className="px-3 text-content-secondary tabular-nums">
         {selectedParts[0]}

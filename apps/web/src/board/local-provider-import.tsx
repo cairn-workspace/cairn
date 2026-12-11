@@ -98,7 +98,10 @@ export function LocalProviderImportCard({
   return (
     <Card
       data-testid="local-provider-import"
-      className={cn('gap-3 rounded-lg px-4 py-3', !choosing && 'flex-row flex-wrap items-center')}
+      className={cn(
+        'gap-3 rounded-(--radius-control) px-4 py-3',
+        !choosing && 'flex-row flex-wrap items-center',
+      )}
     >
       {choosing ? (
         <ul className="m-0 flex list-none flex-col p-0">

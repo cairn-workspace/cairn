@@ -196,7 +196,7 @@ function AnnotationCard({
     <div
       data-testid="oar-diff-annotation-card"
       data-annotation-id={annotation.id}
-      className="mx-3 my-1 flex items-start gap-2 rounded-md border border-border bg-secondary/60 px-2.5 py-1.5 text-caption text-foreground"
+      className="mx-3 my-1 flex items-start gap-2 rounded-(--radius-control) border border-border bg-secondary/60 px-2.5 py-1.5 text-caption text-foreground"
     >
       <Badge variant="outline" className="mt-0.5 flex-none font-mono text-[11px] tabular-nums">
         {`${annotation.side}:${annotation.line}`}
@@ -233,7 +233,7 @@ function AnnotationComposer({
   return (
     <div
       data-testid="oar-diff-annotation-composer"
-      className="mx-3 my-1.5 flex flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-(--e1)"
+      className="mx-3 my-1.5 flex flex-col gap-1.5 rounded-(--radius-control) border border-border bg-card p-2 shadow-(--e1)"
     >
       <div className="flex items-center justify-between text-caption text-content-secondary">
         <span className="font-mono">{`${target.path}:${target.line} (${target.side})`}</span>
@@ -615,7 +615,7 @@ export function OarInspectorDiffPanel({
         {showModeToggle && (
           <fieldset
             className={cn(
-              'm-0 inline-flex min-w-0 items-center gap-0.5 rounded-md border-0 bg-secondary p-0.5',
+              'm-0 inline-flex min-w-0 items-center gap-0.5 rounded-(--radius-control) border-0 bg-secondary p-0.5',
               unresolvedAnnotations.length === 0 || onSendToAgent === undefined ? 'ml-auto' : '',
             )}
           >
@@ -625,7 +625,7 @@ export function OarInspectorDiffPanel({
               data-testid="oar-diff-mode-unified"
               aria-pressed={mode === 'unified'}
               onClick={() => changeMode('unified')}
-              className="inline-flex h-7 items-center justify-center rounded-md px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
+              className="inline-flex h-7 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
             >
               {labels.unified}
             </button>
@@ -634,7 +634,7 @@ export function OarInspectorDiffPanel({
               data-testid="oar-diff-mode-split"
               aria-pressed={mode === 'split'}
               onClick={() => changeMode('split')}
-              className="inline-flex h-7 items-center justify-center rounded-md px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
+              className="inline-flex h-7 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
             >
               {labels.split}
             </button>

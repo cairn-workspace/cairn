@@ -1,6 +1,6 @@
 import { type ProviderFailure, providerModelSchema } from '@cairn/shared';
 import { cn } from 'cn';
-import { CircleAlert, RotateCw, Search } from 'lucide-react';
+import { CircleAlert, RotateCw } from 'lucide-react';
 import { Component, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { DelayedGate } from '../components/loading-frames.js';
@@ -10,6 +10,7 @@ import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { FieldError } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { useI18n } from '../i18n/provider.js';
@@ -151,7 +152,7 @@ function ModelOptionRow({
       data-model-id={id}
       data-model-source={source}
       title={costSummary}
-      className="flex min-h-12 cursor-pointer items-start gap-3 rounded-md px-2 py-1 hover:bg-menu-hover"
+      className="flex min-h-12 cursor-pointer items-start gap-3 rounded-(--radius-control) px-2 py-1 hover:bg-menu-hover"
     >
       <Checkbox
         id={checkboxId}
@@ -178,7 +179,7 @@ function ModelOptionRow({
       {costTier === 'Free' && (
         <span
           data-testid="upstream-model-free"
-          className="flex-none rounded border border-border px-1 text-caption text-content-secondary"
+          className="flex-none rounded-(--radius-control) border border-border px-1 text-caption text-content-secondary"
         >
           {t('免费')}
         </span>
@@ -441,20 +442,15 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
       }
     >
       <PickerBody>
-        <div className="relative flex-none">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-content-secondary"
-          />
-          <Input
+        <SearchField>
+          <SearchInput
             ref={searchRef}
             aria-label={t('搜索模型')}
             placeholder={t('搜索模型')}
-            className={cn(FORM_CONTROL_CLS, 'w-full pl-8')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-        </div>
+        </SearchField>
         <div className="min-h-40" aria-busy={initialLoading || undefined}>
           {!initialLoading && filter !== '' && (
             <p className="m-0 hidden py-2 text-ui text-content-secondary only:block">

@@ -76,7 +76,7 @@ function TaskModel({ model }: { model: ModelRef }) {
           role="img"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users reach the name the tooltip shows.
           tabIndex={0}
-          className="grid size-7 flex-none place-items-center rounded-(--radius-plate) text-content-secondary outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring)"
+          className="grid size-7 flex-none place-items-center rounded-(--radius-control) text-content-secondary outline-none focus-visible:ring-2 focus-visible:ring-(--focus-ring)"
         />
       }
     >

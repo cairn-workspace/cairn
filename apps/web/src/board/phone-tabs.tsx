@@ -7,7 +7,7 @@ import { useI18n } from '../i18n/provider.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 import { PANE_PARAM, TASKS_TAB_PARAM, type WorkPane } from './work-panel.js';
 
-export const NARROW_FLOAT_CLS = 'pointer-events-auto bg-popover shadow-(--e2)';
+export const NARROW_FLOAT_CLS = 'pointer-events-auto bg-popover shadow-(--popover-edge)';
 
 export const NARROW_ICON_CLS = 'size-5.5';
 

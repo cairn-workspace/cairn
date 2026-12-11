@@ -193,7 +193,7 @@ export function OarInspectorPreviewPanel({
           </span>
         )}
         {showSwitcher && (
-          <fieldset className="m-0 ml-auto inline-flex min-w-0 items-center gap-0.5 rounded-md border-0 bg-secondary p-0.5">
+          <fieldset className="m-0 ml-auto inline-flex min-w-0 items-center gap-0.5 rounded-(--radius-control) border-0 bg-secondary p-0.5">
             <legend className="sr-only">{labels.versionsLabel}</legend>
             {versions.map((version) => (
               <button
@@ -203,7 +203,7 @@ export function OarInspectorPreviewPanel({
                 data-version-id={version.id}
                 aria-pressed={version.id === activeId}
                 onClick={() => selectVersion(version.id)}
-                className="inline-flex h-7 min-w-0 items-center justify-center rounded-md px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
+                className="inline-flex h-7 min-w-0 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
               >
                 <span className="truncate" title={version.label}>
                   {version.label}

@@ -144,7 +144,7 @@ export function TaskTile({ phase, className }: { phase: Phase; className?: strin
     <span
       data-slot="task-tile"
       className={cn(
-        'grid size-5 flex-none place-items-center rounded-sm transition-colors duration-(--dur-fast)',
+        'grid size-5 flex-none place-items-center rounded-(--radius-tile) transition-colors duration-(--dur-fast)',
         TONE_TILE[PHASE_TONE[phase]],
         className,
       )}
@@ -219,7 +219,7 @@ export function useStartsAfter(todoId: string, phase: Phase | undefined): string
 }
 
 const TASK_WORD_CLS =
-  'mx-0.5 inline-flex max-w-[min(22em,calc(100%-20px))] cursor-pointer items-baseline rounded-sm pr-px align-baseline font-sans text-ui font-medium text-foreground no-underline decoration-current/40 underline-offset-3 hover:bg-(--menu-hover) hover:underline focus-visible:underline';
+  'mx-0.5 inline-flex max-w-[min(22em,calc(100%-20px))] cursor-pointer items-baseline rounded-(--radius-tile) pr-px align-baseline font-sans text-ui font-medium text-foreground no-underline decoration-current/40 underline-offset-3 hover:bg-(--menu-hover) hover:underline focus-visible:underline';
 
 function TaskWord({ todoId, label, href }: { todoId: string; label: string; href: string }) {
   const { t } = useI18n();

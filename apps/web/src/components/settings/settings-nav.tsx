@@ -31,7 +31,7 @@ export interface SettingsNavGroup {
 // a 20px neutral tile at x 20 and its label at x 48. Labels rest in ink, as in Rex's Settings window; hover is the flat
 // 8% fill, the current section the selection capsule, and the press comes from the shared row rules in styles/app.css.
 const SETTINGS_NAV_ROW =
-  'flex h-(--row-h) flex-none items-center gap-2 rounded-(--radius-button) pr-2 pl-3 text-ui no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11';
+  'flex h-(--row-h) flex-none items-center gap-2 rounded-full pr-2 pl-3 text-ui no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11';
 
 export function SettingsNav({
   groups,
@@ -201,7 +201,7 @@ export function SettingsTabStrip({
             onFocus={() => onPrefetch?.(item.id)}
             data-slot="settings-nav-row"
             className={cn(
-              'flex min-h-11 flex-none items-center gap-1.5 rounded-(--radius-button) px-3.5 text-ui whitespace-nowrap no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'flex min-h-11 flex-none items-center gap-1.5 rounded-full px-3.5 text-ui whitespace-nowrap no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring',
               current === item.id ? SIDEBAR_ROW_CURRENT : 'text-foreground',
             )}
           >

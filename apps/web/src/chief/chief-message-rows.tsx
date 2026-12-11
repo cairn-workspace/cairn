@@ -920,7 +920,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           data-slot="reply-bubble"
           data-testid="chief-reply-bubble"
           className={cn(
-            'rounded-sm data-reply-highlight:bg-(--reply-bubble-highlight)',
+            'rounded-(--radius-tile) data-reply-highlight:bg-(--reply-bubble-highlight)',
             animateEnter && 'reply-enter',
           )}
           {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}

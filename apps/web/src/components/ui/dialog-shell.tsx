@@ -30,9 +30,9 @@ const FLOATING_LAYER_SEL =
   '[data-slot="popover-content"],[data-slot="select-content"],[data-slot="dropdown-menu-content"],[data-slot="context-menu-content"],[data-slot="combobox-content"]';
 
 export const DIALOG_FACE =
-  'rounded-(--edge-radius) bg-dialog-surface shadow-(--dialog-shadow) ring-0';
+  'rounded-(--radius-card) bg-dialog-surface shadow-(--popover-edge) ring-0';
 
-const DIALOG_CARD_FACE = 'rounded-(--edge-radius) bg-popover shadow-(--dialog-shadow) ring-0';
+const DIALOG_CARD_FACE = 'rounded-(--radius-card) bg-popover shadow-(--popover-edge) ring-0';
 
 export type DialogSize = 's' | 'm' | 'l';
 
@@ -69,9 +69,6 @@ export function DialogFootRow({ hint, children }: { hint?: ReactNode; children?:
 }
 
 export const DIALOG_BUTTON = 'text-ui pointer-coarse:h-11';
-
-export const PICKER_ROW_SELECTED =
-  'bg-card shadow-xs ring-1 ring-border hover:bg-card dark:hover:bg-card';
 
 interface DialogShellProps {
   title?: string;

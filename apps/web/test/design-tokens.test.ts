@@ -184,8 +184,9 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     expect(formLayout).toContain('bg-popover');
     expect(markdown).toContain('data-testid="md-table"');
     expect(markdown).toContain('data-testid="md-code-block"');
-    expect(markdown).toMatch(/rounded-\(--radius-control\)[\s\S]*bg-card dark:bg-background/);
-    expect(markdown).toMatch(/rounded-\(--radius-code\) border border-border bg-card dark:bg-background/);
+    // Tables and code blocks are in-text blocks at the card corner (V33).
+    expect(markdown).toMatch(/overscroll-x-contain rounded-\(--radius-card\) border border-border bg-card dark:bg-background/);
+    expect(markdown).toMatch(/min-w-48 max-w-full rounded-\(--radius-card\) border border-border bg-card dark:bg-background/);
   });
 
   test('source uses semantic CSS tokens rather than palette utilities or raw colour literals', () => {

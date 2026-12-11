@@ -200,7 +200,8 @@ test('live edit: row click opens 3rd-level doc view with multi-file switch, inli
   await expect(detail).not.toContainText('删除此技能');
   await page.getByTestId('skill-detail-delete').click();
   const confirm = page.getByRole('alertdialog');
-  await expect(confirm).toContainText('删除技能「deploy」？');
+  await expect(confirm).toContainText('删除技能？');
+  await expect(confirm).toContainText('deploy');
   await page.keyboard.press('Escape');
   await expect(confirm).toBeHidden();
   await detail.getByRole('tab', { name: 'references/checklist.md' }).click();

@@ -58,7 +58,7 @@ export function ImPairingRequestBanner() {
       <div
         data-testid="im-pairing-request-banner"
         role="status"
-        className="desktop-titlebar-no-drag pointer-events-auto flex flex-col gap-2 rounded-(--radius-card) bg-popover p-4 shadow-(--e2) ring-1 ring-border"
+        className="desktop-titlebar-no-drag pointer-events-auto flex flex-col gap-2 rounded-(--radius-card) bg-popover p-4 shadow-(--popover-edge)"
       >
         <div className="flex flex-col gap-0.5">
           <p className="m-0 text-ui font-medium text-foreground">{t('有新的聊天配对请求')}</p>

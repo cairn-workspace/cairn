@@ -1,7 +1,6 @@
 import { cn } from 'cn';
 import { ChevronRight, Plus } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
-import { TOPBAR_BUTTON } from '../board/filter-panel.js';
 import { InfoTip } from '../components/info-tip.js';
 import { SETTINGS_ROW_CLS, SettingsCard } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
@@ -12,7 +11,7 @@ export function ResourceNewButton({ onClick }: { onClick: () => void }) {
   return (
     <Button
       variant="primary"
-      className={TOPBAR_BUTTON}
+      className="gap-1.5 text-ui pointer-coarse:h-11"
       onClick={onClick}
       data-testid="resource-new"
     >
@@ -25,7 +24,7 @@ export function ResourceNewButton({ onClick }: { onClick: () => void }) {
 export const RES_SEARCH_ROW_CLS = 'flex gap-2';
 
 export const FORM_TEXTAREA_CLS =
-  'rounded-md border-border bg-card text-ui shadow-xs focus-visible:border-border md:text-ui';
+  'rounded-(--radius-control) border-border bg-card text-ui focus-visible:border-border md:text-ui';
 
 export function ResourceList({ className, children }: { className?: string; children: ReactNode }) {
   return (

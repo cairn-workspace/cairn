@@ -203,7 +203,7 @@ export function MemoryEditComposer({
       <div
         className={cn(
           COMPOSER_FIELD_CLS,
-          'rounded-(--radius-composer) border-0 bg-(--composer-fill) px-3.5 py-2.5',
+          'rounded-(--radius-card) border-0 bg-(--composer-fill) px-3.5 py-2.5',
         )}
       >
         {edit !== null && line !== null && (

@@ -91,13 +91,13 @@ function classListForSlot(html: string, attr: string, value: string): string[] {
 }
 
 describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
-  it('renders standard floating cards with bg-popover, the Rex popover edge (--dialog-shadow), ring-0, and 24px side padding while keeping bare on bg-dialog-surface', () => {
+  it('renders standard floating cards with bg-popover, the Rex popover edge (--popover-edge), ring-0, and 24px side padding while keeping bare on bg-dialog-surface', () => {
     expect(DIALOG_PANEL_CLS).toContain('bg-popover');
-    expect(DIALOG_PANEL_CLS).toContain('shadow-(--dialog-shadow)');
-    expect(DIALOG_PANEL_CLS).not.toContain('shadow-(--e3)');
+    expect(DIALOG_PANEL_CLS).toContain('shadow-(--popover-edge)');
+    expect(DIALOG_PANEL_CLS).toContain('rounded-(--radius-card)');
     expect(DIALOG_PANEL_CLS).toContain('ring-0');
     expect(DIALOG_FACE).toContain('bg-dialog-surface');
-    expect(DIALOG_FACE).toContain('shadow-(--dialog-shadow)');
+    expect(DIALOG_FACE).toContain('shadow-(--popover-edge)');
     expect(DIALOG_HEAD_CLS).toContain('pt-6');
     expect(DIALOG_HEAD_CLS).toContain('pr-14');
     expect(DIALOG_HEAD_CLS).toContain('pl-6');
@@ -122,7 +122,7 @@ describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
     );
     const panelClasses = classListForSlot(floatingHtml, 'data-slot', 'dialog-content');
     expect(panelClasses).toContain('bg-popover');
-    expect(panelClasses).toContain('shadow-(--dialog-shadow)');
+    expect(panelClasses).toContain('shadow-(--popover-edge)');
     expect(panelClasses).toContain('ring-0');
     expect(panelClasses).not.toContain('ring-1');
     expect(panelClasses).not.toContain('bg-dialog-surface');
@@ -168,7 +168,7 @@ describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
     );
     const bareClasses = classListForSlot(bareHtml, 'data-slot', 'dialog-content');
     expect(bareClasses).toContain('bg-dialog-surface');
-    expect(bareClasses).toContain('shadow-(--dialog-shadow)');
+    expect(bareClasses).toContain('shadow-(--popover-edge)');
     expect(bareClasses).not.toContain('bg-popover');
   });
 
@@ -182,8 +182,8 @@ describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
       }),
     );
     const panelClasses = classListForSlot(html, 'data-slot', 'dialog-content');
-    expect(panelClasses).toContain('shadow-(--dialog-shadow)');
-    expect(panelClasses.some((cls) => cls.includes('--e3'))).toBe(false);
+    expect(panelClasses).toContain('shadow-(--popover-edge)');
+    expect(panelClasses).toContain('rounded-(--radius-card)!');
     const headClasses = classListForSlot(html, 'data-testid', 'route-dialog-head');
     expect(headClasses.some((cls) => cls.startsWith('border-'))).toBe(false);
   });
@@ -248,7 +248,7 @@ describe('PairingDialog direction-1 polish', () => {
     expect(zhHtml).toContain(`title="${signalOrigin}"`);
     expect(zhHtml).toContain('truncate');
     expect(zhHtml).toContain(
-      'rounded-lg border border-border bg-card px-2.5 py-1 font-mono text-caption text-content-secondary',
+      'rounded-(--radius-control) border border-border bg-card px-2.5 py-1 font-mono text-caption text-content-secondary',
     );
     expect(zhHtml).toContain(`手机将连接到 ${signalOrigin}`);
 

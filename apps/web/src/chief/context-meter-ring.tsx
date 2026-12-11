@@ -165,7 +165,7 @@ export function ContextMeterPanel({
       </div>
       <div
         aria-hidden="true"
-        className="relative mt-1.5 mb-2 h-1.5 overflow-hidden rounded-full bg-(--menu-hover) shadow-[inset_0_0_0_1px_var(--border)]"
+        className="relative mt-1.5 mb-2 h-1.5 overflow-hidden rounded-full bg-(--menu-hover) shadow-(--edge-ring)"
       >
         <div
           className={cn(

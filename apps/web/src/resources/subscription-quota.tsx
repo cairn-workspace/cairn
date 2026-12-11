@@ -117,7 +117,7 @@ export function QuotaSummary({ state, now }: { state: QuotaSummaryState; now: nu
           {state.kind === 'loading' ? (
             <span
               data-testid="subscription-quota-placeholder"
-              className="h-2.5 w-8 justify-self-end rounded-sm bg-secondary"
+              className="h-2.5 w-8 justify-self-end rounded-(--radius-tile) bg-secondary"
             />
           ) : (
             <span

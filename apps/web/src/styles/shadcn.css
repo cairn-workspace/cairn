@@ -1,8 +1,13 @@
 @theme inline {
-  --shadow-xs: var(--cds-shadow-xs);
-  --shadow-sm: var(--cds-shadow-sm);
-  --shadow-md: var(--cds-shadow-md);
-  --shadow-lg: var(--cds-shadow-lg);
+  /* Tailwind's and shadcn's named shadows and radii route onto Cairn's scales (V39, V33), so a vendored class can never
+     paint a third elevation or an off-scale corner; source code writes the scale tokens themselves. */
+  --shadow-2xs: var(--e1);
+  --shadow-xs: var(--e1);
+  --shadow-sm: var(--e1);
+  --shadow-md: var(--popover-edge);
+  --shadow-lg: var(--popover-edge);
+  --shadow-xl: var(--popover-edge);
+  --shadow-2xl: var(--popover-edge);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -49,13 +54,15 @@
   --color-tooltip: var(--tooltip);
   --color-pebble-waiting: var(--pebble-waiting);
   --color-danger-line: var(--danger-line);
-  --radius-sm: 6px;
-  --radius-md: var(--radius);
-  --radius-lg: var(--radius);
-  --radius-xl: 14px;
-  --radius-2xl: 18px;
-  --radius-3xl: 22px;
-  --radius-4xl: 26px;
+  --radius: var(--radius-control);
+  --radius-xs: var(--radius-mark);
+  --radius-sm: var(--radius-tile);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-control);
+  --radius-xl: var(--radius-card);
+  --radius-2xl: var(--radius-window);
+  --radius-3xl: var(--radius-window);
+  --radius-4xl: var(--radius-window);
 }
 
 @layer base {
@@ -153,21 +160,21 @@
 
   --hairline: 1px;
   --edge-ring: inset 0 0 0 var(--hairline) var(--border);
-  --radius: 8px;
-  --edge-radius: 12px;
-  --cds-radius-xs: 2px;
-  --cds-radius-sm: 4px;
-  --cds-radius-md: 6px;
-  --radius-card: 12px;
+  /* The radius scale (V33): one name per step. 4 marks, checkboxes and keycaps; 6 tiles, chips and inline code; 8
+     controls, menu rows and plates; 10 sheets only; 12 cards, in-text blocks, menus, popovers and every dialog (Rex's
+     palette and session picker round at about 12pt, corner scans light|dark/2x/10, 37; with the 8px row and the 4px pad
+     the menu corner is concentric); 18 the Settings window (a sheet plus its inset) and chat bubbles; the pill
+     (`rounded-full`) only for single-line controls up to 36px tall. */
+  --radius-mark: 4px;
+  --radius-tile: 6px;
+  --radius-control: 8px;
   --radius-sheet: 10px;
+  --radius-card: 12px;
   --radius-window: calc(var(--radius-sheet) + var(--sheet-inset));
+  --radius-pill: 9999px;
   --settings-w: min(1040px, calc(100vw - 2rem));
   --settings-h: 88dvh;
   --settings-nav-w: 215px;
-  --cds-radius-xl: 12px;
-  /* Rex's palette and session picker round at about 12pt (corner scans of light|dark/2x/10, 37); with the 8px item
-     and the 4px pad the menu corner is concentric (V33). */
-  --radius-popover: 12px;
   --menu-pad: 4px;
   --focus-width: 2.4px;
   --mask-keep: #ffffff;
@@ -179,39 +186,25 @@
   --heat-4: #dddcd7;
   --focus-field-border: var(--focus-ring);
   --focus-halo: color-mix(in srgb, var(--focus-ring) 22%, transparent);
-  --radius-menu-item: 8px;
   --dialog-w-s: 400px;
   --dialog-w-m: 480px;
   --dialog-w-l: 640px;
-  --radius-composer: 14px;
-  --radius-code: 10px;
-  --radius-tile: 6px;
-  --radius-compact: 6px;
-  --radius-bubble: 18px;
-  --radius-control: 8px;
-  --radius-button: 9999px;
-  --radius-plate: 8px;
-  /* A status mark (Details rows, the runner switcher): a 14px rounded square with a 1.5px edge. */
-  --radius-mark: 4px;
+  /* A status mark (Details rows, the runner switcher): a 14px rounded square with a 1.5px edge, on --radius-mark. */
   --mark-size: 14px;
   --mark-stroke: 1.5px;
-  /* A runner's mark in the switcher is one step smaller (owner-picked round-2 prototype B): 12px, r3.5. */
+  /* A runner's mark in the switcher is one step smaller (owner-picked round-2 prototype B): 12px. */
   --mark-size-s: 12px;
-  --radius-mark-s: 3.5px;
   --mark-running-fill: color-mix(in srgb, var(--text-faint) 32%, transparent);
   --mark-failed-fill: color-mix(in srgb, var(--destructive) 20%, transparent);
+  /* Elevation (V39) has three layers. L0 is flat: no shadow, layered by fill, `--edge-ring` when it needs an edge. L1
+     rests on the page: `--e1`, a hairline on every side and a 2px drop (cards, in-text cards, the composer and the
+     cards that stand in for it). L2 floats off the page: `--popover-edge` (menus, popovers, selects, tooltips, toasts,
+     every dialog, floating buttons and bars); a dialog and a menu differ by the scrim, not the shadow. `--sheet-edge`
+     and `--select-edge` are materials, not layers. */
   --e1: var(--top), 0 1px 2px var(--e1-drop), 0 0 0 1px var(--border);
-  --e1-lift: var(--top), 0 2px 6px var(--e1-drop), 0 0 0 1px var(--border);
-  --e2: var(--top), var(--shadow-floating), 0 0 0 1px var(--elevated-ring);
-  --e3: var(--top), var(--shadow-dialog), 0 0 0 1px var(--dialog-ring);
-  --shadow-popover: var(--popover-edge);
-  --dialog-shadow: var(--popover-edge);
-  /* The composer and the cards that stand in for it (question card, archived bar) are part of the page: the popover
-     fill, but the resting e1 edge (hairline on every side, a 2px drop), not the floating popover edge. Focus shows the
-     caret only, as in Rex's palette field. */
+  /* The composer and its stand-ins (question card, archived bar) take the popover fill at L1. Focus shows the caret
+     only, as in Rex's palette field. */
   --composer-fill: var(--popover);
-  --shadow-composer: var(--e1);
-  --floating-shadow: var(--shadow-floating);
   --chief-launcher-size: 40px;
   --chief-launcher-inset: 8px;
   --chief-launcher-clearance: calc(var(--chief-launcher-size) + var(--chief-launcher-inset) * 2);
@@ -246,15 +239,6 @@
 
   --top: inset 0 1px 0 rgb(255 255 255 / 0.08);
   --e1-drop: rgb(0 0 0 / 0.26);
-  --cds-shadow-xs: 0 1px 2px rgb(0 0 0 / 0.3);
-  --cds-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35), 0 2px 8px rgb(0 0 0 / 0.3);
-  --cds-shadow-md: 0 2px 6px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.45), var(--top);
-  --cds-shadow-lg: 0 4px 12px rgb(0 0 0 / 0.4), 0 24px 48px -12px rgb(0 0 0 / 0.6), var(--top);
-  --elevated-ring: rgb(255 255 255 / 0.13);
-  --dialog-ring: rgb(255 255 255 / 0.14);
-  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.24);
-  --shadow-floating: 0 8px 24px rgb(0 0 0 / 0.45);
-  --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.52), 0 2px 8px rgb(0 0 0 / 0.3);
   --canvas: #292c2f;
   --background: #12161c;
   --foreground: #e6edf3;
@@ -422,15 +406,6 @@
   --voice-greeting-weight: 360;
   --top: inset 0 1px 0 rgb(255 255 255 / 0.78);
   --e1-drop: rgb(24 24 24 / 0.05);
-  --cds-shadow-xs: 0 1px 2px rgb(29 35 31 / 0.06);
-  --cds-shadow-sm: 0 1px 2px rgb(29 35 31 / 0.06), 0 2px 8px rgb(29 35 31 / 0.06);
-  --cds-shadow-md: 0 2px 6px rgb(29 35 31 / 0.08), 0 8px 24px rgb(29 35 31 / 0.12);
-  --cds-shadow-lg: 0 4px 12px rgb(29 35 31 / 0.08), 0 24px 48px -12px rgb(29 35 31 / 0.25);
-  --elevated-ring: rgb(24 24 24 / 0.11);
-  --dialog-ring: rgb(24 24 24 / 0.12);
-  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.04);
-  --shadow-floating: 0 4px 12px rgb(24 24 24 / 0.09), 0 1px 3px rgb(24 24 24 / 0.05);
-  --shadow-dialog: 0 10px 28px rgb(24 24 24 / 0.12), 0 2px 6px rgb(24 24 24 / 0.06);
   --prose-code-fill: rgb(0 0 0 / 0.05);
   --canvas: #f4f4f4;
   --background: #fbfbfb;

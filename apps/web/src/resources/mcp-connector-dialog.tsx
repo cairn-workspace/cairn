@@ -716,8 +716,9 @@ function ManageConnectorDialog({
     return (
       <DeleteConfirm
         open
-        title={t('确定删除这个连接？此操作不可撤销。')}
-        summary={t('{name}：删除后任务不能再用它的工具。', { name: current.label })}
+        title={t('删除连接？')}
+        name={current.label}
+        consequence={t('删除后任务不能再用它的工具。')}
         ariaLabel={t('删除连接')}
         onClose={() => setConfirmDelete(false)}
         onConfirm={remove}
@@ -733,7 +734,7 @@ function ManageConnectorDialog({
             aria-haspopup="dialog"
             aria-expanded={report?.open === true}
             onClick={showProblem}
-            className="relative h-auto min-h-0 rounded-sm border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
+            className="relative h-auto min-h-0 rounded-(--radius-tile) border-0 p-0 text-ui font-normal after:absolute aria-expanded:bg-transparent after:-inset-1 hover:bg-transparent focus-visible:ring-2 focus-visible:ring-(--focus-ring) dark:hover:bg-transparent pointer-coarse:after:-inset-3"
           >
             <ConnectorStatus record={current} />
           </Button>

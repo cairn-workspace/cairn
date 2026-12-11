@@ -1348,7 +1348,7 @@ export function BoardSidebar({
                 aria-expanded={archivedSectionOpen}
                 onClick={toggleArchivedSection}
                 className={cn(
-                  'flex h-7 w-full cursor-pointer items-center gap-1 rounded-(--radius-button) border-0 bg-transparent pr-2 pl-3 text-left text-caption text-content-secondary hover:bg-sidebar-hover hover:text-foreground',
+                  'flex h-7 w-full cursor-pointer items-center gap-1 rounded-full border-0 bg-transparent pr-2 pl-3 text-left text-caption text-content-secondary hover:bg-sidebar-hover hover:text-foreground',
                   FOCUS,
                 )}
               >

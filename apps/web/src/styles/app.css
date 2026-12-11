@@ -366,14 +366,14 @@ html.light
 }
 
 [data-slot="select-content"] {
-  border-radius: var(--radius-popover);
-  box-shadow: var(--shadow-popover);
+  border-radius: var(--radius-card);
+  box-shadow: var(--popover-edge);
   padding: var(--menu-pad);
 }
 
 [data-slot="select-item"] {
   height: 2rem;
-  border-radius: var(--radius-menu-item);
+  border-radius: var(--radius-control);
   padding-block: 0;
   padding-inline: 0.625rem 2rem;
   gap: 0.625rem;
@@ -884,7 +884,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 [data-mark][data-mark-size="s"] {
   width: var(--mark-size-s);
   height: var(--mark-size-s);
-  border-radius: var(--radius-mark-s);
+  border-radius: var(--radius-mark);
 }
 
 [data-mark="running"] {
@@ -990,46 +990,27 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   color: var(--text-faint);
 }
 
-/* The Enter target is the solid accent with white ink (Rex palette 10/12, plan D1): the ⌘K keyboard row and a filter
-   picker's highlighted row. A pointer over a ⌘K row that is not the Enter target takes the 8 % menu tint, and it yields
-   while the keyboard drives the list. The list condition sits in :where() so the hover rule stays at the press rule's
-   specificity and the later press step wins while held. */
+/* One highlight (V40): the Enter target of a list (the ⌘K keyboard row, a Settings search result, a filter picker's
+   highlighted row) is the grey menu tint, as in every menu and Select; a chosen value adds the check. The accent never
+   fills a row. A pointer over a ⌘K row takes the same tint, and it yields while the keyboard drives the list; the list
+   and row conditions sit in :where() so every rule here weighs one attribute and one state, and the later press wins. */
 [data-slot="search-row"] {
   background-color: transparent;
 }
 
 @media (hover: hover) {
   :where([data-slot="search-list"]:not([data-kbd]))
-    [data-slot="search-row"]:not([data-selected]):hover {
+    [data-slot="search-row"]:where(:not([data-selected])):hover {
     background-color: var(--menu-hover);
   }
 }
 
-[data-slot="search-row"]:not([data-selected]):active {
+[data-slot="search-row"][data-selected] {
+  background-color: var(--menu-hover);
+}
+
+[data-slot="search-row"]:active {
   background-color: var(--menu-press);
-}
-
-:is(
-  [data-slot="search-row"][data-selected],
-  [data-filter-picker] [data-slot="select-item"][data-highlighted]
-) {
-  background-color: var(--primary);
-  color: var(--primary-foreground);
-}
-
-:is(
-    [data-slot="search-row"][data-selected],
-    [data-filter-picker] [data-slot="select-item"][data-highlighted]
-  )
-  * {
-  color: inherit;
-}
-
-:is(
-  [data-slot="search-row"][data-selected],
-  [data-filter-picker] [data-slot="select-item"][data-highlighted]
-):active {
-  background-image: linear-gradient(var(--primary-press), var(--primary-press));
 }
 
 @utility grow-pop {
@@ -1458,7 +1439,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 
   html[data-drawer-open] :is(.board-sheet, .page-main) {
     transform: translateX(var(--phone-sidebar-w)) scale(0.95);
-    border-radius: var(--radius-3xl);
+    border-radius: var(--radius-window);
     overflow: hidden;
   }
 
@@ -1693,7 +1674,7 @@ html:not(.light)
   min-width: 0;
   height: 52px;
   padding: 0 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   text-align: left;
 }
 
@@ -1701,7 +1682,7 @@ html:not(.light)
   justify-content: center;
   width: 52px;
   height: 52px;
-  border-radius: 26px;
+  border-radius: var(--radius-pill);
 }
 
 .tray-tile:is(:enabled, :has([role="switch"]:not([data-disabled]))):hover,
@@ -1739,7 +1720,7 @@ html:not(.light)
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 14px;
+  border-radius: var(--radius-pill);
   background: var(--tray-fill);
 }
 
@@ -1809,7 +1790,7 @@ html:not(.light)
   width: 100%;
   height: 24px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-tile);
   text-align: left;
 }
 
@@ -2096,7 +2077,7 @@ html:not(.light)
 
 .artifact-markdown[data-commenting] [data-slot="reply-blocks"] > * {
   cursor: pointer;
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
 }
 
 .artifact-markdown[data-commenting] [data-slot="reply-blocks"] > *:hover {

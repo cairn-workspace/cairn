@@ -40,8 +40,8 @@ import { SegmentedTabs } from '../components/segmented.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
 import { Button } from '../components/ui/button.js';
-import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -303,7 +303,7 @@ function ScopePickerList({
           variant="ghost"
           aria-current={selected ? 'true' : undefined}
           data-rail-entry={entry.key}
-          className="h-8 min-h-8 pointer-coarse:h-11 w-full justify-start gap-2 rounded-(--radius-menu-item) px-2.5 text-ui font-normal text-foreground hover:bg-menu-hover dark:hover:bg-menu-hover aria-[current=true]:bg-menu-hover aria-[current=true]:font-medium aria-[current=true]:text-foreground"
+          className="h-8 min-h-8 pointer-coarse:h-11 w-full justify-start gap-2 rounded-(--radius-control) px-2.5 text-ui font-normal text-foreground hover:bg-menu-hover dark:hover:bg-menu-hover aria-[current=true]:bg-menu-hover aria-[current=true]:font-medium aria-[current=true]:text-foreground"
           onClick={() => onSelectEntry(entry)}
         >
           <ScopeIcon entry={entry} className={cn('size-4', selected && 'text-foreground')} />
@@ -326,7 +326,7 @@ function ScopePickerList({
                 title={task}
                 className="m-0 flex h-6.5 min-w-0 items-center gap-1.5 pr-2 text-caption text-content-secondary"
               >
-                <span className="flex-none rounded-(--cds-radius-sm) bg-(--hover-1) px-1 py-0.5 text-caption leading-none font-medium text-content-secondary">
+                <span className="flex-none rounded-(--radius-mark) bg-(--hover-1) px-1 py-0.5 text-caption leading-none font-medium text-content-secondary">
                   {t('任务')}
                 </span>
                 <span className="min-w-0 truncate">{task}</span>
@@ -393,7 +393,7 @@ function CoordinatorScopePicker({
             size="sm"
             data-testid="run-trace-scope"
             aria-label={t('切换对话范围')}
-            className="h-7 min-w-0 max-w-full shrink gap-1.5 rounded-(--radius-control) px-2 text-ui font-normal text-foreground hover:bg-menu-hover aria-expanded:bg-menu-hover"
+            className="h-7 min-w-0 max-w-full shrink gap-1.5 px-2.5 text-ui font-normal text-foreground hover:bg-menu-hover aria-expanded:bg-menu-hover"
           />
         }
       >
@@ -492,7 +492,7 @@ function DurationStrip({
   const byId = new Map(items.map((item) => [item.id, item]));
   return (
     <div className="flex flex-col gap-1" data-testid="run-trace-overview">
-      <div className="flex h-2.5 w-full items-stretch gap-0.5 overflow-hidden rounded-sm bg-(--hover-1)">
+      <div className="flex h-2.5 w-full items-stretch gap-0.5 overflow-hidden rounded-(--radius-tile) bg-(--hover-1)">
         {placed.map(({ span, width }) => {
           const item = byId.get(span.id);
           if (item === undefined) return null;
@@ -508,7 +508,7 @@ function DurationStrip({
               onClick={() => onSelect(span.id)}
               style={{ flex: `${weight} 1 0%` }}
               className={cn(
-                'h-full min-w-0 cursor-pointer rounded-xs p-0 shadow-none hover:opacity-80 aria-[current=true]:outline-2 aria-[current=true]:outline-foreground aria-[current=true]:-outline-offset-1',
+                'h-full min-w-0 cursor-pointer rounded-(--radius-mark) p-0 shadow-none hover:opacity-80 aria-[current=true]:outline-2 aria-[current=true]:outline-foreground aria-[current=true]:-outline-offset-1',
                 problem
                   ? 'bg-destructive hover:bg-destructive'
                   : item.kind === 'tool'
@@ -704,7 +704,7 @@ function Inspector({
           </div>
           {summary.length > 0 && <Facts rows={summary} />}
           {item.kind === 'error' && (
-            <p className="m-0 rounded-md bg-card px-3 py-2 text-ui text-foreground shadow-(--edge-ring)">
+            <p className="m-0 rounded-(--radius-control) bg-card px-3 py-2 text-ui text-foreground shadow-(--edge-ring)">
               {t('再发一条消息，Coordinator 会接着这一轮继续。')}
             </p>
           )}
@@ -855,7 +855,7 @@ function PromptMeta({ trace }: { trace: RunTrace }) {
         aria-expanded={open}
         aria-controls={detailsId}
         data-testid="run-trace-prompt-meta"
-        className="h-7 min-h-7 w-full justify-start gap-1.5 rounded-md px-2 text-ui font-normal text-content-secondary hover:bg-(--hover-1) hover:text-foreground"
+        className="h-7 min-h-7 w-full justify-start gap-1.5 rounded-(--radius-control) px-2 text-ui font-normal text-content-secondary hover:bg-(--hover-1) hover:text-foreground"
         onClick={() => setOpen((prev) => !prev)}
       >
         <ChevronRight
@@ -1030,7 +1030,7 @@ export function RunTraceView({
           variant="ghost"
           aria-current={open ? 'true' : undefined}
           data-trace-state={row.status === 'running' ? 'running' : isProblem ? 'failed' : 'done'}
-          className="flex h-auto min-h-12 w-full flex-col items-stretch gap-0.5 rounded-md px-2.5 py-2 text-left text-ui font-normal text-content-secondary aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
+          className="flex h-auto min-h-12 w-full flex-col items-stretch gap-0.5 rounded-(--radius-control) px-2.5 py-2 text-left text-ui font-normal text-content-secondary aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
           onClick={() => selectRun(row.id)}
         >
           <div className="flex min-w-0 items-center gap-2">
@@ -1106,13 +1106,14 @@ export function RunTraceView({
               {onLoadedTrace === undefined && <RunTraceExportButton trace={trace} />}
             </div>
             <div className="flex items-center gap-2">
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={t('在这个对话里搜索')}
-                aria-label={t('搜索轨迹')}
-                className="h-8 min-w-0 flex-1"
-              />
+              <SearchField className="min-w-0 flex-1">
+                <SearchInput
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder={t('在这个对话里搜索')}
+                  aria-label={t('搜索轨迹')}
+                />
+              </SearchField>
               <label
                 htmlFor={problemsId}
                 className="flex flex-none items-center gap-1.5 text-ui text-content-secondary"
@@ -1184,7 +1185,7 @@ export function RunTraceView({
                           variant="ghost"
                           data-testid="wake-fold-row"
                           aria-expanded={expanded}
-                          className="h-9 min-h-9 w-full justify-start gap-2 rounded-md px-2.5 text-ui font-normal text-content-secondary hover:bg-(--hover-1) hover:text-foreground"
+                          className="h-9 min-h-9 w-full justify-start gap-2 rounded-(--radius-control) px-2.5 text-ui font-normal text-content-secondary hover:bg-(--hover-1) hover:text-foreground"
                           onClick={toggle}
                         >
                           <ChevronRight
@@ -1326,7 +1327,7 @@ export function RunTraceView({
                           target={<StepText item={item} />}
                           onClick={() => selectStep(item.id)}
                           aria-current={selected?.id === item.id ? 'true' : undefined}
-                          className="relative h-8 min-h-8 gap-2 rounded-md shadow-none aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
+                          className="relative h-8 min-h-8 gap-2 rounded-(--radius-control) shadow-none aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
                           trailing={itemTrailing(item, t)}
                         />
                       </div>

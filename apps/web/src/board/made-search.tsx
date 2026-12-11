@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useEffect, useRef } from 'react';
-import { Input } from '../components/ui/input.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { useI18n } from '../i18n/provider.js';
 
 export function MadeSearch({
@@ -24,15 +24,17 @@ export function MadeSearch({
   };
   return (
     <div className="flex flex-none px-4 pb-3">
-      <Input
-        ref={ref}
-        data-testid="made-search"
-        aria-label={t('搜索成果')}
-        placeholder={t('搜索成果…')}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
+      <SearchField className="flex-1">
+        <SearchInput
+          ref={ref}
+          data-testid="made-search"
+          aria-label={t('搜索成果')}
+          placeholder={t('搜索成果…')}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+      </SearchField>
     </div>
   );
 }

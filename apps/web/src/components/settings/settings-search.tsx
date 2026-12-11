@@ -1,12 +1,11 @@
 import { cn } from 'cn';
-import { Search } from 'lucide-react';
 import { type ComponentType, type Ref, type SVGProps, useId, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { SETTINGS_ROW_INDEX } from '../../settings/settings-index.js';
 import { Button } from '../ui/button.js';
 import { Empty } from '../ui/empty.js';
-import { Input } from '../ui/input.js';
 import { Popover, PopoverContent } from '../ui/popover.js';
+import { SearchField, SearchInput } from '../ui/search-field.js';
 
 export interface SettingsSearchSection {
   id: string;
@@ -128,13 +127,8 @@ export function SettingsSearch({
   const showPopover = open && needle !== '';
   return (
     <div className="relative flex-none">
-      <div
-        ref={anchorRef}
-        data-testid="settings-search"
-        className="flex h-7 items-center gap-2 rounded-(--radius-button) bg-search-field pr-3 pl-2.5 text-content-secondary pointer-coarse:h-11 has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50"
-      >
-        <Search aria-hidden className="size-4 flex-none text-foreground" strokeWidth={1.75} />
-        <Input
+      <SearchField ref={anchorRef} data-testid="settings-search" size="sm">
+        <SearchInput
           ref={inputRef}
           role="combobox"
           aria-label={t('搜索设置')}
@@ -144,8 +138,6 @@ export function SettingsSearch({
           aria-activedescendant={
             showPopover && current !== undefined ? optionId(current.key) : undefined
           }
-          autoComplete="off"
-          className="h-full flex-auto -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui outline-hidden text-foreground shadow-none placeholder:text-content-secondary focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent"
           placeholder={t('搜索设置')}
           value={query}
           onChange={(event) => {
@@ -176,7 +168,7 @@ export function SettingsSearch({
             }
           }}
         />
-      </div>
+      </SearchField>
       <Popover
         open={showPopover}
         onOpenChange={(next, eventDetails) => {

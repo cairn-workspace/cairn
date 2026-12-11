@@ -148,8 +148,9 @@ export function ScheduleRowMenu({
       </DropdownMenu>
       <DeleteConfirm
         open={confirmingDelete}
-        title={t('确定删除该定时？此操作不可撤销。')}
-        summary={title}
+        title={t('删除定时？')}
+        name={title}
+        consequence={t('此操作不可撤销。')}
         ariaLabel={t('删除定时')}
         onClose={() => setConfirmingDelete(false)}
         onConfirm={remove}

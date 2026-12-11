@@ -196,14 +196,14 @@ function HtmlPrototypeAttachment({
       data-immersive-html="true"
       data-active={active || undefined}
       className={cn(
-        'group/html relative my-2 w-full overflow-hidden rounded-2xl border border-border/80 bg-card shadow-(--e2)',
+        'group/html relative my-2 w-full overflow-hidden rounded-(--radius-card) bg-card shadow-(--e1)',
         active && 'ring-1 ring-(--text-secondary)',
       )}
     >
       {open !== undefined && (
         <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
           {artifact != null && artifact.versionSeq > 1 && (
-            <span className="rounded-md border border-border/70 bg-card/95 px-2 py-1 text-caption text-content-secondary tabular-nums shadow-(--e1)">
+            <span className="rounded-(--radius-control) border border-border/70 bg-card/95 px-2 py-1 text-caption text-content-secondary tabular-nums shadow-(--e1)">
               {t('第 {n} 版', { n: artifact.versionSeq })}
             </span>
           )}
@@ -216,7 +216,7 @@ function HtmlPrototypeAttachment({
                 size="icon-sm"
                 data-testid="chat-artifact-html-open"
                 onClick={open}
-                className="size-8 rounded-lg border border-border/70 bg-card/95 text-content-secondary shadow-(--e1) hover:bg-card hover:text-foreground"
+                className="size-8 rounded-(--radius-control) border border-border/70 bg-card/95 text-content-secondary shadow-(--e1) hover:bg-card hover:text-foreground"
               />
             }
           >
@@ -281,7 +281,7 @@ function VideoAttachment({
                 videoRef.current?.pause();
                 open();
               }}
-              className="absolute top-2 right-2 shadow-(--e2)"
+              className="absolute top-2 right-2 shadow-(--popover-edge)"
             />
           }
         >
@@ -370,7 +370,7 @@ function ArtifactCard({
   const body = (
     <>
       {pdf ? (
-        <span className="flex h-16 w-12 flex-none items-start overflow-hidden rounded-(--radius-sm) bg-(--page-preview) shadow-(--e1)">
+        <span className="flex h-16 w-12 flex-none items-start overflow-hidden rounded-(--radius-tile) bg-(--page-preview) shadow-(--e1)">
           <PdfCover src={attachmentUrl(attachmentKey)} width={48} onPages={onPages} />
         </span>
       ) : (

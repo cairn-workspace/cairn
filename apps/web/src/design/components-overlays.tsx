@@ -5,13 +5,11 @@ import {
   ExternalLink,
   Folder,
   Play,
-  SearchIcon,
   SquarePen,
   TextSelect,
   Trash2,
 } from 'lucide-react';
 import { useId, useState } from 'react';
-import { FIELD_INPUT, FIELD_SHOWN } from '../components/filter-picker.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import {
   KeyedMenuCheckboxItem,
@@ -49,6 +47,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '../components/ui/popover.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toast, toastError, toastSuccess } from '../components/ui/toaster.js';
 import { Cell, Section, Specimen } from './specimen.js';
 
@@ -164,14 +163,9 @@ export function MenuSection() {
             <ChevronDown data-icon="inline-end" />
           </DropdownMenuTrigger>
           <KeyedMenuContent className="w-52" data-testid="gallery-label-menu">
-            <div className={FIELD_SHOWN}>
-              <SearchIcon aria-hidden className="size-4 flex-none text-foreground" />
-              <input
-                aria-label="Filter labels"
-                placeholder="Filter labels"
-                className={FIELD_INPUT}
-              />
-            </div>
+            <SearchField head className="mb-1">
+              <SearchInput aria-label="Filter labels" placeholder="Filter labels" />
+            </SearchField>
             {[
               ['bug', 'B'],
               ['docs', 'D'],

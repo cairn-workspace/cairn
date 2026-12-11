@@ -13,8 +13,7 @@ import {
   type ProviderFailure,
   type ProviderModel,
 } from '@cairn/shared';
-import { cn } from 'cn';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AntigravityMark, ClaudeMark, DevinMark } from '../components/brand-marks.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
@@ -26,13 +25,8 @@ import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_TITLE_CLS, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field, FieldError, FieldTitle } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  SEARCH_CAPSULE_CLS,
-} from '../components/ui/input-group.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import {
   Select,
   SelectContent,
@@ -56,7 +50,7 @@ import { autoSelectedModelIds, mergeProbeModels } from './provider-probe.js';
 const FIELD_TITLE_CLS = 'text-ui font-medium text-foreground';
 
 const PICKER_ROW_CLS =
-  'h-10 pointer-coarse:h-11 w-full justify-start gap-2 rounded-md px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover) disabled:text-content-secondary disabled:opacity-100';
+  'h-10 pointer-coarse:h-11 w-full justify-start gap-2 rounded-(--radius-control) px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover) disabled:text-content-secondary disabled:opacity-100';
 
 const PICKER_TILE_CLS =
   'flex size-7 flex-none items-center justify-center rounded-(--radius-control) bg-card text-caption font-semibold ring-1 ring-border';
@@ -484,18 +478,14 @@ export function CreateProviderDialog({
     view === 'picker' ? (
       <div className="flex flex-col gap-3">
         {lead}
-        <InputGroup className={cn(SEARCH_CAPSULE_CLS, 'h-8 pointer-coarse:h-11')}>
-          <InputGroupAddon>
-            <Search />
-          </InputGroupAddon>
-          <InputGroupInput
+        <SearchField>
+          <SearchInput
             aria-label={t('搜索服务商…')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t('搜索服务商…')}
-            className="text-ui md:text-ui"
           />
-        </InputGroup>
+        </SearchField>
         {connectError != null && connectError !== '' && <FieldError>{connectError}</FieldError>}
         <div className="flex flex-col">
           {foundRows.length > 0 && found !== undefined && (

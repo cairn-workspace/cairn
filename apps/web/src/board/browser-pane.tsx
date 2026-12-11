@@ -442,7 +442,7 @@ export function BrowserPane({
                     aria-label={t('关闭标签页')}
                     data-testid={`browser-tab-close-${tab.id}`}
                     onClick={() => runAction({ action: 'tab_close', target: tab.id })}
-                    className="icon-plate absolute top-1/2 right-1 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-(--cds-radius-md) border-0 bg-transparent p-0 text-content-secondary opacity-0 group-hover/btab:opacity-100 hover:text-foreground focus-visible:opacity-100"
+                    className="icon-plate absolute top-1/2 right-1 grid size-4.5 -translate-y-1/2 cursor-pointer place-items-center rounded-(--radius-tile) border-0 bg-transparent p-0 text-content-secondary opacity-0 group-hover/btab:opacity-100 hover:text-foreground focus-visible:opacity-100"
                   />
                 }
               >
@@ -529,7 +529,7 @@ export function BrowserPane({
         <label
           data-testid="browser-pane-url"
           title={url ?? undefined}
-          className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-(--radius-button) bg-(--select-fill) px-2.5 shadow-(--select-edge) focus-within:ring-1 focus-within:ring-(--focus-ring)"
+          className="flex h-7.5 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-full bg-(--select-fill) px-2.5 shadow-(--select-edge) focus-within:ring-1 focus-within:ring-(--focus-ring)"
         >
           {secure && !editingUrl ? (
             <Lock aria-hidden className="size-3 flex-none text-content-secondary" />

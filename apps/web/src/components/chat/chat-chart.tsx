@@ -368,14 +368,14 @@ function Readout({
   return (
     <div
       ref={ref}
-      className="pointer-events-none absolute z-3 min-w-33 rounded-lg bg-popover px-2.5 py-2 text-ui whitespace-nowrap tabular-nums shadow-(--e2)"
+      className="pointer-events-none absolute z-3 min-w-33 rounded-(--radius-control) bg-popover px-2.5 py-2 text-ui whitespace-nowrap tabular-nums shadow-(--popover-edge)"
       style={{ left, top: 8 }}
       data-testid="chat-chart-readout"
     >
       <div className="mb-0.5 text-(--text-secondary)">{chart.categories[hover]}</div>
       {shown.map((series) => (
         <div key={series.index} className="flex items-center gap-2 text-(--foreground)">
-          <span className={cn('size-2 flex-none rounded-xs', SLOT_BG[series.slot])} />
+          <span className={cn('size-2 flex-none rounded-(--radius-mark)', SLOT_BG[series.slot])} />
           {series.name}
           <b className="ml-auto pl-3 font-medium">
             {fmt(series.values[hover] ?? 0)}
@@ -473,7 +473,7 @@ function ChartView({ chart }: { chart: ChatChart }) {
         </fieldset>
       )}
       <div
-        className="relative mt-2 touch-pan-y rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--text-secondary)"
+        className="relative mt-2 touch-pan-y rounded-(--radius-tile) outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--text-secondary)"
         role="slider"
         tabIndex={0}
         aria-label={label}

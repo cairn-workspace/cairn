@@ -137,9 +137,9 @@ export function ProviderInstanceRow({
         'group/row relative flex min-h-16 items-center gap-3 rounded-(--radius-control) px-2.5 py-1.5',
         grip !== undefined && 'pl-0.5',
         dragging
-          ? 'z-10 cursor-grabbing bg-popover shadow-(--e2)'
+          ? 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)'
           : selected
-            ? 'bg-(--select-fill) shadow-(--select-edge)'
+            ? 'bg-(--menu-hover)'
             : 'hover:bg-sidebar-hover',
       )}
     >
@@ -319,7 +319,7 @@ export function SortableGrip({ dragging, testId }: { dragging: boolean; testId: 
             aria-hidden
             data-testid={testId}
             className={cn(
-              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--cds-radius-xs) text-content-faint group-hover/row:text-content-secondary',
+              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--radius-mark) text-content-faint group-hover/row:text-content-secondary',
               dragging ? 'cursor-grabbing text-content-secondary' : 'cursor-grab',
             )}
           />

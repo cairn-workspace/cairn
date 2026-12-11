@@ -43,6 +43,7 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import {
   MemoryChangeDiff,
@@ -743,10 +744,21 @@ export function MemoryPanel({
           )
         )}
       </DialogShell>
-      <AlertDialogShell
+      <DeleteConfirm
         open={dialogLayer === 'confirm'}
-        title={t('删除这条记忆？')}
+        title={t('删除记忆？')}
         ariaLabel={t('删除这条记忆')}
+        name={open?.title ?? ''}
+        consequence={t('只删除这条记忆，不影响保存它的对话。')}
+        confirmLabel={deleting.isPending ? t('正在删除…') : undefined}
+        pending={deleting.isPending}
+        error={
+          deleting.isError && (
+            <p role="alert" className="m-0 mt-3 text-ui text-destructive">
+              {t('没有删除成功，记忆保持原样，请重试。')}
+            </p>
+          )
+        }
         finalFocus={() => {
           if (open !== null) return true;
           return (
@@ -757,33 +769,8 @@ export function MemoryPanel({
         onClose={() => {
           if (!deleting.isPending) setConfirming(false);
         }}
-        footer={
-          <AlertDialogActions
-            cancelLabel={t('取消')}
-            confirmLabel={deleting.isPending ? t('正在删除…') : t('删除记忆')}
-            confirmDisabled={deleting.isPending}
-            onCancel={() => {
-              if (!deleting.isPending) setConfirming(false);
-            }}
-            onConfirm={confirmDelete}
-          />
-        }
-      >
-        {open !== null && content !== null && (
-          <>
-            <p className="mb-2 text-ui font-semibold">{open.title}</p>
-            <p className="text-ui break-words">{content.summary}</p>
-            <p className="mt-4 text-ui text-content-secondary">
-              {t('只删除这条记忆，不影响保存它的对话。')}
-            </p>
-            {deleting.isError && (
-              <p role="alert" className="mt-4 text-ui text-destructive">
-                {t('没有删除成功，记忆保持原样，请重试。')}
-              </p>
-            )}
-          </>
-        )}
-      </AlertDialogShell>
+        onConfirm={confirmDelete}
+      />
       <AlertDialogShell
         open={dialogLayer === 'discard'}
         title={t('放弃未保存的修改？')}

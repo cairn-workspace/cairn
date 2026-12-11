@@ -111,7 +111,7 @@ export function DelayedThreadSkeleton({ className }: { className?: string }) {
     >
       {shown && (
         <>
-          <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
+          <Skeleton className="ml-auto h-9 w-2/5 rounded-(--radius-window)" />
           <Skeleton className="h-16 w-4/5" />
           <Skeleton className="h-9 w-3/5" />
         </>
@@ -188,7 +188,7 @@ export function DelayedFirstRunBody() {
         <Skeleton className="h-14 w-full rounded-(--radius-card)" />
       </div>
       <div className="flex flex-1 flex-col gap-6 px-6 pt-[12vh]">
-        <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
+        <Skeleton className="ml-auto h-9 w-2/5 rounded-(--radius-window)" />
         <Skeleton className="h-4 w-3/4" />
         <Skeleton className="h-4 w-2/3" />
       </div>
@@ -217,7 +217,7 @@ export function DelayedRouteFrame() {
             <Skeleton className="h-8 w-4/5" />
           </aside>
           <div className="mx-auto flex w-[calc(100%-2rem)] max-w-chat flex-1 flex-col gap-6 pt-[10vh]">
-            <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
+            <Skeleton className="ml-auto h-9 w-2/5 rounded-(--radius-window)" />
             <div className="flex flex-col gap-3">
               <Skeleton className="h-3.5 w-full" />
               <Skeleton className="h-3.5 w-11/12" />

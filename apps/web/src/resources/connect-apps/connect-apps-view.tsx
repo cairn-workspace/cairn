@@ -1,5 +1,5 @@
 import type { DirectoryCategory, McpCatalogEntry, McpConnectorRecord } from '@cairn/shared';
-import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { mapMcpServers } from '../../api/mappers.js';
 
@@ -7,9 +7,9 @@ type LocalMcpRow = ReturnType<typeof mapMcpServers>[number];
 
 import { Badge } from '../../components/ui/badge.js';
 import { Button } from '../../components/ui/button.js';
-import { Input } from '../../components/ui/input.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover.js';
 import { RingSpinner } from '../../components/ui/ring-spinner.js';
+import { SearchField, SearchInput } from '../../components/ui/search-field.js';
 import { useI18n } from '../../i18n/provider.js';
 import {
   ResourceList,
@@ -141,9 +141,8 @@ export function ConnectAppsView({
         </Button>
       </div>
 
-      <div className="relative flex h-8 items-center rounded-(--radius-button) bg-search-field px-3 pointer-coarse:h-11">
-        <Search aria-hidden className="pointer-events-none mr-2 size-4 flex-none text-foreground" />
-        <Input
+      <SearchField className="relative">
+        <SearchInput
           type="search"
           value={query}
           onChange={(event) => {
@@ -153,7 +152,6 @@ export function ConnectAppsView({
           placeholder={t('搜索应用…')}
           aria-label={t('搜索应用…')}
           data-testid="connect-apps-search"
-          className="h-full min-w-0 flex-1 border-0 bg-transparent pl-0.5 pr-0 text-ui shadow-none focus-visible:ring-0"
         />
         {query !== '' && (
           <Button
@@ -169,7 +167,7 @@ export function ConnectAppsView({
             <X aria-hidden className="size-3.5" />
           </Button>
         )}
-      </div>
+      </SearchField>
 
       <div className="flex flex-wrap items-center gap-1.5" data-testid="connect-apps-categories">
         {INLINE_CATEGORIES.map((cat) => {
@@ -217,7 +215,7 @@ export function ConnectAppsView({
                     size="sm"
                     aria-pressed={active}
                     onClick={() => handleSelectCategory(cat)}
-                    className="h-8 justify-start rounded-(--radius-menu-item) px-2.5 text-ui font-normal text-foreground"
+                    className="h-8 justify-start rounded-(--radius-control) px-2.5 text-ui font-normal text-foreground"
                   >
                     {t(CATEGORY_LABELS[cat])}
                   </Button>

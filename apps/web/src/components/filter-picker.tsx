@@ -1,8 +1,9 @@
 import { Combobox } from '@base-ui/react/combobox';
 import { cn } from 'cn';
-import { CheckIcon, ChevronDownIcon, SearchIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon } from 'lucide-react';
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { useI18n } from '../i18n/provider.js';
+import { SEARCH_INPUT_CLS, SearchField } from './ui/search-field.js';
 
 export interface PickOption {
   value: string;
@@ -25,19 +26,9 @@ interface PickGroup {
 
 export const FILTER_THRESHOLD = 10;
 
-// Rex's search field: a tinted capsule with the glyph in ink and no rule under it (plan D4).
-export const FIELD_SHOWN =
-  'mb-1 flex h-7.5 flex-none items-center gap-2 rounded-(--radius-button) bg-search-field pr-3 pl-2.5 text-content-secondary pointer-coarse:h-11';
-
-export const FIELD_INPUT =
-  'h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground outline-hidden placeholder:text-content-secondary';
-
 // A picker's trigger reads as a Select trigger (data-slot="select-trigger" picks up the same face in styles/app.css).
 export const PICKER_TRIGGER_CLS =
-  "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border-strong bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-(--field-fill) dark:hover:bg-(--field-hover) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
-
-const COARSE_SHOWN =
-  'pointer-coarse:mb-1 pointer-coarse:flex pointer-coarse:h-11 pointer-coarse:flex-none pointer-coarse:items-center pointer-coarse:gap-2 pointer-coarse:rounded-(--radius-button) pointer-coarse:bg-search-field pointer-coarse:pr-3 pointer-coarse:pl-2.5 pointer-coarse:text-content-secondary';
+  "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-(--radius-control) border border-border-strong bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-(--field-fill) dark:hover:bg-(--field-hover) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 const fold = (text: string) => text.toLowerCase().replace(/[\s\-_.()（）·/]/g, '');
 
@@ -161,6 +152,8 @@ export function FilterPicker({
   // A picker always answers when it opens: an empty list says so instead of drawing an empty popup.
   const hasEmptyCopy = !loading && (typed !== '' || options.length === 0);
   const hasBody = count > 0 || hasEmptyCopy;
+  // The filter is drawn once it has something to show; before that the caret waits in it unseen.
+  const fieldShown = alwaysFilter || (filterable && typed !== '');
   return (
     <Combobox.Root<PickOption>
       items={groups}
@@ -248,32 +241,30 @@ export function FilterPicker({
                 {header}
               </div>
             )}
-            <div
+            <SearchField
+              head
               data-slot="picker-filter"
+              concealed={fieldShown ? undefined : filterable ? 'fine' : 'always'}
               className={
-                alwaysFilter || (filterable && typed !== '')
-                  ? cn(FIELD_SHOWN, header !== undefined && 'mt-0', !hasBody && 'mb-0')
-                  : cn(
-                      'sr-only',
-                      filterable && 'pointer-coarse:not-sr-only',
-                      filterable && COARSE_SHOWN,
-                      header !== undefined && 'pointer-coarse:mt-0',
-                    )
+                fieldShown
+                  ? cn('mb-1', !hasBody && 'mb-0')
+                  : cn(filterable && 'pointer-coarse:mb-1')
+              }
+              trailing={
+                filterable && !loading ? (
+                  <span className="flex-none text-caption text-content-secondary">
+                    {countLabel(tally)}
+                  </span>
+                ) : undefined
               }
             >
-              <SearchIcon aria-hidden className="size-4 flex-none text-foreground" />
               <Combobox.Input
                 placeholder={placeholder}
                 aria-label={filterLabel ?? t('筛选{noun}', { noun })}
                 readOnly={!filterable}
-                className={FIELD_INPUT}
+                className={SEARCH_INPUT_CLS}
               />
-              {filterable && !loading && (
-                <span className="flex-none text-caption text-content-secondary">
-                  {countLabel(tally)}
-                </span>
-              )}
-            </div>
+            </SearchField>
             <Combobox.Empty>
               {hasEmptyCopy && (
                 <p className="m-0 px-3 py-5 text-center text-ui text-content-secondary">

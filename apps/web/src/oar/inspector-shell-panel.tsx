@@ -338,7 +338,7 @@ export function OarInspectorShellPanel({
           </Button>
         )}
         {open && runners.length > 0 && (
-          <fieldset className="m-0 ml-auto inline-flex min-w-0 items-center gap-0.5 rounded-md border-0 bg-secondary p-0.5">
+          <fieldset className="m-0 ml-auto inline-flex min-w-0 items-center gap-0.5 rounded-(--radius-control) border-0 bg-secondary p-0.5">
             <legend className="sr-only">{labels.runnerLabel}</legend>
             {runners.map((runner) => (
               <button
@@ -348,7 +348,7 @@ export function OarInspectorShellPanel({
                 data-runner-id={runner.id}
                 aria-pressed={runner.id === activeRunnerId}
                 onClick={() => selectRunner(runner.id)}
-                className="inline-flex h-7 min-w-0 items-center justify-center rounded-md px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
+                className="inline-flex h-7 min-w-0 items-center justify-center rounded-(--radius-control) px-2 text-caption text-content-secondary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-(--e1)"
               >
                 <span className="truncate" title={runner.label}>
                   {runner.label}
@@ -386,7 +386,7 @@ export function OarInspectorShellPanel({
               >
                 {labels[state]}
               </div>
-              <div className="relative m-2 min-h-48 flex-1 overflow-hidden rounded-md border border-border bg-(--surface-1)">
+              <div className="relative m-2 min-h-48 flex-1 overflow-hidden rounded-(--radius-control) border border-border bg-(--surface-1)">
                 <div
                   ref={mount.containerRef}
                   data-testid="oar-shell-terminal-host"

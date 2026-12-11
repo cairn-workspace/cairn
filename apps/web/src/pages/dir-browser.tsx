@@ -1,5 +1,5 @@
 import { FS_LIST_MAX_ENTRIES } from '@cairn/shared';
-import { ChevronLeft, ChevronRight, Folder, GitCommit, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Folder, GitCommit } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useFsList, useProjects } from '../api/hooks.js';
@@ -7,8 +7,8 @@ import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { Empty } from '../components/ui/empty.js';
-import { Input } from '../components/ui/input.js';
 import { PopoverContent } from '../components/ui/popover.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
 import { describeError } from '../lib/error-copy.js';
@@ -19,7 +19,7 @@ const RECENT_KEY = 'cairn.dirBrowser.recent';
 const RECENT_MAX = 6;
 
 const LIST_ROW_CLS =
-  'flex h-8 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-menu-item) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) hover:text-foreground data-selected:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
+  'flex h-8 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-control) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) hover:text-foreground data-selected:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
 
 const LIST_GROUP_CLS = 'px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary';
 
@@ -129,13 +129,11 @@ function FolderList({
 
   return (
     <>
-      <div className="-mx-2.5 -mt-2.5 mb-1 flex h-10 items-center gap-2 border-b border-border px-3 text-content-secondary">
-        <Search className="size-4 flex-none" />
-        <Input
+      <SearchField head className="-mx-1.5 -mt-1.5 mb-1">
+        <SearchInput
           autoFocus
           aria-label={t('查找文件夹或粘贴路径')}
           placeholder={t('查找文件夹或粘贴路径…')}
-          className="h-auto flex-1 rounded-none border-none bg-transparent -ml-0.5 py-0 pr-0 pl-0.5 text-ui text-foreground shadow-none ring-0 placeholder:text-content-secondary focus-visible:border-transparent focus-visible:ring-0! focus-visible:outline-none md:text-ui dark:bg-transparent"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -152,7 +150,7 @@ function FolderList({
             }
           }}
         />
-      </div>
+      </SearchField>
       <div className="flex max-h-80 flex-col overflow-y-auto" data-testid="dir-folder-list">
         {typedPath !== null && (
           <Button
@@ -185,7 +183,7 @@ function FolderList({
                     {folder.path}
                   </span>
                   {folder.git && (
-                    <span className="inline-flex h-4.5 flex-none items-center rounded-(--cds-radius-sm) px-1.5 text-caption text-content-secondary ring-1 ring-border ring-inset">
+                    <span className="inline-flex h-4.5 flex-none items-center rounded-(--radius-mark) px-1.5 text-caption text-content-secondary ring-1 ring-border ring-inset">
                       git
                     </span>
                   )}
@@ -338,7 +336,7 @@ function FolderTree({ onPick, onBack }: { onPick: (path: string) => void; onBack
             const child = base === '/' ? `/${entry.name}` : `${base}/${entry.name}`;
             return (
               <li
-                className="group flex h-8 items-center gap-2 rounded-(--radius-menu-item) px-1.5 hover:bg-(--menu-hover)"
+                className="group flex h-8 items-center gap-2 rounded-(--radius-control) px-1.5 hover:bg-(--menu-hover)"
                 key={entry.name}
               >
                 <Folder aria-hidden="true" className="size-5 flex-none text-icon" />

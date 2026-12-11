@@ -19,10 +19,10 @@ export function isImageAttachmentKey(key: string, name = ''): boolean {
 }
 
 export const SPEC_CHIP =
-  'inline-flex max-w-full items-center rounded-(--cds-radius-md) border border-(--border) bg-(--muted) px-2 py-1 font-sans font-normal text-ui text-(--text-secondary) no-underline transition-[color,border-color] duration-(--dur-fast) ease-(--ease-standard) hover:border-(--border-strong) hover:text-(--foreground)';
+  'inline-flex max-w-full items-center rounded-(--radius-tile) border border-(--border) bg-(--muted) px-2 py-1 font-sans font-normal text-ui text-(--text-secondary) no-underline transition-[color,border-color] duration-(--dur-fast) ease-(--ease-standard) hover:border-(--border-strong) hover:text-(--foreground)';
 export const SPEC_CHIP_IMAGE =
   'border-none bg-transparent p-0.5 hover:bg-transparent dark:hover:bg-transparent';
-export const SPEC_CHIP_IMG = 'block max-h-40 max-w-full rounded-(--cds-radius-sm)';
+export const SPEC_CHIP_IMG = 'block max-h-40 max-w-full rounded-(--radius-mark)';
 
 const CHIP_NAME_MAX = 32;
 
@@ -43,7 +43,7 @@ export function AttachmentChip({
     return (
       <Button
         variant="ghost"
-        className={`spec-chip spec-chip--image ${SPEC_CHIP} ${SPEC_CHIP_IMAGE} h-auto cursor-pointer rounded-(--cds-radius-md) whitespace-normal font-normal [&_svg:not([class*='size-'])]:size-auto`}
+        className={`spec-chip spec-chip--image ${SPEC_CHIP} ${SPEC_CHIP_IMAGE} h-auto cursor-pointer rounded-(--radius-tile) whitespace-normal font-normal [&_svg:not([class*='size-'])]:size-auto`}
         title={name}
         nativeButton={false}
         render={<a href={href} />}

@@ -180,7 +180,7 @@ export function MentionHighlight({
           <span
             key={i}
             data-mention-kind={part.kind}
-            className={`box-decoration-clone rounded-(--cds-radius-sm) ${KIND_SKIN[part.kind]}`}
+            className={`box-decoration-clone rounded-(--radius-mark) ${KIND_SKIN[part.kind]}`}
           >
             {part.text}
           </span>

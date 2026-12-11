@@ -1,13 +1,13 @@
 import { cn } from 'cn';
-import { Check, Plus, Search, Server } from 'lucide-react';
+import { Check, Plus, Server } from 'lucide-react';
 import { useId, useState } from 'react';
 import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_BUTTON, DialogShell, PICKER_ROW_SELECTED } from '../components/ui/dialog-shell.js';
+import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toastSuccess } from '../components/ui/toaster.js';
 import { Section, Specimen } from './specimen.js';
 
@@ -141,18 +141,15 @@ export function ProvidersPattern() {
       >
         {step === 1 ? (
           <div className="flex flex-col gap-3">
-            <InputGroup>
-              <InputGroupAddon>
-                <Search />
-              </InputGroupAddon>
-              <InputGroupInput
+            <SearchField>
+              <SearchInput
                 autoFocus
                 aria-label="Search providers"
                 placeholder="Search providers"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-            </InputGroup>
+            </SearchField>
             {groups.map((g) => (
               <div key={g.group} className="flex flex-col gap-0.5">
                 <div className="px-2 pt-1 pb-1 text-caption font-medium text-content-secondary">
@@ -164,8 +161,8 @@ export function ProvidersPattern() {
                     variant="ghost"
                     aria-pressed={picked === p.id}
                     className={cn(
-                      'h-10 justify-start gap-3 rounded-(--radius-menu-item) px-2 text-ui font-normal text-foreground hover:bg-card dark:hover:bg-card',
-                      picked === p.id && PICKER_ROW_SELECTED,
+                      'h-10 justify-start gap-3 rounded-(--radius-control) px-2 text-ui font-normal text-foreground',
+                      picked === p.id && 'bg-(--menu-hover)',
                     )}
                     onClick={() => setPicked(p.id)}
                     onDoubleClick={() => {
@@ -179,6 +176,10 @@ export function ProvidersPattern() {
                     </span>
                     {p.name}
                     <span className="ml-auto text-ui text-content-secondary">{p.tag}</span>
+                    <Check
+                      aria-hidden
+                      className={cn('size-4 flex-none', picked !== p.id && 'invisible')}
+                    />
                   </Button>
                 ))}
               </div>

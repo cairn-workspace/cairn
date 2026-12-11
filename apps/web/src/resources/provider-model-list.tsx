@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { ModelMark } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
-import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { useI18n } from '../i18n/provider.js';
 import { PlusSmall, X } from '../icons/index.js';
 
@@ -72,7 +72,7 @@ export function ProviderModelChips({
           <span
             key={id}
             data-model-chip={id}
-            className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md bg-secondary pr-1 pl-2.5 text-ui text-foreground ring-1 ring-border"
+            className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-(--radius-control) bg-secondary pr-1 pl-2.5 text-ui text-foreground ring-1 ring-border"
           >
             <ModelMark modelId={id} />
             <span className="truncate">{model?.name ?? id}</span>
@@ -112,21 +112,22 @@ export function ProviderModelChips({
         />
         <PopoverContent align="start" className="w-88 gap-0 p-0">
           <div className="p-1 pb-0">
-            <Input
-              autoFocus
-              aria-label={t('搜索模型或输入 ID')}
-              className="h-7.5 rounded-(--radius-button) border-0 bg-search-field px-3 text-ui shadow-none outline-hidden focus-visible:border-transparent focus-visible:ring-0 dark:bg-search-field"
-              value={query}
-              placeholder={t('搜索模型或输入 ID')}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') return;
-                event.preventDefault();
-                const first = options[0];
-                if (first !== undefined) add(first.id);
-                else if (canAddTyped) add(typed);
-              }}
-            />
+            <SearchField head>
+              <SearchInput
+                autoFocus
+                aria-label={t('搜索模型或输入 ID')}
+                value={query}
+                placeholder={t('搜索模型或输入 ID')}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') return;
+                  event.preventDefault();
+                  const first = options[0];
+                  if (first !== undefined) add(first.id);
+                  else if (canAddTyped) add(typed);
+                }}
+              />
+            </SearchField>
           </div>
           <div className="max-h-64 overflow-y-auto p-1">
             {options.map((model, index) => (
@@ -134,7 +135,7 @@ export function ProviderModelChips({
                 key={model.id}
                 variant="ghost"
                 className={cn(
-                  'grid h-8 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 text-left font-normal hover:bg-secondary',
+                  'grid h-8 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-(--radius-control) px-2 text-left font-normal hover:bg-secondary',
                   index === 0 && typed !== '' && 'bg-secondary',
                 )}
                 onClick={() => add(model.id)}
@@ -146,7 +147,7 @@ export function ProviderModelChips({
             {canAddTyped && (
               <Button
                 variant="ghost"
-                className="h-8 w-full justify-start gap-2 rounded-md px-2 text-ui font-normal text-foreground hover:bg-secondary"
+                className="h-8 w-full justify-start gap-2 rounded-(--radius-control) px-2 text-ui font-normal text-foreground hover:bg-secondary"
                 onClick={() => add(typed)}
               >
                 <PlusSmall className="size-5" />

@@ -645,7 +645,7 @@ function costTierBadge(model: SubscriptionModel, t: TFunc) {
     <span
       data-testid="subscription-model-free"
       title={model.costSummary}
-      className="flex-none rounded border border-border px-1 text-caption text-content-secondary"
+      className="flex-none rounded-(--radius-control) border border-border px-1 text-caption text-content-secondary"
     >
       {t('免费')}
     </span>

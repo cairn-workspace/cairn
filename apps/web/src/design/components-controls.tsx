@@ -9,7 +9,6 @@ import {
   Settings,
   SquarePen,
   Trash2,
-  X,
 } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
 import { CopyIconButton } from '../components/copy-icon-button.js';
@@ -22,14 +21,9 @@ import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Field, FieldError, FieldLabel } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from '../components/ui/input-group.js';
 import { Kbd, KbdGroup } from '../components/ui/kbd.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import {
   Select,
   SelectContent,
@@ -282,25 +276,15 @@ export function InputSection() {
         <Cell label="disabled">
           <Input className={`${FORM_CONTROL_CLS} w-60`} value="main" disabled readOnly />
         </Cell>
-        <Cell label="with search addon">
-          <InputGroup className="w-72">
-            <InputGroupAddon>
-              <Search />
-            </InputGroupAddon>
-            <InputGroupInput
+        <Cell label="search field (V41)">
+          <SearchField className="w-72">
+            <SearchInput
               aria-label="Search tasks"
               placeholder="Search tasks"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            {query !== '' && (
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton size="icon-xs" aria-label="Clear" onClick={() => setQuery('')}>
-                  <X />
-                </InputGroupButton>
-              </InputGroupAddon>
-            )}
-          </InputGroup>
+          </SearchField>
         </Cell>
       </Specimen>
       <Specimen
@@ -356,6 +340,7 @@ export function ChoiceSection() {
   const [notify, setNotify] = useState(true);
   const [view, setView] = useState<'list' | 'grid' | 'board'>('board');
   const [frequency, setFrequency] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
+  const [repeat, setRepeat] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('weekly');
   const [tab, setTab] = useState<'overview' | 'memory' | 'permissions'>('overview');
   const all = checks.tests && checks.lint;
   const some = checks.tests || checks.lint;
@@ -478,6 +463,20 @@ export function ChoiceSection() {
               { value: 'list', icon: <ListLines />, ariaLabel: 'List' },
               { value: 'grid', icon: <Grid2x2 />, ariaLabel: 'Grid' },
               { value: 'board', icon: <Kanban />, ariaLabel: 'Board' },
+            ]}
+          />
+        </Cell>
+        <Cell label="radio, wrapped: the 8px corner, not the pill">
+          <SegmentedRadio
+            label="Repeat"
+            value={repeat}
+            onChange={setRepeat}
+            className="grid h-auto w-64 grid-cols-2 [&_button]:w-full"
+            options={[
+              { value: 'daily', label: 'Daily' },
+              { value: 'weekly', label: 'Weekly' },
+              { value: 'monthly', label: 'Monthly' },
+              { value: 'yearly', label: 'Yearly' },
             ]}
           />
         </Cell>

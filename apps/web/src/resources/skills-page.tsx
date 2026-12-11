@@ -1,6 +1,6 @@
 import { SKILL_ARCHIVE_AFTER_DAYS, SKILL_PAGE_COPY } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
@@ -24,12 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
 import { Empty } from '../components/ui/empty.js';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  SEARCH_CAPSULE_CLS,
-} from '../components/ui/input-group.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -326,18 +321,15 @@ export function SkillsPage() {
             data-testid="skills-toolbar"
             className={cn(RES_SEARCH_ROW_CLS, 'mt-2 flex-wrap items-center')}
           >
-            <InputGroup className={cn(SEARCH_CAPSULE_CLS, 'min-w-44 flex-1 pointer-coarse:h-11')}>
-              <InputGroupAddon>
-                <Search className="size-5" />
-              </InputGroupAddon>
-              <InputGroupInput
+            <SearchField className="min-w-44 flex-1">
+              <SearchInput
                 type="text"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t('搜索技能')}
                 aria-label={t('搜索技能')}
               />
-            </InputGroup>
+            </SearchField>
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={<Button variant="secondary" className="pointer-coarse:h-11" />}
@@ -485,8 +477,9 @@ export function SkillsPage() {
       />
       <DeleteConfirm
         open={deleting !== null}
-        title={t('删除技能「{name}」？', { name: deleting?.name ?? '' })}
-        summary={t('技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。')}
+        title={t('删除技能？')}
+        name={deleting?.name ?? ''}
+        consequence={t('技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。')}
         ariaLabel={t('删除技能')}
         onClose={() => setDeleting(null)}
         onConfirm={remove}

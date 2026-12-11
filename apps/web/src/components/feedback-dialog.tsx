@@ -67,7 +67,7 @@ export function FeedbackDialog({
     >
       <div className="flex flex-col gap-2">
         {errorSummary !== undefined && (
-          <p className="m-0 rounded-md bg-muted px-3 py-2 text-ui text-content-secondary">
+          <p className="m-0 rounded-(--radius-control) bg-muted px-3 py-2 text-ui text-content-secondary">
             {errorSummary}
           </p>
         )}

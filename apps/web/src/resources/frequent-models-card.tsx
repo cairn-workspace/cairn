@@ -73,7 +73,7 @@ function FrequentModelRow({
         SETTINGS_ROW_CLS,
         'group/row relative flex-wrap gap-y-1 py-2 max-sm:gap-x-2',
         bind !== undefined && 'pl-2.5',
-        bind?.dragging && 'z-10 cursor-grabbing bg-popover shadow-(--e2)',
+        bind?.dragging && 'z-10 cursor-grabbing bg-popover shadow-(--popover-edge)',
       )}
     >
       <span className="flex min-w-0 flex-auto items-center gap-3">

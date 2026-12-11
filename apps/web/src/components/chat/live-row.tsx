@@ -30,7 +30,7 @@ const HEAD =
 const HEAD_SIZE = 'text-ui leading-6';
 
 const HEAD_BTN =
-  "chat-interaction h-auto min-h-0 w-fit cursor-pointer justify-start rounded-md border-none bg-transparent px-0 py-0.5 text-left font-normal hover:bg-transparent hover:text-(--text-secondary) dark:hover:bg-transparent dark:hover:text-(--text-secondary) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) [&_svg:not([class*='size-'])]:size-auto";
+  "chat-interaction h-auto min-h-0 w-fit cursor-pointer justify-start rounded-(--radius-control) border-none bg-transparent px-0 py-0.5 text-left font-normal hover:bg-transparent hover:text-(--text-secondary) dark:hover:bg-transparent dark:hover:text-(--text-secondary) aria-expanded:bg-transparent aria-expanded:text-(--text-secondary) [&_svg:not([class*='size-'])]:size-auto";
 
 export function LivePulse({ className }: { className?: string }) {
   return (
@@ -42,7 +42,7 @@ export function LivePulse({ className }: { className?: string }) {
   );
 }
 
-export const TYPING_JOINED_CLS = 'rounded-tl-(--radius-sm)';
+export const TYPING_JOINED_CLS = 'rounded-tl-(--radius-tile)';
 
 const TYPING_PILL =
   'inline-flex h-9.5 w-fit items-center gap-1 rounded-full bg-secondary px-4 reply-enter';

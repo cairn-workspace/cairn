@@ -255,7 +255,7 @@ export function PairingDialog({
         )}
         <p
           title={displayTarget}
-          className="m-0 max-w-full truncate rounded-lg border border-border bg-card px-2.5 py-1 font-mono text-caption text-content-secondary"
+          className="m-0 max-w-full truncate rounded-(--radius-control) border border-border bg-card px-2.5 py-1 font-mono text-caption text-content-secondary"
         >
           {t('手机将连接到 {origin}', { origin: displayTarget })}
         </p>
@@ -548,8 +548,10 @@ export function RemoteAccessPage() {
       )}
       <DeleteConfirm
         open={revokingDevice !== null}
-        title={t('撤销后，这台已配对设备需要重新扫码配对才能访问')}
-        summary={revokingDevice?.name ?? ''}
+        title={t('撤销设备？')}
+        name={revokingDevice?.name ?? ''}
+        consequence={t('撤销后，这台已配对设备需要重新扫码配对才能访问。')}
+        confirmLabel={t('撤销设备')}
         ariaLabel={t('撤销设备')}
         onClose={() => setRevokingDevice(null)}
         onConfirm={() => {

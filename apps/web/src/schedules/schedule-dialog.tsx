@@ -390,7 +390,7 @@ function ScheduleEditor({
               errorTitle={t('任务未能加载')}
               className="min-h-8"
               skeleton={
-                <Skeleton className="h-8 w-60 max-w-full animate-none rounded-md bg-border" />
+                <Skeleton className="h-8 w-60 max-w-full animate-none rounded-(--radius-control) bg-border" />
               }
               empty={null}
             >

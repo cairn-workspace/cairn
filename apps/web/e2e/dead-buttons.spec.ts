@@ -158,7 +158,8 @@ test('schedule row `更多` opens a menu and its delete asks through the confirm
 
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toBeVisible();
-  await expect(confirm).toContainText('确定删除该定时？此操作不可撤销。');
+  await expect(confirm).toContainText('删除定时？');
+  await expect(confirm).toContainText('此操作不可撤销。');
   await expect(confirm).not.toContainText('#1');
   await confirm.getByRole('button', { name: '删除' }).click();
   await expect(confirm).toBeHidden();

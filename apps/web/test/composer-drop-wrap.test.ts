@@ -36,8 +36,8 @@ function layers(shadow: string): { inset: boolean; x: number; y: number; blur: n
 
 for (const [theme, block] of Object.entries(themes)) {
   it(`C-composer: the composer rests on the sheet with a hairline on every side and no floating blur in ${theme}`, () => {
-    const composer = token(tokens, 'shadow-composer');
-    expect(composer, '--shadow-composer missing').toBeDefined();
+    const composer = token(tokens, 'e1');
+    expect(composer, '--e1 missing').toBeDefined();
     const edge = layers(resolve(block, composer ?? ''));
     const ring = edge.filter(
       (layer) => !layer.inset && layer.x === 0 && layer.y === 0 && layer.blur === 0 && layer.spread > 0,

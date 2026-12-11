@@ -421,7 +421,7 @@ function ConfirmBody({
               trigger={{
                 label: t('换一个'),
                 className:
-                  'h-6 gap-1 rounded-sm border-0 bg-transparent p-0 text-ui text-foreground underline decoration-content-secondary underline-offset-4 hover:decoration-current data-[size=default]:h-6 dark:bg-transparent dark:hover:bg-transparent pointer-coarse:-my-2.5 pointer-coarse:h-11 pointer-coarse:data-[size=default]:h-11',
+                  'h-6 gap-1 rounded-(--radius-tile) border-0 bg-transparent p-0 text-ui text-foreground underline decoration-content-secondary underline-offset-4 hover:decoration-current data-[size=default]:h-6 dark:bg-transparent dark:hover:bg-transparent pointer-coarse:-my-2.5 pointer-coarse:h-11 pointer-coarse:data-[size=default]:h-11',
               }}
             />
           </span>
@@ -581,7 +581,7 @@ function Rail({
             {clickable ? (
               <Button
                 variant="ghost"
-                className="-mx-2 h-auto min-h-8 justify-start gap-4 rounded-md px-2 py-1 text-left font-normal"
+                className="-mx-2 h-auto min-h-8 justify-start gap-4 rounded-(--radius-control) px-2 py-1 text-left font-normal"
                 onClick={() => onSelectStep(id)}
               >
                 {content}
@@ -635,7 +635,7 @@ function Segments({
               <Button
                 variant="ghost"
                 aria-label={label}
-                className="-my-2.5 h-6 w-full rounded-sm p-0 hover:bg-transparent pointer-coarse:-my-5 pointer-coarse:h-11"
+                className="-my-2.5 h-6 w-full rounded-(--radius-tile) p-0 hover:bg-transparent pointer-coarse:-my-5 pointer-coarse:h-11"
                 onClick={() => onSelectStep(id)}
               >
                 <span className={bar} />

@@ -94,7 +94,7 @@ test('a rule that cannot run: one red glyph and the same 修复 in the list and 
   await expect(settings.getByTestId('routing-rule-issues')).toHaveCount(0);
 });
 
-test('machines: the opened machine is marked with the selection capsule, not a square focus box', async ({
+test('machines: the opened machine is marked with the rounded landing band inside its card, not a square focus box or a card in the card', async ({
   page,
 }) => {
   await page.goto('/app/settings/machines?scenario=machines-master-detail&machine=md-omarchy');
@@ -102,16 +102,22 @@ test('machines: the opened machine is marked with the selection capsule, not a s
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('aria-current', 'true');
   const look = await row.evaluate((node) => {
-    const style = getComputedStyle(node);
+    const band = getComputedStyle(node, '::before');
     const probe = document.createElement('span');
-    probe.style.backgroundColor = 'var(--select-fill)';
+    probe.style.backgroundColor = 'var(--spot-soft)';
     document.body.append(probe);
     const fill = getComputedStyle(probe).backgroundColor;
     probe.remove();
-    return { radius: Number.parseFloat(style.borderTopLeftRadius), background: style.backgroundColor, fill };
+    return {
+      radius: Number.parseFloat(band.borderTopLeftRadius),
+      background: band.backgroundColor,
+      fill,
+      shadow: getComputedStyle(node).boxShadow,
+    };
   });
   expect(look.radius).toBeGreaterThanOrEqual(8);
   expect(look.background).toBe(look.fill);
+  expect(look.shadow).toBe('none');
 });
 
 test('replace credential: the field is labelled and hinted, and Cancel looks like every other Cancel', async ({

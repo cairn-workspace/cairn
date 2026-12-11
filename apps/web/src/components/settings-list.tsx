@@ -260,7 +260,7 @@ export function SettingsRow({
         SETTINGS_ROW_CLS,
         rows && 'relative isolate min-h-13.5 px-0 py-2',
         matched &&
-          'before:absolute before:-inset-x-1 before:inset-y-1 before:-z-10 before:rounded-md before:bg-(--spot-soft)',
+          'before:absolute before:-inset-x-1 before:inset-y-1 before:-z-10 before:rounded-(--radius-control) before:bg-(--spot-soft)',
         className,
       )}
     >

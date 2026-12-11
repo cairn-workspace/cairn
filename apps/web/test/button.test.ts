@@ -23,7 +23,7 @@ describe('ghost icon buttons', () => {
   );
 
   it.each(['icon', 'icon-sm', 'icon-lg'] as const)('%s is a rounded-square plate', (size) => {
-    expect(buttonVariants({ variant: 'ghost', size })).toContain('rounded-(--radius-plate)');
+    expect(buttonVariants({ variant: 'ghost', size })).toContain('rounded-(--radius-control)');
   });
 
   it('keeps the focus halo on text ghost buttons', () => {
@@ -39,7 +39,7 @@ describe('Rex faces (plan D1, D4)', () => {
     (variant) => {
       for (const size of ['default', 'xs', 'sm', 'lg'] as const) {
         const cls = buttonVariants({ variant, size });
-        expect(cls).toContain('rounded-(--radius-button)');
+        expect(cls).toContain('rounded-full');
         expect(cls).not.toMatch(/rounded-\[min/);
       }
     },

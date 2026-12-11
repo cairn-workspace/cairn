@@ -455,7 +455,7 @@ test('delete confirms first, then removes the row and closes both dialogs', asyn
   await expect(confirm).toContainText('只删除这条记忆，不影响保存它的对话。');
   await settled(page);
   await evidenceShot(page, 'memory-delete-confirm.png');
-  await confirm.getByRole('button', { name: '删除记忆' }).click();
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm).toBeHidden();
   await expect(page.getByRole('dialog', { name: '评审交接' })).toHaveCount(0);
   expect(deleted).toEqual(['m-review']);
@@ -467,7 +467,7 @@ test('a failed delete keeps the row and says so in the confirmation', async ({ p
   await memoryRow(page, '代码风格').click();
   await fileAction(page, page.getByRole('dialog', { name: '代码风格' }), '删除…');
   const confirm = page.getByRole('alertdialog', { name: '删除这条记忆' });
-  await confirm.getByRole('button', { name: '删除记忆' }).click();
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm.getByRole('alert')).toHaveText('没有删除成功，记忆保持原样，请重试。');
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(page.getByRole('dialog', { name: '代码风格' })).toBeVisible();
@@ -620,7 +620,7 @@ for (const last of [false, true]) {
     await memoryRow(page, '验证命令').click();
     await fileAction(page, page.getByRole('dialog', { name: '验证命令' }), '删除…');
     const refreshed = page.waitForRequest(request => request.method() === 'GET' && new URL(request.url()).pathname === '/api/teams/t1/memories');
-    await page.getByRole('alertdialog').getByRole('button', { name: '删除记忆' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click();
     await refreshed;
     try {
       await expect(page.getByRole('alertdialog')).toBeHidden();
@@ -635,7 +635,7 @@ for (const last of [false, true]) {
     await memoryRow(page, '验证命令').click();
     await fileAction(page, page.getByRole('dialog', { name: '验证命令' }), '删除…');
     const failed = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/teams/t1/memories' && response.status() === 500);
-    await page.getByRole('alertdialog').getByRole('button', { name: '删除记忆' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click();
     await failed;
     await expect(page.getByRole('alertdialog')).toBeHidden();
     await expect(memoryRow(page, '验证命令')).toHaveCount(0);

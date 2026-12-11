@@ -43,7 +43,7 @@ export function useCopiedFlash(): { copied: boolean; copy: (text: string) => voi
 }
 
 const COPY_ICON_BUTTON_CLS =
-  'size-8 flex-none cursor-pointer rounded-(--radius-plate) text-foreground transition-none';
+  'size-8 flex-none cursor-pointer rounded-(--radius-control) text-foreground transition-none';
 
 export function CopyIconButton({
   text,

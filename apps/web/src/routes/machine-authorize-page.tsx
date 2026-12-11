@@ -129,14 +129,14 @@ export function MachineAuthorizePage() {
             <>
               <p className={DESC_CLASS}>{t('有一台执行机请求接入当前 Cairn 主机。')}</p>
               {code !== null && (
-                <div className="flex items-baseline justify-between gap-3 rounded-md border border-border px-3 py-2 text-ui">
+                <div className="flex items-baseline justify-between gap-3 rounded-(--radius-control) border border-border px-3 py-2 text-ui">
                   <span className="text-content-secondary">{t('确认码')}</span>
                   <span className="font-mono text-foreground tabular-nums">{code}</span>
                 </div>
               )}
               {name !== null && (
                 <>
-                  <div className="flex items-baseline justify-between gap-3 rounded-md border border-border px-3 py-2 text-ui">
+                  <div className="flex items-baseline justify-between gap-3 rounded-(--radius-control) border border-border px-3 py-2 text-ui">
                     <span className="text-content-secondary">{t('执行机名称')}</span>
                     <span className="font-mono text-foreground break-all">{name}</span>
                   </div>

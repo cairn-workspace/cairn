@@ -24,7 +24,7 @@ export function ArchivedProjectBar({
     <div
       data-testid="archived-project-bar"
       className={cn(
-        'flex min-h-11.5 flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-(--radius-composer) border-0 bg-(--composer-fill) py-2 pr-2 pl-4 shadow-(--shadow-composer)',
+        'flex min-h-11.5 flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-(--radius-card) border-0 bg-(--composer-fill) py-2 pr-2 pl-4 shadow-(--e1)',
         className,
       )}
     >

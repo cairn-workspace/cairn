@@ -113,7 +113,7 @@ export function VersionHistory({
     <section
       data-testid="artifact-history"
       aria-label={t('版本历史')}
-      className="flex w-60 flex-none flex-col border-l border-border bg-background max-[760px]:absolute max-[760px]:inset-y-0 max-[760px]:right-0 max-[760px]:z-20 max-[760px]:shadow-(--e2)"
+      className="flex w-60 flex-none flex-col border-l border-border bg-background max-[760px]:absolute max-[760px]:inset-y-0 max-[760px]:right-0 max-[760px]:z-20 max-[760px]:shadow-(--popover-edge)"
     >
       <div className="flex h-11 flex-none items-center pr-2 pl-3.5">
         <h3 className="m-0 flex-1 text-ui font-medium text-foreground">{t('版本历史')}</h3>
@@ -142,7 +142,7 @@ export function VersionHistory({
               data-seq={version.seq}
               aria-current={version.id === shownId ? 'true' : undefined}
               onClick={() => onPick(version)}
-              className="h-auto w-full flex-col items-start gap-0.5 rounded-(--radius-menu-item) px-2 py-2 text-left font-normal whitespace-normal hover:bg-(--hover-1) aria-current:bg-(--hover-1) dark:hover:bg-(--hover-1)"
+              className="h-auto w-full flex-col items-start gap-0.5 rounded-(--radius-control) px-2 py-2 text-left font-normal whitespace-normal hover:bg-(--hover-1) aria-current:bg-(--hover-1) dark:hover:bg-(--hover-1)"
             >
               <span className="text-ui text-foreground tabular-nums">
                 {relativeTime(version.createdAt, now, t)}

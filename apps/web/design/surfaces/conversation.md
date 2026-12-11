@@ -38,8 +38,8 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 ## Messages and bubbles
 
-- User bubbles (UserMessageBubble, data-slot="user-bubble"): right-aligned, flat sand --bubble-fill, --radius-bubble, padding 8px 16px, min(85%, 42rem).
-- Assistant bubbles (MessageBubble, components/chat/message-bubble.tsx): --reply-bubble-fill, text-ui, CHAT_BODY_CLS, max-w-chat, grouped via chief/bubble-runs.ts (--radius-sm inside run, --radius-bubble outer corners). No avatar column, no dedicated agent label/dot (C16).
+- User bubbles (UserMessageBubble, data-slot="user-bubble"): right-aligned, flat sand --bubble-fill, --radius-window (18px), padding 8px 16px, min(85%, 42rem).
+- Assistant bubbles (MessageBubble, components/chat/message-bubble.tsx): --reply-bubble-fill, text-ui, CHAT_BODY_CLS, max-w-chat, grouped via chief/bubble-runs.ts (--radius-tile inside run, --radius-window outer corners). No avatar column, no dedicated agent label/dot (C16).
 - One text line: reply text, typing dots, and contenteditable="plaintext-only" composer (overlay/plain-editor.tsx) align their first text column 16px inside their container. Markdown renders via lib/markdown.ts (marked); copy action (.chat-copy in app.css) reveals on hover/focus (always visible on touch).
 - Markers & dividers: time separators (TimeDivider, chief/time-dividers.ts, components/chat/message-time.tsx, 今天 15:42) use hairline --border; turn boundaries and failed turns (没完成：<title>, turnErrorCopy / turnErrorKind) render centered hairline rules in --text-secondary with CircleAlert.
 - Files & Artifact panel: sent file chips render as 122px composer-attachment-tile.tsx cards (board/file-tile.tsx, components/file-type-icon.tsx); clicking opens ArtifactHost / board/artifact/artifact-panel.tsx (clamp(440px,46%,760px), single-row head apps/web/design/surfaces/chrome.md, vendor-open-design/viewers/).
@@ -52,7 +52,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 ## Composer
 
-- One-row composer on the page in the popover fill with the resting edge (`--composer-fill` = `--popover`, `--shadow-composer` = `--e1`: a hairline on every side and a 2px drop, not the floating popover edge; radius 14); focus shows the caret only. + tools menu and model chip (chief/composer-model-chip.tsx: 跟随项目默认, 常用模型, 只改这个对话，下一轮起生效). Send is a 28px plate: a quiet `ink-2` glyph while there is nothing to send, the accent (primary) once there is; the narrow round face takes the accent too. Stop and Send share button weight and bottom baseline alignment.
+- One-row composer on the page in the popover fill with the resting edge (`--composer-fill` = `--popover` at L1 `--e1`: a hairline on every side and a 2px drop, not the floating popover edge; the 12px card radius, V33); focus shows the caret only. + tools menu and model chip (chief/composer-model-chip.tsx: 跟随项目默认, 常用模型, 只改这个对话，下一轮起生效). Send is a 28px plate: a quiet `ink-2` glyph while there is nothing to send, the accent (primary) once there is; the narrow round face takes the accent too. Stop and Send share button weight and bottom baseline alignment.
 - Sending shows the user bubble immediately at reduced opacity with retry/withdraw (未发送 · 重试, 撤回) on failure.
 - Quick-reply chips are Rex secondary capsules (tonal fill, no outline, 28px) above the composer when present and vanish behind active questions (C33). Toasts stack bottom-right 16px from edge using popover + text-ui.
 
@@ -60,7 +60,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 
 - Run log (RunTraceDialog / RunTraceView in RouteDialog, trigger ScrollText, C27) holds full step execution (DurationStrip, StepText, TraceGroup, TraceRows, WorkTrace, Export JSON). A failure is red once per region: the run row's ✕ (its status word sits in the ink-2 meta line, no chip) and the DurationStrip segment; the scope picker's 异常 n count, the detail head's status, step verbs, the inspector state and the error block stay ink-2 or foreground.
 - Code block (detail/chat-markdown.tsx): 展开 opens an L (640px) DialogShell with the 18px title and copy as the header's icon action (C27); the code sits straight on the dialog face, no inner frame and no 完成 foot (Escape, ✕ or the backdrop close it).
-- Tool calls stay out of chat rows (C26); tool activity only shows in task threads (TraceGroupSummary, components/chat/trace-parts.tsx, 36px hairline rows on 12px --cds-radius-xl cards).
+- Tool calls stay out of chat rows (C26); tool activity only shows in task threads (TraceGroupSummary, components/chat/trace-parts.tsx, 36px hairline rows on 12px --radius-card cards).
 - While Coordinator works, a bare typing-dot row / LiveRow variant="chief" shows status and elapsed time after 5s; --chat-end-space (32px pb-8) in FadeScrollerViewport keeps space above the composer. Replies arrive whole without token streaming (owner decision 2026-12-01).
 
 ## Questions and approvals
@@ -80,4 +80,4 @@ Settling messages never unmount/remount or shift offsets above them (e2e/chief-l
 ## Narrow, phone, and archived layouts
 
 - Under 640px (C13): 46px round left drawer trigger, then the channel glyph and name on a subtle 32px caption pill centred on it, the 46px trace button at the top right only while the run log has problems; bottom 66px pill (对话 | 详情 | 电脑 | 高级) on popover/e2, every drawer pane between the top row and the pill with no close (对话 closes it), composer 20px above pill. Touch shows message actions on tap.
-- Archived view replaces composer with a 46px --shadow-composer bar (这个项目已归档。取消归档后才能发消息。 + 取消归档 button) and disables Tasks + (这个项目已归档。取消归档后才能修改。).
+- Archived view replaces composer with a 46px bar at the composer's L1 `--e1` (这个项目已归档。取消归档后才能发消息。 + 取消归档 button) and disables Tasks + (这个项目已归档。取消归档后才能修改。).

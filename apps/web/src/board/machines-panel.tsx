@@ -142,7 +142,7 @@ function useCardLine({
   const activity = computer?.activity ?? null;
   if (activity === null || !activity.inUse) return null;
   const linkCls =
-    'min-w-0 truncate rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50';
+    'min-w-0 truncate rounded-(--radius-tile) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50';
   return {
     kind: 'busy',
     node: (

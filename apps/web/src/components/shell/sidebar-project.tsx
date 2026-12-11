@@ -50,7 +50,7 @@ export interface SidebarProjectRowProps {
 // and turn ink on hover and when current. Hover is a flat 8% fill; the current row is the selection capsule
 // (--select-fill, --select-edge); the press step comes from the shared rules in styles/app.css.
 export const SIDEBAR_ROW =
-  'h-(--row-h) w-full justify-start gap-2 rounded-(--radius-button) border-none pr-2 pl-3 text-ui font-normal pointer-coarse:h-11';
+  'h-(--row-h) w-full justify-start gap-2 rounded-full border-none pr-2 pl-3 text-ui font-normal pointer-coarse:h-11';
 
 // The same row folded into the 84px rail: a 44px-wide capsule centred in the rail, the label kept for screen readers
 // only. It keeps the row's height and its place in the list, so every icon stays at the height it had unfolded.
@@ -344,7 +344,7 @@ export function SidebarProjectRow({
         'group/row relative flex flex-none',
         rail && SIDEBAR_RAIL_WRAP,
         dragging &&
-          'z-20 rounded-(--radius-button) bg-(--select-fill) shadow-(--shadow-popover) [&>button]:text-foreground',
+          'z-20 rounded-full bg-(--select-fill) shadow-(--popover-edge) [&>button]:text-foreground',
       )}
     >
       <SidebarRowTip content={rail ? railTip(name, description) : description}>
@@ -370,7 +370,7 @@ export function SidebarProjectRowSkeleton({ rail = false }: { rail?: boolean }) 
 // own aria-expanded is the fold, so only an open menu (aria-haspopup) holds its hover face. It takes the rows' hover and
 // press (styles/app.css), never a ghost plate, so its rail tooltip opening does not paint it pressed.
 const GROUP_HEAD =
-  'h-7 w-full cursor-pointer justify-start gap-1 rounded-(--radius-button) border-none pr-2 pl-3 text-caption text-content-secondary hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-content-secondary aria-expanded:hover:text-foreground pointer-coarse:h-11';
+  'h-7 w-full cursor-pointer justify-start gap-1 rounded-full border-none pr-2 pl-3 text-caption text-content-secondary hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-content-secondary aria-expanded:hover:text-foreground pointer-coarse:h-11';
 
 const GROUP_HEAD_FILL =
   'group-hover/row:bg-sidebar-hover group-hover/row:text-foreground group-has-[[aria-haspopup][aria-expanded=true]]/row:bg-sidebar-hover group-has-[[aria-haspopup][aria-expanded=true]]/row:text-foreground dark:group-hover/row:bg-sidebar-hover';

@@ -187,9 +187,12 @@ export function MachineRowView({
       data-machine-id={machine.id}
       data-kind={machine.kind ?? 'remote'}
       aria-current={highlighted ? 'true' : undefined}
+      data-match={highlighted ? '' : undefined}
       className={cn(
-        'mx-1 flex min-w-0 flex-col rounded-(--radius-control)',
-        highlighted && 'bg-(--select-fill) shadow-(--select-edge)',
+        'relative isolate flex min-w-0 flex-col',
+        // The row a link lands on wears the settings search's landing band (V40), 4px in from the 12px card.
+        highlighted &&
+          'before:absolute before:inset-1 before:-z-10 before:rounded-(--radius-control) before:bg-(--spot-soft)',
       )}
     >
       <div className="flex min-w-0 items-center gap-3 px-3 py-2 pointer-coarse:pb-3">
@@ -331,8 +334,9 @@ export function MachineRowView({
       </div>
       <DeleteConfirm
         open={confirmOpen}
-        title={t('确定删除这台执行机？此操作不可撤销。')}
-        summary={<MachineName machine={machine} all={machines} />}
+        title={t('删除执行机？')}
+        name={<MachineName machine={machine} all={machines} />}
+        consequence={t('此操作不可撤销。')}
         ariaLabel={t('删除执行机')}
         onClose={() => setConfirmOpen(false)}
         onConfirm={remove}

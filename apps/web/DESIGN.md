@@ -20,7 +20,7 @@ typography:
 fonts:
   serif: var(--font-source-serif); display: var(--font-display); sans: var(--font-sans); mono: var(--font-mono); reply: var(--font-songti-serif)
 rounded:
-  compact: 6px; tile: 6px; field: 8px; control: 8px; plate: 8px; menu-item: 8px; sheet: 10px; window: 18px; card: 12px; dialog: 12px; menu: 12px; composer: 14px; bubble: 18px; button: 9999px; full: 9999px
+  mark: 4px; tile: 6px; control: 8px; sheet: 10px; card: 12px; window: 18px; pill: 9999px
 spacing:
   grid: 4px; card-padding: 12px 14px; column-gap: 16px; board-padding: 18px 24px; header-height: 56px; sidebar-width: 240px; sheet-inset: 8px; sheet-gap: 8px; corner-line: 25px; row-height: 32px; row-pitch: 34px; menu-row-height: 32px; dialog-s: 400px; dialog-m: 480px; dialog-l: 640px
 ---
@@ -65,7 +65,8 @@ A row stays only while it changes output. Its check names the test that carries 
 | Switch / tabs | `components/ui/switch.tsx` / `components/ui/tabs.tsx` | — |
 | Count / label pill | `components/ui/badge.tsx` (the status color family) | The five task states go through `status-chip.tsx`; do not mix the two vehicles |
 | Empty state | `components/ui/empty.tsx` | Do not hand-write an empty-state copy block per site |
-| Confirm / regular dialog | `components/ui/alert-dialog-shell.tsx` / `components/ui/dialog-shell.tsx` | Do not hand-roll `OverlayMount` + `useEscClose` |
+| Confirm / regular dialog | `components/ui/alert-dialog-shell.tsx` / `components/ui/dialog-shell.tsx`; a delete, remove or revoke confirm is `overlay/delete-confirm.tsx` (V42) | Do not hand-roll `OverlayMount` + `useEscClose`; do not put the name or the warning in a confirm's title |
+| Search or filter field | `components/ui/search-field.tsx` (`SearchField` + `SearchInput`, `head` inside a floating panel) | Do not tint, outline or pad an `Input` into a search box |
 | Anchored floating surface (dropdown / menu / popover) | `dropdown-menu.tsx` (menu family) / `popover.tsx` (panel family, cross-component anchoring via the Content's `anchor`) / `dialog.tsx` (centered modal family) | Do not build a homemade positioning shell |
 | Single-select dropdown (pick one value) | `components/ui/select.tsx` (registry compound family) | Do not use the native `<select>`, do not hand-write trigger-button + popup per surface |
 | Checkbox | `components/ui/checkbox.tsx` | Do not place a bare `<input type="checkbox">` |

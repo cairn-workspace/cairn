@@ -90,7 +90,7 @@ function RawArguments({ fields }: { fields: readonly ApprovalField[] }) {
   return (
     <dl
       data-testid="approval-details"
-      className="m-0 mt-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md bg-muted px-3 py-2 font-mono text-ui text-content-secondary"
+      className="m-0 mt-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-(--radius-control) bg-muted px-3 py-2 font-mono text-ui text-content-secondary"
     >
       {fields.map((field, index) => (
         <Fragment key={`${field.label}-${index}`}>

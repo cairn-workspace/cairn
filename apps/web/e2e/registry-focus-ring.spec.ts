@@ -7,7 +7,6 @@ const ACCOUNT = '/app/account?scenario=13';
 const PROVIDERS = '/app/resources/providers?scenario=01';
 
 const BADGES = '/design.html';
-const SCHEDULES = '/app?scenario=home-c&pane=tasks&tab=scheduled';
 
 interface FocusInfo {
   focusVisible: boolean;
@@ -197,7 +196,7 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     expectGlobalOutline(await readFocus(badge));
   });
 
-  test('input-group draws the field ring on the shell, not the control', async ({ page }) => {
+  test('a search field draws the focus ring on its pill, not the input', async ({ page }) => {
     await themed(page, 'dark', LISTED_SKILLS);
     const control = page.getByRole('textbox', { name: '搜索技能' });
     await expect(control).toBeVisible();
@@ -206,14 +205,15 @@ test.describe('#1244 registry focus: outline on buttons, field ring on text fiel
     expect(controlInfo.focusVisible).toBe(true);
     expect(controlInfo.outlineStyle).toBe('none');
     expect(controlInfo.boxShadow).not.toContain('0px 0px 0px 3px');
-    const shell = page.locator('[data-slot="input-group"]').first();
-    expectFieldRing({ ...(await readFocus(shell)), focusVisible: true });
+    const shell = page.locator('[data-slot="search-field"]').filter({ has: control });
+    const shellInfo = await readFocus(shell);
+    expect(shellInfo.outlineStyle).toBe('none');
+    expect(shellInfo.boxShadow).toContain('0px 0px 0px 3px');
   });
 
   test('a segmented option draws the focus ring inset', async ({ page }) => {
-    await themed(page, 'dark', SCHEDULES);
-    await page.getByTestId('schedule-new').click();
-    const option = page.getByRole('radiogroup', { name: '频率' }).getByRole('radio', { checked: true });
+    await themed(page, 'dark', ACCOUNT);
+    const option = page.getByRole('radiogroup', { name: '颜色主题' }).getByRole('radio', { checked: true });
     await expect(option).toBeVisible();
     await focusKeyboard(option);
     const info = await readFocus(option);

@@ -5,12 +5,11 @@ import {
   searchProjectIcons,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { Search } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
-import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { useI18n } from '../i18n/provider.js';
 import { PROJECT_ICON_COMPONENTS } from './project-icon-map.js';
 
@@ -71,21 +70,16 @@ export function ProjectIconPicker({
         align="start"
         sideOffset={8}
         data-testid="project-icon-picker"
-        className="w-69 gap-0 rounded-xl p-1 pointer-coarse:w-72"
+        className="w-69 gap-0 p-1 pointer-coarse:w-72"
       >
-        <div className="relative px-1.5 pt-1.5 pb-1">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-content-secondary"
-          />
-          <Input
+        <SearchField head className="mb-1">
+          <SearchInput
             aria-label={t('搜索图标')}
             placeholder={t('搜索图标')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="h-8 pl-8 pointer-coarse:h-11"
           />
-        </div>
+        </SearchField>
         <fieldset className="m-0 grid max-h-64 min-h-34 min-w-0 grid-cols-8 content-start gap-0 overflow-y-auto border-0 px-1.5 py-1 pointer-coarse:max-h-80 pointer-coarse:grid-cols-6">
           <legend className="sr-only">{t('图标')}</legend>
           {shown.map((name) => {
@@ -101,7 +95,7 @@ export function ProjectIconPicker({
                 data-icon={name}
                 onClick={() => onChange({ icon: name })}
                 className={cn(
-                  'grid size-8 h-8 min-w-0 cursor-pointer p-0 font-normal place-items-center pointer-coarse:size-11 rounded-(--radius-menu-item) text-content-secondary hover:bg-(--menu-hover) hover:text-foreground',
+                  'grid size-8 h-8 min-w-0 cursor-pointer p-0 font-normal place-items-center pointer-coarse:size-11 rounded-(--radius-control) text-content-secondary hover:bg-(--menu-hover) hover:text-foreground',
                   selected && 'bg-(--menu-hover) text-foreground',
                   FOCUS,
                 )}

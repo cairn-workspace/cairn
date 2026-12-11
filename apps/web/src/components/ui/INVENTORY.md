@@ -40,6 +40,7 @@ message-scroller.tsx     # chat-stream scroll container (auto-scroll + jump-to-l
 message.tsx              # chat-stream message row skeleton
 popover.tsx              # anchored panel over --z-dialog ladder
 ring-spinner.tsx         # busy indicator inside buttons and inline loading rows
+search-field.tsx         # the one search and filter field (V41); a pill alone, the 8px head of a floating panel
 seeded-avatar.tsx        # picture > name-tinted initial > fallback image; size via className="size-N"
 select.tsx               # single-select dropdown; never native <select>
 separator.tsx            # semantic divider; replaces <hr> and border-t divs

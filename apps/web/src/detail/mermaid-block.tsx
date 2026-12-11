@@ -106,7 +106,7 @@ export function MermaidBlock({ text, source }: { text: string; source: ReactNode
         role="img"
         aria-label={t('图表')}
         hidden={failure !== null}
-        className="chat-md-diagram w-(--container-reply-bubble) max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-code) border border-border bg-background p-4 data-[pending]:invisible data-[pending]:absolute"
+        className="chat-md-diagram w-(--container-reply-bubble) max-w-full overflow-x-auto overscroll-x-contain rounded-(--radius-card) border border-border bg-background p-4 data-[pending]:invisible data-[pending]:absolute"
         data-testid="md-mermaid-diagram"
         {...(drawn ? {} : { 'data-pending': '' })}
       />

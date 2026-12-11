@@ -241,8 +241,9 @@ export function TaskRowMenu({
       {dialog === 'rename' && <RenameDialog todo={todo} open onClose={() => setDialog(null)} />}
       <DeleteConfirm
         open={dialog === 'delete'}
-        title={t('确定删除该任务？此操作不可撤销。')}
-        summary={todo.title}
+        title={t('删除任务？')}
+        name={todo.title}
+        consequence={t('此操作不可撤销。')}
         ariaLabel={t('删除任务')}
         onClose={() => setDialog(null)}
         onConfirm={remove}

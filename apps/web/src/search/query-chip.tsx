@@ -25,7 +25,7 @@ export function QueryChip({
       data-invalid={problem === null ? undefined : ''}
       title={problem === null ? undefined : t(CHIP_PROBLEM_COPY[problem])}
       className={cn(
-        'inline-flex h-6 min-w-0 max-w-full flex-none items-center gap-0.5 rounded-(--cds-radius-md) bg-secondary pr-1 pl-2 text-ui',
+        'inline-flex h-6 min-w-0 max-w-full flex-none items-center gap-0.5 rounded-(--radius-tile) bg-secondary pr-1 pl-2 text-ui',
         problem !== null && 'text-destructive ring-1 ring-destructive/40',
       )}
     >

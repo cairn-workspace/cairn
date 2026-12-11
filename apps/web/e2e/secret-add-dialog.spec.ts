@@ -133,9 +133,11 @@ test('V32 OWN-4: the empty secrets page centres its title, actions and footnote 
     const box = await el.boundingBox();
     return box === null ? Number.NaN : box.x + box.width / 2;
   };
-  const axis = await centre(title);
+  // the title and each part are read in the same poll, so both come from one settled layout
   for (const part of [note, empty.getByTestId('secret-bulk').locator('..')]) {
-    expect(Math.abs((await centre(part)) - axis)).toBeLessThanOrEqual(2);
+    await expect
+      .poll(async () => Math.abs((await centre(part)) - (await centre(title))))
+      .toBeLessThanOrEqual(2);
   }
 });
 

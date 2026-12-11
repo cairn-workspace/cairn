@@ -72,7 +72,7 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
           <Button
             type="button"
             variant="ghost"
-            className="rounded-md text-ui pointer-coarse:h-11"
+            className="rounded-(--radius-control) text-ui pointer-coarse:h-11"
             disabled={busy}
             onClick={onClose}
           >

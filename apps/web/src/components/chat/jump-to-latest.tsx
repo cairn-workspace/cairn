@@ -8,7 +8,7 @@ export const FOLLOW_THRESHOLD = 40;
 export const JUMP_THRESHOLD = 120;
 
 const JUMP_BTN_CLS =
-  'panel-round-btn absolute bottom-3 inset-s-1/2 z-10 size-8 -translate-x-1/2 rounded-full border-0 bg-popover text-foreground shadow-(--shadow-popover) transition-none hover:bg-popover hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:opacity-0 data-[active=true]:opacity-100 rtl:translate-x-1/2';
+  'panel-round-btn absolute bottom-3 inset-s-1/2 z-10 size-8 -translate-x-1/2 rounded-full border-0 bg-popover text-foreground shadow-(--popover-edge) transition-none hover:bg-popover hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:opacity-0 data-[active=true]:opacity-100 rtl:translate-x-1/2';
 
 export function JumpToLatestButton({
   label,

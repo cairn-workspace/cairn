@@ -158,7 +158,7 @@ export function OarInspectorViewportPanel({
       )}
 
       {status === 'ready' && viewport !== null && viewport.imageUrl != null && (
-        <div className="m-2 flex min-h-24 flex-1 items-center justify-center overflow-hidden rounded-md border border-border bg-(--screen-letterbox)">
+        <div className="m-2 flex min-h-24 flex-1 items-center justify-center overflow-hidden rounded-(--radius-control) border border-border bg-(--screen-letterbox)">
           <img
             data-testid="oar-viewport-frame"
             src={viewport.imageUrl}

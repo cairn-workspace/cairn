@@ -31,6 +31,7 @@ import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { SearchField, SearchInput } from '../components/ui/search-field.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import {
   type AntigravityBridge,
@@ -387,7 +388,7 @@ export function AddAntigravitySubscriptionDialog({
           </span>
           <Skeleton
             aria-hidden="true"
-            className="h-8 w-full animate-none rounded-md bg-border pointer-coarse:h-11"
+            className="h-8 w-full animate-none rounded-full bg-border pointer-coarse:h-11"
           />
         </div>
       ) : loginActive ? (
@@ -407,7 +408,7 @@ export function AddAntigravitySubscriptionDialog({
           </span>
           <Button
             variant="secondary"
-            className="flex-none rounded-md text-ui pointer-coarse:h-11"
+            className="flex-none text-ui pointer-coarse:h-11"
             data-testid="antigravity-local-import"
             disabled={busy || !label.trim()}
             onClick={() => void importLocal()}
@@ -418,7 +419,7 @@ export function AddAntigravitySubscriptionDialog({
       ) : local.installed ? (
         <Button
           variant="secondary"
-          className="w-full min-w-0 justify-center rounded-md text-ui pointer-coarse:h-11"
+          className="w-full min-w-0 justify-center text-ui pointer-coarse:h-11"
           data-testid="antigravity-local-login"
           disabled={busy || !label.trim()}
           title={loginLabel}
@@ -429,7 +430,7 @@ export function AddAntigravitySubscriptionDialog({
       ) : (
         <Button
           variant="secondary"
-          className="w-full min-w-0 justify-center rounded-md text-ui pointer-coarse:h-11"
+          className="w-full min-w-0 justify-center text-ui pointer-coarse:h-11"
           data-testid="antigravity-local-login"
           disabled={busy || !label.trim()}
           title={installLoginLabel}
@@ -984,13 +985,14 @@ export function AntigravityRemoteLogin({
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80 gap-0 overflow-hidden p-0">
               <div className="p-1 pb-0">
-                <Input
-                  aria-label={t('搜索执行机…')}
-                  placeholder={t('搜索执行机…')}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  className="h-7.5 w-full rounded-(--radius-button) border-0 bg-search-field px-3 text-ui shadow-none focus-visible:border-transparent dark:bg-search-field"
-                />
+                <SearchField head>
+                  <SearchInput
+                    aria-label={t('搜索执行机…')}
+                    placeholder={t('搜索执行机…')}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </SearchField>
               </div>
               <div className="max-h-60 overflow-y-auto">
                 {filtered.length === 0 ? (

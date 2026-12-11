@@ -70,7 +70,7 @@ const percent = (share: number) =>
 const usd = (n: number) => `$${n >= 100 ? Math.round(n) : n.toFixed(2)}`;
 
 function Swatch({ ink }: { ink: string }) {
-  return <i aria-hidden className={cn('block size-2 flex-none rounded-(--cds-radius-xs)', ink)} />;
+  return <i aria-hidden className={cn('block size-2 flex-none rounded-(--radius-mark)', ink)} />;
 }
 
 function Stat({ label, value, note }: { label: string; value: string; note: string }) {
@@ -314,7 +314,7 @@ function Legend() {
     >
       {t('少')}
       {LEVEL_BG.map((bg) => (
-        <i key={bg} className={cn('block size-2.5 rounded-(--cds-radius-xs)', bg)} />
+        <i key={bg} className={cn('block size-2.5 rounded-(--radius-mark)', bg)} />
       ))}
       {t('多')}
     </div>
@@ -438,7 +438,7 @@ function Heatmap({
               title={label}
               tabIndex={cell.date === focusDate ? 0 : -1}
               className={cn(
-                'size-(--cell) rounded-(--cds-radius-xs) border-0 p-0 hover:outline-solid hover:outline-2 hover:outline-offset-1 hover:outline-content-secondary focus-visible:ring-2 focus-visible:ring-ring',
+                'size-(--cell) rounded-(--radius-mark) border-0 p-0 hover:outline-solid hover:outline-2 hover:outline-offset-1 hover:outline-content-secondary focus-visible:ring-2 focus-visible:ring-ring',
                 LEVEL_BG[cell.level],
                 cell.date === selected &&
                   'outline-solid outline-2 outline-offset-1 outline-foreground hover:outline-foreground',

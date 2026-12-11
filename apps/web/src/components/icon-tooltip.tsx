@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.js';
 // toggled-on, painted by the shared press rules (`.icon-plate` in styles/app.css). The after: inset keeps the hit area
 // at 36px, and 44px on touch (A8).
 const ICON_PLATE_BASE =
-  'icon-plate relative grid size-7 flex-none cursor-pointer place-items-center rounded-(--radius-plate) border-0 bg-transparent p-0 shadow-none after:absolute after:-inset-1 pointer-coarse:after:-inset-2';
+  'icon-plate relative grid size-7 flex-none cursor-pointer place-items-center rounded-(--radius-control) border-0 bg-transparent p-0 shadow-none after:absolute after:-inset-1 pointer-coarse:after:-inset-2';
 
 export const ICON_BTN = `${ICON_PLATE_BASE} text-content-secondary hover:text-foreground aria-expanded:text-foreground`;
 

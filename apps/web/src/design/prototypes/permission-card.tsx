@@ -69,7 +69,7 @@ export function PermissionCard({
         <Lock className="size-5 flex-none text-(--waiting-ink)" />
         {title}
       </div>
-      <pre className="mt-2.5 mb-0 overflow-auto rounded-xl bg-canvas px-3 py-2.5 font-mono text-ui whitespace-pre-wrap text-content-secondary">
+      <pre className="mt-2.5 mb-0 overflow-auto rounded-(--radius-card) bg-canvas px-3 py-2.5 font-mono text-ui whitespace-pre-wrap text-content-secondary">
         {command}
       </pre>
       {help != null && <p className="mt-2 mb-0 text-ui text-content-secondary">{help}</p>}

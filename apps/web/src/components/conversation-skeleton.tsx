@@ -19,7 +19,7 @@ export function ConversationSkeleton({ className }: { className?: string }) {
       <span role="status" className="sr-only">
         {t('正在加载对话')}
       </span>
-      <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
+      <Skeleton className="ml-auto h-9 w-2/5 rounded-(--radius-window)" />
       <div className="flex flex-col gap-3">
         {REPLY_LINES.map((width) => (
           <Skeleton key={width} className={`h-3.5 ${width}`} />

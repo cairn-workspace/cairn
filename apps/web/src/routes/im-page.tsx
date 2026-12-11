@@ -545,8 +545,9 @@ export function ImConnectionsPage() {
       )}
       <DeleteConfirm
         open={deleting !== null}
-        title={t('删除后，配对的联系人就不能再通过它找 Coordinator')}
-        summary={deleting === null ? '' : connectionName(deleting)}
+        title={t('删除连接？')}
+        name={deleting === null ? '' : connectionName(deleting)}
+        consequence={t('删除后，配对的联系人就不能再通过它找 Coordinator。')}
         ariaLabel={t('删除 {name}', { name: deleting === null ? '' : connectionName(deleting) })}
         onClose={() => setDeleting(null)}
         onConfirm={remove}

@@ -28,7 +28,6 @@ import {
   TONE_DOT,
 } from '../components/providers/provider-panel.js';
 import { SETTINGS_SECTION_TITLE_CLS } from '../components/settings-list.js';
-import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import {
@@ -41,6 +40,7 @@ import { Popover, PopoverContent } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Separator } from '../components/ui/separator.js';
 import { useI18n } from '../i18n/provider.js';
+import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import {
   dropModelCheck,
   type ModelCheck,
@@ -1018,25 +1018,19 @@ export function TeamProviderEditor({
           }}
         />
       )}
-      <AlertDialogShell
-        title={t('移除「{name}」？', { name: record.label })}
+      <DeleteConfirm
+        title={t('移除服务商？')}
+        name={record.label}
+        consequence={t('移除后，用到它的模型和路由不再可用。')}
+        confirmLabel={t('移除')}
         ariaLabel={t('移除服务商')}
         open={confirming}
         onClose={() => setConfirming(false)}
-        footer={
-          <AlertDialogActions
-            cancelLabel={t('取消')}
-            confirmLabel={t('移除')}
-            onCancel={() => setConfirming(false)}
-            onConfirm={() => {
-              setConfirming(false);
-              actions.remove?.();
-            }}
-          />
-        }
-      >
-        <p className="m-0">{t('移除后，用到它的模型和路由不再可用。')}</p>
-      </AlertDialogShell>
+        onConfirm={() => {
+          setConfirming(false);
+          actions.remove?.();
+        }}
+      />
     </>
   );
 }
