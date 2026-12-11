@@ -24,6 +24,7 @@ import {
   isNull,
   like,
   lte,
+  ne,
   not,
   notInArray,
   or,
@@ -882,18 +883,25 @@ export function recordScheduleFailure(
     .where(guard)
     .run();
   if (capped) {
-    const latestRun = deps.db
+    // A skipIfRunning record written after the failing run started is newer than
+    // that run, so a plain "latest run" lookup lands on the skip, not the failure.
+    // Bind the cap to the run that failed.
+    const failedRun = deps.db
       .select()
       .from(automationRun)
-      .where(eq(automationRun.scheduleId, id))
+      .where(
+        expectedStepId !== undefined
+          ? eq(automationRun.sessionId, expectedStepId)
+          : and(eq(automationRun.scheduleId, id), ne(automationRun.status, 'skipped_running')),
+      )
       .orderBy(desc(automationRun.createdAt), desc(automationRun.id))
       .limit(1)
       .get();
-    if (latestRun !== undefined) {
+    if (failedRun !== undefined) {
       deps.db
         .update(automationRun)
-        .set({ status: 'paused_retry_cap', finishedAt: latestRun.finishedAt ?? at })
-        .where(eq(automationRun.id, latestRun.id))
+        .set({ status: 'paused_retry_cap', finishedAt: failedRun.finishedAt ?? at })
+        .where(eq(automationRun.id, failedRun.id))
         .run();
     }
     if ('user' in deps && (deps as { user?: UserRecord }).user !== undefined) {

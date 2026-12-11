@@ -254,6 +254,223 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     scheduler.stop();
   });
 
+  test('skipIfRunning on a webhook target clears the armed slot instead of replaying it', async () => {
+    const s = boot();
+    const now = Date.now();
+    const projectId = await postProject(s.app, 'skip-webhook-slot');
+    const target = (await (
+      await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+        title: 'Busy webhook target',
+        spec: 'Stay busy while the webhook fires',
+      })
+    ).json()) as { id: string };
+    const machineId = insertMachine(s);
+    s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    const workerId = 'worker-skip-webhook';
+    s.db
+      .insert(session)
+      .values({
+        id: workerId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'claude',
+        machineId,
+        status: 'active',
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .update(todo)
+      .set({ latestBuildId: workerId, phase: 'building' })
+      .where(eq(todo.id, target.id))
+      .run();
+
+    const created = (await (
+      await req(s.app, 'POST', '/api/schedules', {
+        todoId: target.id,
+        kind: 'webhook',
+        prompt: 'Check the busy worker',
+        skipIfRunning: true,
+      })
+    ).json()) as { id: string; webhookToken: string };
+    const delivery = await req(s.app, 'POST', `/api/webhook/schedule/${created.webhookToken}`, {
+      method: 'POST',
+      headers: { 'x-cairn-delivery': 'skip-delivery-1' },
+    });
+    expect(delivery.status).toBe(202);
+
+    const armed = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    const scheduler = createScheduler(
+      {
+        ...s.svc,
+        box: s.secretBox,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+      } as unknown as Parameters<typeof createScheduler>[0],
+      { tickMs: 60_000 },
+    );
+    await scheduler.tick(armed.nextRunAt!);
+
+    const updated = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    expect(updated.nextRunAt).toBeNull();
+    expect(updated.lastRunStatus).toBe('skipped_running');
+
+    await scheduler.tick(armed.nextRunAt! + 60_000);
+    const runs = s.db
+      .select()
+      .from(automationRun)
+      .where(eq(automationRun.scheduleId, created.id))
+      .all();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ status: 'skipped_running', tokensUsed: 0 });
+    scheduler.stop();
+  });
+
+  test('skipIfRunning on a wait timeout disables the schedule after one skip', async () => {
+    const s = boot();
+    const now = Date.now();
+    const projectId = await postProject(s.app, 'skip-timeout-slot');
+    const target = (await (
+      await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+        title: 'Busy timeout target',
+        spec: 'Stay busy until the wait timeout',
+      })
+    ).json()) as { id: string };
+    const machineId = insertMachine(s);
+    s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    const workerId = 'worker-skip-timeout';
+    s.db
+      .insert(session)
+      .values({
+        id: workerId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'claude',
+        machineId,
+        status: 'active',
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .update(todo)
+      .set({ latestBuildId: workerId, phase: 'building' })
+      .where(eq(todo.id, target.id))
+      .run();
+
+    const created = (await (
+      await req(s.app, 'POST', '/api/schedules', {
+        todoId: target.id,
+        kind: 'webhook',
+        prompt: 'Wait then check the busy worker',
+        skipIfRunning: true,
+        triggerSpec: { wait: { timeoutMs: 60_000 } },
+      })
+    ).json()) as { id: string };
+
+    const scheduled = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    const scheduler = createScheduler(
+      {
+        ...s.svc,
+        box: s.secretBox,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+      } as unknown as Parameters<typeof createScheduler>[0],
+      { tickMs: 60_000 },
+    );
+    await scheduler.tick(scheduled.nextRunAt!);
+
+    const updated = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    expect(updated.nextRunAt).toBeNull();
+    expect(updated.enabled).toBe(false);
+    expect(updated.lastRunStatus).toBe('skipped_running');
+
+    await scheduler.tick(scheduled.nextRunAt! + 60_000);
+    const runs = s.db
+      .select()
+      .from(automationRun)
+      .where(eq(automationRun.scheduleId, created.id))
+      .all();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ status: 'skipped_running', tokensUsed: 0 });
+    scheduler.stop();
+  });
+
+  test('a skip recorded during a run does not consume the circuit-breaker status', async () => {
+    const s = boot();
+    const chiefRow = ensureChief(s.svc, s.team.id);
+    const thread = coordinatorThreadRow(s.svc, chiefRow);
+    const created = (await (
+      await req(s.app, 'POST', '/api/schedules', {
+        chiefThreadId: thread.id,
+        kind: 'cron',
+        cron: '*/5 * * * *',
+        prompt: 'Run check',
+        skipIfRunning: true,
+      })
+    ).json()) as { id: string };
+
+    const now = Date.now();
+    const stepId = 'step-under-run';
+    s.db
+      .update(schedule)
+      .set({ consecutiveFailures: 2, lastRunStepId: stepId })
+      .where(eq(schedule.id, created.id))
+      .run();
+    const failedRunId = 'run-failed-under-cap';
+    const skippedRunId = 'run-skipped-during-cap';
+    s.db
+      .insert(automationRun)
+      .values({
+        id: failedRunId,
+        scheduleId: created.id,
+        teamId: s.team.id,
+        triggerKind: 'schedule',
+        triggerKey: null,
+        status: 'failed',
+        tokensUsed: 0,
+        sessionId: stepId,
+        createdAt: now - 1_000,
+        finishedAt: now,
+      })
+      .run();
+    s.db
+      .insert(automationRun)
+      .values({
+        id: skippedRunId,
+        scheduleId: created.id,
+        teamId: s.team.id,
+        triggerKind: 'schedule',
+        triggerKey: null,
+        status: 'skipped_running',
+        tokensUsed: 0,
+        sessionId: null,
+        createdAt: now,
+        finishedAt: now,
+      })
+      .run();
+
+    recordScheduleFailure(s.svc, created.id, 'ECONNRESET: timeout 3', now + 1, stepId);
+
+    const row = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    expect(row.pausedReason).toBe('retry_cap');
+    const failedRun = s.db
+      .select()
+      .from(automationRun)
+      .where(eq(automationRun.id, failedRunId))
+      .get()!;
+    const skippedRun = s.db
+      .select()
+      .from(automationRun)
+      .where(eq(automationRun.id, skippedRunId))
+      .get()!;
+    expect(failedRun.status).toBe('paused_retry_cap');
+    expect(skippedRun.status).toBe('skipped_running');
+  });
+
   test('3-strike circuit breaker auto-pauses schedule and notifies Owner on 3 consecutive failures', async () => {
     expect(DISPATCH_CIRCUIT_BREAK_FAILURES).toBe(3);
     const s = boot();

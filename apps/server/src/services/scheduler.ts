@@ -225,8 +225,12 @@ export function createScheduler(
         .where(eq(schedule.id, row.id))
         .run();
       if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
-      else if (row.kind === 'once') {
-        deps.db.update(schedule).set({ nextRunAt: null }).where(eq(schedule.id, row.id)).run();
+      else {
+        deps.db
+          .update(schedule)
+          .set({ nextRunAt: null, ...(triggerKind === 'timeout' ? { enabled: false } : {}) })
+          .where(eq(schedule.id, row.id))
+          .run();
       }
       notifyScheduleClock(deps.db);
       return;
