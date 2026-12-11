@@ -28,6 +28,13 @@ import type { ComputerScreenConnection } from '../browser/agent-browser-stream.j
 import { ensurePrivateDir } from '../private-fs.js';
 import { toolInstallRoot } from '../runtime-homes.js';
 import { CuaDriverMcpClient } from './cua-driver-mcp.js';
+import {
+  createLinuxDesktopController,
+  type LinuxDesktopController,
+  type LinuxDesktopDeps,
+  probeLinuxDesktop,
+  resolveLinuxDisplay,
+} from './linux-desktop-install.js';
 import { connectCuaRfbStream, type DesktopCaptureFrame } from './rfb-cua-stream.js';
 
 const execFileAsync = promisify(execFile);
@@ -114,11 +121,18 @@ export interface DesktopStreamDeps {
   arch?: string;
   cairnHome?: string;
   env?: NodeJS.ProcessEnv;
+  /** Resolved X11 display, so a runner booted without `DISPLAY` still finds a later `:0`. */
+  display?: string;
+  home?: string;
+  uid?: number;
   hasBinary?: (name: string) => boolean;
   /** Explicit resolved cua-driver path (`null` forces absent in tests; `undefined` probes disk/PATH). */
   cuaBinary?: string | null;
   /** Pre-probed macOS TCC permission booleans for synchronous `probeDesktop` calls. */
   macPermissions?: MacDesktopPermissions;
+  socketExists?: (path: string) => boolean;
+  readOsRelease?: () => string;
+  passwordlessSudo?: () => boolean;
   freePort?: () => Promise<number>;
   spawnProcess?: (command: string, args: readonly string[]) => ChildProcess;
   openSocket?: (port: number) => Socket;
@@ -147,17 +161,17 @@ function findOnPath(name: string, env: NodeJS.ProcessEnv): string | null {
   return null;
 }
 
-function onPath(name: string, env: NodeJS.ProcessEnv): boolean {
-  return findOnPath(name, env) !== null;
-}
-
-function displayOf(env: NodeJS.ProcessEnv): string | undefined {
+function displayOf(env: NodeJS.ProcessEnv, deps: DesktopStreamDeps = {}): string | undefined {
+  if (deps.display !== undefined && deps.display !== '') return deps.display;
   const display = env.DISPLAY;
-  return display !== undefined && display !== '' ? display : undefined;
+  if (display !== undefined && display !== '') return display;
+  return resolveLinuxDisplay(env, {
+    ...(deps.socketExists !== undefined ? { socketExists: deps.socketExists } : {}),
+  });
 }
 
-function hasLinuxDisplay(env: NodeJS.ProcessEnv): boolean {
-  return displayOf(env) !== undefined || (env.WAYLAND_DISPLAY ?? '') !== '';
+function hasLinuxDisplay(env: NodeJS.ProcessEnv, deps: DesktopStreamDeps = {}): boolean {
+  return displayOf(env, deps) !== undefined || (env.WAYLAND_DISPLAY ?? '') !== '';
 }
 
 export function resolveCuaDriverBinary(options: {
@@ -325,9 +339,25 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
     };
   }
 
-  // Linux
-  if (!hasLinuxDisplay(env)) {
-    return { ready: false, reason: 'no-display' };
+  // Linux: Wayland-only desktop needs only cua-driver; X11 / headless server checks Xvfb/openbox/x11vnc first.
+  const isWaylandOnly = displayOf(env, deps) === undefined && (env.WAYLAND_DISPLAY ?? '') !== '';
+  if (!isWaylandOnly) {
+    const linuxProbe = probeLinuxDesktop({
+      platform,
+      env: {
+        ...env,
+        ...(deps.display !== undefined ? { DISPLAY: deps.display } : {}),
+      },
+      ...(deps.home !== undefined ? { home: deps.home } : {}),
+      ...(deps.uid !== undefined ? { uid: deps.uid } : {}),
+      ...(deps.hasBinary !== undefined ? { hasBinary: deps.hasBinary } : {}),
+      ...(deps.socketExists !== undefined ? { socketExists: deps.socketExists } : {}),
+      ...(deps.readOsRelease !== undefined ? { readOsRelease: deps.readOsRelease } : {}),
+      ...(deps.passwordlessSudo !== undefined ? { passwordlessSudo: deps.passwordlessSudo } : {}),
+    });
+    if (!linuxProbe.ready) {
+      return linuxProbe;
+    }
   }
   if (cuaBin === null) {
     return {
@@ -335,16 +365,6 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
       reason: 'not-installed',
       detail: 'cua-driver is not installed on this computer',
       install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND },
-    };
-  }
-  const has = deps.hasBinary ?? ((name: string) => onPath(name, env));
-  const isWaylandOnly = displayOf(env) === undefined && (env.WAYLAND_DISPLAY ?? '') !== '';
-  if (!isWaylandOnly && !has(VNC_BINARY)) {
-    return {
-      ready: false,
-      reason: 'not-installed',
-      detail: 'x11vnc is not installed on this computer',
-      install: { auto: false, command: 'sudo apt-get install -y x11vnc' },
     };
   }
   return { ready: true };
@@ -374,6 +394,10 @@ export interface DesktopControllerOptions {
     command: string,
     args: readonly string[],
   ) => Promise<{ stdout: string; stderr: string }>;
+  readonly linuxDeps?: Omit<
+    LinuxDesktopDeps,
+    'platform' | 'env' | 'hasBinary' | 'onStateChange' | 'log'
+  >;
   readonly onStateChange?: () => void;
   readonly log?: (line: string) => void;
 }
@@ -464,6 +488,51 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
           ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
         });
 
+  const linuxStreamDeps = (): DesktopStreamDeps => ({
+    ...(options.linuxDeps?.home !== undefined ? { home: options.linuxDeps.home } : {}),
+    ...(options.linuxDeps?.uid !== undefined ? { uid: options.linuxDeps.uid } : {}),
+    ...(options.linuxDeps?.socketExists !== undefined
+      ? { socketExists: options.linuxDeps.socketExists }
+      : {}),
+    ...(options.linuxDeps?.readOsRelease !== undefined
+      ? { readOsRelease: options.linuxDeps.readOsRelease }
+      : {}),
+    ...(options.linuxDeps?.passwordlessSudo !== undefined
+      ? { passwordlessSudo: options.linuxDeps.passwordlessSudo }
+      : {}),
+  });
+
+  const linuxController: LinuxDesktopController | null =
+    platform === 'linux'
+      ? createLinuxDesktopController({
+          platform: 'linux',
+          env,
+          ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
+          ...(options.linuxDeps ?? {}),
+          ...(options.log !== undefined ? { log: options.log } : {}),
+          onStateChange: (next) => {
+            if (controllerClosed) return;
+            const release =
+              options.releaseOverride !== undefined
+                ? options.releaseOverride
+                : cuaReleaseFor(platform, arch);
+            // When the owner manually runs `install.command` in the no-sudo flow, Xvfb/openbox/x11vnc
+            // come online externally; auto-install user-space cua-driver into ~/.cairn/tools if missing.
+            if (
+              next.ready &&
+              resolveBinary() === null &&
+              installPhase === 'idle' &&
+              installingPromise === null &&
+              release !== null
+            ) {
+              void install();
+              return;
+            }
+            options.onStateChange?.();
+          },
+        })
+      : null;
+
   const macPermsTtl = (): number =>
     cachedMacPerms?.accessibility === true && cachedMacPerms.screenRecording === true
       ? MAC_PERMISSIONS_GRANTED_TTL_MS
@@ -534,6 +603,16 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     if (installPhase === 'installing') {
       return { ready: false, reason: 'installing' };
     }
+    if (platform === 'linux' && linuxController !== null) {
+      const isWaylandOnly =
+        displayOf(env, linuxStreamDeps()) === undefined && (env.WAYLAND_DISPLAY ?? '') !== '';
+      if (!isWaylandOnly) {
+        const linuxState = linuxController.current();
+        if (!linuxState.ready) {
+          return linuxState;
+        }
+      }
+    }
     if (installPhase === 'failed') {
       const release =
         options.releaseOverride !== undefined
@@ -555,6 +634,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       arch,
       cairnHome: options.cairnHome,
       env,
+      ...linuxStreamDeps(),
       ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
       cuaBinary: resolveBinary(),
       ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
@@ -562,16 +642,29 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   };
 
   const refresh = async (): Promise<MachineDesktop> => {
+    if (linuxController !== null) {
+      await linuxController.refresh();
+    }
     await refreshMacPerms(false);
     return current();
   };
 
+  const effectiveDriverEnv = (): NodeJS.ProcessEnv => {
+    if (platform !== 'linux') return env;
+    const resolved = displayOf(env, linuxStreamDeps());
+    if (resolved !== undefined && (env.DISPLAY === undefined || env.DISPLAY === '')) {
+      return { ...env, DISPLAY: resolved };
+    }
+    return env;
+  };
+
   const resolveToolDriver = (): DesktopToolDriverResolution => {
-    if (installPhase === 'installing') {
+    const driverEnv = effectiveDriverEnv();
+    if (installPhase === 'installing' || linuxController?.current().reason === 'installing') {
       return {
         binary: null,
         platform,
-        env,
+        env: driverEnv,
         unavailableReason: 'cua-driver is currently installing on this computer',
       };
     }
@@ -584,23 +677,23 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       return {
         binary: null,
         platform,
-        env,
+        env: driverEnv,
         unavailableReason: `cua-driver is not supported on ${platform}`,
       };
     }
-    if (platform === 'linux' && !hasLinuxDisplay(env)) {
+    if (platform === 'linux' && !hasLinuxDisplay(env, linuxStreamDeps())) {
       return {
         binary: null,
         platform,
-        env,
-        unavailableReason: 'this computer has no active display (no-display)',
+        env: driverEnv,
+        unavailableReason: 'this computer has no active display (not-installed)',
       };
     }
     if (bin === null) {
       return {
         binary: null,
         platform,
-        env,
+        env: driverEnv,
         unavailableReason:
           installPhase === 'failed' && installDetail !== undefined
             ? `cua-driver install failed: ${installDetail}`
@@ -614,7 +707,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
         return {
           binary: null,
           platform,
-          env,
+          env: driverEnv,
           unavailableReason: missingMacPermissionsDetail(perms),
         };
       }
@@ -622,13 +715,31 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     return {
       binary: bin,
       platform,
-      env,
+      env: driverEnv,
       ...(embeddedSocket !== undefined ? { embeddedSocket } : {}),
       unavailableReason: null,
     };
   };
 
   const runInstall = async (): Promise<MachineDesktop> => {
+    if (platform === 'linux' && linuxController !== null) {
+      const isWaylandOnly =
+        displayOf(env, linuxStreamDeps()) === undefined && (env.WAYLAND_DISPLAY ?? '') !== '';
+      if (!isWaylandOnly && !linuxController.current().ready) {
+        const linuxRes = await linuxController.install();
+        if (!linuxRes.ready) {
+          options.onStateChange?.();
+          return current();
+        }
+      }
+      if (resolveBinary() !== null) {
+        installPhase = 'idle';
+        installDetail = undefined;
+        options.onStateChange?.();
+        return current();
+      }
+    }
+
     const release =
       options.releaseOverride !== undefined
         ? options.releaseOverride
@@ -804,11 +915,14 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
   ): Promise<ComputerScreenConnection> => {
     await refreshMacPerms(false);
     const bin = resolveBinary();
+    const resolvedDisplay = platform === 'linux' ? displayOf(env, linuxStreamDeps()) : undefined;
     return connectDesktopScreen(request, {
       platform,
       arch,
       cairnHome: options.cairnHome,
       env,
+      ...linuxStreamDeps(),
+      ...(resolvedDisplay !== undefined ? { display: resolvedDisplay } : {}),
       ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
       cuaBinary: bin,
       ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
@@ -827,6 +941,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     close: async () => {
       controllerClosed = true;
       stopPermPoll();
+      linuxController?.dispose();
       await mcpClient.close();
     },
   };
@@ -891,7 +1006,7 @@ export async function connectDesktopScreen(
   if (!probe.ready) throw new Error(`the desktop is unavailable (${probe.reason})`);
   if (request.kind === 'terminal') throw new Error('the desktop has no terminal');
 
-  const display = displayOf(env);
+  const display = displayOf(env, deps);
   if (platform === 'linux' && display !== undefined) {
     const run =
       deps.spawnProcess ?? ((command, args) => spawn(command, [...args], { stdio: 'ignore' }));
@@ -947,10 +1062,14 @@ export async function connectDesktopScreen(
   }
   const ownedClient = deps.mcpClient === undefined;
   const client = deps.mcpClient ?? new CuaDriverMcpClient();
+  const effectiveEnv =
+    platform === 'linux' && display !== undefined && !env.DISPLAY
+      ? { ...env, DISPLAY: display }
+      : env;
   const launchSpec = {
     binary: cuaBin,
     platform,
-    env,
+    env: effectiveEnv,
     ...(env.CUA_DRIVER_EMBEDDED === '1' && typeof env.CUA_DRIVER_SOCKET === 'string'
       ? { embeddedSocket: env.CUA_DRIVER_SOCKET }
       : {}),

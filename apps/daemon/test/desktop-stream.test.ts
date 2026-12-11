@@ -14,6 +14,7 @@ import {
   type MacDesktopPermissions,
   probeDesktop,
 } from '../src/desktop/desktop-stream.js';
+import { LINUX_DESKTOP_INSTALL_COMMAND } from '../src/desktop/linux-desktop-install.js';
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -32,6 +33,11 @@ const linux = {
   platform: 'linux' as const,
   env: { DISPLAY: ':0' },
   hasBinary: () => true,
+  socketExists: () => true,
+  readOsRelease: () => 'ID=debian\n',
+  passwordlessSudo: () => true,
+  uid: 1001,
+  home: '/home/tester',
   cuaBinary: '/tools/cua-driver',
 };
 
@@ -91,16 +97,41 @@ function fakeChild() {
 }
 
 describe('desktop probe across Linux, macOS, and unsupported platforms', () => {
-  test('a Linux runner with display, cua-driver, and x11vnc reports ready', () => {
+  test('a Linux runner with display, cua-driver, openbox, and x11vnc reports ready', () => {
     expect(probeDesktop(linux)).toEqual({ ready: true });
   });
 
-  test('Linux reports no-display when neither DISPLAY nor WAYLAND_DISPLAY is set', () => {
-    expect(probeDesktop({ ...linux, env: {} })).toEqual({ ready: false, reason: 'no-display' });
+  test('Linux reports not-installed with auto install when no X11 socket exists on Debian with passwordless sudo', () => {
+    expect(probeDesktop({ ...linux, env: {}, socketExists: () => false })).toEqual({
+      ready: false,
+      reason: 'not-installed',
+      install: { auto: true },
+    });
   });
 
-  test('Linux reports not-installed with auto install when cua-driver is absent', () => {
-    const res = probeDesktop({ ...linux, cuaBinary: null, hasBinary: (name) => name === 'x11vnc' });
+  test('a no-sudo Linux runner without packages offers the exact manual install command', () => {
+    expect(
+      probeDesktop({
+        ...linux,
+        env: {},
+        socketExists: () => false,
+        hasBinary: () => false,
+        passwordlessSudo: () => false,
+        uid: 1001,
+      }),
+    ).toEqual({
+      ready: false,
+      reason: 'not-installed',
+      install: { auto: false, command: LINUX_DESKTOP_INSTALL_COMMAND },
+    });
+  });
+
+  test('Linux reports not-installed with auto install when X11 desktop is ready but cua-driver is absent', () => {
+    const res = probeDesktop({
+      ...linux,
+      cuaBinary: null,
+      hasBinary: (name) => name === 'x11vnc' || name === 'openbox' || name === 'Xvfb',
+    });
     expect(res).toMatchObject({
       ready: false,
       reason: 'not-installed',
@@ -199,7 +230,12 @@ describe('DesktopController install & permission-settings lifecycle', () => {
       platform: 'linux',
       arch: 'x64',
       env: { DISPLAY: ':0', PATH: '' },
-      hasBinary: (name) => name === 'x11vnc',
+      hasBinary: (name) => name === 'x11vnc' || name === 'openbox' || name === 'Xvfb',
+      linuxDeps: {
+        socketExists: () => true,
+        readOsRelease: () => 'ID=debian\n',
+        passwordlessSudo: () => true,
+      },
       releaseOverride: {
         version: '0.73.7',
         url: 'https://releases.example/cua-driver.tar.gz',
@@ -219,13 +255,19 @@ describe('DesktopController install & permission-settings lifecycle', () => {
     await ctrl.install();
     expect(states[0]).toEqual({ ready: false, reason: 'installing' });
     expect(ctrl.current()).toEqual({ ready: true });
+    await ctrl.close();
 
     const failing = createDesktopController({
       cairnHome: makeTempDir('cairn-desktop-fail-'),
       platform: 'linux',
       arch: 'x64',
       env: { DISPLAY: ':0', PATH: '' },
-      hasBinary: (name) => name === 'x11vnc',
+      hasBinary: (name) => name === 'x11vnc' || name === 'openbox' || name === 'Xvfb',
+      linuxDeps: {
+        socketExists: () => true,
+        readOsRelease: () => 'ID=debian\n',
+        passwordlessSudo: () => true,
+      },
       releaseOverride: {
         version: '0.73.7',
         url: 'https://releases.example/cua-driver.tar.gz',
@@ -243,6 +285,26 @@ describe('DesktopController install & permission-settings lifecycle', () => {
       reason: 'install-failed',
     });
     expect(failing.current().detail).toMatch(/checksum/i);
+    await failing.close();
+  });
+
+  test('resolveToolDriver injects dynamic :0 DISPLAY on Linux when daemon booted without DISPLAY', async () => {
+    const ctrl = createDesktopController({
+      cairnHome: makeTempDir('cairn-linux-display-'),
+      platform: 'linux',
+      arch: 'x64',
+      env: { PATH: '/usr/bin' },
+      cuaBinaryOverride: '/tools/cua-driver',
+      hasBinary: () => true,
+      linuxDeps: {
+        socketExists: (p) => p === '/tmp/.X11-unix/X0',
+      },
+    });
+    const driver = ctrl.resolveToolDriver();
+    expect(driver.unavailableReason).toBeNull();
+    expect(driver.binary).toBe('/tools/cua-driver');
+    expect(driver.env.DISPLAY).toBe(':0');
+    await ctrl.close();
   });
 
   test('openPermissionSettings on macOS opens the matching System Settings privacy pane without running cua-driver serve', async () => {
@@ -273,6 +335,7 @@ describe('DesktopController install & permission-settings lifecycle', () => {
       },
     ]);
     expect(opened.some((entry) => entry.args.includes('serve'))).toBe(false);
+    await ctrl.close();
   });
 
   test('macOS polls TCC grants read-only while needs-permission and reports the grant change once', async () => {
@@ -376,9 +439,41 @@ describe('desktop RFB stream & view-only input filtering', () => {
     await expect(
       connectDesktopScreen(
         { kind: 'view', signal: new AbortController().signal },
-        { ...linux, env: {} },
+        { ...linux, env: {}, socketExists: () => false },
       ),
-    ).rejects.toThrow(/no-display/);
+    ).rejects.toThrow(/not-installed/);
+  });
+
+  test('a runner booted without DISPLAY resolves :0 and passes it to xset and x11vnc', async () => {
+    const started: { command: string; args: readonly string[] }[] = [];
+    const socket = new PassThrough();
+    const connection = await connectDesktopScreen(
+      { kind: 'view', signal: new AbortController().signal },
+      {
+        ...linux,
+        env: {},
+        freePort: async () => 5913,
+        spawnProcess: (command, args) => {
+          started.push({ command, args });
+          return fakeChild();
+        },
+        openSocket: () => {
+          queueMicrotask(() => socket.emit('connect'));
+          return socket as unknown as Socket;
+        },
+      },
+    );
+    expect(started.find((entry) => entry.command === 'xset')?.args).toEqual([
+      '-display',
+      ':0',
+      'dpms',
+      'force',
+      'on',
+    ]);
+    expect(started.find((entry) => entry.command === 'x11vnc')?.args).toEqual(
+      expect.arrayContaining(['-display', ':0']),
+    );
+    await connection.close();
   });
 
   test('macOS serves standard RFB 3.8 backed by cua-driver and ignores pointer/key events in view mode', async () => {
