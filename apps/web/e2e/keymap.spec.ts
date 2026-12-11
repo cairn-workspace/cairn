@@ -4,7 +4,7 @@ import { KEY_COMMAND_IDS } from '../src/keymap/bindings.js';
 import { HISTORY, mockLive, TASK, THREAD } from './chief-home-mock';
 import { expectDraft } from './plain-field';
 
-// One test per binding in src/keymap/bindings.ts, each named after its id; the last test keeps the two in step.
+// C44: one test per binding in src/keymap/bindings.ts, each named after its id; the last test keeps the two in step.
 // Keys are pressed as a person presses them (page.keyboard), never dispatched to a handler.
 
 const HOME = '/app?scenario=01';
