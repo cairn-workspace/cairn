@@ -6,8 +6,8 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,11 +22,10 @@ import {
 } from '@cairn/shared';
 import * as tar from 'tar';
 import type { Db } from '../db/client.js';
-import type { KeySecretBox } from '../lib/secret-box.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
-import { hashCredential } from '../lib/hash.js';
+import type { KeySecretBox } from '../lib/secret-box.js';
 
 type SqliteDb = {
   prepare: (sql: string) => {
@@ -65,7 +64,11 @@ type HostMigrationCtx = {
 
 const CREDENTIAL_COLUMNS: Array<{ table: string; id: string; columns: string[] }> = [
   { table: 'provider', id: 'id', columns: ['apiKeyCipher'] },
-  { table: 'github_connection', id: 'teamId', columns: ['accessTokenCipher', 'refreshTokenCipher'] },
+  {
+    table: 'github_connection',
+    id: 'teamId',
+    columns: ['accessTokenCipher', 'refreshTokenCipher'],
+  },
   { table: 'mcp_connector', id: 'id', columns: ['valuesCipher', 'oauthCipher'] },
   { table: 'im_connection', id: 'id', columns: ['secretCipher'] },
   { table: 'secret', id: 'id', columns: ['valueCipher', 'usernameCipher', 'envSeal'] },
@@ -95,7 +98,9 @@ function countCustomSkills(skillsDir: string): number {
   return n;
 }
 
-export function hostMigrationCounts(ctx: Pick<HostMigrationCtx, 'db' | 'skillsDir' | 'team'>): HostMigrationCounts {
+export function hostMigrationCounts(
+  ctx: Pick<HostMigrationCtx, 'db' | 'skillsDir' | 'team'>,
+): HostMigrationCounts {
   const teamId = ctx.team.id;
   const projects = countTable(ctx.db, 'project', `id != 'research-${teamId.replace(/'/g, "''")}'`);
   const messages = countTable(ctx.db, 'chief_message', `role IN ('user','assistant')`);
@@ -107,7 +112,9 @@ export function hostMigrationCounts(ctx: Pick<HostMigrationCtx, 'db' | 'skillsDi
   return { projects, messages, tasks, providers, secrets, connectors, skills };
 }
 
-export function hostMigrationStatus(ctx: Pick<HostMigrationCtx, 'db' | 'skillsDir' | 'team'>): HostMigrationStatus {
+export function hostMigrationStatus(
+  ctx: Pick<HostMigrationCtx, 'db' | 'skillsDir' | 'team'>,
+): HostMigrationStatus {
   const counts = hostMigrationCounts(ctx);
   const empty = Object.values(counts).every((v) => v === 0);
   return empty ? { empty: true, counts } : { empty: false, reason: 'target_has_data', counts };
@@ -117,8 +124,12 @@ const MANIFEST_VERSION = 1;
 
 type CredentialMap = Record<string, Record<string, Record<string, string>>>; // table -> rowId -> column -> sealed
 
-function b64(buf: Buffer): string { return buf.toString('base64'); }
-function unb64(s: string): Buffer { return Buffer.from(s, 'base64'); }
+function b64(buf: Buffer): string {
+  return buf.toString('base64');
+}
+function unb64(s: string): Buffer {
+  return Buffer.from(s, 'base64');
+}
 
 function makeEphemeralBox(key: Buffer) {
   // same envelope format as SecretBox but standalone
@@ -173,7 +184,9 @@ function resealAndStripExportDb(
     const present = spec.columns.filter((c) => cols.has(c));
     if (present.length === 0) continue;
     const rows = sqlite
-      .prepare(`SELECT ${spec.id} as _id, ${present.map((c) => `"${c}"`).join(', ')} FROM "${spec.table}"`)
+      .prepare(
+        `SELECT ${spec.id} as _id, ${present.map((c) => `"${c}"`).join(', ')} FROM "${spec.table}"`,
+      )
       .all() as Array<Record<string, unknown>>;
     for (const row of rows) {
       const rowId = String(row._id);
@@ -182,14 +195,26 @@ function resealAndStripExportDb(
         if (typeof val !== 'string' || !val) continue;
         // For antigravity_subscription: only move key-mode (no runnerId). host-mode stays local.
         if (spec.table === 'antigravity_subscription' && col === 'tokenCipher') {
-          const r = sqlite.prepare(`SELECT runnerId FROM antigravity_subscription WHERE id=?`).get(rowId) as { runnerId?: string | null } | undefined;
+          const r = sqlite
+            .prepare(`SELECT runnerId FROM antigravity_subscription WHERE id=?`)
+            .get(rowId) as { runnerId?: string | null } | undefined;
           if (r?.runnerId) continue; // local runner-bound, skip
         }
         const plain = sourceBox.open(val);
-        creds[spec.table] ??= {};
-        creds[spec.table][rowId] ??= {};
-        creds[spec.table][rowId][col] = ephemeral.seal(plain);
-        sqlite.prepare(`UPDATE "${spec.table}" SET "${col}" = NULL WHERE "${spec.id}" = ?`).run(rowId);
+        let tableCreds = creds[spec.table];
+        if (!tableCreds) {
+          tableCreds = {};
+          creds[spec.table] = tableCreds;
+        }
+        let rowCreds = tableCreds[rowId];
+        if (!rowCreds) {
+          rowCreds = {};
+          tableCreds[rowId] = rowCreds;
+        }
+        rowCreds[col] = ephemeral.seal(plain);
+        sqlite
+          .prepare(`UPDATE "${spec.table}" SET "${col}" = NULL WHERE "${spec.id}" = ?`)
+          .run(rowId);
       }
     }
   }
@@ -203,9 +228,11 @@ function resealAndStripExportDb(
   }
   if (hasTable(sqlite, 'antigravity_subscription')) {
     // keep key-mode rows (runnerId IS NULL) - they were resealed; drop host-mode rows
-    sqlite.exec("DELETE FROM antigravity_subscription WHERE runnerId IS NOT NULL OR tokenCipher IS NULL AND runnerId IS NOT NULL");
+    sqlite.exec(
+      'DELETE FROM antigravity_subscription WHERE runnerId IS NOT NULL OR tokenCipher IS NULL AND runnerId IS NOT NULL',
+    );
     // more explicitly drop runner-bound ones
-    sqlite.exec("DELETE FROM antigravity_subscription WHERE runnerId IS NOT NULL");
+    sqlite.exec('DELETE FROM antigravity_subscription WHERE runnerId IS NOT NULL');
   }
   // Also remove codex/xai? not specified; keep unless runner-local. codex_subscription/xai not in schema shown.
 
@@ -215,7 +242,11 @@ function resealAndStripExportDb(
   }
   if (hasTable(sqlite, 'team')) {
     // clear defaultMachineId since machines are stripped
-    try { sqlite.exec("UPDATE team SET defaultMachineId = NULL WHERE defaultMachineId IS NOT NULL"); } catch { /* column may not exist */ }
+    try {
+      sqlite.exec('UPDATE team SET defaultMachineId = NULL WHERE defaultMachineId IS NOT NULL');
+    } catch {
+      /* column may not exist */
+    }
   }
   // Remove enrollment/pairing secret material if any table exists
   if (hasTable(sqlite, 'machine_enrollment')) {
@@ -255,6 +286,25 @@ function safeReplaceDir(src: string | null, dest: string): void {
   }
 }
 
+function remapTeamDirs(parent: string, targetTeamId: string): void {
+  if (!existsSync(parent)) return;
+  for (const entry of readdirSync(parent, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    if (entry.name === targetTeamId) continue;
+    const from = join(parent, entry.name);
+    const to = join(parent, targetTeamId);
+    if (existsSync(to)) {
+      // merge contents into existing target dir
+      for (const child of readdirSync(from)) {
+        cpSync(join(from, child), join(to, child), { recursive: true });
+      }
+      rmIfExists(from);
+    } else {
+      renameSync(from, to);
+    }
+  }
+}
+
 async function writeTarGz(root: string, outPath: string): Promise<void> {
   const entries = readdirSync(root).sort();
   await tar.create({ gzip: true, file: outPath, cwd: root }, entries);
@@ -266,7 +316,7 @@ async function extractTarGz(bundlePath: string, outDir: string): Promise<void> {
 }
 
 function sqlQuotePath(p: string): string {
-  return "'" + p.replace(/'/g, "''") + "'";
+  return `'${p.replace(/'/g, "''")}'`;
 }
 
 function vacuumInto(sqlite: SqliteDb, destPath: string): void {
@@ -295,7 +345,7 @@ export async function exportHostMigrationBundle(ctx: HostMigrationCtx): Promise<
       const creds = resealAndStripExportDb(staged, ctx.secretBox, ephemeral);
       staged.pragma('foreign_keys = ON');
       writeFileSync(join(root, 'credentials.json'), JSON.stringify(creds));
-      writeFileSync(join(root, 'credentials.key'), b64(ephemeral.key) + '\n');
+      writeFileSync(join(root, 'credentials.key'), `${b64(ephemeral.key)}\n`);
     } finally {
       staged.close();
     }
@@ -320,14 +370,23 @@ export async function exportHostMigrationBundle(ctx: HostMigrationCtx): Promise<
 }
 
 function assertIntegrity(sqlite: SqliteDb): void {
-  const row = sqlite.prepare('PRAGMA integrity_check').get() as { integrity_check?: string } | Record<string, string> | undefined;
+  const row = sqlite.prepare('PRAGMA integrity_check').get() as
+    | { integrity_check?: string }
+    | Record<string, string>
+    | undefined;
   const value = row ? (Object.values(row)[0] as string) : undefined;
   if (value !== 'ok') {
-    throw new HttpError(400, `migration bundle sqlite integrity_check failed: ${value ?? 'unknown'}`);
+    throw new HttpError(
+      400,
+      `migration bundle sqlite integrity_check failed: ${value ?? 'unknown'}`,
+    );
   }
 }
 
-function readCredentialMap(root: string): { ephemeral: ReturnType<typeof makeEphemeralBox>; creds: CredentialMap } {
+function readCredentialMap(root: string): {
+  ephemeral: ReturnType<typeof makeEphemeralBox>;
+  creds: CredentialMap;
+} {
   const keyPath = join(root, 'credentials.key');
   const credsPath = join(root, 'credentials.json');
   if (!existsSync(keyPath) || !existsSync(credsPath)) {
@@ -340,7 +399,12 @@ function readCredentialMap(root: string): { ephemeral: ReturnType<typeof makeEph
   return { ephemeral, creds };
 }
 
-function resealImportedDb(sqlite: SqliteDb, ephemeral: ReturnType<typeof makeEphemeralBox>, creds: CredentialMap, targetBox: KeySecretBox): void {
+function resealImportedDb(
+  sqlite: SqliteDb,
+  ephemeral: ReturnType<typeof makeEphemeralBox>,
+  creds: CredentialMap,
+  targetBox: KeySecretBox,
+): void {
   for (const [table, rows] of Object.entries(creds)) {
     if (!hasTable(sqlite, table)) continue;
     const spec = CREDENTIAL_COLUMNS.find((s) => s.table === table);
@@ -352,7 +416,9 @@ function resealImportedDb(sqlite: SqliteDb, ephemeral: ReturnType<typeof makeEph
         if (typeof sealed !== 'string' || !sealed) continue;
         const plain = ephemeral.open(sealed);
         const targetSealed = targetBox.seal(plain);
-        sqlite.prepare(`UPDATE "${table}" SET "${col}" = ? WHERE "${spec.id}" = ?`).run(targetSealed, rowId);
+        sqlite
+          .prepare(`UPDATE "${table}" SET "${col}" = ? WHERE "${spec.id}" = ?`)
+          .run(targetSealed, rowId);
       }
     }
   }
@@ -363,14 +429,18 @@ function bumpNonTerminalSessionRunEpoch(sqlite: SqliteDb): void {
   const terminal = ['completed', 'failed', 'interrupted', 'disposed'];
   const placeholders = terminal.map(() => '?').join(',');
   sqlite
-    .prepare(`UPDATE session SET runEpoch = COALESCE(runEpoch, 0) + 1 WHERE status NOT IN (${placeholders})`)
+    .prepare(
+      `UPDATE session SET runEpoch = COALESCE(runEpoch, 0) + 1 WHERE status NOT IN (${placeholders})`,
+    )
     .run(...terminal);
 }
 
 function stripMachinesInStaged(sqlite: SqliteDb): void {
   if (hasTable(sqlite, 'machine')) sqlite.exec('DELETE FROM machine');
   if (hasTable(sqlite, 'team')) {
-    try { sqlite.exec("UPDATE team SET defaultMachineId = NULL WHERE defaultMachineId IS NOT NULL"); } catch {}
+    try {
+      sqlite.exec('UPDATE team SET defaultMachineId = NULL WHERE defaultMachineId IS NOT NULL');
+    } catch {}
   }
   if (hasTable(sqlite, 'machine_enrollment')) sqlite.exec('DELETE FROM machine_enrollment');
   if (hasTable(sqlite, 'device_pairing')) sqlite.exec('DELETE FROM device_pairing');
@@ -392,7 +462,7 @@ function insertEnrollmentMachine(
     teamId,
     name,
     online: 0,
-    tokenHash: hashCredential(token),
+    tokenHash: token.hash,
     apiKeyId: null,
     latestCliVersion: null,
     kind: 'remote',
@@ -411,20 +481,35 @@ function insertEnrollmentMachine(
   const keys = Object.keys(row).filter((k) => cols.has(k));
   const sqlText = `INSERT INTO machine (${keys.map((k) => `"${k}"`).join(',')}) VALUES (${keys.map(() => '?').join(',')})`;
   sqlite.prepare(sqlText).run(...keys.map((k) => row[k]));
-  return { machineId, token, teamId };
+  return { machineId, token: token.plain, teamId };
+}
+
+function isFtsShadowTableName(name: string): boolean {
+  return /_(data|idx|content|docsize|config|config_map)$/.test(name) && /fts/i.test(name);
 }
 
 function listDataTables(sqlite: SqliteDb): string[] {
   const rows = sqlite
-    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__drizzle_%'")
-    .all() as Array<{ name: string }>;
-  return rows.map((r) => r.name).filter((n) => n !== 'drizzle_migrations');
+    .prepare(
+      "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__drizzle_%'",
+    )
+    .all() as Array<{ name: string; sql: string | null }>;
+  return rows
+    .filter((r) => r.name !== 'drizzle_migrations')
+    .filter((r) => typeof r.sql === 'string')
+    .filter((r) => !/\bvirtual\s+table\b/i.test(r.sql as string))
+    .filter((r) => !isFtsShadowTableName(r.name))
+    .map((r) => r.name);
 }
 
 function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }): void {
   if (!hasTable(sqlite, 'team') || !hasTable(sqlite, 'user')) return;
-  const srcTeam = sqlite.prepare('SELECT id FROM team LIMIT 1').get() as { id?: string } | undefined;
-  const srcUser = sqlite.prepare('SELECT id FROM user LIMIT 1').get() as { id?: string } | undefined;
+  const srcTeam = sqlite.prepare('SELECT id FROM team LIMIT 1').get() as
+    | { id?: string }
+    | undefined;
+  const srcUser = sqlite.prepare('SELECT id FROM user LIMIT 1').get() as
+    | { id?: string }
+    | undefined;
   const srcTeamId = srcTeam?.id;
   const srcUserId = srcUser?.id;
   if (!srcTeamId || !srcUserId) return;
@@ -434,13 +519,19 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
   for (const table of tables) {
     const cols = getColumns(sqlite, table);
     if (srcTeamId !== target.teamId && cols.has('teamId')) {
-      sqlite.prepare(`UPDATE "${table}" SET teamId = ? WHERE teamId = ?`).run(target.teamId, srcTeamId);
+      sqlite
+        .prepare(`UPDATE "${table}" SET teamId = ? WHERE teamId = ?`)
+        .run(target.teamId, srcTeamId);
     }
     if (srcUserId !== target.userId && cols.has('userId')) {
-      sqlite.prepare(`UPDATE "${table}" SET userId = ? WHERE userId = ?`).run(target.userId, srcUserId);
+      sqlite
+        .prepare(`UPDATE "${table}" SET userId = ? WHERE userId = ?`)
+        .run(target.userId, srcUserId);
     }
     if (srcUserId !== target.userId && cols.has('createdBy')) {
-      sqlite.prepare(`UPDATE "${table}" SET createdBy = ? WHERE createdBy = ?`).run(target.userId, srcUserId);
+      sqlite
+        .prepare(`UPDATE "${table}" SET createdBy = ? WHERE createdBy = ?`)
+        .run(target.userId, srcUserId);
     }
   }
   if (srcTeamId !== target.teamId && hasTable(sqlite, 'project')) {
@@ -449,7 +540,9 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
     for (const table of tables) {
       const cols = getColumns(sqlite, table);
       if (cols.has('projectId')) {
-        sqlite.prepare(`UPDATE "${table}" SET projectId = ? WHERE projectId = ?`).run(newResearch, oldResearch);
+        sqlite
+          .prepare(`UPDATE "${table}" SET projectId = ? WHERE projectId = ?`)
+          .run(newResearch, oldResearch);
       }
     }
     sqlite.prepare(`UPDATE project SET id = ? WHERE id = ?`).run(newResearch, oldResearch);
@@ -466,13 +559,17 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
 function copyTableFromAttached(main: SqliteDb, table: string): void {
   const mainCols = getColumns(main, table);
   // attached db name is "migrated"
-  const migratedColsRows = main.prepare(`PRAGMA migrated.table_info("${table}")`).all() as Array<{ name: string }>;
+  const migratedColsRows = main.prepare(`PRAGMA migrated.table_info("${table}")`).all() as Array<{
+    name: string;
+  }>;
   const migratedCols = new Set(migratedColsRows.map((r) => r.name));
   const cols = [...mainCols].filter((c) => migratedCols.has(c));
   if (cols.length === 0) return;
   const colList = cols.map((c) => `"${c}"`).join(',');
   main.exec(`DELETE FROM main."${table}"`);
-  main.prepare(`INSERT INTO main."${table}" (${colList}) SELECT ${colList} FROM migrated."${table}"`).run();
+  main
+    .prepare(`INSERT INTO main."${table}" (${colList}) SELECT ${colList} FROM migrated."${table}"`)
+    .run();
 }
 
 function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
@@ -486,7 +583,17 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
       const tables = listDataTables(live);
       // copy every main table that also exists in migrated
       const migratedTables = new Set(
-        (live.prepare("SELECT name FROM migrated.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as Array<{name:string}>).map((r) => r.name)
+        (
+          live
+            .prepare(
+              "SELECT name, sql FROM migrated.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            )
+            .all() as Array<{ name: string; sql: string | null }>
+        )
+          .filter((r) => typeof r.sql === 'string')
+          .filter((r) => !/\bvirtual\s+table\b/i.test(r.sql as string))
+          .filter((r) => !isFtsShadowTableName(r.name))
+          .map((r) => r.name),
       );
       // delete+copy tables present in both
       for (const table of tables) {
@@ -496,12 +603,18 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
       // also insert any migrated-only tables? unlikely
       live.exec('COMMIT');
     } catch (err) {
-      try { live.exec('ROLLBACK'); } catch {}
+      try {
+        live.exec('ROLLBACK');
+      } catch {}
       throw err;
     }
   } finally {
-    try { live.pragma(`foreign_keys = ${prevFk ? 'ON' : 'OFF'}`); } catch {}
-    try { live.exec('DETACH DATABASE migrated'); } catch {}
+    try {
+      live.pragma(`foreign_keys = ${prevFk ? 'ON' : 'OFF'}`);
+    } catch {}
+    try {
+      live.exec('DETACH DATABASE migrated');
+    } catch {}
   }
 }
 
@@ -509,7 +622,11 @@ export async function importHostMigrationBundle(
   ctx: HostMigrationCtx,
   bundleBytes: Buffer,
   opts?: { enrollRunner?: HostMigrationEnrollRunner },
-): Promise<{ imported: true; counts: HostMigrationCounts; runner?: { machineId: string; token: string; teamId: string } }> {
+): Promise<{
+  imported: true;
+  counts: HostMigrationCounts;
+  runner?: { machineId: string; token: string; teamId: string };
+}> {
   const status = hostMigrationStatus(ctx);
   if (!status.empty) {
     throw new HttpError(409, 'target host already has data', undefined, {
@@ -546,7 +663,9 @@ export async function importHostMigrationBundle(
         }
         staged.exec('COMMIT');
       } catch (err) {
-        try { staged.exec('ROLLBACK'); } catch {}
+        try {
+          staged.exec('ROLLBACK');
+        } catch {}
         throw err;
       }
       staged.pragma('foreign_keys = ON');
@@ -565,6 +684,10 @@ export async function importHostMigrationBundle(
     safeReplaceDir(join(root, 'memory'), join(ctx.dataDir, 'memory'));
     safeReplaceDir(join(root, 'skills'), ctx.skillsDir);
 
+    // Remap on-disk team-scoped paths (memory/coordinator) from source team id to target team id.
+    remapTeamDirs(join(ctx.dataDir, 'memory', 'teams'), ctx.team.id);
+    remapTeamDirs(join(ctx.dataDir, 'coordinator'), ctx.team.id);
+
     // If runner was created in staged DB, it was copied over. Return it.
     // If enrollRunner was requested but we somehow didn't create it (shouldn't happen), create now.
     if (opts?.enrollRunner && !runner) {
@@ -578,11 +701,17 @@ export async function importHostMigrationBundle(
   }
 }
 
-function trimTrailingSlash(s: string): string { return s.replace(/\/+$/, ''); }
+function trimTrailingSlash(s: string): string {
+  return s.replace(/\/+$/, '');
+}
 
 async function readJsonOrText(res: Response): Promise<unknown> {
   const text = await res.text();
-  try { return JSON.parse(text); } catch { return text; }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 }
 
 export async function moveHostMigration(
@@ -598,9 +727,12 @@ export async function moveHostMigration(
   const statusRes = await fetch(`${target}/api/server/host-migration/status`, { headers });
   if (!statusRes.ok) {
     const detail = await readJsonOrText(statusRes);
-    throw new HttpError(502, `target status check failed (${statusRes.status}): ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
+    throw new HttpError(
+      502,
+      `target status check failed (${statusRes.status}): ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`,
+    );
   }
-  const statusJson = await statusRes.json() as unknown;
+  const statusJson = (await statusRes.json()) as unknown;
   const status = hostMigrationStatusSchema.parse(statusJson);
   if (!status.empty) {
     return { moved: false, reason: 'target_has_data', counts: status.counts };
@@ -610,7 +742,10 @@ export async function moveHostMigration(
   const { bundlePath, counts, cleanup } = await exportHostMigrationBundle(ctx);
   try {
     const bundle = readFileSync(bundlePath);
-    const importHeaders: Record<string, string> = { ...headers, 'content-type': 'application/octet-stream' };
+    const importHeaders: Record<string, string> = {
+      ...headers,
+      'content-type': 'application/octet-stream',
+    };
     const enrollRunner = body.enrollLocalRunner
       ? { name: body.runnerName ?? 'Local runner' }
       : undefined;
@@ -624,16 +759,34 @@ export async function moveHostMigration(
       headers: importHeaders,
       body: bundle,
     });
-    const importJson = await readJsonOrText(importRes) as any;
+    const importJson = (await readJsonOrText(importRes)) as {
+      code?: string;
+      counts?: HostMigrationCounts;
+      runner?: { machineId: string; token: string; teamId: string };
+    };
     if (!importRes.ok) {
       // If target became non-empty between status and import, report cleanly
-      if (importRes.status === 409 && importJson && typeof importJson === 'object' && importJson.code === 'target_has_data') {
-        return { moved: false, reason: 'target_has_data', counts: importJson.counts ?? status.counts };
+      if (
+        importRes.status === 409 &&
+        importJson &&
+        typeof importJson === 'object' &&
+        importJson.code === 'target_has_data'
+      ) {
+        return {
+          moved: false,
+          reason: 'target_has_data',
+          counts: importJson.counts ?? status.counts,
+        };
       }
-      throw new HttpError(502, `target import failed (${importRes.status}): ${typeof importJson === 'string' ? importJson : JSON.stringify(importJson)}`);
+      throw new HttpError(
+        502,
+        `target import failed (${importRes.status}): ${typeof importJson === 'string' ? importJson : JSON.stringify(importJson)}`,
+      );
     }
 
-    const runner = importJson?.runner as { machineId: string; token: string; teamId: string } | undefined;
+    const runner = importJson?.runner as
+      | { machineId: string; token: string; teamId: string }
+      | undefined;
     if (body.enrollLocalRunner && runner) {
       // best-effort write of runner machine.json for local runner repoint
       try {
@@ -643,7 +796,10 @@ export async function moveHostMigration(
           teamId: runner.teamId,
           serverUrl: target,
         };
-        writeFileSync(join(ctx.homeDir, 'machine.json'), JSON.stringify(machineJson, null, 2) + '\n');
+        writeFileSync(
+          join(ctx.homeDir, 'machine.json'),
+          `${JSON.stringify(machineJson, null, 2)}\n`,
+        );
       } catch {
         // ignore
       }
@@ -655,7 +811,10 @@ export async function moveHostMigration(
   }
 }
 
-export function deleteLocalHostMigrationData(ctx: HostMigrationCtx, confirm: boolean): { deleted: true } {
+export function deleteLocalHostMigrationData(
+  ctx: HostMigrationCtx,
+  confirm: boolean,
+): { deleted: true } {
   if (confirm !== true) throw new HttpError(400, 'confirm must be true');
   const dbPath = join(ctx.dataDir, 'server.db');
   for (const suffix of ['', '-wal', '-shm', '-journal']) {

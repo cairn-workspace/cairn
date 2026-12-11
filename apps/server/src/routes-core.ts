@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
 import {
   BROWSER_AUTH_HEADER,
   type ClerkAuthConfigResponse,
   dailyUsageQuerySchema,
+  hostMigrationDeleteBodySchema,
+  hostMigrationMoveBodySchema,
   isBrowserAuthExempt,
   OWNER_PASSWORD_PATH,
   OWNER_PASSWORD_SETTING_PATH,
@@ -44,21 +47,7 @@ import {
 } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, SESSION_COOKIE, zodJson, zodQuery } from './routes-helpers.js';
-
 import { readTeamRoutingSettings } from './services/bootstrap.js';
-
-import { readFileSync } from 'node:fs';
-import {
-  hostMigrationDeleteBodySchema,
-  hostMigrationMoveBodySchema,
-} from '@cairn/shared';
-import {
-  deleteLocalHostMigrationData,
-  exportHostMigrationBundle,
-  hostMigrationStatus as readHostMigrationStatus,
-  importHostMigrationBundle,
-  moveHostMigration,
-} from './services/host-migration.js';
 import {
   AUTH_COOKIE,
   clearAuthCookie,
@@ -73,6 +62,13 @@ import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { conversationUsage } from './services/conversation-usage.js';
 import { readDeployStatus } from './services/deploy-status.js';
 import { createSerialConnection } from './services/events.js';
+import {
+  deleteLocalHostMigrationData,
+  exportHostMigrationBundle,
+  importHostMigrationBundle,
+  moveHostMigration,
+  hostMigrationStatus as readHostMigrationStatus,
+} from './services/host-migration.js';
 import { getModelRouting } from './services/model-routing.js';
 import { handleDeliveryFailed, setNotificationVapidKeys } from './services/notification-router.js';
 import {
@@ -406,7 +402,8 @@ export function createCoreRoutes(ctx: AppContext) {
     .post('/api/server/host-migration/import', async (c) => {
       c.header('cache-control', 'no-store');
       const bytes = Buffer.from(await c.req.arrayBuffer());
-      const enrollRunnerName = c.req.query('enrollRunnerName') ?? c.req.header('x-cairn-enroll-runner-name');
+      const enrollRunnerName =
+        c.req.query('enrollRunnerName') ?? c.req.header('x-cairn-enroll-runner-name');
       const enrollRunnerHostKey = c.req.query('enrollRunnerHostKey') ?? undefined;
       const enrollRunnerOsPlatform = c.req.query('enrollRunnerOsPlatform') ?? undefined;
       const enrollRunner = enrollRunnerName
@@ -425,11 +422,15 @@ export function createCoreRoutes(ctx: AppContext) {
       const result = await moveHostMigration(ctx, body);
       return c.json(result);
     })
-    .delete('/api/server/host-migration/local-data', zodJson(hostMigrationDeleteBodySchema), async (c) => {
-      c.header('cache-control', 'no-store');
-      const body = c.req.valid('json');
-      return c.json(deleteLocalHostMigrationData(ctx, body.confirm));
-    });
+    .delete(
+      '/api/server/host-migration/local-data',
+      zodJson(hostMigrationDeleteBodySchema),
+      async (c) => {
+        c.header('cache-control', 'no-store');
+        const body = c.req.valid('json');
+        return c.json(deleteLocalHostMigrationData(ctx, body.confirm));
+      },
+    );
 
   setNotificationVapidKeys(ctx.db, ctx.vapidKeys ?? null);
   const notificationDeps = {
