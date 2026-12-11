@@ -891,7 +891,7 @@ export function recordScheduleFailure(
       .from(automationRun)
       .where(
         expectedStepId !== undefined
-          ? eq(automationRun.sessionId, expectedStepId)
+          ? and(eq(automationRun.scheduleId, id), eq(automationRun.sessionId, expectedStepId))
           : and(eq(automationRun.scheduleId, id), ne(automationRun.status, 'skipped_running')),
       )
       .orderBy(desc(automationRun.createdAt), desc(automationRun.id))

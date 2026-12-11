@@ -471,6 +471,55 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     expect(skippedRun.status).toBe('skipped_running');
   });
 
+  test('the retry cap marks only its own schedule run when another schedule steered the same session', async () => {
+    const s = boot();
+    const chiefRow = ensureChief(s.svc, s.team.id);
+    const thread = coordinatorThreadRow(s.svc, chiefRow);
+    const mk = async () =>
+      (await (
+        await req(s.app, 'POST', '/api/schedules', {
+          chiefThreadId: thread.id,
+          kind: 'cron',
+          cron: '*/5 * * * *',
+          prompt: 'Run check',
+        })
+      ).json()) as { id: string };
+    const s1 = await mk();
+    const s2 = await mk();
+    const now = Date.now();
+    const sharedSession = 'shared-worker-session';
+    s.db
+      .update(schedule)
+      .set({ consecutiveFailures: 2, lastRunStepId: sharedSession })
+      .where(eq(schedule.id, s1.id))
+      .run();
+    const insertRun = (id: string, scheduleId: string, status: string, createdAt: number) =>
+      s.db
+        .insert(automationRun)
+        .values({
+          id,
+          scheduleId,
+          teamId: s.team.id,
+          triggerKind: 'schedule',
+          triggerKey: null,
+          status,
+          tokensUsed: 0,
+          sessionId: sharedSession,
+          createdAt,
+          finishedAt: createdAt,
+        })
+        .run();
+    insertRun('run-s1', s1.id, 'failed', now - 1_000);
+    insertRun('run-s2', s2.id, 'succeeded', now);
+
+    recordScheduleFailure(s.svc, s1.id, 'ECONNRESET: timeout 3', now + 1, sharedSession);
+
+    const status = (id: string) =>
+      s.db.select().from(automationRun).where(eq(automationRun.id, id)).get()!.status;
+    expect(status('run-s1')).toBe('paused_retry_cap');
+    expect(status('run-s2')).toBe('succeeded');
+  });
+
   test('3-strike circuit breaker auto-pauses schedule and notifies Owner on 3 consecutive failures', async () => {
     expect(DISPATCH_CIRCUIT_BREAK_FAILURES).toBe(3);
     const s = boot();
