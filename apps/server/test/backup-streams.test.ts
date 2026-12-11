@@ -142,10 +142,18 @@ describe('backup covers OAR stream JSONL', () => {
         ]);
         expect(read.latestGlobalSeq).toBe(3);
         expect(read.checkpoint).toMatchObject({ globalSeq: 2, state: { foldedThrough: 2 } });
+        // Restore bumps non-terminal session runEpoch so stale epoch 1 appends are rejected cleanly.
+        await expect(
+          restoredStore.append({
+            sessionId: session.id,
+            runEpoch: 1,
+            records: [frame(3, 'stale')],
+          }),
+        ).rejects.toMatchObject({ status: 409, fields: { code: 'stale_run_epoch' } });
         const appended = await restoredStore.append({
           sessionId: session.id,
-          runEpoch: 1,
-          records: [frame(3, 'four')],
+          runEpoch: 2,
+          records: [frame(0, 'four')],
         });
         expect(appended.lastGlobalSeq).toBe(4);
       } finally {
@@ -272,6 +280,96 @@ describe('backup covers OAR stream JSONL', () => {
         restored.close();
       }
       expect(statSync(join(streamsDir, `${session.id}.jsonl`)).mode & 0o777).toBe(0o600);
+    });
+  }, 60_000);
+
+  test('restore bumps active session runEpoch so a runner with a newer watermark gets stale_run_epoch and epoch+1 lands at globalSeq 4', async () => {
+    await withTempDir(async (root) => {
+      const dataDir = join(root, 'server');
+      const streamsDir = join(root, 'streams');
+      const dbPath = join(dataDir, 'server.db');
+      mkdirSync(dataDir, { recursive: true });
+      const opened = openDbWithHandle(dbPath);
+      const teamId = seed(opened.db).team.id;
+      const store = new OarStreamStore({ db: opened.db, streamsDir, now: () => 1000 });
+      const session = await store.createSession({ teamId, kind: 'worker', runtime: 'antigravity' });
+
+      // Append 3 records (globalSeq 1..3, oarSeq 0..2) and take a backup.
+      await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: [frame(0, 'one'), frame(1, 'two'), frame(2, 'three')],
+      });
+
+      const envKey = randomBytes(32).toString('base64');
+      const service = createBackupService({
+        dataDir,
+        dbPath,
+        statusPath: join(dataDir, 'backup-status.json'),
+        streamsDir,
+        sqlite: opened.sqlite,
+        encryptionKeyEnv: envKey,
+        minFreeBytes: 1024,
+        onRestart: () => {},
+      });
+      const snapshot = await service.runBackup('manual');
+
+      // Advance live stream to globalSeq 6 (oarSeq 3..5) before restoring the seq-3 snapshot.
+      await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: [frame(3, 'four'), frame(4, 'five'), frame(5, 'six')],
+      });
+
+      await service.prepareRestore(snapshot.id);
+      opened.close();
+
+      expect(applyPendingRestoreIfAny(dataDir, dbPath, undefined, streamsDir)).toBe(snapshot.id);
+
+      const restored = openDbWithHandle(dbPath);
+      try {
+        const restoredStore = new OarStreamStore({
+          db: restored.db,
+          streamsDir,
+          now: () => 3000,
+        });
+        const restoredSession = restoredStore.requireSession(session.id);
+        expect(restoredSession.runEpoch).toBe(2);
+
+        // Runner still on epoch 1 with watermark 6 gets distinct stale_run_epoch (not a gap 409).
+        await expect(
+          restoredStore.append({
+            sessionId: session.id,
+            runEpoch: 1,
+            records: [frame(6, 'seven')],
+          }),
+        ).rejects.toMatchObject({
+          status: 409,
+          fields: { code: 'stale_run_epoch' },
+        });
+
+        // Next epoch (epoch 2) starts at oarSeq 0 and lands at globalSeq 4..
+        const nextEpoch = await restoredStore.append({
+          sessionId: session.id,
+          runEpoch: 2,
+          records: [frame(0, 'resumed-1'), frame(1, 'resumed-2')],
+        });
+        expect(nextEpoch.lastGlobalSeq).toBe(5);
+        const read = await restoredStore.read({
+          sessionId: session.id,
+          viewKind: 'worker',
+          limit: 10,
+        });
+        expect(read.records.map((r) => [r.runEpoch, r.oarSeq, r.globalSeq])).toEqual([
+          [1, 0, 1],
+          [1, 1, 2],
+          [1, 2, 3],
+          [2, 0, 4],
+          [2, 1, 5],
+        ]);
+      } finally {
+        restored.close();
+      }
     });
   }, 60_000);
 });

@@ -354,6 +354,20 @@ function verifyExtractedSnapshot(dir: string, expectedSnapshotId: string): Backu
   return manifest;
 }
 
+function bumpRestoredSessionEpochs(dbPath: string): number {
+  const rw = new Database(dbPath);
+  try {
+    if (!hasSqliteTable(rw, 'session')) return 0;
+    return rw
+      .prepare(
+        "UPDATE session SET runEpoch = runEpoch + 1 WHERE status NOT IN ('completed', 'failed', 'disposed')",
+      )
+      .run().changes;
+  } finally {
+    checkpointAndVerifySqlite(rw, dbPath);
+  }
+}
+
 function installVerifiedDirIntoDataDir(
   stagedDir: string,
   dataDir: string,
@@ -367,6 +381,7 @@ function installVerifiedDirIntoDataDir(
 
   removeWalSidecars(dbPath);
   copyAtomic(join(stagedDir, 'server.db'), dbPath, 0o600);
+  bumpRestoredSessionEpochs(dbPath);
 
   for (const dirName of ['coordinator', ...DATA_DIRS] as const) {
     const dest = join(dataDir, dirName);
