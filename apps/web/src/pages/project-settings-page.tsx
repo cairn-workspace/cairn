@@ -14,7 +14,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { type To, useParams, useSearchParams } from 'react-router';
+import { type To, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useApiMutations, useModelSources, useProjects } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
@@ -152,6 +152,7 @@ export function ProjectSettingsPage() {
   const { t } = useI18n();
   const { id } = useParams();
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { live, teamId } = useLiveData();
   const archiveEdits = useFixtureArchiveEdits();
   const fixture = resolveScenario(searchParams);
@@ -249,13 +250,14 @@ export function ProjectSettingsPage() {
   };
   if (missing) {
     return (
-      <RouteDialog title={t('项目设置')} size="page">
+      <RouteDialog title={t('项目设置')} size="form">
         <EmptyState
           testId="project-settings-missing"
           icon={FolderSearch}
           title={t('找不到这个项目')}
           description={t('它可能已被删除、改名，或你不在它所属的团队。')}
-          className="py-16"
+          action={{ label: t('打开 Coordinator'), onClick: () => navigate('/app') }}
+          className="py-6"
         />
       </RouteDialog>
     );

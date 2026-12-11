@@ -119,6 +119,12 @@ test('an id the fixture does not list shows not found instead of an empty form',
   page,
 }) => {
   await page.goto('/app/project/nope-project/settings?scenario=activity');
-  await expect(page.getByTestId('project-settings-missing')).toContainText('找不到这个项目');
+  const missing = page.getByTestId('project-settings-missing');
+  await expect(missing).toContainText('找不到这个项目');
   await expect(page.getByTestId('project-archive')).toHaveCount(0);
+  // The message sits in a dialog its own size, with the way out the project page offers.
+  const box = await page.getByRole('dialog').boundingBox();
+  expect(box?.height ?? 0).toBeLessThan(400);
+  await missing.getByRole('button', { name: '打开 Coordinator' }).click();
+  await expect(page).toHaveURL(/\/app$/);
 });
