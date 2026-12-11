@@ -395,9 +395,20 @@ describe('oar zero-stale scan', () => {
     ]);
   });
 
-  test('--strict fails on @earendil-works/pi-durable, @cpajs/cpa, and coordinator/runtime', () => {
+  test('--strict fails on retired runtime dependencies including jsonpath-plus', () => {
     const cases = [
       ['apps/server/src/index.ts', 'apps/server/src', "import '@earendil-works/pi-durable';\n"],
+      [
+        'apps/server/src/jsonpath.ts',
+        'apps/server/src',
+        "import { JSONPath } from 'jsonpath-plus';\n",
+      ],
+      [
+        'apps/server/test/jsonpath.test.ts',
+        'apps/server/test',
+        "const { JSONPath } = require('jsonpath-plus');\n",
+      ],
+      ['apps/web/src/jsonpath.ts', 'apps/web/src', "const dependency = 'jsonpath-plus';\n"],
       ['apps/server/test/smoke.test.ts', 'apps/server/test', "import { cpa } from '@cpajs/cpa';\n"],
       [
         'eval/suggest-replies/run.ts',
@@ -419,6 +430,13 @@ describe('oar zero-stale scan', () => {
       assert.equal(result.body.strict.violations[0].detector, 'retiredRuntimeDeps', path);
       assert.deepEqual(result.body.strict.violations[0].files, [path], path);
     }
+
+    const longerNameRoot = fixture({
+      'apps/server/src/jsonpath.ts': "import { JSONPath } from 'jsonpath-plus-extra';\n",
+    });
+    const longerNameResult = json(longerNameRoot, ['--strict']);
+    assert.equal(longerNameResult.status, 0);
+    assert.equal(longerNameResult.body.strict.ok, true);
   });
 
   test('--strict fails on retired coordinator table symbols across guarded areas and respects historical exclusions', () => {

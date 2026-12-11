@@ -98,6 +98,7 @@ const HISTORICAL_SCHEMA_FILES = new Set(['apps/server/src/db/schema-generation.t
 const RETIRED_RUNTIME_DEPS = [
   /@earendil-works\/pi-durable(?![\w-])/g,
   /@cpajs\/cpa(?![\w-])/g,
+  /jsonpath-plus(?![\w-])/g,
   /coordinator\/runtime/g,
 ];
 

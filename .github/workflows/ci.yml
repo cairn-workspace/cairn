@@ -86,7 +86,7 @@ jobs:
           fi
 
           ops_tests=false
-          if [ "$has_code" = "true" ] && printf '%s\n' "$changed" | grep -qE '^(scripts/|\.github/|apps/desktop/scripts/check-runner-runtime[^/]*\.mjs$|packages/shared/merge-gate-paths\.json$|package\.json$|pnpm-lock\.yaml$)'; then
+          if [ "$has_code" = "true" ] && printf '%s\n' "$changed" | grep -qE '^(scripts/|\.github/|apps/desktop/scripts/check-runner-runtime[^/]*\.mjs$|packages/shared/merge-gate-paths\.json$|knip\.json$|package\.json$|pnpm-lock\.yaml$)'; then
             ops_tests=true
           fi
 
@@ -152,6 +152,12 @@ jobs:
       - name: Build
         if: needs.changes.outputs.has-code != 'false'
         run: pnpm build
+      - name: Dead production files (knip)
+        if: needs.changes.outputs.has-code != 'false'
+        run: pnpm check:dead-code
+      - name: OAR zero-stale scan (strict)
+        if: needs.changes.outputs.has-code != 'false'
+        run: pnpm check:oar-zero-stale
       - name: Install gitleaks for secret scan (sha256-verified)
         run: |
           node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
@@ -191,7 +197,7 @@ jobs:
           node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Landing and merge-queue tests
-        run: node --test scripts/ops/merge-queue-invariants.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs scripts/ops/runner-release-decide.test.mjs apps/desktop/scripts/check-runner-runtime.test.mjs
+        run: node --test scripts/ops/merge-queue-invariants.test.mjs scripts/knip-production-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs scripts/ops/runner-release-decide.test.mjs apps/desktop/scripts/check-runner-runtime.test.mjs
       - name: Production operations tests
         run: node --test scripts/ops/backup-server-db.test.mjs scripts/ops/push-test.test.mjs scripts/ops/push-worker.test.mjs scripts/ops/deploy-self.test.mjs scripts/ops/restore-drill.test.mjs scripts/ops/restore-drill-service.test.mjs scripts/ops/secret-scan.test.mjs scripts/ops/secret-redaction.test.mjs scripts/ops/agent-passage.test.mjs scripts/ops/self-use-scorecard.test.mjs
       - name: Test-selection and isolation tests
