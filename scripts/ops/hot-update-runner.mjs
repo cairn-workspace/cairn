@@ -51,7 +51,22 @@ export const TARGETS = Object.freeze({
       'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
     ],
   }),
+  macbook: Object.freeze({
+    installDir: '/Users/xmon/.cairn-runner',
+    cairnHome: '/Users/xmon/.cairn',
+    machineName: 'xmonsMac-3574.local',
+    platform: 'darwin',
+    arch: 'arm64',
+    sshHost: 'macbook',
+    restartCommand: [
+      'ssh',
+      'macbook',
+      'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
+    ],
+  }),
 });
+
+const TARGET_NAMES = Object.freeze(Object.keys(TARGETS));
 
 const VALUE_FLAGS = new Set([
   '--target',
@@ -63,10 +78,10 @@ const VALUE_FLAGS = new Set([
 ]);
 const BOOL_FLAGS = new Set(['--dry-run', '--rollback', '--help']);
 
-const USAGE = `hot-update-runner: node scripts/ops/hot-update-runner.mjs --target tw-dev|macmini [options]
+const USAGE = `hot-update-runner: node scripts/ops/hot-update-runner.mjs --target ${TARGET_NAMES.join('|')} [options]
 
 Options:
-  --target <tw-dev|macmini>   Runner machine to update (required)
+  --target <${TARGET_NAMES.join('|')}>   Runner machine to update (required)
   --sha <commit-ish>          Commit to build; default: integration/local
   --dry-run                   Print the full plan without mutating either machine
   --rollback                  Restore the newest hot-update snapshot
@@ -192,8 +207,10 @@ export function parseArgs(argv) {
 
     switch (flag) {
       case '--target':
-        if (value !== 'tw-dev' && value !== 'macmini') {
-          throw new ArgumentError(`Invalid --target ${value}; expected tw-dev or macmini`);
+        if (!TARGET_NAMES.includes(value)) {
+          throw new ArgumentError(
+            `Invalid --target ${value}; expected ${TARGET_NAMES.join(' or ')}`,
+          );
         }
         opts.target = value;
         break;
@@ -239,7 +256,7 @@ export function parseArgs(argv) {
     throw new ArgumentError('--rollback and --sha cannot be used together');
   }
   if (!opts.help && opts.target === undefined) {
-    throw new ArgumentError('Missing required --target tw-dev|macmini');
+    throw new ArgumentError(`Missing required --target ${TARGET_NAMES.join('|')}`);
   }
   return opts;
 }
@@ -456,9 +473,17 @@ function runnerLockProbeScript(lockPath) {
   ].join('; ');
 }
 
+function remoteShellInvocation(script) {
+  return `/bin/sh -c ${shellQuote(script)}`;
+}
+
+function remoteShellArgs(script) {
+  return ['/bin/sh', '-c', shellQuote(script)];
+}
+
 function makeSshTargetOps({ exec, host, lockPath }) {
   const ssh = async (script, input) => {
-    return exec('ssh', [host, script], input === undefined ? {} : { input });
+    return exec('ssh', [host, ...remoteShellArgs(script)], input === undefined ? {} : { input });
   };
   return {
     exists: async (path) => {
@@ -511,7 +536,7 @@ function makeSshTargetOps({ exec, host, lockPath }) {
         '-o',
         'pipefail',
         '-c',
-        `tar -C ${shellQuote(source)} -cf - . | ssh ${shellQuote(host)} ${shellQuote(remoteCommand)}`,
+        `tar -C ${shellQuote(source)} -cf - . | ssh ${shellQuote(host)} ${shellQuote(remoteShellInvocation(remoteCommand))}`,
       ]);
     },
     restart: async () => {
@@ -900,6 +925,20 @@ function machineReadinessStatus(machine, machineName, restartedAt, expectation) 
   };
 }
 
+function lastSeenOf(machine) {
+  return typeof machine?.lastSeenAt === 'number' && Number.isFinite(machine.lastSeenAt)
+    ? machine.lastSeenAt
+    : Number.NEGATIVE_INFINITY;
+}
+
+function mostRecentlySeen(machines) {
+  let newest;
+  for (const machine of machines) {
+    if (newest === undefined || lastSeenOf(machine) > lastSeenOf(newest)) newest = machine;
+  }
+  return newest;
+}
+
 export async function waitForRunnerReady(opts, deps = {}) {
   const effective = depsWithDefaults(deps);
   const token = opts.token;
@@ -923,11 +962,13 @@ export async function waitForRunnerReady(opts, deps = {}) {
           `/api/teams/${encodeURIComponent(teamId)}/machines`,
           token,
         );
-        const machine = Array.isArray(machines)
-          ? machines.find(
-              (entry) => entry?.name === opts.machineName || entry?.id === opts.machineName,
-            )
-          : undefined;
+        const machine = mostRecentlySeen(
+          Array.isArray(machines)
+            ? machines.filter(
+                (entry) => entry?.name === opts.machineName || entry?.id === opts.machineName,
+              )
+            : [],
+        );
         const status = machineReadinessStatus(
           machine,
           opts.machineName,

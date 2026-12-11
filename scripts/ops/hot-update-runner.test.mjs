@@ -20,6 +20,7 @@ import {
   resolveCommitTime,
   runHotUpdate,
   stampVersion,
+  TARGETS,
   waitForRunnerReady,
 } from './hot-update-runner.mjs';
 
@@ -71,6 +72,11 @@ const TARGET_PATHS = {
     installDir: '/Users/ian/.cairn-runner',
     cairnHome: '/Users/ian/.cairn',
     machineName: 'Ians-Mac-mini.local',
+  },
+  macbook: {
+    installDir: '/Users/xmon/.cairn-runner',
+    cairnHome: '/Users/xmon/.cairn',
+    machineName: 'xmonsMac-3574.local',
   },
 };
 
@@ -210,6 +216,65 @@ function quotedTokens(command) {
   return [...command.matchAll(/'([^']*)'/g)].map((match) => match[1]);
 }
 
+const SSH_SH_PREFIX = '/bin/sh -c ';
+
+function unquoteShellWord(text) {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "'") {
+      i += 1;
+      while (i < text.length && text[i] !== "'") {
+        out += text[i];
+        i += 1;
+      }
+      i += 1;
+    } else if (ch === '\\') {
+      out += text[i + 1] ?? '';
+      i += 2;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function takeShellWord(text) {
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "'") {
+      i += 1;
+      while (i < text.length && text[i] !== "'") i += 1;
+      i += 1;
+    } else if (ch === '\\') {
+      i += 2;
+    } else if (ch === ' ' || ch === '\t') {
+      break;
+    } else {
+      i += 1;
+    }
+  }
+  return text.slice(0, i);
+}
+
+function sshRemoteScript(args) {
+  const remote = args.slice(1).join(' ');
+  if (!remote.startsWith(SSH_SH_PREFIX)) return remote;
+  return unquoteShellWord(remote.slice(SSH_SH_PREFIX.length));
+}
+
+function sshInvocationFromPipeline(pipeline) {
+  const marker = '| ssh ';
+  const index = pipeline.indexOf(marker);
+  assert.ok(index >= 0, pipeline);
+  const afterHost = pipeline.slice(index + marker.length).trimStart();
+  const hostWord = takeShellWord(afterHost);
+  return unquoteShellWord(afterHost.slice(hostWord.length).trimStart());
+}
+
 function makeHarness({
   target = 'tw-dev',
   sha = SHA,
@@ -268,11 +333,12 @@ function makeHarness({
     }
   };
   let macOldChildProbesRemaining = macOldChildHoldsLockForProbes;
-  let macJobRunning = target === 'macmini';
+  const isSshDarwinTarget = target === 'macmini' || target === 'macbook';
+  let macJobRunning = isSshDarwinTarget;
   const macOldChildExe = `${paths.installDir}/dist/cli.mjs`;
   const macNewRunnerExe = macNewRunnerExeOverride ?? `${paths.installDir}/bin/cairn`;
   let macNextRunnerPid = 7102;
-  let macLock = target === 'macmini' ? { kind: 'current', pid: 7101, exe: macOldChildExe } : null;
+  let macLock = isSshDarwinTarget ? { kind: 'current', pid: 7101, exe: macOldChildExe } : null;
   let macProbeCount = 0;
   let macKickstartKillCount = 0;
   let macKickstartPlainCount = 0;
@@ -372,7 +438,7 @@ function makeHarness({
       return { stdout: '', stderr: '' };
     }
     if (cmd === 'ssh') {
-      const remote = args[1];
+      const remote = sshRemoteScript(args);
       if (remote.startsWith('if [ -e ')) {
         const path = quotedTokens(remote)[0];
         return { stdout: fs.existsSync(path) ? 'yes' : 'no', stderr: '' };
@@ -527,7 +593,8 @@ async function startApiStub({ machineForPoll }) {
     }
     if (req.url === '/api/teams/team-1/machines') {
       polls += 1;
-      res.end(JSON.stringify([machineForPoll(polls)]));
+      const reported = machineForPoll(polls);
+      res.end(JSON.stringify(Array.isArray(reported) ? reported : [reported]));
       return;
     }
     res.statusCode = 404;
@@ -562,7 +629,7 @@ function mutationEffects(harness) {
     if (effect.cmd === 'systemctl') labels.push(`exec:systemctl:${effect.args.join(' ')}`);
     if (effect.cmd === 'bash') labels.push('exec:tar-ssh-pipeline');
     if (effect.cmd === 'ssh') {
-      const remote = effect.args[1];
+      const remote = sshRemoteScript(effect.args);
       if (remote.startsWith('cat > ')) labels.push(`ssh:write:${quotedTokens(remote)[0]}`);
       else if (remote.startsWith('mkdir -p ')) labels.push(`ssh:mkdir:${quotedTokens(remote)[0]}`);
       else if (remote.startsWith('cp -p ')) {
@@ -665,6 +732,46 @@ test('parseArgs accepts valid forms and defaults, and rejects invalid arguments'
     /ready-timeout-sec/,
   );
   assert.throws(() => parseArgs(['--target', 'tw-dev', '--sha']), /requires a value/);
+});
+
+test('macbook is a first-class target and every target name comes from TARGETS', () => {
+  const targetNames = Object.keys(TARGETS);
+  assert.ok(targetNames.includes('macbook'));
+  for (const name of targetNames) {
+    assert.equal(parseArgs(['--target', name]).target, name);
+  }
+  assert.deepEqual(TARGETS.macbook, {
+    installDir: '/Users/xmon/.cairn-runner',
+    cairnHome: '/Users/xmon/.cairn',
+    machineName: 'xmonsMac-3574.local',
+    platform: 'darwin',
+    arch: 'arm64',
+    sshHost: 'macbook',
+    restartCommand: [
+      'ssh',
+      'macbook',
+      'launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
+    ],
+  });
+
+  assert.throws(
+    () => parseArgs(['--target', 'windows']),
+    (error) =>
+      /Invalid --target/.test(error.message) &&
+      targetNames.every((name) => error.message.includes(name)),
+  );
+  assert.throws(
+    () => parseArgs([]),
+    (error) => targetNames.every((name) => error.message.includes(name)),
+  );
+
+  const help = spawnSync(
+    process.execPath,
+    [joinImportMetaPath('hot-update-runner.mjs'), '--help'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(help.status, 0);
+  for (const name of targetNames) assert.match(help.stdout, new RegExp(name));
 });
 
 test('resolveCommitSha rejects values that do not resolve to a full commit', async () => {
@@ -927,9 +1034,16 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
     assert.deepEqual(tarEffect?.args.slice(0, 3), ['-o', 'pipefail', '-c']);
     const tarPipeline = tarEffect?.args[3] ?? '';
     assert.match(tarPipeline, /ssh 'macmini' /);
+    const tarInvocation = sshInvocationFromPipeline(tarPipeline);
+    assert.ok(tarInvocation.startsWith(SSH_SH_PREFIX), tarInvocation);
+    const tarRemoteScript = unquoteShellWord(tarInvocation.slice(SSH_SH_PREFIX.length));
     assert.ok(
-      tarPipeline.includes("tar -C '\\''/Users/ian/.cairn-runner.hot-new'\\'' -xf -"),
-      tarPipeline,
+      tarRemoteScript.includes("mkdir -p '/Users/ian/.cairn-runner.hot-new'"),
+      tarRemoteScript,
+    );
+    assert.ok(
+      tarRemoteScript.includes("tar -C '/Users/ian/.cairn-runner.hot-new' -xf -"),
+      tarRemoteScript,
     );
   } finally {
     await api.close();
@@ -949,10 +1063,12 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
   ]);
   const swapEffects = harness.effects.filter(
     (effect) =>
-      effect.type === 'exec' && effect.cmd === 'ssh' && effect.args[1].startsWith('set -e;'),
+      effect.type === 'exec' &&
+      effect.cmd === 'ssh' &&
+      sshRemoteScript(effect.args).startsWith('set -e;'),
   );
   assert.equal(swapEffects.length, 1);
-  const swapScript = swapEffects[0].args[1];
+  const swapScript = sshRemoteScript(swapEffects[0].args);
   const backupMove = `mv '/Users/ian/.cairn-runner' '${snapshotDir}/runner'`;
   const pointerWrite = `printf '%s\\n' '${SNAPSHOT}' > '/Users/ian/.cairn/hot-update/last-snapshot'`;
   const activateMove = `mv '/Users/ian/.cairn-runner.hot-new' '/Users/ian/.cairn-runner'`;
@@ -963,6 +1079,30 @@ test('macmini install uses the real install dir, tar-over-ssh transfer, and laun
     ),
     swapScript,
   );
+});
+
+test('every remote script reaches the host through /bin/sh -c so a fish login shell runs it', async () => {
+  const harness = makeHarness({ target: 'macmini' });
+  const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+  try {
+    const result = await runHotUpdate(baseOpts('macmini', api.url), hotDeps(harness));
+    assert.equal(result.ok, true);
+  } finally {
+    await api.close();
+  }
+
+  const sshEffects = harness.effects.filter(
+    (effect) => effect.type === 'exec' && effect.cmd === 'ssh',
+  );
+  assert.ok(sshEffects.length > 0);
+  for (const effect of sshEffects) {
+    const remote = effect.args.slice(1).join(' ');
+    assert.ok(remote.startsWith(SSH_SH_PREFIX), remote);
+  }
+
+  const tarPipeline = harness.effects.find((effect) => effect.cmd === 'bash')?.args[3] ?? '';
+  const invocation = sshInvocationFromPipeline(tarPipeline);
+  assert.ok(invocation.startsWith(SSH_SH_PREFIX), invocation);
 });
 
 test('macmini install waits for the old runner lock handoff and kickstarts once without -k', async () => {
@@ -979,7 +1119,7 @@ test('macmini install waits for the old runner lock handoff and kickstarts once 
   const plainRestart = 'launchctl kickstart gui/$(id -u)/com.xiechimon.cairn-daemon';
   const sshScripts = harness.effects
     .filter((effect) => effect.type === 'exec' && effect.cmd === 'ssh')
-    .map((effect) => effect.args[1]);
+    .map((effect) => sshRemoteScript(effect.args));
   assert.equal(sshScripts.filter((script) => script === killRestart).length, 1);
   assert.equal(sshScripts.filter((script) => script === plainRestart).length, 1);
   assert.equal(harness.macProbeCount(), 6);
@@ -1073,7 +1213,9 @@ test('macmini swap activation failure self-restores through the single remote co
   assert.equal(harness.fs.existsSync(`/Users/ian/.cairn-runner.hot-failed-${SNAPSHOT}`), false);
   const swapEffects = harness.effects.filter(
     (effect) =>
-      effect.type === 'exec' && effect.cmd === 'ssh' && effect.args[1].startsWith('set -e;'),
+      effect.type === 'exec' &&
+      effect.cmd === 'ssh' &&
+      sshRemoteScript(effect.args).startsWith('set -e;'),
   );
   assert.equal(swapEffects.length, 1);
 });
@@ -1112,7 +1254,9 @@ test('macmini backup-move failure does not overwrite the snapshot pointer', asyn
   assert.equal(
     harness.effects.filter(
       (effect) =>
-        effect.type === 'exec' && effect.cmd === 'ssh' && effect.args[1].startsWith('set -e;'),
+        effect.type === 'exec' &&
+        effect.cmd === 'ssh' &&
+        sshRemoteScript(effect.args).startsWith('set -e;'),
     ).length,
     1,
   );
@@ -1392,7 +1536,9 @@ for (const target of ['tw-dev', 'macmini']) {
       assert.ok(
         harness.effects.some(
           (effect) =>
-            effect.type === 'exec' && effect.cmd === 'ssh' && effect.args[1].startsWith('ls -1 '),
+            effect.type === 'exec' &&
+            effect.cmd === 'ssh' &&
+            sshRemoteScript(effect.args).startsWith('ls -1 '),
         ),
       );
     }
@@ -1485,6 +1631,51 @@ test('explicit rollback restores files but returns exit code 1 when presence sta
     harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
     runnerCliFixture({ protocolVersion: CURRENT_PROTOCOL_WINDOW.min }),
   );
+});
+
+test('readiness judges the most recently seen machine when the name is duplicated', async () => {
+  const api = await startApiStub({
+    machineForPoll: () => [
+      {
+        id: 'stale',
+        name: 'tw-dev',
+        online: true,
+        lastSeenAt: 500,
+        capabilities: { runnerReleaseVersion: '0.1.1271', runnerProtocolVersion: 0 },
+      },
+      {
+        id: 'fresh',
+        name: 'tw-dev',
+        online: true,
+        lastSeenAt: 2_000,
+        capabilities: installCapabilities(),
+      },
+    ],
+  });
+  let now = 0;
+  try {
+    const machine = await waitForRunnerReady(
+      {
+        serverUrl: api.url,
+        token: TOKEN,
+        machineName: 'tw-dev',
+        restartedAt: 1_000,
+        timeoutSec: 1,
+        expectedVersion: STAMP,
+        protocolWindow: CURRENT_PROTOCOL_WINDOW,
+      },
+      {
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+        pollIntervalMs: 500,
+      },
+    );
+    assert.equal(machine.id, 'fresh');
+  } finally {
+    await api.close();
+  }
 });
 
 test('readiness waits for online plus lastSeenAt at restartedAt and sends the bearer token', async () => {
