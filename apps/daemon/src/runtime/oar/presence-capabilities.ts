@@ -1,11 +1,14 @@
 import { antigravityRuntime, codexRuntime, devinRuntime } from '@botiverse/oar';
 import {
+  type AcpReport,
   type AntigravityReport,
   type DevinReport,
   type MachineCapabilities,
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
+import type { AcpAgentCatalogEntry } from '../acp/catalog.js';
+import { acpPresenceReport } from '../acp/oar-client.js';
 import {
   type AgySessionlessInventorySnapshot,
   type AuthStatusSummary,
@@ -28,13 +31,15 @@ const MAX_ANTIGRAVITY_MODELS = 500;
 const MAX_DEVIN_MODELS = 500;
 export type OarPresenceCapabilities = Pick<
   MachineCapabilities,
-  'antigravity' | 'codexLogin' | 'devin'
+  'antigravity' | 'codexLogin' | 'devin' | 'acp'
 >;
 
 export interface OarPresenceCapabilitiesOptions {
   readonly antigravity?: SessionlessRuntime;
   readonly codex?: SessionlessRuntime;
   readonly devin?: SessionlessRuntime;
+  /** The machine's configured ACP agents; absent or empty reports no `acp` capability. */
+  readonly acp?: { catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }> };
   readonly cacheTtlMs?: number;
   readonly probeTimeoutMs?: number;
   readonly now?: () => number;
@@ -239,6 +244,15 @@ async function probeDevin(runtime: SessionlessRuntime, timeoutMs: number): Promi
   return mapDevinReport(installation, models);
 }
 
+async function probeAcp(
+  runtime: NonNullable<OarPresenceCapabilitiesOptions['acp']>,
+  timeoutMs: number,
+): Promise<AcpReport | undefined> {
+  const snapshot = await withTimeout(runtime.catalog(), timeoutMs, undefined);
+  if (snapshot === undefined || snapshot.agents.length === 0) return undefined;
+  return acpPresenceReport(snapshot.agents);
+}
+
 export function withOarPresenceProbeGrace<T>(probe: Promise<T>): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const raced = Promise.race([
@@ -280,12 +294,13 @@ export function createOarPresenceCapabilitiesCollector(
   }
 
   const probeAll = async (): Promise<OarPresenceCapabilities> => {
-    const [antigravity, codexLogin, devin] = await Promise.all([
+    const [antigravity, codexLogin, devin, acp] = await Promise.all([
       probeAntigravity(antigravityRt, probeTimeoutMs),
       probeCodex(codexRt, probeTimeoutMs, now),
       probeDevin(devinRt, probeTimeoutMs),
+      options.acp === undefined ? undefined : probeAcp(options.acp, probeTimeoutMs),
     ]);
-    return { antigravity, codexLogin, devin };
+    return { antigravity, codexLogin, devin, ...(acp !== undefined ? { acp } : {}) };
   };
 
   const scheduleRefresh = (): void => {

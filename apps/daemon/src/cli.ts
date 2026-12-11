@@ -54,8 +54,10 @@ import { applyServiceEnv, realServiceHost } from './runner-service.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
+import { createAcpOarClient, createHomeAcpRuntime } from './runtime/acp/oar-client.js';
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
 import {
+  createOarRuntimeClientFor,
   type OarWorkerAdapterOptions,
   type OarWorkerHostToolsBridgeOptions,
   runOarWorkerSession,
@@ -139,6 +141,8 @@ export interface OarWorkerRuntimeOptions {
   readonly createTools?: OarWorkerHostToolsBridgeOptions['createTools'];
   readonly fetchCredential?: FetchOarWorkerCredential;
   readonly resolveRuntimeEnv?: OarWorkerAdapterOptions['resolveRuntimeEnv'];
+  /** The machine's ACP runtime (`<home>/acp.json`); defaults to the one reading this home. */
+  readonly acpRuntime?: Parameters<typeof createAcpOarClient>[0];
 }
 
 export interface OarWorkerRuntimeWiring {
@@ -161,9 +165,11 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
           fetchCredential: options.fetchCredential,
         })
       : undefined);
+  const acpClient = createAcpOarClient(options.acpRuntime ?? createHomeAcpRuntime(options.home));
   return {
     runSession: runOarWorkerSession,
     adapter: {
+      createClient: (runtime) => createOarRuntimeClientFor(runtime, { acpClient }),
       lifecycle: productionOarLifecycleOptions(options.home),
       ...(resolveRuntimeEnv !== undefined ? { resolveRuntimeEnv } : {}),
       hostToolsBridge: {
@@ -429,6 +435,7 @@ export function foregroundRunnerOptions(
     ...(probationMs !== undefined ? { probationMs } : {}),
   });
   const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
+  const acpRuntime = createHomeAcpRuntime(input.paths.home);
   return {
     config: input.config,
     paths: input.paths,
@@ -446,11 +453,17 @@ export function foregroundRunnerOptions(
       },
     },
     probeCapabilities:
+<<<<<<< HEAD
       input.probeCapabilities ?? createOarPresenceCapabilitiesCollector({ signal: input.signal }),
     machineTools,
+=======
+      input.probeCapabilities ??
+      createOarPresenceCapabilitiesCollector({ signal: input.signal, acp: acpRuntime }),
+>>>>>>> f6b6e59a0 (feat(oar): route runtime acp through the worker runtime factory)
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
+      acpRuntime,
       runnerCommand: runner.command,
       runnerArgs: runner.args,
       fetchCredential: async (request) =>

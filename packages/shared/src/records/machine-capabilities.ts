@@ -113,6 +113,35 @@ export const antigravityReportSchema = z
   .strict();
 export type AntigravityReport = z.infer<typeof antigravityReportSchema>;
 
+/** The per-machine ACP catalog: every agent configured in `<cairnHome>/acp.json`, probed. */
+export const acpReportSchema = z
+  .object({
+    agents: z
+      .array(
+        z.discriminatedUnion('status', [
+          z
+            .object({
+              id: z.string().min(1).max(100),
+              name: z.string().min(1).max(200),
+              status: z.literal('available'),
+              models: z.array(z.object({ id: z.string().min(1).max(256), name: z.string().min(1).max(256) }).strict()).max(500).optional(),
+            })
+            .strict(),
+          z
+            .object({
+              id: z.string().min(1).max(100),
+              name: z.string().min(1).max(200),
+              status: z.literal('unavailable'),
+              error: z.string().min(1).max(500),
+            })
+            .strict(),
+        ]),
+      )
+      .max(100),
+  })
+  .strict();
+export type AcpReport = z.infer<typeof acpReportSchema>;
+
 export const agentReachReportSchema = z.object({
   version: z.string().min(1).max(32),
   channels: z
@@ -290,6 +319,7 @@ export const machineCapabilitiesSchema = z.object({
   codexLogin: codexLoginSchema.optional(),
   devin: devinReportSchema.optional(),
   antigravity: antigravityReportSchema.optional(),
+  acp: acpReportSchema.optional(),
   antigravityUsage: z.literal(true).optional(),
   modelTurnProbe: z.literal(true).optional(),
   agentReach: agentReachReportSchema.optional(),
@@ -321,6 +351,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const codexLogin = codexLoginSchema.safeParse(rec.codexLogin);
   const devin = devinReportSchema.safeParse(rec.devin);
   const antigravity = antigravityReportSchema.safeParse(rec.antigravity);
+  const acp = acpReportSchema.safeParse(rec.acp);
   const agentReach = agentReachReportSchema.safeParse(rec.agentReach);
   const scrapling = machineCapabilitiesSchema.shape.scrapling.safeParse(rec.scrapling);
   const hostPermissions = hostPermissionsSchema.safeParse(rec.hostPermissions);
@@ -354,6 +385,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(codexLogin.success ? { codexLogin: codexLogin.data } : {}),
     ...(devin.success ? { devin: devin.data } : {}),
     ...(antigravity.success ? { antigravity: antigravity.data } : {}),
+    ...(acp.success ? { acp: acp.data } : {}),
     ...(rec.antigravityUsage === true ? { antigravityUsage: true } : {}),
     ...(rec.modelTurnProbe === true ? { modelTurnProbe: true } : {}),
     ...(agentReach.success ? { agentReach: agentReach.data } : {}),

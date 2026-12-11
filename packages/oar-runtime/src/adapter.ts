@@ -35,7 +35,6 @@ import {
 import {
   type AvailableInstallation,
   antigravityRuntime,
-  type ControlOutcome,
   claudeRuntime,
   codexRuntime,
   createPiRuntime,
@@ -71,14 +70,46 @@ export { buildCredentialFreeMcpServers } from './mcp.js';
 export { OarStreamRecordPump } from './record-pump.js';
 export { mapOarRawEvent } from './stream-mapper.js';
 
+/** What the worker loop reads off a control call; an OAR `ControlOutcome` satisfies it. */
+export type OarControlOutcome =
+  | { readonly kind: 'accepted' }
+  | { readonly kind: 'rejected'; readonly code: string; readonly reason: string };
+
+/** What the worker loop reads off a delivery; an OAR `DeliverResult` satisfies it. */
+export type OarDeliverResult =
+  | {
+      readonly landed: 'prompted' | 'steered' | 'queued';
+      readonly inputId: string;
+      readonly result: OarControlOutcome;
+    }
+  | {
+      readonly landed: 'rejected';
+      readonly inputId: string;
+      readonly code: string;
+      readonly reason: string;
+    };
+
+/** The terminal state a runtime session reports for its root turn. */
+export type OarSessionTerminal = {
+  readonly status: 'completed' | 'failed';
+  readonly error?: string;
+};
+
 export interface OarRuntimeSession {
   readonly id: string;
   rawEvents(observer: (record: RawEvent) => void, cursor?: Cursor): () => void;
-  prompt(input: string): Promise<ControlOutcome>;
+  /**
+   * A runtime that is not an OAR record stream (the generic ACP adapter) emits stream parts and its
+   * own terminal directly; the worker loop then subscribes here instead of `rawEvents`.
+   */
+  streamParts?(
+    observer: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void,
+  ): () => void;
+  prompt(input: string): Promise<OarControlOutcome>;
   /** The OAR delivery face: prompt when idle, steer or queue the running turn (contract: prompt rejects busy while running). */
-  deliver(input: string, options?: DeliverOptions): Promise<DeliverResult>;
-  stopTask?(taskId: string): Promise<ControlOutcome>;
-  abort(): Promise<ControlOutcome>;
+  deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
+  stopTask?(taskId: string): Promise<OarControlOutcome>;
+  abort(): Promise<OarControlOutcome>;
   dispose(): Promise<void>;
 }
 
@@ -109,7 +140,7 @@ export class OarWorkerControl {
   private disposeStarted = false;
   private terminalSettled = false;
   private terminalStateValue: OarWorkerControlTerminal | undefined;
-  private readonly abortDeferred = controlDeferred<ControlOutcome>();
+  private readonly abortDeferred = controlDeferred<OarControlOutcome>();
   private readonly disposeDeferred = controlDeferred<void>();
   private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
   readonly terminal = this.terminalDeferred.promise;
@@ -124,7 +155,7 @@ export class OarWorkerControl {
     if (this.disposeRequested) this.startDispose();
   }
 
-  abort(): Promise<ControlOutcome> {
+  abort(): Promise<OarControlOutcome> {
     this.abortRequested = true;
     this.settleTerminal();
     this.startAbort();
@@ -138,7 +169,7 @@ export class OarWorkerControl {
     return this.disposeDeferred.promise;
   }
 
-  async stopTask(taskId: string): Promise<ControlOutcome> {
+  async stopTask(taskId: string): Promise<OarControlOutcome> {
     const session = this.session;
     if (session?.stopTask === undefined) {
       throw new Error('the live worker session does not support stopping an individual task');
@@ -223,7 +254,7 @@ export function resolveDefaultPiRuntime(
 
 export function createOarRuntimeClientFor(
   runtime: HarnessRuntime = 'antigravity',
-  opts?: { readonly piRuntime?: Runtime },
+  opts?: { readonly piRuntime?: Runtime; readonly acpClient?: OarRuntimeClient },
 ): OarRuntimeClient {
   switch (runtime) {
     case 'antigravity':
@@ -237,7 +268,10 @@ export function createOarRuntimeClientFor(
     case 'pi':
       return wrapOarRuntime(opts?.piRuntime ?? resolveDefaultPiRuntime(), runtime);
     case 'acp':
-      throw new Error("OAR runtime 'acp' is not supported by createOarRuntimeClientFor");
+      if (opts?.acpClient === undefined) {
+        throw new Error("OAR runtime 'acp' needs the host's ACP client (opts.acpClient)");
+      }
+      return opts.acpClient;
   }
 }
 
@@ -804,17 +838,29 @@ export async function runOarWorkerSession(
 
     if (openDropParts.length > 0) enqueueParts(openDropParts);
 
-    unsubscribe = session.rawEvents(
-      (record) => {
-        try {
-          enqueueParts(mapOarRawEvent(record));
-          observeTerminal(record);
-        } catch (error) {
-          pump?.fail(error);
-        }
-      },
-      { sessionId: session.id, afterSeq: -1 },
-    );
+    unsubscribe =
+      session.streamParts !== undefined
+        ? session.streamParts((parts, terminal) => {
+            try {
+              enqueueParts(parts);
+              const controlTerminal = options.control?.terminalState;
+              if (controlTerminal !== undefined) signalRuntimeTerminal(controlTerminal);
+              else if (terminal !== undefined) signalRuntimeTerminal(terminal);
+            } catch (error) {
+              pump?.fail(error);
+            }
+          })
+        : session.rawEvents(
+            (record) => {
+              try {
+                enqueueParts(mapOarRawEvent(record));
+                observeTerminal(record);
+              } catch (error) {
+                pump?.fail(error);
+              }
+            },
+            { sessionId: session.id, afterSeq: -1 },
+          );
 
     // The open control records are the head of this epoch. They must be durable
     // before work starts; a sequence conflict here means the epoch is unusable.
