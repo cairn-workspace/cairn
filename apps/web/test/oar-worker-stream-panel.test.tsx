@@ -204,8 +204,8 @@ describe('OarWorkerStreamPanelView', () => {
     expect(groupTag).toContain('rounded-(--radius-composer)');
     expect(groupTag).toContain('bg-(--composer-fill)');
     expect(groupTag).toContain('shadow-(--shadow-composer)');
-    expect(groupTag).toContain('has-disabled:opacity-100');
-    expect(groupTag).not.toContain('has-disabled:bg-transparent');
+    // A disabled send button inside must not grey the field: only a disabled text control does.
+    expect(groupTag).not.toMatch(/(?:^|[\s"])(?:dark:)?has-disabled:/);
   });
 
   test('offers load-older while older history remains', () => {

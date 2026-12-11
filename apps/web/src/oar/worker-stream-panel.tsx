@@ -379,7 +379,7 @@ export function OarWorkerStreamPanelView({
         )}
         <InputGroup
           data-slot="worker-stream-composer"
-          className="h-auto flex-none rounded-(--radius-composer) border-0 bg-(--composer-fill) px-3 py-2 shadow-(--shadow-composer) focus-within:border-inherit focus-within:ring-0 has-disabled:opacity-100"
+          className="h-auto flex-none rounded-(--radius-composer) border-0 bg-(--composer-fill) px-3 py-2 shadow-(--shadow-composer) focus-within:border-inherit focus-within:ring-0"
         >
           <InputGroupTextarea
             data-testid="oar-worker-composer"

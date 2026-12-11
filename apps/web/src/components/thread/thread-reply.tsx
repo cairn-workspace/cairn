@@ -58,13 +58,7 @@ export function ThreadReply({ delivery, onSend, autoFocus, className }: ThreadRe
         : t(THREAD_REPLY_HINT[delivery]);
 
   return (
-    <InputGroup
-      data-slot="thread-reply"
-      className={cn(
-        'h-auto has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:bg-(--field-fill)',
-        className,
-      )}
-    >
+    <InputGroup data-slot="thread-reply" className={cn('h-auto', className)}>
       <InputGroupTextarea
         aria-label={t('回复这个任务')}
         placeholder={t('回复这个任务…')}

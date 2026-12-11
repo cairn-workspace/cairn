@@ -171,3 +171,9 @@ describe('T5 copy register', () => {
   });
 });
 
+test('an input group looks disabled only when its own control is, never for a disabled send button inside it', () => {
+  const inputGroup = readFileSync(join(SRC, 'components', 'ui', 'input-group.tsx'), 'utf8');
+  expect([...inputGroup.matchAll(/(?:^|[\s'"])(?:dark:)?has-disabled:\S+/g)].map((m) => m[0].trim())).toEqual([]);
+  expect(hits(/has-disabled:(?:bg|opacity)-\S+/g)).toEqual([]);
+});
+
