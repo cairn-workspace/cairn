@@ -252,18 +252,25 @@ export function executeMemorySearchTool(
   };
 }
 
+function staleMemoryBase(relPath: string, current: string | null | undefined): HttpError {
+  return new HttpError(
+    409,
+    `stale memory base for ${relPath}; current ${current ?? 'missing'}; read it again and redo the change`,
+  );
+}
+
 function requireBaseVersion(
   file: MemoryDiskFile | null,
   relPath: string,
   baseVersion: string | undefined,
 ): asserts baseVersion is string {
   if (baseVersion === undefined)
-    throw new HttpError(400, `memory write requires baseVersion for ${relPath}`);
-  if (file === null || file.sha256 !== baseVersion) {
     throw new HttpError(
-      409,
-      `stale memory base for ${relPath}; current ${file?.sha256 ?? 'missing'}`,
+      400,
+      `memory write requires baseVersion for ${relPath}; read it first and redo the change with the version it returned`,
     );
+  if (file === null || file.sha256 !== baseVersion) {
+    throw staleMemoryBase(relPath, file?.sha256);
   }
 }
 
@@ -330,10 +337,7 @@ export function executeMemoryWriteTool(
       throw new HttpError(400, 'append_index requires text');
     const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md');
     if (input.baseVersion !== undefined && current?.sha256 !== input.baseVersion) {
-      throw new HttpError(
-        409,
-        `stale memory base for MEMORY.md; current ${current?.sha256 ?? 'missing'}`,
-      );
+      throw staleMemoryBase('MEMORY.md', current?.sha256);
     }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,

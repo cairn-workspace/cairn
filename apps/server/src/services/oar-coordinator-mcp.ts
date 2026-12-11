@@ -69,7 +69,8 @@ export interface MemoryWriteInput {
   readonly title?: string;
   readonly content?: string;
   readonly projectId?: string | null;
-  readonly baseVersion?: number;
+  /** The `version` returned by the read that the write is based on. */
+  readonly baseVersion?: string;
 }
 
 export interface AutomationsInput {
@@ -201,7 +202,7 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
         path: relPath,
         actor: 'coordinator',
         projectId,
-        ...(current !== null ? { baseVersion: current.sha256 } : {}),
+        ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
       });
     }
     if (input.action === 'create' || current === null) {
@@ -216,9 +217,8 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
     return executeMemoryWriteTool(toolDeps, {
       op: 'replace',
       path: relPath,
-      oldText: current.content,
-      newText: input.content ?? '',
-      baseVersion: current.sha256,
+      text: input.content ?? '',
+      ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
       actor: 'coordinator',
       projectId,
     });
@@ -728,7 +728,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     {
       name: 'memory_write',
-      description: 'Atomically write, update, or delete team/project Markdown memory.',
+      description:
+        'Atomically write, update, or delete team/project Markdown memory. Updating an existing file requires baseVersion: the `version` returned by the read of that file. A stale base is refused; read the file again and redo the change.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -737,7 +738,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           title: { type: 'string' },
           content: { type: 'string' },
           projectId: { type: 'string' },
-          baseVersion: { type: 'number' },
+          baseVersion: { type: 'string' },
         },
         required: ['action'],
         additionalProperties: false,
@@ -749,7 +750,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const title = str(args, 'title');
         const content = typeof args.content === 'string' ? args.content : undefined;
         const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
-        const baseVersion = num(args, 'baseVersion');
+        const baseVersion = str(args, 'baseVersion');
         return memoryWrite({
           teamId: deps.teamId,
           action,
