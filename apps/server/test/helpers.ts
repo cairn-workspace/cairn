@@ -33,7 +33,7 @@ import {
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { createAntigravitySubscription } from '../src/services/antigravity-subscriptions.js';
@@ -48,7 +48,6 @@ import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
 import type { VapidKeys } from '../src/services/push.js';
-import { setTodoPhase } from '../src/services/todos.js';
 import { rejectingGithubFetch } from './network-guard.js';
 
 warmMemoryDbImage();

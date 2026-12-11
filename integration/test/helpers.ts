@@ -23,13 +23,12 @@ import {
 } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
 import { newUuidv7 } from '../../apps/server/src/lib/ids.js';
-import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { createStreamTicketBook } from '../../apps/server/src/services/browser-session.js';
-import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
 import type { BuildDeps } from '../../apps/server/src/services/builds.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
 import { MachineWakeHub } from '../../apps/server/src/services/machine-wake-hub.js';
 import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js';
+import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
 import { setTodoPhase } from '../../apps/server/src/services/todos.js';
@@ -502,4 +501,3 @@ export function setDefaultRunner(server: RealServer, machineId: string): void {
     .where(eq(teamTable.id, server.teamId))
     .run();
 }
-

@@ -12,12 +12,7 @@ import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { provider as providerTable } from '../src/db/schema.js';
-import {
-  bootServer,
-  issueApiKey,
-  postProject,
-  seedSessionRoute,
-} from './helpers.js';
+import { bootServer, issueApiKey, postProject, seedSessionRoute } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;
 

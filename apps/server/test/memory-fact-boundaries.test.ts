@@ -34,7 +34,6 @@ function _foldAndPurge() {
   purgeExpiredMemoryVersions(H.s.db, 10_001 + MEMORY_VERSION_RETENTION_MS);
 }
 
-
 test('projection preserves fact sources, dates and history instead of document metadata', () => {
   const original = put('fact', 1);
   put('other', 8);
