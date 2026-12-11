@@ -1,14 +1,23 @@
 import { statfsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import type { MachineWorkspaceDisk } from '@cairn/shared';
 
 export const WORKSPACE_DISK_FLOOR_MB = 5 * 1024;
 
 export function workspaceDiskFreeMb(dir: string): number | null {
-  try {
-    const st = statfsSync(dir);
-    return Math.max(0, Math.floor((st.bavail * st.bsize) / (1024 * 1024)));
-  } catch {
-    return null;
+  if (dir.trim() === '') return null;
+  let current = resolve(dir);
+  for (;;) {
+    try {
+      const st = statfsSync(current);
+      return Math.max(0, Math.floor((st.bavail * st.bsize) / (1024 * 1024)));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') return null;
+      const parent = dirname(current);
+      if (parent === current) return null;
+      current = parent;
+    }
   }
 }
 

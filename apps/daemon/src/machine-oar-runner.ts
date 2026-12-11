@@ -659,7 +659,17 @@ export async function connectOarMachineRunner(
     log: (line) => options.logger.machine(line),
   });
   const agyOps = options.agyOps ?? createAgySessionlessOperations();
+  const provisionAbort = new AbortController();
+  const provisionSignal = AbortSignal.any([options.signal, provisionAbort.signal]);
   options.machineTools.setOwnerControlProbe(() => activeControlRelays > 0);
+  options.machineTools.startProvisioning?.({
+    signal: provisionSignal,
+    ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+    log: (line) => options.logger.machine(line),
+    onChange: () => {
+      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
+  });
   const stream = startOarWorkerMachineStream({
     client: authenticated.client,
     signal: options.signal,
@@ -742,12 +752,16 @@ export async function connectOarMachineRunner(
     onBrowserAction: async (event) => {
       activeBrowserActions += 1;
       try {
-        const browserManaged = createAgentBrowserManaged();
-        const chromeManaged = createChromeManaged();
+        const browserManaged = createAgentBrowserManaged({ cairnHome: options.paths.home });
+        const chromeManaged = createChromeManaged({ cairnHome: options.paths.home });
+        const envBin = process.env.AGENT_BROWSER_BINARY?.trim();
         const bin =
-          process.env.AGENT_BROWSER_BINARY ?? browserManaged.current()?.binPath ?? 'agent-browser';
+          (envBin !== undefined && envBin !== '' ? envBin : undefined) ??
+          browserManaged.current()?.binPath ??
+          'agent-browser';
+        const envChrome = process.env.AGENT_BROWSER_EXECUTABLE_PATH?.trim();
         const chrome =
-          process.env.AGENT_BROWSER_EXECUTABLE_PATH ??
+          (envChrome !== undefined && envChrome !== '' ? envChrome : undefined) ??
           chromeManaged.current()?.binPath ??
           (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
         const install: AgentBrowserInstall = {
@@ -902,9 +916,11 @@ export async function connectOarMachineRunner(
       );
     },
     onRuntimeUpdate: async () => {
+      options.machineTools.retryProvisioning?.();
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
     onRuntimeCheckUpdates: async () => {
+      options.machineTools.retryProvisioning?.();
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
     onError: (error, sessionId) =>
@@ -953,6 +969,7 @@ export async function connectOarMachineRunner(
 
   let accessStopped = false;
   const stopAccess = () => {
+    provisionAbort.abort();
     stopPresenceTimer();
     if (accessStopped) return;
     accessStopped = true;
@@ -970,6 +987,7 @@ export async function connectOarMachineRunner(
     dispose() {
       disposing ??= (async () => {
         runnerDisposeStarted = true;
+        provisionAbort.abort();
         const connectionId = serverShutdown ? undefined : activeConnectionId;
         activeConnectionId = undefined;
         stopPresenceTimer();

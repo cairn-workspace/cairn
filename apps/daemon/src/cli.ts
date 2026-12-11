@@ -50,7 +50,11 @@ import {
   type OarRunnerRelease,
   type OarRunnerSelfUpdateControls,
 } from './machine-oar-runner.js';
-import { createMachineToolService, type MachineToolService } from './machine-tools/service.js';
+import {
+  createMachineToolService,
+  type MachineToolService,
+  type MachineToolServiceOptions,
+} from './machine-tools/service.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
@@ -575,6 +579,9 @@ export interface ForegroundRunnerOptionsInput {
   readonly fetchImpl?: typeof fetch;
   /** The desktop app owns this runner's binary; the runner never updates itself. */
   readonly managedByDesktop?: boolean;
+  readonly machineToolsOptions?: Partial<
+    Omit<MachineToolServiceOptions, 'serverUrl' | 'profilesRoot'>
+  >;
 }
 
 const MANAGED_BY_DESKTOP_REPORT: RunnerAutoUpdateReport = {
@@ -609,6 +616,10 @@ export function foregroundRunnerOptions(
   const machineTools = createMachineToolService({
     serverUrl: input.config.serverUrl,
     profilesRoot: join(input.paths.home, 'browser-profiles'),
+    cairnHome: input.paths.home,
+    log: (line) => input.logger.machine(line),
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    ...input.machineToolsOptions,
   });
   const managed = input.managedByDesktop === true;
   const probationMs = optionalNonNegativeMs(process.env.CAIRN_SELF_UPDATE_PROBATION_MS);
