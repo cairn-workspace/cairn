@@ -6,17 +6,6 @@ const read = (rel: string) => readFileSync(`${SRC}${rel}`, 'utf8');
 
 describe('fluid motion system: unified overlay & modal choreography', () => {
   const motionCss = read('styles/motion.css');
-  const tooltip = read('components/ui/tooltip.tsx');
-
-  test('anchored popups unify on --ease-out-expo, subtle 0.97 scale, and trigger origin', () => {
-    expect(motionCss).toContain('[data-slot="popover-content"]');
-    expect(motionCss).toContain('[data-slot="select-content"]');
-    expect(motionCss).toContain('[data-slot="tooltip-content"]');
-    expect(motionCss).toContain('var(--transform-origin)');
-    expect(motionCss).toContain('var(--ease-out-expo)');
-    expect(motionCss).toContain('--tw-enter-scale: 0.97');
-    expect(tooltip).not.toContain('ease-linear');
-  });
 
   test('centered dialogs enter at 0.98 over --dur-overlay and exit shorter to 0.99 over --dur-fast', () => {
     expect(motionCss).toContain('[data-slot="dialog-content"]:not(.app-drawer)');

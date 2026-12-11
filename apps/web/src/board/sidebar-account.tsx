@@ -2,10 +2,13 @@ import { BRAND } from '@cairn/shared';
 import { BookOpen, Laptop, MessageSquare, Monitor, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLiveData } from '../api/provider.js';
+import { KeyHint } from '../components/key-hint.js';
+import { modChord } from '../components/shortcut-hint.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Kbd } from '../components/ui/kbd.js';
+import { MENU_SEPARATOR_CLS } from '../components/ui/menu.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { SeededAvatar } from '../components/ui/seeded-avatar.js';
 import { Separator } from '../components/ui/separator.js';
@@ -16,6 +19,10 @@ import { useI18n } from '../i18n/provider.js';
 const ACCOUNT_AVATAR_CLS = 'size-5 flex-none';
 const POPOVER_AVATAR_CLS = 'size-8 flex-none';
 const MENU_ICON_CLS = 'size-4 flex-none text-muted-foreground';
+// The account panel is a menu: menu rows (32px, the menu-item corner) and dividers inset to the text column.
+const PANEL_ROW_CLS =
+  'h-8 w-full justify-start gap-2 rounded-(--radius-menu-item) px-2.5 font-normal pointer-coarse:h-11';
+const PANEL_SEPARATOR_CLS = `${MENU_SEPARATOR_CLS} data-horizontal:w-auto`;
 
 export interface AccountHostRow {
   id: string;
@@ -54,7 +61,7 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
   } = props;
   return (
     <>
-      <div className="flex items-center gap-2 px-1.5 py-1.5">
+      <div className="flex items-center gap-2 px-2.5 py-2">
         <SeededAvatar
           className={POPOVER_AVATAR_CLS}
           name={displayName}
@@ -73,17 +80,19 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
           </p>
         </div>
       </div>
-      <Separator className="my-1.5" />
+      <Separator className={PANEL_SEPARATOR_CLS} />
       {desktopHostAvailable && hosts !== undefined && hosts.length > 1 && (
         <>
-          <div className="flex flex-col gap-1" data-testid="account-host-list">
-            <div className="px-2 text-ui text-muted-foreground">{t('主机')}</div>
+          <div className="flex flex-col" data-testid="account-host-list">
+            <div className="px-2.5 pt-1 text-caption font-medium text-content-secondary">
+              {t('主机')}
+            </div>
             {hosts.map((host) => (
               <Button
                 key={host.id}
                 variant="ghost"
                 size="sm"
-                className="w-full justify-start gap-2 font-normal"
+                className={PANEL_ROW_CLS}
                 data-testid="account-host-row"
                 data-host-id={host.id}
                 data-host-active={host.active ? 'true' : 'false'}
@@ -105,30 +114,30 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
               </Button>
             ))}
             {onRemoteHost && (
-              <p className="px-2 text-ui text-muted-foreground" data-testid="account-host-hint">
+              <p className="px-2.5 text-ui text-muted-foreground" data-testid="account-host-hint">
                 {t('远程工作区只能切回本机')}
               </p>
             )}
           </div>
-          <Separator className="my-1.5" />
+          <Separator className={PANEL_SEPARATOR_CLS} />
         </>
       )}
-      <div className="flex flex-col gap-0.5">
+      <div className="flex flex-col">
         <Button
           variant="ghost"
           size="sm"
-          className="w-full justify-start gap-2 font-normal"
+          className={PANEL_ROW_CLS}
           data-testid="sidebar-account-command"
           onClick={onCommandPalette}
         >
           <Search className={MENU_ICON_CLS} />
           <span className="truncate">{t('命令面板')}</span>
-          <Kbd className="ml-auto">⌘K</Kbd>
+          <KeyHint className="ml-auto pl-3">{modChord('K')}</KeyHint>
         </Button>
         <Button
           variant="ghost"
           size="sm"
-          className="w-full justify-start gap-2 font-normal"
+          className={PANEL_ROW_CLS}
           data-testid="sidebar-account-docs"
           onClick={onOpenDocs}
         >
@@ -138,7 +147,7 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
         <Button
           variant="ghost"
           size="sm"
-          className="w-full justify-start gap-2 font-normal"
+          className={PANEL_ROW_CLS}
           data-testid="sidebar-account-feedback"
           onClick={onFeedback}
         >
@@ -267,7 +276,7 @@ export function SidebarAccount({
         align="start"
         sideOffset={8}
         data-testid="sidebar-account-popover"
-        className="w-64 p-2"
+        className="w-64 gap-0 p-(--menu-pad)"
       >
         <SidebarAccountPanel
           displayName={displayName}

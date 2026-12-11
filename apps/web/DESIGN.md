@@ -2,14 +2,14 @@
 colors:
   canvas: '#f4f4f4'; sheet: '#fbfbfb'; card: '#ffffff'; popover: '#ffffff'; select: '#f5f6f7'; tile: '#f9f9f9'; hover: 'rgb(105 109 113 / 0.08)'; divider: 'rgb(0 0 0 / 0.07)'; line: 'rgb(0 0 0 / 0.12)'; field: '#8a8b8f'
   ink: '#1f2328'; ink-2: '#5f6165'; ink-3: '#848589'; icon: '#5f6165'; primary: '#0062f6'; on-primary: '#ffffff'; focus: '#0062f6'; link: '#0667d8'; danger: '#c41e2a'
-  attention: '#9a6500'; attention-text: '#855700'; on-attention: '#ffffff'; attention-hover: '#f7ecd2'; count-badge: '#0062f6'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(0 0 0 / 0.08)'; menu-press: 'rgb(0 0 0 / 0.15)'; backdrop: 'rgb(0 0 0 / 0.4)'
+  attention: '#9a6500'; attention-text: '#855700'; on-attention: '#ffffff'; attention-hover: '#f7ecd2'; count-badge: '#0062f6'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(0 0 0 / 0.08)'; menu-press: 'rgb(0 0 0 / 0.15)'; search-field: 'rgb(31 35 60 / 0.1)'; tooltip: '#f2f2f3'; backdrop: 'rgb(0 0 0 / 0.4)'
   running: '#116329'; running-text: '#116329'; running-bar: '#116329'; running-track: '#e5e5e5'; danger-line: '#d98c7d'; pebble-waiting: '#d49a1c'; pebble-review: '#5379a0'
   pebble-working: '#116329'; pebble-idle: '#848589'; pebble-resolved: '#c7c8cb'; tint-working: '#e6effc'; tint-working-soft: '#f2f7fd'; tint-working-ink: '#0667d8'
   tint-wait: '#f3e6c8'; tint-wait-soft: '#f8efdc'; tint-wait-ink: '#6e4900'; tint-quiet: '#ebebec'; tint-quiet-soft: '#ededed'; tint-quiet-ink: '#5f6165'; tint-fail: '#fee9e7'; tint-fail-soft: '#fff3f2'; tint-fail-ink: '#c41e2a'
 colors-dark:
   canvas: '#292c2f'; sheet: '#12161c'; card: '#1e2023'; popover: '#373c41'; select: '#45494d'; tile: '#33363a'; hover: 'rgb(255 255 255 / 0.05)'; divider: 'rgb(255 255 255 / 0.06)'; line: 'rgb(255 255 255 / 0.1)'; field: '#84888d'
   ink: '#e6edf3'; ink-2: '#b7bbc0'; ink-3: '#84888d'; icon: '#b7bbc0'; primary: '#1c63c7'; on-primary: '#ffffff'; focus: '#4cabff'; link: '#4cabff'; danger: '#ffa39c'
-  attention: '#ebb550'; attention-text: '#ebb550'; on-attention: '#1a1404'; attention-hover: '#33290f'; count-badge: '#1c63c7'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(255 255 255 / 0.08)'; menu-press: 'rgb(255 255 255 / 0.15)'; backdrop: 'rgb(0 0 0 / 0.5)'
+  attention: '#ebb550'; attention-text: '#ebb550'; on-attention: '#1a1404'; attention-hover: '#33290f'; count-badge: '#1c63c7'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(255 255 255 / 0.08)'; menu-press: 'rgb(255 255 255 / 0.15)'; search-field: 'rgb(183 187 192 / 0.12)'; tooltip: '#373c41'; backdrop: 'rgb(0 0 0 / 0.5)'
   running: '#3fb950'; running-text: '#3fb950'; running-bar: '#3fb950'; running-track: '#2e3135'; danger-line: '#8c4a3e'; pebble-waiting: '#e0a838'; pebble-review: '#7fa3cc'
   pebble-working: '#3fb950'; pebble-idle: '#84888d'; pebble-resolved: '#424549'; tint-working: '#142134'; tint-working-soft: '#111a29'; tint-working-ink: '#4cabff'
   tint-wait: '#3d3014'; tint-wait-soft: '#2e2510'; tint-wait-ink: '#f2cf86'; tint-quiet: '#2a2e33'; tint-quiet-soft: '#2a2d33'; tint-quiet-ink: '#b7bbc0'; tint-fail: '#2e2125'; tint-fail-soft: '#241a1d'; tint-fail-ink: '#ffa39c'
@@ -20,7 +20,7 @@ typography:
 fonts:
   serif: var(--font-source-serif); display: var(--font-display); sans: var(--font-sans); mono: var(--font-mono); reply: var(--font-songti-serif)
 rounded:
-  compact: 6px; tile: 6px; field: 8px; control: 8px; plate: 8px; menu-item: 8px; sheet: 10px; window: 18px; card: 12px; dialog: 12px; menu: 14px; composer: 14px; bubble: 18px; button: 9999px; full: 9999px
+  compact: 6px; tile: 6px; field: 8px; control: 8px; plate: 8px; menu-item: 8px; sheet: 10px; window: 18px; card: 12px; dialog: 12px; menu: 12px; composer: 14px; bubble: 18px; button: 9999px; full: 9999px
 spacing:
   grid: 4px; card-padding: 12px 14px; column-gap: 16px; board-padding: 18px 24px; header-height: 56px; sidebar-width: 240px; sheet-inset: 8px; sheet-gap: 8px; corner-line: 25px; row-height: 32px; row-pitch: 34px; menu-row-height: 32px; dialog-s: 400px; dialog-m: 480px; dialog-l: 640px
 ---

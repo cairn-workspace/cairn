@@ -56,14 +56,14 @@ export function RouteDialog({
       width={size === 'page' ? 'var(--settings-w)' : dialogWidth('m')}
       backdropClassName="settings-sheet-backdrop"
       className={cn(
-        'settings-sheet-panel rounded-(--radius-sheet)! text-foreground shadow-(--e3)!',
+        'settings-sheet-panel rounded-(--radius-sheet)! text-foreground',
         size === 'page' && 'route-page-dialog h-(--settings-h)',
       )}
     >
       <header
         data-testid="route-dialog-head"
         className={cn(
-          'flex h-11 flex-none items-center gap-2 border-b border-border pr-12 pl-4',
+          'flex h-11 flex-none items-center gap-2 pr-12 pl-4',
           size === 'page' && 'desktop-titlebar-head',
         )}
       >

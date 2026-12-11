@@ -310,6 +310,7 @@ export function MachineRowView({
               shortcut="U"
               data-testid="machine-menu-check-updates"
               disabled={!online || machine.id == null || checkRuntimeUpdates.isPending}
+              reason={online ? undefined : t('离线')}
               onClick={checkUpdates}
             >
               {t('检查更新')}

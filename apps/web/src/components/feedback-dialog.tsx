@@ -50,7 +50,7 @@ export function FeedbackDialog({
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={onClose}>
             {t('取消')}
           </Button>
           <Button

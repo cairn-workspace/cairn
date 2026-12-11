@@ -16,7 +16,8 @@ async function settleEnter(page: Page) {
   await page.waitForTimeout(300);
 }
 
-function sampleClose(page: Page, durationMs: number) {
+/** The panel's opacity on every frame for `durationMs`; null once it is gone. */
+function sampleFrames(page: Page, durationMs: number) {
   return page.evaluate(
     ({ sel, ms }) => {
       const out: { t: number; op: number | null }[] = [];
@@ -38,27 +39,26 @@ function sampleClose(page: Page, durationMs: number) {
   );
 }
 
-test('second Ctrl+K close does not flash: exit opacity decreases monotonically', async ({ page }) => {
+test('Ctrl+K opens and closes in one frame: the panel is never part-transparent', async ({ page }) => {
   await page.goto(BOARD);
-  await openPanel(page);
-  await settleEnter(page);
+  await expect(page.getByRole('complementary')).toBeVisible();
 
-  const traceP = sampleClose(page, 700);
+  const openP = sampleFrames(page, 400);
   await page.keyboard.press('Control+k');
-  const trace = await traceP;
+  const opening = await openP;
+  await expect(panel(page)).toBeVisible();
+  const shown = opening.filter((f) => f.op != null);
+  expect(shown.length, 'the panel never appeared').toBeGreaterThan(0);
+  for (const f of shown) expect(f.op, `opening frame at t=${f.t}ms`).toBe(1);
 
+  const closeP = sampleFrames(page, 400);
+  await page.keyboard.press('Control+k');
+  const closing = await closeP;
   await expect(panel(page)).toBeHidden({ timeout: 3000 });
-
-  let floor: number | null = null;
-  for (const f of trace) {
+  for (const f of closing) {
     if (f.op == null) break;
-    if (floor == null && f.op < 0.9) floor = f.op;
-    else if (floor != null) {
-      if (f.op < floor) floor = f.op;
-      expect(f.op, `opacity rose back mid-exit at t=${f.t}ms`).toBeLessThanOrEqual(floor + 0.12);
-    }
+    expect([0, 1], `closing frame at t=${f.t}ms`).toContain(f.op);
   }
-  expect(floor, 'exit animation never started (opacity never dropped)').not.toBeNull();
 });
 
 test('triple click: close→open lands on open with the input focused', async ({ page }) => {

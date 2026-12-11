@@ -27,6 +27,28 @@ test('gallery menu: a submenu opens on its letter and its own letters pick a row
   await expect(menu).toBeHidden();
 });
 
+test('gallery menu: a disabled row is ink-3, says why in place of its key, and its letter does nothing', async ({
+  page,
+}) => {
+  const menu = await openGalleryMenu(page);
+  const run = menu.getByRole('menuitem', { name: /Run now/ });
+  await expect(run).toHaveAttribute('data-disabled', '');
+  await expect(run.locator('[data-slot="menu-reason"]')).toHaveText('Running');
+  await expect(run.getByTestId('menu-key-hint')).toHaveCount(0);
+  const ink = await run.evaluate((el) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--text-faint)';
+    document.documentElement.append(probe);
+    const faint = getComputedStyle(probe).color;
+    probe.remove();
+    return { color: getComputedStyle(el).color, opacity: getComputedStyle(el).opacity, faint };
+  });
+  expect(ink.color).toBe(ink.faint);
+  expect(ink.opacity).toBe('1');
+  await page.keyboard.press('r');
+  await expect(menu).toBeVisible();
+});
+
 test('gallery menu: a letter on a checkbox row toggles it and a radio letter selects it', async ({
   page,
 }) => {

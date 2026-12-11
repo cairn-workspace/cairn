@@ -36,6 +36,16 @@ export function ScheduleRowMenu({
   const running =
     schedule.todo !== null && ['queued', 'planning', 'building'].includes(schedule.todo.phase);
   const queued = enabled && schedule.nextRunAt != null && schedule.nextRunAt <= now;
+  const runBlockedBy =
+    state === 'finished'
+      ? t('已结束')
+      : !enabled
+        ? t('已暂停')
+        : running
+          ? t('正在运行')
+          : queued
+            ? t('排队中')
+            : undefined;
   const guarded = (action: () => void) => () => {
     if (!live) {
       blockDemoWrite();
@@ -100,7 +110,8 @@ export function ScheduleRowMenu({
           <KeyedMenuItem
             shortcut="N"
             data-action="run"
-            disabled={state === 'finished' || !enabled || running || queued}
+            disabled={runBlockedBy !== undefined}
+            reason={runBlockedBy}
             onClick={runNow}
           >
             <Play />
@@ -111,6 +122,7 @@ export function ScheduleRowMenu({
               shortcut="P"
               data-action="toggle"
               disabled={!enabled && schedule.todo?.phase === 'closed'}
+              reason={t('任务已关闭')}
               onClick={setEnabled}
             >
               {enabled ? <Pause /> : <RotateCw />}

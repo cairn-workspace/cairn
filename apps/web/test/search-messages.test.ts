@@ -19,7 +19,6 @@ vi.mock('../src/api/provider.js', () => ({
 
 vi.mock('../src/components/ui/dialog-shell.js', () => ({
   DIALOG_FACE: 'dialog-face',
-  VIEWPORT_POP_ANIM: 'pop-anim',
   DialogShell: ({ open, children }: { open?: boolean; children: ReactNode }) =>
     open ? createElement('div', { 'data-mock-dialog': '' }, children) : null,
 }));

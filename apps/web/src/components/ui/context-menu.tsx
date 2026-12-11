@@ -16,11 +16,7 @@ function ContextMenuContent({ className, ...props }: ContextMenuPrimitive.Popup.
       <ContextMenuPrimitive.Positioner className="isolate z-(--z-dialog) outline-none">
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"
-          className={cn(
-            MENU_SURFACE_CLS,
-            'z-(--z-dialog) min-w-40 origin-(--transform-origin) duration-100 ease-(--ease-out-expo) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
-            className,
-          )}
+          className={cn(MENU_SURFACE_CLS, 'z-(--z-dialog) min-w-40 outline-none', className)}
           {...props}
         />
       </ContextMenuPrimitive.Positioner>

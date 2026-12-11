@@ -14,6 +14,8 @@ import {
 interface MenuKeyProps {
   shortcut?: string | undefined;
   confirms?: boolean | undefined;
+  /** Why the row is disabled (C7); shown at the row's end in place of its key while it is disabled. */
+  reason?: string | undefined;
 }
 
 const MENU_ROLE = '[role="menu"]';
@@ -26,7 +28,17 @@ function keyAttributes(shortcut: string | undefined) {
   };
 }
 
-function MenuKeyHint({ shortcut, confirms }: MenuKeyProps) {
+function MenuKeyHint({ shortcut, confirms, reason }: MenuKeyProps) {
+  if (reason !== undefined) {
+    return (
+      <span
+        data-slot="menu-reason"
+        className="ml-auto max-w-48 truncate pl-3 text-caption text-content-secondary"
+      >
+        {reason}
+      </span>
+    );
+  }
   return (
     <>
       {confirms === true && (
@@ -82,13 +94,18 @@ export function KeyedMenuSubContent(props: ComponentProps<typeof DropdownMenuSub
 export function KeyedMenuItem({
   shortcut,
   confirms,
+  reason,
   children,
   ...props
 }: ComponentProps<typeof DropdownMenuItem> & MenuKeyProps) {
   return (
     <DropdownMenuItem {...keyAttributes(shortcut)} {...props}>
       {children}
-      <MenuKeyHint shortcut={shortcut} confirms={confirms} />
+      <MenuKeyHint
+        shortcut={shortcut}
+        confirms={confirms}
+        reason={props.disabled === true ? reason : undefined}
+      />
     </DropdownMenuItem>
   );
 }

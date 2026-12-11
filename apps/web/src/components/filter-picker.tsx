@@ -25,11 +25,12 @@ interface PickGroup {
 
 export const FILTER_THRESHOLD = 10;
 
+// Rex's search field: a tinted capsule with the glyph in ink and no rule under it (plan D4).
 const FIELD_SHOWN =
-  '-mx-1 -mt-1 mb-1 flex h-10 flex-none items-center gap-2 border-b border-border pr-3 pl-3.5 text-content-secondary pointer-coarse:h-12';
+  'mb-1 flex h-7.5 flex-none items-center gap-2 rounded-(--radius-button) bg-search-field pr-3 pl-2.5 text-content-secondary pointer-coarse:h-11';
 
 const COARSE_SHOWN =
-  'pointer-coarse:-mx-1 pointer-coarse:-mt-1 pointer-coarse:mb-1 pointer-coarse:flex pointer-coarse:h-12 pointer-coarse:flex-none pointer-coarse:items-center pointer-coarse:gap-2 pointer-coarse:border-b pointer-coarse:border-border pointer-coarse:pr-3 pointer-coarse:pl-3.5 pointer-coarse:text-content-secondary';
+  'pointer-coarse:mb-1 pointer-coarse:flex pointer-coarse:h-11 pointer-coarse:flex-none pointer-coarse:items-center pointer-coarse:gap-2 pointer-coarse:rounded-(--radius-button) pointer-coarse:bg-search-field pointer-coarse:pr-3 pointer-coarse:pl-2.5 pointer-coarse:text-content-secondary';
 
 const fold = (text: string) => text.toLowerCase().replace(/[\s\-_.()（）·/]/g, '');
 
@@ -232,6 +233,7 @@ export function FilterPicker({
         >
           <Combobox.Popup
             data-slot="select-content"
+            data-filter-picker=""
             data-testid={popupTestId}
             aria-label={label}
             className={cn(
@@ -257,7 +259,7 @@ export function FilterPicker({
                     )
               }
             >
-              <SearchIcon aria-hidden className="size-4 flex-none" />
+              <SearchIcon aria-hidden className="size-4 flex-none text-foreground" />
               <Combobox.Input
                 placeholder={placeholder}
                 aria-label={filterLabel ?? t('筛选{noun}', { noun })}
@@ -299,7 +301,7 @@ export function FilterPicker({
                         disabled={option.disabled}
                         data-slot="select-item"
                         className={cn(
-                          'relative flex w-full cursor-default items-center outline-hidden select-none data-disabled:text-content-secondary pointer-coarse:min-h-11',
+                          'relative flex w-full cursor-default items-center outline-hidden select-none pointer-coarse:min-h-11',
                           rowClassName,
                         )}
                       >
@@ -340,7 +342,7 @@ export function FilterPicker({
               <div
                 className={cn(
                   '-mx-1 -mb-1 flex flex-none flex-col gap-1 px-3 py-2 text-caption text-content-secondary',
-                  hasBody && 'mt-1 border-t border-border',
+                  hasBody && 'mt-1 border-t border-border-subtle',
                 )}
               >
                 {footer}
@@ -348,7 +350,7 @@ export function FilterPicker({
             ) : (
               filterable &&
               (!alwaysFilter || typed !== '') && (
-                <div className="-mx-1 -mb-1 mt-1 flex h-9 flex-none items-center justify-between gap-2 border-t border-border px-3 text-caption text-content-secondary pointer-coarse:hidden">
+                <div className="-mx-1 -mb-1 mt-1 flex h-9 flex-none items-center justify-between gap-2 border-t border-border-subtle px-3 text-caption text-content-secondary pointer-coarse:hidden">
                   {typed === '' ? (
                     <>
                       <span>{t('输入可筛选')}</span>

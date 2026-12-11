@@ -4,6 +4,11 @@ import { Kbd, KbdGroup } from './ui/kbd.js';
 
 const MOD_LABEL = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 
+/** A modifier chord as one plain label for a row's trailing key hint: `⌘J` on Apple, `Ctrl+J` elsewhere. */
+function modChord(key: string): string {
+  return MOD_LABEL === '⌘' ? `⌘${key}` : `Ctrl+${key}`;
+}
+
 const SHORTCUT_ICONS = {
   enter: CornerDownLeft,
   up: ArrowUp,
@@ -49,4 +54,4 @@ function ShortcutHint({
   );
 }
 
-export { ShortcutHint };
+export { modChord, ShortcutHint };

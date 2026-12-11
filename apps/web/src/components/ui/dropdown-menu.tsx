@@ -43,7 +43,7 @@ function DropdownMenuContent({
           data-slot="dropdown-menu-content"
           className={cn(
             MENU_SURFACE_CLS,
-            'z-(--z-dialog) max-h-(--available-height) w-(--anchor-width) min-w-32 origin-(--transform-origin) overflow-x-hidden overflow-y-auto duration-100 ease-(--ease-out-expo) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-96 data-closed:animate-out data-closed:duration-75 data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-97',
+            'z-(--z-dialog) max-h-(--available-height) w-(--anchor-width) min-w-32 overflow-x-hidden overflow-y-auto outline-none',
             className,
           )}
           {...props}
@@ -93,7 +93,7 @@ function DropdownMenuItem({
       data-variant={variant}
       className={cn(
         MENU_ITEM_CLS,
-        'group/dropdown-menu-item focus:bg-menu-hover data-inset:pl-8.75 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-danger-soft data-disabled:pointer-events-none data-disabled:opacity-50 data-[variant=destructive]:*:[svg]:text-destructive',
+        'group/dropdown-menu-item focus:bg-menu-hover data-inset:pl-8.75 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-danger-soft data-disabled:pointer-events-none data-[variant=destructive]:*:[svg]:text-destructive',
         className,
       )}
       {...props}
@@ -141,10 +141,7 @@ function DropdownMenuSubContent({
   return (
     <DropdownMenuContent
       data-slot="dropdown-menu-sub-content"
-      className={cn(
-        'w-auto min-w-[96px] duration-100 ease-(--ease-out-expo) data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
-        className,
-      )}
+      className={cn('w-auto min-w-[96px]', className)}
       align={align}
       alignOffset={alignOffset}
       side={side}
@@ -169,7 +166,7 @@ function DropdownMenuCheckboxItem({
       data-inset={inset}
       className={cn(
         MENU_ITEM_CLS,
-        'pr-8 focus:bg-menu-hover data-inset:pl-8.75 data-disabled:pointer-events-none data-disabled:opacity-50',
+        'pr-8 focus:bg-menu-hover data-inset:pl-8.75 data-disabled:pointer-events-none',
         className,
       )}
       checked={checked}
@@ -203,7 +200,7 @@ function DropdownMenuRadioItem({
       data-inset={inset}
       className={cn(
         MENU_ITEM_CLS,
-        'pr-8 focus:bg-menu-hover data-inset:pl-8.75 data-disabled:pointer-events-none data-disabled:opacity-50',
+        'pr-8 focus:bg-menu-hover data-inset:pl-8.75 data-disabled:pointer-events-none',
         className,
       )}
       {...props}

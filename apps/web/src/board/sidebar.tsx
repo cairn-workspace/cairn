@@ -1099,7 +1099,7 @@ export function BoardSidebar({
                   align="start"
                   sideOffset={8}
                   data-testid="sidebar-place-menu"
-                  className="w-72 rounded-2xl p-1.5"
+                  className="w-72"
                 >
                   {machines.map((machine) => (
                     <DropdownMenuItem
@@ -1108,7 +1108,7 @@ export function BoardSidebar({
                       onClick={() => {
                         navigate({ pathname: settingsHref('machines'), search: plain });
                       }}
-                      className="h-auto min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2"
+                      className="h-auto min-h-11 cursor-pointer items-center justify-between gap-3 py-1.5"
                     >
                       <span className="flex min-w-0 items-center gap-3">
                         <span className="grid size-8 flex-none place-items-center rounded-lg bg-(--hover-1) text-content-secondary">
@@ -1131,11 +1131,11 @@ export function BoardSidebar({
                       </span>
                     </DropdownMenuItem>
                   ))}
-                  {machines.length > 0 && <DropdownMenuSeparator className="mx-1.5 my-1" />}
+                  {machines.length > 0 && <DropdownMenuSeparator />}
                   <DropdownMenuItem
                     data-testid="sidebar-connect-server"
                     onClick={() => navigate({ pathname: settingsHref('machines'), search: plain })}
-                    className="h-9.5 cursor-pointer items-center gap-3 rounded-xl px-2.5 whitespace-nowrap"
+                    className="h-auto min-h-11 cursor-pointer items-center gap-3 py-1.5 whitespace-nowrap"
                   >
                     <span className="grid size-8 flex-none place-items-center rounded-lg bg-(--hover-1) text-content-secondary">
                       <Plus className="size-4 flex-none text-content-secondary" />

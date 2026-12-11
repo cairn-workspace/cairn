@@ -425,7 +425,7 @@ export function UpstreamModelPicker<Model extends UpstreamOption = UpstreamOptio
           <span className="mr-auto text-ui text-content-secondary tabular-nums">
             {t('已选 {n} 个', { n: draft.length })}
           </span>
-          <Button variant="ghost" className={DIALOG_BUTTON} onClick={onClose}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={onClose}>
             {t('取消')}
           </Button>
           <Button

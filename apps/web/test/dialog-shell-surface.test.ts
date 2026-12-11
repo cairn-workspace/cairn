@@ -67,6 +67,7 @@ import {
   DialogShell,
 } from '../src/components/ui/dialog-shell.js';
 import { I18nProvider } from '../src/i18n/provider.js';
+import { RouteDialog } from '../src/overlay/route-dialog.js';
 import * as remoteAccess from '../src/routes/remote-access-page.js';
 
 function renderWithLocale(locale: 'zh' | 'en', child: ReactNode): string {
@@ -169,6 +170,38 @@ describe('DialogShell paper elevation and 4px-grid breathing padding', () => {
     expect(bareClasses).toContain('bg-dialog-surface');
     expect(bareClasses).toContain('shadow-(--dialog-shadow)');
     expect(bareClasses).not.toContain('bg-popover');
+  });
+
+  it('keeps the route dialog on the same L2 edge with no rule under its header (plan S8, D3)', () => {
+    const html = renderWithLocale(
+      'zh',
+      createElement(RouteDialog, {
+        title: '新建项目',
+        size: 'form',
+        children: createElement('div', null, '内容'),
+      }),
+    );
+    const panelClasses = classListForSlot(html, 'data-slot', 'dialog-content');
+    expect(panelClasses).toContain('shadow-(--dialog-shadow)');
+    expect(panelClasses.some((cls) => cls.includes('--e3'))).toBe(false);
+    const headClasses = classListForSlot(html, 'data-testid', 'route-dialog-head');
+    expect(headClasses.some((cls) => cls.startsWith('border-'))).toBe(false);
+  });
+
+  it('opens the ⌘K viewport in one frame: no enter animation and no exit transition to wait for', () => {
+    const html = renderWithLocale(
+      'zh',
+      createElement(DialogShell, {
+        viewportRoot: true,
+        title: '搜索',
+        onClose: () => {},
+        children: createElement('div', null, '面板'),
+      }),
+    );
+    const rootClasses = classListForSlot(html, 'data-slot', 'dialog-content').join(' ');
+    expect(rootClasses).not.toMatch(/animate-in|fade-in|zoom-in|transition:opacity/);
+    const backdropClasses = classListForSlot(html, 'data-slot', 'dialog-overlay').join(' ');
+    expect(backdropClasses).not.toMatch(/animate-in|fade-in/);
   });
 });
 

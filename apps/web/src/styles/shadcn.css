@@ -44,6 +44,8 @@
   --color-dialog-surface: var(--dialog-surface);
   --color-menu-hover: var(--menu-hover);
   --color-tonal: var(--tonal);
+  --color-search-field: var(--search-field);
+  --color-tooltip: var(--tooltip);
   --color-pebble-waiting: var(--pebble-waiting);
   --color-danger-line: var(--danger-line);
   --radius-sm: 6px;
@@ -154,7 +156,9 @@
   --settings-h: 88dvh;
   --settings-nav-w: 215px;
   --cds-radius-xl: 12px;
-  --radius-popover: 14px;
+  /* Rex's palette and session picker round at about 12pt (corner scans of light|dark/2x/10, 37); with the 8px item
+     and the 4px pad the menu corner is concentric (V33). */
+  --radius-popover: 12px;
   --menu-pad: 4px;
   --focus-width: 2.4px;
   --mask-keep: #ffffff;
@@ -364,6 +368,11 @@
   --raised-hover: rgb(255 255 255 / 0.04);
   --raised-press: rgb(255 255 255 / 0.08);
   --tonal: rgb(255 255 255 / 0.05);
+  /* Rex's search and filter field: a tinted capsule with no edge (palette field #484b53, S8 N1 dE00 2.48); ink-2 at 12%
+     keeps the ink-2 placeholder at 4.57:1 on it (N4). */
+  --search-field: rgb(183 187 192 / 0.12);
+  /* Rex's tooltip is its popover material in dark (#353940 measured, dE00 1.83 to --popover). */
+  --tooltip: var(--popover);
   --tonal-hover: rgb(255 255 255 / 0.02);
   --primary-hover: rgb(0 0 0 / 0.12);
   --primary-press: rgb(0 0 0 / 0.24);
@@ -524,6 +533,11 @@
   --raised-hover: rgb(0 0 0 / 0.04);
   --raised-press: rgb(0 0 0 / 0.08);
   --tonal: rgb(0 0 0 / 0.07);
+  /* Rex's search and filter field: #e9e9ec on the palette, a tinted capsule with no edge; a blue-cast ink at 10% lands on
+     it exactly over the white popover (S8 N1). */
+  --search-field: rgb(31 35 60 / 0.1);
+  /* Rex's light tooltip is a grey material a step below the window (#f2f2f3 measured), not the white popover. */
+  --tooltip: #f2f2f3;
   --tonal-hover: rgb(0 0 0 / 0.04);
   --primary-hover: rgb(0 0 0 / 0.1);
   --primary-press: rgb(0 0 0 / 0.2);

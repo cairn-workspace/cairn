@@ -28,7 +28,7 @@ collapsible.tsx          # Base UI Collapsible (registryDependency of trace.tsx)
 context-menu.tsx         # Base UI ContextMenu in dropdown-menu skin (right click / 500ms touch press)
 dialog-shell.tsx         # shared dialog base (role="dialog", dialog-head/-body/-foot testids)
 dialog.tsx               # pristine registry Dialog primitive
-dropdown-menu.tsx        # anchored menu over --z-dialog ladder; open 100ms --ease-out-expo, instant close
+dropdown-menu.tsx        # anchored menu over --z-dialog ladder; opens and closes in one frame (motion.css)
 empty.tsx                # empty state primitive (composed via components/empty-state.tsx)
 field.tsx                # form row composition (FieldGroup / Field / FieldLabel / FieldError)
 input.tsx                # text input; never bare <input> without deliberate-native

@@ -394,6 +394,11 @@ html.light
   backdrop-filter: none;
 }
 
+/* ⌘K floats over the page without dimming it (Rex palette 12); its backdrop only catches the outside click. */
+[data-slot="dialog-overlay"].search-scrim {
+  background-color: transparent;
+}
+
 [data-slot="dialog-overlay"],
 [data-slot="alert-dialog-overlay"],
 [data-slot="dialog-content"],
@@ -948,6 +953,74 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 )[data-variant="destructive"]:not([data-disabled]):active {
   background-color: var(--danger-soft);
   background-image: linear-gradient(var(--danger-soft), var(--danger-soft));
+}
+
+/* A disabled menu row is a lighter ink on the same surface (Rex 13), never a half-transparent row; its reason (C7)
+   keeps ink-2 so it stays readable. */
+:is(
+  [data-slot="dropdown-menu-item"],
+  [data-slot="dropdown-menu-checkbox-item"],
+  [data-slot="dropdown-menu-radio-item"],
+  [data-slot="dropdown-menu-sub-trigger"],
+  [data-slot="context-menu-item"],
+  [data-slot="select-item"]
+):is([data-disabled], [aria-disabled="true"]) {
+  opacity: 1;
+  color: var(--text-faint);
+}
+
+:where(
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-checkbox-item"],
+    [data-slot="dropdown-menu-radio-item"],
+    [data-slot="dropdown-menu-sub-trigger"],
+    [data-slot="context-menu-item"],
+    [data-slot="select-item"]
+  ):where([data-disabled], [aria-disabled="true"])
+  svg {
+  color: var(--text-faint);
+}
+
+/* The Enter target is the solid accent with white ink (Rex palette 10/12, plan D1): the ⌘K keyboard row and a filter
+   picker's highlighted row. A pointer over a ⌘K row that is not the Enter target takes the 8 % menu tint, and it yields
+   while the keyboard drives the list. The list condition sits in :where() so the hover rule stays at the press rule's
+   specificity and the later press step wins while held. */
+[data-slot="search-row"] {
+  background-color: transparent;
+}
+
+@media (hover: hover) {
+  :where([data-slot="search-list"]:not([data-kbd]))
+    [data-slot="search-row"]:not([data-selected]):hover {
+    background-color: var(--menu-hover);
+  }
+}
+
+[data-slot="search-row"]:not([data-selected]):active {
+  background-color: var(--menu-press);
+}
+
+:is(
+  [data-slot="search-row"][data-selected],
+  [data-filter-picker] [data-slot="select-item"][data-highlighted]
+) {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+:is(
+    [data-slot="search-row"][data-selected],
+    [data-filter-picker] [data-slot="select-item"][data-highlighted]
+  )
+  * {
+  color: inherit;
+}
+
+:is(
+  [data-slot="search-row"][data-selected],
+  [data-filter-picker] [data-slot="select-item"][data-highlighted]
+):active {
+  background-image: linear-gradient(var(--primary-press), var(--primary-press));
 }
 
 @utility grow-pop {

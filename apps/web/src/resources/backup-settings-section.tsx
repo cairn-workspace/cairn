@@ -394,11 +394,15 @@ export function BackupSettingsSection() {
           onClose={() => setConfirmSnapshot(null)}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setConfirmSnapshot(null)}>
+              <Button
+                variant="secondary"
+                className={DIALOG_BUTTON}
+                onClick={() => setConfirmSnapshot(null)}
+              >
                 {t('取消')}
               </Button>
               <Button
-                variant="secondary"
+                variant="destructive"
                 className={DIALOG_BUTTON}
                 disabled={mutations.restore.isPending}
                 data-testid="backup-restore-confirm"

@@ -4,6 +4,7 @@ import {
   EllipsisVertical,
   ExternalLink,
   Folder,
+  Play,
   SquarePen,
   TextSelect,
   Trash2,
@@ -109,8 +110,12 @@ export function MenuSection() {
                 </KeyedMenuSubContent>
               </DropdownMenuSub>
               <KeyedMenuItem shortcut="G" onClick={() => setLast('Open in GitHub')}>
-                <ExternalLink className="size-5.5" />
+                <ExternalLink />
                 Open in GitHub
+              </KeyedMenuItem>
+              <KeyedMenuItem shortcut="R" disabled reason="Running">
+                <Play />
+                Run now
               </KeyedMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />

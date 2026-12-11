@@ -2157,6 +2157,8 @@ export const EN: Record<string, string> = {
   暂停定时: 'Pause schedule',
   恢复定时: 'Resume schedule',
   立即运行: 'Run now',
+  任务已关闭: 'Task closed',
+  先接入模型: 'Connect a model first',
   '定时已暂停。': 'Schedule paused.',
   '定时已恢复。': 'Schedule resumed.',
   '已排上立即运行。': 'Run queued.',

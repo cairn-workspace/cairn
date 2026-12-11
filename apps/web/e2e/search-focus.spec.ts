@@ -68,47 +68,14 @@ test('⌘K focuses the input — direct typing produces results', async ({ page 
   await expect(panel(page).getByText('前往', { exact: true })).toHaveCount(0);
 });
 
-test('a reopen as the exit runs out keeps the input focused', async ({ page }) => {
-  await page.goto(BOARD);
-  await openPanel(page);
-  await expect(input(page)).toBeFocused();
-
-  const reopenedMidExit = await page.evaluate(
-    () =>
-      new Promise<boolean>((resolve) => {
-        const popup = document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
-        if (popup === null) {
-          resolve(false);
-          return;
-        }
-        const tick = () => {
-          const exit = popup.getAnimations()[0];
-          if (exit === undefined) {
-            if (popup.isConnected) requestAnimationFrame(tick);
-            else resolve(false);
-            return;
-          }
-          window.dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }),
-          );
-          exit.finish();
-          resolve(popup.isConnected);
-        };
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        requestAnimationFrame(tick);
-      }),
-  );
-  expect(reopenedMidExit).toBe(true);
-  await expect(input(page)).toBeFocused();
-});
-
-test('scrim clickable to close: clicking the dark area closes the panel', async ({ page }) => {
+test('clicking outside the panel closes it, and the page behind is not dimmed', async ({ page }) => {
   await page.goto(BOARD);
   await openPanel(page);
 
-  // the scrim's own centre sits under the 520×440 panel, so the click goes to
-  // a dark corner: only the scrim paints there (it spans the viewport, so
-  // viewport coordinates are its own — the #949 carrier note above)
+  // ⌘K floats over the page without a scrim (Rex palette): its backdrop spans the viewport only to catch this click,
+  // so a corner far from the panel lands on it (viewport coordinates are its own — the #949 carrier note above)
+  const backdrop = page.locator('[data-slot="dialog-overlay"]');
+  await expect(backdrop).toHaveCSS('background-color', TRANSPARENT);
   await page.mouse.click(20, 20);
   await expect(panel(page)).toBeHidden();
 });
@@ -154,13 +121,7 @@ test('the caret is not clipped where it meets the input edge', async ({ page }) 
   const field = input(page);
   await expect(field).toBeFocused();
 
-  // The panel scales in from `transform-origin: 50% 0`. Until that transition
-  // ends the input sits at scaled coordinates — mid-flight the 16px field
-  // measures 15.55px wide at x 499 — and a clip built from those numbers
-  // lands beside the caret and reads an empty window. A screenshot settles
-  // the panel by itself (Playwright fast-forwards finite transitions); a box
-  // read does not, so wait the transition out before measuring.
-  await expect(panel(page)).toHaveCSS('transform', 'none');
+  // The panel opens in one frame (no scale), so the input's box is final as soon as it has focus.
   const box = (await field.boundingBox())!;
 
   // The clip starts one lane left of the input so the caret column is never
@@ -185,7 +146,7 @@ test('the caret is not clipped where it meets the input edge', async ({ page }) 
   };
   const frames = [await caretHeight(), await caretHeight(), await caretHeight()];
 
-  // Full caret height in this field is 16px == the input's own height.
-  // Measured: 6px with the inherited radius, 16px without it.
-  expect(Math.max(...frames)).toBeGreaterThanOrEqual(box.height - 2);
+  // A whole caret is at least the field's font size tall (16px at the 14px ui size); the clipped caret measured 6px.
+  const fontPx = Number.parseFloat(await field.evaluate((el) => getComputedStyle(el).fontSize));
+  expect(Math.max(...frames)).toBeGreaterThanOrEqual(fontPx);
 });

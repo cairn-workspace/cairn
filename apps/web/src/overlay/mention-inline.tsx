@@ -38,7 +38,7 @@ function InlineKindIcon({ row }: { row: InlineCompletionRow }) {
 }
 
 const INLINE_PANEL_CLS =
-  'mention-inline w-120 max-w-(--anchor-width) max-h-62 overflow-auto rounded-(--radius-popover) bg-popover p-(--menu-pad) shadow-(--shadow-popover) outline-hidden origin-(--transform-origin) duration-100 ease-(--ease-out-expo) data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98';
+  'mention-inline w-120 max-w-(--anchor-width) max-h-62 overflow-auto rounded-(--radius-popover) bg-popover p-(--menu-pad) shadow-(--shadow-popover) outline-hidden';
 
 const INLINE_ROW_CLS =
   'mention-inline-row flex h-7 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-menu-item) border-0 bg-transparent px-2.5 text-left text-ui font-normal text-foreground hover:bg-transparent hover:text-foreground focus:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent';

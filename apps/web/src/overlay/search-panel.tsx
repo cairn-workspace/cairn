@@ -9,15 +9,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import {
-  type CSSProperties,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -29,11 +21,12 @@ import { threadHrefFrom } from '../board/thread-copy.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { useListFlip } from '../components/continuity-motion.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { KeyHint } from '../components/key-hint.js';
 import type { QueryLike } from '../components/query-state.js';
-import { ShortcutHint } from '../components/shortcut-hint.js';
+import { modChord, ShortcutHint } from '../components/shortcut-hint.js';
 import { StatusGlyph } from '../components/status-glyph.js';
 import { Button } from '../components/ui/button.js';
-import { DIALOG_FACE, DialogShell, VIEWPORT_POP_ANIM } from '../components/ui/dialog-shell.js';
+import { DIALOG_FACE, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { useDesktopMenu } from '../desktop-shell.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
@@ -60,27 +53,25 @@ function CoordinatorNavIcon({ className }: { className?: string }) {
   return <BrandGlyph className={className} />;
 }
 
-const NAV_ROWS = [
-  { label: 'Coordinator', Icon: CoordinatorNavIcon, href: '/app' },
+const NAV_ROWS: Array<{
+  label: string;
+  Icon: (props: { className?: string }) => ReactNode;
+  href: string;
+  chord?: string;
+}> = [
+  { label: 'Coordinator', Icon: CoordinatorNavIcon, href: '/app', chord: 'J' },
   { label: '记忆与规则', Icon: BookOpen, href: '/app?memories=1' },
   { label: '定时', Icon: Clock, href: '/app/schedules' },
   { label: '设置', Icon: Settings, href: SETTINGS_HREF },
 ];
 
-export const ROW_BASE =
-  'flex h-8 pointer-coarse:h-11 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-menu-item) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground hover:text-foreground [&>svg]:flex-none [&>svg:not([data-glyph])]:text-content-secondary';
+// Rex's palette rows: 28px on a 28px pitch, 6px in from the panel edge. Hover, press and the keyboard row's solid
+// accent come from the search-row rules in styles/app.css.
+const ROW_BASE =
+  'flex h-7 pointer-coarse:h-11 w-full cursor-pointer items-center justify-start gap-2 rounded-(--radius-menu-item) border-none bg-transparent px-2.5 text-left text-ui font-normal text-foreground [&>svg]:flex-none [&>svg:not([data-glyph])]:text-content-secondary';
 
-export const ROW_LIT = 'bg-(--menu-hover) hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
-
-function rowLitClasses(selected: boolean, kbd: boolean): string {
-  if (selected) return ROW_LIT;
-  if (kbd) return 'hover:bg-transparent dark:hover:bg-transparent';
-  return 'hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
-}
-
-export const GROUP_LABEL = 'px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary';
-export const ROW_END =
-  'ml-auto flex flex-none items-center gap-1.5 pl-3 text-ui text-content-secondary';
+const GROUP_LABEL = 'px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary';
+const ROW_END = 'ml-auto flex flex-none items-center gap-1.5 pl-3 text-ui text-content-secondary';
 
 export interface SearchCommand {
   id: string;
@@ -124,14 +115,12 @@ interface ProjectRowItem {
 function TodoRow({
   todo,
   selected,
-  kbd,
   index,
   onActivate,
   projectName,
 }: {
   todo: TodoRowItem;
   selected: boolean;
-  kbd: boolean;
   index: number;
   onActivate: () => void;
   projectName?: string;
@@ -145,10 +134,10 @@ function TodoRow({
       data-row-kind="todo"
       data-row-index={index}
       data-flip-id={`todo:${todo.id}`}
+      data-slot="search-row"
       data-selected={selected ? '' : undefined}
       onClick={onActivate}
-      style={{ '--row-i': index } as CSSProperties}
-      className={`search-row-enter ${ROW_BASE} ${rowLitClasses(selected, kbd)}`}
+      className={ROW_BASE}
     >
       <StatusGlyph kind={glyph} label={t(PHASE_UI[todo.phase].chip)} className={ink} />
       <span className="min-w-0 truncate">{todo.title}</span>
@@ -167,13 +156,11 @@ function TodoRow({
 function MessageRow({
   message,
   selected,
-  kbd,
   index,
   onActivate,
 }: {
   message: SearchMessageHit;
   selected: boolean;
-  kbd: boolean;
   index: number;
   onActivate: () => void;
 }) {
@@ -185,10 +172,10 @@ function MessageRow({
       data-row-kind="message"
       data-row-index={index}
       data-flip-id={`msg:${message.id}`}
+      data-slot="search-row"
       data-selected={selected ? '' : undefined}
       onClick={onActivate}
-      style={{ '--row-i': index } as CSSProperties}
-      className={`search-row-enter ${ROW_BASE} ${rowLitClasses(selected, kbd)}`}
+      className={ROW_BASE}
     >
       <MessageSquare className="size-4" />
       <span className="min-w-0 truncate">{message.snippet}</span>
@@ -427,11 +414,11 @@ export function SearchPanel({
       open={open}
       onClose={onClose}
       viewportRoot
-      backdropClassName="z-(--z-modal-scrim) duration-200 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+      backdropClassName="search-scrim z-(--z-modal-scrim)"
       zIndex="var(--z-modal)"
     >
       <div
-        className={`search-panel fixed top-36.5 left-1/2 z-(--z-modal) flex max-h-110 w-160 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col overflow-hidden ${DIALOG_FACE} origin-top transition-[opacity,scale] group-data-closed/dlgvp:scale-[0.98] group-data-closed/dlgvp:opacity-0 motion-reduce:transition-none ${VIEWPORT_POP_ANIM}`}
+        className={`search-panel fixed top-36.5 left-1/2 z-(--z-modal) flex max-h-110 w-160 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col overflow-hidden ${DIALOG_FACE}`}
         role="dialog"
         aria-label={t('搜索')}
         onKeyDown={(event) => {
@@ -470,85 +457,90 @@ export function SearchPanel({
             </span>
           </div>
         )}
-        <div className="flex min-h-12 flex-none flex-wrap items-center gap-1.5 border-b border-border px-4 py-2 text-content-secondary">
-          <Search className="size-5 flex-none" />
-          {chips.map((chip, index) => (
-            <QueryChip
-              key={`${chip.raw}-${index}`}
-              chip={chip}
-              problem={chipProblems[index] ?? null}
-              onRemove={() => {
-                onQuery(joinQuery(removeChipAt(chips, index), text));
-                inputRef.current?.focus({ preventScroll: true });
+        <div className="flex-none px-1.5 pt-1.5">
+          <div
+            data-slot="search-field"
+            className="flex min-h-7.5 flex-wrap items-center gap-1.5 rounded-(--radius-button) bg-search-field py-0.5 pr-3 pl-2.5 text-content-secondary pointer-coarse:min-h-11"
+          >
+            <Search aria-hidden className="size-4 flex-none text-foreground" />
+            {chips.map((chip, index) => (
+              <QueryChip
+                key={`${chip.raw}-${index}`}
+                chip={chip}
+                problem={chipProblems[index] ?? null}
+                onRemove={() => {
+                  onQuery(joinQuery(removeChipAt(chips, index), text));
+                  inputRef.current?.focus({ preventScroll: true });
+                }}
+              />
+            ))}
+            <Input
+              ref={attachInput}
+              className="flex-1 min-w-24 h-auto border-none shadow-none ring-0 -ml-0.5 py-0 pr-0 pl-0.5 text-ui md:text-ui pointer-coarse:text-body leading-5 rounded-none bg-transparent dark:bg-transparent text-foreground placeholder:text-content-secondary focus-visible:border-transparent focus-visible:!ring-0 focus-visible:outline-none"
+              value={text}
+              aria-label={t('搜索')}
+              placeholder={t(
+                activeContext != null
+                  ? '输入命令或搜索…'
+                  : chips.length > 0
+                    ? '再加一个筛选或词'
+                    : '搜索任务、项目、消息…',
+              )}
+              onChange={(event) => onQuery(joinQuery(chips, event.target.value))}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Escape' && helpOpen) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setHelpOpen(false);
+                  return;
+                }
+                const lastChip = chips.at(-1);
+                if (event.key === 'Backspace' && text === '' && lastChip !== undefined) {
+                  event.preventDefault();
+                  onQuery(joinQuery(chips.slice(0, -1), lastChip.raw));
+                } else if (event.key === 'Backspace' && query === '' && activeContext != null) {
+                  event.preventDefault();
+                  dropContext();
+                } else if (event.key === 'Tab' && !event.shiftKey) {
+                  const completed = completeTrailingToken(text);
+                  if (completed === null) return;
+                  event.preventDefault();
+                  onQuery(joinQuery(chips, completed));
+                } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  if (actions.length === 0) return;
+                  event.preventDefault();
+                  const step = event.key === 'ArrowDown' ? 1 : -1;
+                  setCursor((prev) =>
+                    prev == null
+                      ? event.key === 'ArrowDown'
+                        ? 0
+                        : actions.length - 1
+                      : (prev + step + actions.length) % actions.length,
+                  );
+                } else if (
+                  event.key === 'Enter' &&
+                  cursor == null &&
+                  endsInFilter(text, Date.now())
+                ) {
+                  event.preventDefault();
+                  onQuery(`${query} `);
+                } else if (event.key === 'Enter' && cursor != null) {
+                  const action = actions[cursor];
+                  if (action == null) return;
+                  event.preventDefault();
+                  action();
+                }
               }}
             />
-          ))}
-          <Input
-            ref={attachInput}
-            className="flex-1 min-w-24 h-auto border-none shadow-none ring-0 -ml-0.5 py-0 pr-0 pl-0.5 text-body md:text-body leading-5 rounded-none bg-transparent dark:bg-transparent text-foreground placeholder:text-content-secondary focus-visible:border-transparent focus-visible:!ring-0 focus-visible:outline-none"
-            value={text}
-            aria-label={t('搜索')}
-            placeholder={t(
-              activeContext != null
-                ? '输入命令或搜索…'
-                : chips.length > 0
-                  ? '再加一个筛选或词'
-                  : '搜索任务、项目、消息…',
-            )}
-            onChange={(event) => onQuery(joinQuery(chips, event.target.value))}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === 'Escape' && helpOpen) {
-                event.preventDefault();
-                event.stopPropagation();
-                setHelpOpen(false);
-                return;
-              }
-              const lastChip = chips.at(-1);
-              if (event.key === 'Backspace' && text === '' && lastChip !== undefined) {
-                event.preventDefault();
-                onQuery(joinQuery(chips.slice(0, -1), lastChip.raw));
-              } else if (event.key === 'Backspace' && query === '' && activeContext != null) {
-                event.preventDefault();
-                dropContext();
-              } else if (event.key === 'Tab' && !event.shiftKey) {
-                const completed = completeTrailingToken(text);
-                if (completed === null) return;
-                event.preventDefault();
-                onQuery(joinQuery(chips, completed));
-              } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                if (actions.length === 0) return;
-                event.preventDefault();
-                const step = event.key === 'ArrowDown' ? 1 : -1;
-                setCursor((prev) =>
-                  prev == null
-                    ? event.key === 'ArrowDown'
-                      ? 0
-                      : actions.length - 1
-                    : (prev + step + actions.length) % actions.length,
-                );
-              } else if (
-                event.key === 'Enter' &&
-                cursor == null &&
-                endsInFilter(text, Date.now())
-              ) {
-                event.preventDefault();
-                onQuery(`${query} `);
-              } else if (event.key === 'Enter' && cursor != null) {
-                const action = actions[cursor];
-                if (action == null) return;
-                event.preventDefault();
-                action();
-              }
-            }}
-          />
+          </div>
         </div>
         <ChipProblems chips={chips} problems={chipProblems} />
         {searchFailed && (
           <div
             role="alert"
             data-testid="search-error"
-            className="flex flex-none items-center gap-3 border-b border-border px-4 py-2.5 text-ui text-content-secondary"
+            className="flex flex-none items-center gap-3 px-4 py-2.5 text-ui text-content-secondary"
           >
             <TriangleAlert aria-hidden="true" className="size-5 flex-none text-destructive" />
             <span className="min-w-0 flex-1">{t('搜索未能完成，下方仅为本地匹配的结果。')}</span>
@@ -583,7 +575,12 @@ export function SearchPanel({
             )}
           </div>
         ) : (
-          <div className="min-h-12 flex-1 overflow-y-auto px-1.5 pt-1 pb-1.5" ref={listRef}>
+          <div
+            data-slot="search-list"
+            data-kbd={kbd ? '' : undefined}
+            className="min-h-12 flex-1 overflow-y-auto px-1.5 pt-1 pb-1.5"
+            ref={listRef}
+          >
             {commands.length > 0 && (
               <>
                 <div className={GROUP_LABEL}>{t('这个任务')}</div>
@@ -592,11 +589,11 @@ export function SearchPanel({
                     variant="ghost"
                     key={command.id}
                     data-row-kind="command"
+                    data-slot="search-row"
                     data-row-index={index}
                     data-flip-id={`cmd:${command.id}`}
                     data-selected={cursor === index ? '' : undefined}
-                    style={{ '--row-i': index } as CSSProperties}
-                    className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === index, kbd)}`}
+                    className={ROW_BASE}
                     onClick={() => runCommand(command)}
                   >
                     {command.icon}
@@ -608,20 +605,25 @@ export function SearchPanel({
             {q === '' ? (
               <>
                 <div className={GROUP_LABEL}>{t('前往')}</div>
-                {NAV_ROWS.map(({ label, Icon, href }, index) => (
+                {NAV_ROWS.map(({ label, Icon, href, chord }, index) => (
                   <Button
                     variant="ghost"
                     key={label}
                     data-row-kind="nav"
+                    data-slot="search-row"
                     data-row-index={base + index}
                     data-flip-id={`nav:${href}`}
                     data-selected={cursor === base + index ? '' : undefined}
-                    style={{ '--row-i': base + index } as CSSProperties}
-                    className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === base + index, kbd)}`}
+                    className={ROW_BASE}
                     onClick={() => go(href)}
                   >
                     <Icon className="size-4" />
                     {t(label)}
+                    {chord !== undefined && (
+                      <KeyHint data-slot="search-shortcut" className="ml-auto pl-3">
+                        {modChord(chord)}
+                      </KeyHint>
+                    )}
                   </Button>
                 ))}
               </>
@@ -635,7 +637,6 @@ export function SearchPanel({
                         key={todo.id}
                         todo={todo}
                         selected={cursor === base + index}
-                        kbd={kbd}
                         index={base + index}
                         onActivate={() => goThread(todo.id)}
                         projectName={
@@ -655,11 +656,11 @@ export function SearchPanel({
                           variant="ghost"
                           key={project.id}
                           data-row-kind="project"
+                          data-slot="search-row"
                           data-row-index={rowIndex}
                           data-flip-id={`proj:${project.id}`}
                           data-selected={cursor === rowIndex ? '' : undefined}
-                          style={{ '--row-i': rowIndex } as CSSProperties}
-                          className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
+                          className={ROW_BASE}
                           onClick={() => go(`/app/project/${project.id}`)}
                         >
                           <ProjectAvatar name={project.name} {...projectMark(project.id)} bare />
@@ -679,7 +680,6 @@ export function SearchPanel({
                           key={message.id}
                           message={message}
                           selected={cursor === rowIndex}
-                          kbd={kbd}
                           index={rowIndex}
                           onActivate={() => goMessage(message)}
                         />
@@ -698,11 +698,11 @@ export function SearchPanel({
                           variant="ghost"
                           key={memory.id}
                           data-row-kind="memory"
+                          data-slot="search-row"
                           data-row-index={rowIndex}
                           data-flip-id={`mem:${memory.id}`}
                           data-selected={cursor === rowIndex ? '' : undefined}
-                          style={{ '--row-i': rowIndex } as CSSProperties}
-                          className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
+                          className={ROW_BASE}
                           onClick={() =>
                             go(`/app?memories=1&memoryId=${encodeURIComponent(memory.id)}`)
                           }
@@ -720,7 +720,7 @@ export function SearchPanel({
                 {navMatches.length > 0 && (
                   <>
                     <div className={GROUP_LABEL}>{t('前往')}</div>
-                    {navMatches.map(({ label, Icon, href }, index) => {
+                    {navMatches.map(({ label, Icon, href, chord }, index) => {
                       const rowIndex =
                         base +
                         todos.length +
@@ -733,15 +733,20 @@ export function SearchPanel({
                           variant="ghost"
                           key={label}
                           data-row-kind="nav"
+                          data-slot="search-row"
                           data-row-index={rowIndex}
                           data-flip-id={`nav:${label}`}
                           data-selected={cursor === rowIndex ? '' : undefined}
-                          style={{ '--row-i': rowIndex } as CSSProperties}
-                          className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
+                          className={ROW_BASE}
                           onClick={() => go(href)}
                         >
                           <Icon className="size-4" />
                           {t(label)}
+                          {chord !== undefined && (
+                            <KeyHint data-slot="search-shortcut" className="ml-auto pl-3">
+                              {modChord(chord)}
+                            </KeyHint>
+                          )}
                         </Button>
                       );
                     })}
@@ -757,7 +762,10 @@ export function SearchPanel({
             className="mx-1.5 mb-1.5 max-h-64 min-h-24 shrink overflow-y-auto shadow-none ring-1 ring-border"
           />
         )}
-        <div className="flex h-9 flex-none items-center gap-4 border-t border-border px-3.5 text-caption text-content-secondary pointer-coarse:h-12">
+        <div
+          data-slot="search-footer"
+          className="flex h-9 flex-none items-center gap-4 border-t border-border-subtle px-3.5 text-caption text-content-secondary pointer-coarse:h-12"
+        >
           <span className="flex items-center gap-1.5 pointer-coarse:hidden">
             <ShortcutHint keys={['up', 'down']} />
             {t('移动')}

@@ -24,7 +24,6 @@ vi.mock('../src/components/ui/dialog-shell.js', () => ({
   DIALOG_BUTTON: 'dialog-btn',
   DIALOG_SUBTITLE_CLS: 'dialog-subtitle',
   DIALOG_TITLE_CLS: 'dialog-title',
-  VIEWPORT_POP_ANIM: 'pop-anim',
   DialogFootRow: ({ children }: { children?: ReactNode }) => createElement('div', null, children),
   dialogWidth: (size: string) => `min(100% - 2rem, var(--dialog-w-${size}))`,
   DialogShell: ({ open, children }: { open?: boolean; children: ReactNode }) =>

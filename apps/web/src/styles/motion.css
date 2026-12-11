@@ -260,13 +260,6 @@
   }
 }
 
-@keyframes search-row-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
 @keyframes artifact-panel-enter {
   from {
     opacity: 0;
@@ -325,19 +318,13 @@
   .pane-stage-enter {
     animation: pane-stage-enter 180ms var(--ease-out-expo) both;
   }
-
-  .search-row-enter {
-    animation: search-row-enter 160ms var(--ease-out-expo) both;
-    animation-delay: calc(min(var(--row-i, 0), 6) * 18ms);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .row-enter,
   .text-swap,
   .artifact-panel-enter,
-  .pane-stage-enter,
-  .search-row-enter {
+  .pane-stage-enter {
     animation: none;
   }
 
@@ -356,24 +343,14 @@
     transition-duration: 0.01ms;
   }
 
-  .search-panel,
   [data-slot="dialog-content"],
-  [data-slot="alert-dialog-content"],
-  [data-slot="dropdown-menu-content"],
-  [data-slot="dropdown-menu-sub-content"],
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-slot="tooltip-content"] {
+  [data-slot="alert-dialog-content"] {
     --tw-enter-scale: 1;
     --tw-exit-scale: 1;
     --tw-enter-translate-x: 0;
     --tw-enter-translate-y: 0;
     --tw-exit-translate-x: 0;
     --tw-exit-translate-y: 0;
-  }
-
-  .search-panel {
-    animation: none;
   }
 }
 
@@ -400,101 +377,26 @@
   animation: side-panel-scrim-in var(--dur-overlay) var(--ease-out-strong);
 }
 
+/* Menus, popovers, Select and filter pickers, tooltips, the @ and slash lists and ⌘K open and close in one frame: no
+   fade, no scale, no slide, and their rows arrive with them (owner's claude.ai rule; Rex's palette opens and closes in
+   one frame, plan S8). Only rows that reorder inside an open surface may move. */
 :is(
   [data-slot="dropdown-menu-content"],
   [data-slot="dropdown-menu-sub-content"],
+  [data-slot="context-menu-content"],
   [data-slot="popover-content"],
   [data-slot="select-content"],
-  [data-slot="tooltip-content"]
+  [data-slot="tooltip-content"],
+  .mention-inline,
+  .search-panel
 ) {
-  transform-origin: var(--transform-origin);
-}
-
-:is(
-  [data-slot="dropdown-menu-content"],
-  [data-slot="dropdown-menu-sub-content"],
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-slot="tooltip-content"]
-):is([data-open], [data-state="delayed-open"]) {
-  animation-duration: 100ms;
-  animation-timing-function: var(--ease-out-expo);
-  --tw-enter-scale: 0.97;
-}
-
-:is(
-  [data-slot="dropdown-menu-content"],
-  [data-slot="dropdown-menu-sub-content"],
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-slot="tooltip-content"]
-)[data-side="bottom"] {
-  --tw-enter-translate-y: -4px;
-}
-
-:is(
-  [data-slot="dropdown-menu-content"],
-  [data-slot="dropdown-menu-sub-content"],
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-slot="tooltip-content"]
-)[data-side="top"] {
-  --tw-enter-translate-y: 4px;
-}
-
-:is(
-  [data-slot="dropdown-menu-content"],
-  [data-slot="dropdown-menu-sub-content"],
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-slot="tooltip-content"]
-):is([data-side="left"], [data-side="inline-start"]) {
-  --tw-enter-translate-x: 4px;
-}
-
-:is(
-  [data-slot="dropdown-menu-content"],
-  [data-slot="dropdown-menu-sub-content"],
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-slot="tooltip-content"]
-):is([data-side="right"], [data-side="inline-end"]) {
-  --tw-enter-translate-x: -4px;
-}
-
-@keyframes select-materialize-in {
-  from {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  [data-slot="select-content"][data-align-trigger="true"][data-open] {
-    animation: select-materialize-in 100ms var(--ease-out-expo) both;
-  }
-}
-
-:is(
-  [data-slot="dropdown-menu-content"],
-  [data-slot="dropdown-menu-sub-content"],
-  [data-slot="popover-content"],
-  [data-slot="select-content"],
-  [data-slot="tooltip-content"]
-)[data-closed] {
   animation: none;
+  transition: none;
 }
 
 :is([data-slot="dialog-content"]:not(.app-drawer), [data-slot="alert-dialog-content"]) {
   --tw-enter-scale: 0.98;
   --tw-exit-scale: 0.99;
-}
-
-.search-panel {
-  --tw-enter-scale: 0.96;
-  --tw-enter-translate-y: -6px;
-  animation-duration: 180ms;
-  animation-timing-function: var(--ease-out-expo);
 }
 
 :is([data-slot="dialog-content"]:not(.app-drawer), [data-slot="alert-dialog-content"])[data-open] {
@@ -579,13 +481,6 @@
   }
 }
 
-@keyframes popover-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.97);
-  }
-}
-
 @keyframes composer-glyph-in {
   from {
     opacity: 0;
@@ -612,10 +507,6 @@
 
   .panel-subpage-pop {
     animation: panel-subpage-pop 160ms var(--ease-out-strong) both;
-  }
-
-  .popover-enter {
-    animation: popover-enter 150ms var(--ease-out-expo) both;
   }
 
   .composer-glyph-in {
@@ -704,7 +595,6 @@
   .panel-subpage-push,
   .panel-subpage-pop,
   .settings-pane-swap,
-  .popover-enter,
   .composer-glyph-in,
   .composer-stop-in,
   .settings-sheet-backdrop,

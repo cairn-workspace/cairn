@@ -86,7 +86,6 @@ describe('continuity motion primitives and 3-8 point wiring', () => {
     expect(motionCss).toContain('.search-panel');
     expect(motionCss).toContain('.artifact-panel-enter');
     expect(motionCss).toContain('[data-slot="disclosure-inner"]');
-    expect(motionCss).toContain('--tw-enter-scale: 0.97');
     expect(motionCss).toContain('--tw-enter-scale: 0.98');
 
     const reducedIdx = motionCss.indexOf('@media (prefers-reduced-motion: reduce)');
@@ -94,9 +93,7 @@ describe('continuity motion primitives and 3-8 point wiring', () => {
     const reducedBlock = motionCss.slice(reducedIdx, motionCss.indexOf('\n@keyframes side-panel-in'));
     expect(reducedBlock).toContain('.artifact-panel-enter');
     expect(reducedBlock).toContain('.pane-stage-enter');
-    expect(reducedBlock).toContain('.search-row-enter');
     expect(reducedBlock).toContain('[data-slot="disclosure-inner"]');
-    expect(reducedBlock).toContain('.search-panel');
 
     expect(segmentedSrc).toContain('computePillStretchTransform');
     expect(tasksSrc).toContain('useListFlip');
@@ -107,7 +104,7 @@ describe('continuity motion primitives and 3-8 point wiring', () => {
     expect(homeCSrc).toContain('useStageEnterTransition');
     expect(homeCSrc.match(/ref=\{stageRef\}/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     expect(disclosureSrc).toContain('data-slot="disclosure-inner"');
-    expect(searchSrc).toContain('search-row-enter');
+    expect(searchSrc).not.toContain('search-row-enter');
     expect(searchSrc).toContain('data-flip-id={`mem:${memory.id}`}');
     expect(searchSrc).toContain('data-flip-id={`nav:${label}`}');
     expect(artifactSrc).toContain('artifact-panel-enter');

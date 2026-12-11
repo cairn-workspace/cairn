@@ -131,24 +131,41 @@ describe('pick 3: a press tints in the same frame and never moves the control (p
   });
 });
 
-describe('pick 4: menu and ⌘K easing is --ease-out-expo at 100ms', () => {
-  test('dropdown menu popups open on the expo curve', () => {
-    const menu = read('components/ui/dropdown-menu.tsx');
-    const easings = menu.match(/duration-100 ease-\(--ease-out-expo\)/g) ?? [];
-    expect(easings.length).toBe(2);
+describe('pick 4: menus, popovers, tooltips and ⌘K open and close in one frame (plan S8)', () => {
+  const OPEN_CLOSE_MOTION = /animate-in|animate-out|fade-in|fade-out|zoom-in|zoom-out|slide-in-from|transition-\[opacity/;
+
+  test('no floating-surface primitive carries an enter or exit animation', () => {
+    for (const rel of [
+      'components/ui/dropdown-menu.tsx',
+      'components/ui/context-menu.tsx',
+      'components/ui/popover.tsx',
+      'components/ui/tooltip.tsx',
+      'overlay/mention-inline.tsx',
+      'overlay/search-panel.tsx',
+    ]) {
+      expect(read(rel), rel).not.toMatch(OPEN_CLOSE_MOTION);
+    }
+    expect(read('components/ui/dialog-shell.tsx')).not.toContain('VIEWPORT_POP_ANIM');
   });
 
-  test('the ⌘K panel animates in and out on the expo curve', () => {
-    const shell = read('components/ui/dialog-shell.tsx');
-    expect(shell).toContain('duration-100 ease-(--ease-out-expo)');
-    const panel = read('overlay/search-panel.tsx');
-    expect(panel).toContain('transition-[opacity,scale]');
-    expect(panel).toContain('VIEWPORT_POP_ANIM');
-  });
-
-  test('a dismissed menu still closes in the same frame', () => {
-    expect(motionCss).toContain('[data-closed]');
-    expect(motionCss).toMatch(/\[data-closed\][^{]*\{[^}]*animation:\s*none/);
+  test('one motion.css rule stills every floating surface, including the pristine Select popup', () => {
+    const rule = /\/\* Menus, popovers[\s\S]*?\*\/\s*:is\(([^)]*)\)\s*\{([^}]*)\}/.exec(motionCss);
+    expect(rule).not.toBeNull();
+    for (const slot of [
+      '[data-slot="dropdown-menu-content"]',
+      '[data-slot="dropdown-menu-sub-content"]',
+      '[data-slot="context-menu-content"]',
+      '[data-slot="popover-content"]',
+      '[data-slot="select-content"]',
+      '[data-slot="tooltip-content"]',
+      '.mention-inline',
+      '.search-panel',
+    ]) {
+      expect(rule?.[1], slot).toContain(slot);
+    }
+    expect(rule?.[2]).toMatch(/animation:\s*none/);
+    expect(rule?.[2]).toMatch(/transition:\s*none/);
+    expect(motionCss).not.toMatch(/search-row-enter|popover-enter|--tw-enter-scale:\s*0\.9[67]/);
   });
 });
 

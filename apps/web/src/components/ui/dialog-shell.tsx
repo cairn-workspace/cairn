@@ -20,16 +20,14 @@ import {
 const SHELL_EXIT_BRIDGE_CLS =
   '[transition:visibility_0s_linear_var(--dur-overlay)] data-[ending-style]:invisible';
 
+// The viewport root (⌘K) opens and closes in one frame, as Rex's palette does: no exit to wait for.
 const VIEWPORT_MECHANISM_CLS =
-  'fixed inset-0 pointer-events-none [&>*]:pointer-events-auto data-[ending-style]:[transition:opacity_0s_linear_var(--dur-fast)] data-[ending-style]:opacity-0';
+  'fixed inset-0 pointer-events-none [&>*]:pointer-events-auto data-[ending-style]:opacity-0';
 
 const DIALOG_LAYER_SEL = '[data-slot="dialog-content"],[data-slot="alert-dialog-content"]';
 
 const FLOATING_LAYER_SEL =
   '[data-slot="popover-content"],[data-slot="select-content"],[data-slot="dropdown-menu-content"],[data-slot="context-menu-content"],[data-slot="combobox-content"]';
-
-export const VIEWPORT_POP_ANIM =
-  'duration-100 ease-(--ease-out-expo) group-data-open/dlgvp:animate-in group-data-open/dlgvp:fade-in-0 group-data-open/dlgvp:zoom-in-98';
 
 export const DIALOG_FACE =
   'rounded-(--edge-radius) bg-dialog-surface shadow-(--dialog-shadow) ring-0';

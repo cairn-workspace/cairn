@@ -260,6 +260,7 @@ export function ComposerSurface({
         <KeyedMenuItem
           shortcut="A"
           disabled={attaching || onAttachment == null || !editable || noModel}
+          reason={noModel ? t('先接入模型') : undefined}
           onClick={openFilePicker}
         >
           <Paperclip className="size-5" />

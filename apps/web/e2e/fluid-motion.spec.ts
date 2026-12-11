@@ -2,26 +2,24 @@ import { expect, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock.js';
 
 const MOTION_OUT_STRONG = 'cubic-bezier(0.23, 1, 0.32, 1)';
-const MOTION_OUT_EXPO = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 test.describe('fluid motion system', () => {
-  test('anchored overlays use --ease-out-expo and dismiss without slow exit animation', async ({
-    page,
-  }) => {
+  test('menus and tooltips appear whole: no enter or exit animation (plan S8)', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/app?scenario=home-c');
+    const motion = (el: Element) => [getComputedStyle(el).animationName, getComputedStyle(el).opacity];
 
     await page.getByTestId('sidebar-search-btn').hover();
     const tooltip = page.locator('[data-slot="tooltip-content"]');
     await expect(tooltip).toBeVisible();
-    const ttTiming = await tooltip.evaluate((el) => getComputedStyle(el).animationTimingFunction);
-    expect(ttTiming).toBe(MOTION_OUT_EXPO);
+    expect(await tooltip.evaluate(motion)).toEqual(['none', '1']);
 
-    await page.keyboard.press('Meta+k');
-    const searchDialog = page.locator('[data-slot="dialog-content"]').first();
-    await expect(searchDialog).toBeVisible();
+    await page.getByTestId('sidebar-place-switcher').click();
+    const menu = page.getByTestId('sidebar-place-menu');
+    await expect(menu).toBeVisible();
+    expect(await menu.evaluate(motion)).toEqual(['none', '1']);
     await page.keyboard.press('Escape');
-    await expect(searchDialog).toHaveCount(0);
+    await expect(menu).toHaveCount(0);
   });
 
   test('centered dialogs open smoothly and settings SegmentedRadio glides cleanly', async ({
