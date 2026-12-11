@@ -3,9 +3,10 @@
 //   node coverage.mjs <inventory dir>
 // Screens come from surfaces.mjs (every Dialog / Sheet / Popover surface and every page route in
 // apps/web/src). A screen is captured when a recipe that covers it has a result in
-// <dir>/results.json without an error and its screenshot is on disk. A screenshot older than a
-// source file that draws it (the screens its recipe covers, and the page its URL opens) shows code
-// that has since changed: it fails as OUTDATED.
+// <dir>/results.json without an error and its screenshot is on disk. Every recipe is shot at each of
+// its variants (all four unless it lists `variants`); a variant without a good shot fails as UNSHOT.
+// A screenshot older than a source file that draws it (the screens its recipe covers, and the page
+// its URL opens) shows code that has since changed: it fails as OUTDATED.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { RECIPES } from './recipes.mjs';
@@ -53,12 +54,22 @@ export function checkCoverage(dir, { src = WEB_SRC, recipes = RECIPES } = {}) {
       outdated.push({ id: shot.id, variant: shot.variant ?? '1440-light', files: newer });
   }
   const uncaptured = recipes.filter((r) => !captured.has(r.id)).map((r) => r.id);
+  const good = new Set(shots.map((r) => `${r.id}@${r.variant ?? '1440-light'}`));
+  const errorOf = new Map(
+    results.filter((r) => r.error !== undefined).map((r) => [`${r.id}@${r.variant ?? '1440-light'}`, r.error]),
+  );
+  const unshot = recipes
+    .filter((r) => captured.has(r.id))
+    .flatMap((r) => (r.variants ?? Object.keys(SUFFIX)).map((variant) => ({ id: r.id, variant })))
+    .filter((v) => !good.has(`${v.id}@${v.variant}`))
+    .map((v) => ({ ...v, error: errorOf.get(`${v.id}@${v.variant}`) ?? 'no capture' }));
   return {
-    ok: missing.length === 0 && stale.length === 0 && outdated.length === 0,
+    ok: missing.length === 0 && stale.length === 0 && outdated.length === 0 && unshot.length === 0,
     screens,
     missing,
     stale,
     outdated,
+    unshot,
     uncaptured,
   };
 }
@@ -75,17 +86,18 @@ function pageRoute(recipe, routes) {
   );
 }
 
-export function printCoverage({ ok, screens, missing, stale, outdated, uncaptured }) {
+export function printCoverage({ ok, screens, missing, stale, outdated, unshot, uncaptured }) {
   console.log(`\ncoverage: ${screens.length - missing.length}/${screens.length} screens captured`);
   for (const s of missing) console.log(`  MISSING  ${s.id}`);
   for (const s of stale) console.log(`  STALE    ${s.recipe} covers ${s.id}, which the code no longer has`);
   for (const o of outdated)
     console.log(`  OUTDATED ${o.id} @ ${o.variant}: older than ${o.files.join(', ')}; capture it again`);
+  for (const u of unshot) console.log(`  UNSHOT   ${u.id} @ ${u.variant}: ${u.error}; reach it at this size`);
   if (uncaptured.length > 0) console.log(`  recipes without a capture: ${uncaptured.join(', ')}`);
   console.log(
     ok
       ? 'coverage OK'
-      : 'coverage FAILED: capture the missing and outdated screens; a "not reached" list is not coverage',
+      : 'coverage FAILED: capture the missing, unshot and outdated screens; a "not reached" list is not coverage',
   );
 }
 

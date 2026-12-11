@@ -16,6 +16,11 @@ const click = async (loc) => {
   await loc.page().waitForTimeout(400);
 };
 
+// Below 640px the sidebar lives behind the top bar's menu button.
+const openSidebar = async (p, { variant }) => {
+  if (variant.width < 500) await click(tid(p, 'narrow-menu'));
+};
+
 // The 2026-12-11 inventory (1440 light): [group, id, name, url, root, steps].
 const FIRST = [
 
@@ -47,7 +52,7 @@ const FIRST = [
   ['抽屉', 'drawer-schedules', '抽屉 · 高级 › 定时', '/app?scenario=r3-93&pane=tasks&tab=scheduled', ASIDE],
   ['抽屉', 'drawer-made', '抽屉 · 高级 › 成果', '/app?scenario=home-c-made-many&pane=made', ASIDE],
   ['抽屉', 'drawer-trace', '抽屉 · 高级 › 运行记录', '/app?scenario=run-trace&pane=trace', ASIDE],
-  ['抽屉', 'artifact-panel', '文件面板', '/app?scenario=01&artifact=att-2.html&artifactName=pricing.html', ASIDE],
+  ['抽屉', 'artifact-panel', '文件面板', '/app?scenario=chief-files-markdown&artifact=team-files/att-release-notes.md&artifactName=release-notes.md', ASIDE],
   ['设置表单', 'add-provider', '添加服务商', '/app/settings/routing?scenario=01', DLG, async (p) => { await click(tid(p, 'routing-add-provider')); }],
   ['设置表单', 'add-provider-custom', '添加服务商 · 自定义端点', '/app/settings/routing?scenario=01', DLG, async (p) => { await click(tid(p, 'routing-add-provider')); await click(p.getByRole('dialog').getByText('自定义端点').first()); }],
   ['设置表单', 'upstream-picker', '从上游选择模型', '/app/settings/routing?scenario=providers-fleet&item=provider%3Aprov-relay', DLG, async (p) => { await click(p.getByRole('button', { name: /从上游选择/ }).first()); }],
@@ -73,8 +78,8 @@ const FIRST = [
   ['确认框', 'confirm-rotate-webhook', '轮换 Webhook 地址', '/app?scenario=r3-93&pane=tasks&tab=scheduled', '[role=alertdialog]', async (p) => { await click(p.locator('[data-slot=schedule-row]').filter({ hasText: '把部署结果同步到看板' }).first()); await click(tid(p, 'schedule-webhook-rotate')); }],
   ['其他对话框', 'cmdk', '⌘K 搜索', '/app?scenario=05', DLG],
   ['其他对话框', 'cmdk-query', '⌘K 搜索 · 有输入', '/app?scenario=05b', DLG],
-  ['其他对话框', 'feedback', '反馈问题', '/app?scenario=home-c', DLG, async (p) => { await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-feedback')); }],
-  ['其他对话框', 'guide', '快捷键与工作台指南', '/app?scenario=home-c', DLG, async (p) => { await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-docs')); }],
+  ['其他对话框', 'feedback', '反馈问题', '/app?scenario=home-c', DLG, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-feedback')); }],
+  ['其他对话框', 'guide', '快捷键与工作台指南', '/app?scenario=home-c', DLG, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-account')); await click(tid(p, 'sidebar-account-docs')); }],
   ['其他对话框', 'code-expand', '代码块展开', '/app?scenario=chief-code', DLG, async (p) => { const blk = p.locator('pre').first(); await blk.hover(); await click(tid(p, 'md-code-expand')); }],
   ['其他对话框', 'rename-task', '重命名任务', '/app?scenario=home-c&pane=tasks', DLG, async (p) => { await click(tid(p, 'task-row-menu-button')); await click(p.getByRole('menuitem', { name: /重命名/ }).first()); }],
   ['其他对话框', 'new-group', '新建分组', `/app?scenario=home-c&project=${P}&chat=1&pane=memory`, DLG, async (p) => { await click(tid(p, 'advanced-row-group')); await click(tid(p, 'advanced-group-new')); }],
@@ -85,11 +90,12 @@ const FIRST = [
   ['选择器', 'schedule-task-picker', '定时 · 任务筛选器', '/app?scenario=home-c&pane=tasks&tab=scheduled', '[role=listbox]', async (p) => { await click(tid(p, 'schedule-new')); await click(p.getByRole('combobox', { name: '任务' })); }],
   ['选择器', 'routing-model-picker', '路由 · 模型选择器', '/app/settings/routing?scenario=routing-settings&tab=routing', '[role=listbox]', async (p) => { await click(p.locator('[data-testid=routing-rule-new-coordinator] .routing-rule-model-select').first()); }],
   ['选择器', 'frequent-add', '常用模型 · 添加', '/app/settings/routing?scenario=routing-settings&tab=routing', '[role=listbox]', async (p) => { await click(tid(p, 'frequent-models-add')); }],
-  ['选择器', 'runner-switcher', '切换执行机菜单', '/app?scenario=sidebar-ref', MENU, async (p) => { await click(tid(p, 'sidebar-place-switcher')); }],
-  ['选择器', 'account-popover', '账号浮层', '/app?scenario=home-c', POP, async (p) => { await click(tid(p, 'sidebar-account')); }],
-  ['选择器', 'project-menu', '侧栏项目 ••• 菜单', '/app?scenario=sidebar-ref', MENU, async (p) => { const row = p.locator('[data-testid^=sidebar-project-row], [data-slot=sidebar-project-row]').first(); await row.hover(); await click(tid(p, 'sidebar-project-menu')); }],
+  ['选择器', 'runner-switcher', '切换执行机菜单', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-place-switcher')); }],
+  ['选择器', 'account-popover', '账号浮层', '/app?scenario=home-c', POP, async (p, ctx) => { await openSidebar(p, ctx); await click(tid(p, 'sidebar-account')); }],
+  ['选择器', 'project-menu', '侧栏项目 ••• 菜单', '/app?scenario=sidebar-ref', MENU, async (p, ctx) => { await openSidebar(p, ctx); const row = p.locator('[data-testid^=sidebar-project-row], [data-slot=sidebar-project-row]').first(); await row.hover(); await click(tid(p, 'sidebar-project-menu')); }],
   ['选择器', 'composer-plus', '输入框 + 菜单', '/app?scenario=home-c', MENU, async (p) => { await click(tid(p, 'composer-plus')); }],
-  ['选择器', 'context-meter', '上下文用量浮层', '/app?scenario=chief-draft', POP, async (p) => { await click(tid(p, 'composer-context-meter')); }],
+  // Below 640px the meter is a line in the + menu (composer-plus), with no popover of its own.
+  ['选择器', 'context-meter', '上下文用量浮层', '/app?scenario=chief-draft', POP, async (p) => { await click(tid(p, 'composer-context-meter')); }, { variants: ['1440-light', '1440-dark'] }],
   // Below 640px the same row opens the model sheet (model-sheet).
   ['选择器', 'model-chip', '模型选择浮层（抽屉 · 高级 › 模型）', '/app?scenario=home-c-models', POP, async (p) => { await openAdvanced(p); await click(p.getByTestId('panel-model-row').locator('button').first()); }, { variants: ['1440-light', '1440-dark'] }],
   ['选择器', 'icon-picker', '图标选择器', `/app?scenario=home-c&project=${P}&chat=1&pane=memory`, POP, async (p) => { await click(p.getByTestId('advanced-list').getByText('图标')); }],
@@ -559,14 +565,14 @@ const LIVE = [
     covers: [S('pages/project-settings-page.tsx', 'ProjectSettingsPage', 'AlertDialogShell')] },
   // A field error fills the field's own line in its row (C34), so these are states of the project settings window.
   { group: '项目', id: 'project-convert-error', name: '项目设置 · 仓库格式不对（转换）', live: 'installed', url: (c) => `/app/project/${c.projectId}/settings`, root: DLG,
-    steps: async (p) => { await repoInput(p).fill('harbor-api'); await click(p.getByRole('dialog').getByRole('button', { name: '转换', exact: true })); await p.getByRole('alert').filter({ hasText: 'owner/repo' }).waitFor(); },
+    steps: async (p) => { await repoInput(p).fill('harbor-api'); await click(p.getByRole('dialog').getByRole('button', { name: '转换', exact: true })); const alert = p.getByRole('alert').filter({ hasText: 'owner/repo' }); await alert.waitFor(); await alert.scrollIntoViewIfNeeded(); },
     covers: [] },
   { group: '项目', id: 'project-repo-error', name: '项目设置 · 仓库格式不对（GitHub 项目）', live: 'installed', url: (c) => `/app/project/${c.githubProjectId}/settings`, root: DLG,
     steps: async (p) => { await repoInput(p).fill('harbor-api'); await repoInput(p).press('Enter'); await p.getByRole('alert').filter({ hasText: 'owner/repo' }).waitFor(); },
     covers: [] },
   { group: '项目', id: 'project-branch-error', name: '项目设置 · 分支读取失败', live: 'installed', url: (c) => `/app/project/${c.projectId}/settings`, root: DLG,
     before: (p) => json(p, '**/api/projects/*/branches', { error: 'git unavailable' }, 500),
-    steps: (p) => p.getByRole('alert').filter({ hasText: '读取失败' }).waitFor({ timeout: 15000 }),
+    steps: async (p) => { const alert = p.getByRole('alert').filter({ hasText: '读取失败' }); await alert.waitFor({ timeout: 15000 }); await alert.scrollIntoViewIfNeeded(); },
     covers: [] },
 
   // Webhook、压缩、令牌门、首次启动
