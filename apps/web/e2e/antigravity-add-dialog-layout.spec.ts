@@ -76,15 +76,13 @@ async function openDelayedDialog(
       ...(opts.machines !== undefined ? { machines: opts.machines } : {}),
     },
     (path, _route, json) => {
-      if (path === '/api/teams') {
-        return json([
-          {
+      if (path === '/api/instance') {
+        return json({ instance: {
             ...TEAM,
             ...(opts.defaultMachineId !== undefined
               ? { defaultMachineId: opts.defaultMachineId }
               : {}),
-          },
-        ]);
+          }, singleUser: true });
       }
       if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
       if (path === '/api/teams/t1/antigravity-subscriptions') return json([]);

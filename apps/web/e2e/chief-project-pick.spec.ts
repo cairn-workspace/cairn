@@ -126,7 +126,7 @@ async function mockLive(page: Page, opts: { projects?: typeof PROJECTS } = {}) {
     const p = new URL(request.url()).pathname;
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (p === '/api/teams') return json([TEAM]);
+    if (p === '/api/instance') return json({ instance: TEAM, singleUser: true });
     if (p === '/api/user/me') return json(USER);
     if (p === '/api/teams/t1/notifications') return json({ unreadThreadIds: [] });
     if (p === '/api/teams/t1/chief/threads' && request.method() === 'POST') {

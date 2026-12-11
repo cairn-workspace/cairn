@@ -181,9 +181,9 @@ test('10. grant-and-return: window focus and picker reopen refetch the repo list
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub' } });
   });
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>
@@ -277,8 +277,8 @@ test('13. repo list error maps to plain C5 copy without leaking raw upstream err
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub' } });
   });
-  await page.route('**/api/teams', (route) =>
-    route.fulfill({ json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }] }),
+  await page.route('**/api/instance', (route) =>
+    route.fulfill({ json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true } }),
   );
   await page.route('**/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),
@@ -311,8 +311,8 @@ test('12. device sign-in: auth button shows a code, completion offers the App in
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub' } });
   });
-  await page.route('**/api/teams', (route) =>
-    route.fulfill({ json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }] }),
+  await page.route('**/api/instance', (route) =>
+    route.fulfill({ json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true } }),
   );
   await page.route('**/api/user/me', (route) =>
     route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } }),

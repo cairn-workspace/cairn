@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../api/auth.js';
-import { useImMutations, useImPairingRequests, useTeams } from '../api/hooks.js';
+import { useImMutations, useImPairingRequests, useInstance } from '../api/hooks.js';
 import { imPlatformLabel } from '../chief/im-channel.js';
 import { Button } from '../components/ui/button.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
@@ -16,8 +16,8 @@ export function ImPairingRequestBanner() {
   const hasFixtureScenario =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('scenario');
   const enabled = !DEMO_MODE && !auth.gateOpen && !hasFixtureScenario;
-  const teamsQ = useTeams(enabled);
-  const teamId = Array.isArray(teamsQ.data) ? teamsQ.data[0]?.id : undefined;
+  const instanceQ = useInstance(enabled);
+  const teamId = instanceQ.data?.instance?.id;
   const imRequestsQ = useImPairingRequests(teamId, enabled);
   const imMutations = useImMutations(teamId);
   const imRequests = imRequestsQ.data?.requests;

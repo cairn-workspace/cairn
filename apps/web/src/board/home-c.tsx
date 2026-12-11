@@ -396,7 +396,7 @@ export function HomeC({
   fixtureProjects,
 }: HomeCProps) {
   const { t } = useI18n();
-  const { user, live, teamId, teamsQuery } = useLiveData();
+  const { user, live, teamId, instanceQuery } = useLiveData();
   const navigate = useNavigate();
   const location = useLocation();
   const composeAt = composeRequest(location.state);
@@ -1144,7 +1144,7 @@ export function HomeC({
   ) : null;
   const load =
     live && teamId === undefined
-      ? teamsQuery?.isError === true
+      ? instanceQuery?.isError === true
         ? 'error'
         : 'loading'
       : surface.load;
@@ -1993,7 +1993,8 @@ export function HomeC({
                 description={t('对话记录已保留，请重试。')}
                 action={{
                   label: t('重试'),
-                  onClick: teamId === undefined ? () => void teamsQuery?.refetch() : surface.retry,
+                  onClick:
+                    teamId === undefined ? () => void instanceQuery?.refetch() : surface.retry,
                 }}
                 className="mt-[12vh]"
               />

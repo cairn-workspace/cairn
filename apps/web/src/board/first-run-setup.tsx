@@ -100,7 +100,7 @@ export function FirstRunFrame() {
 }
 
 export function useFirstRunSetup(options?: { onlyWhenEmpty?: boolean }) {
-  const { live, teamId, teamsQuery } = useLiveData();
+  const { live, teamId, instanceQuery } = useLiveData();
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const needDetails =
     live &&
@@ -119,7 +119,7 @@ export function useFirstRunSetup(options?: { onlyWhenEmpty?: boolean }) {
   );
   const settings = settingsQ.data;
   const failed =
-    teamsQuery?.isError === true ||
+    instanceQuery?.isError === true ||
     projectsQ.isError ||
     (projectsQ.data?.length === 0 &&
       (chiefQ.isError || providersQ.isError || routingQ.isError || settingsQ.isError));

@@ -144,7 +144,7 @@ async function mockLive(page: Page, state: State) {
       const body = request.postDataJSON() as { revision?: number } | null;
       return json({ revision: body?.revision ?? 0 });
     }
-    if (p === '/api/teams') return json([TEAM]);
+    if (p === '/api/instance') return json({ instance: TEAM, singleUser: true });
     if (p === '/api/user/me') return json(USER);
     if (p === '/api/teams/t1/notifications') return json({ unreadThreadIds: [] });
     if (p === '/api/conversations/chief-home/messages' && request.method() === 'POST') {

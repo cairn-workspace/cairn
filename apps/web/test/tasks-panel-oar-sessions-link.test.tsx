@@ -19,7 +19,7 @@ function renderTasksPanel(): string {
     teamId: 'team-1',
     userName: '我',
     user: { displayName: '我', avatarUrl: null },
-    teamsQuery: undefined,
+    instanceQuery: undefined,
   });
   return renderToStaticMarkup(
     createElement(I18nProvider, {

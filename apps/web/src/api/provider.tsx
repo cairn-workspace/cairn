@@ -25,7 +25,7 @@ import { settingsSectionOf } from '../settings/settings-href.js';
 import { BOOTSTRAP_QUERY_KEY, hydrateBootstrapCache, isBootstrapPayload } from './bootstrap.js';
 import { ApiError, api } from './client.js';
 import { useConnectionOutage } from './connection-state.js';
-import { BootstrapGateContext, useMachines, useSession, useTeams } from './hooks.js';
+import { BootstrapGateContext, useInstance, useMachines, useSession } from './hooks.js';
 import { refreshQueriesOnGateClose } from './invalidate.js';
 import { isFixtureMode } from './mode.js';
 import {
@@ -48,7 +48,7 @@ export interface LiveData {
   teamId: string | undefined;
   userName: string;
   user: CurrentUser;
-  teamsQuery: { isError: boolean; isFetching: boolean; refetch: () => unknown } | undefined;
+  instanceQuery: { isError: boolean; isFetching: boolean; refetch: () => unknown } | undefined;
 }
 
 export const LiveDataContext = createContext<LiveData>({
@@ -56,7 +56,7 @@ export const LiveDataContext = createContext<LiveData>({
   teamId: undefined,
   userName: '我',
   user: FIXTURE_USER,
-  teamsQuery: undefined,
+  instanceQuery: undefined,
 });
 
 export function useLiveData(): LiveData {
@@ -147,9 +147,9 @@ export function LiveDataBridge() {
   });
   const bootstrapPending = live && bootstrapQ.isPending;
   const readyAfterBootstrap = live && !bootstrapPending;
-  const teams = useTeams(readyAfterBootstrap);
+  const instance = useInstance(readyAfterBootstrap);
   const session = useSession(readyAfterBootstrap);
-  const teamId = teams.data?.[0]?.id;
+  const teamId = instance.data?.instance?.id;
   const machines = useMachines(teamId, readyAfterBootstrap);
   useTeamStream(teamId, live);
   useClientPresence(teamId, live);
@@ -175,9 +175,9 @@ export function LiveDataBridge() {
             avatarUrl: session.data?.avatarUrl ?? null,
           }
         : FIXTURE_USER,
-      teamsQuery: live ? teams : undefined,
+      instanceQuery: live ? instance : undefined,
     }),
-    [live, teamId, session.data, teams, t],
+    [live, teamId, session.data, instance, t],
   );
   const scenarioId =
     live || !SCENARIOS_ENABLED ? null : new URLSearchParams(search).get(SCENARIO_PARAM);

@@ -10,9 +10,9 @@ test('a secret added from a project defaults to that project and is listed as pr
   await page.route('**/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>

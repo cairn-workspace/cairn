@@ -18,9 +18,9 @@ test('IM: a connected Slack workspace is one row, and deleting it asks first', a
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>
@@ -81,9 +81,9 @@ test.describe('IM InfoTip on touch device at 390px', () => {
         ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
         : route.fallback(),
     );
-    await page.route('**/api/teams', (route) =>
+    await page.route('**/api/instance', (route) =>
       route.fulfill({
-        json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+        json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
       }),
     );
     await page.route('**/api/user/me', (route) =>
@@ -125,9 +125,9 @@ test('IM: im-platforms keeps single heading and InfoTip across loading and error
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>
@@ -159,9 +159,9 @@ test('IM: the Slack connect dialog opens with the App-Level Token field focused'
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>
@@ -200,9 +200,9 @@ test('IM: degraded connections show Reconnect and expired WeChat shows Rescan', 
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>
@@ -273,9 +273,9 @@ test('IM: ready connection menu triggers reconnect and maps lastSendError across
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>
@@ -358,9 +358,9 @@ test('IM pairing banner pops up on /app, enforces arm delay, and fits 390px', as
       ? route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } })
       : route.fallback(),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>

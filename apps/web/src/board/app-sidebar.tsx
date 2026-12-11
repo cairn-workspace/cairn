@@ -5,7 +5,7 @@ import { useApiMutations, useProjects, useSearchResults, useTodos } from '../api
 import { toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
-import { queryPhase, withTeamsFailure } from '../components/query-state.js';
+import { queryPhase, withInstanceFailure } from '../components/query-state.js';
 import { Button } from '../components/ui/button.js';
 import { Dialog, DialogContent, DialogTitle } from '../components/ui/dialog.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
@@ -129,7 +129,7 @@ export function AppSidebar({
   menuTrigger = true,
 }: AppSidebarProps) {
   const { t } = useI18n();
-  const { live, teamId, teamsQuery } = useLiveData();
+  const { live, teamId, instanceQuery } = useLiveData();
   const todosQ = useTodos(teamId, live);
   const mutations = useApiMutations(teamId);
   const navigate = useNavigate();
@@ -162,7 +162,7 @@ export function AppSidebar({
     return applySidebarProjectOrder(mapped, projectOrder);
   }, [live, projectsQ.data, fixture, fixtureEdits, archiveEdits, groupEdits, projectOrder]);
   const projectsPhase = live
-    ? queryPhase(withTeamsFailure(projectsQ, teamsQuery), (projectsQ.data ?? []).length === 0)
+    ? queryPhase(withInstanceFailure(projectsQ, instanceQuery), (projectsQ.data ?? []).length === 0)
     : undefined;
   const search = useSearchState(false, '');
   const searchResults = useSearchResults(search.query, live && search.open, teamId);
@@ -378,7 +378,7 @@ export function AppSidebar({
     projectsState:
       projectsPhase === 'loading' || projectsPhase === 'error' ? projectsPhase : undefined,
     onRetryProjects: () => {
-      if (projectsQ.data === undefined && teamId === undefined) void teamsQuery?.refetch();
+      if (projectsQ.data === undefined && teamId === undefined) void instanceQuery?.refetch();
       else void projectsQ.refetch();
     },
   };

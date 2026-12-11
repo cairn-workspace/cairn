@@ -26,7 +26,7 @@ function renderTrigger(options: { live?: boolean; displayName?: string }) {
                 teamId: 'team_1',
                 userName: options.displayName ?? 'Local Ian',
                 user: { displayName: options.displayName ?? 'Local Ian', avatarUrl: null },
-                teamsQuery: undefined,
+                instanceQuery: undefined,
               },
               children: createElement(SidebarAccount),
             }),

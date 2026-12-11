@@ -3,11 +3,11 @@ import { useSearchParams } from 'react-router';
 import {
   useApiMutations,
   useChief,
+  useInstance,
   useMachines,
   useProjects,
   useSearchResults,
   useTasks,
-  useTeams,
   useTodos,
 } from '../api/hooks.js';
 import { mapMachines, toDisplayTodo } from '../api/mappers.js';
@@ -65,7 +65,7 @@ export function BoardPage() {
   const machinesQ = useMachines(teamId, live);
   const chiefQ = useChief(teamId, live);
   const mutations = useApiMutations(teamId);
-  const teamsQ = useTeams(live);
+  const instanceQ = useInstance(live);
 
   const homeProjectId = searchParams.get('project');
   const liveProject = live ? (projectsQ.data ?? []).find((p) => p.id === homeProjectId) : undefined;
@@ -115,7 +115,7 @@ export function BoardPage() {
   const projectLookup =
     homeProjectId === null || homeProjectName !== null || (!live && fixture.projectNames == null)
       ? 'resolved'
-      : live && teamId === undefined && teamsQ.isError
+      : live && teamId === undefined && instanceQ.isError
         ? 'failed'
         : !live || projectsQ.data !== undefined
           ? 'unknown'
@@ -268,10 +268,10 @@ export function BoardPage() {
               <div data-slot="sheet" className={`${SHEET} flex-col`}>
                 <SheetTitleRow />
                 <ProjectsFailed
-                  retrying={teamsQ.isFetching || projectsQ.isFetching}
+                  retrying={instanceQ.isFetching || projectsQ.isFetching}
                   onRetry={() => {
                     if (teamId === undefined) {
-                      void teamsQ.refetch();
+                      void instanceQ.refetch();
                       return;
                     }
                     void projectsQ.refetch();
@@ -304,7 +304,9 @@ export function BoardPage() {
                 waitNotice={waitNotices.length === 0 ? undefined : waitNotices}
                 machines={machines}
                 coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
-                defaultMachineId={live ? (teamsQ.data?.[0]?.defaultMachineId ?? null) : null}
+                defaultMachineId={
+                  live ? (instanceQ.data?.instance?.defaultMachineId ?? null) : null
+                }
                 machinesQuery={live ? machinesQ : undefined}
                 todosQuery={live ? todosQ : undefined}
                 tasks={tasks}

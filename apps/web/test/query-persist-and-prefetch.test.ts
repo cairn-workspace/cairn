@@ -80,7 +80,7 @@ describe('Slice 3: persisted SWR query cache', () => {
     storage.setItem('cairn.settings-section', 'routing');
     const sourceQc = makeClient();
     sourceQc.setQueryData(['session'], { id: 'user-1', email: 'ian@example.com' });
-    sourceQc.setQueryData(['teams'], [{ id: 'team-1', name: 'Cairn' }]);
+    sourceQc.setQueryData(['instance'], { instance: { id: 'team-1', name: 'Cairn' }, singleUser: true });
     sourceQc.setQueryData(['projects', 'team-1'], [{ id: 'proj-1', name: 'Core' }]);
     sourceQc.setQueryData(['todos', 'team-1'], [{ id: 'todo-1', title: 'Keep speed', latestBuildId: 'b1' }]);
     sourceQc.setQueryData(['chief', 'team-1', null], { running: false });
@@ -116,7 +116,7 @@ describe('Slice 3: persisted SWR query cache', () => {
   test('drops persisted cache when build buster mismatches or TTL expired', () => {
     const storage = createMemoryStorage();
     const sourceQc = makeClient();
-    sourceQc.setQueryData(['teams'], [{ id: 'team-1' }]);
+    sourceQc.setQueryData(['instance'], { instance: { id: 'team-1' }, singleUser: true });
     persistQueryClientNow(sourceQc, { buster: '/assets/index-old.js', storage, now: 10_000 });
 
     const mismatchQc = makeClient();
@@ -127,7 +127,7 @@ describe('Slice 3: persisted SWR query cache', () => {
         now: 11_000,
       }),
     ).toBe(false);
-    expect(mismatchQc.getQueryData(['teams'])).toBeUndefined();
+    expect(mismatchQc.getQueryData(['instance'])).toBeUndefined();
     expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
 
     persistQueryClientNow(sourceQc, { buster: '/assets/index-new.js', storage, now: 10_000 });
@@ -139,7 +139,7 @@ describe('Slice 3: persisted SWR query cache', () => {
         now: 10_000 + PERSIST_MAX_AGE_MS + 1,
       }),
     ).toBe(false);
-    expect(expiredQc.getQueryData(['teams'])).toBeUndefined();
+    expect(expiredQc.getQueryData(['instance'])).toBeUndefined();
     expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
   });
 
@@ -199,7 +199,7 @@ describe('Slice 3: persisted SWR query cache', () => {
       },
     };
     const qc = makeClient();
-    qc.setQueryData(['teams'], [{ id: 'team-1' }]);
+    qc.setQueryData(['instance'], { instance: { id: 'team-1' }, singleUser: true });
     qc.setQueryData(['messages', 'b1', 'pages'], {
       pages: [{ messages: [{ id: 'm1', content: 'giant-message-body' }] }],
       pageParams: [null],
@@ -208,7 +208,7 @@ describe('Slice 3: persisted SWR query cache', () => {
     expect(() => persistQueryClientNow(qc, { buster: 'v1', storage: tightStorage, now: 1_000 })).not.toThrow();
     const freshQc = makeClient();
     expect(hydratePersistedQueryClient(freshQc, { buster: 'v1', storage: tightStorage, now: 1_500 })).toBe(true);
-    expect(freshQc.getQueryData(['teams'])).toEqual([{ id: 'team-1' }]);
+    expect(freshQc.getQueryData(['instance'])).toEqual({ instance: { id: 'team-1' }, singleUser: true });
     expect(freshQc.getQueryData(['messages', 'b1', 'pages'])).toBeUndefined();
 
     clearPersistedQueryCache(freshQc, tightStorage);
@@ -273,7 +273,7 @@ describe('Slice 3: hover/idle prefetch and list-to-detail cache seeding', () => 
             teamId: 'team-1',
             userName: 'Owner',
             user: { displayName: 'Owner', avatarUrl: null },
-            teamsQuery: undefined,
+            instanceQuery: undefined,
           },
           children: createElement(MemoryRouter, {
             children: createElement(I18nProvider, {

@@ -73,7 +73,7 @@ async function setupMock(page: Page, messages: unknown[]) {
     const { pathname } = new URL(route.request().url());
     const json = (data: unknown) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
-    if (pathname === '/api/teams') return json([TEAM]);
+    if (pathname === '/api/instance') return json({ instance: TEAM, singleUser: true });
     if (pathname === '/api/user/me') return json(USER);
     if (pathname === '/api/teams/t1/notifications') return json({ unreadThreadIds: [] });
     if (pathname === '/api/teams/t1/chief') {

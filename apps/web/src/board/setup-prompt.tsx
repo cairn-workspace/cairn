@@ -31,14 +31,14 @@ export interface SetupStep {
 }
 
 export function useSetupStep(): SetupStep | null {
-  const { live, teamId, teamsQuery } = useLiveData();
+  const { live, teamId, instanceQuery } = useLiveData();
   const connected = useConnected();
   const providersQ = useProviders(teamId, live);
   const routingQ = useModelRouting(teamId, live);
   const machinesQ = useMachines(teamId, live);
   const chiefQ = useChief(teamId, live);
   const anyError =
-    teamsQuery?.isError === true ||
+    instanceQuery?.isError === true ||
     providersQ.isError ||
     routingQ.isError ||
     machinesQ.isError ||

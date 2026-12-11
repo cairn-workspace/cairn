@@ -15,7 +15,7 @@ async function stubWorld(
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/teams', (route) => route.fulfill({ json: [TEAM] }));
+  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
   await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
   const project = () => ({
     id: PROJECT_ID,

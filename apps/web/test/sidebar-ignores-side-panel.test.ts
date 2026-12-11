@@ -25,7 +25,7 @@ vi.mock('../src/api/hooks.js', () => ({
   useTodos: () => ({ data: [] }),
 }));
 vi.mock('../src/api/provider.js', () => ({
-  useLiveData: () => ({ live: false, teamId: undefined, teamsQuery: undefined }),
+  useLiveData: () => ({ live: false, teamId: undefined, instanceQuery: undefined }),
 }));
 vi.mock('../src/board/use-tasks-view.js', () => ({
   useTasksView: () => ({ entries: [], questions: [] }),

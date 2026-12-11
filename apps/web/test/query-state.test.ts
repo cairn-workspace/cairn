@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mergeQueries, queryPhase, withTeamsFailure } from '../src/components/query-state.js';
+import { mergeQueries, queryPhase, withInstanceFailure } from '../src/components/query-state.js';
 
 const query = (over: Partial<Parameters<typeof mergeQueries>[0]> = {}) => ({
   isPending: false,
@@ -47,10 +47,10 @@ describe('mergeQueries', () => {
   });
 });
 
-describe('withTeamsFailure', () => {
+describe('withInstanceFailure', () => {
   it('turns a query that is stuck pending behind a failed teams query into an error', () => {
     const teams = { isError: true, isFetching: false, refetch: vi.fn() };
-    const result = withTeamsFailure(query({ isPending: true }), teams);
+    const result = withInstanceFailure(query({ isPending: true }), teams);
     expect(queryPhase(result, true)).toBe('error');
     void result?.refetch();
     expect(teams.refetch).toHaveBeenCalledTimes(1);
@@ -59,6 +59,6 @@ describe('withTeamsFailure', () => {
   it('leaves a settled query alone', () => {
     const teams = { isError: true, isFetching: false, refetch: vi.fn() };
     const settled = query();
-    expect(withTeamsFailure(settled, teams)).toBe(settled);
+    expect(withInstanceFailure(settled, teams)).toBe(settled);
   });
 });

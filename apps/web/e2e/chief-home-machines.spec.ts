@@ -302,8 +302,8 @@ test('the narrow chip names the Coordinator runner and any offline runner', asyn
       ],
     },
     (path, _route, json) => {
-      if (path === '/api/teams') {
-        return json([{ id: 't1', name: '团队', defaultMachineId: 'm-remote' }]);
+      if (path === '/api/instance') {
+        return json({ instance: { id: 't1', name: '团队', defaultMachineId: 'm-remote' }, singleUser: true });
       }
       return undefined;
     },

@@ -142,7 +142,7 @@ function mockLiveApi(page: Page) {
     const url = new URL(route.request().url());
     const p = url.pathname;
     if (p === '/api/auth/stream-ticket') return route.fulfill({ status: 404 });
-    if (p === '/api/teams') return route.fulfill(json([TEAM]));
+    if (p === '/api/instance') return route.fulfill(json({ instance: TEAM, singleUser: true }));
     if (p === '/api/user/me') return route.fulfill(json(USER));
     if (p === '/api/teams/t1/notifications') return route.fulfill(json({ unreadThreadIds: [] }));
     if (p === '/api/teams/t1/chief/threads') return route.fulfill(json(THREADS));

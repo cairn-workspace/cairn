@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { useSearchParams } from 'react-router';
 import { useConnectionOutage } from '../api/connection-state.js';
-import { useTeams } from '../api/hooks.js';
+import { useInstance } from '../api/hooks.js';
 import { formatTokens } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { useConversationUsage, useDailyUsage } from '../api/usage-daily.js';
@@ -682,14 +682,14 @@ export function UsagePage() {
   const fixture = resolveScenario(params);
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = localDay(live ? Date.now() : fixture.now, tz);
-  const teams = useTeams(live);
-  const teamId = teams.isSuccess ? teams.data[0]?.id : undefined;
+  const instance = useInstance(live);
+  const teamId = instance.data?.instance?.id;
   const query = useDailyUsage(teamId, USAGE_FETCH_DAYS, tz, live);
   const conversationQuery = useConversationUsage(teamId, live);
   const conversations =
     (live ? conversationQuery.data : fixture.conversationUsage)?.conversations ?? [];
   const usage = live ? query.data : (fixture.dailyUsage ?? { days: [], models: [], projects: [] });
-  const failed = live && usage === undefined && (teams.isError || query.isError);
+  const failed = live && usage === undefined && (instance.isError || query.isError);
   const wasDisconnectedRef = useRef(false);
   useEffect(() => {
     if (!connected) {
@@ -698,8 +698,8 @@ export function UsagePage() {
     }
     if (!wasDisconnectedRef.current) return;
     wasDisconnectedRef.current = false;
-    if (failed) void (teams.isError ? teams.refetch() : query.refetch());
-  }, [connected, failed, query, teams]);
+    if (failed) void (instance.isError ? instance.refetch() : query.refetch());
+  }, [connected, failed, query, instance]);
 
   return (
     <RouteDialog title={t('用量')} size="page" bleed>
@@ -713,9 +713,9 @@ export function UsagePage() {
             label: t('重试'),
             onClick: () => {
               if (!connected) retryNow();
-              void (teams.isError ? teams.refetch() : query.refetch());
+              void (instance.isError ? instance.refetch() : query.refetch());
             },
-            disabled: teams.isFetching || query.isFetching,
+            disabled: instance.isFetching || query.isFetching,
           }}
           className="h-full"
         />

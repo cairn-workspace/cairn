@@ -91,9 +91,9 @@ test('team failure retries the prerequisite before projects and project failure 
   let projectRequests = 0;
   const requestedTeams: Array<string | null> = [];
   await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
-    if (path === '/api/teams') {
+    if (path === '/api/instance') {
       teamRequests += 1;
-      return teamRequests <= 2 ? json({ error: 'team unavailable' }, 500) : json([TEAM]);
+      return teamRequests <= 2 ? json({ error: 'team unavailable' }, 500) : json({ instance: TEAM, singleUser: true });
     }
     if (path === '/api/projects') {
       projectRequests += 1;

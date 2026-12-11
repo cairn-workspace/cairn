@@ -18,7 +18,12 @@ import type { QueryClient } from '@tanstack/react-query';
 import { BOOTSTRAP_QUERY_KEY } from './bootstrap-key.js';
 import { cliSubscriptionQueryKey } from './cli-subscriptions.js';
 import { FREQUENT_MODELS_KEY } from './frequent-models.js';
-import { projectsQueryKey, tasksQueryKey } from './hooks.js';
+import {
+  INSTANCE_QUERY_KEY,
+  type InstanceEnvelope,
+  projectsQueryKey,
+  tasksQueryKey,
+} from './hooks.js';
 import { MODEL_ROUTING_KEY, type ModelRouting } from './model-routing.js';
 import { ROUTING_SETTINGS_KEY } from './routing-settings.js';
 
@@ -83,7 +88,11 @@ export function hydrateBootstrapCache(
   const opts = { updatedAt };
   const { teamId } = payload;
   qc.setQueryData(['session'], payload.user, opts);
-  qc.setQueryData(['teams'], payload.teams, opts);
+  qc.setQueryData<InstanceEnvelope>(
+    INSTANCE_QUERY_KEY,
+    { instance: payload.teams.find((team) => team.id === teamId) ?? null, singleUser: true },
+    opts,
+  );
   qc.setQueryData(projectsQueryKey(teamId), payload.projects, opts);
   qc.setQueryData(['todos', teamId], payload.todos, opts);
   bootstrapTodosState.set(qc, {

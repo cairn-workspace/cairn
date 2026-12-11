@@ -119,7 +119,7 @@ it.each([false, true].flatMap((metadata) =>
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   vi.spyOn(liveData, 'useLiveData').mockReturnValue({
     live: true, teamId, userName: 'Test user',
-    user: { displayName: 'Test user', avatarUrl: null }, teamsQuery: undefined,
+    user: { displayName: 'Test user', avatarUrl: null }, instanceQuery: undefined,
   });
   for (const key of ['claude-subscriptions', 'devin-subscriptions', 'antigravity-subscriptions']) {
     client.setQueryData([key, teamId], []);

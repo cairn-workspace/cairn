@@ -196,9 +196,9 @@ async function stubStack(page: Page, options: Partial<StubState> = {}): Promise<
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: TEAM, name: 'Studio', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: TEAM, name: 'Studio', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>

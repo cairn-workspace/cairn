@@ -19,7 +19,7 @@ import {
   submitRemoteAntigravityLogin,
 } from '../api/antigravity-subscriptions.js';
 import { ApiError } from '../api/client.js';
-import { useMachines, useTeams } from '../api/hooks.js';
+import { useInstance, useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { UpdateCairnNotice } from '../board/desktop-update.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
@@ -297,7 +297,7 @@ export function AddAntigravitySubscriptionDialog({
   const { t } = useI18n();
   const { live, teamId: liveTeamId } = useLiveData();
   const resolvedTeamId = teamId ?? liveTeamId;
-  const teamsQ = useTeams(live);
+  const instanceQ = useInstance(live);
   const machinesQ = useMachines(resolvedTeamId, live);
   const [label, setLabel] = useState(t('Antigravity 订阅'));
   const [token, setToken] = useState('');
@@ -355,9 +355,7 @@ export function AddAntigravitySubscriptionDialog({
     }
   };
 
-  const defaultMachineId =
-    (teamsQ.data?.find((team) => team.id === resolvedTeamId) ?? teamsQ.data?.[0])
-      ?.defaultMachineId ?? null;
+  const defaultMachineId = instanceQ.data?.instance?.defaultMachineId ?? null;
   const target = defaultRunnerTarget(machinesQ.data, defaultMachineId, local?.runnerId);
 
   const loginActive = login.phase === 'waiting' || login.phase === 'installing';

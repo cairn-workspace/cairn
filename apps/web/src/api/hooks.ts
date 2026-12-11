@@ -143,11 +143,19 @@ function useBootstrapWaiting(): boolean {
   return useContext(BootstrapGateContext);
 }
 
-export const useTeams = (enabled: boolean) => {
+export const INSTANCE_QUERY_KEY = ['instance'] as const;
+
+/** `GET /api/instance`: the server resolves its one workspace; the client never picks from a list. */
+export interface InstanceEnvelope {
+  instance: TeamRecord | null;
+  singleUser: boolean;
+}
+
+export const useInstance = (enabled: boolean) => {
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({
-    queryKey: ['teams'],
-    queryFn: () => unwrapRpc(rpcClient.api.teams.$get()),
+    queryKey: INSTANCE_QUERY_KEY,
+    queryFn: ({ signal }) => api.get<InstanceEnvelope>('/api/instance', signal),
     enabled: enabled && !waitingForBootstrap,
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -1634,7 +1642,7 @@ export function useApiMutations(teamId: string | undefined) {
         ),
       onMutate: (input) => {
         const previous = qc.getQueryData<MachineRecord[]>(['machines', teamId]);
-        const previousTeams = qc.getQueryData<TeamRecord[]>(['teams']);
+        const previousInstance = qc.getQueryData<InstanceEnvelope>(INSTANCE_QUERY_KEY);
         qc.setQueryData<MachineRecord[]>(['machines', teamId], (rows) =>
           (rows ?? []).map((m) => {
             if (m.id !== input.id) return m;
@@ -1642,28 +1650,26 @@ export function useApiMutations(teamId: string | undefined) {
           }),
         );
         if (input.body.isDefault === true) {
-          qc.setQueryData<TeamRecord[]>(['teams'], (teams) =>
-            teams?.map((entry, index) =>
-              (teamId !== undefined ? entry.id === teamId : index === 0)
-                ? { ...entry, defaultMachineId: input.id }
-                : entry,
-            ),
+          qc.setQueryData<InstanceEnvelope>(INSTANCE_QUERY_KEY, (envelope) =>
+            envelope?.instance == null
+              ? envelope
+              : { ...envelope, instance: { ...envelope.instance, defaultMachineId: input.id } },
           );
         }
-        return { previous, previousTeams };
+        return { previous, previousInstance };
       },
       onSuccess: () => {
         invalidateKeys(qc, [
           ['machines', teamId],
           ['routing-settings', teamId],
           ['model-routing', teamId],
-          ['teams'],
+          INSTANCE_QUERY_KEY,
         ]);
       },
       onError: (_error, _input, context) => {
         qc.setQueryData<MachineRecord[]>(['machines', teamId], context?.previous ?? []);
-        if (context?.previousTeams !== undefined) {
-          qc.setQueryData<TeamRecord[]>(['teams'], context.previousTeams);
+        if (context?.previousInstance !== undefined) {
+          qc.setQueryData<InstanceEnvelope>(INSTANCE_QUERY_KEY, context.previousInstance);
         }
       },
     }),
@@ -1675,7 +1681,7 @@ export function useApiMutations(teamId: string | undefined) {
         void qc.invalidateQueries({ queryKey: ['machines', teamId] });
         void qc.invalidateQueries({ queryKey: ['routing-settings', teamId] });
         void qc.invalidateQueries({ queryKey: ['model-routing', teamId] });
-        void qc.invalidateQueries({ queryKey: ['teams'] });
+        void qc.invalidateQueries({ queryKey: INSTANCE_QUERY_KEY });
       },
     }),
     createProject: useMutation({

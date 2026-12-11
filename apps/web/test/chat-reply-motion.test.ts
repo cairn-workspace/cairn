@@ -35,7 +35,7 @@ function renderWithChat(children: ReactNode): string {
           teamId: 'team-1',
           userName: 'ian',
           user: { displayName: 'ian', avatarUrl: null },
-          teamsQuery: undefined,
+          instanceQuery: undefined,
         },
         children: createElement(MemoryRouter, {
           children: createElement(I18nProvider, {

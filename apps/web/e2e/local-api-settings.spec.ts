@@ -27,7 +27,7 @@ test('Account settings exposes Local scripts API toggle and loopback URL without
   await page.route('**/api/auth/clerk/config*', (route) =>
     route.fulfill({ json: { enabled: false, publishableKey: null, issuer: null, authenticated: true, passwordSet: false } }),
   );
-  await page.route('**/api/teams', (route) => route.fulfill({ json: [TEAM] }));
+  await page.route('**/api/instance', (route) => route.fulfill({ json: { instance: TEAM, singleUser: true } }));
   await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
   await page.route('**/api/teams/*/machines', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/server/version', (route) =>

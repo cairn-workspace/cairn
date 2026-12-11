@@ -6,9 +6,9 @@ test('bulk add stores credential-looking names as secret and the rest as env', a
   await page.route('**/api/**', (route) =>
     route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } }),
   );
-  await page.route('**/api/teams', (route) =>
+  await page.route('**/api/instance', (route) =>
     route.fulfill({
-      json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+      json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
     }),
   );
   await page.route('**/api/user/me', (route) =>

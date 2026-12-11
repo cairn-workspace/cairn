@@ -98,7 +98,7 @@ async function mockCoordinatorWithOutage(page: Page) {
       }
       return json({ thread: THREAD, message: row }, 201);
     }
-    if (path === '/api/teams') return json([TEAM]);
+    if (path === '/api/instance') return json({ instance: TEAM, singleUser: true });
     if (path === '/api/projects') return json([PROJECT]);
     if (path === '/api/user/me') return json(USER);
     if (path === '/api/teams/t1/notifications') return json({ unreadThreadIds: [] });

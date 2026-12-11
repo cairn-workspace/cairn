@@ -24,17 +24,17 @@ export function mergeQueries(...queries: QueryLike[]): QueryLike {
   };
 }
 
-export function withTeamsFailure(
+export function withInstanceFailure(
   query: QueryLike | undefined,
-  teamsQuery: { isError: boolean; isFetching: boolean; refetch: () => unknown } | undefined,
+  instanceQuery: { isError: boolean; isFetching: boolean; refetch: () => unknown } | undefined,
 ): QueryLike | undefined {
-  if (query === undefined || teamsQuery === undefined) return query;
-  if (!query.isPending || !teamsQuery.isError) return query;
+  if (query === undefined || instanceQuery === undefined) return query;
+  if (!query.isPending || !instanceQuery.isError) return query;
   return {
     isPending: false,
     isError: true,
-    isFetching: teamsQuery.isFetching,
-    refetch: teamsQuery.refetch,
+    isFetching: instanceQuery.isFetching,
+    refetch: instanceQuery.refetch,
   };
 }
 
@@ -76,9 +76,9 @@ export function QueryBoundary({
   children,
 }: QueryBoundaryProps) {
   const { t } = useI18n();
-  const { teamsQuery } = useLiveData();
+  const { instanceQuery } = useLiveData();
   const { connected, retryNow } = useConnectionOutage();
-  const effective = withTeamsFailure(query, teamsQuery);
+  const effective = withInstanceFailure(query, instanceQuery);
   const phase = queryPhase(effective, isEmpty, errorWins);
   const showSkeleton = useDelayedLoading(phase === 'loading');
   const wasDisconnectedRef = useRef(false);

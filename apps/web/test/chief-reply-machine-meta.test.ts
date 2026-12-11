@@ -23,7 +23,7 @@ function render(children: ReactNode): string {
           teamId: 'team-1',
           userName: 'me',
           user: { displayName: 'me', avatarUrl: null },
-          teamsQuery: undefined,
+          instanceQuery: undefined,
         },
         children: createElement(MemoryRouter, {
           children: createElement(I18nProvider, {

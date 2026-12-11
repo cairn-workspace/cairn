@@ -15,7 +15,7 @@ const DEFAULT_THROTTLE_MS = 400;
 
 const PERSISTABLE_QUERY_ROOTS = new Set([
   'session',
-  'teams',
+  'instance',
   'projects',
   'todos',
   'tasks',

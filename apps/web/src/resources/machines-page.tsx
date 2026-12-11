@@ -1,7 +1,7 @@
 import { Monitor, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useMachines, useTeams } from '../api/hooks.js';
+import { useInstance, useMachines } from '../api/hooks.js';
 import { mapMachines } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -26,9 +26,9 @@ export function MachinesPage() {
   const rawMachines = live
     ? mapMachines(machinesQ.data ?? [])
     : (fixture.resources?.machines ?? []);
-  const teamsQ = useTeams(live);
+  const instanceQ = useInstance(live);
   const defaultMachineId = live
-    ? (teamsQ.data?.[0]?.defaultMachineId ?? null)
+    ? (instanceQ.data?.instance?.defaultMachineId ?? null)
     : (rawMachines.find((machine) => machine.isDefault === true)?.id ?? null);
   const machines = orderMachines(rawMachines, defaultMachineId);
   const [addOpen, setAddOpen] = useState(false);

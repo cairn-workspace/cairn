@@ -167,8 +167,8 @@ test('a failed conversation load shows Retry instead of the greeting, with no co
     if (request.method() !== 'GET') return route.fallback();
     return route.fulfill({ status: 500, json: { error: 'e2e stub: not the surface under test' } });
   });
-  await page.route('**/api/teams', (route) =>
-    route.fulfill({ json: [{ id: TEAM_ID, name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }] }),
+  await page.route('**/api/instance', (route) =>
+    route.fulfill({ json: { instance: { id: TEAM_ID, name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true } }),
   );
   await page.route('**/api/user/me', (route) => route.fulfill({ json: USER }));
   await page.route(`**/api/teams/${TEAM_ID}/notifications`, (route) =>

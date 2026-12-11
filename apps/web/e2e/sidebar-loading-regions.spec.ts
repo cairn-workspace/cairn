@@ -70,9 +70,9 @@ test('results panel shows loaded todos while the schedules query is still pendin
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/stream')) return route.abort();
     if (request.method() !== 'GET') return route.fallback();
-    if (path === '/api/teams')
+    if (path === '/api/instance')
       return route.fulfill({
-        json: [{ id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }],
+        json: { instance: { id: 'team-1', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null }, singleUser: true },
       });
     if (path === '/api/user/me')
       return route.fulfill({ json: { id: 'user-1', displayName: '我', avatarUrl: null } });

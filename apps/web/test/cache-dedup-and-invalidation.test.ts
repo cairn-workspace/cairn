@@ -132,7 +132,7 @@ test('boots via single /api/bootstrap request without duplicate /api/user/me or 
   mockGet.mockImplementation(async (path: string) => {
     if (path.startsWith('/api/bootstrap')) return SAMPLE_BOOTSTRAP;
     if (path === '/api/user/me') return SAMPLE_BOOTSTRAP.user;
-    if (path === '/api/teams') return SAMPLE_BOOTSTRAP.teams;
+    if (path === '/api/instance') return { instance: SAMPLE_BOOTSTRAP.teams[0], singleUser: true };
     return {};
   });
 
@@ -172,7 +172,7 @@ test('boots via single /api/bootstrap request without duplicate /api/user/me or 
   const calledPaths = mockGet.mock.calls.map((c) => String(c[0]));
   expect(calledPaths.some((p) => p.startsWith('/api/bootstrap'))).toBe(true);
   expect(calledPaths.filter((p) => p === '/api/user/me')).toHaveLength(0);
-  expect(calledPaths.filter((p) => p === '/api/teams')).toHaveLength(0);
+  expect(calledPaths.filter((p) => p === '/api/instance')).toHaveLength(0);
   expect(calledPaths.filter((p) => p.includes('/model-sources'))).toHaveLength(0);
   expect(calledPaths.filter((p) => p.includes('/providers'))).toHaveLength(0);
   expect(calledPaths.filter((p) => p.includes('/projects'))).toHaveLength(0);
@@ -289,7 +289,7 @@ test('useFirstRunSetup skips secondary setup queries when onlyWhenEmpty is true 
   mockGet.mockResolvedValue({});
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(['projects', 't1'], SAMPLE_BOOTSTRAP.projects);
-  qc.setQueryData(['teams'], SAMPLE_BOOTSTRAP.teams);
+  qc.setQueryData(['instance'], { instance: SAMPLE_BOOTSTRAP.teams[0], singleUser: true });
 
   function SetupProbe() {
     useFirstRunSetup({ onlyWhenEmpty: true } as never);
@@ -306,7 +306,7 @@ test('useFirstRunSetup skips secondary setup queries when onlyWhenEmpty is true 
           teamId: 't1',
           userName: 'ian',
           user: { displayName: 'ian', avatarUrl: null },
-          teamsQuery: undefined,
+          instanceQuery: undefined,
         },
       },
       createElement(SetupProbe),
