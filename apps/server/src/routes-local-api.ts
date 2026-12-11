@@ -249,6 +249,7 @@ export function createLocalApiApp(
           reposDir: deps.reposDir,
           hub: deps.hub,
           user: deps.user,
+          ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
         },
         {
           proposalId: requestId,

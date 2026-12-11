@@ -30,6 +30,7 @@ import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { listDir } from './services/fs-list.js';
 import { pickFolder } from './services/fs-pick.js';
 import { readBranches, readFiles, toProjectRecord } from './services/git.js';
+import { oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import { createProject, updateProject } from './services/projects.js';
 import { coordinatorProfile } from './services/routing-rules.js';
 import { listTodos } from './services/todos.js';
@@ -241,7 +242,13 @@ export function createProjectRoutes(ctx: AppContext) {
       const deviceId = pairedDeviceIdOf(c);
       return c.json(
         answerProposal(
-          { db: ctx.db, reposDir: ctx.reposDir, hub: ctx.hub, user: ctx.user },
+          {
+            db: ctx.db,
+            reposDir: ctx.reposDir,
+            hub: ctx.hub,
+            user: ctx.user,
+            oarWorkers: () => oarWorkerDispatchOf(ctx),
+          },
           {
             proposalId: c.req.param('id'),
             teamId: ctx.team.id,

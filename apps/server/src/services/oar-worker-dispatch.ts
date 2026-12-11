@@ -3,6 +3,7 @@ import { posix } from 'node:path';
 import {
   type GitIdentity,
   type HarnessRuntime,
+  harnessRuntimeSchema,
   type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineOarWorkerEventSchema,
@@ -11,17 +12,20 @@ import {
   type OarWorkerInputRequest,
   type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
+  PROVIDER_OAUTH_PRESET_IDS,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
   runnerProtocolOf,
   type SecretBox,
   type TodoRecord,
 } from '@cairn/shared';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { machine, project, session, team } from '../db/schema.js';
+import { machine, project, provider, session, team } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForProvider } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -52,6 +56,118 @@ export interface ResolvedWorkerRoute {
   runtime: HarnessRuntime;
   model?: string;
   accountId?: string;
+}
+
+/**
+ * Owner confirmation before a worker falls back to a metered pay-per-token key.
+ * The plan is server-built from the parked session's dispatch metadata and carries
+ * no secret: the key is opened from the provider row when the owner allows it.
+ */
+export const OAR_METERED_DISPATCH_ACTION = 'oar.metered-dispatch';
+
+export const meteredDispatchPlanSchema = z
+  .object({
+    sessionId: z.string().min(1),
+    runtime: harnessRuntimeSchema,
+    provider: z.string().min(1),
+    modelId: z.string().min(1),
+    prompt: z.string().min(1).max(100_000),
+    cwd: z.string().min(1).max(4096).optional(),
+    projectId: z.string().min(1).nullable().optional(),
+  })
+  .strict();
+export type MeteredDispatchPlan = z.infer<typeof meteredDispatchPlanSchema>;
+
+type ProviderCredentialKind = 'subscription' | 'api_key';
+
+/**
+ * Flat-rate OAuth providers (and every non-pi harness) are subscriptions; a DB
+ * provider with an API key is metered. Decision 4A only auto-fails over between
+ * subscriptions, so this is the boundary the dispatch gate keys on.
+ */
+function providerCredentialKind(providerId: string): ProviderCredentialKind {
+  return (PROVIDER_OAUTH_PRESET_IDS as readonly string[]).includes(providerId)
+    ? 'subscription'
+    : 'api_key';
+}
+
+function providerIdOfModel(model: string | undefined): string | undefined {
+  if (model === undefined) return undefined;
+  const slash = model.indexOf('/');
+  return slash > 0 ? model.slice(0, slash) : undefined;
+}
+
+/**
+ * Keys a pi worker may see: every subscription provider (so s48 failover stays
+ * inside flat-rate accounts) plus the provider this dispatch routes to. Other
+ * metered keys stay out of `auth.json`, so pi cannot silently spend them.
+ */
+function allowedPiProviderIds(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  routedProvider: string | undefined,
+): Set<string> {
+  const rows = db
+    .select({ providerId: provider.providerId })
+    .from(provider)
+    .where(eq(provider.teamId, teamId))
+    .all();
+  const allowed = new Set<string>();
+  for (const row of rows) {
+    if (providerCredentialKind(row.providerId) === 'subscription') {
+      allowed.add(row.providerId);
+    }
+  }
+  if (routedProvider !== undefined) allowed.add(routedProvider);
+  return allowed;
+}
+
+interface MeteredFallbackRoute {
+  runtime: HarnessRuntime;
+  provider: string;
+  modelId: string;
+}
+
+/**
+ * The metered fallback for a parked session: another provider serves the same
+ * model id and no other flat-rate subscription does. Returns null when a
+ * subscription is still available (s48 failover owns that) or when nothing
+ * metered can continue the model.
+ */
+export function resolveMeteredFallback(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  input: {
+    runtime: HarnessRuntime;
+    model: string | null | undefined;
+    excludeProvider?: string | undefined;
+  },
+): MeteredFallbackRoute | null {
+  const model = input.model?.trim();
+  if (model === undefined || model === '') return null;
+  const slash = model.indexOf('/');
+  const modelId = input.runtime === 'pi' && slash > 0 ? model.slice(slash + 1) : model;
+  if (modelId === '') return null;
+  const rows = db
+    .select({
+      providerId: provider.providerId,
+      keyed: sql<number>`${provider.apiKeyCipher} is not null`,
+      models: provider.models,
+    })
+    .from(provider)
+    .where(eq(provider.teamId, teamId))
+    .all();
+  const serving = rows.filter(
+    (row) =>
+      row.providerId !== input.excludeProvider && row.models.some((entry) => entry.id === modelId),
+  );
+  if (serving.some((row) => providerCredentialKind(row.providerId) === 'subscription')) return null;
+  const metered = serving.find(
+    (row) => providerCredentialKind(row.providerId) === 'api_key' && row.keyed === 1,
+  );
+  return metered === undefined
+    ? null
+    : { runtime: 'pi', provider: metered.providerId, modelId };
 }
 
 export function resolveWorkerRoute(
@@ -395,10 +511,10 @@ export function buildOarWorkerEvent(
   if (row === undefined) throw notFound(`OAR session ${input.sessionId}`);
   const existingMeta = deps.store.readSessionMetadata(input.sessionId);
   const resolved =
-    existingMeta !== null
-      ? { model: existingMeta.model, accountId: existingMeta.accountId }
-      : 'model' in input || 'accountId' in input
-        ? { model: input.model, accountId: input.accountId }
+    input.model !== undefined || input.accountId !== undefined
+      ? { model: input.model, accountId: input.accountId }
+      : existingMeta !== null
+        ? { model: existingMeta.model, accountId: existingMeta.accountId }
         : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
   const placement = resolveOarWorkerPlacement(deps, {
     sessionId: input.sessionId,
@@ -424,6 +540,11 @@ export function buildOarWorkerEvent(
           box: deps.secretBox,
           ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
           teamId: row.teamId,
+          allowedProviderIds: allowedPiProviderIds(
+            deps.db,
+            row.teamId,
+            providerIdOfModel(resolved.model),
+          ),
         })
       : undefined;
   const env =
@@ -521,6 +642,56 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     status: row.status,
     session: row,
   });
+}
+
+/**
+ * Continue a parked worker on the metered provider the owner just allowed. The
+ * session keeps its id and stream; only the runtime/model, run epoch and runner
+ * change, so the task's history and workspace stay in one place.
+ */
+export function redispatchMeteredWorker(
+  deps: OarWorkerDispatchDeps,
+  plan: MeteredDispatchPlan,
+): { runEpoch: number } {
+  const row = sessionRow(deps.db, plan.sessionId);
+  if (row === undefined || row.teamId !== deps.teamId) {
+    throw notFound(`OAR session ${plan.sessionId}`);
+  }
+  if (row.kind !== 'worker') {
+    throw new HttpError(409, 'Only worker sessions can switch to a metered API key.');
+  }
+  if (row.status !== 'rate_limited') {
+    throw new HttpError(409, `OAR session is ${row.status}.`);
+  }
+  const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
+  const runEpoch = row.runEpoch + 1;
+  const event = buildOarWorkerEvent(deps, {
+    sessionId: row.id,
+    runtime: plan.runtime,
+    prompt: plan.prompt,
+    ...(plan.cwd !== undefined ? { cwd: plan.cwd } : {}),
+    runEpoch,
+    clientMessageId: `oar-metered-${row.id}-${runEpoch}`,
+    projectId: plan.projectId ?? null,
+    model: plan.runtime === 'pi' ? `${plan.provider}/${plan.modelId}` : plan.modelId,
+  });
+  if (!deps.machineHub.sendToMachine(runner.id, event)) {
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  deps.db
+    .update(session)
+    .set({
+      runtime: plan.runtime,
+      status: 'opening',
+      runEpoch,
+      machineId: runner.id,
+      runtimeSessionId: null,
+      closedAt: null,
+      updatedAt: nowMs(),
+    })
+    .where(eq(session.id, row.id))
+    .run();
+  return { runEpoch };
 }
 
 const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [

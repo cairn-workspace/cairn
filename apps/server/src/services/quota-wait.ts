@@ -9,12 +9,22 @@ import { eq, like, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, type QuotaWaitRow, session } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { proposalCardId, proposeAction } from './action-proposals.js';
+import { meteredDispatchCard, oarMeteredDispatchAction } from './action-registry.js';
+import { announceQuestion } from './chief-questions.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { oarLifecycleTargetOf, routeOarLifecycleOutcome } from './oar-control-plane-hooks.js';
+import {
+  oarLifecycleTargetOf,
+  resolveOarTargetThread,
+  routeOarLifecycleOutcome,
+} from './oar-control-plane-hooks.js';
+import type { OarStreamStore } from './oar-stream-store.js';
+import { meteredDispatchPlanSchema, resolveMeteredFallback } from './oar-worker-dispatch.js';
 import type { VapidKeys } from './push.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
+import { localeOfTeam } from './user-locale.js';
 
 export interface QuotaWaitDeps {
   db: Db;
@@ -23,6 +33,8 @@ export interface QuotaWaitDeps {
   machineHub?: MachineWakeHub;
   user: UserRecord;
   vapidKeys?: VapidKeys | null;
+  /** Dispatch metadata is the only place the parked session's model is recorded. */
+  store?: OarStreamStore | undefined;
 }
 
 export const QUOTA_PROBE_BASE_MS = 60_000;
@@ -144,6 +156,58 @@ function markSession(
     .run();
 }
 
+/**
+ * After a subscription hits its quota, ask before the parked worker continues on
+ * a metered key. Only fires when no other flat-rate subscription serves the same
+ * model (s48 keeps failover inside subscriptions); nothing is dispatched here.
+ */
+function proposeMeteredFallback(
+  deps: QuotaWaitDeps,
+  input: { sessionId: string; teamId: string; row: typeof session.$inferSelect },
+): void {
+  if (input.row.kind !== 'worker') return;
+  const metadata = deps.store?.readSessionMetadata(input.sessionId);
+  const prompt = metadata?.prompt?.trim();
+  if (metadata === null || metadata === undefined || prompt === undefined || prompt === '') return;
+  const model = metadata.model ?? null;
+  const fallback = resolveMeteredFallback(deps.db, input.teamId, {
+    runtime: input.row.runtime,
+    model,
+    ...(input.row.runtime === 'pi' && model !== null
+      ? { excludeProvider: model.split('/')[0] }
+      : {}),
+  });
+  if (fallback === null) return;
+  const plan = meteredDispatchPlanSchema.safeParse({
+    sessionId: input.sessionId,
+    runtime: fallback.runtime,
+    provider: fallback.provider,
+    modelId: fallback.modelId,
+    prompt,
+    ...(metadata.cwd !== undefined ? { cwd: metadata.cwd } : {}),
+    ...(metadata.projectId !== undefined ? { projectId: metadata.projectId } : {}),
+  });
+  if (!plan.success) return;
+  const thread = resolveOarTargetThread(
+    { db: deps.db, hub: deps.hub, user: deps.user },
+    { teamId: input.teamId, sessionId: input.sessionId },
+  );
+  const locale = localeOfTeam(deps.db);
+  const proposed = proposeAction(deps.db, {
+    teamId: input.teamId,
+    actionId: oarMeteredDispatchAction.id,
+    targetId: input.sessionId,
+    input: plan.data,
+    threadId: thread.id,
+    scopeProjectId: thread.projectId ?? null,
+    locale,
+    card: meteredDispatchCard(locale, fallback.provider, fallback.modelId),
+  });
+  if (proposed.created) {
+    announceQuestion(deps, thread.id, proposalCardId(proposed.proposalId));
+  }
+}
+
 /** Park one OAR worker behind a provider quota window and notify through presence routing. */
 export function applyOarQuotaWait(
   deps: QuotaWaitDeps,
@@ -202,6 +266,7 @@ export function applyOarQuotaWait(
       'rate_limited',
       now,
     );
+    proposeMeteredFallback(deps, { sessionId: input.sessionId, teamId: input.teamId, row });
   }
   deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
   return { firstAttempt: attempts === 1 };

@@ -146,6 +146,7 @@ function oarControlPlaneDepsOf(ctx: AppContext) {
   return {
     db: ctx.db,
     hub: ctx.hub,
+    store: oarStreamStoreOf(ctx),
     ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
     user: ctx.user,
     ...(ctx.vapidKeys !== undefined ? { vapidKeys: ctx.vapidKeys } : {}),

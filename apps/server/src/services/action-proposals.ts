@@ -20,6 +20,7 @@ import {
   uiText,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
+import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import {
   actionJournal,
@@ -49,6 +50,12 @@ import {
 } from './chief-question-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
+import {
+  meteredDispatchPlanSchema,
+  OAR_METERED_DISPATCH_ACTION,
+  type OarWorkerDispatchDeps,
+  redispatchMeteredWorker,
+} from './oar-worker-dispatch.js';
 import { isPersonDecider } from './person-decider.js';
 import { deleteProject, type ProjectTx } from './projects.js';
 import { deleteTodo } from './todos.js';
@@ -95,6 +102,9 @@ export interface AnswerDeps {
   hub: TeamStreamHub;
   user: UserRecord;
   registry?: readonly ActionEntry[];
+  /** Needed to re-dispatch a worker the owner allowed onto a metered key. */
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
+  logger?: Pick<Logger, 'warn'> | undefined;
 }
 
 function entryOf(deps: AnswerDeps, actionId: string): ActionEntry | undefined {
@@ -527,6 +537,18 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
 }
 
 function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
+  if (row.actionId === OAR_METERED_DISPATCH_ACTION) {
+    const plan = meteredDispatchPlanSchema.parse(JSON.parse(row.inputJson));
+    const current = tx
+      .select({ status: session.status })
+      .from(session)
+      .where(eq(session.id, plan.sessionId))
+      .get();
+    if (current === undefined || current.status !== 'rate_limited') {
+      throw new HttpError(409, `OAR session ${plan.sessionId} is not rate limited`);
+    }
+    return;
+  }
   if (row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION) {
     validateBrowserSecretApproval(tx, row.teamId, JSON.parse(row.inputJson));
     return;
@@ -551,6 +573,10 @@ function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: numb
 export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: ProposalStatus } {
   const now = input.now ?? nowMs();
   const locale: Locale = deps.user.locale ?? 'zh';
+  const pending = proposalById(deps.db, input.proposalId);
+  if (pending?.actionId === OAR_METERED_DISPATCH_ACTION && deps.oarWorkers === undefined) {
+    throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+  }
   const outcome: { status: ProposalStatus; expired: boolean; actionId: string | null } = {
     status: 'pending',
     expired: false,
@@ -632,6 +658,24 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
   if (outcome.expired) throw new HttpError(409, `proposal ${input.proposalId} expired`);
   if (outcome.status === 'executed' && outcome.actionId === 'project.delete') {
     dispatchHostedCleanup(deps.db, deps.reposDir);
+  }
+  if (outcome.status === 'executed' && outcome.actionId === OAR_METERED_DISPATCH_ACTION) {
+    const row = proposalById(deps.db, input.proposalId);
+    const dispatch = deps.oarWorkers;
+    if (row !== undefined && dispatch !== undefined) {
+      try {
+        redispatchMeteredWorker(
+          dispatch(),
+          meteredDispatchPlanSchema.parse(JSON.parse(row.inputJson)),
+        );
+      } catch (error) {
+        // The approval is already durable; a failed runner send must not undo it.
+        deps.logger?.warn(
+          { component: 'action-proposals', event: 'metered_dispatch_failed', err: error },
+          'Approved metered worker dispatch failed',
+        );
+      }
+    }
   }
   return { status: outcome.status };
 }

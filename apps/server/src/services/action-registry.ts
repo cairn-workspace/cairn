@@ -19,6 +19,7 @@ import {
   uiText,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { actionJournal, actionProposal, project, todo } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
@@ -27,6 +28,11 @@ import { proposeAction, settlePendingProposal } from './action-proposals.js';
 import { stopProjectChiefTurns } from './chief-turns.js';
 import type { ConversationStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import {
+  type MeteredDispatchPlan,
+  meteredDispatchPlanSchema,
+  OAR_METERED_DISPATCH_ACTION,
+} from './oar-worker-dispatch.js';
 import { isPersonDecider } from './person-decider.js';
 import { isPersonalSpace } from './project-scope.js';
 import { deleteProject } from './projects.js';
@@ -83,6 +89,42 @@ function cardText(raw: string, max: number): string {
 interface BoundProposal {
   input: unknown;
   card?: AskUserQuestion[];
+}
+
+/**
+ * Confirm-once spend gate for a worker that can only continue on a metered API
+ * key. The plan names the provider, never the key; approval re-dispatches the
+ * parked session and the key is opened from the provider row then.
+ */
+export const oarMeteredDispatchAction: ActionEntry<
+  MeteredDispatchPlan,
+  { sessionId: string; runEpoch: number }
+> = {
+  id: OAR_METERED_DISPATCH_ACTION,
+  inputSchema: meteredDispatchPlanSchema,
+  outputSchema: z
+    .object({ sessionId: z.string().min(1), runEpoch: z.number().int().positive() })
+    .strict(),
+  scope: 'team',
+  class: 'confirm-once',
+  standingGrant: false,
+  inverse: null,
+  surfaces: ['web', 'coordinator'],
+  targetOf: (input) => input.sessionId,
+};
+
+export function meteredDispatchCard(
+  locale: Locale,
+  provider: string,
+  modelId: string,
+): AskUserQuestion[] {
+  return [
+    {
+      header: uiText(locale, 'card.header.approval'),
+      question: uiText(locale, 'card.meteredKey.question', { provider, model: modelId }),
+      options: approvalOptions(locale, ['approve', 'refuse']),
+    },
+  ];
 }
 
 function bindTodoDelete(

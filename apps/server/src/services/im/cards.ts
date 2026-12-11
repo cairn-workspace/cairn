@@ -16,6 +16,7 @@ import {
   proposalIdOfCard,
   publishQuestion,
 } from '../chief-question-store.js';
+import type { OarWorkerDispatchDeps } from '../oar-worker-dispatch.js';
 import { answerForwardedCard } from '../thread-message.js';
 import type { ImSendScope } from './delivery.js';
 import { imCallback } from './formatting.js';
@@ -32,7 +33,10 @@ const PROPOSAL_ENDING_KEYS = {
 } as const satisfies Record<Exclude<ProposalStatus, 'pending'>, ServerTextKey>;
 
 export interface ImCardHandlerDeps {
-  deps: ChiefDeps & { reposDir: string };
+  deps: ChiefDeps & {
+    reposDir: string;
+    oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
+  };
   imLocale(): Locale;
   live: Map<string, ImLiveSession>;
   enqueueSend(connId: string, rawMsg: ImOutboundMessage, scope?: ImSendScope): void;

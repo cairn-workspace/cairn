@@ -62,6 +62,13 @@ export function syncCoordinatorPiAgentDir(args: {
   readonly box?: SecretBox;
   readonly dataDir?: string;
   readonly teamId: string;
+  /**
+   * Provider ids whose metered API keys may be written. Omit to materialize every
+   * DB key (the Coordinator's own configured providers). Worker dispatches pass the
+   * subscription keys plus the one provider the dispatch actually routes to, so a
+   * pi runtime cannot silently fall over to another pay-per-token key.
+   */
+  readonly allowedProviderIds?: ReadonlySet<string>;
 }): Record<string, string> {
   const rows = args.db.select().from(provider).where(eq(provider.teamId, args.teamId)).all();
 
@@ -78,6 +85,8 @@ export function syncCoordinatorPiAgentDir(args: {
   let hasLoopback = false;
   for (const row of rows) {
     if (isLoopbackUrl(row.baseUrl)) hasLoopback = true;
+    const allowed =
+      args.allowedProviderIds === undefined || args.allowedProviderIds.has(row.providerId);
     let apiKey: string | null = null;
     if (args.box) {
       try {
@@ -101,10 +110,10 @@ export function syncCoordinatorPiAgentDir(args: {
       api: row.api,
       authHeader: row.authHeader,
       ...(Object.keys(row.compat).length > 0 ? { compat: row.compat } : {}),
-      ...(apiKey ? { apiKey } : {}),
+      ...(apiKey && allowed ? { apiKey } : {}),
       models,
     };
-    if (apiKey) {
+    if (apiKey && allowed) {
       hostAuth[row.providerId] = { type: 'api_key', key: apiKey };
     }
   }
