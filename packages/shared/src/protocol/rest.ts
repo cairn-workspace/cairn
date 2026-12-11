@@ -48,11 +48,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'GET',
-    path: '/api/server/backup',
-    note: 'backup-status.json next to server.db (#2162)',
-  },
-  {
-    method: 'GET',
     path: '/api/server/deploy',
     note: 'deploy.json next to server.db, written by deploy-self.sh (#2427)',
   },

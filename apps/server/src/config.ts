@@ -477,10 +477,6 @@ export function reposDirOf(config: ServerConfig): string {
   return join(config.dataDir, 'repos');
 }
 
-export function backupStatusPathOf(config: Pick<ServerConfig, 'dbPath'>): string {
-  return join(dirname(config.dbPath), 'backup-status.json');
-}
-
 export function deployRecordPathOf(config: Pick<ServerConfig, 'dbPath'>): string {
   return join(dirname(config.dbPath), 'deploy.json');
 }

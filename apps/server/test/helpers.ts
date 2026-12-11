@@ -173,8 +173,6 @@ export function bootServer(
     mcpDnsLookupFn?: AppContext['mcpDnsLookupFn'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
     oauthRelayFetch?: AppContext['oauthRelayFetch'];
-    backupStatusPath?: string;
-    backupService?: AppContext['backupService'];
     deployRecordPath?: string;
     hostUpdate?: AppContext['hostUpdate'];
     releaseWatcher?: AppContext['releaseWatcher'];
@@ -291,8 +289,6 @@ export function bootServer(
       reposDir,
       attachmentsDir,
       pageThumbnails: createPageThumbnails({ attachmentsDir, capture: opts.capturePage }),
-      ...(opts.backupStatusPath !== undefined ? { backupStatusPath: opts.backupStatusPath } : {}),
-      ...(opts.backupService !== undefined ? { backupService: opts.backupService } : {}),
       ...(opts.deployRecordPath !== undefined ? { deployRecordPath: opts.deployRecordPath } : {}),
       ...(opts.hostUpdate !== undefined ? { hostUpdate: opts.hostUpdate } : {}),
       ...(opts.releaseWatcher !== undefined ? { releaseWatcher: opts.releaseWatcher } : {}),

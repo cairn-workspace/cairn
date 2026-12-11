@@ -1,5 +1,3 @@
-import { Readable } from 'node:stream';
-import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import {
   BROWSER_AUTH_HEADER,
   type ClerkAuthConfigResponse,
@@ -46,12 +44,7 @@ import {
 } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, SESSION_COOKIE, zodJson, zodQuery } from './routes-helpers.js';
-import {
-  BackupImportInvalidError,
-  BackupInProgressError,
-  BackupNotFoundError,
-} from './services/backup-service.js';
-import { readBackupHealth } from './services/backup-status.js';
+
 import { readTeamRoutingSettings } from './services/bootstrap.js';
 import {
   AUTH_COOKIE,
@@ -320,132 +313,6 @@ export function createCoreRoutes(ctx: AppContext) {
         ctx.user.locale = body.locale;
       }
       return c.json(ctx.user);
-    })
-    .get('/api/server/backup', async (c) => {
-      if (ctx.backupService !== undefined) {
-        return c.json(await ctx.backupService.health());
-      }
-      return c.json(readBackupHealth(ctx.backupStatusPath));
-    })
-    .post('/api/server/backup/run', async (c) => {
-      if (ctx.backupService === undefined) {
-        throw new HttpError(503, 'Built-in backup is not enabled on this server.');
-      }
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      try {
-        const snapshot = await ctx.backupService.runBackup('manual');
-        const health = await ctx.backupService.health();
-        return c.json({ snapshot, health });
-      } catch (error) {
-        if (error instanceof BackupInProgressError) {
-          throw new HttpError(409, error.message);
-        }
-        ctx.logger?.warn({ err: error }, 'manual backup failed');
-        throw new HttpError(500, 'Backup failed.');
-      }
-    })
-    .post('/api/server/backup/export', async (c) => {
-      if (ctx.backupService === undefined) {
-        throw new HttpError(503, 'Built-in backup is not enabled on this server.');
-      }
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      try {
-        const exported = await ctx.backupService.exportArchive();
-        return new Response(new Uint8Array(exported.buffer), {
-          status: 200,
-          headers: {
-            'content-type': 'application/gzip',
-            'content-disposition': `attachment; filename="${exported.filename}"`,
-            'cache-control': 'no-store',
-          },
-        });
-      } catch (error) {
-        if (error instanceof BackupInProgressError) {
-          throw new HttpError(409, error.message);
-        }
-        ctx.logger?.warn({ err: error }, 'backup export failed');
-        throw new HttpError(500, 'Backup export failed.');
-      }
-    })
-    .post('/api/server/backup/:id/restore', async (c) => {
-      if (ctx.backupService === undefined) {
-        throw new HttpError(503, 'Built-in backup is not enabled on this server.');
-      }
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      const id = c.req.param('id');
-      try {
-        const result = await ctx.backupService.prepareRestore(id);
-        return c.json(result);
-      } catch (error) {
-        if (error instanceof BackupNotFoundError) {
-          throw new HttpError(404, error.message);
-        }
-        if (error instanceof BackupInProgressError) {
-          throw new HttpError(409, error.message);
-        }
-        ctx.logger?.warn({ err: error, snapshotId: id }, 'backup restore failed');
-        throw new HttpError(500, 'Backup restore failed.');
-      }
-    })
-    .post('/api/server/backup/import', async (c) => {
-      if (ctx.backupService === undefined) {
-        throw new HttpError(503, 'Built-in backup is not enabled on this server.');
-      }
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      let source: Buffer | Readable;
-      const contentType = c.req.header('content-type') ?? '';
-      if (contentType.toLowerCase().startsWith('multipart/form-data')) {
-        const form = await c.req.formData().catch(() => null);
-        const file = form?.get('file');
-        if (file === null || file === undefined || typeof file === 'string') {
-          throw new HttpError(400, 'Missing backup archive file.');
-        }
-        source = Readable.fromWeb(file.stream() as unknown as WebReadableStream<Uint8Array>);
-      } else if (c.req.raw.body !== null) {
-        source = Readable.fromWeb(c.req.raw.body as unknown as WebReadableStream<Uint8Array>);
-      } else {
-        source = Buffer.alloc(0);
-      }
-      const keepHostRaw = c.req.query('keepHost');
-      const pauseRaw = c.req.query('pauseExternalConnectors');
-      const keepHost = keepHostRaw !== '0' && keepHostRaw !== 'false';
-      const pauseExternalConnectors = pauseRaw !== '0' && pauseRaw !== 'false';
-      try {
-        const result = await ctx.backupService.prepareImport(source, {
-          keepHost,
-          pauseExternalConnectors,
-        });
-        return c.json(result);
-      } catch (error) {
-        if (error instanceof BackupImportInvalidError) {
-          throw new HttpError(400, error.message);
-        }
-        if (error instanceof BackupInProgressError) {
-          throw new HttpError(409, error.message);
-        }
-        ctx.logger?.warn({ err: error }, 'backup import failed');
-        throw new HttpError(500, 'Backup import failed.');
-      }
     })
     .get('/api/local-api', (c) => {
       c.header('cache-control', 'no-store');

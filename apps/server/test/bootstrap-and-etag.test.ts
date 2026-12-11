@@ -75,7 +75,6 @@ describe('bootstrap endpoint and ETag conditional requests', () => {
       prs: unknown[];
       notifications: { unreadThreadIds: string[] };
       imPairingRequests: unknown[];
-      backupHealth: unknown;
     };
 
     expect(payload.user.id).toBe(s.user.id);
@@ -100,7 +99,10 @@ describe('bootstrap endpoint and ETag conditional requests', () => {
     expect(Array.isArray(payload.prs)).toBe(true);
     expect(Array.isArray(payload.notifications.unreadThreadIds)).toBe(true);
     expect(Array.isArray(payload.imPairingRequests)).toBe(true);
-    expect(payload.backupHealth).toBeDefined();
+    expect('backupHealth' in payload).toBe(false);
+
+    const backupRes = await s.app.request('/api/server/backup');
+    expect(backupRes.status).toBe(404);
 
     const hit = await s.app.request(`/api/bootstrap?teamId=${s.team.id}`, {
       headers: { 'if-none-match': etag ?? '' },

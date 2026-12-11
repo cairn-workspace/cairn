@@ -13,7 +13,6 @@ import { BUNDLED_FORM } from './bundle-form.js';
 import {
   attachmentsDirOf,
   authStartupRefusal,
-  backupStatusPathOf,
   deployRecordPathOf,
   ensureAccessToken,
   envStr,
@@ -46,8 +45,7 @@ import {
   ownerPasswordStartupRefusal,
   writeLaunchdServerOwner,
 } from './server-owner.js';
-import { createS3BackupStore, loadBackupS3Config } from './services/backup-s3.js';
-import { applyPendingRestoreIfAny, createBackupService } from './services/backup-service.js';
+
 import { browserScreensOf } from './services/browser-screen.js';
 import {
   createStreamTicketBook,
@@ -100,7 +98,7 @@ import {
   SKILL_UPDATE_BACKGROUND_TICK_MS,
   skillImportOptsOf,
 } from './services/skill-import.js';
-import { pathsOverlap, sharedAgentSkillRoots } from './services/skills.js';
+import { sharedAgentSkillRoots } from './services/skills.js';
 import { prepareSkillsHome } from './services/skills-home.js';
 import { drainThenReleaseStreams } from './services/stream-drain.js';
 import { fillSystemAvatar } from './services/system-avatar.js';
@@ -151,21 +149,8 @@ if (!config.authOff && ensureInitialOwnerPassword(config.homeDir) === 'created')
   logger.info(`initialized sign-in password from ${ENV_VARS.password}`);
 }
 
-const managedBackupSkillsDir = sharedAgentSkillRoots().some((root) =>
-  pathsOverlap(config.skillsDir, root),
-)
-  ? undefined
-  : config.skillsDir;
-
 const opened = (() => {
   try {
-    applyPendingRestoreIfAny(
-      config.dataDir,
-      config.dbPath,
-      managedBackupSkillsDir,
-      join(config.homeDir, 'streams'),
-      logger,
-    );
     return openDbWithHandle(config.dbPath);
   } catch (error) {
     logger.fatal(
@@ -175,7 +160,7 @@ const opened = (() => {
     process.exit(1);
   }
 })();
-const { db, sqlite, close } = opened;
+const { db, close } = opened;
 const skillsHome = await prepareSkillsHome({
   db,
   skillsDir: config.skillsDir,
@@ -307,31 +292,6 @@ const pageThumbnails = createPageThumbnails({
   attachmentsDir,
   capture: desktopPort === undefined ? undefined : capturePageOver(desktopPort),
 });
-const backupS3Config = loadBackupS3Config();
-const extraLogSecrets = [
-  backupS3Config?.secretAccessKey ?? '',
-  envStr('CAIRN_BACKUP_ENCRYPTION_KEY') ?? '',
-];
-logSecrets.push(...extraLogSecrets);
-registerSecretValues(extraLogSecrets);
-const backupService =
-  process.env.CAIRN_BACKUP_DISABLED === '1' || config.dbPath === ':memory:'
-    ? undefined
-    : createBackupService({
-        dataDir: config.dataDir,
-        dbPath: config.dbPath,
-        statusPath: backupStatusPathOf(config),
-        skillsDir: managedBackupSkillsDir,
-        streamsDir: join(config.homeDir, 'streams'),
-        sqlite,
-        encryptionKeyEnv: envStr('CAIRN_BACKUP_ENCRYPTION_KEY'),
-        objectStore: backupS3Config === null ? null : createS3BackupStore(backupS3Config),
-        objectPrefix: backupS3Config?.prefix,
-        onRestart: () => {
-          void shutdown();
-        },
-        logger,
-      });
 
 const isTestMode = process.env.NODE_ENV === 'test' || process.env.VITEST !== undefined;
 const releaseWatcher = createReleaseWatcher({
@@ -382,8 +342,6 @@ const ctx: AppContext = {
   },
   attachmentsDir,
   pageThumbnails,
-  backupStatusPath: backupStatusPathOf(config),
-  backupService,
   deployRecordPath: deployRecordPathOf(config),
   releaseWatcher,
   skillsDir: config.skillsDir,
@@ -569,8 +527,6 @@ const server = serve(
   },
 );
 
-backupService?.start();
-
 const drainHttp = createHttpDrain(server);
 const browserScreens = browserScreensOf({
   db,
@@ -614,7 +570,6 @@ async function shutdown(): Promise<void> {
   releaseWatcher.stop();
   clearInterval(hostUpdateIdleWatch);
   clearInterval(skillUpdateWatch);
-  backupService?.stop();
   scheduler.stop();
   killInFlightPick();
   const drained = drainThenReleaseStreams({

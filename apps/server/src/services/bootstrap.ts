@@ -15,7 +15,7 @@ import { nowMs } from '../lib/ids.js';
 import { svcOf } from '../routes-helpers.js';
 import { includingArchived } from './active-records.js';
 import { listAntigravitySubscriptions } from './antigravity-subscriptions.js';
-import { readBackupHealth } from './backup-status.js';
+
 import { getChiefEnvelope, listChiefThreads } from './chief.js';
 import { listClaudeSubscriptions } from './claude-subscriptions.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
@@ -174,10 +174,6 @@ export async function buildBootstrapPayload(
   const keysvc = { db: ctx.db, box: ctx.secretBox };
   const teamRow = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
   const teams = teamRow === undefined ? [] : [toTeamRecord(teamRow)];
-  const backupHealth =
-    ctx.backupService !== undefined
-      ? await ctx.backupService.health()
-      : readBackupHealth(ctx.backupStatusPath);
   const notificationDeps = {
     db: ctx.db,
     hub: ctx.hub,
@@ -216,6 +212,5 @@ export async function buildBootstrapPayload(
     prs: prPanelListSchema.parse(listThreadPrs(ctx.db, { teamId })),
     notifications: { unreadThreadIds: listUnreadEntityIds(notificationDeps, teamId) },
     imPairingRequests: ctx.im === undefined ? [] : ctx.im.listPairingRequests(teamId),
-    backupHealth,
   };
 }
