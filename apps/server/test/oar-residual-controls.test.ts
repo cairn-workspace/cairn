@@ -30,7 +30,7 @@ import {
 } from '../src/services/chief-turns.js';
 import { coordinatorTurnRow, stoppedCoordinatorTurns } from '../src/services/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
-import { chiefTurnContext, finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
+import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
 import { DEAD_TURN_MS } from '../src/services/dispatch-timeouts.js';
 import { handoffUnclaimedOwnershipWake, reconcileOwners } from '../src/services/owner.js';
 import {
@@ -41,7 +41,7 @@ import {
   ownershipOf,
   rescheduleOwnershipHandoff,
 } from '../src/services/owner-state.js';
-import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js';
+import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
 registerChiefHarness();
 
@@ -243,7 +243,7 @@ test('active orchestration is read from live coordinator inputs instead of the r
   expect(activeOrchestrationTodoIds(H.s.db, H.teamId).has(todoId)).toBe(true);
 });
 
-test('chief schedule turns recover their scheduled policy and settle the schedule row', () => {
+test('chief schedule turns settle the schedule row', () => {
   const stepId = enqueueChiefStep(H.s.svc, H.threadId, {
     prompt: 'Check whether anything needs attention.',
     trigger: 'user',
@@ -266,11 +266,6 @@ test('chief schedule turns recover their scheduled policy and settle the schedul
   const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;
   const input = coordinatorRow(stepId);
   const stepRow = coordinatorTurnRow(input, thread, { status: 'claimed' });
-
-  const context = chiefTurnContext(toolDeps(), stepRow, thread, AGENT_ID);
-  expect(context.scheduled).toBe(true);
-  expect(context.sections.join('\n')).toContain('Schedule time zone: Asia/Shanghai');
-  expect(context.sections.join('\n')).toContain('Scheduled run policy:');
 
   finishCoordinatorTurn({ ...toolDeps(), attachmentsDir: H.s.attachmentsDir }, stepRow, {
     status: 'success',

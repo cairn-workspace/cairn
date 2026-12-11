@@ -29,7 +29,7 @@ function fingerprintOf(entry: MemoryPromptEntry): string {
  * Freeze the initial memory prefix snapshot for a session so Anthropic/OpenAI
  * Prompt Cache prefixes remain byte-identical across turns (eta#1259).
  */
-function freezeSessionMemoryPrefix(
+export function freezeSessionMemoryPrefix(
   sessionKey: string,
   entries: readonly MemoryPromptEntry[],
   now: number = Date.now(),

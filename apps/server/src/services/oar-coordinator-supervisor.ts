@@ -24,6 +24,12 @@ import { consumeCoordinatorInput, inputRequestId } from './coordinator-inputs.js
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
 import { readMemoryDocument } from './memory-files.js';
+import {
+  clearSessionMemoryPrefix,
+  freezeSessionMemoryPrefix,
+  type MemoryPromptEntry,
+  resolveSessionMemoryPrompt,
+} from './memory-prefix-cache.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import {
   type CoordinatorMcpDeps,
@@ -262,6 +268,43 @@ function boundMemoryPrompt(raw: string): string {
   return out;
 }
 
+function readMemoryPromptEntries(
+  dataDir: string,
+  args: { readonly teamId: string; readonly projectId: string | null },
+): MemoryPromptEntry[] {
+  const entries: MemoryPromptEntry[] = [];
+  const teamMem = readMemoryDocument(
+    dataDir,
+    { teamId: args.teamId, projectId: null },
+    'MEMORY.md',
+  );
+  if (teamMem !== null) {
+    const bounded = boundMemoryPrompt(teamMem.content);
+    if (bounded !== '') entries.push({ title: 'Team Memory (MEMORY.md)', content: bounded });
+  }
+  if (args.projectId !== null) {
+    const projectMem = readMemoryDocument(
+      dataDir,
+      { teamId: args.teamId, projectId: args.projectId },
+      'MEMORY.md',
+    );
+    if (projectMem !== null) {
+      const bounded = boundMemoryPrompt(projectMem.content);
+      if (bounded !== '') entries.push({ title: 'Project Memory (MEMORY.md)', content: bounded });
+    }
+  }
+  return entries;
+}
+
+function formatMemoryTail(tailEntries: readonly MemoryPromptEntry[]): string | null {
+  if (tailEntries.length === 0) return null;
+  return [
+    '[Memory update — these entries changed after this session opened; the session-start copy in memory is stale, so use this version]',
+    ...tailEntries.map((entry) => `## ${entry.title}\n${entry.content}`),
+    '[End memory update]',
+  ].join('\n');
+}
+
 function defaultAppendSystemPromptLoader(db: Db, dataDir?: string): AppendSystemPromptLoader {
   return ({ teamId, projectId }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
@@ -467,6 +510,7 @@ export class OarCoordinatorSupervisor {
         processingQueue: false,
         steerDeliveries: Promise.resolve(),
       };
+      this.freezeMemoryPrefix(input.threadId, input.teamId, input.projectId ?? null);
       this.threads.set(input.threadId, activeManaged);
       this.deps.logger?.info?.(
         {
@@ -528,6 +572,36 @@ export class OarCoordinatorSupervisor {
    */
   enqueueTurn(input: CoordinatorTurnInput): Promise<CoordinatorTurnResult> {
     return this.runTurn(input);
+  }
+
+  /**
+   * Snapshot the MEMORY.md entries that the freshly opened session's appendSystemPrompt
+   * already contains, so later changes show up as a turn-tail delta instead of mutating
+   * the cached prefix (eta#1259).
+   */
+  private freezeMemoryPrefix(threadId: string, teamId: string, projectId: string | null): void {
+    if (this.deps.dataDir === undefined) return;
+    freezeSessionMemoryPrefix(
+      threadId,
+      readMemoryPromptEntries(this.deps.dataDir, { teamId, projectId }),
+      nowMs(),
+      this.deps.db,
+    );
+  }
+
+  private memoryTailForTurn(managed: ManagedThreadSession): string | null {
+    if (this.deps.dataDir === undefined) return null;
+    const current = readMemoryPromptEntries(this.deps.dataDir, {
+      teamId: managed.teamId,
+      projectId: managed.projectId,
+    });
+    const { tailEntries } = resolveSessionMemoryPrompt(
+      managed.threadId,
+      current,
+      nowMs(),
+      this.deps.db,
+    );
+    return formatMemoryTail(tailEntries);
   }
 
   private async executeTurn(
@@ -629,10 +703,15 @@ export class OarCoordinatorSupervisor {
       }
       const turnBefore = this.reanchorTracker.peekTurn(managed.threadId);
       const turnContextPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
+      const promptParts: string[] = [];
       // Turn 1 of a fresh non-handoff session already has appendSystemPrompt injected at session open.
       if (turnContextPrefix && (turnBefore > 0 || isHandoff)) {
-        nextPrompt = `${turnContextPrefix}\n\n${nextPrompt}`;
+        promptParts.push(turnContextPrefix);
       }
+      const memoryTail = this.memoryTailForTurn(managed);
+      if (memoryTail !== null) promptParts.push(memoryTail);
+      promptParts.push(nextPrompt);
+      nextPrompt = promptParts.join('\n\n');
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const outcome = await managed.live.prompt(nextPrompt);
         if (outcome.kind === 'rejected') {
@@ -708,6 +787,8 @@ export class OarCoordinatorSupervisor {
               for (const fn of managed.providerFailureListeners) fn(evidence);
             },
           });
+          clearSessionMemoryPrefix(managed.threadId, this.deps.db);
+          this.freezeMemoryPrefix(managed.threadId, managed.teamId, managed.projectId);
           assistantText = '';
           terminalStatus = undefined;
           terminalError = undefined;
@@ -860,6 +941,7 @@ export class OarCoordinatorSupervisor {
 
   async disposeThreadSession(threadId: string): Promise<void> {
     this.reanchorTracker.reset(threadId);
+    clearSessionMemoryPrefix(threadId, this.deps.db);
     const managed = this.threads.get(threadId);
     if (!managed) return;
     this.threads.delete(threadId);

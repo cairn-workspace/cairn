@@ -25,7 +25,6 @@ export {
   buildChiefSystemPrompt,
   type ChiefSystemPrompt,
   COORDINATOR_SYSTEM_PROMPT,
-  chiefClaimContext,
   composeChiefSystemPrompt,
   coordinatorTurnState,
   formatProjectReadmeSection,
