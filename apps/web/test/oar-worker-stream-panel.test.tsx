@@ -203,6 +203,8 @@ describe('OarWorkerStreamPanelView', () => {
     const groupTag = html.slice(start, html.indexOf('>', at) + 1);
     expect(groupTag).toContain('rounded-(--radius-composer)');
     expect(groupTag).toContain('bg-(--composer-fill)');
+    // The group's own dark field fill would otherwise win over the composer fill in dark mode.
+    expect(groupTag).toContain('dark:bg-(--composer-fill)');
     expect(groupTag).toContain('shadow-(--shadow-composer)');
     // A disabled send button inside must not grey the field: only a disabled text control does.
     expect(groupTag).not.toMatch(/(?:^|[\s"])(?:dark:)?has-disabled:/);
