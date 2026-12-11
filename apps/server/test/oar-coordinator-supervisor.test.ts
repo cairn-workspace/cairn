@@ -650,6 +650,8 @@ describe('OAR Coordinator Supervisor', () => {
     const machineId = insertMachine(s, { name: 'runner-warm-idle-followup' });
     const sentEvents: Array<{ machineId: string; event: Record<string, unknown> }> = [];
     const machineHub = {
+      connectionId: () => undefined,
+      onDisconnect: () => () => {},
       isConnected: (id: string) => id === machineId,
       sendToMachine: (id: string, event: unknown) => {
         sentEvents.push({ machineId: id, event: event as Record<string, unknown> });
@@ -716,6 +718,8 @@ describe('OAR Coordinator Supervisor', () => {
     let connected = true;
     const sentEvents: Array<Record<string, unknown>> = [];
     const machineHub = {
+      connectionId: () => undefined,
+      onDisconnect: () => () => {},
       isConnected: (id: string) => connected && id === machineId,
       sendToMachine: (_id: string, event: unknown) => {
         sentEvents.push(event as Record<string, unknown>);
