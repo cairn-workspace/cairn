@@ -477,8 +477,8 @@ describe('daemon CLI OAR worker wiring', () => {
       nativeSessionId: 'agy-cold-0',
     });
     expect(secondState.lastAckedGlobalSeq).toBeGreaterThan(firstState.lastAckedGlobalSeq);
-    // The second run cold-opened a throwaway session, then reopened the persisted native one.
-    expect(openedIds).toEqual(['agy-cold-0', 'agy-cold-1', 'agy-cold-0']);
+    // The second run directly reopened the persisted native session without a throwaway cold open.
+    expect(openedIds).toEqual(['agy-cold-0', 'agy-cold-0']);
   });
 });
 
