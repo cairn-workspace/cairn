@@ -710,7 +710,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'memory_search',
       description:
-        'Search team or project Markdown memory. With action "read", pass a path to get that file\'s content and version from the same read; follow nextCursor until null for the full file. Use the returned version as memory_write baseVersion.',
+        'Search team or project Markdown memory. With action "read", pass a path to get that file\'s content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page\'s version: if the file changes between pages the read is refused, so start the read again. Use that version as memory_write baseVersion.',
       inputSchema: {
         type: 'object',
         properties: {

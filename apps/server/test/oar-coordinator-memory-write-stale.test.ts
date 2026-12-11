@@ -173,4 +173,30 @@ describe('coordinator memory_write version check', () => {
       '# Memory\nsecond body\n',
     );
   });
+
+  test('a paged read refuses a page from a different file version', async () => {
+    const { tool, ownerWrite, readDocument } = setup();
+    const lines = Array.from({ length: 450 }, (_, index) => `line ${index + 1}`);
+    ownerWrite({ op: 'create_file', path: 'MEMORY.md', text: `${lines.join('\n')}\n` });
+    const first = await readDocument();
+    expect(first.nextCursor).not.toBeNull();
+    expect(first.version).toMatch(/^[0-9a-f]{64}$/);
+
+    ownerWrite({
+      op: 'replace',
+      path: 'MEMORY.md',
+      baseVersion: first.version,
+      text: `${['changed first line', ...lines.slice(1)].join('\n')}\n`,
+    });
+
+    await expect(
+      Promise.resolve(
+        tool('memory_search').invoke({
+          action: 'read',
+          path: 'MEMORY.md',
+          cursor: first.nextCursor,
+        }),
+      ),
+    ).rejects.toThrow(/stale memory read for MEMORY\.md; the file changed between pages/);
+  });
 });

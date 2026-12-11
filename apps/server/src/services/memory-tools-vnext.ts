@@ -69,27 +69,41 @@ type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
 
 const CURSOR_PREFIX = 'memory-cursor:';
 
-function encodeCursor(offset: number): string {
-  return `${CURSOR_PREFIX}${Buffer.from(JSON.stringify({ offset }), 'utf8').toString('base64url')}`;
+interface MemoryCursor {
+  readonly offset: number;
+  /** Set by read pages so every page comes from the same file version. */
+  readonly version?: string;
 }
 
-function decodeCursor(cursor: string | undefined): number {
-  if (cursor === undefined) return 0;
+function encodeCursor(offset: number, version?: string): string {
+  return `${CURSOR_PREFIX}${Buffer.from(
+    JSON.stringify({ offset, ...(version !== undefined ? { version } : {}) }),
+    'utf8',
+  ).toString('base64url')}`;
+}
+
+function decodeCursor(cursor: string | undefined): MemoryCursor {
+  if (cursor === undefined) return { offset: 0 };
   if (!cursor.startsWith(CURSOR_PREFIX)) throw new HttpError(400, 'invalid memory cursor');
   try {
     const parsed = JSON.parse(
       Buffer.from(cursor.slice(CURSOR_PREFIX.length), 'base64url').toString('utf8'),
     ) as {
       offset?: unknown;
+      version?: unknown;
     };
     if (
       typeof parsed.offset !== 'number' ||
       parsed.offset < 0 ||
-      !Number.isInteger(parsed.offset)
+      !Number.isInteger(parsed.offset) ||
+      (parsed.version !== undefined && typeof parsed.version !== 'string')
     ) {
-      throw new Error('bad offset');
+      throw new Error('bad cursor');
     }
-    return parsed.offset;
+    return {
+      offset: parsed.offset,
+      ...(typeof parsed.version === 'string' ? { version: parsed.version } : {}),
+    };
   } catch {
     throw new HttpError(400, 'invalid memory cursor');
   }
@@ -161,7 +175,8 @@ export function executeMemorySearchTool(
     input.scope?.projectId === undefined ? (deps.projectId ?? null) : input.scope.projectId;
   const scope = resolveScope(deps, scopeProjectId);
   const limit = input.limit ?? 20;
-  const offset = decodeCursor(input.cursor);
+  const cursor = decodeCursor(input.cursor);
+  const offset = cursor.offset;
   if (input.action === 'search') {
     if (input.query === undefined || input.query.trim() === '') {
       throw new HttpError(400, 'memory search requires query');
@@ -224,6 +239,15 @@ export function executeMemorySearchTool(
   if (input.action === 'read') {
     const file = readMemoryDocument(deps.dataDir, scope, relPath);
     if (file === null) throw new HttpError(404, `memory file ${relPath}`);
+    if (offset > 0 && cursor.version === undefined) {
+      throw new HttpError(400, 'invalid memory read cursor; start the read again');
+    }
+    if (cursor.version !== undefined && cursor.version !== file.sha256) {
+      throw new HttpError(
+        409,
+        `stale memory read for ${relPath}; the file changed between pages (read ${cursor.version}, current ${file.sha256}); read it again from the start`,
+      );
+    }
     const refs = lineRefs(file.content);
     const pageRefs = refs.slice(offset, offset + Math.min(400, Math.max(1, limit * 20)));
     const selectedLines = pageRefs.map((row) => row.text).join('\n');
@@ -233,7 +257,9 @@ export function executeMemorySearchTool(
       content: offset === 0 && pageRefs.length === refs.length ? file.content : selectedLines,
       lineRefs: pageRefs.map(({ ref, line, text }) => ({ ref, line, text: text.slice(0, 240) })),
       nextCursor:
-        offset + pageRefs.length < refs.length ? encodeCursor(offset + pageRefs.length) : null,
+        offset + pageRefs.length < refs.length
+          ? encodeCursor(offset + pageRefs.length, file.sha256)
+          : null,
       totalLines: refs.length,
     };
   }
