@@ -345,7 +345,7 @@ describe('T2.1 — daemon self-update drains a live OAR session', () => {
     expect(readSelfUpdateState(home)).toMatchObject({ activeVersion: '0.3.0', pending: null });
 
     // Post-restart: the durable snapshot is restored, a crash-mid-dispose tree is
-    // reaped on re-entry, and resume preserves identity with a fresh epoch.
+    // reaped on re-entry, and resume preserves identity at the dispatched epoch.
     const snapshot = store.persistedStateFor('oar-drain-1');
     expect(snapshot).toMatchObject({
       sessionId: 'oar-drain-1',
@@ -364,10 +364,12 @@ describe('T2.1 — daemon self-update drains a live OAR session', () => {
       sessionId: 'oar-drain-1',
       handle,
       initialState: snapshot?.phase,
-      initialEpoch: snapshot?.runEpoch,
+      // The server dispatches the post-restart run at epoch 2; the Runner only adopts it and
+      // starts that epoch's oarSeq at zero.
+      initialEpoch: (snapshot?.runEpoch ?? 1) + 1,
       initialNativeSessionId: snapshot?.nativeSessionId,
       initialLastAckedGlobalSeq: snapshot?.lastAckedGlobalSeq,
-      initialNextOarSeq: snapshot?.nextOarSeq,
+      initialNextOarSeq: 0,
       unackedBuffer: [bufferedRecord(2, 3, 13)],
       reopen: () => ({ nativeSessionId: 'native-drain-1', dispose: async () => {} }),
       cleanupDescendants: async () => {

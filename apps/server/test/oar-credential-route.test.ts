@@ -31,7 +31,7 @@ function postCredential(s: TestServer, token: string, body: Record<string, unkno
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ requestId: `cred-${Math.random().toString(36).slice(2)}`, ...body }),
   });
 }
 

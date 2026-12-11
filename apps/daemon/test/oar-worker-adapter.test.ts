@@ -421,8 +421,13 @@ describe('OAR worker adapter', () => {
     expect(harness.session.promptCalls).toEqual(['Inspect the repository']);
     expect(harness.session.disposed).toBe(true);
     expect(harness.statuses).toEqual([
-      { sessionId: 'session-1', status: 'active', runtimeSessionId: 'agy-native-1' },
-      { sessionId: 'session-1', status: 'completed' },
+      {
+        sessionId: 'session-1',
+        status: 'active',
+        runEpoch: 1,
+        runtimeSessionId: 'agy-native-1',
+      },
+      { sessionId: 'session-1', status: 'completed', runEpoch: 1 },
     ]);
 
     const records = appendedRecords(harness);
@@ -567,7 +572,11 @@ describe('OAR worker adapter', () => {
     expect(harness.session.promptCalls).toEqual([]);
     expect(result.unackedRecords).toEqual(harness.appends[0]?.records ?? []);
     expect(result.unackedRecords.map((record) => record.oarSeq)).toEqual([0, 1]);
-    expect(harness.statuses.at(-1)).toEqual({ sessionId: 'session-1', status: 'failed' });
+    expect(harness.statuses.at(-1)).toEqual({
+      sessionId: 'session-1',
+      status: 'failed',
+      runEpoch: 1,
+    });
   });
 
   test('reports failed when the antigravity installation cannot open a session', async () => {
@@ -579,7 +588,7 @@ describe('OAR worker adapter', () => {
     expect(result.error).toMatch(/not installed|not_found|unavailable/i);
     expect(harness.openedOptions).toEqual([]);
     expect(harness.append).not.toHaveBeenCalled();
-    expect(harness.statuses).toEqual([{ sessionId: 'session-1', status: 'failed' }]);
+    expect(harness.statuses).toEqual([{ sessionId: 'session-1', status: 'failed', runEpoch: 1 }]);
   });
 
   test('a rejected prompt becomes an error record and a failed terminal status', async () => {
@@ -590,7 +599,11 @@ describe('OAR worker adapter', () => {
     expect(result.status).toBe('failed');
     expect(result.error).toMatch(/fake prompt refusal/);
     expect(appendedRecords(harness).some((record) => record.kind === 'error')).toBe(true);
-    expect(harness.statuses.at(-1)).toEqual({ sessionId: 'session-1', status: 'failed' });
+    expect(harness.statuses.at(-1)).toEqual({
+      sessionId: 'session-1',
+      status: 'failed',
+      runEpoch: 1,
+    });
   });
 });
 
@@ -703,7 +716,7 @@ function streamPart(at: number): OarStreamRecordPart {
 }
 
 describe('OAR worker lifecycle integration', () => {
-  test('restart re-entry from persisted disposed state preserves the native id, bumps the epoch, and never reuses acked seqs', async () => {
+  test('restart re-entry from persisted disposed state adopts the dispatched epoch, preserves the native id, and never reuses acked seqs', async () => {
     const fake = createFakeClock();
     // A stale pre-restart handle: its id must lose to the persisted native id.
     const stale = new FakeOarSession('agy-native-stale');
@@ -723,6 +736,9 @@ describe('OAR worker lifecycle integration', () => {
       clock: fake.clock,
       initialState: 'disposed',
       persistedState,
+      // The server dispatched epoch 3; the Runner adopts it and starts its oarSeq at zero.
+      initialEpoch: 3,
+      initialNextOarSeq: 0,
       reopenSession: (nativeSessionId) => {
         expect(nativeSessionId).toBe('agy-native-1');
         const next = new FakeOarSession(nativeSessionId);
@@ -731,15 +747,15 @@ describe('OAR worker lifecycle integration', () => {
       },
     });
 
-    // The persisted epoch/id/watermark are restored instead of defaulting to epoch 1 / seq 0.
+    // The dispatched epoch wins over the persisted one; id and watermark are restored.
     expect(lifecycle.phase).toBe('disposed');
-    expect(lifecycle.runEpoch).toBe(2);
+    expect(lifecycle.runEpoch).toBe(3);
     expect(lifecycle.nativeSessionId).toBe('agy-native-1');
     expect(lifecycle.lastAckedGlobalSeq).toBe(10);
     expect(lifecycle.unackedBuffer).toEqual([]);
 
     const resumed = await lifecycle.resume();
-    // Re-entry advances past the persisted epoch (>= 2) and keeps the native session id.
+    // Resume keeps the adopted epoch (it never bumps) and the native session id.
     expect(resumed.runEpoch).toBe(3);
     expect(resumed.nativeSessionId).toBe('agy-native-1');
     expect(resumed.replayed).toEqual([]);
@@ -785,7 +801,7 @@ describe('OAR worker lifecycle integration', () => {
     ]);
   });
 
-  test('warm_idle -> dispose -> resume advances epochs while preserving the native session id', async () => {
+  test('warm_idle -> dispose -> resume keeps the epoch while preserving the native session id', async () => {
     const fake = createFakeClock();
     const session = new FakeOarSession();
     const cleanup = vi.fn();
@@ -818,18 +834,18 @@ describe('OAR worker lifecycle integration', () => {
     expect(cleanup).toHaveBeenCalledWith('agy-native-1');
 
     const resumed = await lifecycle.resume();
-    expect(resumed).toMatchObject({ runEpoch: 2, nativeSessionId: 'agy-native-1' });
+    expect(resumed).toMatchObject({ runEpoch: 1, nativeSessionId: 'agy-native-1' });
     expect(lifecycle.phase).toBe('active');
     expect(reopened).toHaveLength(1);
     expect(reopened[0]?.disposed).toBe(false);
 
-    // A second epoch proves the progression keeps advancing without losing the id.
+    // A second resume still keeps the id and the server-owned epoch.
     await lifecycle.drain();
     expect(reopened[0]?.disposed).toBe(true);
     expect(cleanup).toHaveBeenCalledTimes(2);
 
     const resumedAgain = await lifecycle.resume();
-    expect(resumedAgain).toMatchObject({ runEpoch: 3, nativeSessionId: 'agy-native-1' });
+    expect(resumedAgain).toMatchObject({ runEpoch: 1, nativeSessionId: 'agy-native-1' });
     expect(reopened).toHaveLength(2);
     expect(lifecycle.phase).toBe('active');
   });
@@ -867,13 +883,16 @@ describe('OAR worker session lifecycle wiring', () => {
       phase: 'active',
     };
 
-    const result = await runOarWorkerSession(DISPATCH, {
-      ...adapterOptions(harness),
-      lifecycle: {
-        clock: createFakeClock().clock,
-        persistedState,
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 2 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          clock: createFakeClock().clock,
+          persistedState,
+        },
       },
-    });
+    );
 
     expect(result.status).toBe('completed');
     const records = appendedRecords(harness);
@@ -927,7 +946,7 @@ describe('OAR worker session lifecycle wiring', () => {
     expect(harness.session.disposed).toBe(true);
   });
 
-  test('re-enters a persisted disposed worker into the next epoch by reopening the native session', async () => {
+  test('re-enters a persisted disposed worker at the dispatched epoch by reopening the native session', async () => {
     // The cold bootstrap session gets a different id; re-entry must reopen the persisted id.
     const harness = createHarness(undefined, 'agy-native-cold', 10);
     const reopened: FakeOarSession[] = [];
@@ -941,20 +960,24 @@ describe('OAR worker session lifecycle wiring', () => {
       phase: 'disposed',
     };
 
-    const result = await runOarWorkerSession(DISPATCH, {
-      ...adapterOptions(harness),
-      lifecycle: {
-        clock: createFakeClock().clock,
-        persistedState,
-        persist: (state) => snapshots.push(state),
-        reopenSession: (nativeSessionId) => {
-          expect(nativeSessionId).toBe('agy-native-1');
-          const next = new FakeOarSession(nativeSessionId);
-          reopened.push(next);
-          return next;
+    // The server dispatched epoch 3 after the persisted epoch 2; the Runner only adopts it.
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 3 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          clock: createFakeClock().clock,
+          persistedState,
+          persist: (state) => snapshots.push(state),
+          reopenSession: (nativeSessionId) => {
+            expect(nativeSessionId).toBe('agy-native-1');
+            const next = new FakeOarSession(nativeSessionId);
+            reopened.push(next);
+            return next;
+          },
         },
       },
-    });
+    );
 
     expect(result).toMatchObject({
       status: 'completed',
@@ -962,7 +985,7 @@ describe('OAR worker session lifecycle wiring', () => {
       unackedRecords: [],
     });
     expect(reopened).toHaveLength(1);
-    // Re-entry advanced past the persisted epoch and streamed the reopened session there.
+    // Re-entry adopted the dispatched epoch and streamed the reopened session there.
     for (const append of harness.appends) expect(append.runEpoch).toBe(3);
     expect(reopened[0]?.promptCalls).toEqual(['Inspect the repository']);
     // The throwaway cold-open session is torn down; the resumed one is disposed at settle.
@@ -995,15 +1018,18 @@ describe('OAR worker session lifecycle wiring', () => {
       phase: 'warm_idle',
     };
 
-    const result = await runOarWorkerSession(DISPATCH, {
-      ...adapterOptions(harness),
-      lifecycle: {
-        keepaliveTtlMs: 1_000,
-        clock: createFakeClock().clock,
-        persistedState,
-        onTransition: (transition) => transitions.push(`${transition.from}->${transition.to}`),
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 2 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          keepaliveTtlMs: 1_000,
+          clock: createFakeClock().clock,
+          persistedState,
+          onTransition: (transition) => transitions.push(`${transition.from}->${transition.to}`),
+        },
       },
-    });
+    );
 
     expect(result).toMatchObject({ status: 'completed', unackedRecords: [] });
     // A warm-idle follow-up transitions back to active in the same epoch, then settles disposed.

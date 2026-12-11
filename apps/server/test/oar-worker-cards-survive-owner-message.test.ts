@@ -77,7 +77,7 @@ function postRunnerStatus(machineId: string, sessionId: string, status: string) 
       authorization: `Bearer ${machineToken(machineId)}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ sessionId, status }),
+    body: JSON.stringify({ sessionId, status, runEpoch: 1 }),
   });
 }
 

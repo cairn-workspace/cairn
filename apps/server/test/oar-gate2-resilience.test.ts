@@ -208,6 +208,8 @@ describe('Gate 2 — extreme resilience', () => {
       expect(again).toMatchObject({ accepted: 0, duplicates: 2, lastGlobalSeq: 4 });
 
       // A resumed epoch restarts oarSeq at zero while globalSeq continues monotonically.
+      // The server allocates the epoch when it dispatches the resume; the Runner only adopts it.
+      store.setRunEpoch(state.sessionId, 2);
       const resumed = await store.append({
         sessionId: state.sessionId,
         runEpoch: 2,

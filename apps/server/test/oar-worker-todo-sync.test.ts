@@ -100,11 +100,17 @@ async function appendRecords(
   });
 }
 
-async function setStatus(s: TestServer, token: string, sessionId: string, status: string) {
+async function setStatus(
+  s: TestServer,
+  token: string,
+  sessionId: string,
+  status: string,
+  runEpoch = 1,
+) {
   return s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
     method: 'POST',
     headers: machineHeaders(token),
-    body: JSON.stringify({ sessionId, runEpoch: 1, status }),
+    body: JSON.stringify({ sessionId, runEpoch, status }),
   });
 }
 
@@ -486,6 +492,7 @@ describe('OAR worker lifecycle sync', () => {
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: task.workerSessionId,
+        requestId: 'attach-1',
         todoId: task.id,
         fileName: 'quarterly.pptx',
         contentBase64: zipBase64,
@@ -495,6 +502,7 @@ describe('OAR worker lifecycle sync', () => {
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: task.workerSessionId,
+        requestId: 'attach-2',
         todoId: task.id,
         fileName: 'budget.xlsx',
         contentBase64: zipBase64,
@@ -504,6 +512,7 @@ describe('OAR worker lifecycle sync', () => {
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: task.workerSessionId,
+        requestId: 'attach-3',
         todoId: task.id,
         fileName: 'slide-1-preview.png',
         contentBase64: png1x1Base64,
@@ -586,6 +595,7 @@ describe('OAR worker lifecycle sync', () => {
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: dispatched.workerSessionId,
+        requestId: 'attach-epoch1',
         todoId: dispatched.todoId,
         fileName: 'epoch1-broken-draft.png',
         contentBase64: png1x1Base64,
@@ -622,6 +632,7 @@ describe('OAR worker lifecycle sync', () => {
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: dispatched.workerSessionId,
+        requestId: 'attach-epoch2',
         todoId: dispatched.todoId,
         fileName: 'hero-proof.png',
         contentBase64: png1x1Base64,
@@ -647,7 +658,7 @@ describe('OAR worker lifecycle sync', () => {
       },
     );
     expect(epoch2Append.status).toBe(200);
-    const epoch2Done = await setStatus(s, token, dispatched.workerSessionId, 'completed');
+    const epoch2Done = await setStatus(s, token, dispatched.workerSessionId, 'completed', 2);
     expect(epoch2Done.status).toBe(200);
 
     expect(
@@ -686,7 +697,7 @@ describe('OAR worker lifecycle sync', () => {
       text: 'One more empty check.',
     })) as { ok: boolean; mode: string; runEpoch: number };
     expect(steered3).toMatchObject({ ok: true, mode: 'followup_resume', runEpoch: 3 });
-    const epoch3Done = await setStatus(s, token, dispatched.workerSessionId, 'completed');
+    const epoch3Done = await setStatus(s, token, dispatched.workerSessionId, 'completed', 3);
     expect(epoch3Done.status).toBe(200);
     const wakesAfter3 = wakePrompts(s);
     expect(wakesAfter3).toHaveLength(3);
