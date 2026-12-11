@@ -219,6 +219,25 @@ test('a page open on the computer where the browser runs shows that browser', as
   await expect(panel(page).getByTestId('browser-pane-frame')).toBeVisible();
 });
 
+test('the runner list holds still while the page learns which computer it is on', async ({ page }) => {
+  await mockLive(
+    page,
+    { threads: [THREAD], messages: [], machines: OWNER_RUNNERS },
+    (path, _route, json) =>
+      path === '/api/teams/t1/machines/here'
+        ? new Promise<void>((done) => setTimeout(done, 1_500)).then(() =>
+            json({ machineId: 'm-mac' }),
+          )
+        : undefined,
+  );
+  await page.goto('/app?pane=machines');
+  const switcher = panel(page).getByTestId('runner-switcher');
+  await expect(switcher).toBeVisible();
+  const first = await switcher.boundingBox();
+  await expect(screen(page)).toHaveAttribute('data-state', 'no-browser');
+  expect((await switcher.boundingBox())?.y).toBe(first?.y);
+});
+
 test('Runner settings in the … menu opens the selected runner in settings', async ({ page }) => {
   await page.goto('/app?scenario=home-c-machines&pane=machines&machine=home-c-office');
   await panel(page).getByTestId('machine-menu').click();

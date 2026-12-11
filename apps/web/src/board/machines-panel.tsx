@@ -292,13 +292,17 @@ const MACHINE_PARAM = 'machine';
 const keyOf = (machine: MachineRow) => machine.id ?? machine.name;
 
 // The runner on the computer this page is open on, as the server matches it; fixtures put it on the local runner.
-function useHereKey(machines: readonly MachineRow[], refetchIntervalMs: number): string | null {
+// `pending` holds while the first answer is on its way, so the tab does not draw one runner and then jump to another.
+function useHere(
+  machines: readonly MachineRow[],
+  refetchIntervalMs: number,
+): { key: string | null; pending: boolean } {
   const { live, teamId } = useLiveData();
   const hereQ = useHereMachine(teamId, live, refetchIntervalMs);
   const here = live
     ? machines.find((machine) => machine.id !== undefined && machine.id === hereQ.data)
     : machines.find((machine) => machine.kind === 'local');
-  return here === undefined ? null : keyOf(here);
+  return { key: here === undefined ? null : keyOf(here), pending: live && hereQ.isLoading };
 }
 
 // The frame: a 16:10 sheet inside the drawer sheet (V37, Rex's window material), r10 with the sheet edge.
@@ -444,7 +448,8 @@ export function ComputersTab({
   const [searchParams, setSearchParams] = useSearchParams();
   const computersQ = useComputers(teamId, live && !auth.gateOpen, COMPUTERS_TAB_REFRESH_MS);
   const agentBrowser = useAgentBrowser();
-  const hereKey = useHereKey(machines, COMPUTERS_TAB_REFRESH_MS);
+  const here = useHere(machines, COMPUTERS_TAB_REFRESH_MS);
+  const hereKey = here.key;
   const [waking, setWaking] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [terminalFor, setTerminalFor] = useState<string | null>(null);
@@ -643,7 +648,7 @@ export function ComputersTab({
   return (
     <div data-testid="computers-tab" className="flex flex-col gap-3 px-2 pt-1 pb-6">
       <QueryBoundary
-        query={query}
+        query={query === undefined || !here.pending ? query : { ...query, isPending: true }}
         isEmpty={machines.length === 0}
         loadingLabel={t('正在加载执行机')}
         errorTitle={t('执行机未能加载')}
