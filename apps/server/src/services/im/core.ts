@@ -25,6 +25,7 @@ import type { KeySecretBox } from '../../lib/secret-box.js';
 import type { ChiefDeps } from '../chief.js';
 import { readQuestion } from '../chief-question-store.js';
 import { cancelPendingEffects, drainEffects, effectRegistry } from '../external-effects.js';
+import type { OarWorkerDispatchDeps } from '../oar-worker-dispatch.js';
 import { createImCardHandler, findPendingCardChoice } from './cards.js';
 import { awaySubjectSeen, createImDelivery } from './delivery.js';
 import { questionCard, storeInboundFile } from './formatting.js';
@@ -52,6 +53,7 @@ type ConnectionRow = typeof imConnection.$inferSelect;
 type LiveSession = ImLiveSession;
 
 export interface ImServiceDeps extends ChiefDeps {
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   box: Pick<KeySecretBox, 'seal' | 'open'>;
   env: ImEnv;
   adapters: Partial<Record<ImPlatform, ImAdapter>>;

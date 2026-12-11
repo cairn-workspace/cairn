@@ -470,6 +470,7 @@ export async function executeChiefTool(
     convHub: deps.convHub,
     reposDir: deps.reposDir,
     box: deps.box,
+    ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
     githubAppTokenSocket: deps.githubAppTokenSocket,
     githubAppIdentity: deps.githubAppIdentity,
     ...(deps.githubFetch !== undefined ? { githubFetch: deps.githubFetch } : {}),
@@ -1856,6 +1857,7 @@ function buildDeps(deps: ChiefToolDeps) {
     githubFetch: deps.githubFetch,
     githubBaseFetch: deps.githubBaseFetch,
     oauthClient: deps.oauthClient,
+    oarWorkers: deps.oarWorkers,
   };
 }
 

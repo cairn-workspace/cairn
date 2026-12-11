@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import {
   type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
@@ -279,7 +280,7 @@ const UI_PROTOTYPE_WORKER_NOTE = [
 function usableCwd(cwd: string | null | undefined): string | undefined {
   if (cwd === null || cwd === undefined) return undefined;
   const trimmed = cwd.trim();
-  return trimmed === '' || trimmed === '/' ? undefined : cwd;
+  return trimmed === '' || posix.resolve(trimmed) === '/' ? undefined : cwd;
 }
 
 export function resolveOarWorkerCwd(

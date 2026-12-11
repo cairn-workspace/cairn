@@ -343,7 +343,10 @@ export async function handoffOarSession(
   // Same runner unless the owner retargets (another configured runtime/profile).
   const runner = resolveOarWorkerRunner(deps, input.machineId ?? row.machineId ?? undefined);
   const facts = await collectHandoffFacts(deps, { sessionId: input.sessionId, cwd });
-  const projectId = linkedProjectId(deps.db, input.sessionId);
+  const projectId =
+    linkedProjectId(deps.db, input.sessionId) ??
+    deps.store.readSessionMetadata(input.sessionId)?.projectId ??
+    null;
   const summarizeInput: OarHandoffSummarizerInput = {
     teamId: deps.teamId,
     projectId,

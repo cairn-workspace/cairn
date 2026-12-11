@@ -35,6 +35,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './services/events.js'
 import { toProjectRecord } from './services/git.js';
 import { listLocalApiPending } from './services/local-api-pending.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
+import type { OarWorkerDispatchDeps } from './services/oar-worker-dispatch.js';
 import { listedProjects } from './services/project-scope.js';
 import type { VapidKeys } from './services/push.js';
 import { runScheduleNow } from './services/schedule-run.js';
@@ -51,6 +52,7 @@ export interface LocalApiAppDeps {
   team: TeamRecord;
   reposDir: string;
   attachmentsDir: string;
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   logger?: Logger;
 }
 
@@ -93,6 +95,7 @@ export function createLocalApiApp(
     reposDir: deps.reposDir,
     attachmentsDir: deps.attachmentsDir,
     box: deps.secretBox,
+    ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
   };
 
   app.use('*', async (c, next) => {

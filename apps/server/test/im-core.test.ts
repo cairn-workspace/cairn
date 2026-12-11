@@ -16,6 +16,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
 import { executeAction } from '../src/services/action-registry.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
@@ -256,6 +257,7 @@ beforeEach(() => {
     machineHub: s.machineHub,
     convHub: s.convHub,
     box: s.secretBox,
+    oarWorkers: () => oarWorkerDispatchOf(s.ctx),
     user: s.user,
     env: env(),
     attachmentsDir: s.attachmentsDir,
@@ -601,6 +603,7 @@ describe('restart and send queue', () => {
       machineHub: s.machineHub,
       convHub: s.convHub,
       box: s.secretBox,
+      oarWorkers: () => oarWorkerDispatchOf(s.ctx),
       user: s.user,
       env: env(),
       attachmentsDir: s.attachmentsDir,
