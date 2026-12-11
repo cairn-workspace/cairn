@@ -7,6 +7,7 @@ import {
   harnessRuntimeSchema,
   type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
+  machineOarWorkerDisposeEventSchema,
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
   type OarWorkerDispatchRequest,
@@ -20,15 +21,25 @@ import {
   runnerOutOfWindow,
   runnerProtocolOf,
   type SecretBox,
+  type StreamRecord,
   type TodoRecord,
 } from '@cairn/shared';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { machine, project, provider, routingRule, session, team, todo } from '../db/schema.js';
+import {
+  machine,
+  oarSessionFollowup,
+  project,
+  provider,
+  routingRule,
+  session,
+  team,
+  todo,
+} from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { nowMs } from '../lib/ids.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -36,6 +47,7 @@ import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
 import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
@@ -53,6 +65,8 @@ export interface OarWorkerDispatchDeps {
   hub?: TeamHub | undefined;
   logger?: Pick<Logger, 'warn'>;
   commitIdentity?: GitIdentity | undefined;
+  /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */
+  releaseQuotaWait?: ((sessionId: string) => boolean) | undefined;
 }
 
 export interface ResolvedWorkerRoute {
@@ -1016,6 +1030,7 @@ const lastRunnerBootId = new Map<string, string>();
 const LIVE_STATUSES_FOR_RECONCILE = new Set([
   'opening',
   'active',
+  'warm_idle',
   'stopping',
   'waiting_approval',
   'waiting_question',
@@ -1186,23 +1201,61 @@ export function reconcileOarWorkerPresence(
     }
     if (row.status === 'needs_attention' || row.status === 'interrupted') continue;
 
-    // opening/active/parked_offline: needs re-dispatch or resend.
+    // opening/active/warm_idle/parked_offline: needs re-dispatch, dispose, or resend.
     const lost = bootChanged || !heldInfo;
     if (!lost) continue;
+
+    const pendingFollowups = listPendingFollowupsForSession(deps.db, row.id).filter(
+      (f) => f.targetEpoch === row.runEpoch,
+    );
+
+    if (row.status === 'warm_idle') {
+      deps.db
+        .update(session)
+        .set({ status: 'disposed', closedAt: row.closedAt ?? now, updatedAt: now })
+        .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+        .run();
+      for (const f of pendingFollowups) {
+        if (f.state === 'resuming' && epochHasRecords(deps.store, row.id, row.runEpoch)) {
+          updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
+        } else {
+          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+        }
+      }
+      continue;
+    }
 
     // Unacknowledged dispatch (opening) resent at same epoch.
     if (row.status === 'opening') {
       const meta = deps.store.readSessionMetadata(row.id);
-      if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
+      const resuming = pendingFollowups.find((f) => f.state === 'resuming');
+      const promptText =
+        typeof meta?.prompt === 'string' && meta.prompt.trim() !== ''
+          ? meta.prompt
+          : resuming?.text;
+      if (!promptText) {
+        deps.db
+          .update(session)
+          .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
+          .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+          .run();
+        for (const f of pendingFollowups) {
+          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+        }
+        continue;
+      }
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
         runEpoch: row.runEpoch,
-        clientMessageId: row.dispatchClientMessageId ?? `${row.id}:resend:${row.runEpoch}`,
-        prompt: meta.prompt,
-        projectId: meta.projectId ?? null,
-        ...(meta.model !== undefined ? { model: meta.model } : {}),
-        ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+        clientMessageId:
+          resuming?.clientMessageId ??
+          row.dispatchClientMessageId ??
+          `${row.id}:resend:${row.runEpoch}`,
+        prompt: promptText,
+        projectId: meta?.projectId ?? null,
+        ...(meta?.model !== undefined ? { model: meta.model } : {}),
+        ...(meta?.accountId !== undefined ? { accountId: meta.accountId } : {}),
       });
       if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
       continue;
@@ -1210,10 +1263,39 @@ export function reconcileOarWorkerPresence(
 
     // active/parked_offline lost by runner: re-dispatch at epoch+1, or interrupt on second loss.
     if (row.status === 'active' || row.status === 'parked_offline') {
+      const hadEpochRecords = epochHasRecords(deps.store, row.id, row.runEpoch);
+      const unexecutedResuming: FollowupRow[] = [];
+      for (const f of pendingFollowups) {
+        if (f.state === 'resuming') {
+          if (hadEpochRecords) {
+            updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
+          } else {
+            unexecutedResuming.push(f);
+          }
+        } else if (f.state === 'relayed') {
+          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+        }
+      }
       const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
-      if (decision === 'interrupted') continue;
       const meta = deps.store.readSessionMetadata(row.id);
-      if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
+      if (
+        decision === 'interrupted' ||
+        meta === null ||
+        typeof meta.prompt !== 'string' ||
+        meta.prompt.trim() === ''
+      ) {
+        if (decision !== 'interrupted') {
+          deps.db
+            .update(session)
+            .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
+            .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+            .run();
+        }
+        for (const f of unexecutedResuming) {
+          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+        }
+        continue;
+      }
       const nextEpoch = row.runEpoch + 1;
       const claimed = deps.db
         .update(session)
@@ -1221,6 +1303,9 @@ export function reconcileOarWorkerPresence(
         .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
         .run();
       if (claimed.changes !== 1) continue;
+      for (const f of unexecutedResuming) {
+        updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
+      }
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
@@ -1518,6 +1603,624 @@ export async function resendUnconfirmedOarWorkerInputsForMachine(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Owner follow-ups: a durable ledger so a drawer message from ANY session state
+// reaches the task's own runner and workspace exactly once, even offline or
+// across a server restart.
+// ---------------------------------------------------------------------------
+
+type FollowupState = 'queued_offline' | 'relayed' | 'resuming' | 'delivered';
+
+type FollowupRow = {
+  id: string;
+  sessionId: string;
+  teamId: string;
+  machineId: string;
+  clientMessageId: string;
+  text: string;
+  state: FollowupState;
+  targetEpoch: number | null;
+  userRecordEmitted: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
+const LIVE_OAR_INPUT_STATUSES = new Set<string>([
+  'opening',
+  'active',
+  'warm_idle',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+]);
+
+const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
+  'completed',
+  'failed',
+  'disposed',
+  'parked_offline',
+  'rate_limited',
+  'aborted',
+  'interrupted',
+]);
+
+const OFFLINE_FOLLOWUP_REASON = 'Runner is offline; queued to run as soon as it reconnects.';
+
+function isLiveOarInputStatus(status: string): boolean {
+  return LIVE_OAR_INPUT_STATUSES.has(status);
+}
+
+function isSettledOarFollowupStatus(status: string): boolean {
+  return SETTLED_OAR_FOLLOWUP_STATUSES.has(status);
+}
+
+function isStoppingOarStatus(status: string): boolean {
+  return status === 'stopping';
+}
+
+/**
+ * `OarStreamStore` numbers `oarSeq` per `(sessionId, runEpoch)` and requires a gapless run.
+ * Server-authored records therefore continue the settled epoch's own sequence; the next
+ * epoch still starts at `oarSeq: 0` on the runner, so nothing collides.
+ */
+function nextFreeOarSeq(store: OarStreamStore, sessionId: string, runEpoch: number): number {
+  let max = -1;
+  for (const record of store.readAll(sessionId)) {
+    if (record.runEpoch === runEpoch && record.oarSeq > max) max = record.oarSeq;
+  }
+  return max + 1;
+}
+
+async function appendServerOarRecords(
+  store: OarStreamStore,
+  input: {
+    sessionId: string;
+    runEpoch: number;
+    records: Array<{ kind: StreamRecord['kind']; payload: unknown }>;
+  },
+): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    const base = nextFreeOarSeq(store, input.sessionId, input.runEpoch);
+    const now = nowMs();
+    try {
+      await store.appendServerOwned({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        records: input.records.map((record, index) => ({
+          oarSeq: base + index,
+          at: now + index,
+          kind: record.kind,
+          payload: record.payload,
+        })),
+      });
+      return;
+    } catch (error) {
+      const retryable =
+        error instanceof StreamSequenceConflictError || error instanceof StreamSequenceGapError;
+      if (!retryable || attempt >= 4) throw error;
+    }
+  }
+}
+
+function getFollowup(db: Db, sessionId: string, clientMessageId: string): FollowupRow | undefined {
+  return db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        eq(oarSessionFollowup.clientMessageId, clientMessageId),
+      ),
+    )
+    .get() as FollowupRow | undefined;
+}
+
+function insertFollowup(
+  db: Db,
+  input: {
+    sessionId: string;
+    teamId: string;
+    machineId: string;
+    clientMessageId: string;
+    text: string;
+    state: FollowupState;
+    targetEpoch: number | null;
+    userRecordEmitted: boolean;
+  },
+): FollowupRow {
+  const now = nowMs();
+  const row: FollowupRow = {
+    id: `ofu_${newRecordId()}`,
+    sessionId: input.sessionId,
+    teamId: input.teamId,
+    machineId: input.machineId,
+    clientMessageId: input.clientMessageId,
+    text: input.text,
+    state: input.state,
+    targetEpoch: input.targetEpoch,
+    userRecordEmitted: input.userRecordEmitted ? 1 : 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.insert(oarSessionFollowup)
+    .values({
+      id: row.id,
+      sessionId: row.sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId: row.clientMessageId,
+      text: row.text,
+      state: row.state,
+      targetEpoch: row.targetEpoch,
+      userRecordEmitted: row.userRecordEmitted,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    })
+    .run();
+  return row;
+}
+
+function updateFollowup(
+  db: Db,
+  id: string,
+  patch: Partial<Pick<FollowupRow, 'state' | 'targetEpoch' | 'userRecordEmitted' | 'machineId'>>,
+): void {
+  db.update(oarSessionFollowup)
+    .set({ ...patch, updatedAt: nowMs() })
+    .where(eq(oarSessionFollowup.id, id))
+    .run();
+}
+
+function listPendingFollowupsForSession(db: Db, sessionId: string): FollowupRow[] {
+  return db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
+      ),
+    )
+    .orderBy(asc(oarSessionFollowup.createdAt))
+    .all() as FollowupRow[];
+}
+
+function listQueuedFollowupsForMachine(db: Db, machineId: string): FollowupRow[] {
+  return db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.machineId, machineId),
+        inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
+      ),
+    )
+    .orderBy(asc(oarSessionFollowup.createdAt))
+    .all() as FollowupRow[];
+}
+
+function markFollowupDelivered(
+  db: Db,
+  sessionId: string,
+  clientMessageId: string,
+  targetEpoch?: number,
+): void {
+  const row = getFollowup(db, sessionId, clientMessageId);
+  if (!row || row.state === 'delivered') return;
+  if (targetEpoch !== undefined && row.targetEpoch !== null && row.targetEpoch !== targetEpoch) {
+    return;
+  }
+  updateFollowup(db, row.id, { state: 'delivered', userRecordEmitted: 1 });
+}
+
+/** The runner reached an epoch the follow-up targeted: that prompt is now delivered. */
+export function markOarFollowupsDeliveredForEpoch(db: Db, sessionId: string, epoch: number): void {
+  for (const row of listPendingFollowupsForSession(db, sessionId)) {
+    // Only a `resuming` follow-up was the start prompt of `epoch`. A `relayed`
+    // follow-up (`oar.worker.input`) is proven delivered only by a runner record
+    // (`user` echo or `input_delivery` landed/queued) via markOarFollowupDeliveredFromRecord.
+    if (row.state === 'resuming' && row.targetEpoch === epoch) {
+      updateFollowup(db, row.id, { state: 'delivered', userRecordEmitted: 1 });
+    }
+  }
+}
+
+function epochHasRecords(store: OarStreamStore, sessionId: string, runEpoch: number): boolean {
+  return store.readAll(sessionId).some((record) => record.runEpoch === runEpoch);
+}
+
+/**
+ * The owner's own message must appear once in the transcript. The server writes it at the
+ * epoch that just settled (the runner never appends there again); the resumed epoch then
+ * starts its own sequence at zero. `userRecordEmitted` makes the write idempotent.
+ */
+async function appendFollowupUserRecord(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<void> {
+  await appendServerOarRecords(deps.store, {
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    records: [
+      {
+        kind: 'user',
+        payload: {
+          text: followup.text,
+          ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
+        },
+      },
+    ],
+  });
+}
+
+async function appendFollowupWaitingRecord(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<void> {
+  await appendServerOarRecords(deps.store, {
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    records: [
+      {
+        kind: 'lifecycle',
+        payload: {
+          event: 'followup_waiting_for_runner',
+          machineId: row.machineId,
+          ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
+          reason: OFFLINE_FOLLOWUP_REASON,
+        },
+      },
+    ],
+  });
+}
+
+/**
+ * Queue durably; when the session epoch is already settled (runner will never emit more
+ * records at `row.runEpoch`), append the owner bubble + offline waiting notice immediately.
+ * When `row` is still live/stopping, defer the server-side stream write so we never collide
+ * with `oarSeq` records buffered on the runner for `row.runEpoch`.
+ */
+async function queueFollowupOffline(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<{ ok: true; queued: true }> {
+  if (followup.userRecordEmitted !== 1 && isSettledOarFollowupStatus(row.status)) {
+    await appendFollowupUserRecord(deps, row, followup);
+    await appendFollowupWaitingRecord(deps, row, followup);
+    updateFollowup(deps.db, followup.id, {
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: 1,
+    });
+  } else {
+    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+  }
+  return { ok: true, queued: true };
+}
+
+/** Reopen the task the worker runs so the Coordinator hears the follow-up's result too. */
+async function reopenTodoForFollowup(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub'>,
+  sessionId: string,
+): Promise<void> {
+  const linked = deps.db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
+  if (!linked) return;
+  if (linked.phase === 'building') return;
+  const ts = nowMs();
+  deps.db
+    .update(todo)
+    .set({ phase: 'building', phaseAt: ts, v: linked.v + 1 })
+    .where(eq(todo.id, linked.id))
+    .run();
+  const updated = deps.db.select().from(todo).where(eq(todo.id, linked.id)).get();
+  if (updated && deps.hub) {
+    try {
+      deps.hub.publishTodoDoc(updated.teamId, updated as unknown as TodoRecord);
+    } catch {
+      // Realtime fan-out is best-effort; the row is already committed.
+    }
+  }
+}
+
+function followupStartEvent(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+  input: { runEpoch: number; followup: FollowupRow },
+): MachineOarWorkerEvent {
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const linkedTodo = deps.db
+    .select({ projectId: todo.projectId })
+    .from(todo)
+    .where(eq(todo.latestBuildId, row.id))
+    .get();
+  return buildOarWorkerEvent(deps, {
+    sessionId: row.id,
+    runtime: row.runtime,
+    runEpoch: input.runEpoch,
+    clientMessageId: input.followup.clientMessageId,
+    prompt: input.followup.text,
+    projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
+    ...(priorMetadata?.model !== undefined ? { model: priorMetadata.model } : {}),
+    ...(priorMetadata?.accountId !== undefined ? { accountId: priorMetadata.accountId } : {}),
+  });
+}
+
+/**
+ * Resume a settled session at `runEpoch + 1` with the owner's follow-up as the prompt,
+ * on the task's own runner and recorded workspace. The owner's message is written at the
+ * settled epoch first so it is visible even if the start event never leaves.
+ */
+async function resumeSettledSessionWithFollowup(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<{ ok: true; queued?: boolean }> {
+  const runner = row.machineId;
+  if (runner === null) {
+    return queueFollowupOffline(deps, row, followup);
+  }
+  const fresh = sessionRow(deps.db, row.id);
+  if (!fresh || fresh.teamId !== deps.teamId) throw notFound(`OAR session ${row.id}`);
+  if (isLiveOarInputStatus(fresh.status)) {
+    return relayFollowupToLiveSession(deps, fresh, followup);
+  }
+  if (!isSettledOarFollowupStatus(fresh.status)) {
+    return queueFollowupOffline(deps, fresh, followup);
+  }
+  if (!deps.machineHub.isConnected(runner)) {
+    return queueFollowupOffline(deps, fresh, followup);
+  }
+
+  if (followup.userRecordEmitted !== 1) {
+    await appendFollowupUserRecord(deps, fresh, followup);
+    updateFollowup(deps.db, followup.id, { userRecordEmitted: 1 });
+  }
+  if (fresh.status === 'rate_limited') deps.releaseQuotaWait?.(fresh.id);
+  await reopenTodoForFollowup(deps, fresh.id);
+
+  const nextEpoch = fresh.runEpoch + 1;
+  const claimed = deps.db
+    .update(session)
+    .set({
+      status: 'opening',
+      runEpoch: nextEpoch,
+      closedAt: null,
+      updatedAt: nowMs(),
+      machineId: runner,
+    })
+    .where(
+      and(
+        eq(session.id, fresh.id),
+        eq(session.runEpoch, fresh.runEpoch),
+        eq(session.status, fresh.status),
+      ),
+    )
+    .run();
+  if (claimed.changes !== 1) {
+    // Another path moved the session first; this row stays pending for the next drain.
+    return { ok: true };
+  }
+
+  const priorMetadata = deps.store.readSessionMetadata(fresh.id);
+  const event = followupStartEvent(
+    deps,
+    { ...fresh, runEpoch: nextEpoch, status: 'opening' },
+    {
+      runEpoch: nextEpoch,
+      followup,
+    },
+  );
+  if (!deps.machineHub.sendToMachine(runner, event)) {
+    deps.db
+      .update(session)
+      .set({
+        status: fresh.status,
+        runEpoch: fresh.runEpoch,
+        closedAt: fresh.closedAt,
+        updatedAt: nowMs(),
+      })
+      .where(and(eq(session.id, fresh.id), eq(session.runEpoch, nextEpoch)))
+      .run();
+    if (priorMetadata !== null) deps.store.writeSessionMetadata(fresh.id, priorMetadata);
+    updateFollowup(deps.db, followup.id, {
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: 1,
+    });
+    return { ok: true, queued: true };
+  }
+
+  updateFollowup(deps.db, followup.id, {
+    state: 'resuming',
+    targetEpoch: nextEpoch,
+    userRecordEmitted: 1,
+  });
+  return { ok: true };
+}
+
+/** Relay the owner's message into the live turn the runner already holds. */
+async function relayFollowupToLiveSession(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<{ ok: true; queued?: boolean }> {
+  const machineId = row.machineId;
+  if (machineId === null || !deps.machineHub.isConnected(machineId)) {
+    return queueFollowupOffline(deps, row, followup);
+  }
+  updateFollowup(deps.db, followup.id, {
+    state: 'relayed',
+    targetEpoch: row.runEpoch,
+    machineId,
+  });
+  const event = machineOarWorkerInputEventSchema.parse({
+    type: 'oar.worker.input',
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    text: followup.text,
+    clientMessageId: followup.clientMessageId,
+  });
+  if (!deps.machineHub.sendToMachine(machineId, event)) {
+    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+    return { ok: true, queued: true };
+  }
+  if (row.status !== 'active' && row.status !== 'opening') {
+    await deps.store.updateSessionStatus({ sessionId: row.id, status: 'active' }).catch(() => {});
+  }
+  return { ok: true };
+}
+
+/**
+ * FIFO drain for one session: relay to a live turn, resume a settled one, and wait for the
+ * stopping turn to settle. Offline runners keep rows queued until presence drains them.
+ */
+export async function drainOarSessionFollowups(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  options: { resendInFlight?: boolean } = {},
+): Promise<void> {
+  for (const followup of listPendingFollowupsForSession(deps.db, sessionId)) {
+    const row = sessionRow(deps.db, sessionId);
+    if (!row || row.teamId !== deps.teamId) return;
+    const machineId = row.machineId;
+    if (machineId === null || !deps.machineHub.isConnected(machineId)) {
+      await queueFollowupOffline(deps, row, followup);
+      continue;
+    }
+    if (isStoppingOarStatus(row.status)) {
+      updateFollowup(deps.db, followup.id, {
+        state: 'queued_offline',
+        targetEpoch: null,
+      });
+      continue;
+    }
+    if (isSettledOarFollowupStatus(row.status)) {
+      // Only the first pending follow-up becomes the next epoch's prompt; the rest drain
+      // once that epoch is live or settles so nothing is injected before the runner opened it.
+      await resumeSettledSessionWithFollowup(deps, row, followup);
+      return;
+    }
+    if (isLiveOarInputStatus(row.status)) {
+      if (followup.state === 'resuming' && followup.targetEpoch === row.runEpoch) {
+        if (
+          options.resendInFlight === true &&
+          row.status === 'opening' &&
+          !epochHasRecords(deps.store, row.id, row.runEpoch)
+        ) {
+          const event = followupStartEvent(deps, row, {
+            runEpoch: row.runEpoch,
+            followup,
+          });
+          deps.machineHub.sendToMachine(machineId, event);
+        }
+        continue;
+      }
+      if (
+        followup.state === 'relayed' &&
+        followup.targetEpoch === row.runEpoch &&
+        options.resendInFlight !== true
+      ) {
+        continue;
+      }
+      if (followup.state === 'queued_offline' && followup.targetEpoch === row.runEpoch) {
+        // Attempted on this live epoch and rejected: the terminal status resumes it.
+        continue;
+      }
+      if (followup.userRecordEmitted === 1) {
+        // The owner bubble was already appended while settled/offline. Relaying via
+        // `oar.worker.input` would make `forwardOarWorkerInputs` emit a second `user` bubble.
+        // If the prior turn is now holding `warm_idle`, ask the runner to dispose warm_idle
+        // immediately so this follow-up resumes cleanly at `runEpoch + 1` with zero duplicate.
+        if (row.status === 'warm_idle') {
+          deps.machineHub.sendToMachine(
+            machineId,
+            machineOarWorkerDisposeEventSchema.parse({
+              type: 'oar.worker.dispose',
+              sessionId: row.id,
+              runEpoch: row.runEpoch,
+            }),
+          );
+        }
+        return;
+      }
+      await relayFollowupToLiveSession(deps, row, followup);
+    }
+  }
+}
+
+/**
+ * A runner record proves what the server's own send could not: a `user` echo or an
+ * `input_delivery` landed/queued outcome. The ledger marks that follow-up delivered.
+ */
+export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord): void {
+  if (
+    record.payload === null ||
+    typeof record.payload !== 'object' ||
+    Array.isArray(record.payload)
+  ) {
+    return;
+  }
+  const payload = record.payload as Record<string, unknown>;
+  const clientMessageId =
+    typeof payload.clientMessageId === 'string' ? payload.clientMessageId : undefined;
+  if (clientMessageId === undefined) return;
+
+  if (record.kind === 'lifecycle' && payload.event === 'input_delivery') {
+    if (payload.outcome === 'landed' || payload.outcome === 'queued') {
+      markFollowupDelivered(db, record.sessionId, clientMessageId, record.runEpoch);
+    }
+    return;
+  }
+  if (record.kind === 'user') {
+    markFollowupDelivered(db, record.sessionId, clientMessageId, record.runEpoch);
+  }
+}
+
+/**
+ * Boundary race: a follow-up relayed into a turn that ended (or was refused) is still
+ * unconfirmed. Re-queue it and resume at the next epoch instead of dropping it.
+ */
+export async function resumeRelayedFollowupsOnTerminalStatus(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; runEpoch: number; status: string },
+): Promise<void> {
+  if (!isSettledOarFollowupStatus(input.status)) return;
+  let retry = false;
+  for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
+    if (followup.targetEpoch !== input.runEpoch) continue;
+    if (followup.state === 'resuming') {
+      if (epochHasRecords(deps.store, input.sessionId, input.runEpoch)) {
+        updateFollowup(deps.db, followup.id, { state: 'delivered', userRecordEmitted: 1 });
+        continue;
+      }
+      updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+      retry = true;
+      continue;
+    }
+    if (followup.state === 'relayed' || followup.state === 'queued_offline') {
+      updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+      retry = true;
+    }
+  }
+  if (retry) await drainOarSessionFollowups(deps, input.sessionId);
+}
+
+/** Presence drain: every queued/unconfirmed follow-up for a reconnecting runner. */
+export async function drainQueuedOarFollowupsForMachine(
+  deps: OarWorkerDispatchDeps,
+  machineId: string,
+): Promise<void> {
+  const sessionIds = new Set(
+    listQueuedFollowupsForMachine(deps.db, machineId).map((r) => r.sessionId),
+  );
+  for (const sessionId of sessionIds) {
+    await drainOarSessionFollowups(deps, sessionId, { resendInFlight: true });
+  }
+}
+
 export function relayOarWorkerInputSync(
   deps: { machineHub?: SessionHub | undefined },
   row: { id: string; machineId: string | null; status: string; runEpoch: number },
@@ -1543,34 +2246,113 @@ export function relayOarWorkerInputSync(
   }
 }
 
+/**
+ * Owner input from the session drawer. Live turns relay in place; settled ones resume at
+ * the next epoch; offline or stopping ones queue durably and are drained later. The
+ * `(sessionId, clientMessageId)` ledger makes retries idempotent.
+ */
 export async function relayOarWorkerInput(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
   body: OarWorkerInputRequest,
-): Promise<{ ok: true }> {
+): Promise<{ ok: true; queued?: boolean }> {
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
   if (row.machineId === null) throw new HttpError(409, 'OAR session has no runner.');
-  // A worker blocked on a question or approval is still live: answering it relays
-  // through this same channel (see sendOarControlInput in routes-chief.ts). Only
-  // settled sessions refuse owner input.
-  if (SETTLED_OAR_INPUT_STATUSES.includes(row.status)) {
-    throw new HttpError(409, `OAR session is ${row.status}.`);
+
+  const clientMessageId = body.clientMessageId ?? `auto-${newRecordId()}`;
+  const existing = getFollowup(deps.db, sessionId, clientMessageId);
+  if (existing) {
+    const runnerOnline = deps.machineHub.isConnected(row.machineId);
+    if (existing.state === 'delivered') return { ok: true };
+    if (!runnerOnline) return { ok: true, queued: true };
+    if (existing.state === 'queued_offline') {
+      await drainOarSessionFollowups(deps, sessionId);
+      return { ok: true };
+    }
+    // Relay/resume already in flight for the current epoch: never prompt twice.
+    if (existing.targetEpoch === row.runEpoch) {
+      if (existing.state === 'relayed' && isLiveOarInputStatus(row.status)) return { ok: true };
+      if (existing.state === 'resuming') return { ok: true };
+    }
+    updateFollowup(deps.db, existing.id, { state: 'queued_offline', targetEpoch: null });
+    await drainOarSessionFollowups(deps, sessionId);
+    return { ok: true };
   }
-  const clientMessageId = body.clientMessageId;
-  if (clientMessageId !== undefined) {
-    trackPendingOarWorkerInput({
+
+  if (!deps.machineHub.isConnected(row.machineId)) {
+    let effectiveRow = row;
+    if (row.status === 'warm_idle') {
+      effectiveRow = await deps.store.updateSessionStatus({
+        sessionId: row.id,
+        status: 'disposed',
+      });
+    }
+    const followup = insertFollowup(deps.db, {
       sessionId,
-      teamId: row.teamId,
-      runEpoch: row.runEpoch,
+      teamId: effectiveRow.teamId,
       machineId: row.machineId,
       clientMessageId,
       text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
     });
+    return queueFollowupOffline(deps, effectiveRow, followup);
   }
-  relayOarWorkerInputSync(deps, row, body.text, clientMessageId);
-  if (row.status !== 'active' && row.status !== 'opening') {
-    await deps.store.updateSessionStatus({ sessionId, status: 'active' });
+
+  if (isStoppingOarStatus(row.status)) {
+    insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    return { ok: true, queued: true };
   }
-  return { ok: true };
+
+  if (isSettledOarFollowupStatus(row.status)) {
+    const followup = insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    return resumeSettledSessionWithFollowup(deps, row, followup);
+  }
+
+  if (!isLiveOarInputStatus(row.status)) {
+    // Unknown status: queue rather than refuse, so the message is never lost.
+    const followup = insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    return queueFollowupOffline(deps, row, followup);
+  }
+
+  const followup = insertFollowup(deps.db, {
+    sessionId,
+    teamId: row.teamId,
+    machineId: row.machineId,
+    clientMessageId,
+    text: body.text,
+    state: 'relayed',
+    targetEpoch: row.runEpoch,
+    userRecordEmitted: false,
+  });
+  return relayFollowupToLiveSession(deps, row, followup);
 }

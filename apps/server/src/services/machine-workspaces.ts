@@ -140,8 +140,20 @@ export function listReclaimableMachineWorkspaces(
     const isArchivedTodoOrProject =
       linkedTodo !== undefined &&
       (linkedTodo.archivedAt !== null || archivedProjects.has(linkedTodo.projectId));
+    const isLinkedAsLatestToUnarchivedTodo =
+      linkedTodo !== undefined &&
+      linkedTodo.archivedAt === null &&
+      !archivedProjects.has(linkedTodo.projectId);
 
-    if (TERMINAL_OAR_SESSION_STATUSES.has(worker.status) || isArchivedTodoOrProject) {
+    // Keep the workspace for a terminal session that is still the latest build of an
+    // unarchived todo so a drawer follow-up can resume in the exact same workspace.
+    if (isLinkedAsLatestToUnarchivedTodo) continue;
+
+    const isSupersededOrUnlinked = linkedTodo === undefined;
+    if (
+      isArchivedTodoOrProject ||
+      (isSupersededOrUnlinked && TERMINAL_OAR_SESSION_STATUSES.has(worker.status))
+    ) {
       reclaimable.push(worker.id);
     }
   }

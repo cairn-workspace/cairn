@@ -82,3 +82,25 @@ export const streamCheckpoint = sqliteTable(
     index('stream_checkpoint_team_session_idx').on(t.teamId, t.sessionId),
   ],
 );
+
+export const oarSessionFollowup = sqliteTable(
+  'oar_session_followup',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    teamId: text('team_id').notNull(),
+    machineId: text('machine_id').notNull(),
+    clientMessageId: text('client_message_id').notNull(),
+    text: text('text').notNull(),
+    state: text('state').$type<'queued_offline' | 'relayed' | 'resuming' | 'delivered'>().notNull(),
+    targetEpoch: integer('target_epoch'),
+    userRecordEmitted: integer('user_record_emitted').notNull().default(0),
+    createdAt: epochMs('created_at').notNull(),
+    updatedAt: epochMs('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('oar_session_followup_session_client_idx').on(t.sessionId, t.clientMessageId),
+    index('oar_session_followup_machine_state_idx').on(t.machineId, t.state),
+    index('oar_session_followup_session_state_idx').on(t.sessionId, t.state),
+  ],
+);

@@ -806,9 +806,37 @@ export class OarStreamStore implements RecordStream {
   }
 
   async append(rawInput: StreamAppendRequest): Promise<OarStreamAppendResult> {
+    return this.appendInternal(rawInput, false);
+  }
+
+  /**
+   * Appends a server-authored record (owner follow-up echo, follow-up waiting notice) to an
+   * epoch the runner has already settled. Runner writes stay refused for closed sessions;
+   * this path is the server's own, so only the epoch must still match the row — a record for
+   * a superseded epoch would be invisible to the session.
+   */
+  async appendServerOwned(rawInput: StreamAppendRequest): Promise<OarStreamAppendResult> {
+    return this.appendInternal(rawInput, true);
+  }
+
+  private async appendInternal(
+    rawInput: StreamAppendRequest,
+    serverOwned: boolean,
+  ): Promise<OarStreamAppendResult> {
     const input = streamAppendRequestSchema.parse(rawInput);
     const row = this.requireSession(input.sessionId);
-    admitOarSessionWrite(row, input.runEpoch, { allowStopping: true });
+    if (serverOwned) {
+      if (input.runEpoch !== row.runEpoch) {
+        throw new HttpError(
+          409,
+          `OAR session runEpoch ${input.runEpoch} does not match ${row.runEpoch}`,
+          undefined,
+          { code: input.runEpoch < row.runEpoch ? 'stale_run_epoch' : 'future_run_epoch' },
+        );
+      }
+    } else {
+      admitOarSessionWrite(row, input.runEpoch, { allowStopping: true });
+    }
     const position = this.positionFor(row);
     const key = String(input.runEpoch);
     let cursor = position.cursors[key] ?? -1;

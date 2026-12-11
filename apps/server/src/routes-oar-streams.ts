@@ -72,11 +72,15 @@ import {
   confirmPendingOarWorkerInput,
   dispatchOarWorker,
   disposeWarmWorkersWithoutRunner,
+  drainOarSessionFollowups,
   followUpRejectedOarWorkerInput,
+  markOarFollowupDeliveredFromRecord,
+  markOarFollowupsDeliveredForEpoch,
   providerIdOfModel,
   reconcileOpeningWorkerSessions,
   relayOarWorkerInput,
   resolveWorkerRoute,
+  resumeRelayedFollowupsOnTerminalStatus,
 } from './services/oar-worker-dispatch.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import {
@@ -547,6 +551,12 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         ) {
           break;
         }
+        // Durable follow-up ledger: mark delivered on user echo / landed|queued delivery.
+        try {
+          markOarFollowupDeliveredFromRecord(ctx.db, record);
+        } catch (error) {
+          ctx.logger?.warn({ err: error, sessionId }, 'OAR follow-up delivery mark failed');
+        }
         if (record.kind === 'lifecycle' && isPlainObject(record.payload)) {
           const p = record.payload as Record<string, unknown>;
           if (
@@ -567,6 +577,20 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
                 ctx.logger?.warn(
                   { err: error, sessionId, clientMessageId: p.clientMessageId },
                   'OAR rejected input follow-up failed',
+                );
+              }
+            }
+            if (p.outcome === 'rejected') {
+              try {
+                await resumeRelayedFollowupsOnTerminalStatus(oarWorkerDispatchOf(ctx), {
+                  sessionId,
+                  runEpoch: record.runEpoch,
+                  status: 'completed',
+                });
+              } catch (error) {
+                ctx.logger?.warn(
+                  { err: error, sessionId, clientMessageId: p.clientMessageId },
+                  'OAR rejected follow-up resume failed',
                 );
               }
             }
@@ -1013,6 +1037,19 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         },
         stopped,
       );
+      try {
+        await resumeRelayedFollowupsOnTerminalStatus(oarWorkerDispatchOf(ctx), {
+          sessionId: stopped.id,
+          runEpoch: body.runEpoch,
+          status: stopped.status,
+        });
+        await drainOarSessionFollowups(oarWorkerDispatchOf(ctx), stopped.id);
+      } catch (error) {
+        ctx.logger?.warn(
+          { err: error, sessionId, status: stopped.status },
+          'OAR follow-up drain after stop failed',
+        );
+      }
       return c.json(streamCreateSessionResponseSchema.parse({ session: stopped }));
     }
     const updated = await oarStreamStoreOf(ctx).updateSessionStatus({
@@ -1139,7 +1176,59 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         );
       }
     }
-    return c.json(streamCreateSessionResponseSchema.parse({ session: updated }));
+    // Follow-up lifecycle runs AFTER syncOarWorkerTodoStatus so a terminal turn settles and
+    // wakes the Coordinator first, and any queued/boundary-raced follow-up then reopens the
+    // task at runEpoch + 1 without being overwritten back to done/failed.
+    if (updated.kind === 'worker') {
+      if (
+        ['active', 'warm_idle', 'waiting_approval', 'waiting_question', 'needs_attention'].includes(
+          updated.status,
+        )
+      ) {
+        try {
+          markOarFollowupsDeliveredForEpoch(ctx.db, updated.id, body.runEpoch);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, sessionId, status: updated.status },
+            'OAR follow-up delivery mark failed',
+          );
+        }
+      }
+      if (
+        [
+          'completed',
+          'failed',
+          'disposed',
+          'aborted',
+          'rate_limited',
+          'parked_offline',
+          'interrupted',
+        ].includes(updated.status)
+      ) {
+        try {
+          await resumeRelayedFollowupsOnTerminalStatus(oarWorkerDispatchOf(ctx), {
+            sessionId: updated.id,
+            runEpoch: body.runEpoch,
+            status: updated.status,
+          });
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, sessionId, status: updated.status },
+            'OAR follow-up terminal recovery failed',
+          );
+        }
+      }
+      try {
+        await drainOarSessionFollowups(oarWorkerDispatchOf(ctx), updated.id);
+      } catch (error) {
+        ctx.logger?.warn(
+          { err: error, sessionId, status: updated.status },
+          'OAR follow-up drain failed',
+        );
+      }
+    }
+    const finalSession = sessionRow(ctx, sessionId) ?? updated;
+    return c.json(streamCreateSessionResponseSchema.parse({ session: finalSession }));
   });
 }
 

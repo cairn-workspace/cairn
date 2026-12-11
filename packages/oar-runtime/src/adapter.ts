@@ -1032,10 +1032,6 @@ export async function runOarWorkerSession(
       },
       mcpServers,
     );
-    openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
-      openDropParts.push(...parts),
-    );
-
     // Bind the opened runtime to the 3-stage lifecycle. Without a persisted snapshot this is a
     // fresh epoch-1 worker; with one it restores the epoch/watermark and re-enters rather than
     // cold-starting. The opened session is authoritative only when it carries the persisted id.
@@ -1057,6 +1053,37 @@ export async function runOarWorkerSession(
     const restoredUnacked = restoresSameEpoch
       ? (binding?.unackedBuffer ?? unackedBufferFor?.(input.sessionId) ?? [])
       : (binding?.unackedBuffer ?? []);
+
+    const canDirectResumeDisposed =
+      persistedState !== undefined &&
+      persistedState.nativeSessionId !== '' &&
+      reopenSession !== undefined &&
+      (persistedState.phase === 'disposed' || persistedState.cleanupPending === true) &&
+      initialEpoch > persistedState.runEpoch;
+
+    let directResumed = false;
+    if (canDirectResumeDisposed) {
+      try {
+        openedSession = await reopenSession(persistedState.nativeSessionId, {
+          client,
+          installation,
+          sessionOptions,
+          input,
+        });
+        resumedSession = openedSession;
+        directResumed = true;
+      } catch {
+        // Native transcript may be missing/corrupt; fall back to a cold open.
+        openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
+          openDropParts.push(...parts),
+        );
+      }
+    } else {
+      openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
+        openDropParts.push(...parts),
+      );
+    }
+
     lifecycle = createOarWorkerLifecycle(openedSession, {
       ...bindingOptions,
       onTransition: (transition) => {
@@ -1095,8 +1122,11 @@ export async function runOarWorkerSession(
       lifecycle.reuse();
     } else if (lifecycle.phase === 'disposed') {
       // Restart re-entry resumes the persisted native session at the dispatched epoch.
-      const resumeHandle =
-        lifecycle.nativeSessionId === openedSession.id
+      // When we direct-resumed above, pass the already-opened handle so lifecycle.resume()
+      // does not reopen a second time.
+      const resumeHandle = directResumed
+        ? oarWorkerSessionHandle(openedSession)
+        : lifecycle.nativeSessionId === openedSession.id
           ? oarWorkerSessionHandle(openedSession)
           : undefined;
       await lifecycle.resume(resumeHandle);

@@ -1,0 +1,150 @@
+import { describe, expect, test } from 'vitest';
+import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
+import { machine, project, session, todo } from '../src/db/schema.js';
+import { listReclaimableMachineWorkspaces } from '../src/services/machine-workspaces.js';
+import { bootServer, type TestServer } from './helpers.js';
+
+const OWNER_TOKEN = 'owner-token-machine-workspaces';
+
+function makeServer(): TestServer {
+  return bootServer({ authToken: OWNER_TOKEN });
+}
+
+function seedMachine(s: TestServer, id = 'm1'): void {
+  const now = Date.now();
+  s.db
+    .insert(machine)
+    .values(
+      readyMachine({
+        id,
+        teamId: s.team.id,
+        name: id,
+        online: true,
+        lastSeenAt: now,
+        retiredAt: null,
+      }),
+    )
+    .run();
+}
+
+function seedProject(s: TestServer, id: string, archivedAt: number | null = null): void {
+  s.db
+    .insert(project)
+    .values({
+      id,
+      name: id,
+      teamId: s.team.id,
+      archivedAt,
+    })
+    .run();
+}
+
+let seqCounter = 1;
+function seedTodo(
+  s: TestServer,
+  input: {
+    id: string;
+    projectId: string;
+    latestBuildId: string | null;
+    archivedAt?: number | null;
+  },
+): void {
+  const now = Date.now();
+  s.db
+    .insert(todo)
+    .values({
+      id: input.id,
+      seqNum: seqCounter++,
+      teamId: s.team.id,
+      projectId: input.projectId,
+      title: input.id,
+      phase: 'done',
+      phaseAt: now,
+      v: 1,
+      latestBuildId: input.latestBuildId,
+      archivedAt: input.archivedAt ?? null,
+    })
+    .run();
+}
+
+function seedWorker(
+  s: TestServer,
+  input: { id: string; machineId: string; status: string; runEpoch?: number },
+): void {
+  const now = Date.now();
+  s.db
+    .insert(session)
+    .values({
+      id: input.id,
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId: input.machineId,
+      status: input.status as never,
+      runEpoch: input.runEpoch ?? 1,
+      nextGlobalSeq: 1,
+      epochCursors: {},
+      createdAt: now,
+      updatedAt: now,
+      closedAt: now,
+    })
+    .run();
+}
+
+describe('listReclaimableMachineWorkspaces', () => {
+  test('keeps terminal workspace when session is latest build of an unarchived todo', () => {
+    const s = makeServer();
+    seedMachine(s, 'm1');
+    seedProject(s, 'p1', null);
+    seedWorker(s, { id: 's1', machineId: 'm1', status: 'completed' });
+    seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's1', archivedAt: null });
+
+    const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
+    expect(ids).toEqual([]);
+  });
+
+  test('reclaims terminal workspace when todo is archived', () => {
+    const s = makeServer();
+    seedMachine(s, 'm1');
+    seedProject(s, 'p1', null);
+    seedWorker(s, { id: 's1', machineId: 'm1', status: 'completed' });
+    seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's1', archivedAt: Date.now() });
+
+    const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
+    expect(ids).toEqual(['s1']);
+  });
+
+  test('reclaims terminal workspace when project is archived', () => {
+    const s = makeServer();
+    seedMachine(s, 'm1');
+    seedProject(s, 'p1', Date.now());
+    seedWorker(s, { id: 's1', machineId: 'm1', status: 'failed' });
+    seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's1', archivedAt: null });
+
+    const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
+    expect(ids).toEqual(['s1']);
+  });
+
+  test('reclaims terminal workspace when no todo references it as latest build', () => {
+    const s = makeServer();
+    seedMachine(s, 'm1');
+    seedProject(s, 'p1', null);
+    seedWorker(s, { id: 's1', machineId: 'm1', status: 'disposed' });
+    seedWorker(s, { id: 's2', machineId: 'm1', status: 'completed' });
+    seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's2', archivedAt: null });
+
+    const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
+    expect(ids).toEqual(['s1']);
+  });
+
+  test('does not reclaim active session', () => {
+    const s = makeServer();
+    seedMachine(s, 'm1');
+    seedProject(s, 'p1', null);
+    seedWorker(s, { id: 's1', machineId: 'm1', status: 'active' });
+    seedTodo(s, { id: 't1', projectId: 'p1', latestBuildId: 's1', archivedAt: null });
+
+    const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
+    expect(ids).toEqual([]);
+  });
+});

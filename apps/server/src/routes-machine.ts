@@ -84,6 +84,7 @@ import {
   toMachineRecord,
 } from './services/machines.js';
 import {
+  drainQueuedOarFollowupsForMachine,
   reconcileOarWorkerPresence,
   resendUnconfirmedOarWorkerInputsForMachine,
   resumeParkedOarWorkersForMachine,
@@ -360,14 +361,6 @@ export function createMachineRoutes(ctx: AppContext) {
           if (admission !== 'ignore') {
             markPresence(deps, row.id, body, admission === 'online');
           }
-          try {
-            await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
-          } catch (error) {
-            ctx.logger?.warn(
-              { err: error, machineId: row.id },
-              'failed to resend unconfirmed OAR worker inputs on presence',
-            );
-          }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
           const update = presenceUpdateFor(ctx, row, body.capabilities);
           const reconcile =
@@ -378,6 +371,22 @@ export function createMachineRoutes(ctx: AppContext) {
                   ...(body.held !== undefined ? { held: body.held } : {}),
                 })
               : { actions: [] as const };
+          try {
+            await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
+          } catch (error) {
+            ctx.logger?.warn(
+              { err: error, machineId: row.id },
+              'failed to resend unconfirmed OAR worker inputs on presence',
+            );
+          }
+          try {
+            await drainQueuedOarFollowupsForMachine(oarWorkerDispatchOf(ctx), row.id);
+          } catch (error) {
+            ctx.logger?.warn(
+              { err: error, machineId: row.id },
+              'failed to drain queued OAR follow-ups on presence',
+            );
+          }
           return c.json({
             ok: true as const,
             ...(hasActiveDevinSubscription(deps, row.teamId) ? { installDevin: true } : {}),
@@ -437,6 +446,14 @@ export function createMachineRoutes(ctx: AppContext) {
           ctx.logger?.warn(
             { err: error, machineId: row.id },
             'failed to resend unconfirmed OAR worker inputs on hello',
+          );
+        }
+        try {
+          await drainQueuedOarFollowupsForMachine(oarWorkerDispatchOf(ctx), row.id);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, machineId: row.id },
+            'failed to drain queued OAR follow-ups on hello',
           );
         }
         const pingTimer = setInterval(() => {
