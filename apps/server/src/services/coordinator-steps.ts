@@ -150,6 +150,10 @@ export function claimPendingChiefStep(
         .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
         .get();
       if (input === undefined) return null;
+      tx.update(coordinatorInput)
+        .set({ conversationId: stepRow.buildId })
+        .where(eq(coordinatorInput.id, input.id))
+        .run();
       // A renewed attempt must not inherit a stop row left by a previous attempt.
       tx.delete(chiefMessage)
         .where(eq(chiefMessage.id, `chief-stop-${stepRow.id}`))

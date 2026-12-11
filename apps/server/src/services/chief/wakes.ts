@@ -26,7 +26,6 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
 import { emitLangfuseScore } from '../../runtime-otel.js';
 import { deadEndBlocker } from '../blockers.js';
-import { existingCoordinatorThread } from '../chief-rows.js';
 import {
   type ChiefDeps,
   type ChiefRow,
@@ -182,11 +181,6 @@ function reportLineOf(deps: ChiefDeps, todoRecord: TodoRecord): string | null {
     : line;
 }
 
-const MIRRORED_REPORT_PHASES: ReadonlySet<ThreadReportContent['phase']> = new Set([
-  'needs-you',
-  'done',
-]);
-
 function insertThreadReport(
   deps: ChiefDeps,
   threadId: string,
@@ -208,33 +202,42 @@ function insertThreadReport(
     ...mirror,
     ...(options.wakeStepId !== undefined ? { wakeStepId: options.wakeStepId } : {}),
   } satisfies ThreadReportContent;
-  const reportIn = (target: string, body: ThreadReportContent) => ({
+  const report = {
     id: newRecordId(),
-    threadId: target,
+    threadId,
     role: 'system' as const,
-    content: JSON.stringify(body),
+    content: JSON.stringify(content),
     projectId: todoRecord.projectId,
     createdAt: nowMs(),
+  };
+  const stored = deps.db.transaction((tx) => {
+    const rows = tx
+      .select({ content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'system')))
+      .all();
+    const buildId = todoRecord.latestBuildId;
+    const exists = rows.some((row) => {
+      if (typeof row.content !== 'string') return false;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(row.content);
+      } catch {
+        return false;
+      }
+      if (parsed === null || typeof parsed !== 'object') return false;
+      const c = parsed as Record<string, unknown>;
+      return (
+        c.kind === 'thread-report' &&
+        c.todoId === todoRecord.id &&
+        c.phase === phase &&
+        (typeof c.buildId === 'string' ? c.buildId : null) === (buildId ?? null)
+      );
+    });
+    if (exists) return null;
+    return upsertChiefMessage(tx, report);
   });
-  const watching = getChiefThread(deps, threadId);
-  const reports = [reportIn(threadId, content)];
-  if (watching !== undefined && MIRRORED_REPORT_PHASES.has(phase)) {
-    const chiefRow = deps.db.select().from(chief).where(eq(chief.id, watching.chiefId)).get();
-    const mirrorThreadId =
-      chiefRow === undefined
-        ? undefined
-        : watching.projectId != null
-          ? coordinatorThreadRow(deps, chiefRow).id
-          : todoRecord.projectId !== null
-            ? existingCoordinatorThread(deps, chiefRow, todoRecord.projectId)?.id
-            : undefined;
-    if (mirrorThreadId !== undefined && mirrorThreadId !== threadId)
-      reports.push(reportIn(mirrorThreadId, { ...mirror, fromThreadId: threadId }));
-  }
-  const stored = deps.db.transaction(() =>
-    reports.map((report) => upsertChiefMessage(deps.db, report)),
-  );
-  for (const report of stored) deps.convHub?.publishMessage(report.threadId, report);
+  if (stored) deps.convHub?.publishMessage(stored.threadId, stored);
 }
 
 function isWatched(chiefs: ChiefRow[], todoId: string): boolean {

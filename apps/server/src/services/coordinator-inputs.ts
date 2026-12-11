@@ -334,8 +334,13 @@ export function prepareCoordinatorInput(
   const frozen = frozenInitialOwners(db, turn, conversationId, existingEntryId);
   if (prior !== undefined && prior.state === 'consumed' && !renew)
     return { ...prior, id: inputRequestId(prior) };
-  if (prior !== undefined && prior.state === 'pending')
-    return { ...prior, ownerMessageIds: frozen, id: inputRequestId(prior) };
+  if (prior !== undefined && prior.state === 'pending') {
+    db.update(coordinatorInput)
+      .set({ content, ownerMessageIds: frozen })
+      .where(eq(coordinatorInput.id, prior.id))
+      .run();
+    return { ...prior, content, ownerMessageIds: frozen, id: inputRequestId(prior) };
+  }
   if (prior === undefined) {
     const unbound = queued.find((row) => row.state === 'pending' && row.conversationId === null);
     if (unbound !== undefined) {

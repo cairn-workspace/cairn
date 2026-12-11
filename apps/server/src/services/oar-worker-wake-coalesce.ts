@@ -233,6 +233,13 @@ export function enqueueCoalescedWorkerWake(
     wasIdle = threadState?.activeRun == null;
     siblingsActive = hasOtherActiveWatchedSibling(tx, threadId, entry.todoId);
 
+    const activeRunValue = threadState?.activeRun;
+    const activeStepId =
+      typeof activeRunValue === 'object' && activeRunValue !== null && 'stepId' in activeRunValue
+        ? (activeRunValue as { stepId?: unknown }).stepId
+        : null;
+    const activeStepIdStr = typeof activeStepId === 'string' ? activeStepId : null;
+
     const candidates = tx
       .select()
       .from(coordinatorInput)
@@ -247,7 +254,21 @@ export function enqueueCoalescedWorkerWake(
       .orderBy(desc(coordinatorInput.createdAt))
       .all();
 
+    const oldestCandidate = candidates[candidates.length - 1];
+    const oldestCandidateId = oldestCandidate ? oldestCandidate.id : null;
+    const legacyUntaggedActiveRun = activeRunValue != null && activeStepIdStr === null;
+
     for (const candidate of candidates) {
+      if (candidate.conversationId !== null) continue;
+      if (
+        activeStepIdStr !== null &&
+        (candidate.stepId === activeStepIdStr || candidate.id === activeStepIdStr)
+      ) {
+        continue;
+      }
+      if (legacyUntaggedActiveRun && candidate.id === oldestCandidateId) {
+        continue;
+      }
       const parsed = parseExistingWatchWake(candidate.content);
       if (parsed === null) continue;
       if (candidate.content.includes('ownership-handoff')) continue;
@@ -349,6 +370,10 @@ export function enqueueCoalescedWorkerWake(
         timer.unref?.();
         pendingCoalesceTimers.set(threadId, timer);
       });
+    }
+    if (!wasIdle) {
+      // A turn is running: mark dirty now so drain re-runs immediately when it finishes.
+      runAfterCommit(deps, 'wakeCoordinator', () => wakeCoordinator(threadId));
     }
     return { stepId, folded, deferredMs: coalesceMs };
   }
