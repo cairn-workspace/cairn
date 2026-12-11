@@ -246,7 +246,12 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
       store,
       streamsDir,
       attachmentsDir: join(root, 'attachments'),
-      machineHub: { isConnected: () => false, sendToMachine: () => false },
+      machineHub: {
+        isConnected: () => false,
+        sendToMachine: () => false,
+        connectionId: () => undefined,
+        onDisconnect: () => () => {},
+      },
       dataDir: root,
       registry: createCoordinatorRuntimeRegistry({ piRuntime: fakePiRuntime }),
     });

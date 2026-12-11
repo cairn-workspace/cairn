@@ -30,8 +30,14 @@ export function agentBrowserComputer(
 
 export function canStreamAgentBrowser(db: Pick<Db, 'select'>, machineId: string): boolean {
   return (
-    db.select().from(machine).where(eq(machine.id, machineId)).get()?.capabilities
-      ?.agentBrowserStream === true
+    db
+      .select()
+      .from(machine)
+      .where(eq(machine.id, machineId))
+      .get()
+      ?.capabilities?.machineTools?.some(
+        (tool) => tool.name === 'browser_navigate' && tool.ready,
+      ) === true
   );
 }
 

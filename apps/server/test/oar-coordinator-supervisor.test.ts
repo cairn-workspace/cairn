@@ -12,9 +12,10 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chief,
@@ -44,6 +45,7 @@ import {
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
+import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
@@ -367,7 +369,26 @@ describe('OAR Coordinator Supervisor', () => {
     const streamsDir = join(s.dataDir, 'streams');
     const store = new OarStreamStore({ db: s.db, streamsDir });
 
-    const machineId = insertMachine(s, { name: 'runner-coord-mcp-1' });
+    const machineId = insertMachine(s, {
+      name: 'runner-coord-mcp-1',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+        machineTools: [
+          {
+            name: 'browser_navigate',
+            description: 'Open a URL.',
+            inputSchema: {
+              type: 'object',
+              properties: { url: { type: 'string' } },
+              required: ['url'],
+            },
+            ready: true,
+          },
+        ],
+      },
+    });
     const sentEvents: Array<{ machineId: string; event: Record<string, unknown> }> = [];
     const machineHub = {
       isConnected: (id: string) => id === machineId,
@@ -375,6 +396,8 @@ describe('OAR Coordinator Supervisor', () => {
         sentEvents.push({ machineId: id, event: event as Record<string, unknown> });
         return id === machineId;
       },
+      connectionId: (id: string) => (id === machineId ? 'conn-coord-mcp' : undefined),
+      onDisconnect: () => () => {},
     };
 
     const projectId = 'proj-coord-1';
@@ -422,7 +445,6 @@ describe('OAR Coordinator Supervisor', () => {
         automationCalls.push(input);
         return { ok: true, action: input.action, items: [] };
       },
-      remoteRunnerProxy: async (req) => ({ proxied: true, ...req }),
     });
     disposables.push(() => mount.close());
 
@@ -450,8 +472,9 @@ describe('OAR Coordinator Supervisor', () => {
     for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
       expect(names).toContain(coreName);
     }
-    expect(names).toContain('cua_driver');
-    expect(names).toContain('agent_browser');
+    expect(names).toContain('machine_browser_navigate');
+    expect(names).not.toContain('cua_driver');
+    expect(names).not.toContain('agent_browser');
 
     const callTool = async (name: string, args: Record<string, unknown>) => {
       const res = (await client.request('tools/call', { name, arguments: args })) as {
@@ -461,8 +484,41 @@ describe('OAR Coordinator Supervisor', () => {
       if (res.isError) {
         throw new Error(`MCP tool ${name} failed: ${res.content[0]?.text ?? ''}`);
       }
-      return JSON.parse(res.content[0]?.text ?? '{}') as Record<string, unknown>;
+      const text = res.content[0]?.text ?? '{}';
+      try {
+        return JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return { text };
+      }
     };
+
+    const machineToolPromise = callTool('machine_browser_navigate', {
+      machine: 'runner-coord-mcp-1',
+      url: 'https://example.com',
+    });
+    await vi.waitFor(() => {
+      expect(
+        sentEvents.some(
+          ({ machineId: target, event }) => target === machineId && event.type === 'machine.tool',
+        ),
+      ).toBe(true);
+    });
+    const machineToolEvent = sentEvents.find(
+      ({ machineId: target, event }) => target === machineId && event.type === 'machine.tool',
+    )?.event;
+    if (
+      machineToolEvent?.type !== 'machine.tool' ||
+      typeof machineToolEvent.requestId !== 'string'
+    ) {
+      throw new Error('missing machine.tool event');
+    }
+    expect(
+      acceptMachineToolResult(machineHub as never, machineId, machineToolEvent.requestId, {
+        connectionId: 'conn-coord-mcp',
+        result: { ok: true, text: 'opened example.com' },
+      }),
+    ).toBe(true);
+    await expect(machineToolPromise).resolves.toEqual({ text: 'opened example.com' });
 
     // 1. dispatch_task
     const dispatched = await callTool('dispatch_task', {
@@ -1042,6 +1098,8 @@ describe('OAR Coordinator Supervisor', () => {
     const machineHub = {
       isConnected: (id: string) => id === machineId,
       sendToMachine: (id: string) => id === machineId,
+      connectionId: (id: string) => (id === machineId ? 'conn-zero-proj' : undefined),
+      onDisconnect: () => () => {},
     };
 
     expect(s.db.select().from(project).where(eq(project.teamId, s.team.id)).all()).toHaveLength(0);
@@ -1181,7 +1239,12 @@ describe('OAR Coordinator Supervisor', () => {
       secretBox: s.secretBox,
       db: s.db,
       store,
-      machineHub: { isConnected: () => false, sendToMachine: () => false },
+      machineHub: {
+        isConnected: () => false,
+        sendToMachine: () => false,
+        connectionId: () => undefined,
+        onDisconnect: () => () => {},
+      },
       convHub,
       hub: s.hub,
       user: s.user,

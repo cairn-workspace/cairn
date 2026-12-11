@@ -7,7 +7,11 @@ import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 
 export function hasScreenTile(machine: MachineRow): boolean {
-  return machine.capabilities?.computer === true;
+  return (
+    machine.capabilities?.machineTools?.some(
+      (tool) => tool.name === 'browser_navigate' && tool.ready,
+    ) === true
+  );
 }
 
 export function MachineScreenTile({

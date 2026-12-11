@@ -430,16 +430,18 @@ function trimCapabilitiesForCoordinator(
     rawAntigravity?.installed && antigravityAllowed
       ? { ...rawAntigravity, authenticated: true }
       : rawAntigravity;
+  const tools = capabilities.machineTools?.map((tool) => ({
+    name: tool.name,
+    ready: tool.ready,
+    ...(tool.unavailableReason !== undefined ? { unavailableReason: tool.unavailableReason } : {}),
+  }));
   return {
     ...(capabilities.osPlatform !== undefined ? { osPlatform: capabilities.osPlatform } : {}),
     ...(capabilities.computerName !== undefined ? { computerName: capabilities.computerName } : {}),
     ...(capabilities.hostname !== undefined ? { hostname: capabilities.hostname } : {}),
     ...(capabilities.executor !== undefined ? { executor: capabilities.executor } : {}),
-    ...(capabilities.computer === true ? { computer: true as const } : {}),
-    ...(capabilities.ownComputer === true ? { ownComputer: true as const } : {}),
-    ...(capabilities.ownComputerShell === true ? { ownComputerShell: true as const } : {}),
-    ...(capabilities.screenHandoff === true ? { screenHandoff: true as const } : {}),
     ...(capabilities.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
+    ...(tools !== undefined && tools.length > 0 ? { tools } : {}),
     mcpServers: capabilities.mcpServers,
     ...(capabilities.hardware !== undefined ? { hardware: capabilities.hardware } : {}),
     ...(capabilities.agentReach !== undefined ? { agentReach: capabilities.agentReach } : {}),

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
+import { createMachineToolService } from '../src/machine-tools/service.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
 import { WorkspaceManager } from '../src/workspace.js';
 import { WorkspaceDiskGuard } from '../src/workspace-disk.js';
@@ -214,6 +215,10 @@ describe('W29-B: OAR WorkspaceDiskGuard & reclaimFinished integration', () => {
       signal: ac.signal,
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
       probeCapabilities: async () => ({}),
+      machineTools: createMachineToolService({
+        serverUrl: 'http://127.0.0.1:1',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
       fetchImpl,
       diskFloorMb: 10_000,
       freeDiskMb: () => 256,

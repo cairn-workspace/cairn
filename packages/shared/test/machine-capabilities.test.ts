@@ -390,8 +390,55 @@ describe('#1241 parseReportedCapabilities (field-level tightening)', () => {
   });
 });
 
-describe('computer capabilities (D75)', () => {
-  it('a machine reports that it hosts the Coordinator computer or is an own computer', () => {
+describe('machine tools replace the retired boolean computer capability flags', () => {
+  const browserNavigate = {
+    name: 'browser_navigate',
+    description: 'Open a URL in the machine browser.',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+    ready: true,
+  };
+
+  it('keeps a valid machineTools list verbatim', () => {
+    const report = { mcpServers: [], skills: [], machineTools: [browserNavigate] };
+    expect(parseReportedCapabilities(report)).toEqual(report);
+    expect(machineCapabilitiesSchema.parse(report)).toEqual(report);
+  });
+
+  it('drops the whole machineTools list when any entry is invalid, without dropping the rest', () => {
+    const base = { mcpServers: [], skills: [] };
+    for (const machineTools of [
+      [{ ...browserNavigate, name: 'BrowserNavigate' }],
+      [{ ...browserNavigate, inputSchema: null }],
+      [{ ...browserNavigate, ready: 'yes' }],
+      [browserNavigate, { ...browserNavigate, name: 'x'.repeat(65) }],
+    ]) {
+      expect(parseReportedCapabilities({ ...base, machineTools })).toEqual(base);
+    }
+  });
+
+  it('keeps an unavailableReason only inside the bounds and drops a malformed list', () => {
+    const unavailable = {
+      ...browserNavigate,
+      ready: false,
+      unavailableReason: 'agent-browser is not installed on this computer',
+    };
+    expect(
+      parseReportedCapabilities({ mcpServers: [], skills: [], machineTools: [unavailable] }),
+    ).toEqual({
+      mcpServers: [],
+      skills: [],
+      machineTools: [unavailable],
+    });
+    expect(
+      parseReportedCapabilities({
+        mcpServers: [],
+        skills: [],
+        machineTools: [{ ...unavailable, unavailableReason: 'x'.repeat(301) }],
+      }),
+    ).toEqual({ mcpServers: [], skills: [] });
+  });
+
+  it('strips every deleted boolean flag instead of retaining it as a capability', () => {
     expect(
       parseReportedCapabilities({
         mcpServers: [],
@@ -399,69 +446,37 @@ describe('computer capabilities (D75)', () => {
         computer: true,
         ownComputer: true,
         ownComputerShell: true,
+        computerCallAck: true,
+        screenHandoff: true,
+        agentBrowser: true,
+        agentBrowserStream: true,
+        workspaceFileRead: true,
+        ownBrowser: true,
+        computerKind: 'host',
         mcpConnectors: true,
       }),
     ).toEqual({
       mcpServers: [],
       skills: [],
-      computer: true,
-      ownComputer: true,
-      ownComputerShell: true,
+      ownBrowser: true,
+      computerKind: 'host',
       mcpConnectors: true,
     });
   });
 
-  it('anything but literal true is dropped, so an unclear report never grants a computer', () => {
-    expect(
-      parseReportedCapabilities({
-        mcpServers: [],
-        skills: [],
-        computer: 'yes',
-        ownComputer: 1,
-        ownComputerShell: 1,
-        browser: 'yes',
-        mcpConnectors: 'yes',
-      }),
-    ).toEqual({ mcpServers: [], skills: [] });
-    expect(parseReportedCapabilities({ mcpServers: [], skills: [], computer: false })).toEqual({
-      mcpServers: [],
-      skills: [],
-    });
-  });
-
-  it('parseStoredCapabilities drops legacy or unknown computerKind while keeping host, on the wire and in storage', () => {
-    expect(parseStoredCapabilities(null)).toBeNull();
-    expect(parseStoredCapabilities(undefined)).toBeUndefined();
-    expect(
-      parseStoredCapabilities({
-        mcpServers: ['figma'],
-        skills: [],
-        computer: true,
-        computerKind: 'vm',
-      }),
-    ).toEqual({ mcpServers: ['figma'], skills: [], computer: true });
-    expect(
-      parseStoredCapabilities({
-        mcpServers: [],
-        skills: [],
-        computerKind: 'future-kind',
-      }),
-    ).toEqual({ mcpServers: [], skills: [] });
-    expect(
-      parseStoredCapabilities({
-        mcpServers: [],
-        skills: [],
-        computer: true,
-        computerKind: 'host',
-      }),
-    ).toEqual({ mcpServers: [], skills: [], computer: true, computerKind: 'host' });
-    expect(
-      machineCapabilitiesSchema.parse({
-        mcpServers: [],
-        skills: [],
-        computerKind: 'vm',
-      }),
-    ).toEqual({ mcpServers: [], skills: [] });
+  it('negative control: the schema no longer has any of the eight deleted flag fields', () => {
+    for (const flag of [
+      'computer',
+      'ownComputer',
+      'ownComputerShell',
+      'computerCallAck',
+      'screenHandoff',
+      'agentBrowser',
+      'agentBrowserStream',
+      'workspaceFileRead',
+    ]) {
+      expect(machineCapabilitiesSchema.shape).not.toHaveProperty(flag);
+    }
   });
 });
 

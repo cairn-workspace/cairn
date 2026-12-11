@@ -119,7 +119,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly loadAppendSystemPrompt?: AppendSystemPromptLoader;
   readonly mcpPorts?: Pick<
     CoordinatorMcpDeps,
-    'memorySearch' | 'memoryWrite' | 'automations' | 'remoteRunnerProxy' | 'externalMcpServers'
+    'memorySearch' | 'memoryWrite' | 'automations' | 'externalMcpServers'
   >;
 }
 

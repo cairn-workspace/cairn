@@ -13,6 +13,7 @@ import {
   type MachinePresenceResponse,
   type MachineRecord,
   type MachineStreamEvent,
+  type MachineToolResultBody,
   type MachineWorkspaceReclaimResponse,
   machineBrowserSecretsResponseSchema,
   machineComputerFramesResponseSchema,
@@ -126,6 +127,11 @@ export interface MachineApi {
     body: MachineOarSessionStatusBody,
     signal?: AbortSignal,
   ): Promise<StreamCreateSessionResponse>;
+  machineToolResult(
+    requestId: string,
+    body: MachineToolResultBody,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
   stream(
     signal: AbortSignal,
     onEvent: (ev: MachineStreamEvent) => void,
@@ -342,6 +348,17 @@ export class MachineClient implements MachineApi {
     });
     if (!res.ok) throw new MachineApiError(res.status, await res.text());
     return (await res.json()) as { id: string; key: string; token: string; sha256: string };
+  }
+
+  async machineToolResult(
+    requestId: string,
+    body: MachineToolResultBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/tool/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   async appendOarSessionRecords(

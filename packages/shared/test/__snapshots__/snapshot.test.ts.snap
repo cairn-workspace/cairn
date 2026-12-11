@@ -3739,6 +3739,44 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "args": {
+          "additionalProperties": {},
+          "propertyNames": {
+            "type": "string",
+          },
+          "type": "object",
+        },
+        "requestId": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "scopeKey": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "tool": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.tool",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "tool",
+        "args",
+        "scopeKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "checkId": {
           "maxLength": 64,
           "minLength": 1,
@@ -14222,14 +14260,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
         {
           "additionalProperties": false,
           "properties": {
-            "agentBrowser": {
-              "const": true,
-              "type": "boolean",
-            },
-            "agentBrowserStream": {
-              "const": true,
-              "type": "boolean",
-            },
             "agentReach": {
               "additionalProperties": false,
               "properties": {
@@ -14400,14 +14430,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 "state",
               ],
               "type": "object",
-            },
-            "computer": {
-              "const": true,
-              "type": "boolean",
-            },
-            "computerCallAck": {
-              "const": true,
-              "type": "boolean",
             },
             "computerKind": {
               "const": "host",
@@ -14764,6 +14786,44 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               "minLength": 1,
               "type": "string",
             },
+            "machineTools": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "maxLength": 2000,
+                    "type": "string",
+                  },
+                  "inputSchema": {
+                    "additionalProperties": {},
+                    "propertyNames": {
+                      "type": "string",
+                    },
+                    "type": "object",
+                  },
+                  "name": {
+                    "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                    "type": "string",
+                  },
+                  "ready": {
+                    "type": "boolean",
+                  },
+                  "unavailableReason": {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "name",
+                  "inputSchema",
+                  "ready",
+                ],
+                "type": "object",
+              },
+              "maxItems": 32,
+              "type": "array",
+            },
             "mcpConnectors": {
               "const": true,
               "type": "boolean",
@@ -14794,14 +14854,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               "type": "string",
             },
             "ownBrowser": {
-              "const": true,
-              "type": "boolean",
-            },
-            "ownComputer": {
-              "const": true,
-              "type": "boolean",
-            },
-            "ownComputerShell": {
               "const": true,
               "type": "boolean",
             },
@@ -14914,10 +14966,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               ],
               "type": "object",
             },
-            "screenHandoff": {
-              "const": true,
-              "type": "boolean",
-            },
             "skills": {
               "items": {
                 "type": "string",
@@ -14953,10 +15001,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 "reclaimed",
               ],
               "type": "object",
-            },
-            "workspaceFileRead": {
-              "const": true,
-              "type": "boolean",
             },
           },
           "required": [

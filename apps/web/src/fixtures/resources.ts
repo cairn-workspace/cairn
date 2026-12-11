@@ -573,8 +573,14 @@ const OWN_MAC_READY: OwnMacCapabilities = {
   mcpServers: [],
   skills: [],
   osPlatform: 'darwin',
-  ownComputer: true,
-  ownComputerShell: true,
+  machineTools: [
+    {
+      name: 'browser_navigate',
+      description: 'Open a URL in the machine browser.',
+      inputSchema: { type: 'object' },
+      ready: true,
+    },
+  ],
   hostPermissions: { accessibility: 'granted', automation: 'unknown', screenRecording: 'granted' },
 };
 
@@ -601,7 +607,7 @@ export const ownComputerStates: FixtureSet = {
   resources: {
     ...RESOURCES,
     machines: [
-      ownMac('oc-cli', 'cli-mac', {}, { ownComputer: undefined }),
+      ownMac('oc-cli', 'cli-mac', {}, { machineTools: [] }),
       ownMac(
         'oc-no-ax',
         'no-access-mac',
@@ -626,7 +632,7 @@ export const ownComputerStates: FixtureSet = {
           },
         },
       ),
-      ownMac('oc-ready', 'macbook-pro', {}, { computer: true }),
+      ownMac('oc-ready', 'macbook-pro', {}),
     ],
   },
 };

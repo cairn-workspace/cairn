@@ -13,6 +13,7 @@ import {
   type MachineExecutor,
   type MachineHardware,
   type MachineOsPlatform,
+  type MachineTool,
   type MemoryRecord,
   type ModelSource,
   type OwnBrowserSetup,
@@ -304,10 +305,7 @@ export interface MachineRow {
     hardware?: MachineHardware;
     executor?: MachineExecutor;
     osPlatform?: MachineOsPlatform;
-    computer?: true;
-    ownComputer?: true;
-    ownComputerShell?: true;
-    agentBrowser?: true;
+    machineTools?: MachineTool[];
     computerName?: string;
     hostname?: string;
     hostPermissions?: {

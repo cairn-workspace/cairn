@@ -10,6 +10,7 @@ import type {
   MachineOarWorkerInputEvent,
   MachineOarWorkerStopTaskEvent,
   MachineStreamEvent,
+  MachineToolCallEvent,
   StreamAppendRequest,
   StreamAppendResponse,
 } from '@cairn/shared';
@@ -256,6 +257,7 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
+  readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   /** Receives normalized computer calls; malformed calls are reported through `onError`. */
@@ -306,6 +308,12 @@ export function createOarWorkerStreamEventHandler(
       );
       return;
     }
+    if (event.type === 'machine.tool') {
+      void Promise.resolve(options.onMachineTool?.(event)).catch((error: unknown) =>
+        options.onError?.(error),
+      );
+      return;
+    }
     if (event.type === 'oar.worker') options.dispatcher.enqueue(event);
     if (event.type === 'oar.worker.input') options.dispatcher.input(event);
     if (event.type === 'oar.worker.abort') options.dispatcher.abort(event);
@@ -344,6 +352,7 @@ export interface OarWorkerMachineStreamOptions {
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
+  readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   readonly onConnected?: () => void;
@@ -450,6 +459,7 @@ export function startOarWorkerMachineStream(
       ? { onComputerScreen: options.onComputerScreen }
       : {}),
     ...(options.onBrowserAction !== undefined ? { onBrowserAction: options.onBrowserAction } : {}),
+    ...(options.onMachineTool !== undefined ? { onMachineTool: options.onMachineTool } : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
     onShutdown: () => {
       shutdown.abort(new Error('the server told this Runner to stop'));

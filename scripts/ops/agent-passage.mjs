@@ -38,7 +38,7 @@ const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
 const USAGE = `agent-passage: node scripts/ops/agent-passage.mjs <command> [options]
 
 Commands:
-  health            Check server reachability, deploy SHA, runner SHA, Coordinator tools, ownComputer
+  health            Check server reachability, deploy SHA, runner SHA, Coordinator tools and runner connectivity
   coordinator-task  Verify creating a task from Coordinator (--live runs real Coordinator turn)
   computer-run      Verify target machine online+hubConnected, an OAR worker session run on it, and traceId
   chat-result       Verify completion/report message back in Coordinator chat and transcript
@@ -644,47 +644,23 @@ export function evaluateHealth({
     };
   });
   const localMachines = mergedMachines.filter(
-    (m) =>
-      m.kind === 'local' &&
-      (m.capabilities?.ownComputer === true ||
-        m.capabilities?.ownComputerShell === true ||
-        m.latestCliVersion !== null ||
-        m.online === true),
+    (m) => m.kind === 'local' && (m.latestCliVersion !== null || m.online === true),
   );
   if (localMachines.length > 0) {
     const connectedLocals = localMachines.filter(
       (m) => m.online === true && m.hubConnected === true,
     );
     const hubOk = connectedLocals.length > 0;
-    const offersOwnComputer = mergedMachines.some(
-      (m) => m.capabilities?.ownComputer === true || m.capabilities?.ownComputerShell === true,
-    );
-    const ownReady = coord?.ownComputerReady === true;
-    const ownReason = coord?.ownComputerReason ?? null;
     checks.push({
       id: 'local-mac-hub-connected',
       ok: hubOk,
       detail: `${connectedLocals.length}/${localMachines.length} local machine(s) connected`,
     });
-    checks.push({
-      id: 'own-computer-ready',
-      ok: !offersOwnComputer || ownReady,
-      detail: !offersOwnComputer
-        ? 'no machine reports the own-computer capability'
-        : ownReady
-          ? 'ready'
-          : (ownReason ?? 'ownComputerReady=false'),
-    });
-    if (!hubOk || (offersOwnComputer && !ownReady)) {
+    if (!hubOk) {
       const disconnected = localMachines
         .filter((m) => !m.online || !m.hubConnected)
         .map((m) => `${m.name}(online=${m.online},hubConnected=${m.hubConnected})`);
-      const reason =
-        (offersOwnComputer ? ownReason : null) ??
-        (disconnected.length > 0
-          ? `local runner disconnected: ${disconnected.join(', ')}`
-          : 'ownComputerReady=false');
-      errors.push(`Own computer not ready: ${reason}`);
+      errors.push(`local runner disconnected: ${disconnected.join(', ')}`);
     }
   } else {
     checks.push({
@@ -2138,8 +2114,6 @@ export async function runDiagnose(client, opts) {
     command: 'diagnose',
     ok: true,
     teamId,
-    ownComputerReady: diagRes.data?.coordinator?.ownComputerReady ?? null,
-    ownComputerReason: diagRes.data?.coordinator?.ownComputerReason ?? null,
     coreToolsPresent: diagRes.data?.coordinator?.coreToolsPresent ?? null,
     missingCoreTools: diagRes.data?.coordinator?.missingCoreTools ?? [],
     recentFailures: diagRes.data?.recentFailures ?? [],

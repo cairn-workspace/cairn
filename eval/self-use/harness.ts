@@ -847,6 +847,9 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
   const { loadDaemonConfig } = await import('../../apps/daemon/src/config.js');
   const { createDaemonLogger } = await import('../../apps/daemon/src/log.js');
   const { connectOarMachineRunner } = await import('../../apps/daemon/src/machine-oar-runner.js');
+  const { createMachineToolService } = await import(
+    '../../apps/daemon/src/machine-tools/service.js'
+  );
   const { statePaths } = await import('../../apps/daemon/src/state.js');
   const server = serve({ fetch: s.app.fetch, port: 0, hostname: '127.0.0.1' }) as Server;
   await new Promise<void>((done) => server.once('listening', done));
@@ -914,6 +917,10 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
         autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
       },
       probeCapabilities: async () => ({}),
+      machineTools: createMachineToolService({
+        serverUrl,
+        profilesRoot: join(paths.home, 'browser-profiles'),
+      }),
       worker: {
         adapter: {
           createClient: () => ({ probeInstallation: refuseWorker, openSession: refuseWorker }),
@@ -925,7 +932,7 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
       return (
         row?.online === true &&
-        row.capabilities?.agentBrowserStream === true &&
+        (row.capabilities?.machineTools?.length ?? 0) > 0 &&
         s.machineHub.isConnected(machineId)
       );
     };

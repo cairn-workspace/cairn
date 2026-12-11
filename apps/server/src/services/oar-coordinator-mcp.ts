@@ -11,8 +11,10 @@ import {
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
 import {
+  chiefIdFormat,
   derivePlaceholderTitle,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
+  machineOarWorkerEventSchema,
   PLACEHOLDER_TITLE_FALLBACK,
   runnerOutOfWindow,
   type SecretBox,
@@ -22,15 +24,22 @@ import {
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
-import { chiefThread, machine, project, session, todo, user } from '../db/schema.js';
+import { chiefThread, project, session, todo, user } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { attachOarCoordinatorFile } from './agent-attachments.js';
+import { pinAgentBrowserComputer } from './agent-browser-computer.js';
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopOarWorker } from './build-stop.js';
 import { addChiefWatch } from './chief.js';
 import { upsertChiefMessage } from './chief-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import {
+  callMachineTool,
+  coordinatorMachineToolName,
+  machineToolMounts,
+  resolveMachineToolMachine,
+} from './machine-tool-calls.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
@@ -93,17 +102,13 @@ export type MemorySearchHandler = (input: MemorySearchInput) => Promise<unknown>
 export type MemoryWriteHandler = (input: MemoryWriteInput) => Promise<unknown> | unknown;
 export type AutomationsHandler = (input: AutomationsInput) => Promise<unknown> | unknown;
 
-export type RemoteRunnerToolProxy = (args: {
-  readonly machineId: string;
-  readonly kind: 'cua-driver' | 'agent-browser';
-  readonly toolName: string;
-  readonly input: Readonly<Record<string, unknown>>;
-}) => Promise<unknown>;
-
 export interface CoordinatorMcpDeps {
   readonly db: Db;
   readonly store: OarStreamStore;
-  readonly machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  readonly machineHub: Pick<
+    MachineWakeHub,
+    'connectionId' | 'isConnected' | 'onDisconnect' | 'sendToMachine'
+  >;
   readonly secretBox: SecretBox;
   readonly convHub?: ConversationStreamHub;
   readonly hub?: TeamStreamHub;
@@ -120,8 +125,6 @@ export interface CoordinatorMcpDeps {
   readonly memorySearch?: MemorySearchHandler;
   readonly memoryWrite?: MemoryWriteHandler;
   readonly automations?: AutomationsHandler;
-  /** Optional remote Runner proxy for `cua-driver` / `agent-browser` when a Runner is online. */
-  readonly remoteRunnerProxy?: RemoteRunnerToolProxy;
   /** Optional server-proxied external HTTP MCP servers (credential-free stdio/loopback entries). */
   readonly externalMcpServers?: readonly CredentialFreeMcpServerSpec[];
   /** Current in-flight turn prompt getter for mail-turn tool restriction checks. */
@@ -288,22 +291,6 @@ function defaultAutomations(deps: CoordinatorMcpDeps): AutomationsHandler {
   };
 }
 
-function onlineRunnerForTeam(deps: Pick<CoordinatorMcpDeps, 'db' | 'machineHub' | 'teamId'>) {
-  return deps.db
-    .select()
-    .from(machine)
-    .where(
-      and(eq(machine.teamId, deps.teamId), eq(machine.online, true), isNull(machine.retiredAt)),
-    )
-    .orderBy(asc(machine.id))
-    .all()
-    .find(
-      (row) =>
-        deps.machineHub.isConnected(row.id) &&
-        !runnerOutOfWindow(row.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL),
-    );
-}
-
 function resolveDispatchProject(
   db: Db,
   teamId: string,
@@ -418,9 +405,79 @@ function linkWorkerTodoAndWatch(
   return linked;
 }
 
+function objectSchemaWithMachine(
+  inputSchema: Readonly<Record<string, unknown>>,
+): HostToolDefinition['inputSchema'] {
+  const properties =
+    typeof inputSchema.properties === 'object' && inputSchema.properties !== null
+      ? { ...(inputSchema.properties as Record<string, unknown>) }
+      : {};
+  const required = Array.isArray(inputSchema.required)
+    ? inputSchema.required.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  return {
+    ...inputSchema,
+    type: 'object',
+    properties: {
+      machine: { type: 'string', description: 'machine name or id' },
+      ...properties,
+    },
+    required: [...new Set(['machine', ...required])],
+  } as HostToolDefinition['inputSchema'];
+}
+
+function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
+  return machineToolMounts(deps.db, deps.teamId).map(({ tool, machines }) => {
+    const machineLines = machines
+      .map((machineRow) => {
+        const readiness = machineRow.ready
+          ? 'ready'
+          : `not ready: ${machineRow.unavailableReason ?? 'no reason reported'}`;
+        return `${machineRow.name} (${machineRow.online ? 'online' : 'offline'}, ${readiness})`;
+      })
+      .join('; ');
+    return {
+      name: coordinatorMachineToolName(tool.name),
+      description: `${tool.description ?? `Run ${tool.name} on a machine.`} Machines: ${machineLines}.`,
+      inputSchema: objectSchemaWithMachine(tool.inputSchema),
+      invoke: async (args) => {
+        const machineName = args.machine;
+        if (typeof machineName !== 'string' || machineName.trim() === '') {
+          throw new HttpError(400, `${coordinatorMachineToolName(tool.name)} requires machine`);
+        }
+        const toolArgs = { ...args };
+        delete toolArgs.machine;
+        const target = resolveMachineToolMachine(deps.db, deps.teamId, machineName);
+        const chiefId =
+          deps.user !== undefined ? chiefIdFormat(deps.user.id, deps.teamId) : undefined;
+        if (tool.name.startsWith('browser_') && deps.user !== undefined && target !== undefined) {
+          pinAgentBrowserComputer(deps.db, deps.teamId, chiefId ?? '', target.id);
+        }
+        return callMachineTool(
+          { db: deps.db, machineHub: deps.machineHub },
+          {
+            teamId: deps.teamId,
+            machine: machineName,
+            tool: tool.name,
+            args: toolArgs,
+            scopeKey:
+              chiefId !== undefined ? `browser:${chiefId}` : `browser:session-${deps.sessionId}`,
+          },
+        );
+      },
+    };
+  });
+}
+
+export function coordinatorToolNames(db: Db, teamId: string): string[] {
+  return [
+    ...COORDINATOR_CORE_TOOL_NAMES,
+    ...machineToolMounts(db, teamId).map(({ tool }) => coordinatorMachineToolName(tool.name)),
+  ];
+}
+
 /**
- * Build the Coordinator core MCP tool definitions, plus conditional
- * remote Runner (`cua-driver` / `agent-browser`) proxy tools when an enrolled Runner is online.
+ * Build the Coordinator core MCP tool definitions plus the machine tools reported by runners.
  */
 export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   const dispatchDeps: OarWorkerDispatchDeps = {
@@ -911,56 +968,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
   ];
 
-  // Conditional dynamic mounting: mount remote Runner `cua-driver` / `agent-browser` proxies
-  // only when an enrolled Runner is online and a proxy handler is provided.
-  const onlineRunner = onlineRunnerForTeam(deps);
-  if (onlineRunner !== undefined && deps.remoteRunnerProxy !== undefined) {
-    const proxy = deps.remoteRunnerProxy;
-    coreTools.push(
-      {
-        name: 'cua_driver',
-        description: 'Proxy desktop observation/action to the online enrolled Runner.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            action: { type: 'string' },
-            params: { type: 'object' },
-          },
-          required: ['action'],
-          additionalProperties: true,
-        },
-        invoke: (args) =>
-          proxy({
-            machineId: onlineRunner.id,
-            kind: 'cua-driver',
-            toolName: 'cua_driver',
-            input: args,
-          }),
-      },
-      {
-        name: 'agent_browser',
-        description: 'Proxy browser navigation/observation/action to the online enrolled Runner.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            action: { type: 'string' },
-            url: { type: 'string' },
-            params: { type: 'object' },
-          },
-          required: ['action'],
-          additionalProperties: true,
-        },
-        invoke: (args) =>
-          proxy({
-            machineId: onlineRunner.id,
-            kind: 'agent-browser',
-            toolName: 'agent_browser',
-            input: args,
-          }),
-      },
-    );
-  }
-
   const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
     ...tool,
     invoke: async (args) => {
@@ -972,7 +979,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
   });
 
-  return coreTools.map(guardTool);
+  return [...coreTools, ...machineToolHostTools(deps)].map(guardTool);
 }
 
 export interface CoordinatorMcpMount {

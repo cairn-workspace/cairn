@@ -12,6 +12,7 @@ import type {
 import { describe, expect, test, vi } from 'vitest';
 import { MachineClient } from '../src/machine-client.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
+import { createMachineToolService } from '../src/machine-tools/service.js';
 import type { OarWorkerRunInput, OarWorkerRunResult } from '../src/runtime/oar/worker-adapter.js';
 import {
   createOarWorkerStreamEventHandler,
@@ -665,6 +666,10 @@ describe('foreground machine authentication', () => {
       signal: new AbortController().signal,
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
       probeCapabilities: async () => ({}),
+      machineTools: createMachineToolService({
+        serverUrl: 'http://server',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
       fetchImpl,
       worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },
     });
@@ -874,6 +879,10 @@ describe('foreground OAR machine presence heartbeat', () => {
       signal: new AbortController().signal,
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
       probeCapabilities: async () => ({}),
+      machineTools: createMachineToolService({
+        serverUrl: 'http://server',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
       fetchImpl,
       presenceIntervalMs: 25,
       worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },

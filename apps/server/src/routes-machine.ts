@@ -15,6 +15,7 @@ import {
   machineModelTurnBodySchema,
   machineOfflineBodySchema,
   machinePresenceBodySchema,
+  machineToolResultBodySchema,
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimResponseSchema,
   parseReportedCapabilities,
@@ -62,6 +63,7 @@ import {
   createEnrollment,
   pollEnrollment,
 } from './services/machine-enrollment.js';
+import { acceptMachineToolResult } from './services/machine-tool-calls.js';
 import { listReclaimableMachineWorkspaces } from './services/machine-workspaces.js';
 import {
   enrollMachine,
@@ -479,6 +481,21 @@ export function createMachineRoutes(ctx: AppContext) {
           const body = parseWith(machineWorkspaceFileReplySchema, decoded, 'body');
           if (!acceptWorkspaceFile(ctx.machineHub, row.id, requestId, body)) {
             throw new HttpError(404, 'Workspace file request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/tool/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineToolResultBodySchema, decoded, 'body');
+          if (!acceptMachineToolResult(ctx.machineHub, row.id, requestId, body)) {
+            throw new HttpError(404, 'Machine tool request not found');
           }
           return c.json({ ok: true as const });
         },

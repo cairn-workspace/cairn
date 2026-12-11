@@ -225,6 +225,16 @@ export const machineWorkspaceDiskSchema = z.object({
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
 
+export const machineToolNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+export const machineToolSchema = z.strictObject({
+  name: machineToolNameSchema,
+  description: z.string().max(2000).optional(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  ready: z.boolean(),
+  unavailableReason: z.string().min(1).max(300).optional(),
+});
+export type MachineTool = z.infer<typeof machineToolSchema>;
+
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
   osDistribution: z
@@ -249,22 +259,15 @@ export const machineCapabilitiesSchema = z.object({
     (value) => (value === 'host' ? 'host' : undefined),
     machineExecutorSchema.optional(),
   ),
-  computer: z.literal(true).optional(),
-  ownComputer: z.literal(true).optional(),
-  ownComputerShell: z.literal(true).optional(),
-  computerCallAck: z.literal(true).optional(),
   ownBrowser: z.literal(true).optional(),
-  screenHandoff: z.literal(true).optional(),
-  agentBrowser: z.literal(true).optional(),
-  agentBrowserStream: z.literal(true).optional(),
   computerKind: z.preprocess(
     (value) => (value === 'host' ? 'host' : undefined),
     z.literal('host').optional(),
   ),
   mcpConnectors: z.literal(true).optional(),
   claimGeneration: z.literal(true).optional(),
-  workspaceFileRead: z.literal(true).optional(),
   coordinatorWorkspace: z.literal(true).optional(),
+  machineTools: z.array(machineToolSchema).max(32).optional(),
   runnerProtocolVersion: z.number().int().nonnegative().max(1_000_000).optional(),
   runnerReleaseVersion: z.string().min(1).max(64).optional(),
   runnerAutoUpdate: runnerAutoUpdateReportSchema.optional(),
@@ -317,6 +320,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const confinement = legacyConfinementReportSchema.safeParse(rec.confinement);
   const githubPush = githubPushReportSchema.safeParse(rec.githubPush);
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
+  const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -340,19 +344,14 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(hostPermissions.success ? { hostPermissions: hostPermissions.data } : {}),
     ...(hardware.success ? { hardware: hardware.data } : {}),
     ...(executor.success ? { executor: executor.data } : {}),
-    ...(rec.computer === true ? { computer: true as const } : {}),
-    ...(rec.ownComputer === true ? { ownComputer: true as const } : {}),
-    ...(rec.ownComputerShell === true ? { ownComputerShell: true as const } : {}),
-    ...(rec.computerCallAck === true ? { computerCallAck: true as const } : {}),
     ...(rec.ownBrowser === true ? { ownBrowser: true as const } : {}),
-    ...(rec.screenHandoff === true ? { screenHandoff: true as const } : {}),
-    ...(rec.agentBrowser === true ? { agentBrowser: true as const } : {}),
-    ...(rec.agentBrowserStream === true ? { agentBrowserStream: true as const } : {}),
     ...(rec.computerKind === 'host' ? { computerKind: 'host' as const } : {}),
     ...(rec.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
     ...(rec.claimGeneration === true ? { claimGeneration: true as const } : {}),
-    ...(rec.workspaceFileRead === true ? { workspaceFileRead: true as const } : {}),
     ...(rec.coordinatorWorkspace === true ? { coordinatorWorkspace: true as const } : {}),
+    ...(machineTools.success && machineTools.data !== undefined
+      ? { machineTools: machineTools.data }
+      : {}),
     ...(runnerProtocolVersion.success && runnerProtocolVersion.data !== undefined
       ? { runnerProtocolVersion: runnerProtocolVersion.data }
       : {}),

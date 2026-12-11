@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, coordinatorInput, project } from '../src/db/schema.js';
+import { project } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
 import { steeredMessageScopes } from '../src/services/chief-turns.js';

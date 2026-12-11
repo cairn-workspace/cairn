@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, session as sessionTable, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { dispatchOarWorkerSession } from '../src/services/queued-send.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -109,14 +110,23 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
     expect(workerSessions(s)).toEqual([]);
   });
 
-  test('coordinator MCP remote runner proxy skips an earlier-sorted protocol-1 runner for an in-window runner', async () => {
+  test('coordinator MCP machine tools invoke the explicitly named in-window machine, not the first runner by id', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
-    const old = connectedRunner(s, 'a-legacy', LEGACY_RUNNER);
-    const current = connectedRunner(s, 'z-current', CURRENT_RUNNER);
-    expect(old.id < current.id).toBe(true);
+    const tool = {
+      name: 'browser_navigate' as const,
+      description: 'Open a URL.',
+      inputSchema: {
+        type: 'object',
+        properties: { url: { type: 'string' } },
+        required: ['url'],
+      },
+      ready: true,
+    };
+    const first = connectedRunner(s, 'a-first', { ...CURRENT_RUNNER, machineTools: [tool] });
+    const named = connectedRunner(s, 'z-named', { ...CURRENT_RUNNER, machineTools: [tool] });
+    expect(first.id < named.id).toBe(true);
 
-    const proxiedMachineIds: string[] = [];
     const tools = buildCoordinatorMcpTools({
       db: s.db,
       store: oarStreamStoreOf(s.ctx),
@@ -125,15 +135,51 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
       teamId: s.team.id,
       sessionId: 'coord-session-window',
       attachmentsDir: s.attachmentsDir,
-      remoteRunnerProxy: async (args) => {
-        proxiedMachineIds.push(args.machineId);
-        return { ok: true };
-      },
     });
 
-    const cua = tools.find((tool) => tool.name === 'cua_driver');
-    expect(cua).toBeDefined();
-    await cua?.invoke({ action: 'screenshot' });
-    expect(proxiedMachineIds).toEqual([current.id]);
+    const mounted = tools.find((candidate) => candidate.name === 'machine_browser_navigate');
+    expect(mounted).toBeDefined();
+    expect(mounted?.inputSchema).toMatchObject({
+      properties: { machine: { type: 'string' }, url: { type: 'string' } },
+      required: expect.arrayContaining(['machine', 'url']),
+    });
+
+    const pending = mounted?.invoke({ machine: 'z-named', url: 'https://example.com' });
+    expect(pending).toBeDefined();
+    expect(first.events).toEqual([]);
+    expect(named.events).toHaveLength(1);
+    const event = named.events[0];
+    if (
+      typeof event !== 'object' ||
+      event === null ||
+      (event as { type?: unknown }).type !== 'machine.tool'
+    ) {
+      throw new Error('the named machine did not receive a machine.tool event');
+    }
+    const typed = event as { type: 'machine.tool'; requestId: string };
+    const connectionId = s.machineHub.connectionId(named.id);
+    expect(connectionId).toBeTruthy();
+    expect(
+      acceptMachineToolResult(s.machineHub, named.id, typed.requestId, {
+        connectionId: connectionId ?? 'missing',
+        result: { ok: true, text: 'opened on the named machine' },
+      }),
+    ).toBe(true);
+    await expect(pending).resolves.toBe('opened on the named machine');
+  });
+
+  test('coordinator MCP mounts no machine-bound tool when no team machine lists machine tools', () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    connectedRunner(s, 'plain-runner', CURRENT_RUNNER);
+    const tools = buildCoordinatorMcpTools({
+      db: s.db,
+      store: oarStreamStoreOf(s.ctx),
+      machineHub: s.machineHub,
+      teamId: s.team.id,
+      sessionId: 'coord-session-no-machines',
+      attachmentsDir: s.attachmentsDir,
+    });
+    expect(tools.some((tool) => tool.name.startsWith('machine_'))).toBe(false);
   });
 });

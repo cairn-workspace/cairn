@@ -12,6 +12,20 @@ const machine = (patch: Partial<MachineRow> = {}): MachineRow => ({
   ...patch,
 });
 
+const browserTools = (ready = true) => ({
+  mcpServers: [],
+  skills: [],
+  machineTools: [
+    {
+      name: 'browser_navigate',
+      description: 'Open a URL in the machine browser.',
+      inputSchema: { type: 'object' },
+      ready,
+      ...(ready ? {} : { unavailableReason: 'Chrome is not installed on this computer' }),
+    },
+  ],
+});
+
 const computer = (online = true, state: 'running' | 'stopped' | 'failed' = 'running') => ({
   id: 'c1',
   scopeKey: 'chief:1',
@@ -25,28 +39,20 @@ const computer = (online = true, state: 'running' | 'stopped' | 'failed' = 'runn
 });
 
 describe('machine computer capability badges', () => {
-  it('desktop control is installed from ownComputer or a computer row', () => {
+  it('desktop control is installed only when the machine lists a ready browser_navigate tool', () => {
     expect(desktopControlInstalled(machine(), null)).toBe(false);
-    expect(
-      desktopControlInstalled(
-        machine({ capabilities: { mcpServers: [], skills: [], ownComputer: true } }),
-        null,
-      ),
-    ).toBe(true);
-    expect(desktopControlInstalled(machine(), computer())).toBe(true);
+    expect(desktopControlInstalled(machine({ capabilities: browserTools(false) }), null)).toBe(false);
+    expect(desktopControlInstalled(machine({ capabilities: browserTools() }), null)).toBe(true);
+    expect(desktopControlInstalled(machine(), computer())).toBe(false);
   });
 
-  it('desktop control is online only while the machine and computer can show a screen', () => {
-    expect(desktopControlOnline(machine({ online: false }), computer())).toBe(false);
-    expect(desktopControlOnline(machine(), computer(false))).toBe(false);
-    expect(desktopControlOnline(machine(), computer(true, 'failed'))).toBe(false);
-    expect(desktopControlOnline(machine(), computer())).toBe(true);
-    expect(
-      desktopControlOnline(
-        machine({ capabilities: { mcpServers: [], skills: [], ownComputer: true } }),
-        null,
-      ),
-    ).toBe(true);
-    expect(desktopControlOnline(machine(), null)).toBe(false);
+  it('desktop control is online only while the machine is online and the browser tool or live computer is usable', () => {
+    expect(desktopControlOnline(machine({ online: false, capabilities: browserTools() }), null)).toBe(false);
+    expect(desktopControlOnline(machine({ capabilities: browserTools(false) }), null)).toBe(false);
+    expect(desktopControlOnline(machine({ capabilities: browserTools() }), null)).toBe(true);
+    expect(desktopControlOnline(machine(), computer())).toBe(false);
+    expect(desktopControlOnline(machine({ capabilities: browserTools() }), computer(false))).toBe(false);
+    expect(desktopControlOnline(machine({ capabilities: browserTools() }), computer(true, 'failed'))).toBe(false);
+    expect(desktopControlOnline(machine({ capabilities: browserTools() }), computer())).toBe(true);
   });
 });

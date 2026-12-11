@@ -35,7 +35,7 @@ function setup(opts: { online?: boolean; owner?: boolean } = {}) {
   const userId = opts.owner === false ? 'other-user' : s.svc.user.id;
   const macId = insertMachine(s, {
     name: 'owners-mac',
-    capabilities: { mcpServers: [], skills: [], ownComputer: true, ownComputerShell: true },
+    capabilities: { mcpServers: [], skills: [] },
   });
   const plainToken = 'mac-bearer-secret';
   s.db

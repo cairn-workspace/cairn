@@ -23,6 +23,7 @@ import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
+import type { MachineToolService } from './machine-tools/service.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
@@ -77,6 +78,7 @@ export interface OarMachineRunnerOptions {
   readonly selfUpdate?: OarRunnerSelfUpdateWiring;
   /** Installed agent runtimes (antigravity, codex, devin) and their logins. */
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
+  readonly machineTools: MachineToolService;
   readonly fetchImpl?: typeof fetch;
   readonly presenceIntervalMs?: number;
   readonly diskFloorMb?: number;
@@ -104,6 +106,7 @@ function presenceCapabilities(input: {
   readonly disk: MachineWorkspaceDisk;
   readonly runtimes: OarPresenceCapabilities;
   readonly release: OarRunnerRelease;
+  readonly machineTools: MachineCapabilities['machineTools'];
 }): MachineCapabilities {
   return {
     mcpServers: [],
@@ -115,7 +118,7 @@ function presenceCapabilities(input: {
     ...(input.release.version !== null ? { runnerReleaseVersion: input.release.version } : {}),
     runnerAutoUpdate: input.release.autoUpdate(),
     workspaceDisk: input.disk,
-    agentBrowserStream: true as const,
+    ...(input.machineTools !== undefined ? { machineTools: input.machineTools } : {}),
   };
 }
 
@@ -381,7 +384,12 @@ export async function connectOarMachineRunner(
         {
           connectionId,
           cliVersion: DAEMON_VERSION,
-          capabilities: presenceCapabilities({ disk, runtimes, release: options.release }),
+          capabilities: presenceCapabilities({
+            disk,
+            runtimes,
+            release: options.release,
+            machineTools: options.machineTools.list(),
+          }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
         },
@@ -480,7 +488,10 @@ export async function connectOarMachineRunner(
   };
 
   let activeScreenRelays = 0;
+  let activeControlRelays = 0;
   let activeBrowserActions = 0;
+  let activeMachineTools = 0;
+  options.machineTools.setOwnerControlProbe(() => activeControlRelays > 0);
   const stream = startOarWorkerMachineStream({
     client: authenticated.client,
     signal: options.signal,
@@ -500,11 +511,13 @@ export async function connectOarMachineRunner(
     },
     onComputerScreen: async (channel) => {
       activeScreenRelays += 1;
+      if (channel.kind === 'control') activeControlRelays += 1;
       let relayFinished = false;
       const finishRelay = () => {
         if (relayFinished) return;
         relayFinished = true;
         activeScreenRelays -= 1;
+        if (channel.kind === 'control') activeControlRelays -= 1;
       };
       let conn: Awaited<ReturnType<typeof connectAgentBrowserScreen>> | undefined;
       try {
@@ -581,6 +594,25 @@ export async function connectOarMachineRunner(
         activeBrowserActions -= 1;
       }
     },
+    onMachineTool: async (event) => {
+      activeMachineTools += 1;
+      try {
+        const result = await options.machineTools.call(event.tool, event.args, {
+          scopeKey: event.scopeKey,
+          signal: options.signal,
+        });
+        const connectionId = activeConnectionId;
+        if (connectionId !== undefined) {
+          await authenticated.client.machineToolResult(
+            event.requestId,
+            { connectionId, result },
+            options.signal,
+          );
+        }
+      } finally {
+        activeMachineTools -= 1;
+      }
+    },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
     onShutdown: () => {
@@ -607,7 +639,8 @@ export async function connectOarMachineRunner(
       isIdle: () =>
         stream.dispatcher.inFlightCount === 0 &&
         activeScreenRelays === 0 &&
-        activeBrowserActions === 0,
+        activeBrowserActions === 0 &&
+        activeMachineTools === 0,
       pauseClaims: () => undefined,
       resumeClaims: () => undefined,
       exitForSwap: (code) => {

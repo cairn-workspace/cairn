@@ -229,6 +229,11 @@ describe('daemon CLI OAR worker wiring', () => {
     // The same CLI entrypoint is respawned as the credential-free stdio bridge.
     expect(bridge?.runnerArgs?.at(-1)).toBe('mcp-bridge');
     expect(bridge?.runnerArgs).toContain(process.argv[1]);
+    vi.stubEnv('AGENT_BROWSER_BINARY', process.execPath);
+    vi.stubEnv('AGENT_BROWSER_EXECUTABLE_PATH', process.execPath);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const sessionTools = bridge?.createTools?.(
       {
         sessionId: 'session-cwd-binding',
@@ -243,6 +248,9 @@ describe('daemon CLI OAR worker wiring', () => {
       'request_approval',
       'attach_file',
       'get_secret',
+      'browser_navigate',
+      'browser_snapshot',
+      'browser_act',
     ]);
   });
 
@@ -481,6 +489,197 @@ function sseFrame(event: unknown): string {
   return `data: ${JSON.stringify(event)}\n\n`;
 }
 
+describe('foreground runner machine tools', () => {
+  test('machine.tool events post outcomes with the active connectionId, and a control screen makes the next call owner-controlled', async () => {
+    const heldWebSockets = await startHeldWebSockets();
+    const home = testTempDir('oar-cli-machine-tool-');
+    const browserSocketDir = testTempDir('oar-cli-machine-tool-sockets-');
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: 'c'.repeat(64), teamId: 'team-1', serverUrl: heldWebSockets.url })}\n`,
+    );
+    const previousSocketDir = process.env.AGENT_BROWSER_SOCKET_DIR;
+    process.env.AGENT_BROWSER_SOCKET_DIR = browserSocketDir;
+
+    const presenceBodies: Array<{ capabilities?: { machineTools?: unknown } }> = [];
+    const toolPosts: Array<{ path: string; body: unknown }> = [];
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.startsWith('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
+      if (url.pathname === '/api/machine/presence') {
+        presenceBodies.push(JSON.parse(String(init?.body)) as (typeof presenceBodies)[number]);
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/offline') return Response.json({ applied: true });
+      if (url.pathname.startsWith('/api/machine/tool/')) {
+        toolPosts.push({ path: url.pathname, body: JSON.parse(String(init?.body)) });
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/stream') {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamController = controller;
+            controller.enqueue(
+              encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
+            );
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      }
+      throw new Error(`unexpected request ${url.pathname}`);
+    };
+
+    let ownerProbe: () => boolean = () => false;
+    const machineToolCalls: unknown[] = [];
+    const machineTools = {
+      list: () => [
+        {
+          name: 'browser_navigate',
+          description: 'Open a URL.',
+          inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+          ready: true,
+        },
+      ],
+      call: async (name: string, args: Record<string, unknown>) => {
+        machineToolCalls.push({ name, args });
+        if (ownerProbe()) {
+          return {
+            ok: false as const,
+            reason: 'owner_holds_control' as const,
+            message: 'the owner is controlling this browser',
+          };
+        }
+        return { ok: true as const, text: `ran ${name}` };
+      },
+      hostTools: () => [],
+      setOwnerControlProbe: (probe: () => boolean) => {
+        ownerProbe = probe;
+      },
+    };
+
+    const paths = statePaths(home, join(home, 'workspaces'));
+    const options = foregroundRunnerOptions({
+      config: testConfig(home),
+      paths,
+      logger: noopLogger(),
+      signal: new AbortController().signal,
+      probeCapabilities: async () => ({}),
+    });
+    const runner = await connectOarMachineRunner({
+      ...options,
+      fetchImpl,
+      machineTools: machineTools as never,
+    });
+
+    const send = (event: unknown) => {
+      streamController?.enqueue(encoder.encode(sseFrame(event)));
+    };
+    const firstRequestId = '11111111-1111-4111-8111-111111111111';
+    const secondRequestId = '22222222-2222-4222-8222-222222222222';
+    try {
+      await vi.waitFor(() => expect(streamController).toBeDefined(), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      await vi.waitFor(() => expect(presenceBodies.length).toBeGreaterThanOrEqual(1), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      expect(presenceBodies[0]?.capabilities?.machineTools).toEqual(machineTools.list());
+
+      send({
+        type: 'machine.tool',
+        requestId: firstRequestId,
+        tool: 'browser_navigate',
+        args: { url: 'https://example.com' },
+        scopeKey: 'browser:chief-u-team',
+      });
+      await vi.waitFor(() => expect(toolPosts).toHaveLength(1), { timeout: 5_000, interval: 10 });
+      expect(toolPosts[0]).toEqual({
+        path: `/api/machine/tool/${firstRequestId}`,
+        body: {
+          connectionId: 'connection-1',
+          result: { ok: true, text: 'ran browser_navigate' },
+        },
+      });
+
+      const scopeKey = 'browser:scope-control';
+      writeFileSync(
+        join(browserSocketDir, `${agentBrowserSessionName('chief:scope-control')}.stream`),
+        `${heldWebSockets.port}\n`,
+      );
+      const screenId = 'b'.repeat(64);
+      send({
+        type: 'computer.screen',
+        channel: {
+          id: screenId,
+          computerId: 'computer-1',
+          scopeKey,
+          generation: 1,
+          kind: 'control',
+          surface: 'browser',
+          expiresAt: Date.now() + 60_000,
+          controlLeaseId: 'lease-1',
+          controlFence: 1,
+        },
+      });
+      await vi.waitFor(() => expect(heldWebSockets.count('/?pacing=')).toBe(1), {
+        timeout: 5_000,
+        interval: 10,
+      });
+      await vi.waitFor(
+        () => expect(heldWebSockets.count(`/api/machine/computer-screen/${screenId}`)).toBe(1),
+        { timeout: 5_000, interval: 10 },
+      );
+
+      send({
+        type: 'machine.tool',
+        requestId: secondRequestId,
+        tool: 'browser_navigate',
+        args: { url: 'https://example.com/controlled' },
+        scopeKey,
+      });
+      await vi.waitFor(() => expect(toolPosts).toHaveLength(2), { timeout: 5_000, interval: 10 });
+      expect(toolPosts[1]).toEqual({
+        path: `/api/machine/tool/${secondRequestId}`,
+        body: {
+          connectionId: 'connection-1',
+          result: {
+            ok: false,
+            reason: 'owner_holds_control',
+            message: 'the owner is controlling this browser',
+          },
+        },
+      });
+      expect(machineToolCalls).toHaveLength(2);
+
+      heldWebSockets.closePath(`/api/machine/computer-screen/${screenId}`);
+      await vi.waitFor(
+        () => expect(heldWebSockets.count(`/api/machine/computer-screen/${screenId}`)).toBe(0),
+        { timeout: 5_000, interval: 10 },
+      );
+    } finally {
+      await runner.dispose();
+      if (previousSocketDir === undefined) delete process.env.AGENT_BROWSER_SOCKET_DIR;
+      else process.env.AGENT_BROWSER_SOCKET_DIR = previousSocketDir;
+      await heldWebSockets.close();
+    }
+  }, 20_000);
+});
+
 describe('foreground runner presence', () => {
   test('posts the first presence within the probe grace even when probeCapabilities never settles', async () => {
     const home = testTempDir('oar-cli-presence-never-settles-');
@@ -550,12 +749,16 @@ describe('foreground runner presence', () => {
       await runner.dispose();
     }
 
-    const reported = presenceBodies[0]?.capabilities;
+    const reported = presenceBodies[0]?.capabilities as Record<string, unknown> | undefined;
     expect(reported).toMatchObject({
       runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
       runnerReleaseVersion: '0.1.1300',
       runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'development' },
     });
+    expect(reported).not.toHaveProperty('agentBrowserStream');
+    expect(
+      (reported?.machineTools as Array<{ name: string }> | undefined)?.map((tool) => tool.name),
+    ).toEqual(['browser_navigate', 'browser_snapshot', 'browser_act']);
     expect(reported).not.toHaveProperty('antigravity');
     expect(reported).not.toHaveProperty('codexLogin');
     expect(reported).not.toHaveProperty('devin');
@@ -636,7 +839,7 @@ describe('foreground runner presence', () => {
       await runner.dispose();
     }
 
-    const reported = presenceBodies[0]?.capabilities;
+    const reported = presenceBodies[0]?.capabilities as Record<string, unknown> | undefined;
     expect(reported).toMatchObject({
       runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
       runnerReleaseVersion: '0.1.1300',
@@ -646,6 +849,10 @@ describe('foreground runner presence', () => {
       codexLogin: { state: 'absent' },
       devin: { installed: false },
     });
+    expect(reported).not.toHaveProperty('agentBrowserStream');
+    expect(
+      (reported?.machineTools as Array<{ name: string }> | undefined)?.map((tool) => tool.name),
+    ).toEqual(['browser_navigate', 'browser_snapshot', 'browser_act']);
     // The server reads this body as a runner inside the protocol window it dispatches to.
     const parsed = parseReportedCapabilities(reported);
     expect(parsed?.runnerProtocolVersion).toBe(RUNNER_PROTOCOL_VERSION);

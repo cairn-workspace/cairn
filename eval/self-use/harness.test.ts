@@ -467,7 +467,7 @@ describe('the stack and its runner', () => {
       try {
         expect(row()?.online).toBe(true);
         expect(row()?.devicePublicKey).toBeTruthy();
-        expect(row()?.capabilities?.agentBrowserStream).toBe(true);
+        expect((row()?.capabilities?.machineTools ?? []).length).toBeGreaterThan(0);
         expect(stack.s.machineHub.isConnected(daemon.machineId)).toBe(true);
         expect(daemon.serverUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
       } finally {

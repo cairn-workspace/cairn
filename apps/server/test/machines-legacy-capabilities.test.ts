@@ -68,7 +68,6 @@ describe('machines list tolerates legacy or unknown stored capabilities.computer
           capabilities: {
             mcpServers: [],
             skills: [],
-            computer: true,
             computerKind: 'host',
           },
         },
@@ -87,12 +86,10 @@ describe('machines list tolerates legacy or unknown stored capabilities.computer
     expect(vmRow?.capabilities).toEqual({
       mcpServers: ['figma'],
       skills: ['verify-cairn'],
-      computer: true,
     });
     expect(hostRow?.capabilities).toEqual({
       mcpServers: [],
       skills: [],
-      computer: true,
       computerKind: 'host',
     });
   });
@@ -143,7 +140,6 @@ describe('machines list tolerates legacy or unknown stored capabilities.computer
     expect(unknownRow?.capabilities).toEqual({
       mcpServers: ['docs'],
       skills: [],
-      computer: true,
     });
   });
 

@@ -164,7 +164,14 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
-          computer: true,
+          machineTools: [
+            {
+              name: 'browser_navigate',
+              description: 'Open a URL.',
+              inputSchema: { type: 'object' },
+              ready: true,
+            },
+          ],
           devin: {
             installed: true,
             version: '1.0.0',
@@ -183,13 +190,13 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
     const rows = (await relay('machines', {})) as Array<{
       id: string;
       capabilities: {
-        computer?: boolean;
+        tools?: Array<{ name: string; ready: boolean }>;
         devin?: { installed: boolean; version?: string; models?: unknown[] };
         antigravity?: { installed: boolean; authenticated?: boolean; models?: unknown[] };
       } | null;
     }>;
     const entry = rows.find((r) => r.id === 'machine-models-trim');
-    expect(entry?.capabilities?.computer).toBe(true);
+    expect(entry?.capabilities?.tools).toEqual([{ name: 'browser_navigate', ready: true }]);
     expect(entry?.capabilities?.devin).toEqual({ installed: true, version: '1.0.0' });
     expect(entry?.capabilities?.antigravity).toEqual({
       installed: true,

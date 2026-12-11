@@ -73,9 +73,6 @@ export function createMessageFileRoutes(ctx: AppContext) {
       if (!runner || !ctx.machineHub.isConnected(source.machineId)) {
         return c.json({ status: 'offline' }, 503);
       }
-      if (runner.capabilities?.workspaceFileRead !== true) {
-        return c.json({ status: 'unavailable' }, 503);
-      }
       const result = await requestWorkspaceFile(
         ctx.machineHub,
         { teamId, machineId: source.machineId, workspace: source.workspace },

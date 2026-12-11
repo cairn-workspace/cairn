@@ -1,7 +1,6 @@
 import {
   type DeployRecord,
   isChiefSideThreadId,
-  type RemoteToolDef,
   redactSecrets,
   type StepFailureCode,
   type StepKind,
@@ -11,40 +10,32 @@ import type {
   PromptCacheAuditSummary,
 } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq, isNull, notLike, sql } from 'drizzle-orm';
-import { chiefThread } from '../db/schema.js';
+import { chiefThread, machine } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
-import { connectorToolDefsForTeam } from './connector-broker.js';
-import { browserOfferFor, teamMachines } from './coordinator-browser.js';
 import { coordinatorCacheAuditSnapshot } from './coordinator-mode.js';
-import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import { readDeployStatus } from './deploy-status.js';
 import type { MachineDeps } from './machine-deps.js';
+import { COORDINATOR_CORE_TOOL_NAMES, coordinatorToolNames } from './oar-coordinator-mcp.js';
 import { readServerVersionInfo } from './server-version.js';
 
-const DIAGNOSTIC_CORE_TOOLS = [
-  'dispatch_task',
-  'todos',
-  'projects',
-  'machines',
-  'open_thread',
-  'message_thread',
-  'threads',
-  'needs_you',
-] as const;
-
-export interface CoordinatorToolGroups {
-  router: boolean;
-  desktop: boolean;
-  ownComputer: boolean;
-  agentBrowser: boolean;
-  connectorToolCount: number;
+function teamMachines(
+  db: CoordinatorDiagnosticsDepsDb,
+  teamId: string,
+): Array<typeof machine.$inferSelect> {
+  return db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .orderBy(desc(machine.lastSeenAt))
+    .all();
 }
 
-export interface CoordinatorRemoteToolsResult {
-  tools: RemoteToolDef[];
-  groups: CoordinatorToolGroups;
-  ownComputerReady: boolean;
-  ownComputerReason: string | null;
+type CoordinatorDiagnosticsDepsDb = Parameters<typeof coordinatorToolNames>[0];
+
+export interface CoordinatorDiagnosticsMachineTool {
+  name: string;
+  ready: boolean;
+  unavailableReason?: string;
 }
 
 export interface CoordinatorDiagnosticsMachine {
@@ -55,9 +46,7 @@ export interface CoordinatorDiagnosticsMachine {
   hubConnected: boolean;
   latestCliVersion: string | null;
   capabilities: {
-    ownComputer: boolean;
-    ownComputerShell: boolean;
-    computer: boolean;
+    tools: CoordinatorDiagnosticsMachineTool[];
     mcpServers: string[];
     skills: string[];
   };
@@ -84,62 +73,12 @@ export interface CoordinatorDiagnostics {
     offeredTools: string[];
     coreToolsPresent: boolean;
     missingCoreTools: string[];
-    groups: CoordinatorToolGroups;
-    ownComputerReady: boolean;
-    ownComputerReason: string | null;
   };
   machines: CoordinatorDiagnosticsMachine[];
   recentFailures: CoordinatorDiagnosticsFailure[];
   cacheAudit: {
     summary: PromptCacheAuditSummary;
     recent: PromptCacheAuditEntry[];
-  };
-}
-
-export function resolveCoordinatorRemoteTools(
-  deps: Pick<MachineDeps, 'db' | 'machineHub'>,
-  options: {
-    teamId: string;
-    threadRow?: typeof chiefThread.$inferSelect | null;
-    routerTools?: boolean;
-    includeSubagent?: boolean;
-  },
-): CoordinatorRemoteToolsResult {
-  const threadRow = options.threadRow ?? null;
-  const browserOffer = browserOfferFor(
-    deps.db,
-    threadRow ?? { teamId: options.teamId, userId: '' },
-  );
-  const desktop = false;
-  const ownComputer = false;
-  const connectorTools = connectorToolDefsForTeam(deps.db, options.teamId);
-  const tools = [
-    ...coordinatorToolDefs({
-      ...(options.routerTools === undefined ? {} : { routerTools: options.routerTools }),
-      desktopTools: false,
-      ownComputer: false,
-      ownComputerWorkspace: false,
-      ownBrowser: false,
-      ...browserOffer,
-      ...(options.includeSubagent === undefined
-        ? {}
-        : { includeSubagent: options.includeSubagent }),
-    }),
-    ...connectorTools,
-  ];
-  const ownComputerReady = false;
-  const ownComputerReason: string | null = null;
-  return {
-    tools,
-    groups: {
-      router: options.routerTools !== false,
-      desktop,
-      ownComputer,
-      agentBrowser: browserOffer.agentBrowser,
-      connectorToolCount: connectorTools.length,
-    },
-    ownComputerReady,
-    ownComputerReason,
   };
 }
 
@@ -204,14 +143,12 @@ export function buildCoordinatorDiagnostics(
   options: { routerTools?: boolean } = {},
 ): CoordinatorDiagnostics {
   const threadRow = resolveDiagnosticsThread(deps, teamId, threadId);
-  const resolved = resolveCoordinatorRemoteTools(deps, {
-    teamId,
-    threadRow,
-    ...(options.routerTools === undefined ? {} : { routerTools: options.routerTools }),
-  });
-  const offeredTools = [...new Set(resolved.tools.map((tool) => tool.name))].sort();
+  void options;
+  const offeredTools = [...new Set(coordinatorToolNames(deps.db, teamId))].sort();
   const offeredSet = new Set(offeredTools);
-  const missingCoreTools = DIAGNOSTIC_CORE_TOOLS.filter((name) => !offeredSet.has(name)).sort();
+  const missingCoreTools = COORDINATOR_CORE_TOOL_NAMES.filter(
+    (name) => !offeredSet.has(name),
+  ).sort();
   const machines: CoordinatorDiagnosticsMachine[] = teamMachines(deps.db, teamId).map((row) => ({
     id: row.id,
     name: row.name,
@@ -220,9 +157,13 @@ export function buildCoordinatorDiagnostics(
     hubConnected: deps.machineHub.isConnected(row.id),
     latestCliVersion: row.latestCliVersion ?? null,
     capabilities: {
-      ownComputer: Boolean(row.capabilities?.ownComputer),
-      ownComputerShell: Boolean(row.capabilities?.ownComputerShell),
-      computer: Boolean(row.capabilities?.computer),
+      tools: (row.capabilities?.machineTools ?? []).map((tool) => ({
+        name: tool.name,
+        ready: tool.ready,
+        ...(tool.unavailableReason !== undefined
+          ? { unavailableReason: tool.unavailableReason }
+          : {}),
+      })),
       mcpServers: row.capabilities?.mcpServers ?? [],
       skills: row.capabilities?.skills ?? [],
     },
@@ -240,9 +181,6 @@ export function buildCoordinatorDiagnostics(
       offeredTools,
       coreToolsPresent: missingCoreTools.length === 0,
       missingCoreTools,
-      groups: resolved.groups,
-      ownComputerReady: resolved.ownComputerReady,
-      ownComputerReason: resolved.ownComputerReason,
     },
     machines,
     recentFailures,

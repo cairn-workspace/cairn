@@ -484,17 +484,15 @@ test('runHealth fails runner-sha-match when the prod machines list is unavailabl
   assert.match(report.errors.join('\n'), /machines list unavailable \(status=500\)/);
 });
 
-test('evaluateHealth detects Coordinator core tool drop and post-restart local Mac tool drop', () => {
+test('evaluateHealth detects Coordinator core tool drop and local runner disconnection without own-computer gates', () => {
   const baseDiag = {
     status: 200,
     data: {
       coordinator: {
         offeredToolCount: 12,
-        offeredTools: ['create_todo', 'todos'],
+        offeredTools: ['dispatch_task', 'steer_task', 'machine_browser_navigate'],
         coreToolsPresent: true,
         missingCoreTools: [],
-        ownComputerReady: true,
-        ownComputerReason: null,
       },
       machines: [
         { id: 'mac-1', name: 'Mac mini', kind: 'local', online: true, hubConnected: true },
@@ -542,8 +540,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: false,
-          ownComputerReason: 'No connected local Mac machine after runner restart',
         },
         machines: [
           {
@@ -552,7 +548,8 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             kind: 'local',
             online: true,
             hubConnected: false,
-            capabilities: { ownComputer: true, ownComputerShell: true },
+            latestCliVersion: '0.2.3',
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
         ],
       },
@@ -561,9 +558,10 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
     deployAlignment: { ok: true, checks: [], errors: [] },
   });
   assert.equal(macDisconnected.ok, false);
-  assert.match(
-    macDisconnected.errors.join('\n'),
-    /No connected local Mac machine after runner restart/,
+  assert.match(macDisconnected.errors.join('\n'), /local runner disconnected/);
+  assert.equal(
+    macDisconnected.checks.some((c) => c.id === 'own-computer-ready'),
+    false,
   );
 
   const placeholderOnly = evaluateHealth({
@@ -575,8 +573,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: false,
-          ownComputerReason: 'no active Coordinator thread for team',
         },
         machines: [
           {
@@ -586,7 +582,7 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: false,
             hubConnected: false,
             latestCliVersion: null,
-            capabilities: { ownComputer: false, ownComputerShell: false },
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
         ],
       },
@@ -605,8 +601,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: false,
-          ownComputerReason: 'No connected local Mac machine',
         },
         machines: [
           {
@@ -616,7 +610,7 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: false,
             hubConnected: false,
             latestCliVersion: '0.1.800',
-            capabilities: { ownComputer: true, ownComputerShell: true },
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
         ],
       },
@@ -625,7 +619,11 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
     deployAlignment: { ok: true, checks: [], errors: [] },
   });
   assert.equal(enrolledOffline.ok, false);
-  assert.match(enrolledOffline.errors.join('\n'), /Own computer not ready/);
+  assert.match(enrolledOffline.errors.join('\n'), /local runner disconnected/);
+  assert.equal(
+    enrolledOffline.checks.some((c) => c.id === 'own-computer-ready'),
+    false,
+  );
 
   const headlessOnline = evaluateHealth({
     target: 'prod',
@@ -636,8 +634,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: false,
-          ownComputerReason: 'No Mac with the Cairn app is connected',
         },
         machines: [
           {
@@ -647,7 +643,7 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: true,
             hubConnected: true,
             latestCliVersion: '0.2.3',
-            capabilities: { ownComputer: false, ownComputerShell: false },
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
         ],
       },
@@ -666,8 +662,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: true,
-          ownComputerReason: null,
         },
         machines: [
           {
@@ -677,7 +671,7 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: true,
             hubConnected: true,
             latestCliVersion: '0.2.3',
-            capabilities: { ownComputer: false, ownComputerShell: false },
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
           {
             id: 'mac-laptop',
@@ -686,7 +680,11 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: true,
             hubConnected: true,
             latestCliVersion: '0.2.3',
-            capabilities: { ownComputer: true, ownComputerShell: true },
+            capabilities: {
+              tools: [{ name: 'browser_navigate', ready: true }],
+              mcpServers: [],
+              skills: [],
+            },
           },
         ],
       },
@@ -699,8 +697,8 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
   });
   assert.equal(enrolledRemoteMac.ok, true);
   assert.equal(
-    enrolledRemoteMac.checks.find((c) => c.id === 'own-computer-ready')?.detail,
-    'ready',
+    enrolledRemoteMac.checks.some((c) => c.id === 'own-computer-ready'),
+    false,
   );
   assert.equal(parseAccessTokenContent('# comment\nCAIRN_TOKEN="abc123def"\n'), 'abc123def');
   assert.equal(parseAccessTokenContent('baretokenvalue\n'), 'baretokenvalue');
@@ -719,8 +717,6 @@ test('evaluateHealth flags enrolled runners below the protocol or release floor,
           offeredTools: ['create_todo', 'todos'],
           coreToolsPresent: true,
           missingCoreTools: [],
-          ownComputerReady: true,
-          ownComputerReason: null,
         },
         machines: [],
       },
@@ -829,7 +825,7 @@ test('runHealth fails when the published runner release is newer than an enrolle
             name: 'Mac mini',
             kind: 'local',
             online: true,
-            capabilities: { runnerProtocolVersion: 2, runnerReleaseVersion: '0.1.1263' },
+            capabilities: { runnerProtocolVersion: 3, runnerReleaseVersion: '0.1.1263' },
           },
         ],
         text: '[]',
@@ -1085,8 +1081,6 @@ function createMockClient({
   coreToolsPresent = true,
   missingCoreTools = [],
   hubConnected = true,
-  ownComputerReady = true,
-  ownComputerReason = null,
   runnerSha = 'aaaabbbbccccdddd',
   deploySha = 'aaaabbbbccccdddd',
   machines = null,
@@ -1184,8 +1178,6 @@ function createMockClient({
               offeredTools: coreToolsPresent ? ['dispatch_task', 'todos'] : [],
               coreToolsPresent,
               missingCoreTools,
-              ownComputerReady,
-              ownComputerReason,
             },
             machines: [
               {

@@ -46,6 +46,7 @@ import {
   type OarMachineRunnerOptions,
   type OarRunnerRelease,
 } from './machine-oar-runner.js';
+import { createMachineToolService, type MachineToolService } from './machine-tools/service.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
@@ -241,6 +242,7 @@ export function createOarHostTools(
   config: DaemonConfig,
   paths: StatePaths,
   worker: { cwd: string; sessionId: string; runEpoch: () => number },
+  machineTools?: MachineToolService,
 ): readonly HostToolDefinition[] {
   const transport = workerToolTransport(config, paths);
   const sessionBinding = () => ({ sessionId: worker.sessionId, runEpoch: worker.runEpoch() });
@@ -248,7 +250,7 @@ export function createOarHostTools(
     typeof args.requestId === 'string' && args.requestId.trim() !== ''
       ? args.requestId
       : randomUUID();
-  return [
+  const coreTools: HostToolDefinition[] = [
     {
       name: 'ask_user',
       description: 'Ask the owner a question; delivered as a Needs You card.',
@@ -367,6 +369,14 @@ export function createOarHostTools(
       },
     },
   ];
+  if (machineTools === undefined) return coreTools;
+  return [
+    ...coreTools,
+    ...machineTools.hostTools({
+      scopeKey: `browser:worker-${worker.sessionId}`,
+      signal: new AbortController().signal,
+    }),
+  ];
 }
 
 export interface ForegroundRunnerOptionsInput {
@@ -401,6 +411,10 @@ export function foregroundRunnerOptions(
   let resumeClaimsImpl = () => {};
   let exitForSwapImpl = (_code: number) => {};
   let onStateChangeImpl = () => {};
+  const machineTools = createMachineToolService({
+    serverUrl: input.config.serverUrl,
+    profilesRoot: join(input.paths.home, 'browser-profiles'),
+  });
   const probationMs = optionalNonNegativeMs(process.env.CAIRN_SELF_UPDATE_PROBATION_MS);
   const updater = createRunnerSelfUpdater({
     cairnHome: input.paths.home,
@@ -433,6 +447,7 @@ export function foregroundRunnerOptions(
     },
     probeCapabilities:
       input.probeCapabilities ?? createOarPresenceCapabilitiesCollector({ signal: input.signal }),
+    machineTools,
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
@@ -443,11 +458,16 @@ export function foregroundRunnerOptions(
           await credentialTransport.post('/api/machine/oar/credential', request),
         ),
       createTools: (worker, live) =>
-        createOarHostTools(input.config, input.paths, {
-          cwd: worker.cwd,
-          sessionId: worker.sessionId,
-          runEpoch: live.runEpoch,
-        }),
+        createOarHostTools(
+          input.config,
+          input.paths,
+          {
+            cwd: worker.cwd,
+            sessionId: worker.sessionId,
+            runEpoch: live.runEpoch,
+          },
+          machineTools,
+        ),
     }),
   };
 }
