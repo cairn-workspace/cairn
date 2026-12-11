@@ -691,6 +691,7 @@ export function createWechatAdapter(): ImAdapter {
         );
         const code = answer.ret ?? answer.errcode;
         if (code !== undefined && Number(code) !== 0) {
+          typingTickets.delete(chatKey);
           throw fail(`WeChat refused the typing state (${String(code)})`);
         }
       };
@@ -702,10 +703,27 @@ export function createWechatAdapter(): ImAdapter {
           if (state === 'stop') {
             const held = typingTickets.get(chatKey);
             if (held === undefined) return;
+            if (held.expiresAt <= env.now()) {
+              typingTickets.delete(chatKey);
+              return;
+            }
             await sendTyping(chatKey, held.ticket, 2);
             return;
           }
-          await sendTyping(chatKey, await typingTicket(chatKey), 1);
+          const cached = typingTickets.get(chatKey);
+          const ticket = await typingTicket(chatKey);
+          try {
+            await sendTyping(chatKey, ticket, 1);
+          } catch (error) {
+            if (
+              cached === undefined ||
+              cached.ticket !== ticket ||
+              typingTickets.get(chatKey) !== undefined
+            ) {
+              throw error;
+            }
+            await sendTyping(chatKey, await typingTicket(chatKey), 1);
+          }
         },
         send: async (rawMsg: ImOutboundMessage) => {
           if (stopped) {
