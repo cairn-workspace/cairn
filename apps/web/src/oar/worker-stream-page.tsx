@@ -1,6 +1,4 @@
 import type { OarSessionStatus } from '@cairn/shared';
-import { cn } from 'cn';
-import { ChevronRight } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { Navigate, useParams } from 'react-router';
 import { fetchWithSession } from '../api/auth.js';
@@ -72,75 +70,38 @@ function useOarWorkerSessionStatus(
   return injected === undefined ? loaded : terminalStatusOf(injected);
 }
 
-export interface OarWorkerInspectorSectionProps {
-  /** Initial disclosure state; the trigger owns it afterwards. */
-  defaultOpen?: boolean;
-  className?: string;
+interface OarWorkerInspectorProps {
+  id: string;
 }
 
 /**
- * A quiet, hairline-bordered disclosure around the six-tab inspector. Closed by
- * default so the worker stream keeps the route's focus, and native-button
- * triggered so keyboard and coarse-pointer use both work.
+ * The six-tab inspector, a column beside the conversation while 详情 in the page head has it open. Closed, it takes no
+ * space, so the conversation is the page's only column.
  */
-export function OarWorkerInspectorSection({
-  defaultOpen = false,
-  className,
-}: OarWorkerInspectorSectionProps) {
+function OarWorkerInspector({ id }: OarWorkerInspectorProps) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(defaultOpen);
-  const regionId = useId();
-
   return (
     <section
+      id={id}
+      aria-label={t('详情')}
       data-testid="oar-worker-inspector-section"
-      data-open={open ? 'true' : 'false'}
-      className={cn(
-        'flex min-h-0 min-w-0 flex-col overflow-hidden rounded-(--radius-card) border border-border bg-card',
-        open ? 'lg:min-h-0 lg:flex-1' : 'flex-none',
-        className,
-      )}
+      className="flex min-h-80 min-w-0 flex-none flex-col overflow-hidden rounded-(--radius-card) border border-border bg-card lg:h-full lg:min-h-0 lg:w-96"
     >
-      <Button
-        type="button"
-        variant="ghost"
-        aria-expanded={open}
-        aria-controls={open ? regionId : undefined}
-        data-testid="oar-worker-inspector-toggle"
-        className="h-auto min-h-9 w-full min-w-0 flex-none justify-between gap-2 rounded-none px-3 text-ui text-content-secondary pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <ChevronRight
-            aria-hidden="true"
-            strokeWidth={1.75}
-            className={cn('size-4 flex-none', open && 'rotate-90')}
-          />
-          <span className="truncate">{t('详情')}</span>
-        </span>
-        <span className="flex-none text-ui text-content-secondary">
-          {open ? t('收起') : t('展开')}
-        </span>
-      </Button>
-      {open && (
-        <div id={regionId} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <OarInspectorContainer
-            className="min-h-0 min-w-0 flex-1 rounded-none shadow-none"
-            labels={{
-              tablist: t('工具'),
-              loading: t('加载中…'),
-              tabs: {
-                tasks: t('任务'),
-                diff: t('变更'),
-                preview: t('预览'),
-                shell: t('终端'),
-                viewport: t('视口'),
-                memory: t('记忆'),
-              },
-            }}
-          />
-        </div>
-      )}
+      <OarInspectorContainer
+        className="min-h-0 min-w-0 flex-1 rounded-none shadow-none"
+        labels={{
+          tablist: t('工具'),
+          loading: t('加载中…'),
+          tabs: {
+            tasks: t('任务'),
+            diff: t('变更'),
+            preview: t('预览'),
+            shell: t('终端'),
+            viewport: t('视口'),
+            memory: t('记忆'),
+          },
+        }}
+      />
     </section>
   );
 }
@@ -163,6 +124,9 @@ export function OarWorkerStreamPageView({
   // The panel reports terminal outcomes from the live stream, so a run that
   // settles while the page stays open updates the badge without a reload.
   const [streamTerminal, setStreamTerminal] = useState<OarWorkerTerminalStatus | null>(null);
+  // Closed by default so the conversation keeps the page's focus and its whole width.
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const inspectorId = useId();
   const terminalStatus = streamTerminal ?? terminalStatusOf(sessionStatus);
   const badgeLabel =
     terminalStatus === 'completed'
@@ -190,6 +154,18 @@ export function OarWorkerStreamPageView({
             <StatusChip tone={badgeTone}>{badgeLabel}</StatusChip>
           </span>
         )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={inspectorOpen}
+          aria-controls={inspectorOpen ? inspectorId : undefined}
+          data-testid="oar-worker-inspector-toggle"
+          className="ml-auto flex-none aria-expanded:bg-(--select-fill)"
+          onClick={() => setInspectorOpen((open) => !open)}
+        >
+          {t('详情')}
+        </Button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 lg:flex-row lg:overflow-hidden">
         <div className="flex min-h-80 min-w-0 flex-1 justify-center lg:min-h-0">
@@ -205,9 +181,7 @@ export function OarWorkerStreamPageView({
             />
           </div>
         </div>
-        <div className="flex min-w-0 flex-none flex-col lg:h-full lg:w-96">
-          <OarWorkerInspectorSection />
-        </div>
+        {inspectorOpen && <OarWorkerInspector id={inspectorId} />}
       </div>
     </div>
   );

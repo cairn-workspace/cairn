@@ -753,7 +753,7 @@ export function SubscriptionDetail({
           account.lastUsedAt === null
             ? t('尚未使用')
             : t('最近使用 {ago}', { ago: relativeTime(account.lastUsedAt, now, t) }),
-        ].join(' · ')}
+        ]}
         {...(actions.onRename === undefined ? {} : { onRename: actions.onRename })}
         aside={
           <span className="flex items-center gap-2">

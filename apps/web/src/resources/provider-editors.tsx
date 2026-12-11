@@ -833,7 +833,7 @@ export function TeamProviderEditor({
         Mark={providerMark(record)}
         name={record.label}
         version={runtimeUpdate?.installedVersion ?? null}
-        kind={[...(accountMeta === null ? [] : [accountMeta]), t(providerKind(record))].join(' · ')}
+        kind={[...(accountMeta === null ? [] : [accountMeta]), t(providerKind(record))]}
         {...(actions.patch === undefined ? {} : { onRename: (label: string) => fire({ label }) })}
         aside={
           <span className="flex items-center gap-2">

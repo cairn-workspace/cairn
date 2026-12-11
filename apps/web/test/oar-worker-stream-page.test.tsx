@@ -14,8 +14,6 @@ import type {
   OarWorkerStreamState,
 } from '../src/oar/stream-controller.js';
 import {
-  OarWorkerInspectorSection,
-  type OarWorkerInspectorSectionProps,
   OarWorkerStreamPageView,
   type OarWorkerStreamPageViewProps,
 } from '../src/oar/worker-stream-page.js';
@@ -32,10 +30,6 @@ vi.mock('../src/chief/chief-conversation.js', () => ({
 /** The conversation reads the task's first records through the query cache. */
 const withQueries = (children: ReactNode) =>
   createElement(QueryClientProvider, { client: new QueryClient(), children });
-
-function count(html: string, needle: string): number {
-  return html.split(needle).length - 1;
-}
 
 function tagOf(html: string, needle: string): string {
   const at = html.indexOf(needle);
@@ -61,57 +55,19 @@ function renderView(props: Partial<OarWorkerStreamPageViewProps> = {}): string {
   );
 }
 
-function renderSection(props: Partial<OarWorkerInspectorSectionProps> = {}): string {
-  return renderToStaticMarkup(
-    createElement(I18nProvider, {
-      initialLocale: 'zh',
-      children: createElement(TooltipProvider, {
-        children: createElement(OarWorkerInspectorSection, props),
-      }),
-    }),
-  );
-}
-
 describe('OarWorkerStreamPageView inspector mount', () => {
-  test('keeps the inspector closed by default so the stream keeps focus', () => {
+  test('keeps the inspector closed by default, so the conversation is the only column', () => {
     const html = renderView();
 
     expect(html).toContain('data-route="oar-worker-stream"');
     expect(html).toContain('data-testid="chief-conversation"');
     expect(html).not.toContain('data-testid="oar-inspector"');
-    expect(html).toContain('data-testid="oar-worker-inspector-toggle"');
-    expect(tagOf(html, 'data-testid="oar-worker-inspector-toggle"')).toContain(
+    expect(html).not.toContain('data-testid="oar-worker-inspector-section"');
+    const head = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+    expect(tagOf(head, 'data-testid="oar-worker-inspector-toggle"')).toContain(
       'aria-expanded="false"',
     );
-  });
-
-  test('opens onto OarInspectorContainer with all six tabs', () => {
-    const html = renderSection({ defaultOpen: true });
-
-    expect(html).toContain('data-testid="oar-inspector"');
-    expect(count(html, 'role="tab"')).toBe(6);
-    for (const tab of OAR_INSPECTOR_TAB_ORDER) {
-      expect(html).toContain(`data-testid="oar-inspector-tab-${tab}"`);
-    }
-    expect(tagOf(html, 'data-testid="oar-worker-inspector-toggle"')).toContain(
-      'aria-expanded="true"',
-    );
-    expect(html).toContain('aria-label="工具"');
-    expect(html).toContain('>任务<');
-    expect(html).toContain('>变更<');
-    expect(html).toContain('>预览<');
-    expect(html).toContain('>终端<');
-    expect(html).toContain('>视口<');
-    expect(html).toContain('>记忆<');
-  });
-
-  test('does not render the inspector when it starts closed', () => {
-    const html = renderSection({ defaultOpen: false });
-
-    expect(html).not.toContain('data-testid="oar-inspector"');
-    expect(tagOf(html, 'data-testid="oar-worker-inspector-toggle"')).toContain(
-      'aria-expanded="false"',
-    );
+    expect(head).toContain('>详情<');
   });
 });
 
@@ -206,8 +162,8 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
-describe('OarWorkerInspectorSection disclosure', () => {
-  test('the trigger toggles the inspector open and closed', async () => {
+describe('OarWorkerStreamPageView inspector disclosure', () => {
+  test('详情 in the page head opens the six-tab inspector beside the conversation and closes it', async () => {
     const document = new DocumentNode();
     for (const [name, value] of Object.entries({
       document,
@@ -227,16 +183,22 @@ describe('OarWorkerInspectorSection disclosure', () => {
     }
     const host = document.createElement('div');
     document.body.appendChild(host);
+    const fake = fakeStreamController();
     root = createRoot(host as unknown as HTMLElement);
 
     await act(async () => {
       root?.render(
-        createElement(I18nProvider, {
-          initialLocale: 'zh',
-          children: createElement(TooltipProvider, {
-            children: createElement(OarWorkerInspectorSection),
+        withQueries(
+          createElement(I18nProvider, {
+            initialLocale: 'zh',
+            children: createElement(TooltipProvider, {
+              children: createElement(OarWorkerStreamPageView, {
+                sessionId: 'session-1',
+                createController: () => fake.controller,
+              }),
+            }),
           }),
-        }),
+        ),
       );
     });
 
@@ -244,28 +206,39 @@ describe('OarWorkerInspectorSection disclosure', () => {
       descendants(host).find(
         (node) => node.getAttribute('data-testid') === 'oar-worker-inspector-toggle',
       );
-    const inspector = () =>
-      descendants(host).find((node) => node.getAttribute('data-testid') === 'oar-inspector');
+    const section = () =>
+      descendants(host).find(
+        (node) => node.getAttribute('data-testid') === 'oar-worker-inspector-section',
+      );
     const tabs = () =>
       descendants(host).filter((node) => node.getAttribute('role') === 'tab');
 
     expect(toggle()?.getAttribute('aria-expanded')).toBe('false');
-    expect(inspector()).toBeUndefined();
+    expect(section() !== undefined).toBe(false);
 
     await act(async () => {
       flushSync(() => toggle()?.dispatchEvent(new TestEvent('click')));
     });
 
     expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
-    expect(inspector()).toBeDefined();
+    expect(toggle()?.getAttribute('aria-controls')).toBe(section()?.getAttribute('id'));
     expect(tabs()).toHaveLength(6);
+    for (const tab of OAR_INSPECTOR_TAB_ORDER) {
+      expect(
+        descendants(host).some(
+          (node) => node.getAttribute('data-testid') === `oar-inspector-tab-${tab}`,
+        ),
+      ).toBe(true);
+    }
+    const labels = tabs().map((node) => node.textContent);
+    expect(labels).toEqual(['任务', '变更', '预览', '终端', '视口', '记忆']);
 
     await act(async () => {
       flushSync(() => toggle()?.dispatchEvent(new TestEvent('click')));
     });
 
     expect(toggle()?.getAttribute('aria-expanded')).toBe('false');
-    expect(inspector()).toBeUndefined();
+    expect(section() !== undefined).toBe(false);
   });
 });
 

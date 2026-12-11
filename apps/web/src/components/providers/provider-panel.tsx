@@ -35,7 +35,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type { ComponentType, CSSProperties, DOMAttributes, ReactNode, Ref, SVGProps } from 'react';
-import { useCallback, useRef, useState } from 'react';
+import { Fragment, useCallback, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { SettingsPanel } from '../settings-list.js';
 import { Button } from '../ui/button.js';
@@ -662,7 +662,8 @@ export function ProviderEditorHead({
 }: {
   Mark: ProviderMark;
   name: string;
-  kind: string;
+  /** The parts of the line under the name, joined by ` · `; a line wraps only after a dot, never inside a part. */
+  kind: readonly string[];
   version?: string | null;
   aside?: ReactNode;
   onRename?: (next: string) => unknown;
@@ -670,7 +671,8 @@ export function ProviderEditorHead({
   return (
     <div className="flex flex-wrap items-center gap-3">
       <ProviderMarkTile Mark={Mark} />
-      <div className="flex min-w-0 flex-1 basis-0 flex-col items-start">
+      {/* Narrower than 8rem, the version and actions wrap to a second row so the name and its line keep their words. */}
+      <div className="flex min-w-32 flex-1 basis-0 flex-col items-start">
         {onRename === undefined ? (
           <h2 className="m-0 max-w-full truncate text-body font-medium text-foreground">{name}</h2>
         ) : (
@@ -679,11 +681,19 @@ export function ProviderEditorHead({
           </h2>
         )}
         <span className="max-w-full wrap-anywhere text-ui text-content-secondary tabular-nums">
-          {kind}
+          {kind.map((part, index) => (
+            <Fragment key={part}>
+              {index > 0 && ' '}
+              <span className="inline-block max-w-full">
+                {part}
+                {index < kind.length - 1 && ' ·'}
+              </span>
+            </Fragment>
+          ))}
         </span>
       </div>
       {version != null && <code className="text-ui text-content-secondary">v{version}</code>}
-      {aside}
+      {aside != null && <div className="ml-auto flex-none">{aside}</div>}
     </div>
   );
 }

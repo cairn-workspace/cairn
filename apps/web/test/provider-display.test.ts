@@ -210,10 +210,9 @@ it.each([null, 'Max', 'InternationalDesignAndEngineeringWorkspaceAnnualSubscript
   'lets detail metadata wrap without clipping last use beside Verify for plan %s',
   (plan) => {
     const { detail } = renderAccount({ ...CLAUDE, plan });
-    const metadata = detail.match(
-      /<span[^>]*class="([^"]+)"[^>]*>订阅[^<]*最近使用[^<]*<\/span>/,
-    );
+    const metadata = detail.match(/<span class="([^"]*wrap-anywhere[^"]*)">(.*?)<\/span><\/div>/);
     expect(metadata).not.toBeNull();
+    expect(stripHtmlTags(metadata?.[2] ?? '')).toMatch(/^订阅 · .*最近使用 /);
     expect(metadata?.[1]?.split(' ')).not.toContain('truncate');
     expect(metadata?.[1]?.split(' ')).toContain('wrap-anywhere');
     expect(detail.match(/最近使用/g)).toHaveLength(1);

@@ -375,6 +375,41 @@ test('the Personal detail reads last use, models and each quota window in one pl
   await expect(detail).not.toContainText('—');
 });
 
+for (const width of [1440, 390]) {
+  test(`the detail's metadata wraps only between its parts, never inside 2 分钟前 (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(URL);
+    const metadata = page.getByTestId('subscription-detail').getByText(/^订阅 · Max · 最近使用/);
+    await expect(metadata).toBeVisible();
+    const lines = await metadata.evaluate((element) => {
+      const nodes: Text[] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) nodes.push(node as Text);
+      const text = nodes.map((node) => node.data).join('');
+      const at = (offset: number): [Text, number] => {
+        let left = offset;
+        for (const node of nodes) {
+          if (left <= node.data.length) return [node, left];
+          left -= node.data.length;
+        }
+        const last = nodes[nodes.length - 1] as Text;
+        return [last, last.data.length];
+      };
+      let start = 0;
+      return text.split(/\s·\s/).map((part) => {
+        const range = document.createRange();
+        range.setStart(...at(start));
+        range.setEnd(...at(start + part.length));
+        start += part.length + ' · '.length;
+        const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)));
+        return { part, lines: tops.size };
+      });
+    });
+    expect(lines.map((line) => line.part)).toEqual(['订阅', 'Max', expect.stringMatching(/^最近使用 /)]);
+    for (const line of lines) expect(line.lines, `「${line.part}」 stays on one line`).toBe(1);
+  });
+}
+
 for (const theme of ['light', 'dark'] as const) {
   for (const locale of ['zh', 'en'] as const) {
     test(`R1: last use fits beside Verify at 390px (${theme}, ${locale})`, async ({ page }) => {
