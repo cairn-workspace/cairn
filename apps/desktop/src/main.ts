@@ -17,12 +17,13 @@ import {
 import { BOOT_SPLASH_ACTIONS, bootSplashHtml } from './boot-splash-page.js';
 import {
   activeConnectionOf,
+  isInsecureRemote,
   LOCAL_CONNECTION_ID,
   readConnectionCatalog,
   runnerHomeForConnection,
-  setActiveConnection,
 } from './connections.js';
 import { stopDevinLogin } from './devin-auth.js';
+import { switchActiveHost } from './host-lifecycle.js';
 import {
   createHostRestarter,
   launchServicesCommand,
@@ -39,6 +40,7 @@ import {
   captureMainConsole,
   desktopRuntime,
   desktopUiLocale,
+  messageBox,
   runnerHome,
   STOP_TIMEOUT_MS,
   type VersionGuard,
@@ -127,8 +129,11 @@ function restartForSwitch(): void {
 }
 
 function switchDesktopHost(userData: string, id: string): void {
-  setActiveConnection(userData, id);
-  restartForSwitch();
+  switchActiveHost(userData, id, {
+    locale: desktopUiLocale(),
+    say: (line) => void messageBox({ type: 'warning', message: line }),
+    restart: restartForSwitch,
+  });
 }
 
 function hostMenuEntries(userData: string) {
@@ -335,6 +340,28 @@ async function boot(): Promise<void> {
           dialog.showErrorBox(copy.title, copy.detail);
           app.exit(1);
           return null;
+        }
+
+        if (activeConn.kind === 'remote' && isInsecureRemote(activeConn)) {
+          // Nothing reaches the saved http host: its window offers a new address or this computer.
+          desktopRuntime.activeRemoteHostName = activeConn.name;
+          desktopRuntime.appOrigin = activeConn.url;
+          registerHostIpc({
+            userData,
+            origin: activeConn.url,
+            otelFile,
+            activeConn,
+            attachedToResident: false,
+            localCandidateHomes: () => [],
+            restartForSwitch,
+            switchDesktopHost,
+          });
+          serveUpdates(activeConn.url, notice, '', activeConn.kind, {
+            restartApp,
+            hostMenuEntries,
+            switchDesktopHost,
+          });
+          return { origin: activeConn.url, ownerToken: '', activeConn };
         }
 
         const { origin, ownerToken, attachedToResident, localCandidateHomes } =

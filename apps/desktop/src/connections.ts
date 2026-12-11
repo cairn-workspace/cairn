@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isSecureHostOrigin } from '@cairn/shared';
+import type { DesktopLocale } from './locale.js';
 
 export const LOCAL_CONNECTION_ID = 'local';
 export const CONNECTIONS_FILE_NAME = 'connections.json';
@@ -21,12 +22,22 @@ export type ActiveConnection =
   | { kind: 'local'; id: typeof LOCAL_CONNECTION_ID }
   | { kind: 'remote'; id: string; name: string; url: string };
 
+export const INSECURE_HOST_LINE = {
+  zh: '请使用主机的 https:// 地址。',
+  en: "Use the host's https:// URL.",
+} as const satisfies Record<DesktopLocale, string>;
+
 // Thrown for plain http to another computer: the page it opens is not a secure context, so its clipboard,
 // notifications and microphone do not work. Remote hosts are https; http stays for this computer.
 export class InsecureRemoteUrlError extends Error {
   constructor() {
-    super("Use the host's https:// URL.");
+    super(INSECURE_HOST_LINE.en);
   }
+}
+
+// A host saved before the https rule can still be the active one; Cairn does not open it.
+export function isInsecureRemote(connection: ActiveConnection): boolean {
+  return connection.kind === 'remote' && !isSecureHostOrigin(connection.url);
 }
 
 function remoteOrigin(raw: string): string {
@@ -158,9 +169,11 @@ export function removeRemoteConnection(userData: string, id: string): Connection
 
 export function setActiveConnection(userData: string, id: string): ConnectionCatalog {
   const catalog = readConnectionCatalog(userData);
-  if (id !== LOCAL_CONNECTION_ID && !catalog.items.some((item) => item.id === id)) {
+  const target = catalog.items.find((item) => item.id === id);
+  if (id !== LOCAL_CONNECTION_ID && target === undefined) {
     throw new Error(`Unknown connection ${id}`);
   }
+  if (target !== undefined && !isSecureHostOrigin(target.url)) throw new InsecureRemoteUrlError();
   const next: ConnectionCatalog = { ...catalog, activeId: id };
   writeConnectionCatalog(userData, next);
   return next;

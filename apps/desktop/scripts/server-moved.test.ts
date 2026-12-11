@@ -4,9 +4,11 @@ import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
+  activeConnectionOf,
   addRemoteConnection,
   changeRemoteConnectionUrl,
   InsecureRemoteUrlError,
+  isInsecureRemote,
   readConnectionCatalog,
   runnerHomeForConnection,
   setActiveConnection,
@@ -42,12 +44,16 @@ interface FakeElement {
   fire: (type: string) => void;
 }
 
-function openOfflinePage(host: PageHost): { html: string; byId: (id: string) => FakeElement } {
+function openOfflinePage(
+  host: PageHost,
+  saved: { hostUrl?: string; insecure?: boolean } = {},
+): { html: string; byId: (id: string) => FakeElement } {
   const html = offlinePageHtml({
     locale: 'zh',
     hostName: '10.0.0.5:8787',
     hostUrl: OLD,
     remote: true,
+    ...saved,
   });
   const elements = new Map<string, FakeElement>();
   const byId = (id: string): FakeElement => {
@@ -79,7 +85,7 @@ function openOfflinePage(host: PageHost): { html: string; byId: (id: string) => 
   const script = /<script>([\s\S]*)<\/script>/.exec(html)?.[1] ?? '';
   runInNewContext(script, {
     window: { cairnDesktop: { host } },
-    document: { getElementById: byId },
+    document: { getElementById: (id: string) => (html.includes(`id="${id}"`) ? byId(id) : null) },
   });
   return { html, byId };
 }
@@ -145,6 +151,51 @@ describe('the unreachable-server screen', () => {
     page.byId('local-btn').fire('click');
     await settle();
     expect(switched).toEqual(['local']);
+  });
+
+  test('a host saved at plain http opens here: use its https address, or this computer', async () => {
+    const userData = tempDir();
+    writeFileSync(
+      join(userData, 'connections.json'),
+      JSON.stringify({
+        activeId: 'remote-old',
+        items: [{ id: 'remote-old', name: '10.0.0.5:8787', url: 'http://10.0.0.5:8787' }],
+      }),
+    );
+    const asked: string[] = [];
+    const switched: string[] = [];
+    const page = openOfflinePage(
+      {
+        changeAddress: async (url) => {
+          asked.push(url);
+          return { ok: true };
+        },
+        switch: async (id) => {
+          switched.push(id);
+          return {};
+        },
+        retry: async () => false,
+      },
+      { hostUrl: 'http://10.0.0.5:8787', insecure: true },
+    );
+    const shown = page.html.slice(0, page.html.indexOf('<script>'));
+    expect(shown).toContain('请使用主机的 https:// 地址。');
+    expect(shown).not.toContain('恢复连接后页面自动打开');
+    expect(shown).not.toContain('id="retry-btn"');
+    expect(isInsecureRemote(activeConnectionOf(readConnectionCatalog(userData)))).toBe(true);
+    expect(isInsecureRemote({ kind: 'remote', id: 'r', name: 'r', url: NEW })).toBe(false);
+    expect(isInsecureRemote({ kind: 'local', id: 'local' })).toBe(false);
+
+    page.byId('local-btn').fire('click');
+    await settle();
+    expect(switched).toEqual(['local']);
+
+    page.byId('change-btn').fire('click');
+    expect(page.byId('address-input').value).toBe('http://10.0.0.5:8787');
+    page.byId('address-input').value = NEW;
+    page.byId('address-form').fire('submit');
+    await settle();
+    expect(asked).toEqual([NEW]);
   });
 
   test('a local host offline page offers no address change', () => {

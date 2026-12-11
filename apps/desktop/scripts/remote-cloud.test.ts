@@ -1,7 +1,10 @@
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { appMenuTemplate } from '../src/app-menu.js';
+import { readConnectionCatalog } from '../src/connections.js';
+import { switchActiveHost } from '../src/host-lifecycle.js';
 import { readPersistedDesktopLocale, writePersistedDesktopLocale } from '../src/locale.js';
 import { offlinePageHtml } from '../src/offline-page.js';
 import {
@@ -198,6 +201,59 @@ describe('Switch Host native menus', () => {
       label: "Served by this computer's Cairn runner",
       enabled: false,
     });
+  });
+
+  test('切换主机 to a host saved at plain http says to use its https address and stays put', () => {
+    const dir = makeTestTempDir('cairn-switch-http-');
+    tempDirs.push(dir);
+    writeFileSync(
+      join(dir, 'connections.json'),
+      JSON.stringify({
+        activeId: 'local',
+        items: [
+          { id: 'remote-mini', name: 'Mac mini', url: 'http://100.64.0.21:8787' },
+          { id: 'remote-studio', name: 'Studio', url: 'https://studio.tailnet.ts.net' },
+        ],
+      }),
+    );
+    const said: string[] = [];
+    const restartedOn: string[] = [];
+    const items = trayMenuTemplate(
+      null,
+      'system',
+      false,
+      {
+        open: vi.fn(),
+        setKeepAwake: vi.fn(),
+        hosts: [
+          { id: 'local', label: 'This computer', active: true },
+          { id: 'remote-mini', label: 'Mac mini', active: false },
+          { id: 'remote-studio', label: 'Studio', active: false },
+        ],
+        switchHost: (id) =>
+          switchActiveHost(dir, id, {
+            locale: 'zh',
+            say: (line) => said.push(line),
+            restart: () => restartedOn.push(readConnectionCatalog(dir).activeId),
+          }),
+        quit: vi.fn(),
+      },
+      'zh',
+    );
+    const switcher = items.find((item) => item.label === '切换主机') as
+      | { submenu?: Array<{ label?: string; click?: () => void }> }
+      | undefined;
+    const pick = (label: string) =>
+      switcher?.submenu?.find((item) => item.label === label)?.click?.();
+
+    pick('Mac mini');
+    expect(said).toEqual(['请使用主机的 https:// 地址。']);
+    expect(restartedOn).toEqual([]);
+    expect(readConnectionCatalog(dir).activeId).toBe('local');
+
+    pick('Studio');
+    expect(said).toHaveLength(1);
+    expect(restartedOn).toEqual(['remote-studio']);
   });
 });
 

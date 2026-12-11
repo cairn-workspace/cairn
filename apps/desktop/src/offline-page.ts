@@ -1,3 +1,4 @@
+import { INSECURE_HOST_LINE } from './connections.js';
 import type { DesktopLocale } from './locale.js';
 
 export interface OfflinePageInput {
@@ -5,6 +6,9 @@ export interface OfflinePageInput {
   hostName: string;
   hostUrl: string;
   remote: boolean;
+  // The saved address is plain http to another computer: retrying it cannot help, so the page asks for its
+  // https address or this computer.
+  insecure?: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -19,9 +23,13 @@ function escapeHtml(text: string): string {
 export function offlinePageHtml(input: OfflinePageInput): string {
   const zh = input.locale === 'zh';
   const title = zh ? `无法连接 ${input.hostName}` : `Cannot connect to ${input.hostName}`;
-  const subtitle = zh
-    ? `你的任务和对话保存在 ${input.hostName} 上。恢复连接后页面自动打开。`
-    : `Your tasks and conversations stay on ${input.hostName}. Cairn opens automatically once it responds.`;
+  const insecure = input.remote && input.insecure === true;
+  const insecureText = INSECURE_HOST_LINE[input.locale];
+  const subtitle = insecure
+    ? insecureText
+    : zh
+      ? `你的任务和对话保存在 ${input.hostName} 上。恢复连接后页面自动打开。`
+      : `Your tasks and conversations stay on ${input.hostName}. Cairn opens automatically once it responds.`;
   const retryLabel = zh ? '立即重试' : 'Retry now';
   const retryingLabel = zh ? '正在连接…' : 'Connecting…';
   const autoRetryStatus = zh ? '正在自动重试…' : 'Retrying automatically…';
@@ -35,7 +43,6 @@ export function offlinePageHtml(input: OfflinePageInput): string {
   const invalidText = zh
     ? '地址格式有误，请填写 https:// 开头的地址。'
     : 'Enter an address that starts with https://.';
-  const insecureText = zh ? '请使用主机的 https:// 地址。' : "Use the host's https:// URL.";
   const noAnswerText = zh
     ? '无法连接这个地址，请检查后重试。'
     : 'That address does not respond. Check it and try again.';
@@ -204,14 +211,14 @@ export function offlinePageHtml(input: OfflinePageInput): string {
     <p>${escapeHtml(subtitle)}</p>
     <p class="meta">${escapeHtml(input.hostUrl)}</p>
     <div class="actions" id="actions">
-      <button type="button" class="btn-primary" id="retry-btn">${escapeHtml(retryLabel)}</button>
+      ${insecure ? '' : `<button type="button" class="btn-primary" id="retry-btn">${escapeHtml(retryLabel)}</button>`}
       ${
         input.remote
-          ? `<button type="button" class="btn-secondary" id="change-btn" data-testid="offline-change-address">${escapeHtml(changeLabel)}</button>
+          ? `<button type="button" class="${insecure ? 'btn-primary' : 'btn-secondary'}" id="change-btn" data-testid="offline-change-address">${escapeHtml(changeLabel)}</button>
       <button type="button" class="btn-secondary" id="local-btn" data-testid="offline-use-local">${escapeHtml(localLabel)}</button>`
           : ''
       }
-      <p class="status" role="status">${escapeHtml(autoRetryStatus)}</p>
+      ${insecure ? '' : `<p class="status" role="status">${escapeHtml(autoRetryStatus)}</p>`}
     </div>
     ${
       input.remote

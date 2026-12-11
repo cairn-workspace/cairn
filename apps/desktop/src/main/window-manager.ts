@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DESKTOP_SHELL_USER_AGENT, isAppPath } from '@cairn/shared';
+import { DESKTOP_SHELL_USER_AGENT, isAppPath, isSecureHostOrigin } from '@cairn/shared';
 import {
   app,
   BrowserWindow,
@@ -144,7 +144,7 @@ function showRestored(window: BrowserWindow, restore: RelaunchWindow | null): vo
   else window.once('focus', () => window.setFullScreen(true));
 }
 
-function showOfflineFallback(window: BrowserWindow, origin: string): void {
+function showOfflineFallback(window: BrowserWindow, origin: string, insecure = false): void {
   if (window.isDestroyed()) return;
   const userData = app.getPath('userData');
   const locale = resolvedDesktopLocale(readPersistedDesktopLocale(userData), app.getLocale());
@@ -153,6 +153,7 @@ function showOfflineFallback(window: BrowserWindow, origin: string): void {
     hostName: desktopRuntime.activeRemoteHostName ?? new URL(origin).host,
     hostUrl: origin,
     remote: activeConnectionOf(readConnectionCatalog(userData)).kind === 'remote',
+    insecure,
   });
   const offlineUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
   desktopRuntime.expectedOfflineUrl = offlineUrl;
@@ -334,12 +335,15 @@ export function openWindow(
       : restore === null
         ? origin
         : restoredUrl(origin, restore.path);
+  // A remote page over plain http is not a secure context, so the window shows the page that asks for the
+  // https address and never loads, probes or recovers to that origin.
+  const insecure = desktopRuntime.activeRemoteHostName !== null && !isSecureHostOrigin(origin);
   desktopRuntime.offlineRecovery?.dispose();
   const recovery = createOfflineRecovery({
     origin,
     initialUrl,
     isRemote: desktopRuntime.activeRemoteHostName !== null,
-    probe: () => probeOriginReachable(origin),
+    probe: () => (insecure ? Promise.resolve(false) : probeOriginReachable(origin)),
     onBeforeRecover: () =>
       isRemoteClerkOrigin() ? refreshRemoteClerkIssuer(origin) : Promise.resolve(),
     showOffline: () => showOfflineFallback(window, origin),
@@ -393,7 +397,8 @@ export function openWindow(
     },
   );
   rememberWindow(window, store);
-  void window.loadURL(initialUrl);
+  if (insecure) showOfflineFallback(window, origin, true);
+  else void window.loadURL(initialUrl);
   desktopRuntime.mainWindow = window;
   desktopRuntime.mainWindowShown = false;
   window.on('closed', () => {
