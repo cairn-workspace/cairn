@@ -60,6 +60,12 @@ function commitWidth(next: number): void {
   notify();
 }
 
+// A panel whose owner takes the width (onResizeWidth) keeps it there; otherwise the width is the shared, stored one.
+function commitResize(next: number, onResizeWidth: ((next: number) => void) | undefined): void {
+  if (onResizeWidth !== undefined) onResizeWidth(next);
+  else commitWidth(next);
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   window.addEventListener('resize', listener);
@@ -156,13 +162,14 @@ function ResizeHandle({
     drag.current = null;
     setDragCursor(false);
     event.currentTarget.releasePointerCapture(event.pointerId);
-    if (ended.moved) {
+    // A panel that closed under the drag (⌘J, a route change) stays mounted, inert, while it slides out: that drag was
+    // abandoned, so it leaves no width behind.
+    if (ended.moved && event.currentTarget.closest('[inert]') === null) {
       setLiveWidth(ended.to);
       delete panelRef.current?.dataset.resizing;
       const slot = panelRef.current?.closest<HTMLElement>('[data-slot="docked-panel-slot"]');
       if (slot != null) delete slot.dataset.resizing;
-      commitWidth(ended.to);
-      onResizeWidth?.(ended.to);
+      commitResize(ended.to, onResizeWidth);
     } else {
       setLiveWidth(null);
     }
@@ -185,8 +192,7 @@ function ResizeHandle({
     delete panelRef.current?.dataset.resizing;
     const slot = panelRef.current?.closest<HTMLElement>('[data-slot="docked-panel-slot"]');
     if (slot != null) delete slot.dataset.resizing;
-    commitWidth(next);
-    onResizeWidth?.(next);
+    commitResize(next, onResizeWidth);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLHRElement>) => {
     const next =

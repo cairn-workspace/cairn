@@ -410,6 +410,7 @@ export function HomeC({
     () => sidePanelStore.stateOf(convKey),
     () => sidePanelStore.stateOf(convKey),
   );
+  const lastSyncRef = useRef<{ convKey: string; search: string } | null>(null);
   const panelShownStore = useSyncExternalStore(
     sidePanelStore.subscribe,
     sidePanelStore.isShown,
@@ -466,16 +467,18 @@ export function HomeC({
   const modelsMissing = setupStep?.next === 'models';
   const activeProjects = splitProjectsByArchive(projectsQuery.data ?? []).active;
   const shownProjects = fixtureProjects ?? activeProjects;
+  // A page opened without a pane in its URL starts with the drawer closed (the route sync below collapses a remembered
+  // one), so its first frame must not draw the drawer open and slide it shut.
+  const panelShown = panelShownStore && lastSyncRef.current !== null;
   const activePane: SidePanelPane | null =
     urlArtifact !== null
       ? 'artifact'
       : urlPane !== null
         ? urlPane
-        : panelShownStore
+        : panelShown
           ? convPanel.selected
           : null;
-  const sidePanelVisible =
-    paneShown && (urlArtifact !== null || urlPane !== null || panelShownStore);
+  const sidePanelVisible = paneShown && (urlArtifact !== null || urlPane !== null || panelShown);
   const pane = sidePanelVisible ? activePane : null;
   const preSplitScrollRef = useRef<{ top: number; userScrolledWhileOpen: boolean } | null>(null);
   const prevSidePanelVisibleRef = useRef(sidePanelVisible);
@@ -592,7 +595,6 @@ export function HomeC({
     },
     [searchParams, setSearchParams],
   );
-  const lastSyncRef = useRef<{ convKey: string; search: string } | null>(null);
   useEffect(() => {
     const prev = lastSyncRef.current;
     const sameRoute = prev !== null && prev.convKey === convKey && prev.search === location.search;
@@ -942,7 +944,6 @@ export function HomeC({
       : resolveScenario(searchParams).projectAvatars?.[projectId]?.icon;
   const activeIdentityName = projectName ?? t('Coordinator');
   const [isBrowserWide, setIsBrowserWide] = useState(false);
-  const [customRestWidth, setCustomRestWidth] = useState<number>(360);
   const [customWideWidth, setCustomWideWidth] = useState<number | null>(null);
   const [advancedExtraPage, setAdvancedExtraPage] = useState<'schedules' | 'memory-detail' | null>(
     () =>
@@ -1458,6 +1459,7 @@ export function HomeC({
             <Suspense fallback={<DelayedThreadSkeleton />}>
               <RunTraceView
                 scope={traceScope}
+                projectId={projectId}
                 runId={trace.runId}
                 stepId={trace.stepId}
                 onSelect={trace.select}
@@ -1773,7 +1775,7 @@ export function HomeC({
     ? Math.max(dockedBaseWidth, 560)
     : drawerSection === 'computer' && isBrowserWide
       ? (customWideWidth ?? browserExpandedWidth)
-      : customRestWidth;
+      : dockedBaseWidth;
   const rawWorkPanel = sidePanelVisible && (
     <PanelBoundary
       title={panelTitle}
@@ -1789,13 +1791,10 @@ export function HomeC({
         fullWidth={layout.fullWidth}
         hidden={layout.panelHidden}
         overrideWidth={resolvedDockSlotWidth}
-        onResizeWidth={(next) => {
-          if (drawerSection === 'computer' && isBrowserWide) {
-            setCustomWideWidth(next);
-          } else {
-            setCustomRestWidth(next);
-          }
-        }}
+        // The widened browser keeps its width for this visit only; every other drawer width is the shared, stored one.
+        onResizeWidth={
+          drawerSection === 'computer' && isBrowserWide ? setCustomWideWidth : undefined
+        }
         testId={
           isArtifactPane ? 'artifact-panel' : activePane === 'browser' ? 'browser-pane' : undefined
         }
@@ -2050,6 +2049,7 @@ export function HomeC({
             >
               <RunTraceDialog
                 scope={traceScope}
+                projectId={projectId}
                 nav={trace}
                 onOpenConversation={openConversation}
               />

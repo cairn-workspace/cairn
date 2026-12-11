@@ -13,7 +13,7 @@ test('a drag abandoned by leaving the panel with Cmd+J does not resize the next 
   await mockLive(page, { threads: [THREAD], messages: [] });
   await page.goto('/app?pane=tasks');
   const handle = page.getByTestId('side-panel-resize');
-  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
   const box = await handle.boundingBox();
   if (box === null) throw new Error('resize handle has no box');
   const x = box.x + box.width / 2;
@@ -22,13 +22,34 @@ test('a drag abandoned by leaving the panel with Cmd+J does not resize the next 
   await page.mouse.down();
   await page.mouse.move(x - 50, y);
   await page.mouse.move(x - 100, y);
-  await expect(handle).toHaveAttribute('aria-valuenow', '520');
+  await expect(handle).toHaveAttribute('aria-valuenow', '460');
   await pressOpenCoordinator(page);
   await expect(panel(page)).toHaveCount(0);
   await page.mouse.up();
   await page.goBack();
   await expect(panel(page)).toBeVisible();
-  await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '420');
+  await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '360');
+});
+
+// The drawer keeps a width the user dragged it to across a reload (it rested at 360 again on every visit).
+test('a dragged drawer width is still there after a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await mockLive(page, { threads: [THREAD], messages: [] });
+  await page.goto('/app?pane=tasks');
+  const handle = page.getByTestId('side-panel-resize');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
+  const box = await handle.boundingBox();
+  if (box === null) throw new Error('resize handle has no box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 100, box.y + box.height / 2);
+  await page.mouse.up();
+  await expect(handle).toHaveAttribute('aria-valuenow', '460');
+  await page.reload();
+  await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '460');
+  expect(
+    await page.getByRole('complementary', { name: '任务' }).evaluate((el) => Math.round(el.getBoundingClientRect().width)),
+  ).toBeGreaterThanOrEqual(450);
 });
 
 async function handleCenter(page: Page) {
@@ -71,17 +92,17 @@ test('a drag that ends back where it started keeps the width it started at', asy
   await mockLive(page, { threads: [THREAD], messages: [] });
   await page.goto('/app?pane=tasks');
   const handle = page.getByTestId('side-panel-resize');
-  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
   const { x, y } = await handleCenter(page);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x - 100, y);
-  await expect(handle).toHaveAttribute('aria-valuenow', '520');
+  await expect(handle).toHaveAttribute('aria-valuenow', '460');
   await page.mouse.move(x, y);
-  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
   await page.mouse.up();
   await page.reload();
-  await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '420');
+  await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '360');
 });
 
 test('a keyboard resize made during a drag stands when the drag is abandoned with Cmd+J', async ({
@@ -91,12 +112,12 @@ test('a keyboard resize made during a drag stands when the drag is abandoned wit
   await mockLive(page, { threads: [THREAD], messages: [] });
   await page.goto('/app?pane=tasks');
   const handle = page.getByTestId('side-panel-resize');
-  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
   const { x, y } = await handleCenter(page);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x - 100, y);
-  await expect(handle).toHaveAttribute('aria-valuenow', '520');
+  await expect(handle).toHaveAttribute('aria-valuenow', '460');
   await handle.focus();
   await page.keyboard.press('End');
   await expect(handle).toHaveAttribute('aria-valuenow', '864');
@@ -115,18 +136,18 @@ test('a drag the system cancels goes back to the width from before it and stores
   await mockLive(page, { threads: [THREAD], messages: [] });
   await page.goto('/app?pane=tasks');
   const handle = page.getByTestId('side-panel-resize');
-  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
   const { x, y } = await handleCenter(page);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x - 100, y);
-  await expect(handle).toHaveAttribute('aria-valuenow', '520');
+  await expect(handle).toHaveAttribute('aria-valuenow', '460');
   await handle.dispatchEvent('pointercancel', { pointerId: 1, pointerType: 'mouse', bubbles: true });
-  await expect(handle).toHaveAttribute('aria-valuenow', '420');
+  await expect(handle).toHaveAttribute('aria-valuenow', '360');
   await page.mouse.up();
   expect(await page.evaluate(() => localStorage.getItem('cairn.side-panel-width'))).toBeNull();
   await page.reload();
-  await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '420');
+  await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '360');
 });
 
 test.describe('a touch screen', () => {
@@ -163,7 +184,7 @@ test.describe('a touch screen', () => {
     await mockLive(page, { threads: [THREAD], messages: [] });
     await page.goto('/app?pane=tasks');
     const handle = page.getByTestId('side-panel-resize');
-    await expect(handle).toHaveAttribute('aria-valuenow', '420');
+    await expect(handle).toHaveAttribute('aria-valuenow', '360');
     return handle;
   }
 
@@ -176,19 +197,19 @@ test.describe('a touch screen', () => {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x - 100, y);
-    await expect(handle).toHaveAttribute('aria-valuenow', '520');
+    await expect(handle).toHaveAttribute('aria-valuenow', '460');
     const moved = await handleCenter(page);
     await finger.press(moved.x, moved.y);
     await finger.lift();
-    await expect(handle).toHaveAttribute('aria-valuenow', '520');
+    await expect(handle).toHaveAttribute('aria-valuenow', '460');
     await page.mouse.move(x - 60, y);
-    await expect(handle).toHaveAttribute('aria-valuenow', '480');
+    await expect(handle).toHaveAttribute('aria-valuenow', '420');
     await pressOpenCoordinator(page);
     await expect(panel(page)).toHaveCount(0);
     await page.mouse.up();
     await page.goBack();
     await expect(panel(page)).toBeVisible();
-    await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '420');
+    await expect(page.getByTestId('side-panel-resize')).toHaveAttribute('aria-valuenow', '360');
     expect(await page.evaluate(() => localStorage.getItem('cairn.side-panel-width'))).toBeNull();
   });
 
@@ -201,16 +222,16 @@ test.describe('a touch screen', () => {
     const { x, y } = await handleCenter(page);
     await finger.press(x, y);
     await finger.move(x - 100, y);
-    await expect(handle).toHaveAttribute('aria-valuenow', '520');
+    await expect(handle).toHaveAttribute('aria-valuenow', '460');
     expect(await fingerCaptured()).toBe(true);
     const moved = await handleCenter(page);
     await page.mouse.dblclick(moved.x, moved.y);
-    await expect(handle).toHaveAttribute('aria-valuenow', '420');
+    await expect(handle).toHaveAttribute('aria-valuenow', '360');
     expect(await fingerCaptured()).toBe(false);
     await finger.move(x - 150, y);
     await finger.lift();
-    await expect(handle).toHaveAttribute('aria-valuenow', '420');
-    expect(await page.evaluate(() => localStorage.getItem('cairn.side-panel-width'))).toBe('420');
+    await expect(handle).toHaveAttribute('aria-valuenow', '360');
+    expect(await page.evaluate(() => localStorage.getItem('cairn.side-panel-width'))).toBe('360');
   });
 
   test('a keyboard resize ends a finger drag, so the finger cannot overwrite it', async ({
@@ -222,7 +243,7 @@ test.describe('a touch screen', () => {
     const { x, y } = await handleCenter(page);
     await finger.press(x, y);
     await finger.move(x - 100, y);
-    await expect(handle).toHaveAttribute('aria-valuenow', '520');
+    await expect(handle).toHaveAttribute('aria-valuenow', '460');
     expect(await fingerCaptured()).toBe(true);
     await handle.focus();
     await page.keyboard.press('Home');

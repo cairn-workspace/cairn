@@ -1,4 +1,5 @@
-export const PANEL_WIDTH_DEFAULT = 420;
+// The drawer's resting width (Rex drawer, S7); a dragged width persists under PANEL_WIDTH_STORAGE_KEY.
+export const PANEL_WIDTH_DEFAULT = 360;
 export const PANEL_WIDTH_MIN = 360;
 export const PANEL_WIDTH_STEP = 16;
 export const PANEL_WIDTH_STORAGE_KEY = 'cairn.side-panel-width';

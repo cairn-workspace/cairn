@@ -261,13 +261,21 @@ function ScopeIcon({ entry, className = 'size-4' }: { entry: ScopeEntry; classNa
 
 function ScopePicker({
   scope,
-  onSelectScope,
+  projectId,
+  onOpenConversation,
 }: {
   scope: TraceScope;
-  onSelectScope: ((nextScope: TraceScope, projectId: string | null) => void) | undefined;
+  projectId: string | null;
+  onOpenConversation: ((projectId: string | null) => void) | undefined;
 }) {
-  if (scope.kind !== 'coordinator' || onSelectScope === undefined) return null;
-  return <CoordinatorScopePicker scope={scope} onSelectScope={onSelectScope} />;
+  if (scope.kind !== 'coordinator' || onOpenConversation === undefined) return null;
+  return (
+    <CoordinatorScopePicker
+      scope={scope}
+      projectId={projectId}
+      onOpenConversation={onOpenConversation}
+    />
+  );
 }
 
 function ScopePickerList({
@@ -359,20 +367,25 @@ function ScopePickerList({
 
 function CoordinatorScopePicker({
   scope,
-  onSelectScope,
+  projectId,
+  onOpenConversation,
 }: {
   scope: Extract<TraceScope, { kind: 'coordinator' }>;
-  onSelectScope: (nextScope: TraceScope, projectId: string | null) => void;
+  projectId: string | null;
+  onOpenConversation: (projectId: string | null) => void;
 }) {
   const { t } = useI18n();
   const { general, projects } = useScopeEntries();
   const [open, setOpen] = useState(false);
-  // A project channel is the narrower claim on a thread, so it is matched before 通用: a fixture's home thread can also
-  // be a project's channel, and the scope must name the project.
+  // The scope names the page's own conversation: a project page is that project even before it has a Coordinator thread.
+  // Elsewhere a project channel is the narrower claim on a thread, so it is matched before 通用 (a fixture's home thread
+  // can also be a project's channel).
   const active =
+    (projectId === null ? undefined : projects.find((entry) => entry.projectId === projectId)) ??
     [...projects, general].find(
       (entry) => scope.threadId !== null && entry.threadId === scope.threadId,
-    ) ?? general;
+    ) ??
+    general;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -412,9 +425,11 @@ function CoordinatorScopePicker({
           general={general}
           projects={projects}
           activeKey={active.key}
+          // Picking a conversation opens it with its run log on top, so a project with no Coordinator thread yet still
+          // lands on its own page instead of a log relabelled as the general Coordinator.
           onSelectEntry={(entry) => {
             setOpen(false);
-            onSelectScope({ kind: 'coordinator', threadId: entry.threadId }, entry.projectId);
+            onOpenConversation(entry.projectId);
           }}
         />
       </PopoverContent>
@@ -895,16 +910,18 @@ export function RunTraceExportButton({ trace }: { trace: RunTrace | null }) {
 }
 
 export function RunTraceView({
-  scope: propScope,
-  runId: propRunId,
-  stepId: propStepId,
+  scope,
+  runId,
+  stepId,
   onSelect,
-  onOpenConversation: _onOpenConversation,
+  projectId,
+  onOpenConversation,
   onLoadedTrace,
   scopeInHeader = false,
   compact = false,
 }: {
   scope: TraceScope;
+  projectId: string | null;
   runId: string | null;
   stepId: string | null;
   onSelect: (runId: string | null, stepId: string | null) => void;
@@ -915,19 +932,6 @@ export function RunTraceView({
 }) {
   const { t, locale } = useI18n();
   const narrow = useNarrow() || compact;
-  const [localScopeOverride, setLocalScopeOverride] = useState<TraceScope | null>(null);
-  const [localRunOverride, setLocalRunOverride] = useState<string | null | undefined>(undefined);
-  const [localStepOverride, setLocalStepOverride] = useState<string | null | undefined>(undefined);
-  const propScopeKey =
-    propScope.kind === 'coordinator' ? `c:${propScope.threadId ?? ''}` : `t:${propScope.todoId}`;
-  useEffect(() => {
-    setLocalScopeOverride(null);
-    setLocalRunOverride(undefined);
-    setLocalStepOverride(undefined);
-  }, [propScopeKey]);
-  const scope = localScopeOverride ?? propScope;
-  const runId = localRunOverride !== undefined ? localRunOverride : propRunId;
-  const stepId = localStepOverride !== undefined ? localStepOverride : propStepId;
   const [trigger, setTrigger] = useState<TriggerFilter>('all');
   const [problems, setProblems] = useState(false);
   const [search, setSearch] = useState('');
@@ -988,23 +992,11 @@ export function RunTraceView({
 
   const selectRun = (id: string) => {
     setInspecting(true);
-    if (localScopeOverride !== null) {
-      setLocalRunOverride(id);
-      setLocalStepOverride(null);
-    } else {
-      onSelect(id, null);
-    }
+    onSelect(id, null);
   };
 
   const selectStep = (id: string) => {
-    if (activeId !== null) {
-      if (localScopeOverride !== null) {
-        setLocalRunOverride(activeId);
-        setLocalStepOverride(id);
-      } else {
-        onSelect(activeId, id);
-      }
-    }
+    if (activeId !== null) onSelect(activeId, id);
     setInspecting(true);
   };
 
@@ -1104,12 +1096,8 @@ export function RunTraceView({
               {!scopeInHeader && (
                 <ScopePicker
                   scope={scope}
-                  onSelectScope={(nextScope) => {
-                    setLocalScopeOverride(nextScope);
-                    setLocalRunOverride(null);
-                    setLocalStepOverride(null);
-                    setInspecting(false);
-                  }}
+                  projectId={projectId}
+                  onOpenConversation={onOpenConversation}
                 />
               )}
               <SegmentedTabs
@@ -1399,43 +1387,27 @@ export function RunTraceView({
 }
 
 export function RunTraceDialog({
-  scope: propScope,
+  scope,
+  projectId,
   nav,
   onOpenConversation,
 }: {
   scope: TraceScope;
+  projectId: string | null;
   nav: TraceNav;
   onOpenConversation?: ((projectId: string | null) => void) | undefined;
 }) {
   const { t } = useI18n();
   const [activeTrace, setActiveTrace] = useState<RunTrace | null>(null);
-  const [dialogScopeOverride, setDialogScopeOverride] = useState<TraceScope | null>(null);
-  const [dialogRunOverride, setDialogRunOverride] = useState<string | null | undefined>(undefined);
-  const [dialogStepOverride, setDialogStepOverride] = useState<string | null | undefined>(
-    undefined,
-  );
-  const propScopeKey =
-    propScope.kind === 'coordinator' ? `c:${propScope.threadId ?? ''}` : `t:${propScope.todoId}`;
-  useEffect(() => {
-    setDialogScopeOverride(null);
-    setDialogRunOverride(undefined);
-    setDialogStepOverride(undefined);
-  }, [propScopeKey]);
-  const effectiveScope = dialogScopeOverride ?? propScope;
-  const effectiveRunId = dialogRunOverride !== undefined ? dialogRunOverride : nav.runId;
-  const effectiveStepId = dialogStepOverride !== undefined ? dialogStepOverride : nav.stepId;
   return (
     <RouteDialogCloseProvider value={nav.close}>
       <RouteDialog
         title={t('运行记录')}
         titleExtra={
           <ScopePicker
-            scope={effectiveScope}
-            onSelectScope={(nextScope) => {
-              setDialogScopeOverride(nextScope);
-              setDialogRunOverride(null);
-              setDialogStepOverride(null);
-            }}
+            scope={scope}
+            projectId={projectId}
+            onOpenConversation={onOpenConversation}
           />
         }
         size="page"
@@ -1445,17 +1417,11 @@ export function RunTraceDialog({
       >
         <div className="flex h-full min-h-0">
           <RunTraceView
-            scope={effectiveScope}
-            runId={effectiveRunId}
-            stepId={effectiveStepId}
-            onSelect={(nextRun, nextStep) => {
-              if (dialogScopeOverride !== null) {
-                setDialogRunOverride(nextRun);
-                setDialogStepOverride(nextStep);
-              } else {
-                nav.select(nextRun, nextStep);
-              }
-            }}
+            scope={scope}
+            projectId={projectId}
+            runId={nav.runId}
+            stepId={nav.stepId}
+            onSelect={nav.select}
             onOpenConversation={onOpenConversation}
             onLoadedTrace={setActiveTrace}
             scopeInHeader

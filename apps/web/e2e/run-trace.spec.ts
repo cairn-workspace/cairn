@@ -169,6 +169,8 @@ test('the scope popover switches conversations, quiet wakes fold and expand, and
   await expect(page).toHaveURL(/trace=1/);
   await expect(page).not.toHaveURL(/run=turn-r/);
   await expect(traceDialog(page)).toHaveCount(1);
+  // The scope names the project whose page is now open, even though it has no Coordinator thread of its own yet.
+  await expect(scopeButton).toContainText('Idle Memory Default Q5Z1');
 });
 
 test('the wake filter and the problems filter keep only their runs', async ({ page }) => {

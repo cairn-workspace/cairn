@@ -11,7 +11,7 @@ import {
 describe('side panel width', () => {
   it('starts at the Tasks panel width when nothing is stored', () => {
     expect(readPanelWidth(null)).toBe(PANEL_WIDTH_DEFAULT);
-    expect(PANEL_WIDTH_DEFAULT).toBe(420);
+    expect(PANEL_WIDTH_DEFAULT).toBe(360);
   });
 
   it('ignores stored values that are not numbers', () => {
