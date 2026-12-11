@@ -73,7 +73,10 @@ import type { ProviderFailureEvidence } from './services/provider-state-machine.
 import { isEndedOarSessionStatus } from './services/queued-send.js';
 import { applyOarQuotaWait } from './services/quota-wait.js';
 import { workPolicyFor } from './services/routing-rules.js';
-import { recordScheduledSessionFailure } from './services/schedules.js';
+import {
+  recordScheduledSessionFailure,
+  settleScheduledSessionCompletion,
+} from './services/schedules.js';
 import { openGrantedSecretValue } from './services/secrets.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
@@ -865,6 +868,8 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           sessionId,
           'OAR worker session failed',
         );
+      } else if (settlement.run === null) {
+        settleScheduledSessionCompletion(ctx.db, sessionId);
       }
     }
     const suppressWatchedTerminalNotification =

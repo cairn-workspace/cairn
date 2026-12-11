@@ -1116,6 +1116,25 @@ export function recordScheduledSessionFailure(
   recordScheduleFailure(deps, row.id, reason, at, sessionId);
 }
 
+/**
+ * Settle a successful OAR worker session whose schedule has no `automation_run`
+ * row to reset the streak and mark the run completed.
+ */
+export function settleScheduledSessionCompletion(db: Db, sessionId: string): void {
+  const row = db.select().from(schedule).where(eq(schedule.lastRunStepId, sessionId)).get();
+  if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return;
+  db.update(schedule)
+    .set({
+      consecutiveFailures: 0,
+      retryCount: 0,
+      retryNotBefore: null,
+      lastRunStatus: 'completed',
+      lastRunError: null,
+    })
+    .where(and(eq(schedule.id, row.id), eq(schedule.lastRunStepId, sessionId)))
+    .run();
+}
+
 function textFromContent(content: unknown): string {
   if (typeof content === 'string') return content.trim();
   if (Array.isArray(content)) {
