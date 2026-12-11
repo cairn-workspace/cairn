@@ -46,6 +46,7 @@ import type { MachineDeps } from '../src/services/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
 import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
+import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
 import type { VapidKeys } from '../src/services/push.js';
 import { setTodoPhase } from '../src/services/todos.js';
 import { rejectingGithubFetch } from './network-guard.js';
@@ -241,6 +242,7 @@ export function bootServer(
       convHub,
       secretBox,
       vapidKeys,
+      providerCredentialStateMachine: new ProviderCredentialStateMachine(db),
       ...(opts.pushEndpointHosts !== undefined
         ? { pushEndpointHosts: opts.pushEndpointHosts }
         : {}),

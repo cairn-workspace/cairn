@@ -69,6 +69,7 @@ import {
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
 } from './services/oar-worker-todo-sync.js';
+import type { ProviderFailureEvidence } from './services/provider-state-machine.js';
 import { isEndedOarSessionStatus } from './services/queued-send.js';
 import { applyOarQuotaWait } from './services/quota-wait.js';
 import { workPolicyFor } from './services/routing-rules.js';
@@ -165,6 +166,83 @@ function oarHandoffDepsOf(ctx: AppContext): OarSessionHandoffDeps {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Read the provider failure a worker already wrote to its stream. Terminal `/status`
+ * transitions carry no failure fields, so the stream is the only source of truth and
+ * the newest decisive record wins (a later successful turn clears an earlier quota error).
+ */
+function workerProviderFailureOf(
+  records: readonly StreamRecord[],
+): Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'> | null {
+  const lastError = records.findLast((record) => record.kind === 'error');
+  const lastTurnEnd = records.findLast(
+    (record) =>
+      record.kind === 'lifecycle' &&
+      isPlainObject(record.payload) &&
+      record.payload.event === 'turn_ended',
+  );
+  const decisive =
+    lastError !== undefined && (lastTurnEnd === undefined || lastError.at >= lastTurnEnd.at)
+      ? lastError
+      : lastTurnEnd;
+  if (decisive === undefined || !isPlainObject(decisive.payload)) return null;
+  const payload = decisive.payload;
+  const outcome = typeof payload.outcome === 'string' ? payload.outcome : payload.state;
+  if (decisive.kind === 'lifecycle' && outcome !== 'failed') return null;
+  const credential = payload.credential;
+  return {
+    failure:
+      typeof payload.failure === 'string'
+        ? payload.failure
+        : typeof payload.code === 'string'
+          ? payload.code
+          : 'provider',
+    credential: credential === 'missing' || credential === 'rejected' ? credential : null,
+    status: typeof payload.status === 'number' ? payload.status : null,
+    reason:
+      typeof payload.reason === 'string'
+        ? payload.reason
+        : typeof payload.message === 'string'
+          ? payload.message
+          : null,
+    resetsAt:
+      typeof payload.resetsAt === 'string' || typeof payload.resetsAt === 'number'
+        ? payload.resetsAt
+        : null,
+    rateLimitType: typeof payload.rateLimitType === 'string' ? payload.rateLimitType : null,
+    appealUrl: typeof payload.appealUrl === 'string' ? payload.appealUrl : null,
+    verificationUrl: typeof payload.verificationUrl === 'string' ? payload.verificationUrl : null,
+  };
+}
+
+function recordWorkerProviderFailure(ctx: AppContext, row: typeof session.$inferSelect): void {
+  try {
+    const store = oarStreamStoreOf(ctx);
+    const evidence = workerProviderFailureOf(store.readAll(row.id));
+    if (evidence === null) return;
+    const model = store.readSessionMetadata(row.id)?.model;
+    const provider =
+      typeof model === 'string' && model.includes('/')
+        ? model.slice(0, model.indexOf('/'))
+        : row.runtime;
+    ctx.providerCredentialStateMachine.recordFailure({
+      provider,
+      credentialFingerprint: `${row.teamId}:${provider}`,
+      ...evidence,
+    });
+  } catch (error) {
+    ctx.logger?.warn(
+      {
+        component: 'oar-credential',
+        event: 'worker_provider_state_failed',
+        err: error,
+        sessionId: row.id,
+      },
+      'OAR worker provider state update failed',
+    );
+  }
 }
 
 /**
@@ -636,6 +714,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       status: body.status,
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
     });
+    if (updated.kind === 'worker' && row.status !== updated.status && updated.status === 'failed') {
+      recordWorkerProviderFailure(ctx, updated);
+    }
     if (
       updated.kind === 'worker' &&
       row.status !== updated.status &&

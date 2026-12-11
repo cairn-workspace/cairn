@@ -86,6 +86,7 @@ import { migrateRowMemoryToFiles } from './services/memory-migrate-files.js';
 import { registerNotificationDelivery } from './services/notification-router.js';
 import { seedOwnerCheckpoints } from './services/owner.js';
 import { capturePageOver, createPageThumbnails, parentPortOf } from './services/page-thumbnails.js';
+import { ProviderCredentialStateMachine } from './services/provider-state-machine.js';
 import { loadOrCreateVapidKeys } from './services/push.js';
 import { createReleaseWatcher } from './services/release-watcher.js';
 import { seedDefaultRouting } from './services/routing-migration.js';
@@ -347,6 +348,7 @@ const releaseWatcher = createReleaseWatcher({
 });
 
 const mcpOAuthState = newMcpOAuthState();
+const providerCredentialStateMachine = new ProviderCredentialStateMachine(db);
 const ctx: AppContext = {
   remote: {
     environmentId,
@@ -393,6 +395,7 @@ const ctx: AppContext = {
   skillSourcesPath: join(config.dataDir, 'skill-sources.json'),
   homeDir: config.homeDir,
   dataDir: config.dataDir,
+  providerCredentialStateMachine,
   webDir: config.webDir,
   webOrigin: config.webOrigin,
   trustedProxies: new Set(config.trustedProxies),
@@ -526,6 +529,7 @@ const coordinator = startCoordinator({
   }),
   storageDir: coordinatorStoreDir(config.dataDir),
   oarStreamStore: oarStreamStoreOf(ctx),
+  stateMachine: providerCredentialStateMachine,
   logger,
 });
 ctx.oarCoordinatorSupervisor = coordinator.supervisor;

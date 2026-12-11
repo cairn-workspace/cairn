@@ -50,6 +50,7 @@ import { syncCoordinatorPiAgentDir } from '../services/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../services/oar-stream-store.js';
 import { generateAndStoreSuggestedReplies } from '../services/oar-suggested-replies.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
+import { ProviderCredentialStateMachine } from '../services/provider-state-machine.js';
 import { coordinatorProviders, scrubProviderError } from './credentials.js';
 
 const TICK_MS = 5_000;
@@ -67,6 +68,7 @@ export interface CoordinatorOptions {
   oarStreamStore?: OarStreamStore;
   oarRegistry?: CoordinatorRuntimeRegistry;
   supervisor?: OarCoordinatorSupervisor;
+  stateMachine?: ProviderCredentialStateMachine;
   routerTools?: boolean;
   heartbeatMs?: number;
   tickMs?: number;
@@ -110,6 +112,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       streamsDir: options.storageDir,
     });
   const registry = options.oarRegistry ?? createCoordinatorRuntimeRegistry();
+  const stateMachine = options.stateMachine ?? new ProviderCredentialStateMachine(db);
   const supervisor =
     options.supervisor ??
     new OarCoordinatorSupervisor({
@@ -127,6 +130,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       box: machine.box,
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
       registry,
+      stateMachine,
       logger: {
         info: ((obj: unknown, msg?: string) =>
           logger.info(
