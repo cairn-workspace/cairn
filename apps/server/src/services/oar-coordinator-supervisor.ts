@@ -112,6 +112,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly githubAppIdentity?: CoordinatorMcpDeps['githubAppIdentity'];
   readonly box: SecretBox;
   readonly dataDir?: string;
+  readonly skillsDir?: string;
   readonly stateMachine?: ProviderCredentialStateMachine;
   readonly registry?: CoordinatorRuntimeRegistry;
   readonly lifecycleStore?: CoordinatorLifecycleStore;
@@ -492,6 +493,7 @@ export class OarCoordinatorSupervisor {
         ? { githubAppIdentity: this.deps.githubAppIdentity }
         : {}),
       ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+      ...(this.deps.skillsDir !== undefined ? { skillsDir: this.deps.skillsDir } : {}),
       teamId: input.teamId,
       sessionId,
       threadId: input.threadId,

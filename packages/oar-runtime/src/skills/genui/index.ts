@@ -9,7 +9,7 @@ import { GENUI_SKILL_MD } from './skill-md.js';
 export const CAIRN_MCP_SERVER_NAME = 'cairn';
 
 export const CAIRN_BUILTIN_SKILL_INSTRUCTIONS =
-  'Skills are available as MCP resources on this cairn MCP server: read skill://genui/SKILL.md when a reply benefits from interactive parameter calculators, multi-option wireframes or architecture schematics (Mock), inline status chips, or configurable prompt dispatchers (cairn.sendPrompt), and read skill://genui/references/*.md only for the component families you use.';
+  'Skills are available as MCP resources on this cairn MCP server: read skill://genui/SKILL.md when a reply benefits from interactive parameter calculators, multi-option wireframes or architecture schematics (Mock), inline status chips, or configurable prompt dispatchers (cairn.sendPrompt), and read skill://genui/references/*.md only for the component families you use. Team skills added by the owner are also available as MCP resources via resources/list and resources/read (for example skill://<id>/SKILL.md).';
 
 export interface BuiltinSkillDefinition {
   readonly name: string;

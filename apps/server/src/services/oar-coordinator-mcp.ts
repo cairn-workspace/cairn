@@ -2,8 +2,10 @@ import { fileURLToPath } from 'node:url';
 import {
   buildCredentialFreeMcpServers,
   buildHostToolsBridgeMcpServer,
+  CAIRN_BUILTIN_SKILL_RESOURCES,
   CAIRN_MCP_SERVER_NAME,
   type CredentialFreeMcpServerSpec,
+  type HostResourceDefinition,
   type HostToolDefinition,
   type HostToolsBridge,
   type McpServer,
@@ -38,6 +40,7 @@ import { addChiefWatch } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
 import { upsertChiefMessage } from './chief-store.js';
 import type { MachineWakePort } from './chief-turns.js';
+import { listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
 import {
   type ConnectorBrokerDeps,
   connectorToolDefsForTeam,
@@ -129,6 +132,7 @@ export interface CoordinatorMcpDeps {
   readonly hub?: TeamStreamHub;
   readonly user?: UserRecord;
   readonly dataDir?: string;
+  readonly skillsDir?: string;
   readonly agentId?: string;
   readonly teamId: string;
   readonly sessionId: string;
@@ -590,7 +594,53 @@ function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   });
 }
 
-export function coordinatorToolNames(db: Db, teamId: string): string[] {
+export function buildCoordinatorSkillResources(skillsDir: string | undefined): HostResourceDefinition[] {
+  const builtin = CAIRN_BUILTIN_SKILL_RESOURCES;
+  if (!skillsDir) return [...builtin];
+  let skills: ReturnType<typeof scanLocalSkills> = [];
+  try {
+    skills = scanLocalSkills(skillsDir);
+  } catch {
+    skills = [];
+  }
+  const teamResources: HostResourceDefinition[] = [];
+  for (const sk of skills) {
+    let files: string[] = [];
+    try {
+      files = listSkillFiles(sk.dir);
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      let content: string | null = null;
+      try {
+        content = readSkillFile(sk.dir, f);
+      } catch {
+        content = null;
+      }
+      if (content === null) continue;
+      const uri = `skill://${sk.id}/${f}`;
+      teamResources.push({
+        uri,
+        name: f === 'SKILL.md' ? sk.id : uri,
+        ...(f === 'SKILL.md' && sk.description ? { description: sk.description } : {}),
+        mimeType: 'text/markdown',
+        text: content,
+      });
+    }
+  }
+  const seenUris = new Set(builtin.map((r) => r.uri));
+  const merged = [...builtin];
+  for (const r of teamResources) {
+    if (!seenUris.has(r.uri)) {
+      merged.push(r);
+      seenUris.add(r.uri);
+    }
+  }
+  return merged;
+}
+
+function coordinatorToolNames(db: Db, teamId: string): string[] {
   return [
     ...COORDINATOR_CORE_TOOL_NAMES,
     ...machineToolMounts(db, teamId).map(({ tool }) => coordinatorMachineToolName(tool.name)),
@@ -1232,6 +1282,7 @@ export async function mountCoordinatorMcpServers(
     sessionId: deps.sessionId,
     tools,
     serverName,
+    resources: () => buildCoordinatorSkillResources(deps.skillsDir),
   });
 
   try {

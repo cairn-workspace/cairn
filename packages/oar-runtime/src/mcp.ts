@@ -112,7 +112,9 @@ export interface HostToolsBridge {
   readonly socketPath: string;
   readonly serverName: string;
   readonly tools: readonly HostToolDefinition[];
-  readonly resources: readonly HostResourceDefinition[];
+  readonly resources:
+    | readonly HostResourceDefinition[]
+    | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>);
   close(): Promise<void>;
 }
 
@@ -121,7 +123,9 @@ export interface StartHostToolsBridgeOptions {
   readonly directory: string;
   readonly sessionId: string;
   readonly tools: readonly HostToolDefinition[];
-  readonly resources?: readonly HostResourceDefinition[];
+  readonly resources?:
+    | readonly HostResourceDefinition[]
+    | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>);
   readonly instructions?: string;
   readonly serverName?: string;
   readonly acl?: HostToolsSessionAcl;
@@ -283,32 +287,41 @@ function createSessionMcpServer(
   serverName: string,
   tools: readonly HostToolDefinition[],
   acl: HostToolsSessionAcl | undefined,
-  resources: readonly HostResourceDefinition[],
+  resources:
+    | readonly HostResourceDefinition[]
+    | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>),
   instructions: string | undefined,
   toolEconomy: ToolEconomyOptions | undefined,
   resultGate: McpResultGate,
 ): Server {
   const permittedTools = tools.filter((tool) => isToolPermitted(tool, acl));
+  const isDynamicResources = typeof resources === 'function';
+  const staticResources = isDynamicResources ? [] : resources;
+  const hasResources = isDynamicResources || staticResources.length > 0;
   const server = new Server(
     { name: serverName, version: HOST_TOOLS_BRIDGE_VERSION },
     {
       capabilities: {
         tools: { listChanged: false },
-        ...(resources.length > 0 ? { resources: { listChanged: false } } : {}),
+        ...(hasResources ? { resources: { listChanged: false } } : {}),
       },
       ...(instructions !== undefined && instructions.trim() !== '' ? { instructions } : {}),
     },
   );
 
-  if (resources.length > 0) {
-    server.setRequestHandler('resources/list', async () => ({
-      resources: resources.map(({ uri, name, description, mimeType }) => ({
-        uri,
-        name,
-        ...(description !== undefined ? { description } : {}),
-        ...(mimeType !== undefined ? { mimeType } : {}),
-      })),
-    }));
+  if (hasResources) {
+    server.setRequestHandler('resources/list', async () => {
+      const resList =
+        typeof resources === 'function' ? await Promise.resolve(resources()) : resources;
+      return {
+        resources: resList.map(({ uri, name, description, mimeType }) => ({
+          uri,
+          name,
+          ...(description !== undefined ? { description } : {}),
+          ...(mimeType !== undefined ? { mimeType } : {}),
+        })),
+      };
+    });
 
     server.setRequestHandler('resources/read', async (request) => {
       const uri = request.params.uri;
@@ -318,7 +331,8 @@ function createSessionMcpServer(
           'resources/read requires a resource uri',
         );
       }
-      const resource = resources.find((candidate) => candidate.uri === uri);
+      const resList = typeof resources === 'function' ? await Promise.resolve(resources()) : resources;
+      const resource = resList.find((candidate) => candidate.uri === uri);
       if (resource === undefined) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown resource: ${uri}`);
       }
@@ -527,9 +541,10 @@ export async function startHostToolsBridge(
   }
   describeTools(options.tools);
   const serverName = options.serverName ?? HOST_TOOLS_BRIDGE_NAME;
-  const resources = options.resources ?? CAIRN_BUILTIN_SKILL_RESOURCES;
+  const resourcesOpt = options.resources ?? CAIRN_BUILTIN_SKILL_RESOURCES;
+  const hasResCap = typeof resourcesOpt === 'function' ? true : resourcesOpt.length > 0;
   const instructions =
-    options.instructions ?? (resources.length > 0 ? CAIRN_BUILTIN_SKILL_INSTRUCTIONS : undefined);
+    options.instructions ?? (hasResCap ? CAIRN_BUILTIN_SKILL_INSTRUCTIONS : undefined);
   const { socketDir, socketPath } = resolveHostToolsSocketLocation(
     options.directory,
     options.sessionId,
@@ -547,7 +562,7 @@ export async function startHostToolsBridge(
       serverName,
       options.tools,
       options.acl,
-      resources,
+      resourcesOpt,
       instructions,
       options.toolEconomy,
       resultGate,
@@ -622,7 +637,7 @@ export async function startHostToolsBridge(
     socketPath,
     serverName,
     tools: options.tools,
-    resources,
+    resources: resourcesOpt,
     async close(): Promise<void> {
       if (closed) return;
       closed = true;

@@ -132,6 +132,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       githubAppIdentity: machine.githubAppIdentity,
       box: machine.box,
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
+      ...(machine.skillsDir !== undefined ? { skillsDir: machine.skillsDir } : {}),
       connectorBroker: {
         deps: {
           db,
