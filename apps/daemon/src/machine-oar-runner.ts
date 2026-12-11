@@ -19,6 +19,7 @@ import {
   connectAgentBrowserScreen,
 } from './browser/agent-browser-stream.js';
 import type { DaemonConfig } from './config.js';
+import { connectDesktopScreen, probeDesktop } from './desktop/desktop-stream.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
@@ -38,7 +39,6 @@ import type { RunnerSelfUpdater } from './self-update.js';
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { DAEMON_VERSION } from './version.js';
 import { WorkspaceManager } from './workspace.js';
-import { connectDesktopScreen, probeDesktop } from './desktop/desktop-stream.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
 
 const ENROLL_BACKOFF_CAP_MS = 60_000;

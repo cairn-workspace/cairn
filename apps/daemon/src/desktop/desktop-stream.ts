@@ -84,7 +84,9 @@ async function openWhenListening(
     socket.destroy();
     await sleep(READY_POLL_MS);
   }
-  throw new Error(exited ? 'the desktop VNC server exited' : 'the desktop VNC server never came up');
+  throw new Error(
+    exited ? 'the desktop VNC server exited' : 'the desktop VNC server never came up',
+  );
 }
 
 /**
