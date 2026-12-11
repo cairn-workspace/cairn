@@ -1,5 +1,6 @@
 import semver from 'semver';
 import { z } from 'zod';
+import { harnessCapabilityMatrixSchema } from './stream.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
 
@@ -336,6 +337,7 @@ export const machineCapabilitiesSchema = z.object({
   confinement: legacyConfinementReportSchema.optional(),
   githubPush: githubPushReportSchema.optional(),
   workspaceDisk: machineWorkspaceDiskSchema.optional(),
+  harnesses: z.array(harnessCapabilityMatrixSchema).optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 
@@ -377,6 +379,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
+  const harnesses = machineCapabilitiesSchema.shape.harnesses.safeParse(rec.harnesses);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -410,6 +413,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
       ? { machineTools: machineTools.data }
       : {}),
     ...(desktop.success ? { desktop: desktop.data } : {}),
+    ...(harnesses.success && harnesses.data !== undefined ? { harnesses: harnesses.data } : {}),
     ...(runnerProtocolVersion.success && runnerProtocolVersion.data !== undefined
       ? { runnerProtocolVersion: runnerProtocolVersion.data }
       : {}),

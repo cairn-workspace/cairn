@@ -240,4 +240,113 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
     expect(claudeCodeUsable(s.db, s.team.id)).toBe(true);
     expect(devinUsable(s.db, s.team.id)).toBe(true);
   });
+
+  test('picks the runner satisfying requiredCapabilities or reporting the routed runtime, refuses abort-unsupported with runtime_unsupported, and reports live runningSteps', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+
+    const runnerA = insertMachine(s, { name: 'runner-a' });
+    const runnerB = insertMachine(s, { name: 'runner-b' });
+    const sentA: Array<Record<string, unknown>> = [];
+    const sentB: Array<Record<string, unknown>> = [];
+    disposables.push(
+      s.machineHub.subscribeMachine(s.team.id, runnerA, (e) => {
+        sentA.push(e as unknown as Record<string, unknown>);
+      }),
+    );
+    disposables.push(
+      s.machineHub.subscribeMachine(s.team.id, runnerB, (e) => {
+        sentB.push(e as unknown as Record<string, unknown>);
+      }),
+    );
+
+    s.db
+      .update(machineTable)
+      .set({
+        online: true,
+        capabilities: {
+          osPlatform: 'linux',
+          mcpServers: [],
+          skills: [],
+          devin: { installed: false },
+        },
+      })
+      .where(eq(machineTable.id, runnerA))
+      .run();
+
+    s.db
+      .update(machineTable)
+      .set({
+        online: true,
+        capabilities: {
+          osPlatform: 'darwin',
+          mcpServers: ['linear'],
+          skills: [],
+          devin: { installed: true },
+        },
+      })
+      .where(eq(machineTable.id, runnerB))
+      .run();
+
+    const picked = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+      prompt: 'Run on capable runner',
+      clientMessageId: 's50-cap-pick-1',
+      runtime: 'devin',
+      requiredCapabilities: { os: 'macos', mcpServers: ['linear'] },
+    });
+    expect(picked.machineId).toBe(runnerB);
+
+    const machinesRes = await s.app.request(`/api/teams/${s.team.id}/machines`, {
+      headers: { authorization: `Bearer ${OWNER_TOKEN}` },
+    });
+    expect(machinesRes.status).toBe(200);
+    const machines = (await machinesRes.json()) as Array<{ id: string; runningSteps?: number }>;
+    expect(machines.find((m) => m.id === runnerB)?.runningSteps).toBe(1);
+    expect(machines.find((m) => m.id === runnerA)?.runningSteps).toBe(0);
+
+    // Runner reporting abort unsupported for the routed runtime is refused with runtime_unsupported
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          osPlatform: 'darwin',
+          mcpServers: ['linear'],
+          skills: [],
+          harnesses: [
+            {
+              runtime: 'antigravity',
+              version: '1.0.0',
+              probedAt: nowMs(),
+              operations: {
+                open: 'supported',
+                prompt: 'supported',
+                stream: 'supported',
+                abort: 'unsupported',
+                dispose: 'supported',
+                resume: 'supported',
+                appendSystemPrompt: 'supported',
+                replaceSystemPrompt: 'unsupported',
+                stdioHostTools: 'supported',
+                httpHostToolsWithCredentials: 'unsupported',
+                installation: 'unprobed',
+                login: 'unprobed',
+                accountUsage: 'unprobed',
+                upgrade: 'unprobed',
+              },
+            },
+          ],
+        },
+      })
+      .where(eq(machineTable.id, runnerB))
+      .run();
+
+    await expect(
+      dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+        machineId: runnerB,
+        prompt: 'Should refuse abort unsupported',
+        clientMessageId: 's50-abort-unsupported-1',
+        runtime: 'antigravity',
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'runtime_unsupported' });
+  });
 });

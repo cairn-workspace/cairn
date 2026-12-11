@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
+  capabilityMissingLabels,
   type GitIdentity,
   type HarnessRuntime,
   harnessRuntimeSchema,
@@ -13,6 +14,7 @@ import {
   type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
   PROVIDER_OAUTH_PRESET_IDS,
+  type RequiredCapabilities,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
   runnerProtocolOf,
@@ -27,7 +29,7 @@ import { machine, project, provider, routingRule, session, team } from '../db/sc
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { coalesceClientMessage } from './client-message.js';
-import { harnessRuntimeForProvider } from './dispatch-eligibility.js';
+import { harnessRuntimeForProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
@@ -277,12 +279,7 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
   return inWindow;
 }
 
-/** Owner dispatch may scope a worker to a project; instructions travel append-only. */
-export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
-  projectId?: string;
-  parentChiefThreadId?: string | null;
-  runtime?: HarnessRuntime;
-};
+/** Owner dispatch may scope a worker to a project; instructions travel append-only. */\nexport type OarWorkerDispatchInput = OarWorkerDispatchRequest & {\n  projectId?: string;\n  parentChiefThreadId?: string | null;\n  runtime?: HarnessRuntime;\n  requiredCapabilities?: RequiredCapabilities | null;\n};
 
 export interface OarWorkerReconcileScope {
   teamId?: string;
@@ -329,22 +326,96 @@ function ownerMachine(
   );
 }
 
+export interface WorkerRunnerSelectionOptions {
+  runtime?: HarnessRuntime | undefined;
+  requiredCapabilities?: RequiredCapabilities | null | undefined;
+}
+
+type FullMachineRow = typeof machine.$inferSelect;
+
+function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntime): string | null {
+  const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
+  if (matrix !== undefined) {
+    if (matrix.operations.abort === 'unsupported') {
+      return `Runner "${runner.name}" does not support abort for runtime ${runtime}.`;
+    }
+    if (
+      matrix.operations.open === 'unsupported' ||
+      matrix.operations.prompt === 'unsupported' ||
+      matrix.operations.stream === 'unsupported'
+    ) {
+      return `Runner "${runner.name}" does not support runtime ${runtime}.`;
+    }
+  }
+  if (runtime === 'claude' && runner.claudeCodeReport?.installed === false) {
+    return `Runner "${runner.name}" does not have claude installed.`;
+  }
+  if (runtime === 'devin' && runner.capabilities?.devin?.installed === false) {
+    return `Runner "${runner.name}" does not have devin installed.`;
+  }
+  if (runtime === 'antigravity' && runner.capabilities?.antigravity?.installed === false) {
+    return `Runner "${runner.name}" does not have antigravity installed.`;
+  }
+  if (runtime === 'acp' && runner.capabilities?.acp?.installed === false) {
+    return `Runner "${runner.name}" does not have acp installed.`;
+  }
+  return null;
+}
+
+function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): boolean {
+  const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
+  if (matrix !== undefined) {
+    return (
+      matrix.operations.open !== 'unsupported' &&
+      matrix.operations.prompt !== 'unsupported' &&
+      matrix.operations.stream !== 'unsupported' &&
+      matrix.operations.abort !== 'unsupported'
+    );
+  }
+  if (runtime === 'pi') return true;
+  if (runtime === 'claude') return runner.claudeCodeReport?.installed === true;
+  if (runtime === 'devin') return runner.capabilities?.devin?.installed === true;
+  if (runtime === 'antigravity') return runner.capabilities?.antigravity?.installed === true;
+  if (runtime === 'codex') return runner.capabilities?.codexLogin?.loggedIn === true;
+  if (runtime === 'acp') return runner.capabilities?.acp?.installed === true;
+  return false;
+}
+
+function sessionRequiredCapabilities(db: Db, teamId: string): RequiredCapabilities | null {
+  return (
+    db
+      .select({ requiredCapabilities: routingRule.requiredCapabilities })
+      .from(routingRule)
+      .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'session')))
+      .get()?.requiredCapabilities ?? null
+  );
+}
+
 /**
  * Pick the runner an OAR worker event goes to: the explicitly requested machine
- * (validated online + connected) or the team's default/first connected runner.
+ * (validated online + connected) or the team's default/first connected runner
+ * that satisfies the required capabilities and supports the routed runtime.
  * Shared by owner dispatch and workspace handoff.
  */
 export function resolveOarWorkerRunner(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   requestedMachineId: string | undefined,
+  options?: WorkerRunnerSelectionOptions,
 ) {
-  return workerDispatchRunner(deps, requestedMachineId);
+  return workerDispatchRunner(deps, requestedMachineId, options);
 }
 
 function workerDispatchRunner(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   requestedMachineId: string | undefined,
+  options?: WorkerRunnerSelectionOptions,
 ) {
+  const required =
+    options?.requiredCapabilities !== undefined
+      ? options.requiredCapabilities
+      : sessionRequiredCapabilities(deps.db, deps.teamId);
+  const runtime = options?.runtime;
+
   if (requestedMachineId !== undefined) {
     const runner = ownerMachine(deps, requestedMachineId);
     if (!runner.online || !deps.machineHub.isConnected(runner.id)) {
@@ -352,6 +423,20 @@ function workerDispatchRunner(
     }
     if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) {
       throw runnerOutOfWindowError([runner]);
+    }
+    if (runtime !== undefined) {
+      const unsupported = runtimeUnsupportedReason(runner, runtime);
+      if (unsupported !== null) {
+        throw new HttpError(409, unsupported, 'runtime_unsupported');
+      }
+    }
+    const missing = capabilityMissingLabels(missingCapabilityItems(runner, required));
+    if (missing.length > 0) {
+      throw new HttpError(
+        409,
+        `Runner "${runner.name}" is missing required capabilities: ${missing.join(', ')}.`,
+        'capability_mismatch',
+      );
     }
     return runner;
   }
@@ -367,12 +452,53 @@ function workerDispatchRunner(
       .filter((row) => deps.machineHub.isConnected(row.id)),
   );
   if (connected.length === 0) throw new HttpError(409, 'No online runner is connected.');
+
+  const runtimeReasons: string[] = [];
+  const capabilityReasons: string[] = [];
+  const eligible = connected.filter((row) => {
+    if (runtime !== undefined) {
+      const unsupported = runtimeUnsupportedReason(row, runtime);
+      if (unsupported !== null) {
+        runtimeReasons.push(unsupported);
+        return false;
+      }
+    }
+    const missing = capabilityMissingLabels(missingCapabilityItems(row, required));
+    if (missing.length > 0) {
+      capabilityReasons.push(`"${row.name}" missing ${missing.join(', ')}`);
+      return false;
+    }
+    return true;
+  });
+
+  if (eligible.length === 0) {
+    if (runtimeReasons.length > 0 && capabilityReasons.length === 0) {
+      throw new HttpError(409, runtimeReasons.join(' '), 'runtime_unsupported');
+    }
+    if (runtimeReasons.length > 0) {
+      throw new HttpError(409, runtimeReasons[0] ?? 'Runtime unsupported.', 'runtime_unsupported');
+    }
+    throw new HttpError(
+      409,
+      `No online runner satisfies required capabilities (${capabilityReasons.join('; ')}).`,
+      'capability_mismatch',
+    );
+  }
+
+  const preferred =
+    runtime !== undefined
+      ? (() => {
+          const reporting = eligible.filter((row) => runnerReportsRuntime(row, runtime));
+          return reporting.length > 0 ? reporting : eligible;
+        })()
+      : eligible;
+
   const defaultMachineId =
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
       ?.id ?? null;
-  const first = connected[0];
+  const first = preferred[0];
   if (first === undefined) throw new HttpError(409, 'No online runner is connected.');
-  return connected.find((row) => row.id === defaultMachineId) ?? first;
+  return preferred.find((row) => row.id === defaultMachineId) ?? first;
 }
 
 export function reconcileOpeningWorkerSessions(
@@ -639,8 +765,11 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
             );
       if (existing !== undefined) return { row: existing, created: false };
 
-      const runner = workerDispatchRunner(deps, body.machineId);
       const route = resolveWorkerRoute(deps.db, deps.teamId, body.runtime);
+      const runner = workerDispatchRunner(deps, body.machineId, {
+        runtime: route.runtime,
+        requiredCapabilities: body.requiredCapabilities,
+      });
       const created = await deps.store.createSessionIfAbsent({
         teamId: deps.teamId,
         kind: 'worker',

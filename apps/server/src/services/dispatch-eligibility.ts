@@ -21,10 +21,10 @@ import {
   runsLegacyMacSandbox,
   type StepKind,
 } from '@cairn/shared';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';
-import { machine, type project, provider, type todo } from '../db/schema.js';
+import { machine, type project, provider, session, type todo } from '../db/schema.js';
 import { t } from '../lib/ui.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import { githubRepoOfProject } from './git.js';
@@ -176,10 +176,28 @@ export function missingCapabilities(
   return capabilityMissingLabels(missingCapabilityItems(machineRow, agentRow.requiredCapabilities));
 }
 
-// The `step` table was dropped with the worker-step surface, so no claimed
-// step rows can exist for any machine.
-export function machineRunningCount(_db: Db, _machineId: string): number {
-  return 0;
+const ACTIVE_WORKER_SESSION_STATUSES = [
+  'opening',
+  'active',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+] as const;
+
+export function machineRunningCount(db: Db, machineId: string): number {
+  const row = db
+    .select({ count: sql<number>`count(*)` })
+    .from(session)
+    .where(
+      and(
+        eq(session.machineId, machineId),
+        eq(session.kind, 'worker'),
+        inArray(session.status, [...ACTIVE_WORKER_SESSION_STATUSES]),
+      ),
+    )
+    .get();
+  return Number(row?.count ?? 0);
 }
 
 export function homeMachineRejectReason(
