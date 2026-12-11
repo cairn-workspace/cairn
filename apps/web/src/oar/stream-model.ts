@@ -873,14 +873,38 @@ function mergeToolCall(left: OarToolDisplay, right: OarToolDisplay): OarToolDisp
  * interleaved `usage_update` never splits a reply. Only real conversation
  * boundaries (user, tool, question, approval, error) end a run.
  */
+/** The text a prompt, steer or queue request sent to the runtime. */
+function sentUserInput(item: OarStreamDisplayItem): string | null {
+  if (item.kind !== 'user' || !isObject(item.payload)) return null;
+  if (nonEmptyString(safeGet(item.payload, 'control')) === null) return null;
+  return nonEmptyString(safeGet(item.payload, 'input'));
+}
+
+/** The text of the runtime's own `user_message` frame, which repeats a sent request once it runs. */
+function echoedUserInput(item: OarStreamDisplayItem): string | null {
+  if (item.kind !== 'user' || !isObject(item.payload)) return null;
+  if (safeGet(item.payload, 'event') !== 'user_message') return null;
+  return nonEmptyString(safeGet(item.payload, 'input'));
+}
+
 export function coalesceStreamDisplayItems(
   items: readonly OarStreamDisplayItem[],
 ): OarStreamDisplayItem[] {
   const coalesced: OarStreamDisplayItem[] = [];
+  // Sent inputs still waiting for the runtime's echo: the echo is the same message, shown once.
+  const awaitingEcho = new Map<string, number>();
   for (const raw of items) {
     if (typeof raw !== 'object' || raw === null) continue;
     const item = raw;
     if (isNonVisibleDisplay(item)) continue;
+    const echoed = echoedUserInput(item);
+    const waiting = echoed === null ? 0 : (awaitingEcho.get(echoed) ?? 0);
+    if (echoed !== null && waiting > 0) {
+      awaitingEcho.set(echoed, waiting - 1);
+      continue;
+    }
+    const sent = sentUserInput(item);
+    if (sent !== null) awaitingEcho.set(sent, (awaitingEcho.get(sent) ?? 0) + 1);
     const last = coalesced.at(-1);
     if (last !== undefined) {
       if (item.kind === 'assistant' && last.kind === 'assistant' && sameTurnChunk(last, item)) {

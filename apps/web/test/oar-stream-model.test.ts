@@ -419,6 +419,26 @@ describe('displayItemOfStreamRecord', () => {
 });
 
 describe('coalesceStreamDisplayItems', () => {
+  it('shows a sent prompt once when the runtime echoes it back as a user message', () => {
+    const input = '在当前工作目录新建文件 hello.txt\n完成后用 cat 验证。';
+    const items = coalesceStreamDisplayItems(
+      [
+        record('user', { requestId: 'r1', control: 'prompt', input, inputId: 'i1' }, 5),
+        record('lifecycle', { event: 'control_accepted', requestId: 'r1' }, 6),
+        record('user', { event: 'user_message', frameType: 'message_start', input }, 12),
+        record('assistant', { text: '已创建 hello.txt' }, 20),
+        record('user', { requestId: 'r2', control: 'steer', input: '再确认一次' }, 30),
+        record('user', { event: 'user_message', frameType: 'message_start', input: '再确认一次' }, 31),
+        record('user', { event: 'user_message', frameType: 'message_start', input: '历史里的消息' }, 40),
+      ].map(displayItemOfStreamRecord),
+    );
+    expect(items.filter((item) => item.kind === 'user').map((item) => item.text)).toEqual([
+      input,
+      '再确认一次',
+      '历史里的消息',
+    ]);
+  });
+
   const item = (kind: StreamRecord['kind'], payload: unknown, globalSeq: number) =>
     displayItemOfStreamRecord(record(kind, payload, globalSeq));
 

@@ -9,7 +9,7 @@ import { QuestionReceipt } from '../chief/question-answered-line.js';
 import { QuestionCard } from '../chief/question-card.js';
 import type { ChiefQuestionItem } from '../chief/question-item.js';
 import { ThinkingRow } from '../components/chat/agent-rows.js';
-import { MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/message-bubble.js';
+import { BARE_MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/message-bubble.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { Message, MessageContent } from '../components/ui/message.js';
@@ -382,7 +382,7 @@ function UserRow({ input }: { input: unknown }) {
   return (
     <div data-testid="oar-stream-user" className="flex min-w-0 flex-col gap-1.5">
       <Message align="end">
-        <MessageContent className={cn(MESSAGE_COL_MAX_CLS, 'flex-none items-end gap-0')}>
+        <MessageContent className={cn(BARE_MESSAGE_COL_MAX_CLS, 'flex-none items-end gap-0')}>
           <MessageBubble side="owner" className="max-w-full">
             <div className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">
               <ChatMarkdown text={markdown} />
@@ -401,7 +401,7 @@ function AssistantRow({ input }: { input: unknown }) {
   return (
     <div data-testid="oar-stream-assistant" className="flex min-w-0 flex-col gap-1.5">
       <Message>
-        <MessageContent className={cn(MESSAGE_COL_MAX_CLS, 'flex-none gap-0')}>
+        <MessageContent className={cn(BARE_MESSAGE_COL_MAX_CLS, 'flex-none gap-0')}>
           <ChatMarkdown
             text={markdown}
             bubbles
@@ -502,7 +502,7 @@ function QuestionRow({
       mapped.questions.length === 1 &&
       mapped.questions[0]?.options.length === 0 ? (
         <Message>
-          <MessageContent className={cn(MESSAGE_COL_MAX_CLS, 'flex-none gap-0')}>
+          <MessageContent className={cn(BARE_MESSAGE_COL_MAX_CLS, 'flex-none gap-0')}>
             <MessageBubble side="coordinator" className="max-w-full">
               <ChatMarkdown text={mapped.questions[0]?.question ?? ''} />
             </MessageBubble>

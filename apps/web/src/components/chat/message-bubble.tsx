@@ -2,8 +2,11 @@ import { cn } from 'cn';
 import type { ComponentProps } from 'react';
 import { CHAT_BODY_CLS } from './chat-body.js';
 
-export const MESSAGE_COL_MAX_CLS =
-  'max-w-[min(85%,42rem)] sm:max-w-[min(85%,42rem,calc(100%-10rem))]';
+/** A message column with no hover meta beside it: a narrow panel keeps 85% for the bubble. */
+export const BARE_MESSAGE_COL_MAX_CLS = 'max-w-[min(85%,42rem)]';
+
+/** A message column whose hover meta sits beside the bubble keeps 10rem free for it. */
+export const MESSAGE_COL_MAX_CLS = `${BARE_MESSAGE_COL_MAX_CLS} sm:max-w-[min(85%,42rem,calc(100%-10rem))]`;
 
 export type MessageSide = 'owner' | 'coordinator';
 
