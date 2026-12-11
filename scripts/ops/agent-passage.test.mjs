@@ -176,133 +176,168 @@ test('assertSafeOutDir blocks docs/verify and allows external directories', () =
   assert.equal(allowed, join(fakeRepo, 'docs', 'verify-notes', 'run1'));
 });
 
-test('evaluateDeployAlignment accepts a runner ahead of the server and rejects a stale or unrelated runner', () => {
-  const healthy = evaluateDeployAlignment({
+test('evaluateDeployAlignment validates every online runner release stamp against the deployed SHA', () => {
+  const machine = ({ name, release, online = true }) => ({
+    id: name,
+    name,
+    online,
+    capabilities: release === undefined ? {} : { runnerReleaseVersion: release },
+  });
+  const base = {
     target: 'prod',
     expectSha: '111111111111',
     deploySha: '222222222222',
     deployRecordSha: '222222222222',
     versionCommit: '2222222',
-    runnerSha: '222222222222',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  };
+  const expectOnlyAncestor = (anc, desc) => anc === '111111111111' && desc === '222222222222';
+
+  const matching = evaluateDeployAlignment({
+    ...base,
+    machines: [machine({ name: 'Mac mini', release: '0.2.0-hot.g2222222' })],
+    isAncestor: expectOnlyAncestor,
   });
-  assert.equal(healthy.ok, true);
+  assert.equal(matching.ok, true);
+  assert.equal(matching.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
 
   const runnerAhead = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerSha: '333333333333',
+    ...base,
+    machines: [machine({ name: 'Mac mini', release: '0.2.0-hot.g3333333' })],
     isAncestor: (anc, desc) =>
       (anc === '111111111111' && desc === '222222222222') ||
-      (anc === '222222222222' && desc === '333333333333'),
+      (anc === '222222222222' && desc === '3333333'),
   });
   assert.equal(runnerAhead.ok, true);
 
-  const runnerBehind = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerSha: '111111111111',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  const mismatch = evaluateDeployAlignment({
+    ...base,
+    machines: [machine({ name: 'Mac mini', release: '0.2.0-hot.g9999999' })],
+    isAncestor: expectOnlyAncestor,
   });
-  assert.equal(runnerBehind.ok, false);
+  assert.equal(mismatch.ok, false);
   assert.match(
-    runnerBehind.errors.join('\n'),
-    /cairn-runner HEAD .* does not contain deployed SHA/,
+    mismatch.errors.join('\n'),
+    /runner Mac mini runs 0\.2\.0-hot\.g9999999, does not contain deployed SHA 222222222222/,
   );
 
-  const runnerMismatch = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerSha: '999999999999',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  const unstamped = evaluateDeployAlignment({
+    ...base,
+    machines: [machine({ name: 'Mac mini', release: '0.2.3' })],
+    isAncestor: expectOnlyAncestor,
   });
-  assert.equal(runnerMismatch.ok, false);
-  assert.match(
-    runnerMismatch.errors.join('\n'),
-    /cairn-runner HEAD .* does not contain deployed SHA/,
+  assert.equal(unstamped.ok, false);
+  assert.match(unstamped.errors.join('\n'), /runner Mac mini runs 0\.2\.3/);
+  assert.match(unstamped.errors.join('\n'), /no release stamp/);
+
+  const offlineStale = evaluateDeployAlignment({
+    ...base,
+    machines: [
+      machine({ name: 'Mac mini', release: '0.2.0-hot.g2222222' }),
+      machine({ name: 'Old runner', release: '0.2.0-hot.g9999999', online: false }),
+    ],
+    isAncestor: expectOnlyAncestor,
+  });
+  assert.equal(offlineStale.ok, true);
+  const offlineDetail = offlineStale.checks.find((c) => c.id === 'runner-sha-match')?.detail ?? '';
+  assert.match(offlineDetail, /Old runner=0\.2\.0-hot\.g9999999/);
+  assert.doesNotMatch(offlineDetail, /Old runner=0\.2\.0-hot\.g9999999 FAIL/);
+
+  const oneBad = evaluateDeployAlignment({
+    ...base,
+    machines: [
+      machine({ name: 'Mac mini', release: '0.2.0-hot.g2222222' }),
+      machine({ name: 'Bad runner', release: '0.2.0-hot.g9999999' }),
+    ],
+    isAncestor: expectOnlyAncestor,
+  });
+  assert.equal(oneBad.ok, false);
+  assert.match(oneBad.errors.join('\n'), /Bad runner/);
+  assert.doesNotMatch(oneBad.errors.join('\n'), /runner Mac mini runs/);
+
+  const noMachines = evaluateDeployAlignment({
+    ...base,
+    machines: [],
+    isAncestor: expectOnlyAncestor,
+  });
+  assert.equal(noMachines.ok, true);
+  assert.equal(
+    noMachines.checks.find((c) => c.id === 'runner-sha-match')?.detail,
+    'no online runners',
   );
-
-  const releaseRunnerInput = (runnerLatestRelease) => ({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerRelease: '0.1.1002',
-    runnerLatestRelease,
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
-  });
-
-  const unknownLatest = evaluateDeployAlignment(releaseRunnerInput(null));
-  assert.equal(unknownLatest.ok, false);
-  assert.match(
-    unknownLatest.checks.find((c) => c.id === 'runner-sha-match')?.detail ?? '',
-    /published release could not be read/,
-  );
-
-  const staleRelease = evaluateDeployAlignment(releaseRunnerInput('0.1.1300'));
-  assert.equal(staleRelease.ok, false);
-
-  const equalRelease = evaluateDeployAlignment(releaseRunnerInput('0.1.1002'));
-  assert.equal(equalRelease.ok, true);
-
-  const newerRelease = evaluateDeployAlignment(releaseRunnerInput('0.1.1001'));
-  assert.equal(newerRelease.ok, true);
-
-  const runnerMissing = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
-  });
-  assert.equal(runnerMissing.ok, false);
 
   const badAncestor = evaluateDeployAlignment({
-    target: 'prod',
+    ...base,
     expectSha: 'deadbeef0000',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerSha: '222222222222',
+    machines: [machine({ name: 'Mac mini', release: '0.2.0-hot.g2222222' })],
     isAncestor: () => false,
   });
   assert.equal(badAncestor.ok, false);
   assert.match(badAncestor.errors.join('\n'), /not an ancestor/);
 });
 
-test('evaluateDeployAlignment compares hot-update and prerelease runner versions as semver', () => {
-  const input = (runnerRelease) => ({
-    target: 'prod',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerRelease,
-    runnerLatestRelease: '0.1.1300',
-    isAncestor: () => false,
+test('evaluateDeployAlignment requires runner stamps to contain expect-sha', () => {
+  const machine = ({ name, release }) => ({
+    id: name,
+    name,
+    online: true,
+    capabilities: { runnerReleaseVersion: release },
   });
+  const expectSha = '111111111111';
+  const deploySha = '222222222222';
+  const staleStamp = 'aaaaaaa';
+  const atExpectStamp = '1111111';
+  const containingStamp = '3333333';
+  const base = {
+    target: 'prod',
+    expectSha,
+    deploySha,
+    deployRecordSha: deploySha,
+    versionCommit: deploySha.slice(0, 7),
+  };
+  const isAncestor = (anc, desc) =>
+    (anc === staleStamp && desc === expectSha) ||
+    (anc === atExpectStamp && desc === expectSha) ||
+    (anc === expectSha && desc === deploySha) ||
+    (anc === expectSha && desc === containingStamp) ||
+    (anc === containingStamp && desc === deploySha);
 
-  const hotRunner = evaluateDeployAlignment(input('0.2.0-hot.20261210234536.gabcdef1'));
-  assert.equal(hotRunner.ok, true);
-  assert.equal(hotRunner.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+  const stale = evaluateDeployAlignment({
+    ...base,
+    machines: [machine({ name: 'Stale runner', release: `0.2.0-hot.g${staleStamp}` })],
+    isAncestor,
+  });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+  assert.match(stale.errors.join('\n'), /runner Stale runner runs/);
 
-  const prereleaseRunner = evaluateDeployAlignment(input('0.1.1300-rc.1'));
-  assert.equal(prereleaseRunner.ok, false);
-  assert.equal(prereleaseRunner.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
-  assert.match(
-    prereleaseRunner.errors.join('\n'),
-    /cairn-runner release \(0\.1\.1300-rc\.1\) is older than published release \(0\.1\.1300\)/,
-  );
+  const atOrAhead = evaluateDeployAlignment({
+    ...base,
+    machines: [
+      machine({ name: 'At expect', release: `0.2.0-hot.g${atExpectStamp}` }),
+      machine({ name: 'Contains expect', release: `0.2.0-hot.g${containingStamp}` }),
+    ],
+    isAncestor,
+  });
+  assert.equal(atOrAhead.ok, true);
+  assert.equal(atOrAhead.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+});
+
+test('runHealth fails runner-sha-match when the prod machines list is unavailable', async () => {
+  const client = createMockClient({ target: 'prod' });
+  const requestJson = client.requestJson;
+  client.requestJson = async (method, path, body) => {
+    if (method === 'GET' && path === '/api/teams/team-1/machines') {
+      return { status: 500, data: { error: 'boom' }, text: '{}' };
+    }
+    return requestJson(method, path, body);
+  };
+
+  const report = await runHealth(client, {});
+  const check = report.checks.find((c) => c.id === 'runner-sha-match');
+  assert.equal(report.ok, false);
+  assert.equal(check?.ok, false);
+  assert.equal(check?.detail, 'machines list unavailable (status=500)');
+  assert.match(report.errors.join('\n'), /machines list unavailable \(status=500\)/);
 });
 
 test('evaluateHealth detects Coordinator core tool drop and post-restart local Mac tool drop', () => {
@@ -792,6 +827,7 @@ function createMockClient({
   ownComputerReason = null,
   runnerSha = 'aaaabbbbccccdddd',
   deploySha = 'aaaabbbbccccdddd',
+  machines = null,
   sessionStatus = 'completed',
   errorMessage = null,
   sessionMachineId = 'machine-1',
@@ -861,7 +897,18 @@ function createMockClient({
       if (method === 'GET' && path === '/api/teams/team-1/machines') {
         return {
           status: 200,
-          data: [{ id: 'machine-1', name: 'Mac mini', kind: 'local', online: true }],
+          data: machines ?? [
+            {
+              id: 'machine-1',
+              name: 'Mac mini',
+              kind: 'local',
+              online: true,
+              capabilities: {
+                runnerProtocolVersion: 99,
+                runnerReleaseVersion: `0.2.0-hot.g${runnerSha.slice(0, 7)}`,
+              },
+            },
+          ],
           text: '[]',
         };
       }
@@ -1038,7 +1085,6 @@ function createMockClient({
       return {
         deployedShaFile: deploySha,
         deployJson: { sha: deploySha },
-        runnerSha,
         localHeadSha: deploySha,
       };
     },
@@ -1179,7 +1225,7 @@ test('runCli top-journeys triggers diagnose when Coordinator loses tools or runn
     createClient: async () => shaMismatchClient,
   });
   assert.equal(res2.exitCode, 1);
-  assert.match(res2.report.errors.join('\n'), /cairn-runner HEAD/);
+  assert.match(res2.report.errors.join('\n'), /runner Mac mini runs/);
 });
 
 test('health --wait-deploy keeps checking until the expected SHA is deployed and exits by that verdict', async () => {

@@ -361,9 +361,9 @@ export function evaluateDeployAlignment({
   deploySha = null,
   deployRecordSha = null,
   versionCommit = null,
-  runnerSha = null,
-  runnerRelease = null,
-  runnerLatestRelease = null,
+  machines = [],
+  machinesStatus = 200,
+  machinesOk = true,
   localHeadSha = null,
   isAncestor = (anc, desc) => isGitAncestor(anc, desc),
 }) {
@@ -393,41 +393,83 @@ export function evaluateDeployAlignment({
       }
     }
 
-    const releaseRunner =
-      !runnerSha && typeof runnerRelease === 'string' && runnerRelease.length > 0;
-    const releaseComparison = releaseRunner
-      ? compareRunnerVersions(runnerRelease, runnerLatestRelease)
-      : null;
-    const runnerMatches = Boolean(
-      releaseRunner
-        ? releaseComparison !== null && releaseComparison >= 0
-        : hasDeploySha &&
-            runnerSha &&
-            (runnerSha === deploySha || isAncestor(deploySha, runnerSha)),
-    );
-    const releaseRunnerDetail =
-      runnerLatestRelease === null
-        ? `runner=release ${runnerRelease} (published release could not be read)`
-        : releaseComparison === null
-          ? `runner=release ${runnerRelease} latest=${runnerLatestRelease} (semver comparison unavailable)`
-          : `runner=release ${runnerRelease} latest=${runnerLatestRelease}`;
-    checks.push({
-      id: 'runner-sha-match',
-      ok: runnerMatches,
-      detail: releaseRunner
-        ? releaseRunnerDetail
-        : `runner=${runnerSha ?? 'missing'} deployed=${deploySha ?? 'missing'}`,
-    });
-    if (!runnerMatches) {
-      errors.push(
-        releaseRunner
-          ? runnerLatestRelease === null
-            ? `cairn-runner release (${runnerRelease}) cannot be verified because the published release could not be read`
-            : releaseComparison === null
-              ? `cairn-runner release (${runnerRelease}) cannot be compared with published release (${runnerLatestRelease}) as semver`
-              : `cairn-runner release (${runnerRelease}) is older than published release (${runnerLatestRelease})`
-          : `cairn-runner HEAD (${runnerSha ?? 'missing'}) does not contain deployed SHA (${deploySha ?? 'missing'})`,
-      );
+    if (!machinesOk) {
+      const detail = `machines list unavailable (status=${machinesStatus})`;
+      checks.push({
+        id: 'runner-sha-match',
+        ok: false,
+        detail,
+      });
+      errors.push(detail);
+    } else {
+      const runnerEntries = machines.map((machine, index) => {
+        const name =
+          typeof machine?.name === 'string' && machine.name.length > 0
+            ? machine.name
+            : (machine?.id ?? `runner-${index + 1}`);
+        const release =
+          typeof machine?.capabilities?.runnerReleaseVersion === 'string' &&
+          machine.capabilities.runnerReleaseVersion.length > 0
+            ? machine.capabilities.runnerReleaseVersion
+            : 'missing release';
+        const stampSha = /\.g([0-9a-f]{7,40})$/.exec(release)?.[1] ?? null;
+        const online = machine?.online === true;
+        let ok = true;
+        let failureNote = null;
+        if (online) {
+          if (!stampSha) {
+            ok = false;
+            failureNote = 'no release stamp';
+          } else {
+            const prefixMatch = Boolean(
+              hasDeploySha && (deploySha.startsWith(stampSha) || stampSha.startsWith(deploySha)),
+            );
+            const runnerAhead = Boolean(
+              !prefixMatch && hasDeploySha && isAncestor(deploySha, stampSha),
+            );
+            const matchesExpect = Boolean(
+              !prefixMatch &&
+                !runnerAhead &&
+                expectSha &&
+                (expectSha.startsWith(stampSha) ||
+                  stampSha.startsWith(expectSha) ||
+                  isAncestor(expectSha, stampSha)),
+            );
+            ok = prefixMatch || runnerAhead || matchesExpect;
+          }
+        }
+        return { name, release, online, ok, failureNote };
+      });
+      const onlineEntries = runnerEntries.filter((entry) => entry.online);
+      const failingEntries = onlineEntries.filter((entry) => !entry.ok);
+      const runnerMatches = failingEntries.length === 0;
+      const entryDetails = runnerEntries.map((entry) => {
+        const verdict = entry.online && !entry.ok ? 'FAIL' : 'ok';
+        const note = entry.failureNote
+          ? ` (${entry.failureNote})`
+          : entry.online
+            ? ''
+            : ' (offline)';
+        return `${entry.name}=${entry.release} ${verdict}${note}`;
+      });
+      checks.push({
+        id: 'runner-sha-match',
+        ok: runnerMatches,
+        detail:
+          runnerEntries.length === 0
+            ? 'no online runners'
+            : `${onlineEntries.length === 0 ? 'no online runners; ' : ''}${entryDetails.join(', ')}; deployed=${deploySha ?? 'missing'}`,
+      });
+      if (failingEntries.length > 0) {
+        errors.push(
+          failingEntries
+            .map(
+              (entry) =>
+                `runner ${entry.name} runs ${entry.release}${entry.failureNote ? ` (${entry.failureNote})` : ''}, does not contain deployed SHA ${deploySha ?? 'missing'}`,
+            )
+            .join('; '),
+        );
+      }
     }
   }
 
@@ -759,7 +801,7 @@ finally:
 
 function buildRemoteDeployScript() {
   return `
-import json, os, subprocess
+import json, os
 home = os.path.expanduser('~')
 def read_trim(p):
     try:
@@ -772,25 +814,9 @@ def read_json(p):
         return json.load(open(p, encoding='utf-8'))
     except Exception:
         return None
-runner_dir = os.path.join(home, 'cairn-runner')
-runner_sha = None
-runner_release = None
-if os.path.exists(os.path.join(runner_dir, '.git')):
-    try:
-        runner_sha = subprocess.check_output(
-            ['git', '-C', runner_dir, 'rev-parse', 'HEAD'],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip() or None
-    except Exception:
-        pass
-else:
-    runner_release = (read_json(os.path.join(runner_dir, 'package.json')) or {}).get('version')
 print(json.dumps({
     'deployedShaFile': read_trim(os.path.join(home, 'cairn-server', 'DEPLOYED_SHA')),
     'deployJson': read_json(os.path.join(home, '.cairn-server', 'server', 'deploy.json')),
-    'runnerSha': runner_sha,
-    'runnerRelease': runner_release,
 }))
 `.trim();
 }
@@ -1422,7 +1448,7 @@ export async function createTargetClient(
           encoding: 'utf8',
         }).trim();
       } catch {}
-      return { deployedShaFile: null, deployJson: null, runnerSha: null, localHeadSha };
+      return { deployedShaFile: null, deployJson: null, localHeadSha };
     },
     tailLogs(lines = 40) {
       return {
@@ -1488,6 +1514,8 @@ export async function runHealth(client, opts) {
         { status: 0, data: null },
       ];
 
+  const machinesOk = teamId ? machinesRes.status === 200 && Array.isArray(machinesRes.data) : true;
+  const machines = Array.isArray(machinesRes.data) ? machinesRes.data : [];
   const artifacts = client.readDeployArtifacts();
   const deployApiSha = deployRes.data?.deployed?.sha ?? null;
   const deployAlignment = evaluateDeployAlignment({
@@ -1496,14 +1524,13 @@ export async function runHealth(client, opts) {
     deploySha: artifacts.deployedShaFile ?? deployApiSha,
     deployRecordSha: artifacts.deployJson?.sha ?? deployApiSha,
     versionCommit: versionRes.data?.commit ?? null,
-    runnerSha: artifacts.runnerSha ?? null,
-    runnerRelease: artifacts.runnerRelease ?? null,
-    runnerLatestRelease,
+    machines,
+    machinesStatus: machinesRes.status,
+    machinesOk,
     localHeadSha: artifacts.localHeadSha ?? null,
     isAncestor: (anc, desc) => client.isAncestor(anc, desc),
   });
 
-  const machines = Array.isArray(machinesRes.data) ? machinesRes.data : [];
   const health = evaluateHealth({
     target: client.target,
     userMe,
@@ -1540,7 +1567,6 @@ export async function runHealth(client, opts) {
     effectiveSha: deployAlignment.effectiveSha,
     deploy: deployRes.data?.deployed ?? artifacts.deployJson ?? null,
     serverVersion: versionRes.data ?? null,
-    runnerSha: artifacts.runnerSha ?? null,
     runnerLatestRelease,
     diagnostics: diagRes.data ?? null,
     machines,
