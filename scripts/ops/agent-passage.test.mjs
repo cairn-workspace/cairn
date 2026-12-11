@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
@@ -18,12 +18,12 @@ import {
   parseAccessTokenContent,
   parseArgs,
   parseBrowserSessionOutput,
-  RUNNER_INPUT_PATHS,
   redactReport,
   runApi,
   runCli,
   runHealth,
 } from './agent-passage.mjs';
+import { RUNNER_PATHS } from './runner-release-decide.mjs';
 
 const tempDirs = [];
 
@@ -324,26 +324,29 @@ test('evaluateDeployAlignment requires runner stamps to contain expect-sha', () 
   assert.equal(atOrAhead.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
 });
 
-test('gitChangedPaths returns diff output lines and null on git failure', () => {
-  assert.deepEqual(RUNNER_INPUT_PATHS, [
-    'apps/daemon/',
-    'packages/shared/',
-    'packages/oar-runtime/',
-    'apps/desktop/scripts/stage-runner.mjs',
-    'apps/desktop/scripts/prune-staged-runner.mjs',
-    'apps/desktop/scripts/check-virtual-store.mjs',
-  ]);
-
+test('gitChangedPaths returns runner pathspec diff lines and null on git failure', () => {
   const calls = [];
   const exec = (command, args) => {
     calls.push([command, args]);
-    return 'apps/server/src/a.ts\napps/daemon/src/b.ts\n';
+    return 'apps/daemon/src/b.ts\n';
   };
-  assert.deepEqual(gitChangedPaths('aaaaaaa', 'bbbbbbb', '/repo', exec), [
-    'apps/server/src/a.ts',
-    'apps/daemon/src/b.ts',
+  assert.deepEqual(gitChangedPaths('aaaaaaa', 'bbbbbbb', '/repo', exec), ['apps/daemon/src/b.ts']);
+  assert.deepEqual(calls, [
+    [
+      'git',
+      [
+        '-C',
+        '/repo',
+        'diff',
+        '--no-renames',
+        '--name-only',
+        'aaaaaaa',
+        'bbbbbbb',
+        '--',
+        ...RUNNER_PATHS,
+      ],
+    ],
   ]);
-  assert.deepEqual(calls, [['git', ['-C', '/repo', 'diff', '--name-only', 'aaaaaaa', 'bbbbbbb']]]);
   assert.equal(
     gitChangedPaths('aaaaaaa', 'bbbbbbb', '/repo', () => {
       throw new Error('unknown revision');
@@ -378,7 +381,7 @@ test('evaluateDeployAlignment accepts an older runner when no runner input path 
     ...base,
     changedPaths: (from, to) => {
       diffCalls.push([from, to]);
-      return ['apps/server/src/a.ts'];
+      return [];
     },
   });
   assert.equal(serverOnly.ok, true);
@@ -387,7 +390,7 @@ test('evaluateDeployAlignment accepts an older runner when no runner input path 
 
   const runnerInputChanged = evaluateDeployAlignment({
     ...base,
-    changedPaths: () => ['apps/server/a.ts', 'apps/daemon/src/b.ts'],
+    changedPaths: () => ['apps/daemon/src/b.ts'],
   });
   assert.equal(runnerInputChanged.ok, false);
   assert.equal(runnerInputChanged.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
@@ -404,7 +407,7 @@ test('evaluateDeployAlignment accepts an older runner when no runner input path 
     isAncestor: (anc, desc) => anc === expectSha && desc === deploySha,
     changedPaths: (from, to) => {
       unknownStampCalls.push([from, to]);
-      return ['apps/server/src/a.ts'];
+      return [];
     },
   });
   assert.equal(unknownStamp.ok, false);
@@ -422,11 +425,45 @@ test('evaluateDeployAlignment accepts an older runner when no runner input path 
     const stamped = evaluateDeployAlignment({
       ...base,
       machines: [machine({ name: 'Mac mini', release })],
-      changedPaths: () => ['apps/server/src/a.ts'],
+      changedPaths: () => [],
     });
     assert.equal(stamped.ok, true);
     assert.equal(stamped.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
   }
+});
+
+test('runHealth passes the client changedPaths differ into deploy alignment', async () => {
+  const olderStamp = 'aaaaaaa';
+  const deploySha = 'bbbbbbbbbbbb';
+  const client = createMockClient({
+    target: 'prod',
+    deploySha,
+    runnerSha: olderStamp,
+    ancestorResult: false,
+  });
+  client.isAncestor = (anc, desc) => anc === olderStamp && desc === deploySha;
+  const diffCalls = [];
+  client.changedPaths = (from, to) => {
+    diffCalls.push([from, to]);
+    return [];
+  };
+
+  const report = await runHealth(client, { target: 'prod' });
+  assert.deepEqual(diffCalls, [[olderStamp, deploySha]]);
+  assert.equal(report.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+  assert.equal(report.ok, true);
+});
+
+test('runHealth accepts a mock client without changedPaths', async () => {
+  const client = createMockClient({
+    target: 'prod',
+    deploySha: 'aaaabbbbccccdddd',
+    runnerSha: 'aaaabbbbccccdddd',
+  });
+  assert.equal(client.changedPaths, undefined);
+
+  const report = await runHealth(client, { target: 'prod' });
+  assert.equal(report.ok, true);
 });
 
 test('runHealth fails runner-sha-match when the prod machines list is unavailable', async () => {
@@ -919,6 +956,124 @@ test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3
   assert.equal(isProdLocalHost({}, 'tw-dev'), true);
   assert.equal(isProdLocalHost({}, 'Ians-Mac-mini.local'), false);
   assert.equal(isProdLocalHost({}, 'MacBook-Pro.local'), false);
+});
+
+test('local client changedPaths uses repo git with runner pathspecs', async () => {
+  const runDir = makeTempDir('agent-passage-local-client-');
+  const repoRoot = realpathSync(new URL('../..', import.meta.url));
+  writeFileSync(
+    join(runDir, 'ports.json'),
+    JSON.stringify({
+      worktree: repoRoot,
+      stackId: 'agent-passage-test',
+      serverPort: 1,
+      webPort: 2,
+      homeDir: join(runDir, 'home'),
+    }),
+  );
+  const execCalls = [];
+  const client = await createTargetClient(
+    { target: 'local' },
+    {
+      repoRoot,
+      env: { VERIFY_RUN_DIR: runDir },
+      execFileSyncFn: (command, args) => {
+        execCalls.push([command, args]);
+        return 'apps/daemon/src/b.ts\n';
+      },
+    },
+  );
+
+  assert.deepEqual(client.changedPaths('aaaaaaa', 'bbbbbbb'), ['apps/daemon/src/b.ts']);
+  assert.deepEqual(execCalls, [
+    [
+      'git',
+      [
+        '-C',
+        repoRoot,
+        'diff',
+        '--no-renames',
+        '--name-only',
+        'aaaaaaa',
+        'bbbbbbb',
+        '--',
+        ...RUNNER_PATHS,
+      ],
+    ],
+  ]);
+});
+
+test('prod client changedPaths diffs runner inputs remotely and falls back to local git', async () => {
+  const sshCommands = [];
+  const remoteClient = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: {},
+      host: 'laptop',
+      spawnFn: (cmd, args) => {
+        if (cmd === 'ssh') {
+          sshCommands.push(args.at(-1) ?? '');
+          return { status: 0, stdout: 'apps/daemon/src/b.ts\n', stderr: '' };
+        }
+        throw new Error(`unexpected local command: ${cmd}`);
+      },
+    },
+  );
+
+  assert.deepEqual(remoteClient.changedPaths('aaaaaaa', 'bbbbbbb'), ['apps/daemon/src/b.ts']);
+  assert.equal(sshCommands.length, 1);
+  const remoteCommand = sshCommands[0];
+  for (const fragment of [
+    "'git'",
+    "'-C'",
+    "'cairn-runner'",
+    "'diff'",
+    "'--no-renames'",
+    "'--name-only'",
+    "'aaaaaaa'",
+    "'bbbbbbb'",
+    "'--'",
+  ]) {
+    assert.ok(remoteCommand.includes(fragment), `${remoteCommand} missing ${fragment}`);
+  }
+  assert.ok(
+    remoteCommand.indexOf("'--no-renames'") < remoteCommand.indexOf("'--name-only'"),
+    remoteCommand,
+  );
+  for (const pathspec of RUNNER_PATHS) {
+    assert.ok(remoteCommand.includes(`'${pathspec}'`), `${remoteCommand} missing ${pathspec}`);
+  }
+
+  const execCalls = [];
+  const fallbackClient = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: {},
+      host: 'laptop',
+      spawnFn: () => ({ status: 1, stdout: '', stderr: 'unknown revision' }),
+      execFileSyncFn: (command, args) => {
+        execCalls.push([command, args]);
+        return 'pnpm-lock.yaml\n';
+      },
+    },
+  );
+  assert.deepEqual(fallbackClient.changedPaths('aaaaaaa', 'bbbbbbb'), ['pnpm-lock.yaml']);
+  assert.deepEqual(execCalls, [
+    [
+      'git',
+      [
+        '-C',
+        fallbackClient.repoRoot,
+        'diff',
+        '--no-renames',
+        '--name-only',
+        'aaaaaaa',
+        'bbbbbbb',
+        '--',
+        ...RUNNER_PATHS,
+      ],
+    ],
+  ]);
 });
 
 /**

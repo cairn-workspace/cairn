@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { requireStack } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
 import { compareSemver, isValidSemver } from './hot-update-runner.mjs';
+import { RUNNER_PATHS } from './runner-release-decide.mjs';
 import { redactError, redactReport, redactSecrets } from './secret-redaction.mjs';
 
 export { redactReport } from './secret-redaction.mjs';
@@ -23,15 +24,6 @@ export const COMMANDS = [
   'api',
   'browser-session',
   'chat-latency',
-];
-
-export const RUNNER_INPUT_PATHS = [
-  'apps/daemon/',
-  'packages/shared/',
-  'packages/oar-runtime/',
-  'apps/desktop/scripts/stage-runner.mjs',
-  'apps/desktop/scripts/prune-staged-runner.mjs',
-  'apps/desktop/scripts/check-virtual-store.mjs',
 ];
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -362,20 +354,18 @@ export function isGitAncestor(
 export function gitChangedPaths(from, to, repoRoot = REPO_ROOT, exec = execFileSync) {
   if (!from || !to) return null;
   try {
-    const output = exec('git', ['-C', repoRoot, 'diff', '--name-only', from, to], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const output = exec(
+      'git',
+      ['-C', repoRoot, 'diff', '--no-renames', '--name-only', from, to, '--', ...RUNNER_PATHS],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     return output.split(/\r?\n/).filter((line) => line.length > 0);
   } catch {
     return null;
   }
-}
-
-function runnerInputPath(changedPath) {
-  return RUNNER_INPUT_PATHS.some((inputPath) =>
-    inputPath.endsWith('/') ? changedPath.startsWith(inputPath) : changedPath === inputPath,
-  );
 }
 
 function compareRunnerVersions(left, right) {
@@ -468,7 +458,7 @@ export function evaluateDeployAlignment({
             if (!prefixMatch && !runnerAhead && !matchesExpect && isAncestor(stampSha, deploySha)) {
               const paths = changedPaths(stampSha, deploySha);
               if (Array.isArray(paths)) {
-                const firstRunnerPath = paths.find(runnerInputPath);
+                const firstRunnerPath = paths[0];
                 if (firstRunnerPath) {
                   failureNote = `${firstRunnerPath} changed since runner build`;
                 } else {
@@ -1401,6 +1391,30 @@ export async function createTargetClient(
           return isGitAncestor(ancestorSha, descendantSha, repoRoot, execFileSyncFn);
         }
       },
+      changedPaths(from, to) {
+        if (!from || !to) return null;
+        try {
+          const output = runProdCommand(
+            'git',
+            [
+              '-C',
+              'cairn-runner',
+              'diff',
+              '--no-renames',
+              '--name-only',
+              from,
+              to,
+              '--',
+              ...RUNNER_PATHS,
+            ],
+            undefined,
+            { env, spawnFn, host },
+          );
+          return output.split(/\r?\n/).filter((line) => line.length > 0);
+        } catch {
+          return gitChangedPaths(from, to, repoRoot, execFileSyncFn);
+        }
+      },
       async cleanup() {},
     };
   }
@@ -1505,6 +1519,9 @@ export async function createTargetClient(
     isAncestor(ancestorSha, descendantSha) {
       return isGitAncestor(ancestorSha, descendantSha, repoRoot, execFileSyncFn);
     },
+    changedPaths(from, to) {
+      return gitChangedPaths(from, to, repoRoot, execFileSyncFn);
+    },
     async cleanup() {
       if (!ownedStack) return;
       const cleanupScript = join(
@@ -1570,6 +1587,8 @@ export async function runHealth(client, opts) {
     machinesOk,
     localHeadSha: artifacts.localHeadSha ?? null,
     isAncestor: (anc, desc) => client.isAncestor(anc, desc),
+    changedPaths: (from, to) =>
+      client.changedPaths ? client.changedPaths(from, to) : gitChangedPaths(from, to),
   });
 
   const health = evaluateHealth({
