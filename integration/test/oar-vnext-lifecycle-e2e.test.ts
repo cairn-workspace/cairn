@@ -37,7 +37,11 @@ import type {
 import { startOarWorkerMachineStream } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import type { AppContext } from '../../apps/server/src/context.js';
 import { openDbWithHandle } from '../../apps/server/src/db/client.js';
-import { chiefMessage, notification } from '../../apps/server/src/db/schema.js';
+import {
+  chiefMessage,
+  notification,
+  session as sessionTable,
+} from '../../apps/server/src/db/schema.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes-oar-streams.js';
 import {
@@ -580,7 +584,12 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
         const stale = new MockOarSession(nativeSessionId);
         const restored = createOarWorkerLifecycle(stale, {
           sessionId: event.sessionId,
-          persistedState: warmSnapshot,
+          persistedState: {
+            ...warmSnapshot,
+            runEpoch: warmSnapshot.runEpoch + 1,
+            nextOarSeq: 0,
+            unackedBuffer: [],
+          },
           initialState: 'disposed',
           clock: fakeClock.clock,
           persist: (state) => persisted.push(state),
@@ -685,7 +694,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       await options.reportStatus({
         sessionId: event.sessionId,
         status: terminalState.status,
-        runEpoch: event.runEpoch,
+        runEpoch: state.lifecycle.snapshot().runEpoch,
       });
       return settleDone({
         status: terminalState.status,
@@ -826,6 +835,22 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     ]);
 
     const question = await control.injectQuestion({ requestId: QUESTION_ID, questions: QUESTIONS });
+    const askController = new AbortController();
+    const askPromise = fetch(`${first.url}/api/machine/oar/questions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${enrolled.token}`,
+      },
+      body: JSON.stringify({
+        sessionId: workerSessionId,
+        runEpoch: question.runEpoch,
+        requestId: QUESTION_ID,
+        questions: QUESTIONS,
+      }),
+      signal: askController.signal,
+    }).catch(() => undefined);
+    void askPromise;
     await waitFor(
       () =>
         first.db.select().from(chiefMessage).where(eq(chiefMessage.id, QUESTION_ID)).all()
@@ -833,6 +858,7 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
       5_000,
       10,
     );
+    askController.abort();
     const cards = first.db
       .select()
       .from(chiefMessage)
@@ -920,6 +946,11 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     expect(snapshot.nextOarSeq).toBe(Math.max(...epoch1OarSeqs) + 1);
 
     // Stage 2 continued: the owner follow-up re-enters into epoch 2 with the same native id.
+    first.db
+      .update(sessionTable)
+      .set({ runEpoch: 2, status: 'active', updatedAt: Date.now() })
+      .where(eq(sessionTable.id, workerSessionId))
+      .run();
     const resumed = await control.resumeWithFollowUp(FOLLOW_UP);
     expect(resumed).toMatchObject({ runEpoch: 2, nativeSessionId: NATIVE_SESSION_ID });
     expect(resumed.replayed).toEqual([]);

@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief } from '../src/db/schema.js';
+import { executeAutomationsTool } from '../src/services/automations-tool.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { createSchedule, updateSchedule } from '../src/services/schedules.js';
 import { bootServer } from './helpers.js';
-import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -25,15 +25,16 @@ function setupWorld() {
   return { s, deps, threadRow, chiefRow };
 }
 
-function automations(
+async function automations(
   s: ReturnType<typeof bootServer>,
   threadId: string,
   params: Record<string, unknown>,
 ) {
-  return testCoordinatorMcpTool(s, 'automations', {
-    threadId,
-    sessionId: 'coord-session-schedule-minute',
-  }).invoke(params) as Promise<Record<string, unknown>>;
+  return executeAutomationsTool({ db: s.db, hub: s.svc.hub, user: s.user }, params, {
+    teamId: s.team.id,
+    createdBy: s.user.id,
+    currentThreadId: threadId,
+  }) as Record<string, unknown>;
 }
 
 describe('a one-off reminder keeps the minute the user asked for', () => {

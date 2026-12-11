@@ -112,11 +112,11 @@ export async function executeWorkerMemoryTool(
   );
 }
 
-export function memoryRelay(
+export async function memoryRelay(
   name: string,
   params: Record<string, unknown>,
   over: Partial<ChiefTestCtx> = {},
-): unknown {
+): Promise<unknown> {
   const c = ctx(over);
   if (c.chiefAgentId === null) {
     throw new HttpError(409, 'no coordinator routing rule — memory has no store');

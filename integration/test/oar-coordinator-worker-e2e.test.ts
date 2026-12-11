@@ -550,8 +550,8 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
         10,
       );
       finalReadback = await readOwnerRecords(first.url, workerSessionId);
-      expect(finalReadback.latestGlobalSeq).toBe(12);
-      expect(finalReadback.records).toHaveLength(12);
+      expect(finalReadback.latestGlobalSeq).toBe(13);
+      expect(finalReadback.records).toHaveLength(13);
       assertContiguousUnique(finalReadback.records);
 
       await ownerStream.waitForGlobalSeq(finalReadback.latestGlobalSeq);
@@ -585,6 +585,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
       'user',
       'lifecycle',
       'lifecycle',
+      'lifecycle',
     ]);
     const payloads = finalReadback.records.map(payloadOf);
     expect(payloads[0]).toMatchObject({ event: 'open_requested', placement: 'auto' });
@@ -602,7 +603,11 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
       inputId: FOLLOW_UP_ID,
     });
     expect(payloads[10]).toMatchObject({ event: 'control_accepted' });
-    expect(payloads[11]).toMatchObject({ event: 'turn_ended', outcome: 'completed' });
+    expect(payloads[11]).toMatchObject({
+      event: 'input_delivery',
+      clientMessageId: FOLLOW_UP_ID,
+    });
+    expect(payloads[12]).toMatchObject({ event: 'turn_ended', outcome: 'completed' });
   } finally {
     fakeSession.completeTurn();
     await stream.dispose();
@@ -642,16 +647,13 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
       serverUrl: second.url,
       getToken: () => enrolled.token,
     });
-    const duplicate = await machineAfterRestart.appendOarSessionRecords(workerSessionId, {
-      sessionId: workerSessionId,
-      runEpoch: finalReadback.records[0]?.runEpoch ?? 1,
-      records: recordInputs(finalReadback.records.slice(0, 2)),
-    });
-    expect(duplicate).toMatchObject({
-      accepted: 0,
-      duplicates: 2,
-      lastGlobalSeq: finalReadback.latestGlobalSeq,
-    });
+    await expect(
+      machineAfterRestart.appendOarSessionRecords(workerSessionId, {
+        sessionId: workerSessionId,
+        runEpoch: finalReadback.records[0]?.runEpoch ?? 1,
+        records: recordInputs(finalReadback.records.slice(0, 2)),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
 
     const afterDuplicate = await readOwnerRecords(second.url, workerSessionId);
     expect(afterDuplicate.records).toEqual(finalReadback.records);

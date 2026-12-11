@@ -66,8 +66,8 @@ class MockOarSession implements OarRuntimeSession {
       kind: 'prompt',
       input,
     });
-    this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted' };
+    const response = this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
   }
 
   async deliver(
@@ -81,11 +81,11 @@ class MockOarSession implements OarRuntimeSession {
       input,
       inputId,
     });
-    this.respond(request.id, { kind: 'accepted' });
+    const response = this.respond(request.id, { kind: 'accepted' });
     return {
       landed: 'steered',
       inputId,
-      result: { kind: 'accepted' },
+      result: { kind: 'accepted', seq: request.seq, requestId: request.id, request, response },
     };
   }
 
@@ -95,8 +95,8 @@ class MockOarSession implements OarRuntimeSession {
 
   async abort(): Promise<ControlOutcome> {
     const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
-    this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted' };
+    const response = this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
   }
 
   async dispose(): Promise<void> {
