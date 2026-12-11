@@ -393,6 +393,7 @@ export const machineModelTurnBodySchema = z.discriminatedUnion('phase', [
     result: machineModelTurnResultSchema,
   }),
 ]);
+export type MachineModelTurnBody = z.infer<typeof machineModelTurnBodySchema>;
 
 export const machineAntigravityUsageProbeClaimSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('host') }),

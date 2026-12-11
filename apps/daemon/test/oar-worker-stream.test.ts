@@ -1010,15 +1010,31 @@ describe('foreground OAR machine presence heartbeat', () => {
     const handled: string[] = [];
     const handler = createOarWorkerStreamEventHandler({
       dispatcher: {
-        enqueue: () => handled.push('oar.worker'),
-        input: () => handled.push('oar.worker.input'),
-        abort: () => handled.push('oar.worker.abort'),
-        dispose: () => handled.push('oar.worker.dispose'),
-        stopTask: () => handled.push('oar.worker.stopTask'),
+        enqueue: () => {
+          handled.push('oar.worker');
+        },
+        input: () => {
+          handled.push('oar.worker.input');
+        },
+        abort: () => {
+          handled.push('oar.worker.abort');
+        },
+        dispose: async () => {
+          handled.push('oar.worker.dispose');
+        },
+        stopTask: () => {
+          handled.push('oar.worker.stopTask');
+        },
       },
-      onHello: () => handled.push('hello'),
-      onWake: () => handled.push('wake'),
-      onShutdown: () => handled.push('shutdown'),
+      onHello: () => {
+        handled.push('hello');
+      },
+      onWake: () => {
+        handled.push('wake');
+      },
+      onShutdown: () => {
+        handled.push('shutdown');
+      },
       computer: {
         dispatch: () => {
           handled.push('computer');
@@ -1135,8 +1151,8 @@ describe('foreground OAR machine presence heartbeat', () => {
           { type: 'browser.action' }
         >['action'],
       },
-      'runtime.update': { type: 'runtime.update', runtime: 'antigravity' },
-      'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'antigravity' },
+      'runtime.update': { type: 'runtime.update', runtime: 'claude-code' },
+      'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'claude-code' },
     };
 
     for (const literal of literals) {

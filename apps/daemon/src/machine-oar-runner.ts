@@ -743,8 +743,9 @@ export async function connectOarMachineRunner(
         { connectionId },
         options.signal,
       );
-      const usage = await agyOps.accountUsage({ signal: options.signal });
-      if (usage.kind === 'ok' && usage.value.kind === 'snapshot') {
+      const usage = await agyOps.accountUsage();
+      if (usage.kind === 'ok' && usage.value.kind === 'available') {
+        const observedAt = Date.now();
         await authenticated.client.reportAntigravityUsageProbe(
           event.requestId,
           {
@@ -752,9 +753,10 @@ export async function connectOarMachineRunner(
             result: {
               status: 'ok',
               windows: usage.value.windows.map((w) => ({
-                label: w.label,
-                remainingPercent: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
-                ...(w.reset?.at !== undefined ? { resetAt: w.reset.at } : {}),
+                name: w.label,
+                utilization: Math.max(0, Math.min(1, w.usedRatio)),
+                resetsAt: w.resetsAt !== undefined ? Date.parse(w.resetsAt) || null : null,
+                observedAt,
               })),
             },
           },
@@ -768,11 +770,8 @@ export async function connectOarMachineRunner(
           connectionId,
           result: {
             status: 'failed',
-            failure: {
-              kind: 'unknown',
-              message:
-                usage.kind === 'ok' ? 'Antigravity usage is currently unavailable' : usage.reason,
-            },
+            failure:
+              usage.kind === 'ok' && usage.value.kind === 'reauth_required' ? 'auth' : 'upstream',
           },
         },
         options.signal,
@@ -780,10 +779,7 @@ export async function connectOarMachineRunner(
     },
     onAntigravityVerify: async (event) => {
       const started = Date.now();
-      const [install, auth] = await Promise.all([
-        agyOps.installation(),
-        agyOps.authStatus({ signal: options.signal }),
-      ]);
+      const [install, auth] = await Promise.all([agyOps.installation(), agyOps.authStatus()]);
       const installed = install.kind === 'ok' && install.value.kind === 'available';
       const authenticatedOk = auth.kind === 'ok' && auth.value.kind === 'logged_in';
       await authenticated.client.reportAntigravityVerify(
@@ -800,7 +796,7 @@ export async function connectOarMachineRunner(
       );
     },
     onAntigravityLoginStart: async (event) => {
-      const auth = await agyOps.authStatus({ signal: options.signal });
+      const auth = await agyOps.authStatus();
       if (auth.kind === 'ok' && auth.value.kind === 'logged_in') {
         await authenticated.client.reportAntigravityLoginEvent(
           { loginId: event.loginId, status: 'completed' },
@@ -809,19 +805,19 @@ export async function connectOarMachineRunner(
         return;
       }
       await authenticated.client.reportAntigravityLoginEvent(
-        { loginId: event.loginId, status: 'failed', reason: 'not-installed' },
+        { loginId: event.loginId, status: 'failed', reason: 'not_installed' },
         options.signal,
       );
     },
     onAntigravityLoginCode: async (event) => {
       await authenticated.client.reportAntigravityLoginEvent(
-        { loginId: event.loginId, status: 'failed', reason: 'not-installed' },
+        { loginId: event.loginId, status: 'failed', reason: 'not_installed' },
         options.signal,
       );
     },
     onAntigravityLoginCancel: async (event) => {
       await authenticated.client.reportAntigravityLoginEvent(
-        { loginId: event.loginId, status: 'cancelled' },
+        { loginId: event.loginId, status: 'failed', reason: 'cancelled' },
         options.signal,
       );
     },
@@ -840,25 +836,16 @@ export async function connectOarMachineRunner(
           connectionId,
           result: {
             status: 'failed',
-            failure: {
-              kind: 'unknown',
-              message: 'Subscription model test is not supported by this runner configuration',
-            },
+            failure: 'upstream',
           },
         },
         options.signal,
       );
     },
-    onRuntimeUpdate: async (event) => {
-      if (event.runtime === 'antigravity') {
-        await agyOps.upgrade({ signal: options.signal });
-      }
+    onRuntimeUpdate: async () => {
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
-    onRuntimeCheckUpdates: async (event) => {
-      if (event.runtime === undefined || event.runtime === 'antigravity') {
-        await agyOps.checkUpdate({ signal: options.signal });
-      }
+    onRuntimeCheckUpdates: async () => {
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
     onError: (error, sessionId) =>
