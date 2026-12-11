@@ -512,8 +512,18 @@ export type MachineOarWorkerCredentialRequest = z.infer<
   typeof machineOarWorkerCredentialRequestSchema
 >;
 
+export const machineOarWorkerCredentialPiAgentSchema = z.object({
+  allowedProviderIds: z.array(z.string()),
+  providers: z.record(z.string(), z.unknown()),
+  auth: z.record(z.string(), z.object({ type: z.literal('api_key'), key: z.string() })),
+});
+export type MachineOarWorkerCredentialPiAgent = z.infer<
+  typeof machineOarWorkerCredentialPiAgentSchema
+>;
+
 export const machineOarWorkerCredentialResponseSchema = z.object({
   env: z.record(z.string(), z.string()),
+  piAgent: machineOarWorkerCredentialPiAgentSchema.optional(),
 });
 export type MachineOarWorkerCredentialResponse = z.infer<
   typeof machineOarWorkerCredentialResponseSchema

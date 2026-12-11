@@ -34,6 +34,7 @@ import {
   repoMissingGitReceipt,
   workspaceGitReceipt,
 } from './oar-git-receipt.js';
+import { cleanupPiAgentDir } from './oar-runtime-env.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
@@ -381,6 +382,9 @@ export async function connectOarMachineRunner(
         options.signal,
       );
       if (conversationIds.length === 0) return 0;
+      for (const id of conversationIds) {
+        if (!activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
+      }
       const removed = await workspaces.reclaimFinished({
         workspacesRoot: options.paths.workspacesDir,
         conversationIds,

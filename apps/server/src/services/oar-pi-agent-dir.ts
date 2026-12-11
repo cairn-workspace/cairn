@@ -10,6 +10,67 @@ import { provider } from '../db/schema.js';
 import { installCoordinatorPiTurnLockExtension } from './oar-pi-turn-lock-extension.js';
 import { openProviderKey } from './providers.js';
 
+export type PiAgentCredential = {
+  allowedProviderIds: string[];
+  providers: Record<string, unknown>;
+  auth: Record<string, { type: 'api_key'; key: string }>;
+  hasLoopback: boolean;
+};
+
+/**
+ * DB-backed Pi provider config + decrypted API keys, gated by the allowed provider
+ * ids for this session. This is the secret material a runner cannot read from its
+ * own host config; the runner merges it with its local Pi agent files.
+ */
+export function buildPiAgentCredential(args: {
+  readonly db: Db;
+  readonly box: SecretBox;
+  readonly teamId: string;
+  readonly allowedProviderIds: ReadonlySet<string>;
+}): PiAgentCredential {
+  const rows = args.db.select().from(provider).where(eq(provider.teamId, args.teamId)).all();
+  const providers: Record<string, unknown> = {};
+  const auth: Record<string, { type: 'api_key'; key: string }> = {};
+  let hasLoopback = false;
+  for (const row of rows) {
+    if (isLoopbackUrl(row.baseUrl)) hasLoopback = true;
+    const allowed = args.allowedProviderIds.has(row.providerId);
+    let apiKey: string | null = null;
+    try {
+      apiKey =
+        openProviderKey({ db: args.db, box: args.box }, args.teamId, row.providerId)?.apiKey ??
+        null;
+    } catch {
+      apiKey = null;
+    }
+    const models = row.models.map((m) => ({
+      id: m.id,
+      name: m.name ?? m.id,
+      ...(m.input !== undefined ? { input: m.input } : {}),
+      ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
+      ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
+      ...(m.cost !== undefined ? { cost: m.cost } : {}),
+    }));
+    providers[row.providerId] = {
+      baseUrl: row.baseUrl,
+      api: row.api,
+      authHeader: row.authHeader,
+      ...(Object.keys(row.compat).length > 0 ? { compat: row.compat } : {}),
+      ...(apiKey && allowed ? { apiKey } : {}),
+      models,
+    };
+    if (apiKey && allowed) {
+      auth[row.providerId] = { type: 'api_key', key: apiKey };
+    }
+  }
+  return {
+    allowedProviderIds: [...args.allowedProviderIds].sort(),
+    providers,
+    auth,
+    hasLoopback,
+  };
+}
+
 function readJsonRecord(filePath: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(readFileSync(filePath, 'utf8'));

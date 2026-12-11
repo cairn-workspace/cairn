@@ -47,6 +47,7 @@ import {
   oarQuestionAnswerText,
   routeOarLifecycleOutcome,
 } from './services/oar-control-plane-hooks.js';
+import { buildPiAgentCredential } from './services/oar-pi-agent-dir.js';
 import {
   coordinatorHandoffSummarizer,
   handoffOarSession,
@@ -61,12 +62,15 @@ import {
   StreamSequenceGapError,
 } from './services/oar-stream-store.js';
 import {
+  allowedPiProviderIds,
   confirmPendingOarWorkerInput,
   dispatchOarWorker,
   disposeWarmWorkersWithoutRunner,
   followUpRejectedOarWorkerInput,
+  providerIdOfModel,
   reconcileOpeningWorkerSessions,
   relayOarWorkerInput,
+  resolveWorkerRoute,
 } from './services/oar-worker-dispatch.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import {
@@ -755,7 +759,8 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(machineOarWorkerCredentialRequestSchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
-    const accountId = oarStreamStoreOf(ctx).readSessionMetadata(bound.id)?.accountId;
+    const metadata = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
+    const accountId = metadata?.accountId;
     ctx.logger?.info(
       {
         component: 'oar-credential',
@@ -785,6 +790,26 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       return c.json(
         machineOarWorkerCredentialResponseSchema.parse({
           env: { CLAUDE_CODE_OAUTH_TOKEN: token },
+        }),
+      );
+    }
+    if (bound.runtime === 'pi') {
+      const routedModel = metadata?.model ?? resolveWorkerRoute(ctx.db, runner.teamId, 'pi').model;
+      const allowed = allowedPiProviderIds(ctx.db, runner.teamId, providerIdOfModel(routedModel));
+      const piAgent = buildPiAgentCredential({
+        db: ctx.db,
+        box: ctx.secretBox,
+        teamId: runner.teamId,
+        allowedProviderIds: allowed,
+      });
+      return c.json(
+        machineOarWorkerCredentialResponseSchema.parse({
+          env: {},
+          piAgent: {
+            allowedProviderIds: piAgent.allowedProviderIds,
+            providers: piAgent.providers,
+            auth: piAgent.auth,
+          },
         }),
       );
     }

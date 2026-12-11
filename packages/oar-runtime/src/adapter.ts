@@ -2,11 +2,12 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Cursor } from '@botiverse/oar';
-import type {
-  HarnessRuntime,
-  MachineOarSessionStatusBody,
-  MachineOarWorkerEvent,
-  StreamRecordInput,
+import {
+  type HarnessRuntime,
+  type MachineOarSessionStatusBody,
+  type MachineOarWorkerEvent,
+  redactSecrets,
+  type StreamRecordInput,
 } from '@cairn/shared';
 import {
   type OarBufferedRecord,
@@ -530,6 +531,7 @@ export interface OarWorkerAdapterOptions {
     accountId: string | undefined;
     sessionId: string;
     runEpoch: number;
+    dispatchedEnv?: Readonly<Record<string, string>>;
   }) => Promise<Readonly<Record<string, string>>>;
   /** Optional durable lifecycle state; without it the run still drives the lifecycle in memory. */
   readonly lifecycle?: OarWorkerLifecycleAdapterOptions;
@@ -993,6 +995,7 @@ export async function runOarWorkerSession(
             accountId: resolvedInput.accountId,
             sessionId: resolvedInput.sessionId,
             runEpoch: resolvedInput.runEpoch,
+            ...(resolvedInput.env !== undefined ? { dispatchedEnv: resolvedInput.env } : {}),
           })
         : undefined;
     const mergedEnv =
@@ -1237,7 +1240,37 @@ export async function runOarWorkerSession(
       }
     }
   } catch (error) {
+    const message = messageOf(error);
     failRun(error);
+    const redacted = String(redactSecrets(message).value);
+    const alreadyEmitted =
+      pump?.unackedRecords.some(
+        (r) =>
+          r.kind === 'error' &&
+          typeof (r.payload as { reason?: unknown })?.reason === 'string' &&
+          (r.payload as { reason: string }).reason === redacted,
+      ) ?? false;
+    if (!alreadyEmitted) {
+      const errorRecord = {
+        at: Date.now(),
+        kind: 'error' as const,
+        payload: { code: 'runtime_exit', reason: redacted },
+      };
+      if (pump !== undefined && lifecycle !== undefined) {
+        enqueueParts([errorRecord]);
+      } else {
+        // Open failed before pump/lifecycle creation: append directly so the failure is durable.
+        try {
+          await options.append({
+            sessionId: input.sessionId,
+            runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+            records: [{ ...errorRecord, oarSeq: lifecycle?.snapshot().nextOarSeq ?? 0 }],
+          });
+        } catch {
+          // Best effort; status report below will still carry the failure.
+        }
+      }
+    }
   }
 
   try {

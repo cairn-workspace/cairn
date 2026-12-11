@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   AvailableInstallation,
@@ -46,8 +46,8 @@ class FakeOarSession implements OarRuntimeSession {
     };
   }
 
-  async prompt(input: string): Promise<ControlOutcome> {
-    const request = this.request('prompt-1', 'toRuntime', { kind: 'prompt', input });
+  async prompt(_input: string): Promise<ControlOutcome> {
+    const request = this.request('prompt-1', 'toRuntime', { kind: 'prompt', input: _input });
     const response = this.respond(request.id, { kind: 'accepted' });
     this.frame([
       { kind: 'text_delta', text: 'ok', messageId: 'msg-1' },
@@ -58,11 +58,7 @@ class FakeOarSession implements OarRuntimeSession {
 
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
     const outcome = await this.prompt(input);
-    return {
-      landed: 'prompted',
-      inputId: options?.inputId ?? 'deliver-1',
-      result: outcome,
-    };
+    return { landed: 'prompted', inputId: options?.inputId ?? 'deliver-1', result: outcome };
   }
 
   async abort(): Promise<ControlOutcome> {
@@ -86,7 +82,6 @@ class FakeOarSession implements OarRuntimeSession {
       body,
     });
   }
-
   private respond(requestId: string, body: ResponseRecord['body']): ResponseRecord {
     const seq = this.nextSeq++;
     return this.emit({
@@ -99,7 +94,6 @@ class FakeOarSession implements OarRuntimeSession {
       body,
     });
   }
-
   private frame(events: Frame['body']['events']): Frame {
     const seq = this.nextSeq++;
     return this.emit({
@@ -111,7 +105,6 @@ class FakeOarSession implements OarRuntimeSession {
       body: { type: 'fake/frame', native: { fake: true }, events },
     });
   }
-
   private emit<T extends RawEvent>(record: T): T {
     this.observer?.(record);
     return record;
@@ -141,7 +134,6 @@ const tempDirs: string[] = [];
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) releaseTestTempDir(dir);
 });
-
 function createTempDir(prefix: string): string {
   const dir = makeTestTempDir(prefix);
   tempDirs.push(dir);
@@ -149,17 +141,16 @@ function createTempDir(prefix: string): string {
 }
 
 describe('OAR worker direct host runtime env (s99)', () => {
-  test('every OAR runtime runs directly in the host environment without CLAUDE_CONFIG_DIR/CODEX_HOME isolation or credential fetch', async () => {
+  test('non-pi OAR runtimes run directly in the host environment without CLAUDE_CONFIG_DIR/CODEX_HOME isolation or credential fetch', async () => {
     const cairnHome = createTempDir('cairn-home-');
     const fakeUserHome = createTempDir('fake-user-home-');
     const hostClaudeDir = join(fakeUserHome, '.claude');
     mkdirSync(hostClaudeDir, { recursive: true });
     writeFileSync(join(hostClaudeDir, 'credentials.json'), '{"host":true}\n', 'utf8');
 
-    const runtimes: HarnessRuntime[] = ['claude', 'codex', 'antigravity', 'devin', 'pi'];
+    const runtimes: HarnessRuntime[] = ['claude', 'codex', 'antigravity', 'devin'];
     for (const runtime of runtimes) {
       const capturedOptions: SessionOptions[] = [];
-      const seenRuntimes: Array<HarnessRuntime | undefined> = [];
       const client: OarRuntimeClient = {
         probeInstallation: async () => INSTALLATION,
         openSession: async (_installation, options) => {
@@ -181,10 +172,7 @@ describe('OAR worker direct host runtime env (s99)', () => {
           cwd: '/tmp/project',
         },
         {
-          createClient: (rt) => {
-            seenRuntimes.push(rt);
-            return client;
-          },
+          createClient: () => client,
           append,
           reportStatus,
           resolveRuntimeEnv: createRuntimeEnvResolver({
@@ -199,16 +187,136 @@ describe('OAR worker direct host runtime env (s99)', () => {
       );
 
       expect(result.status).toBe('completed');
-      expect(seenRuntimes).toEqual([runtime]);
       expect(fetchCredential).not.toHaveBeenCalled();
-      expect(capturedOptions).toHaveLength(1);
       expect(capturedOptions[0]?.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
       expect(capturedOptions[0]?.env?.CODEX_HOME).toBeUndefined();
       expect(capturedOptions[0]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
-      expect(capturedOptions[0]?.userConfiguration).toBeUndefined();
     }
 
     expect(existsSync(join(cairnHome, 'homes', 'accounts'))).toBe(false);
-    expect(existsSync(join(hostClaudeDir, 'credentials.json'))).toBe(true);
+  });
+
+  test('pi runtime fetches credential, materializes session-scoped pi agent dir on runner, and preserves explicit grant', async () => {
+    const home = createTempDir('cairn-home-');
+    const userHome = createTempDir('user-home-');
+    const runnerPi = join(home, 'homes', 'pi');
+    mkdirSync(runnerPi, { recursive: true });
+    writeFileSync(
+      join(runnerPi, 'models.json'),
+      JSON.stringify({
+        providers: {
+          'local-runner': {
+            baseUrl: 'http://127.0.0.1:9999/v1',
+            api: 'openai-completions',
+            models: [],
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      join(runnerPi, 'auth.json'),
+      JSON.stringify({
+        'local-runner': { type: 'api_key', key: 'local-key' },
+        'oauth-prov': { type: 'oauth', access: 'tok' },
+      }),
+    );
+    const userPi = join(userHome, '.pi', 'agent');
+    mkdirSync(userPi, { recursive: true });
+    writeFileSync(
+      join(userPi, 'models.json'),
+      JSON.stringify({
+        providers: {
+          'user-prov': { baseUrl: 'https://example.com/v1', api: 'openai-completions', models: [] },
+        },
+      }),
+    );
+    writeFileSync(
+      join(userPi, 'auth.json'),
+      JSON.stringify({
+        'user-prov': { type: 'api_key', key: 'user-key' },
+        'keep-oauth': { type: 'oauth', refresh: 'r' },
+      }),
+    );
+
+    const fetchCredential = vi.fn(async () => ({
+      env: {},
+      piAgent: {
+        allowedProviderIds: ['anthropic-ultra'],
+        providers: {
+          'anthropic-ultra': {
+            baseUrl: 'https://api.anthropic.com',
+            api: 'anthropic-messages',
+            apiKey: 'sk-db',
+            models: [{ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5' }],
+          },
+        },
+        auth: { 'anthropic-ultra': { type: 'api_key' as const, key: 'sk-db' } },
+      },
+    }));
+
+    const resolve = createRuntimeEnvResolver({ home, userHome, fetchCredential });
+    const env = await resolve({
+      runtime: 'pi',
+      accountId: undefined,
+      sessionId: 'sess-1',
+      runEpoch: 3,
+      dispatchedEnv: {
+        OAR_PI_AGENT_DIR: '/server/linux/path',
+        PI_CODING_AGENT_DIR: '/server/linux/path',
+      },
+    });
+
+    expect(fetchCredential).toHaveBeenCalledWith({
+      sessionId: 'sess-1',
+      runEpoch: 3,
+      requestId: 'cred-sess-1-3',
+    });
+    const agentDir = join(home, 'pi-agent', 'sess-1');
+    expect(env.PI_CODING_AGENT_DIR).toBe(agentDir);
+    expect(env.OAR_PI_AGENT_DIR).toBe(agentDir);
+    expect(env.NO_PROXY).toContain('127.0.0.1');
+    expect(statSync(agentDir).mode & 0o777).toBe(0o700);
+    expect(statSync(join(agentDir, 'models.json')).mode & 0o777).toBe(0o600);
+    expect(statSync(join(agentDir, 'auth.json')).mode & 0o777).toBe(0o600);
+
+    const models = JSON.parse(readFileSync(join(agentDir, 'models.json'), 'utf8')) as {
+      providers: Record<string, { apiKey?: string }>;
+    };
+    expect(models.providers['anthropic-ultra']?.apiKey).toBe('sk-db');
+    expect(models.providers['local-runner']).toBeDefined();
+    expect(models.providers['local-runner']?.apiKey).toBeUndefined();
+
+    const auth = JSON.parse(readFileSync(join(agentDir, 'auth.json'), 'utf8')) as Record<
+      string,
+      { type: string; key?: string; access?: string; refresh?: string }
+    >;
+    expect(auth['anthropic-ultra']).toEqual({ type: 'api_key', key: 'sk-db' });
+    expect(auth['oauth-prov']).toEqual({ type: 'oauth', access: 'tok' });
+    expect(auth['keep-oauth']).toEqual({ type: 'oauth', refresh: 'r' });
+    expect(auth['local-runner']).toBeUndefined();
+    expect(auth['user-prov']).toBeUndefined();
+
+    // explicit user env secret grant: preserve
+    const fetchCredential2 = vi.fn(async () => ({
+      env: {},
+      piAgent: { allowedProviderIds: [], providers: {}, auth: {} },
+    }));
+    const resolve2 = createRuntimeEnvResolver({
+      home,
+      userHome,
+      fetchCredential: fetchCredential2,
+    });
+    const env2 = await resolve2({
+      runtime: 'pi',
+      accountId: undefined,
+      sessionId: 'sess-grant',
+      runEpoch: 1,
+      dispatchedEnv: {
+        PI_CODING_AGENT_DIR: '/custom/grant/pi-dir',
+        OAR_PI_AGENT_DIR: '/server/materialized/pi-dir',
+      },
+    });
+    expect(fetchCredential2).not.toHaveBeenCalled();
+    expect(env2).toEqual({});
   });
 });

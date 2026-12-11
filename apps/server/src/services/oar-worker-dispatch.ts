@@ -117,7 +117,7 @@ export function providerIdOfModel(model: string | undefined): string | undefined
  * inside flat-rate accounts) plus the provider this dispatch routes to. Other
  * metered keys stay out of `auth.json`, so pi cannot silently spend them.
  */
-function allowedPiProviderIds(
+export function allowedPiProviderIds(
   db: Pick<Db, 'select'>,
   teamId: string,
   routedProvider: string | undefined,
