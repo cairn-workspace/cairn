@@ -430,7 +430,11 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       expect(bridge.socketPath).toMatch(/\/s-[0-9a-f]{12}\.sock$/);
       peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
       const listed = await peer.response('list');
-      const tools = (listed.result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }> }).tools;
+      const tools = (
+        listed.result as {
+          tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>;
+        }
+      ).tools;
       expect(tools.map((t) => t.name)).toEqual(['get_secret', 'query_result']);
       expect(tools.find((t) => t.name === 'get_secret')?.annotations).toMatchObject({
         readOnlyHint: true,
