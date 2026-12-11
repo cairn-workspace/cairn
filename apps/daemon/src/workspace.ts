@@ -151,7 +151,7 @@ export class WorkspaceManager implements WorktreeOps {
 
   async prepare(input: WorktreePrepareInput): Promise<PreparedWorkspace> {
     const cloneUrl = input.cloneUrl;
-    const branch = conversationBranch(input.conversationId);
+    const branch = input.branch ?? conversationBranch(input.conversationId);
     const convDir = join(input.workspacesRoot, input.conversationId);
 
     if (input.repoKind === 'local') {

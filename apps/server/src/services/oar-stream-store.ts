@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import {
   type OarSessionKind,
   type OarSessionStatus,
+  oarWorkerWorkspaceSchema,
   type RecordStream,
   type RunUsage,
   redactSecrets,
@@ -421,6 +422,7 @@ export interface ListOarSessionsInput {
 export const oarSessionStreamMetadataSchema = z.object({
   prompt: z.string().optional(),
   cwd: z.string().optional(),
+  workspace: oarWorkerWorkspaceSchema.optional(),
   projectId: z.string().nullable().optional(),
   model: z.string().optional(),
   accountId: z.string().optional(),

@@ -1,8 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   archOf,
   type MachineCapabilities,
+  type MachineOarWorkerEvent,
   type MachineWorkspaceDisk,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
@@ -444,7 +445,37 @@ export async function connectOarMachineRunner(
     }
     activeSessionIds.add(event.sessionId);
     try {
-      return await innerRunSession(event, ctx);
+      const { workspace, ...eventWithoutWorkspace } = event;
+      let resolvedEvent: MachineOarWorkerEvent;
+      if (workspace !== undefined) {
+        try {
+          const prepared = await workspaces.prepare({
+            projectId: workspace.projectId,
+            conversationId: event.sessionId,
+            cloneUrl: workspace.localPath,
+            repoKind: 'local',
+            workspacesRoot: options.paths.workspacesDir,
+            credentials: null,
+            baseBranch: workspace.baseBranch ?? null,
+            branch: `cairn/task-${event.sessionId}`,
+          });
+          if (runnerDisposeStarted) return disposedWorkerResult;
+          resolvedEvent = { ...eventWithoutWorkspace, cwd: prepared.cwd };
+        } catch (error) {
+          options.logger.machine(
+            `refusing OAR worker ${event.sessionId}: workspace prepare failed: ${messageOf(error)}`,
+          );
+          await ctx.reportStatus({ sessionId: event.sessionId, status: 'failed' });
+          return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
+        }
+      } else if (event.cwd !== undefined) {
+        resolvedEvent = event;
+      } else {
+        const sessionDir = join(options.paths.workspacesDir, event.sessionId);
+        mkdirSync(sessionDir, { recursive: true });
+        resolvedEvent = { ...eventWithoutWorkspace, cwd: sessionDir };
+      }
+      return await innerRunSession(resolvedEvent, ctx);
     } finally {
       activeSessionIds.delete(event.sessionId);
       await reclaimFinishedWorkspaces();

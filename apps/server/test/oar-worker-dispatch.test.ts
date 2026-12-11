@@ -1,14 +1,32 @@
+import { createConnection } from 'node:net';
 import { join } from 'node:path';
+import type {
+  AvailableInstallation,
+  ControlOutcome,
+  RawEvent,
+  Runtime,
+  SessionOptions,
+} from '@cairn/oar-runtime';
 import { machineOarSessionStatusBodySchema, machineStreamEventSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  chief as chiefTable,
+  chiefThread as chiefThreadTable,
   machine as machineTable,
+  project as projectTable,
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { nowMs } from '../src/lib/ids.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
+import { handoffOarSession } from '../src/services/oar-session-handoff.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -844,6 +862,393 @@ describe('OAR worker dispatch', () => {
         releaseDup();
       }
     } finally {
+      release();
+    }
+  });
+
+  test('dispatchOarWorker sends workspace without cwd for local project, neither for non-local project without cwd, and cwd only when explicit', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-ws-1' });
+    const events: Array<Record<string, unknown>> = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as Record<string, unknown>);
+    });
+    const localProjectId = 'proj-local-ws-1';
+    const githubProjectId = 'proj-gh-ws-1';
+    s.db
+      .insert(projectTable)
+      .values([
+        {
+          id: localProjectId,
+          teamId: s.team.id,
+          name: 'Local Repo',
+          repoKind: 'local',
+          localPath: '/repos/local-app',
+          baseBranch: 'main',
+        },
+        {
+          id: githubProjectId,
+          teamId: s.team.id,
+          name: 'GitHub Repo',
+          repoKind: 'github',
+          githubRepo: 'acme/app',
+          localPath: null,
+        },
+      ])
+      .run();
+
+    try {
+      const deps = oarWorkerDispatchOf(s.ctx);
+      // 1. Local project + no cwd -> workspace, no cwd
+      const localRes = await dispatchOarWorker(deps, {
+        machineId,
+        projectId: localProjectId,
+        prompt: 'Implement feature in worktree',
+        clientMessageId: 'ws-local-1',
+      });
+      const localEvent = events.at(-1);
+      expect(localEvent).toMatchObject({
+        type: 'oar.worker',
+        sessionId: localRes.workerSessionId,
+        workspace: {
+          repoKind: 'local',
+          projectId: localProjectId,
+          localPath: '/repos/local-app',
+          baseBranch: 'main',
+        },
+      });
+      expect('cwd' in (localEvent ?? {})).toBe(false);
+      const localMeta = oarStreamStoreOf(s.ctx).readSessionMetadata(localRes.workerSessionId);
+      expect(localMeta?.cwd).toBeUndefined();
+      expect(localMeta?.workspace).toEqual({
+        repoKind: 'local',
+        projectId: localProjectId,
+        localPath: '/repos/local-app',
+        baseBranch: 'main',
+      });
+
+      // 2. Non-local project + no cwd -> neither cwd nor workspace
+      await dispatchOarWorker(deps, {
+        machineId,
+        projectId: githubProjectId,
+        prompt: 'Research task without local repo',
+        clientMessageId: 'ws-gh-1',
+      });
+      const ghEvent = events.at(-1);
+      expect(ghEvent?.type).toBe('oar.worker');
+      expect('cwd' in (ghEvent ?? {})).toBe(false);
+      expect('workspace' in (ghEvent ?? {})).toBe(false);
+
+      // 3. Explicit cwd -> cwd only, no workspace
+      await dispatchOarWorker(deps, {
+        machineId,
+        projectId: localProjectId,
+        prompt: 'Explicit path override',
+        cwd: '/explicit/dir',
+        clientMessageId: 'ws-explicit-1',
+      });
+      const explicitEvent = events.at(-1);
+      expect(explicitEvent?.cwd).toBe('/explicit/dir');
+      expect('workspace' in (explicitEvent ?? {})).toBe(false);
+    } finally {
+      release();
+    }
+  });
+
+  test('Coordinator dispatch_task and steer_task follow-up send workspace (never scratch cwd), and handoff succeeds with recorded workspace', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-coord-ws-1' });
+    const events: Array<Record<string, unknown>> = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as Record<string, unknown>);
+    });
+    const localProjectId = 'proj-coord-local-1';
+    s.db
+      .insert(projectTable)
+      .values({
+        id: localProjectId,
+        teamId: s.team.id,
+        name: 'Coord Local Repo',
+        repoKind: 'local',
+        localPath: '/repos/coord-app',
+        baseBranch: 'develop',
+      })
+      .run();
+
+    try {
+      const store = oarStreamStoreOf(s.ctx);
+      const coordSession = await store.createSession({
+        teamId: s.team.id,
+        kind: 'coordinator',
+        runtime: 'pi',
+      });
+      const tools = buildCoordinatorMcpTools({
+        db: s.db,
+        store,
+        machineHub: s.machineHub,
+        secretBox: s.secretBox,
+        teamId: s.team.id,
+        sessionId: coordSession.id,
+        attachmentsDir: s.attachmentsDir,
+      });
+      const dispatchTool = tools.find((t) => t.name === 'dispatch_task');
+      const steerTool = tools.find((t) => t.name === 'steer_task');
+      expect(dispatchTool).toBeDefined();
+      expect(steerTool).toBeDefined();
+
+      // 1. Coordinator dispatch_task with projectId and no cwd -> sends workspace, never cwd
+      const dispatched = (await dispatchTool?.invoke({
+        prompt: 'Build the module',
+        projectId: localProjectId,
+        clientMessageId: 'coord-ws-1',
+      })) as { workerSessionId: string };
+      const dispatchEvent = events.at(-1);
+      expect(dispatchEvent).toMatchObject({
+        type: 'oar.worker',
+        sessionId: dispatched.workerSessionId,
+        workspace: {
+          repoKind: 'local',
+          projectId: localProjectId,
+          localPath: '/repos/coord-app',
+          baseBranch: 'develop',
+        },
+      });
+      expect('cwd' in (dispatchEvent ?? {})).toBe(false);
+
+      // 2. steer_task follow-up on finished worker -> re-sends workspace with same sessionId
+      await store.updateSessionStatus({
+        sessionId: dispatched.workerSessionId,
+        status: 'completed',
+      });
+      const steered = (await steerTool?.invoke({
+        sessionId: dispatched.workerSessionId,
+        text: 'Add unit tests too',
+      })) as { mode: string; runEpoch: number };
+      expect(steered.mode).toBe('followup_resume');
+      expect(steered.runEpoch).toBe(2);
+      const steerEvent = events.at(-1);
+      expect(steerEvent).toMatchObject({
+        type: 'oar.worker',
+        sessionId: dispatched.workerSessionId,
+        runEpoch: 2,
+        workspace: {
+          repoKind: 'local',
+          projectId: localProjectId,
+          localPath: '/repos/coord-app',
+          baseBranch: 'develop',
+        },
+      });
+      expect('cwd' in (steerEvent ?? {})).toBe(false);
+
+      // 3. Handoff of a rate_limited worker with recorded workspace (no cwd) succeeds and sends workspace
+      await store.updateSessionStatus({
+        sessionId: dispatched.workerSessionId,
+        status: 'rate_limited',
+      });
+      const handoff = await handoffOarSession(
+        {
+          db: s.db,
+          store,
+          machineHub: s.machineHub,
+          secretBox: s.secretBox,
+          teamId: s.team.id,
+          hub: s.hub,
+          user: s.user,
+        },
+        { sessionId: dispatched.workerSessionId },
+      );
+      expect(handoff.sessionId).toBe(dispatched.workerSessionId);
+      expect(handoff.runEpoch).toBe(3);
+      expect(handoff.brief).toContain('(diff unavailable: the worktree lives on the runner)');
+      const handoffEvent = events.at(-1);
+      expect(handoffEvent).toMatchObject({
+        type: 'oar.worker',
+        sessionId: dispatched.workerSessionId,
+        runEpoch: 3,
+        workspace: {
+          repoKind: 'local',
+          projectId: localProjectId,
+          localPath: '/repos/coord-app',
+          baseBranch: 'develop',
+        },
+      });
+      expect('cwd' in (handoffEvent ?? {})).toBe(false);
+    } finally {
+      release();
+    }
+  });
+
+  test('OarCoordinatorSupervisor keeps its own scratch defaultCwd while dispatch_task sends workspace and never the scratch path', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-sup-ws-1' });
+    const events: Array<Record<string, unknown>> = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as Record<string, unknown>);
+    });
+    const localProjectId = 'proj-sup-local-1';
+    const scratchDir = join(s.dataDir, 'coordinator-scratch');
+    const now = nowMs();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: localProjectId,
+        teamId: s.team.id,
+        name: 'Supervisor Local Repo',
+        repoKind: 'local',
+        localPath: '/repos/supervisor-app',
+        baseBranch: 'main',
+      })
+      .run();
+    s.db
+      .insert(chiefTable)
+      .values({
+        id: 'chief-sup-ws',
+        userId: s.user.id,
+        teamId: s.team.id,
+        watches: [],
+        wakes: [],
+        createdAt: now,
+      })
+      .onConflictDoNothing()
+      .run();
+    s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: 'chief-thread-sup-ws',
+        chiefId: 'chief-sup-ws',
+        userId: s.user.id,
+        teamId: s.team.id,
+        projectId: null,
+        title: 'Supervisor WS Test',
+        createdAt: now,
+        updatedAt: now,
+        sessionRuntime: 'pi',
+        sessionId: 'sess-sup-ws',
+        sessionOpenedAt: now,
+      })
+      .run();
+
+    const openedOptions: SessionOptions[] = [];
+    const fakeRuntime = {
+      async installation() {
+        return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+      },
+      async session(_inst: AvailableInstallation, options: SessionOptions) {
+        openedOptions.push(options);
+        const observers = new Set<(record: RawEvent) => void>();
+        return {
+          id: 'fake-sup-native-1',
+          rawEvents(observer: (record: RawEvent) => void) {
+            observers.add(observer);
+            return () => observers.delete(observer);
+          },
+          async prompt(): Promise<ControlOutcome> {
+            for (const obs of observers) {
+              obs({
+                kind: 'frame',
+                seq: 0,
+                receivedAt: Date.now(),
+                sessionId: 'fake-sup-native-1',
+                agentPath: [],
+                body: {
+                  type: 'assistant',
+                  events: [
+                    { kind: 'text_delta', text: 'ok' },
+                    { kind: 'turn_ended', outcome: { kind: 'completed' } },
+                  ],
+                },
+              } as unknown as RawEvent);
+            }
+            return { kind: 'accepted' } as unknown as ControlOutcome;
+          },
+          async dispose() {},
+        };
+      },
+    } as unknown as Runtime;
+
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      registry: createCoordinatorRuntimeRegistry({ overrides: { pi: fakeRuntime } }),
+      defaultCwd: scratchDir,
+    });
+    try {
+      await supervisor.runTurn({
+        teamId: s.team.id,
+        threadId: 'chief-thread-sup-ws',
+        kind: 'user',
+        prompt: 'hello',
+      });
+      expect(openedOptions[0]?.cwd).toBe(scratchDir);
+      const mcp = openedOptions[0]?.mcpServers?.[0];
+      const args = mcp && 'args' in mcp ? (mcp.args ?? []) : [];
+      const socketIdx = args.indexOf('--socket');
+      const socketPath = socketIdx >= 0 ? args[socketIdx + 1] : undefined;
+      expect(typeof socketPath).toBe('string');
+
+      const rpcCall = (method: string, params: Record<string, unknown>, id: number) =>
+        new Promise<Record<string, unknown>>((resolve, reject) => {
+          const sock = createConnection(socketPath as string);
+          let buf = '';
+          sock.setEncoding('utf8');
+          sock.on('error', reject);
+          sock.on('data', (chunk: string) => {
+            buf += chunk;
+            const nl = buf.indexOf('\n');
+            if (nl >= 0) {
+              const line = buf.slice(0, nl).trim();
+              sock.end();
+              resolve(JSON.parse(line) as Record<string, unknown>);
+            }
+          });
+          sock.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+        });
+
+      await rpcCall(
+        'initialize',
+        {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'test', version: '1.0.0' },
+        },
+        1,
+      );
+      const callRes = await rpcCall(
+        'tools/call',
+        {
+          name: 'dispatch_task',
+          arguments: {
+            prompt: 'Fix bug in local repo',
+            projectId: localProjectId,
+            clientMessageId: 'sup-ws-1',
+          },
+        },
+        2,
+      );
+      expect(callRes.error).toBeUndefined();
+      const dispatchedEvent = events.at(-1);
+      expect(dispatchedEvent).toMatchObject({
+        type: 'oar.worker',
+        workspace: {
+          repoKind: 'local',
+          projectId: localProjectId,
+          localPath: '/repos/supervisor-app',
+          baseBranch: 'main',
+        },
+      });
+      expect('cwd' in (dispatchedEvent ?? {})).toBe(false);
+      expect(JSON.stringify(dispatchedEvent)).not.toContain(scratchDir);
+    } finally {
+      await supervisor.disposeAll();
       release();
     }
   });

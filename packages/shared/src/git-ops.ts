@@ -88,6 +88,7 @@ export interface WorktreePrepareInput {
   hookCredentials?: BoundGitCredentials | null;
   refresh?: (() => Promise<BoundGitCredentials>) | undefined;
   baseBranch?: string | null;
+  branch?: string;
   machineCredentialFallback?: boolean;
   stepKind?: StepKind;
   readonly?: boolean;

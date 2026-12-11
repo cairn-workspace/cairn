@@ -311,7 +311,7 @@ export interface OarWorkerHostToolsBridgeOptions {
   readonly tools?: readonly HostToolDefinition[];
   /** Builds session-bound tools after the dispatched worker facts (notably cwd) are known. */
   readonly createTools?: (
-    input: OarWorkerRunInput,
+    input: OarWorkerRunInput & { readonly cwd: string },
     live: OarWorkerHostToolsLive,
   ) => readonly HostToolDefinition[];
   /** Runner executable the runtime spawns, e.g. `cairn`. */
@@ -648,6 +648,11 @@ export async function runOarWorkerSession(
   }
 
   try {
+    const cwd = input.cwd;
+    if (cwd === undefined) {
+      throw new Error(`OAR worker session ${input.sessionId} requires a resolved cwd`);
+    }
+    const resolvedInput: OarWorkerRunInput & { readonly cwd: string } = { ...input, cwd };
     const installation = await client.probeInstallation();
     if (installation.kind !== 'available') {
       throw new Error(unavailableInstallationMessage(installation, runtime));
@@ -656,7 +661,8 @@ export async function runOarWorkerSession(
     const bridgeOptions = options.hostToolsBridge;
     if (bridgeOptions !== undefined) {
       const live = { runEpoch: () => lifecycle?.runEpoch ?? input.runEpoch };
-      const hostTools = bridgeOptions.createTools?.(input, live) ?? bridgeOptions.tools ?? [];
+      const hostTools =
+        bridgeOptions.createTools?.(resolvedInput, live) ?? bridgeOptions.tools ?? [];
       hostToolsBridge = await startHostToolsBridge({
         directory: bridgeOptions.directory,
         sessionId: input.sessionId,
@@ -681,18 +687,18 @@ export async function runOarWorkerSession(
       options.resolveRuntimeEnv !== undefined
         ? await options.resolveRuntimeEnv({
             runtime,
-            accountId: input.accountId,
-            sessionId: input.sessionId,
-            runEpoch: input.runEpoch,
+            accountId: resolvedInput.accountId,
+            sessionId: resolvedInput.sessionId,
+            runEpoch: resolvedInput.runEpoch,
           })
         : undefined;
     const mergedEnv =
-      input.env !== undefined || runtimeEnv !== undefined
-        ? { ...input.env, ...runtimeEnv }
+      resolvedInput.env !== undefined || runtimeEnv !== undefined
+        ? { ...resolvedInput.env, ...runtimeEnv }
         : undefined;
     const sessionOptions = oarWorkerSessionOptions(
       {
-        ...input,
+        ...resolvedInput,
         runtime,
         ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
         ...(runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),

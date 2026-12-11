@@ -3417,13 +3417,47 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "const": "oar.worker",
           "type": "string",
         },
+        "workspace": {
+          "additionalProperties": false,
+          "properties": {
+            "baseBranch": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "localPath": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string",
+            },
+            "projectId": {
+              "type": "string",
+            },
+            "repoKind": {
+              "const": "local",
+              "type": "string",
+            },
+          },
+          "required": [
+            "repoKind",
+            "projectId",
+            "localPath",
+          ],
+          "type": "object",
+        },
       },
       "required": [
         "type",
         "sessionId",
         "runtime",
         "prompt",
-        "cwd",
         "runEpoch",
       ],
       "type": "object",

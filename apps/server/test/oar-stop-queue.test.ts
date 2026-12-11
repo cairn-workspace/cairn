@@ -301,10 +301,16 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           type: 'oar.worker',
           sessionId: newBuildId,
           runtime: 'antigravity',
-          cwd: '/tmp/project',
+          workspace: {
+            repoKind: 'local',
+            projectId: task.projectId,
+            localPath: '/tmp/project',
+            baseBranch: null,
+          },
           runEpoch: 1,
         }),
       ]);
+      expect('cwd' in (task.events[0] as Record<string, unknown>)).toBe(false);
       const prompt = (task.events[0] as { prompt?: unknown }).prompt;
       expect(String(prompt)).toContain('Fix the flaky integration test');
       expect(String(prompt)).toContain('Use the fixed runner image this time');
@@ -486,9 +492,15 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
             sessionId: buildId,
             runEpoch: 2,
             prompt: '继续',
-            cwd: '/tmp/project',
+            workspace: {
+              repoKind: 'local',
+              projectId: task.projectId,
+              localPath: '/tmp/project',
+              baseBranch: null,
+            },
           }),
         ]);
+        expect('cwd' in (task.events[0] as Record<string, unknown>)).toBe(false);
         expect(sessionRow(s, buildId)).toMatchObject({ status: 'opening', runEpoch: 2 });
         expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'queued' });
         if (withBuild) {

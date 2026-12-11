@@ -431,12 +431,21 @@ export type AntigravityRemoteLoginFailReason = z.infer<
   typeof antigravityRemoteLoginFailReasonSchema
 >;
 
+export const oarWorkerWorkspaceSchema = z.object({
+  repoKind: z.literal('local'),
+  projectId: recordId,
+  localPath: z.string().min(1).max(4096),
+  baseBranch: z.string().min(1).max(256).nullable().optional(),
+});
+export type OarWorkerWorkspace = z.infer<typeof oarWorkerWorkspaceSchema>;
+
 export const machineOarWorkerEventSchema = z.object({
   type: z.literal('oar.worker'),
   sessionId: recordId,
   runtime: harnessRuntimeSchema,
   prompt: oarWorkerDispatchRequestSchema.shape.prompt,
-  cwd: oarWorkerDispatchRequestSchema.shape.cwd,
+  cwd: oarWorkerDispatchRequestSchema.shape.cwd.optional(),
+  workspace: oarWorkerWorkspaceSchema.optional(),
   runEpoch: z.number().int().positive(),
   clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
   appendSystemPrompt: z.string().min(1).optional(),

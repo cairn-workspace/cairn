@@ -8,6 +8,7 @@ import {
   machineOarWorkerInputEventSchema,
   type OarWorkerDispatchRequest,
   type OarWorkerInputRequest,
+  type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
@@ -125,7 +126,8 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 }
 
 /** Owner dispatch may scope a worker to a project; instructions travel append-only. */
-export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
+export type OarWorkerDispatchInput = Omit<OarWorkerDispatchRequest, 'cwd'> & {
+  cwd?: string | undefined;
   projectId?: string;
   parentChiefThreadId?: string | null;
   runtime?: HarnessRuntime;
@@ -257,7 +259,8 @@ function recordDispatchMetadata(
   input: {
     sessionId: string;
     prompt: string;
-    cwd: string;
+    cwd?: string | undefined;
+    workspace?: OarWorkerWorkspace | undefined;
     projectId: string | null;
     model?: string | undefined;
     accountId?: string | undefined;
@@ -278,7 +281,8 @@ function recordDispatchMetadata(
   try {
     deps.store.writeSessionMetadata(input.sessionId, {
       prompt: input.prompt,
-      cwd: input.cwd,
+      ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
+      ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       projectId: input.projectId,
       ...(input.model !== undefined ? { model: input.model } : {}),
       ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
@@ -325,29 +329,15 @@ function usableCwd(cwd: string | null | undefined): string | undefined {
 }
 
 export function resolveOarWorkerCwd(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
   input: {
     sessionId: string;
-    projectId: string | null;
     cwd?: string | undefined;
-    fallbackCwd?: string | undefined;
   },
-): string {
+): string | undefined {
   const explicit = usableCwd(input.cwd);
   if (explicit !== undefined) return explicit;
-  const recorded = usableCwd(deps.store.readSessionMetadata(input.sessionId)?.cwd);
-  if (recorded !== undefined) return recorded;
-  const projectLocalPath =
-    input.projectId === null
-      ? undefined
-      : deps.db
-          .select({ localPath: project.localPath })
-          .from(project)
-          .where(eq(project.id, input.projectId))
-          .get()?.localPath;
-  const projectCwd = usableCwd(projectLocalPath);
-  if (projectCwd !== undefined) return projectCwd;
-  return usableCwd(input.fallbackCwd) ?? '/tmp';
+  return usableCwd(deps.store.readSessionMetadata(input.sessionId)?.cwd);
 }
 
 export function buildOarWorkerEvent(
@@ -358,7 +348,7 @@ export function buildOarWorkerEvent(
     runEpoch: number;
     clientMessageId: string;
     prompt: string;
-    cwd: string;
+    cwd?: string | undefined;
     projectId: string | null;
     model?: string | undefined;
     accountId?: string | undefined;
@@ -400,12 +390,36 @@ export function buildOarWorkerEvent(
       : undefined;
   const env =
     piEnv !== undefined || grantedEnv !== undefined ? { ...piEnv, ...grantedEnv } : undefined;
+  const explicitCwd = input.cwd;
+  let workspace: OarWorkerWorkspace | undefined;
+  if (explicitCwd === undefined && input.projectId !== null) {
+    const projectRow = deps.db
+      .select({
+        repoKind: project.repoKind,
+        localPath: project.localPath,
+        baseBranch: project.baseBranch,
+      })
+      .from(project)
+      .where(eq(project.id, input.projectId))
+      .get();
+    const localPath = usableCwd(projectRow?.localPath);
+    if (projectRow?.repoKind === 'local' && localPath !== undefined) {
+      const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
+      workspace = {
+        repoKind: 'local',
+        projectId: input.projectId,
+        localPath,
+        baseBranch,
+      };
+    }
+  }
   const event = machineOarWorkerEventSchema.parse({
     type: 'oar.worker',
     sessionId: input.sessionId,
     runtime: input.runtime,
     prompt: input.prompt,
-    cwd: input.cwd,
+    ...(explicitCwd !== undefined ? { cwd: explicitCwd } : {}),
+    ...(workspace !== undefined ? { workspace } : {}),
     runEpoch: input.runEpoch,
     clientMessageId: input.clientMessageId,
     ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
@@ -417,7 +431,8 @@ export function buildOarWorkerEvent(
   recordDispatchMetadata(deps, {
     sessionId: input.sessionId,
     prompt: input.prompt,
-    cwd: input.cwd,
+    ...(explicitCwd !== undefined ? { cwd: explicitCwd } : {}),
+    ...(workspace !== undefined ? { workspace } : {}),
     projectId: input.projectId,
     model: resolved.model,
     accountId: resolved.accountId,
@@ -468,7 +483,7 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
         runEpoch: row.runEpoch,
         clientMessageId: requestId,
         prompt: body.prompt,
-        cwd: body.cwd,
+        ...(body.cwd !== undefined ? { cwd: body.cwd } : {}),
         projectId,
         model: route.model,
         accountId: route.accountId,

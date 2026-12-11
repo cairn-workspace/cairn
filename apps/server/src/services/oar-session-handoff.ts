@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
+  type OarWorkerWorkspace,
   oarSessionStatusSchema,
   recordId,
   redactSecrets,
@@ -171,7 +172,11 @@ async function gitDiffStat(cwd: string): Promise<string> {
 
 async function collectHandoffFacts(
   deps: Pick<OarSessionHandoffDeps, 'db' | 'store'>,
-  input: { sessionId: string; cwd: string },
+  input: {
+    sessionId: string;
+    cwd?: string | undefined;
+    workspace?: OarWorkerWorkspace | undefined;
+  },
 ): Promise<HandoffFacts> {
   const metadata = deps.store.readSessionMetadata(input.sessionId);
   const records = deps.store.readAll(input.sessionId);
@@ -189,14 +194,23 @@ async function collectHandoffFacts(
     stepLines.push(clipped);
     budget -= clipped.length + 1;
   }
-  const diffStat = await gitDiffStat(input.cwd);
+  const diffStat =
+    input.cwd !== undefined
+      ? await gitDiffStat(input.cwd)
+      : '(diff unavailable: the worktree lives on the runner)';
   const lastError = [...records].reverse().find((record) => record.kind === 'error');
   const rateLimitLine = clip(
     typeof lastError?.payload === 'object' && lastError.payload !== null
       ? `rate limited: ${String((lastError.payload as Record<string, unknown>).reason ?? '')}`
       : 'rate limited (error line unavailable)',
   );
-  return { goal, cwd: input.cwd, stepLines, diffStat, rateLimitLine };
+  return {
+    goal,
+    cwd: input.cwd ?? input.workspace?.localPath ?? '(runner worktree)',
+    stepLines,
+    diffStat,
+    rateLimitLine,
+  };
 }
 
 /**
@@ -338,15 +352,22 @@ export async function handoffOarSession(
       409,
       `Handoff requires a rate_limited session; this session is ${row.status}.`,
     );
-  const cwd = deps.store.readSessionMetadata(input.sessionId)?.cwd;
-  if (cwd === undefined || cwd.trim() === '')
+  const metadata = deps.store.readSessionMetadata(input.sessionId);
+  const recordedCwd = metadata?.cwd?.trim() ? metadata.cwd : undefined;
+  const recordedWorkspace = metadata?.workspace;
+  if (recordedCwd === undefined && recordedWorkspace === undefined)
     throw new HttpError(409, 'Handoff requires the dispatch-time workspace (cwd) on record.');
   // Same runner unless the owner retargets (another configured runtime/profile).
   const runner = resolveOarWorkerRunner(deps, input.machineId ?? row.machineId ?? undefined);
-  const facts = await collectHandoffFacts(deps, { sessionId: input.sessionId, cwd });
+  const facts = await collectHandoffFacts(deps, {
+    sessionId: input.sessionId,
+    ...(recordedCwd !== undefined ? { cwd: recordedCwd } : {}),
+    ...(recordedWorkspace !== undefined ? { workspace: recordedWorkspace } : {}),
+  });
   const projectId =
     linkedProjectId(deps.db, input.sessionId) ??
-    deps.store.readSessionMetadata(input.sessionId)?.projectId ??
+    metadata?.projectId ??
+    recordedWorkspace?.projectId ??
     null;
   const summarizeInput: OarHandoffSummarizerInput = {
     teamId: deps.teamId,
@@ -383,7 +404,7 @@ export async function handoffOarSession(
     sessionId: input.sessionId,
     runtime: row.runtime,
     prompt: brief,
-    cwd,
+    ...(recordedCwd !== undefined ? { cwd: recordedCwd } : {}),
     runEpoch: nextEpoch,
     clientMessageId: `oar-handoff-${input.sessionId}-${nextEpoch}`,
     projectId,

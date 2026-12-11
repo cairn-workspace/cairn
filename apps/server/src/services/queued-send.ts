@@ -330,13 +330,12 @@ export function dispatchOarWorkerSession(
   }
   const cwd = resolveOarWorkerCwd(dispatchDeps, {
     sessionId: input.sessionId,
-    projectId: input.projectId,
   });
   const event = buildOarWorkerEvent(dispatchDeps, {
     sessionId: input.sessionId,
     runtime,
     prompt: input.prompt,
-    cwd,
+    ...(cwd !== undefined ? { cwd } : {}),
     runEpoch,
     clientMessageId: dispatchClientMessageId,
     projectId: input.projectId,

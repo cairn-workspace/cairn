@@ -49,4 +49,48 @@ describe('OAR worker control machine wire events', () => {
       }).success,
     ).toBe(false);
   });
+
+  test('oar.worker accepts workspace without cwd, accepts neither, and rejects non-local workspace repoKind', () => {
+    const withWorkspace = {
+      type: 'oar.worker',
+      sessionId: 'session-1',
+      runtime: 'antigravity',
+      prompt: 'Fix the failing test',
+      workspace: {
+        repoKind: 'local',
+        projectId: 'proj-1',
+        localPath: '/repos/demo',
+        baseBranch: 'main',
+      },
+      runEpoch: 1,
+      clientMessageId: 'cm-ws-1',
+    };
+    expect(machineStreamEventSchema.parse(withWorkspace)).toEqual(withWorkspace);
+
+    const withNeither = {
+      type: 'oar.worker',
+      sessionId: 'session-2',
+      runtime: 'antigravity',
+      prompt: 'Answer a general question',
+      runEpoch: 1,
+      clientMessageId: 'cm-ws-2',
+    };
+    expect(machineStreamEventSchema.parse(withNeither)).toEqual(withNeither);
+
+    expect(
+      machineStreamEventSchema.safeParse({
+        type: 'oar.worker',
+        sessionId: 'session-3',
+        runtime: 'antigravity',
+        prompt: 'Bad repoKind',
+        workspace: {
+          repoKind: 'github',
+          projectId: 'proj-1',
+          localPath: '/repos/demo',
+          baseBranch: 'main',
+        },
+        runEpoch: 1,
+      }).success,
+    ).toBe(false);
+  });
 });

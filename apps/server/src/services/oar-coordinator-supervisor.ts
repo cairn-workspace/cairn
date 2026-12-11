@@ -408,7 +408,6 @@ export class OarCoordinatorSupervisor {
       threadId: input.threadId,
       projectId: input.projectId ?? null,
       attachmentsDir: this.deps.attachmentsDir,
-      defaultCwd: cwd,
       socketDirectory,
       turnPrompt: () => turnPromptRef.current,
       ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),

@@ -111,7 +111,6 @@ export interface CoordinatorMcpDeps {
   readonly threadId?: string | null;
   readonly projectId?: string | null;
   readonly attachmentsDir: string;
-  readonly defaultCwd?: string;
   readonly logger?: Pick<Logger, 'warn'>;
   /** Injectable adapter ports (W28-A / W28-B wire into these on merge). */
   readonly memorySearch?: MemorySearchHandler;
@@ -460,14 +459,14 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const prompt = str(args, 'prompt');
         if (!prompt) throw new HttpError(400, 'dispatch_task requires prompt');
         const title = str(args, 'title');
-        const cwd = str(args, 'cwd') ?? deps.defaultCwd ?? process.cwd();
+        const cwd = str(args, 'cwd');
         const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
         const machineId = str(args, 'machineId');
         const clientMessageId = str(args, 'clientMessageId');
         const startedAt = nowMs();
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt,
-          cwd,
+          ...(cwd !== undefined ? { cwd } : {}),
           parentChiefThreadId: deps.threadId ?? null,
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
@@ -586,15 +585,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const projectId = meta?.projectId ?? linkedTodo?.projectId ?? null;
         const cwd = resolveOarWorkerCwd(deps, {
           sessionId: targetSessionId,
-          projectId,
           ...(str(args, 'cwd') !== undefined ? { cwd: str(args, 'cwd') } : {}),
-          ...(deps.defaultCwd !== undefined ? { fallbackCwd: deps.defaultCwd } : {}),
         });
         const event = buildOarWorkerEvent(dispatchDeps, {
           sessionId: row.id,
           runtime: row.runtime,
           prompt: text,
-          cwd,
+          ...(cwd !== undefined ? { cwd } : {}),
           runEpoch: nextEpoch,
           clientMessageId: clientMessageId ?? `steer-followup-${row.id}-${nextEpoch}`,
           projectId,
