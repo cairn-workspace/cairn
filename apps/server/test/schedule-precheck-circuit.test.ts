@@ -493,7 +493,12 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
       .set({ consecutiveFailures: 2, lastRunStepId: sharedSession })
       .where(eq(schedule.id, s1.id))
       .run();
-    const insertRun = (id: string, scheduleId: string, status: string, createdAt: number) =>
+    const insertRun = (
+      id: string,
+      scheduleId: string,
+      status: 'failed' | 'completed',
+      createdAt: number,
+    ) =>
       s.db
         .insert(automationRun)
         .values({
@@ -510,14 +515,14 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
         })
         .run();
     insertRun('run-s1', s1.id, 'failed', now - 1_000);
-    insertRun('run-s2', s2.id, 'succeeded', now);
+    insertRun('run-s2', s2.id, 'completed', now);
 
     recordScheduleFailure(s.svc, s1.id, 'ECONNRESET: timeout 3', now + 1, sharedSession);
 
     const status = (id: string) =>
       s.db.select().from(automationRun).where(eq(automationRun.id, id)).get()!.status;
     expect(status('run-s1')).toBe('paused_retry_cap');
-    expect(status('run-s2')).toBe('succeeded');
+    expect(status('run-s2')).toBe('completed');
   });
 
   test('3-strike circuit breaker auto-pauses schedule and notifies Owner on 3 consecutive failures', async () => {
