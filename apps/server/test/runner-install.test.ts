@@ -45,7 +45,7 @@ describe('a computer added with the documented command gets a runner this server
     const res = await s.app.request('http://cairn.example.test/install-runner.sh');
     expect(res.status).toBe(200);
     const script = await res.text();
-    expect(script).toContain('https://cairn.example.test/runner-feed/download/runner-artifacts');
+    expect(script).toContain('http://cairn.example.test/runner-feed/download/runner-artifacts');
     expect(script).toContain('CAIRN_UPDATE_FEED_URL');
     expect(script).not.toContain('github');
   });

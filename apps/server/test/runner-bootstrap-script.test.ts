@@ -6,7 +6,6 @@ import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { buildRunnerBootstrapScript, shellQuote } from '../src/services/runner-bootstrap-script.js';
 
 const MARKER = 'CAIRN_BOOTSTRAP ';
-const NODE_VERSION = 'v22.20.0';
 
 function script() {
   return buildRunnerBootstrapScript({
@@ -184,7 +183,6 @@ esac
 if [ -n "$out" ]; then cat ${shellQuote(join(home, 'runner.tar.gz'))} > "$out"; fi`,
     );
     rmSync(join(home, '.cairn', 'versions', '0.1.991'), { recursive: true, force: true });
-    rmSync(join(home, '.cairn', 'machine.json'));
 
     const result = spawnSync('sh', ['-s'], {
       input: source,

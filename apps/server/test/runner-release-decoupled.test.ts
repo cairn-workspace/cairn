@@ -31,7 +31,7 @@ function reqWith(
 }
 
 describe('decoupled runner release watcher and presence signaling', () => {
-  test('POST /api/machine/presence prefers the server's own runner package over latestRelease and avoids bogus updates when serverVersion exceeds it', async () => {
+  test('POST /api/machine/presence prefers the own runner package of the server over latestRelease and avoids bogus updates when serverVersion exceeds it', async () => {
     vi.stubEnv('CAIRN_SERVER_VERSION', '0.1.730');
     const packagesDir = makeTestTempDir('cairn-runner-packages-');
     cleanupDirs.push(packagesDir);

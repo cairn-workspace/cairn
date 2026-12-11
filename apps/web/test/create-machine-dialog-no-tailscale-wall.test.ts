@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { CreateMachineDialog, INSTALL_COMMAND } from '../src/resources/create-machine-dialog.js';
+import { CreateMachineDialog, installCommand } from '../src/resources/create-machine-dialog.js';
 import { MachineAuthorizePage } from '../src/routes/machine-authorize-page.js';
 
 vi.mock('../src/components/ui/dialog-shell.js', () => ({
@@ -85,7 +85,7 @@ describe('UI-02 manual runner pairing without Tailscale wall', () => {
   test('MachineAuthorizePage shows install command, window.location.origin start command, and 8-character approval code input without Tailscale', () => {
     for (const tailscale of ['not-installed', 'not-connected', 'off']) {
       const html = renderMachineAuthorize(`?scenario=06&tailscale=${tailscale}`);
-      expect(html).toContain(INSTALL_COMMAND);
+      expect(html).toContain(installCommand('http://127.0.0.1:8787'));
       expect(html).toContain('cairn start --server http://127.0.0.1:8787');
       expect(html).toContain('placeholder="XXXX-XXXX"');
       expect(html).not.toContain('先在执行机页的「添加执行机」里用 Tailscale 连通这台电脑');

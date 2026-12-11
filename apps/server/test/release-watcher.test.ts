@@ -163,7 +163,7 @@ describe('createReleaseWatcher', () => {
       homeDir,
       autoStart: true,
       initialDelayMs: 1_000,
-      fetchImpl: async (url, init) => {
+      fetchImpl: async (_url, init) => {
         const headers = new Headers(init?.headers);
         const tag = headers.get('if-none-match');
         seenIfNoneMatch.push(tag);
