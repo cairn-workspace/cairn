@@ -72,7 +72,6 @@ export const meteredDispatchPlanSchema = z
     provider: z.string().min(1),
     modelId: z.string().min(1),
     prompt: z.string().min(1).max(100_000),
-    cwd: z.string().min(1).max(4096).optional(),
     projectId: z.string().min(1).nullable().optional(),
   })
   .strict();
@@ -712,7 +711,6 @@ export function redispatchMeteredWorker(
     sessionId: row.id,
     runtime: plan.runtime,
     prompt: plan.prompt,
-    ...(plan.cwd !== undefined ? { cwd: plan.cwd } : {}),
     runEpoch,
     clientMessageId: `oar-metered-${row.id}-${runEpoch}`,
     projectId: plan.projectId ?? null,

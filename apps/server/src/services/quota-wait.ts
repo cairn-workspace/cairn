@@ -184,7 +184,6 @@ function proposeMeteredFallback(
     provider: fallback.provider,
     modelId: fallback.modelId,
     prompt,
-    ...(metadata.cwd !== undefined ? { cwd: metadata.cwd } : {}),
     ...(metadata.projectId !== undefined ? { projectId: metadata.projectId } : {}),
   });
   if (!plan.success) return;
