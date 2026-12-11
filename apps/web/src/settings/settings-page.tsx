@@ -351,7 +351,6 @@ export function SettingsDialog({
   const paneSwapped = shownId !== undefined && shownId !== openedOnSectionRef.current;
   useEffect(() => {
     lastShown.current = shownId ?? null;
-    setBreadcrumbTail(null);
     if (shownId === undefined) return;
     setVisitedSections((prev) => (prev.includes(shownId) ? prev : [...prev, shownId]));
   }, [shownId]);

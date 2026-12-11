@@ -1,9 +1,10 @@
 import type { McpConnectorRecord } from '@cairn/shared';
-import { ArrowLeft, Code2, Plus, Server } from 'lucide-react';
+import { Code2, Plus, Server } from 'lucide-react';
 import type { mapMcpServers } from '../../api/mappers.js';
 
 type LocalMcpRow = ReturnType<typeof mapMcpServers>[number];
 
+import { BackButton } from '../../components/back-button.js';
 import { SettingsCard } from '../../components/settings-list.js';
 import { Button } from '../../components/ui/button.js';
 import { useI18n } from '../../i18n/provider.js';
@@ -39,16 +40,7 @@ export function CustomMcpView({
     <div className="mt-2 flex flex-col gap-5" data-testid="connect-apps-custom-mcp-view">
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onBack}
-            data-testid="connect-apps-back-apps"
-            className="gap-1.5 self-start text-content-secondary"
-          >
-            <ArrowLeft aria-hidden className="size-4" />
-            {t('应用')}
-          </Button>
+          <BackButton label={t('应用')} onClick={onBack} testId="connect-apps-back-apps" />
 
           <Button variant="primary" onClick={onAddServer} data-testid="mcp-add-server">
             <Plus aria-hidden strokeWidth={1.75} className="size-4" />

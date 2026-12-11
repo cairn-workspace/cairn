@@ -183,3 +183,34 @@ test('search keeps the skills whose name or description matches, and says when n
   await search.fill('');
   await expect(rows).toHaveCount(3);
 });
+
+// An open skill always has a way back to the list (owner 12-11): the ← 技能 button at every width and, on a wide
+// window, 技能 in the path, also after leaving for another settings section and coming back.
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const) {
+  test(`an open skill keeps its way back to the list at ${width}px, also after another section`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/app/settings/skills?scenario=providers-fleet');
+    const settings = page.getByRole('dialog', { name: '设置' });
+    const back = settings.getByRole('button', { name: '技能', exact: true });
+    const pathLink = settings.getByTestId('settings-breadcrumb-section');
+    const section = (id: string) => settings.locator(`[data-settings-section="${id}"]`);
+
+    await settings.getByTestId('resource-row').filter({ hasText: 'code-review' }).click();
+    await expect(settings.getByTestId('skill-detail-view')).toBeVisible();
+    await section('mcp').click();
+    await section('skills').click();
+    await expect(settings.getByTestId('skill-detail-view')).toBeVisible();
+    if (width >= 768) await expect(pathLink).toHaveText('技能');
+    await expect(back).toBeVisible();
+
+    await back.click();
+    await expect(settings.getByTestId('skill-detail-view')).toHaveCount(0);
+    await expect(settings.getByTestId('resource-row').first()).toBeVisible();
+    await expect(pathLink).toHaveCount(0);
+  });
+}

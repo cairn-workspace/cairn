@@ -10,11 +10,12 @@ import {
   splitSkillEntry,
 } from '@cairn/shared/skill-frontmatter';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Folder } from 'lucide-react';
+import { Folder } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useSkillDetail, useSkillFile } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { BackButton } from '../components/back-button.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import { InfoTip } from '../components/info-tip.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -420,12 +421,7 @@ export function SkillDetailView({
 
   return (
     <div data-testid="skill-detail-view" className="mt-2 flex flex-col gap-4">
-      <div className="md:hidden">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft aria-hidden className="size-4" />
-          {t('技能')}
-        </Button>
-      </div>
+      <BackButton label={t('技能')} onClick={onBack} />
 
       <div className="flex flex-col-reverse gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
