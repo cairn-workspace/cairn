@@ -157,6 +157,13 @@ export class OarWorkerSessionDispatcher {
       this.inputQueues.set(event.sessionId, epochQueues);
     }
     epochQueues.set(event.runEpoch, queue);
+    // A newer epoch means the server went around the warm session (it was already settled
+    // there): release the held one now instead of making the new epoch wait out its keepalive.
+    for (const [epoch, held] of this.controls.get(event.sessionId) ?? []) {
+      if (epoch < event.runEpoch && held.warmIdle) {
+        void held.dispose().catch((error: unknown) => this.emitError(error, event.sessionId));
+      }
+    }
     let epochControls = this.controls.get(event.sessionId);
     if (!epochControls) {
       epochControls = new Map();

@@ -65,6 +65,54 @@ export interface OarWorkerInputQueue {
   next(): Promise<OarWorkerInput | null>;
 }
 
+/**
+ * Owner input the run consumes across turns. A cancelled wait never swallows a later input,
+ * and an input that raced a terminal is handed back so a warm follow-up still receives it.
+ */
+export class OarWorkerInputSource {
+  private readonly held: OarWorkerInput[] = [];
+  private readonly waiters: Array<(value: OarWorkerInput | null) => void> = [];
+  private done = false;
+
+  constructor(private readonly inner: OarWorkerInputQueue) {
+    void this.pull();
+  }
+
+  private async pull(): Promise<void> {
+    for (;;) {
+      const item = await this.inner.next();
+      if (item === null) {
+        this.done = true;
+        for (const waiter of this.waiters.splice(0)) waiter(null);
+        return;
+      }
+      const waiter = this.waiters.shift();
+      if (waiter !== undefined) waiter(item);
+      else this.held.push(item);
+    }
+  }
+
+  /** The next input, or null once the queue closes or `cancel` settles first. */
+  nextUnless(cancel: Promise<unknown>): Promise<OarWorkerInput | null> {
+    const held = this.held.shift();
+    if (held !== undefined) return Promise.resolve(held);
+    if (this.done) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      this.waiters.push(resolve);
+      void cancel.then(() => {
+        const index = this.waiters.indexOf(resolve);
+        if (index < 0) return;
+        this.waiters.splice(index, 1);
+        resolve(null);
+      });
+    });
+  }
+
+  putBack(input: OarWorkerInput): void {
+    this.held.unshift(input);
+  }
+}
+
 export { buildCredentialFreeMcpServers } from './mcp.js';
 export { OarStreamRecordPump } from './record-pump.js';
 export { mapOarRawEvent } from './stream-mapper.js';
@@ -144,6 +192,16 @@ export class OarWorkerControl {
   private readonly disposeDeferred = controlDeferred<void>();
   private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
   readonly terminal = this.terminalDeferred.promise;
+  private warmIdleValue = false;
+
+  /** True while the run holds a finished session warm, waiting for a follow-up or its keepalive. */
+  get warmIdle(): boolean {
+    return this.warmIdleValue;
+  }
+
+  setWarmIdle(warm: boolean): void {
+    this.warmIdleValue = warm;
+  }
 
   get terminalState(): OarWorkerControlTerminal | undefined {
     return this.terminalStateValue;
@@ -585,7 +643,7 @@ async function raceTerminal<T>(
 export async function forwardOarWorkerInputs(args: {
   readonly session: OarRuntimeSession;
   readonly pump: OarStreamRecordPump;
-  readonly inputs: OarWorkerInputQueue;
+  readonly inputs: OarWorkerInputSource;
   readonly terminalSeen: Promise<unknown>;
   readonly isTerminal: () => boolean;
   readonly rejectInput: (error: string) => void;
@@ -596,8 +654,12 @@ export async function forwardOarWorkerInputs(args: {
     args.enqueue ?? ((parts: readonly OarStreamRecordPart[]) => args.pump.enqueue(parts));
   for (;;) {
     if (args.isTerminal()) return;
-    const input = await Promise.race([args.inputs.next(), args.terminalSeen.then(() => null)]);
-    if (input === null || args.isTerminal()) return;
+    const input = await args.inputs.nextUnless(args.terminalSeen);
+    if (input === null) return;
+    if (args.isTerminal()) {
+      args.inputs.putBack(input);
+      return;
+    }
     enqueue([
       {
         kind: 'user',
@@ -684,9 +746,24 @@ export async function runOarWorkerSession(
   let runtimeTerminal: TerminalState | undefined;
   let failureOverride: string | undefined;
   let resolveTerminalSeen!: (state: TerminalState) => void;
-  const terminalSeen = new Promise<TerminalState>((resolve) => {
+  let terminalSeen = new Promise<TerminalState>((resolve) => {
     resolveTerminalSeen = resolve;
   });
+  // A warm follow-up starts a new turn on the same session: the previous turn's terminal
+  // must not settle it, so each turn gets its own terminal and its own wait.
+  function armNextTurn(): void {
+    runtimeTerminal = undefined;
+    terminalSeen = new Promise<TerminalState>((resolve) => {
+      resolveTerminalSeen = resolve;
+    });
+  }
+  const inputSource =
+    options.inputs !== undefined ? new OarWorkerInputSource(options.inputs) : undefined;
+  // The keepalive only holds a session when the host wires both a live input channel and a
+  // lifecycle (which carries the keepalive TTL); otherwise the run settles at turn end.
+  const holdWarm = inputSource !== undefined && options.lifecycle !== undefined;
+  let resolveWarmExpired: () => void = () => {};
+  let warmEnded = false;
 
   function signalRuntimeTerminal(state: TerminalState): void {
     if (runtimeTerminal) return;
@@ -753,6 +830,51 @@ export async function runOarWorkerSession(
         status: 'failed',
         error: `the ${runtime} runtime exited before completion (${code})${reason}`,
       });
+    }
+  }
+
+  /**
+   * Settle the finished turn on the server, then keep the session warm for a follow-up. Resolves
+   * with the follow-up input, or null once the keepalive expires or the server stops the worker.
+   */
+  async function holdWarmIdle(
+    warming: OarWorkerLifecycle,
+    liveSession: OarRuntimeSession,
+  ): Promise<OarWorkerInput | null> {
+    if (inputSource === undefined) return null;
+    const expired = new Promise<null>((resolve) => {
+      resolveWarmExpired = () => resolve(null);
+    });
+    warming.enterWarmIdle();
+    // `completed` fires the turn's completion effects (notification, todo, automation); the
+    // `warm_idle` that follows reopens the session for owner input in the same epoch.
+    await reportStatusWithRetry(
+      options.reportStatus,
+      {
+        sessionId: input.sessionId,
+        status: 'completed',
+        runEpoch: warming.runEpoch,
+        runtimeSessionId: liveSession.id,
+      },
+      options,
+    );
+    await reportStatusWithRetry(
+      options.reportStatus,
+      {
+        sessionId: input.sessionId,
+        status: 'warm_idle',
+        runEpoch: warming.runEpoch,
+        runtimeSessionId: liveSession.id,
+      },
+      options,
+    );
+    options.control?.setWarmIdle(true);
+    try {
+      const stopped = (options.control?.terminal ?? new Promise<never>(() => {})).then(() => null);
+      const ended = Promise.race([expired, stopped]);
+      return await Promise.race([inputSource.nextUnless(ended), ended]);
+    } finally {
+      options.control?.setWarmIdle(false);
     }
   }
 
@@ -849,6 +971,10 @@ export async function runOarWorkerSession(
       : (binding?.unackedBuffer ?? []);
     lifecycle = createOarWorkerLifecycle(openedSession, {
       ...bindingOptions,
+      onTransition: (transition) => {
+        bindingOptions.onTransition?.(transition);
+        if (transition.to === 'disposed') resolveWarmExpired();
+      },
       ...(persistedState !== undefined ? { persistedState } : {}),
       ...(restoredUnacked.length > 0 ? { unackedBuffer: restoredUnacked } : {}),
       ...(persistUnacked !== undefined
@@ -978,21 +1104,73 @@ export async function runOarWorkerSession(
         });
       }
     }
-    const inputForwarder =
-      options.inputs === undefined || runtimeTerminal !== undefined
-        ? undefined
-        : forwardOarWorkerInputs({
-            session,
-            pump,
-            inputs: options.inputs,
-            terminalSeen,
-            isTerminal: () => runtimeTerminal !== undefined,
-            rejectInput: (error) =>
-              signalRuntimeTerminal({ status: 'failed', error: `worker input rejected: ${error}` }),
-            enqueue: enqueueParts,
-          }).catch((error) => failRun(error));
-    await terminalSeen;
-    if (inputForwarder !== undefined) await inputForwarder;
+    for (;;) {
+      const inputForwarder =
+        inputSource === undefined || runtimeTerminal !== undefined
+          ? undefined
+          : forwardOarWorkerInputs({
+              session,
+              pump,
+              inputs: inputSource,
+              terminalSeen,
+              isTerminal: () => runtimeTerminal !== undefined,
+              rejectInput: (error) =>
+                signalRuntimeTerminal({
+                  status: 'failed',
+                  error: `worker input rejected: ${error}`,
+                }),
+              enqueue: enqueueParts,
+            }).catch((error) => failRun(error));
+      await terminalSeen;
+      if (inputForwarder !== undefined) await inputForwarder;
+      if (
+        !holdWarm ||
+        lifecycle.phase !== 'active' ||
+        runtimeTerminal?.status !== 'completed' ||
+        failureOverride !== undefined
+      ) {
+        break;
+      }
+      await pump.waitForIdle();
+      const followUp = await holdWarmIdle(lifecycle, session);
+      if (followUp === null) {
+        warmEnded = true;
+        break;
+      }
+      // The follow-up continues the live session in the same epoch: no cold start, no bump.
+      lifecycle.reuse();
+      armNextTurn();
+      await reportStatusWithRetry(
+        options.reportStatus,
+        {
+          sessionId: input.sessionId,
+          status: 'active',
+          runEpoch: lifecycle.runEpoch,
+          runtimeSessionId: session.id,
+        },
+        options,
+      );
+      enqueueParts([
+        {
+          kind: 'user',
+          at: Date.now(),
+          payload: {
+            text: followUp.text,
+            ...(followUp.clientMessageId !== undefined
+              ? { clientMessageId: followUp.clientMessageId }
+              : {}),
+          },
+        },
+      ]);
+      await pump.waitForIdle();
+      const followUpOutcome = await raceTerminal(session.prompt(followUp.text), terminalSeen);
+      if (!followUpOutcome.terminal && followUpOutcome.value.kind === 'rejected') {
+        signalRuntimeTerminal({
+          status: 'failed',
+          error: `${followUpOutcome.value.code}: ${followUpOutcome.value.reason}`,
+        });
+      }
+    }
   } catch (error) {
     failRun(error);
   }
@@ -1077,11 +1255,13 @@ export async function runOarWorkerSession(
         await receiptPump.waitForIdle();
       }
     }
+    // A warm session that ended by keepalive or stop was already reported `completed` at its
+    // last turn end; closing it must not fire a second completion.
     await reportStatusWithRetry(
       options.reportStatus,
       {
         sessionId: input.sessionId,
-        status: terminalStatus,
+        status: warmEnded && failureOverride === undefined ? 'disposed' : terminalStatus,
         runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
       },
       options,

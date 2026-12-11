@@ -62,6 +62,8 @@ import {
   runNoToolsOarTurn,
 } from '../src/services/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { disposeWarmWorkersWithoutRunner } from '../src/services/oar-worker-dispatch.js';
+import { sweepOfflineRunners } from '../src/services/runner-offline.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { createSchedule } from '../src/services/schedules.js';
@@ -703,6 +705,90 @@ describe('OAR Coordinator Supervisor', () => {
     expect(
       s.db.select().from(sessionTable).where(eq(sessionTable.id, worker.id)).get(),
     ).toMatchObject({ status: 'active', runEpoch: 1 });
+  });
+
+  test('a warm_idle worker whose runner went away is disposed, and the follow-up resumes at the next epoch', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const machineId = insertMachine(s, { name: 'runner-warm-idle-restart' });
+    let connected = true;
+    const sentEvents: Array<Record<string, unknown>> = [];
+    const machineHub = {
+      isConnected: (id: string) => connected && id === machineId,
+      sendToMachine: (_id: string, event: unknown) => {
+        sentEvents.push(event as Record<string, unknown>);
+        return true;
+      },
+    };
+    const worker = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId,
+    });
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle', runEpoch: 1, runtimeSessionId: 'warm-native-2' })
+      .where(eq(sessionTable.id, worker.id))
+      .run();
+    const statusOf = () =>
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, worker.id)).get()?.status;
+
+    // The runner is still connected: the warm session stays warm.
+    disposeWarmWorkersWithoutRunner({ db: s.db, machineHub }, { machineId });
+    expect(statusOf()).toBe('warm_idle');
+
+    // The runner restarts: its in-memory session and input queue are gone.
+    connected = false;
+    disposeWarmWorkersWithoutRunner({ db: s.db, machineHub }, { machineId });
+    expect(statusOf()).toBe('disposed');
+
+    // Back online, the follow-up must reopen at the next epoch instead of landing on a dead queue.
+    connected = true;
+    const coordSession = await store.createSession({
+      teamId: s.team.id,
+      kind: 'coordinator',
+      runtime: 'pi',
+    });
+    const tools = buildCoordinatorMcpTools({
+      secretBox: s.secretBox,
+      db: s.db,
+      store,
+      machineHub,
+      teamId: s.team.id,
+      sessionId: coordSession.id,
+      attachmentsDir: s.attachmentsDir,
+    });
+    const steerTask = tools.find((tool) => tool.name === 'steer_task');
+    if (steerTask === undefined) throw new Error('steer_task is not mounted');
+    await steerTask.invoke({ sessionId: worker.id, text: 'Pick the work back up' });
+    expect(sentEvents.map((event) => event.type)).toEqual(['oar.worker']);
+    expect(sentEvents[0]).toMatchObject({ sessionId: worker.id, runEpoch: 2 });
+  });
+
+  test('the offline sweep disposes a warm_idle worker instead of leaving it for a dead queue', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-warm-idle-offline' });
+    s.db
+      .update(machineTable)
+      .set({ online: false, lastSeenAt: 1_000 })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const warm = await new OarStreamStore({
+      db: s.db,
+      streamsDir: join(s.dataDir, 'streams'),
+    }).createSession({ teamId: s.team.id, kind: 'worker', runtime: 'pi', machineId });
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle' })
+      .where(eq(sessionTable.id, warm.id))
+      .run();
+    sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 1);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, warm.id)).get()?.status,
+    ).toBe('disposed');
   });
 
   test('dispose -> resume across epochs keeps monotonic globalSeq with 0 duplicate or lost frames', async () => {

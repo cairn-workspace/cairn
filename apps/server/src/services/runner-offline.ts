@@ -109,6 +109,15 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
     .where(eq(session.kind, 'worker'))
     .all();
   for (const { sessionRow, machineRow } of rows) {
+    // A warm worker lives in its runner's memory: offline means it is gone, not parked.
+    if (sessionRow.status === 'warm_idle' && !machineRow.online) {
+      deps.db
+        .update(session)
+        .set({ status: 'disposed', closedAt: sessionRow.closedAt ?? now, updatedAt: now })
+        .where(and(eq(session.id, sessionRow.id), eq(session.status, 'warm_idle')))
+        .run();
+      continue;
+    }
     if (
       [
         'completed',

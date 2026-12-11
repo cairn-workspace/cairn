@@ -525,11 +525,39 @@ function workerDispatchRunner(
   return runner;
 }
 
+/**
+ * A `warm_idle` worker lives only in its runner's memory. When the runner is gone (disconnect,
+ * crash, restart) there is nothing to relay owner input to, so the session is `disposed` and a
+ * follow-up resumes through the cold epoch bump instead of landing on a queue that no longer exists.
+ */
+export function disposeWarmWorkersWithoutRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub'>,
+  scope: OarWorkerReconcileScope = {},
+): void {
+  const filters = [eq(session.kind, 'worker'), eq(session.status, 'warm_idle')];
+  if (scope.teamId !== undefined) filters.push(eq(session.teamId, scope.teamId));
+  if (scope.machineId !== undefined) filters.push(eq(session.machineId, scope.machineId));
+  const now = Date.now();
+  for (const row of deps.db
+    .select()
+    .from(session)
+    .where(and(...filters))
+    .all()) {
+    if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) continue;
+    deps.db
+      .update(session)
+      .set({ status: 'disposed', closedAt: row.closedAt ?? now, updatedAt: now })
+      .where(and(eq(session.id, row.id), eq(session.status, 'warm_idle')))
+      .run();
+  }
+}
+
 export function reconcileOpeningWorkerSessions(
   deps: OarWorkerDispatchDeps,
   scope: OarWorkerReconcileScope = {},
 ): void {
   expireStalledStops(deps.db);
+  disposeWarmWorkersWithoutRunner(deps, scope);
   const reconciled = deps.store.reconcileOpeningSessions({
     kind: 'worker',
     isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),

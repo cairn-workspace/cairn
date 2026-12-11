@@ -34,6 +34,7 @@ import type {
   WorkerLifecycleClock,
   WorkerPersistedState,
 } from '../src/runtime/oar/worker-lifecycle.js';
+import { OarWorkerInputQueue } from '../src/runtime/oar/worker-stream.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -1176,6 +1177,76 @@ describe('OAR worker session lifecycle wiring', () => {
       phase: 'disposed',
       nextOarSeq: records.length,
       lastAckedGlobalSeq: records.length,
+    });
+  });
+
+  describe('warm-idle follow-up', () => {
+    async function until(predicate: () => boolean): Promise<void> {
+      const deadline = Date.now() + 1_000;
+      while (!predicate()) {
+        if (Date.now() > deadline) throw new Error('condition not met in time');
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+    }
+
+    test('a follow-up inside the warm window continues the live session: same session, same epoch, no reopen', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const inputs = new OarWorkerInputQueue();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      // Warm: the live session is still open, nothing has been disposed.
+      expect(harness.session.disposed).toBe(false);
+      inputs.push({ text: 'Now add tests', clientMessageId: 'client-follow-up' });
+      await until(() => harness.statuses.filter((status) => status.status === 'warm_idle').length === 2);
+      expect(harness.session.promptCalls).toEqual(['Inspect the repository', 'Now add tests']);
+      expect(harness.openedOptions).toHaveLength(1);
+      expect(harness.session.disposed).toBe(false);
+
+      fake.advance(1_000);
+      const result = await running;
+
+      expect(result).toMatchObject({ status: 'completed', runtimeSessionId: 'agy-native-1' });
+      expect(harness.statuses.map((status) => status.status)).toEqual([
+        'active',
+        'completed',
+        'warm_idle',
+        'active',
+        'completed',
+        'warm_idle',
+        'disposed',
+      ]);
+      for (const append of harness.appends) expect(append.runEpoch).toBe(1);
+      const userRecords = appendedRecords(harness).filter((record) => record.kind === 'user');
+      expect(userRecords.map((record) => record.payload)).toEqual([
+        { text: 'Now add tests', clientMessageId: 'client-follow-up' },
+      ]);
+      expect(harness.session.disposed).toBe(true);
+    });
+
+    test('the keepalive expiry closes the warm worker as disposed, not as a second completion', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs: new OarWorkerInputQueue(),
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      fake.advance(1_000);
+      await running;
+      expect(harness.statuses.map((status) => status.status)).toEqual([
+        'active',
+        'completed',
+        'warm_idle',
+        'disposed',
+      ]);
+      expect(harness.session.disposed).toBe(true);
     });
   });
 });
