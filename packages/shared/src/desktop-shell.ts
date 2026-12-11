@@ -72,7 +72,15 @@ export function resolveUpdateFeedBase(env: NodeJS.ProcessEnv = process.env): {
   };
 }
 
-const DESKTOP_MENU_COMMANDS = ['settings', 'new-task', 'search'] as const;
+// Commands a desktop app's menu bar or tray sends to the page (apps/web/src/keymap/bindings.ts runs each one).
+const DESKTOP_MENU_COMMANDS = [
+  'settings',
+  'new-task',
+  'search',
+  'back',
+  'forward',
+  'change-host',
+] as const;
 
 export type DesktopMenuCommand = (typeof DESKTOP_MENU_COMMANDS)[number];
 

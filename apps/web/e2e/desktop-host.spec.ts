@@ -48,7 +48,6 @@ async function fakeShell(page: Page, { activeId = 'remote-ian', bootError = null
             return new Promise(() => {});
           },
           setResident: async () => status,
-          backToActive: async () => {},
         },
         boot: { onError: () => {}, getError: async () => error, retry: async () => {} },
       };
@@ -70,17 +69,13 @@ test('settings show a saved host by its origin, never the pairing link it was sa
   await expect(page.getByTestId('desktop-host-origin')).toHaveText(ORIGIN);
 });
 
-test('the desktop shell’s host page and boot error show the origin only', async ({ page }) => {
+test('the desktop shell’s boot error shows the origin only', async ({ page }) => {
   await fakeShell(page, {
     bootError: {
       message: `Cannot reach remote host ${PAIRING_LINK}: connection refused`,
       hostUrl: PAIRING_LINK,
     },
   });
-  await page.goto(`${TAURI_PAGE}#switch-host`);
-  await expect(page.locator('.host-url')).toHaveText([MINI, ORIGIN]);
-
-  await page.goto('about:blank');
   await page.goto(TAURI_PAGE);
   await expect(page.locator('#error-msg')).toHaveText(
     `Cannot reach remote host ${ORIGIN}: connection refused`,

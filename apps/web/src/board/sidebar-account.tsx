@@ -12,7 +12,7 @@ import { SeededAvatar } from '../components/ui/seeded-avatar.js';
 import { Separator } from '../components/ui/separator.js';
 import { type DesktopHostStatus, desktopHost } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
-import { keyLabel, listedKeyCommands } from '../keymap/keymap.js';
+import { keyLabel, listedKeyCommands, useKeyCommand } from '../keymap/keymap.js';
 import { HostChangeDialog } from '../resources/host-change-dialog.js';
 
 const ACCOUNT_AVATAR_CLS = 'size-5 flex-none';
@@ -164,6 +164,22 @@ export function SidebarAccount({
     setOpen(false);
     setChangingHost(true);
   };
+
+  // The desktop app's 更换主机… (menu bar and tray) opens the same dialog.
+  useKeyCommand(
+    'host.change',
+    () => {
+      if (hostBridge === null) return false;
+      void hostBridge.status().then(
+        (next) => {
+          setHostStatus(next);
+          setChangingHost(true);
+        },
+        () => setHostStatus(null),
+      );
+    },
+    hostBridge !== null,
+  );
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

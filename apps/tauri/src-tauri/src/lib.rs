@@ -1,5 +1,7 @@
 mod awake;
 mod host;
+mod locale;
+mod menu;
 mod presence;
 mod sidecar;
 mod tray;
@@ -41,11 +43,6 @@ async fn retry_boot(app: tauri::AppHandle) -> Result<String, String> {
     sidecar::boot_host(&app, &target).await
 }
 
-#[tauri::command]
-fn navigate_active_host(app: tauri::AppHandle) -> Result<(), String> {
-    sidecar::navigate_to_active_origin(&app)
-}
-
 pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -62,10 +59,15 @@ pub fn run() {
     }
 
     builder
+        // The menu bar is built in setup, in the app language (menu.rs); the default English one never shows.
+        .enable_macos_default_menu(false)
+        .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .manage(sidecar::SidecarState::default())
         .manage(awake::AwakeState::default())
         .manage(presence::PresenceState::default())
         .manage(tray::TrayState::default())
+        .manage(locale::LocaleState::default())
+        .manage(menu::MenuState::default())
         .invoke_handler(tauri::generate_handler![
             host::host_status,
             host::host_add_remote,
@@ -73,7 +75,7 @@ pub fn run() {
             host::host_switch,
             host::host_set_resident,
             host::relaunch_app,
-            navigate_active_host,
+            locale::set_app_locale,
             awake::toggle_keep_awake,
             presence::get_presence_state,
             updater::get_update_state,
@@ -111,6 +113,7 @@ pub fn run() {
 
             win_builder.build()?;
 
+            menu::rebuild(app.handle());
             tray::setup_tray(app)?;
             presence::start_listener(app.handle().clone());
 

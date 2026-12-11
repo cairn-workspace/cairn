@@ -17,12 +17,63 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置' });
 const tasksPanel = (page: Page) => page.getByRole('complementary', { name: '任务' });
 const sidebar = (page: Page) => page.locator('aside.board-sidebar');
 
-/** The Tauri app: a desktop shell whose bridge has no menu bar of its own, so the page answers the app's chords. */
+/**
+ * The desktop app. Its menu bar carries the app's chords and, when one is pressed or its item clicked, sends the
+ * command to the page (the shell's `cairn:menu` event); `sendMenu` stands in for that. Its host bridge answers the
+ * 更换主机 dialog and never restarts anything.
+ */
 async function asDesktopApp(page: Page) {
+  await page.addInitScript(() => {
+    const listeners = new Set<(command: string) => void>();
+    const shell = window as unknown as {
+      cairnDesktop: unknown;
+      hostCalls: string[];
+      sendMenu: (command: string) => void;
+    };
+    shell.hostCalls = [];
+    const status = {
+      activeId: 'local',
+      connections: [
+        { id: 'local', kind: 'local', name: 'This computer', url: null },
+        { id: 'remote-mini', kind: 'remote', name: 'Mac mini', url: 'https://mini.tail4c2a.ts.net' },
+      ],
+      residentSupported: false,
+      residentInstalled: false,
+      attachedToResident: false,
+    };
+    shell.cairnDesktop = {
+      menu: {
+        subscribe: (listener: (command: string) => void) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+      host: {
+        status: async () => status,
+        addRemote: async () => status,
+        removeRemote: async () => status,
+        switch: async (id: string) => {
+          shell.hostCalls.push(`switch ${id}`);
+          return new Promise(() => {});
+        },
+        setResident: async () => status,
+      },
+    };
+    shell.sendMenu = (command) => {
+      for (const listener of listeners) listener(command);
+    };
+  });
+}
+
+/** A desktop build whose shell has no menu bar (the Tauri app before 12-11): the page answers the app's chords itself. */
+async function asMenulessDesktopApp(page: Page) {
   await page.addInitScript(() => {
     (window as unknown as { cairnDesktop: object }).cairnDesktop = {};
   });
 }
+
+const sendMenu = (page: Page, command: string) =>
+  page.evaluate((sent) => (window as unknown as { sendMenu: (c: string) => void }).sendMenu(sent), command);
 
 async function openHome(page: Page, url = HOME) {
   await page.goto(url);
@@ -148,8 +199,19 @@ test('settings.open: ⌘, opens Settings in the browser and the sidebar names th
   await expect(page).toHaveURL(/\/app\/settings\//);
 });
 
-test('settings.open: ⌘, opens Settings in the desktop app, also from the composer', async ({ page }) => {
+test('settings.open: in the desktop app the menu bar carries ⌘, and its 设置… opens Settings, also from the composer', async ({ page }) => {
   await asDesktopApp(page);
+  await openHome(page);
+  await composer(page).click();
+  await page.keyboard.press('Meta+Comma');
+  await page.waitForTimeout(200);
+  await expect(settings(page)).toBeHidden();
+  await sendMenu(page, 'settings');
+  await expect(settings(page)).toBeVisible();
+});
+
+test('settings.open: a desktop build without a menu bar opens Settings on ⌘, from the page', async ({ page }) => {
+  await asMenulessDesktopApp(page);
   await openHome(page);
   await composer(page).click();
   await page.keyboard.press('Meta+Comma');
@@ -165,8 +227,26 @@ test('sidebar.toggle: ⌘\\ folds and unfolds the sidebar', async ({ page }) => 
   await expect(sidebar(page)).not.toHaveAttribute('data-collapsed', 'true');
 });
 
-test('task.new: ⌘N in the desktop app starts a task in the Coordinator composer', async ({ page }) => {
+test('task.new: 新建任务 in the desktop menu bar starts a task in the Coordinator composer', async ({ page }) => {
   await asDesktopApp(page);
+  await openHome(page, TASKS);
+  await expect(tasksPanel(page)).toBeVisible();
+  await sendMenu(page, 'new-task');
+  await expect(page).toHaveURL(/\/app\?scenario=01$/);
+  await expect(composer(page)).toBeFocused();
+});
+
+test('search.open: 查找… in the desktop menu bar opens the palette, and a second one keeps it open', async ({ page }) => {
+  await asDesktopApp(page);
+  await openHome(page);
+  await sendMenu(page, 'search');
+  await expect(search(page)).toBeVisible();
+  await sendMenu(page, 'search');
+  await expect(search(page)).toBeVisible();
+});
+
+test('task.new: a desktop build without a menu bar starts a task on ⌘N from the page', async ({ page }) => {
+  await asMenulessDesktopApp(page);
   await openHome(page, TASKS);
   await expect(tasksPanel(page)).toBeVisible();
   await page.keyboard.press('Meta+n');
@@ -174,46 +254,80 @@ test('task.new: ⌘N in the desktop app starts a task in the Coordinator compose
   await expect(composer(page)).toBeFocused();
 });
 
-test('search.open: ⌘F in the desktop app opens the palette, and a second ⌘F keeps it open', async ({ page }) => {
-  await asDesktopApp(page);
+test('search.open: a desktop build without a menu bar opens the palette on ⌘F from the page', async ({ page }) => {
+  await asMenulessDesktopApp(page);
   await openHome(page);
-  await page.keyboard.press('Meta+f');
-  await expect(search(page)).toBeVisible();
   await page.keyboard.press('Meta+f');
   await expect(search(page)).toBeVisible();
 });
 
-test('page.reload: ⌘R in the desktop app reloads the page', async ({ page }) => {
-  await asDesktopApp(page);
+test('page.reload: a desktop build without a menu bar reloads on ⌘R from the page; with one, the page leaves ⌘R to it', async ({ page }) => {
+  await asMenulessDesktopApp(page);
   await openHome(page);
   const reloaded = page.waitForEvent('load', { timeout: 5_000 });
   await page.keyboard.press('Meta+r');
   await reloaded;
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
-});
 
-test('history.back: ⌘[ in the desktop app goes back a page, never out of the app', async ({ page }) => {
   await asDesktopApp(page);
   await openHome(page);
-  await page.keyboard.press('Meta+BracketLeft');
-  await page.waitForTimeout(200);
-  await expect(page).toHaveURL(/\/app\?scenario=01$/);
+  let loads = 0;
+  page.on('load', () => {
+    loads += 1;
+  });
+  await page.keyboard.press('Meta+r');
+  await page.waitForTimeout(500);
+  expect(loads).toBe(0);
+});
+
+test('history.back: a desktop build without a menu bar goes back one page on ⌘[ and ⌘] goes forward again', async ({ page }) => {
+  await asMenulessDesktopApp(page);
+  await openHome(page);
   await page.getByTestId('sidebar-settings').click();
   await expect(settings(page)).toBeVisible();
   await page.keyboard.press('Meta+BracketLeft');
   await expect(settings(page)).toBeHidden();
   await expect(page).toHaveURL(/\/app\?scenario=01$/);
+  await page.keyboard.press('Meta+BracketRight');
+  await expect(settings(page)).toBeVisible();
 });
 
-test('history.forward: ⌘] in the desktop app goes forward again', async ({ page }) => {
+test('history.back: 后退 in the desktop menu bar goes back one page, never out of the app, and the page leaves ⌘[ to it', async ({ page }) => {
+  await asDesktopApp(page);
+  await openHome(page);
+  await sendMenu(page, 'back');
+  await page.waitForTimeout(200);
+  await expect(page).toHaveURL(/\/app\?scenario=01$/);
+  await page.getByTestId('sidebar-settings').click();
+  await expect(settings(page)).toBeVisible();
+  // The menu bar takes ⌘[ before the page; were the page to answer it as well, one press would go back twice.
+  await page.keyboard.press('Meta+BracketLeft');
+  await page.waitForTimeout(200);
+  await expect(settings(page)).toBeVisible();
+  await sendMenu(page, 'back');
+  await expect(settings(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/app\?scenario=01$/);
+});
+
+test('history.forward: 前进 in the desktop menu bar goes forward again', async ({ page }) => {
   await asDesktopApp(page);
   await openHome(page);
   await page.getByTestId('sidebar-settings').click();
   await expect(settings(page)).toBeVisible();
   await page.goBack();
   await expect(settings(page)).toBeHidden();
-  await page.keyboard.press('Meta+BracketRight');
+  await sendMenu(page, 'forward');
   await expect(settings(page)).toBeVisible();
+});
+
+test('host.change: 更换主机… in the desktop menu bar or tray opens the 更换主机 dialog and changes nothing yet', async ({ page }) => {
+  await asDesktopApp(page);
+  await openHome(page);
+  await sendMenu(page, 'change-host');
+  const dialog = page.getByTestId('host-change-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId('host-change-target')).toHaveText([/Mac mini/, /新地址/]);
+  expect(await page.evaluate(() => (window as unknown as { hostCalls: string[] }).hostCalls)).toEqual([]);
 });
 
 test('artifact.zoomIn: ⌘= zooms the open image in', async ({ page }) => {

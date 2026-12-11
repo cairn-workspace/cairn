@@ -33,13 +33,6 @@
       .card.visible {
         display: block;
       }
-      .card-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        margin-bottom: 12px;
-      }
       .card-title {
         font-size: 15px;
         font-weight: 600;
@@ -51,85 +44,10 @@
         margin: 0 0 14px;
         word-break: break-word;
       }
-      .error-inline {
-        display: none;
-        font-size: 12px;
-        color: #f38ba8;
-        background: rgba(243, 139, 168, 0.1);
-        border: 1px solid rgba(243, 139, 168, 0.25);
-        border-radius: 7px;
-        padding: 8px 10px;
-        margin-bottom: 12px;
-        word-break: break-word;
-      }
-      .error-inline.visible {
-        display: block;
-      }
-      .host-list {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        margin-bottom: 16px;
-      }
-      .host-item {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 10px 12px;
-        border-radius: 8px;
-        background: #0d0f12;
-        border: 1px solid #262b35;
-      }
-      .host-meta {
-        min-width: 0;
-        flex: 1;
-      }
-      .host-name-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 13px;
-        font-weight: 500;
-      }
-      .host-url {
-        font-size: 12px;
-        color: #8b93a3;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        margin-top: 2px;
-      }
-      .badge {
-        font-size: 11px;
-        font-weight: 500;
-        padding: 2px 6px;
-        border-radius: 999px;
-        background: rgba(166, 227, 161, 0.14);
-        color: #a6e3a1;
-        border: 1px solid rgba(166, 227, 161, 0.3);
-      }
-      .host-actions {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-shrink: 0;
-      }
-      .section-label {
-        font-size: 12px;
-        font-weight: 500;
-        color: #a6adbb;
-        margin: 0 0 8px;
-      }
       .row {
         display: flex;
         gap: 8px;
         margin-top: 10px;
-      }
-      .stack {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
       }
       input {
         flex: 1;
@@ -150,20 +68,11 @@
         font-size: 13px;
         cursor: pointer;
       }
-      button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
       button.primary {
         background: #e6e8ec;
         color: #0d0f12;
         border-color: #e6e8ec;
         font-weight: 500;
-      }
-      button.danger {
-        color: #f38ba8;
-        border-color: #3d2730;
-        background: #1d1418;
       }
     </style>
   </head>
@@ -183,36 +92,11 @@
       </div>
     </div>
 
-    <div id="switch-box" class="card">
-      <div class="card-header">
-        <p class="card-title">Switch Cairn Host</p>
-        <button id="back-btn">Back</button>
-      </div>
-      <div id="switch-error" class="error-inline"></div>
-      <div id="host-list" class="host-list"></div>
-      <p class="section-label">Connect Remote URL</p>
-      <form id="switch-connect-form" class="stack">
-        <input id="switch-remote-url" type="url" placeholder="https://studio-mac.tail4c2a.ts.net" required />
-        <div class="row" style="margin-top: 0;">
-          <input id="switch-remote-name" type="text" placeholder="Optional name (e.g. gcloud)" />
-          <button id="switch-connect-btn" type="submit" class="primary">Connect</button>
-        </div>
-      </form>
-    </div>
-
     <script>
       const bootEl = document.getElementById('boot');
       const boxEl = document.getElementById('error-box');
       const msgEl = document.getElementById('error-msg');
       const urlEl = document.getElementById('remote-url');
-      const switchBoxEl = document.getElementById('switch-box');
-      const switchErrorEl = document.getElementById('switch-error');
-      const hostListEl = document.getElementById('host-list');
-      const switchUrlEl = document.getElementById('switch-remote-url');
-      const switchNameEl = document.getElementById('switch-remote-name');
-      const switchConnectBtn = document.getElementById('switch-connect-btn');
-
-      const isSwitchMode = () => window.location.hash === '#switch-host';
 
       // A host's address as people read it: its origin, never the page path or pairing link it was saved from.
       function originOf(url) {
@@ -228,116 +112,8 @@
       const withOrigins = (text) =>
         String(text).replace(/https?:\/\/[^\s'"]*[^\s'":,.;)]/g, (url) => originOf(url) ?? url);
 
-      function setSwitchError(msg) {
-        if (!msg) {
-          switchErrorEl.textContent = '';
-          switchErrorEl.classList.remove('visible');
-          return;
-        }
-        switchErrorEl.textContent = withOrigins(msg);
-        switchErrorEl.classList.add('visible');
-      }
-
-      function renderHosts(status) {
-        hostListEl.innerHTML = '';
-        const connections = status?.connections ?? [];
-        for (const conn of connections) {
-          const item = document.createElement('div');
-          item.className = 'host-item';
-
-          const meta = document.createElement('div');
-          meta.className = 'host-meta';
-
-          const nameRow = document.createElement('div');
-          nameRow.className = 'host-name-row';
-          const nameSpan = document.createElement('span');
-          nameSpan.textContent = conn.name;
-          nameRow.appendChild(nameSpan);
-
-          if (conn.id === status?.activeId) {
-            const badge = document.createElement('span');
-            badge.className = 'badge';
-            badge.textContent = 'Active';
-            nameRow.appendChild(badge);
-          }
-          meta.appendChild(nameRow);
-
-          const origin = conn.url ? originOf(conn.url) : null;
-          if (origin) {
-            const urlSpan = document.createElement('div');
-            urlSpan.className = 'host-url';
-            urlSpan.textContent = origin;
-            meta.appendChild(urlSpan);
-          }
-
-          const actions = document.createElement('div');
-          actions.className = 'host-actions';
-
-          const switchBtn = document.createElement('button');
-          switchBtn.textContent = 'Switch';
-          switchBtn.disabled = conn.id === status?.activeId;
-          switchBtn.addEventListener('click', async () => {
-            setSwitchError('');
-            switchBtn.disabled = true;
-            try {
-              await window.cairnDesktop?.host?.switch(conn.id);
-            } catch (err) {
-              setSwitchError(String(err));
-              switchBtn.disabled = false;
-            }
-          });
-          actions.appendChild(switchBtn);
-
-          if (conn.kind === 'remote') {
-            const removeBtn = document.createElement('button');
-            removeBtn.className = 'danger';
-            removeBtn.textContent = 'Remove';
-            removeBtn.addEventListener('click', async () => {
-              setSwitchError('');
-              removeBtn.disabled = true;
-              try {
-                const nextStatus = await window.cairnDesktop?.host?.removeRemote(conn.id);
-                if (nextStatus) renderHosts(nextStatus);
-              } catch (err) {
-                setSwitchError(String(err));
-                removeBtn.disabled = false;
-              }
-            });
-            actions.appendChild(removeBtn);
-          }
-
-          item.appendChild(meta);
-          item.appendChild(actions);
-          hostListEl.appendChild(item);
-        }
-      }
-
-      async function loadSwitchHostPanel() {
-        setSwitchError('');
-        try {
-          const status = await window.cairnDesktop?.host?.status();
-          if (status) renderHosts(status);
-        } catch (err) {
-          setSwitchError(String(err));
-        }
-      }
-
-      function syncRouteMode() {
-        if (isSwitchMode()) {
-          bootEl.style.display = 'none';
-          boxEl.classList.remove('visible');
-          switchBoxEl.classList.add('visible');
-          loadSwitchHostPanel();
-        } else {
-          switchBoxEl.classList.remove('visible');
-          if (!boxEl.classList.contains('visible')) {
-            bootEl.style.display = '';
-          }
-        }
-      }
-
       function showError(payload) {
-        if (isSwitchMode() || !payload || !payload.message) return;
+        if (!payload || !payload.message) return;
         bootEl.style.display = 'none';
         boxEl.classList.add('visible');
         msgEl.textContent = withOrigins(payload.message);
@@ -372,41 +148,6 @@
           showError({ message: String(err) });
         }
       });
-
-      document.getElementById('back-btn').addEventListener('click', async () => {
-        setSwitchError('');
-        try {
-          await window.cairnDesktop?.host?.backToActive();
-        } catch (err) {
-          setSwitchError(String(err));
-        }
-      });
-
-      document.getElementById('switch-connect-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const url = switchUrlEl.value.trim();
-        const name = switchNameEl.value.trim();
-        if (!url || !window.cairnDesktop?.host) return;
-        setSwitchError('');
-        switchConnectBtn.disabled = true;
-        try {
-          const status = await window.cairnDesktop.host.addRemote({ name, url });
-          const normalized = url.replace(/\/+$/, '');
-          const target = status?.connections?.find((c) => c.kind === 'remote' && c.url === normalized);
-          if (target) {
-            await window.cairnDesktop.host.switch(target.id);
-          } else if (status) {
-            renderHosts(status);
-          }
-        } catch (err) {
-          setSwitchError(String(err));
-        } finally {
-          switchConnectBtn.disabled = false;
-        }
-      });
-
-      window.addEventListener('hashchange', syncRouteMode);
-      syncRouteMode();
 
       window.cairnDesktop?.boot?.onError(showError);
       window.cairnDesktop?.boot?.getError().then(showError).catch(() => {});

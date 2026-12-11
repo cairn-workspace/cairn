@@ -231,16 +231,6 @@ fn navigate_main_window(app: &AppHandle, target_url: &str) -> Result<(), String>
         .map_err(|e| format!("Failed to navigate main window: {e}"))
 }
 
-pub fn navigate_to_active_origin(app: &AppHandle) -> Result<(), String> {
-    let origin = {
-        let state = app.state::<SidecarState>();
-        let guard = state.0.lock().expect("sidecar mutex poisoned");
-        guard.origin.clone()
-    };
-    let target = origin.ok_or_else(|| "No active host origin.".to_string())?;
-    navigate_main_window(app, &target)
-}
-
 fn remote_capability_pattern(origin: &Url) -> String {
     let scheme = origin.scheme();
     let host = origin.host_str().unwrap_or_default();

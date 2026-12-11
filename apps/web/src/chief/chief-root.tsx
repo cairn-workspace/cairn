@@ -79,7 +79,8 @@ function useSettingsKey(): void {
   });
 }
 
-// The desktop app's page keys: the browser does these itself, and the Electron app's menu bar carries them.
+// The desktop app's page keys, which a browser keeps for itself; where the shell has a menu bar, its 重新加载, 后退
+// and 前进 run them.
 function useDesktopPageKeys(): void {
   const navigate = useNavigate();
   useKeyCommand('page.reload', () => window.location.reload());

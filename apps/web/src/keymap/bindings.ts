@@ -10,14 +10,20 @@
  *   editable    the key was pressed in a text field
  *   layer       a dialog, menu, listbox or popover is open
  *   desktop     the page runs in the Cairn desktop app
- *   shellMenu   the desktop app's own menu bar carries this key (the Electron app)
  *   fullscreen  an element is in full screen
+ *
+ * `menu` says what a desktop menu bar does with a binding's key: the command it sends the page (the handler then runs
+ * as if the key reached it), or `shell` when the shell does the work itself (reload). In a shell that has a menu bar the
+ * page leaves those keys to it, so each key has one path; a desktop build without one (the Tauri app before 12-11)
+ * still gets them from the page. apps/tauri/src-tauri/src/menu.rs checks that its items carry the keys listed here.
  *
  * Several bindings may share a key (Escape): the handler that registered most recently, and whose `when` holds,
  * takes the key; a handler that returns `false` passes it on. That order holds across the capture and bubble phases.
  */
 
-export type KeyContext = 'editable' | 'layer' | 'desktop' | 'shellMenu' | 'fullscreen';
+import type { DesktopMenuCommand } from '@cairn/shared';
+
+export type KeyContext = 'editable' | 'layer' | 'desktop' | 'fullscreen';
 export type WhenClause = KeyContext | `!${KeyContext}`;
 
 export interface KeyBinding {
@@ -35,11 +41,13 @@ export interface KeyBinding {
   readonly capture?: boolean;
   /** Source string (`t()`) naming the command in the shortcuts list; bindings without one are contextual. */
   readonly title?: string;
+  /** What a desktop menu bar does with this key: the command it sends, or `shell` when it does the work itself. */
+  readonly menu?: DesktopMenuCommand | 'shell';
 }
 
-// The desktop app's chords: the browser keeps these for itself (new window, find in page, reload, history), so
-// they bind only inside the desktop app, and only where its own menu bar does not already carry them.
-const DESKTOP_ONLY: readonly WhenClause[] = ['desktop', '!shellMenu'];
+// The desktop app's commands: the browser keeps their keys for itself (new window, find in page, reload, history), so
+// they exist only in the desktop app.
+const DESKTOP: readonly WhenClause[] = ['desktop'];
 const VIEWER: readonly WhenClause[] = ['!editable', '!layer'];
 // Escape on the page itself: a field, an open layer or full screen takes it first.
 const PAGE_ESCAPE = { keys: ['Escape'], when: [...VIEWER, '!fullscreen'], capture: true } as const;
@@ -47,13 +55,14 @@ const PAGE_ESCAPE = { keys: ['Escape'], when: [...VIEWER, '!fullscreen'], captur
 export const KEYMAP = {
   'search.toggle': { keys: ['Mod+K'], when: [], title: '全局搜索与命令面板' },
   'coordinator.open': { keys: ['Mod+J'], when: ['!editable'], title: '聚焦当前对话输入框' },
-  'settings.open': { keys: ['Mod+,'], when: ['!shellMenu'], title: '打开设置' },
+  'settings.open': { keys: ['Mod+,'], when: [], menu: 'settings', title: '打开设置' },
   'sidebar.toggle': { keys: ['Mod+\\'], when: [], title: '收起或展开侧边栏' },
-  'task.new': { keys: ['Mod+N'], when: DESKTOP_ONLY, title: '新建任务' },
-  'search.open': { keys: ['Mod+F'], when: DESKTOP_ONLY },
-  'page.reload': { keys: ['Mod+R'], when: DESKTOP_ONLY },
-  'history.back': { keys: ['Mod+['], when: DESKTOP_ONLY },
-  'history.forward': { keys: ['Mod+]'], when: DESKTOP_ONLY },
+  'task.new': { keys: ['Mod+N'], when: DESKTOP, menu: 'new-task', title: '新建任务' },
+  'search.open': { keys: ['Mod+F'], when: DESKTOP, menu: 'search' },
+  'page.reload': { keys: ['Mod+R'], when: DESKTOP, menu: 'shell' },
+  'history.back': { keys: ['Mod+['], when: DESKTOP, menu: 'back' },
+  'history.forward': { keys: ['Mod+]'], when: DESKTOP, menu: 'forward' },
+  'host.change': { keys: [], when: DESKTOP, menu: 'change-host' },
   'artifact.zoomIn': { keys: ['Mod+=', 'Mod++'], when: VIEWER, repeat: true },
   'artifact.zoomOut': { keys: ['Mod+-', 'Mod+_'], when: VIEWER, repeat: true },
   'artifact.zoomFit': { keys: ['Mod+0'], when: VIEWER },

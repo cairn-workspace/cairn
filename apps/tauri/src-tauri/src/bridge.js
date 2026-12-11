@@ -48,7 +48,10 @@
       },
       isFullScreen: async () =>
         (await tauri()?.window?.getCurrentWindow()?.isFullscreen()) ?? false,
-      setLocale: () => {},
+      // The menu bar and the tray speak the page's language.
+      setLocale: (locale) => {
+        invoke('set_app_locale', { locale }).catch(() => {});
+      },
       onFullScreenChange: () => () => {},
     },
     windowControls: {
@@ -58,6 +61,10 @@
     },
     navigate: {
       subscribe: (listener) => listen('cairn:navigate', listener),
+    },
+    // The menu bar and the tray send the page's commands (settings, new-task, search, back, forward, change-host).
+    menu: {
+      subscribe: (listener) => listen('cairn:menu', listener),
     },
     notify: {
       show: (payload) => {
@@ -97,7 +104,6 @@
       switch: (id) => invoke('host_switch', { id }),
       setResident: (enabled) => invoke('host_set_resident', { enabled }),
       relaunch: () => invoke('relaunch_app'),
-      backToActive: () => invoke('navigate_active_host'),
     },
     update: {
       state: () => invoke('get_update_state'),

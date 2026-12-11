@@ -31,8 +31,7 @@ import { Input } from '../components/ui/input.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import type { KeyCommandId } from '../keymap/bindings.js';
-import { keyLabel, useKeyCommand } from '../keymap/keymap.js';
+import { type KeyedCommandId, keyLabel, useKeyCommand } from '../keymap/keymap.js';
 import { PHASE_STATUS, PHASE_UI } from '../phase.js';
 import { searchTodosLocally } from '../search/local-search.js';
 import { ChipProblems, QueryChip, SyntaxHelp } from '../search/query-chip.js';
@@ -58,7 +57,7 @@ const NAV_ROWS: Array<{
   label: string;
   Icon: (props: { className?: string }) => ReactNode;
   href: string;
-  command?: KeyCommandId;
+  command?: KeyedCommandId;
 }> = [
   { label: 'Coordinator', Icon: CoordinatorNavIcon, href: '/app', command: 'coordinator.open' },
   { label: '记忆与规则', Icon: BookOpen, href: '/app?memories=1' },

@@ -59,8 +59,6 @@ function contextHolds(key: KeyContext, event: KeyboardEvent): boolean {
       return hasBlockingLayer();
     case 'desktop':
       return isDesktopShell();
-    case 'shellMenu':
-      return shellMenu() !== undefined;
     case 'fullscreen':
       return document.fullscreenElement !== null;
   }
@@ -83,11 +81,14 @@ function dispatch(event: KeyboardEvent, capturing: boolean): void {
   // An IME keystroke reaches only the typing binding, which moves the composition into the field it focuses.
   const ime = event.isComposing || event.keyCode === 229;
   const onApple = apple();
+  const menuBar = shellMenu() !== undefined;
   for (const registration of [...stack]) {
     const binding: KeyBinding = KEYMAP[registration.id];
     if (ime && !binding.keys.includes('Printable')) continue;
     if (event.repeat && binding.repeat !== true) continue;
     if (!binding.keys.some((spec) => chordMatches(spec, event, onApple))) continue;
+    // The shell's menu bar carries this key and sends the command (or does the work) itself.
+    if (binding.menu !== undefined && menuBar) continue;
     if (!whenHolds(registration.id, event)) continue;
     // The newest binding that wants the key decides the phase: a bubbling one is left for the bubble phase,
     // and a capturing one has already had its turn there.
@@ -108,12 +109,6 @@ export function runKeyCommand(id: KeyCommandId): boolean {
   return registration.run.current(null) !== false;
 }
 
-const MENU_COMMANDS: Record<DesktopMenuCommand, KeyCommandId> = {
-  settings: 'settings.open',
-  'new-task': 'task.new',
-  search: 'search.open',
-};
-
 let installed = false;
 
 function install(): void {
@@ -122,7 +117,8 @@ function install(): void {
   window.addEventListener('keydown', (event) => dispatch(event, true), true);
   window.addEventListener('keydown', (event) => dispatch(event, false));
   shellMenu()?.subscribe((command) => {
-    runKeyCommand(MENU_COMMANDS[command]);
+    const id = KEY_COMMAND_IDS.find((each) => (KEYMAP[each] as KeyBinding).menu === command);
+    if (id !== undefined) runKeyCommand(id);
   });
 }
 
@@ -145,22 +141,27 @@ export function useKeyCommand(id: KeyCommandId, handler: KeyHandler, enabled = t
   }, [id, enabled]);
 }
 
+/** Commands that have a key; a command only a menu sends (`host.change`) has no key to show. */
+export type KeyedCommandId = {
+  [K in KeyCommandId]: (typeof KEYMAP)[K]['keys'] extends readonly [] ? never : K;
+}[KeyCommandId];
+
 /** The key a control shows for a command: `⌘K` on a Mac, `Ctrl+K` elsewhere. */
-export function keyLabel(id: KeyCommandId): string {
+export function keyLabel(id: KeyedCommandId): string {
   return chordLabel(KEYMAP[id].keys[0], apple());
 }
 
 /** The command's key for `aria-keyshortcuts`. */
-export function keyAria(id: KeyCommandId): string {
+export function keyAria(id: KeyedCommandId): string {
   return chordAria(KEYMAP[id].keys[0], apple());
 }
 
 /** The named commands this window answers, for the shortcuts list: desktop-only keys appear only in the desktop app. */
-export function listedKeyCommands(): { id: KeyCommandId; title: string }[] {
+export function listedKeyCommands(): { id: KeyedCommandId; title: string }[] {
   return KEY_COMMAND_IDS.flatMap((id) => {
     const binding: KeyBinding = KEYMAP[id];
-    if (binding.title === undefined) return [];
+    if (binding.title === undefined || binding.keys.length === 0) return [];
     if (binding.when.includes('desktop') && !isDesktopShell()) return [];
-    return [{ id, title: binding.title }];
+    return [{ id: id as KeyedCommandId, title: binding.title }];
   });
 }

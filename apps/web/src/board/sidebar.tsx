@@ -70,8 +70,7 @@ import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import { writeSidebarProjectOrder } from '../fixtures/project-archive-edits.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
-import type { KeyCommandId } from '../keymap/bindings.js';
-import { keyAria, keyLabel } from '../keymap/keymap.js';
+import { type KeyedCommandId, keyAria, keyLabel } from '../keymap/keymap.js';
 import {
   prefetchNewProjectRoute,
   prefetchProjectChannel,
@@ -528,7 +527,7 @@ function FooterIcon({
   to: To;
   testId?: string;
   onIntent?: () => void;
-  command?: KeyCommandId;
+  command?: KeyedCommandId;
   children: ReactNode;
 }) {
   return (

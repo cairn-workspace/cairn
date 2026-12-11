@@ -8,7 +8,7 @@ commands.allow = [
   "host_switch",
   "host_set_resident",
   "relaunch_app",
-  "navigate_active_host",
+  "set_app_locale",
   "toggle_keep_awake",
   "get_presence_state",
   "get_update_state",
