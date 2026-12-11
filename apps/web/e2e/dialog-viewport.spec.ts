@@ -495,25 +495,27 @@ test('machine: CLI tab approve link stays in the viewport', async ({ page }) => 
   await expect(browserLink).toBeInViewport();
 });
 
-test('schedules `新建定时` editor (900×420): capped to the viewport, its body scrolls inside to reach `取消`/save (#1037)', async ({
+test('schedules `新建定时` dialog (900×420): capped to the viewport, its body scrolls inside and `取消`/save stay pinned (#1037)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 900, height: 420 });
   await page.goto('/app?scenario=home-c&pane=tasks&tab=scheduled');
   await page.getByTestId('schedule-new').click();
-  const popover = page.getByTestId('schedule-popover');
-  await expect(popover).toBeVisible();
-  await popover.getByRole('radio', { name: '单次' }).click();
-  const box = await popover.boundingBox();
+  const dialog = page.getByRole('dialog', { name: '新建定时' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('combobox', { name: '频率' }).click();
+  await page.getByRole('option', { name: '单次', exact: true }).click();
+  const box = await dialog.boundingBox();
   expect(box).not.toBeNull();
   if (box == null) return;
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(420.5);
-  const body = popover.locator('.overflow-y-auto').first();
-  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-  await body.evaluate((el) => {
+  await expectBodyOverflows(dialog);
+  await expect(dialog.getByRole('button', { name: '保存' })).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeInViewport();
+  await dialog.getByTestId('dialog-body').evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
-  await expect(popover.getByRole('button', { name: '保存' })).toBeInViewport();
-  await expect(popover.getByRole('button', { name: '取消' })).toBeInViewport();
+  await expect(dialog.getByRole('textbox', { name: '预检命令' })).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: '保存' })).toBeInViewport();
 });

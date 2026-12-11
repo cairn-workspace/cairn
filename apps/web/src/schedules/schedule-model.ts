@@ -46,6 +46,11 @@ function clockParts(at: number, tz: string) {
   };
 }
 
+/** Today's calendar date (`YYYY-MM-DD`) on the schedule's wall clock. */
+export function scheduleToday(now: number, tz: string): string {
+  return clockParts(now, tz).date;
+}
+
 export function scheduleTime(
   date: string,
   hour: string,

@@ -80,7 +80,7 @@ export const PAGES: AuditPage[] = [
     name: 'schedules form',
     url: '/app?scenario=r3-93&pane=tasks&tab=scheduled',
     open: (page) => page.locator('[data-slot="schedule-row"]').first().click(),
-    ready: (p) => p.getByTestId('schedule-popover'),
+    ready: (p) => p.locator('[data-slot="dialog-content"]'),
   },
   {
     name: 'project settings',

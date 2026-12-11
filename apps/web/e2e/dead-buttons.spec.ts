@@ -18,24 +18,25 @@ test('the empty schedules tab has no docs button; its `新建定时` really open
   const emptyNew = page.getByTestId('schedule-new');
   await expect(emptyNew).toHaveText('新建定时');
   await emptyNew.click();
-  const popover = page.getByTestId('schedule-popover');
-  await expect(popover).toContainText('新建定时');
+  const popover = page.getByRole('dialog', { name: '新建定时' });
+  await expect(popover).toBeVisible();
   await expect(popover).toContainText('这里暂无可以定时的任务');
   await popover.getByRole('button', { name: '取消' }).click();
   await expect(popover).toBeHidden();
 });
 
-test('schedules fixture face: the new schedule editor frequency radios respond and Save closes it (#1037)', async ({
+test('schedules fixture face: the new schedule editor frequency list responds and Save closes it (#1037)', async ({
   page,
 }) => {
   await page.goto(SCHEDULES);
   await page.getByTestId('schedule-new').click();
-  const popover = page.getByTestId('schedule-popover');
+  const popover = page.getByRole('dialog', { name: '新建定时' });
   await expect(popover).toBeVisible();
 
-  await popover.getByRole('radio', { name: '每周' }).click();
-  await expect(popover.getByRole('radio', { checked: true })).toHaveText('每周');
-  await expect(popover.getByLabel('从哪天开始每周重复')).toBeVisible();
+  await popover.getByRole('combobox', { name: '频率' }).click();
+  await page.getByRole('option', { name: '每周', exact: true }).click();
+  await expect(popover.getByRole('combobox', { name: '频率' })).toContainText('每周');
+  await expect(popover.getByRole('button', { name: /^开始日期/ })).toBeVisible();
   const save = popover.getByRole('button', { name: '保存' });
   await expect(save).toBeEnabled();
   await save.click();

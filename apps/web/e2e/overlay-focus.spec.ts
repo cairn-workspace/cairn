@@ -32,7 +32,7 @@ test.describe('#15 focus ring incorporated', () => {
     await page.goto(SCHED);
     const pageNew = page.getByTestId('schedule-new');
     await pageNew.click();
-    const popover = page.getByTestId('schedule-popover');
+    const popover = page.getByRole('dialog', { name: '新建定时' });
     await expect(popover).toBeVisible();
     await pressAndExpect(page, 'Escape', popover, 'hidden');
     await expect(pageNew).toBeFocused();
@@ -67,8 +67,8 @@ test.describe('#15 focus ring incorporated', () => {
   });
 });
 
-test.describe('#10 the schedule popover closes from outside clicks and `取消`', () => {
-  const popover = (page: Page) => page.getByTestId('schedule-popover');
+test.describe('#10 the schedule dialog closes from outside clicks and `取消`', () => {
+  const popover = (page: Page) => page.getByRole('dialog', { name: '新建定时' });
   const openNew = async (page: Page) => {
     await page.goto(SCHED);
     await page.getByTestId('schedule-new').click();

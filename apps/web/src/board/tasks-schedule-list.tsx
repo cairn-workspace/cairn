@@ -1,5 +1,5 @@
 import { ChevronRight, Clock, Plus } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useSchedules } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -15,12 +15,12 @@ import {
   scheduleSummary,
   scheduleUnnamedCron,
 } from '../pages/schedule-summary.js';
-import { scheduleEnded, schedulePauseReason, scheduleTitle } from '../schedules/schedule-model.js';
 import {
   type ScheduleCandidate,
-  SchedulePopover,
+  ScheduleDialog,
   WebhookUrlRevealDialog,
-} from '../schedules/schedule-popover.js';
+} from '../schedules/schedule-dialog.js';
+import { scheduleEnded, schedulePauseReason, scheduleTitle } from '../schedules/schedule-model.js';
 import { TasksEmpty } from './tasks-empty.js';
 import { ScheduleRowMenu } from './tasks-schedule-menu.js';
 
@@ -47,11 +47,16 @@ export function TasksScheduleList({
   const [searchParams] = useSearchParams();
   const { live } = useLiveData();
   const query = useSchedules(live);
+  // The record the edit dialog shows stays set while the dialog closes, so its exit keeps its own title.
   const [editing, setEditing] = useState<ScheduleRecord | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [endedOpen, setEndedOpen] = useState(false);
   const [revealedWebhookUrl, setRevealedWebhookUrl] = useState<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const openEditor = (schedule: ScheduleRecord) => {
+    setEditing(schedule);
+    setEditOpen(true);
+  };
   const fixture = resolveScenario(searchParams);
   const listed = withoutClosed(
     live ? (query.data ?? []) : withCreatedSchedules(fixture.schedules ?? []),
@@ -59,41 +64,35 @@ export function TasksScheduleList({
   const scheduled = new Set(
     listed.map((row) => row.todoId).filter((id): id is string => id !== null),
   );
-  const editingDeleted = editing !== null && !listed.some((row) => row.id === editing.id);
+  const editingDeleted =
+    editOpen && editing !== null && !listed.some((row) => row.id === editing.id);
   const rows = (editingDeleted ? [...listed, editing] : listed).sort(byNextRun);
   const free = candidates.filter((candidate) => !scheduled.has(candidate.id));
   const current = rows.filter((row) => !scheduleEnded(row));
   const ended = rows.filter(scheduleEnded);
-  const newSchedule = (empty: boolean) => (
-    <SchedulePopover
-      schedule={null}
-      candidates={free}
-      candidatesQuery={candidatesQuery}
-      anchor={empty ? undefined : listRef}
-      now={now}
-      open={creating}
-      onOpenChange={setCreating}
-      onWebhookUrl={setRevealedWebhookUrl}
-      trigger={
-        empty ? (
-          <Button variant="secondary" size="sm" data-testid="schedule-new" />
-        ) : (
-          <Button
-            variant="ghost"
-            data-testid="schedule-new"
-            className="h-auto w-full justify-start gap-4 rounded-(--radius-tile) py-2 pl-2.5 text-left font-normal text-content-secondary"
-          />
-        )
-      }
-    >
-      {empty ? null : (
+  const newSchedule = (empty: boolean) =>
+    empty ? (
+      <Button
+        variant="secondary"
+        size="sm"
+        data-testid="schedule-new"
+        onClick={() => setCreating(true)}
+      >
+        {t('新建定时')}
+      </Button>
+    ) : (
+      <Button
+        variant="ghost"
+        data-testid="schedule-new"
+        className="h-auto w-full justify-start gap-4 rounded-(--radius-tile) py-2 pl-2.5 text-left font-normal text-content-secondary"
+        onClick={() => setCreating(true)}
+      >
         <span className={ROW_ICON}>
           <Plus aria-hidden className="size-4 text-content-secondary" strokeWidth={1.75} />
         </span>
-      )}
-      {t('新建定时')}
-    </SchedulePopover>
-  );
+        {t('新建定时')}
+      </Button>
+    );
   const row = (schedule: ScheduleRecord) => {
     const deletedHere = editingDeleted && editing.id === schedule.id;
     const reason = schedule.enabled === false ? (schedule.pausedReason ?? null) : null;
@@ -129,21 +128,11 @@ export function TasksScheduleList({
         data-slot="schedule-row-frame"
         className="group/task relative rounded-(--radius-tile) hover:bg-(--menu-hover) has-aria-expanded:bg-(--menu-hover)"
       >
-        <SchedulePopover
-          schedule={schedule}
-          deleted={deletedHere}
-          anchor={listRef}
-          now={now}
-          open={editing?.id === schedule.id}
-          onOpenChange={(open) => setEditing(open ? schedule : null)}
-          onWebhookUrl={setRevealedWebhookUrl}
-          trigger={
-            <Button
-              variant="ghost"
-              data-slot="schedule-row"
-              className="h-auto w-full items-center justify-start gap-4 rounded-(--radius-tile) py-2 pr-11 pl-2.5 text-left font-normal whitespace-normal hover:bg-transparent pointer-coarse:pr-12 dark:hover:bg-transparent"
-            />
-          }
+        <Button
+          variant="ghost"
+          data-slot="schedule-row"
+          className="h-auto w-full items-center justify-start gap-4 rounded-(--radius-tile) py-2 pr-11 pl-2.5 text-left font-normal whitespace-normal hover:bg-transparent pointer-coarse:pr-12 dark:hover:bg-transparent"
+          onClick={() => openEditor(schedule)}
         >
           <span className={ROW_ICON}>
             <Clock aria-hidden className="size-4 text-content-secondary" strokeWidth={1.75} />
@@ -159,13 +148,13 @@ export function TasksScheduleList({
               {status}
             </span>
           </span>
-        </SchedulePopover>
+        </Button>
         {!deletedHere && (
           <div
             data-slot="schedule-row-menu"
             className="absolute top-1/2 right-2 -translate-y-1/2 opacity-0 group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:right-0 pointer-coarse:opacity-100"
           >
-            <ScheduleRowMenu schedule={schedule} now={now} onEdit={() => setEditing(schedule)} />
+            <ScheduleRowMenu schedule={schedule} now={now} onEdit={() => openEditor(schedule)} />
           </div>
         )}
       </div>
@@ -180,7 +169,7 @@ export function TasksScheduleList({
         errorTitle={t('定时未能加载')}
         empty={<TasksEmpty title={t('暂无定时任务')} action={newSchedule(true)} />}
       >
-        <div ref={listRef} className="flex flex-col">
+        <div className="flex flex-col">
           <section
             data-testid="tasks-section"
             data-section="scheduled"
@@ -213,6 +202,23 @@ export function TasksScheduleList({
           )}
         </div>
       </QueryBoundary>
+      <ScheduleDialog
+        schedule={null}
+        candidates={free}
+        candidatesQuery={candidatesQuery}
+        now={now}
+        open={creating}
+        onOpenChange={setCreating}
+        onWebhookUrl={setRevealedWebhookUrl}
+      />
+      <ScheduleDialog
+        schedule={editing}
+        deleted={editingDeleted}
+        now={now}
+        open={editOpen && editing !== null}
+        onOpenChange={setEditOpen}
+        onWebhookUrl={setRevealedWebhookUrl}
+      />
       <WebhookUrlRevealDialog
         webhookUrl={revealedWebhookUrl}
         onDone={() => setRevealedWebhookUrl(null)}

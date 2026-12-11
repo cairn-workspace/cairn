@@ -32,6 +32,10 @@ export const FIELD_SHOWN =
 export const FIELD_INPUT =
   'h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground outline-hidden placeholder:text-content-secondary';
 
+// A picker's trigger reads as a Select trigger (data-slot="select-trigger" picks up the same face in styles/app.css).
+export const PICKER_TRIGGER_CLS =
+  "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border-strong bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-(--field-fill) dark:hover:bg-(--field-hover) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+
 const COARSE_SHOWN =
   'pointer-coarse:mb-1 pointer-coarse:flex pointer-coarse:h-11 pointer-coarse:flex-none pointer-coarse:items-center pointer-coarse:gap-2 pointer-coarse:rounded-(--radius-button) pointer-coarse:bg-search-field pointer-coarse:pr-3 pointer-coarse:pl-2.5 pointer-coarse:text-content-secondary';
 
@@ -190,12 +194,7 @@ export function FilterPicker({
         aria-label={label}
         {...(trigger === undefined ? {} : { render: trigger })}
         className={
-          trigger === undefined
-            ? cn(
-                "flex h-8 w-fit min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border-strong bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none aria-expanded:bg-muted focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 dark:bg-(--field-fill) dark:hover:bg-(--field-hover) [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-                triggerClassName,
-              )
-            : triggerClassName
+          trigger === undefined ? cn(PICKER_TRIGGER_CLS, triggerClassName) : triggerClassName
         }
       >
         {trigger === undefined ? (

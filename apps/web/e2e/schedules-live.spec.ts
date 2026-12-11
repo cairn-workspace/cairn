@@ -20,8 +20,8 @@ test('live face: saving a new schedule from the panel fires POST /api/schedules 
   const panel = page.getByRole('complementary', { name: '定时' });
   await expect(panel.getByTestId('tasks-empty')).toBeVisible();
   await panel.getByTestId('schedule-new').click();
-  const popover = page.getByTestId('schedule-popover');
-  await expect(popover).toContainText('新建定时');
+  const popover = page.getByRole('dialog', { name: '新建定时' });
+  await expect(popover).toBeVisible();
 
   const taskValue = popover.getByRole('combobox', { name: '任务' });
   await expect(taskValue).toContainText(LONG_TITLE);
@@ -29,9 +29,10 @@ test('live face: saving a new schedule from the panel fires POST /api/schedules 
     await taskValue.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
     'long unbreakable title overflows the task select',
   ).toBe(true);
-  await expect(popover).toHaveCSS('width', '320px');
+  await expect(popover).toHaveCSS('width', '480px');
 
-  await popover.getByRole('radio', { name: '单次' }).click();
+  await popover.getByRole('combobox', { name: '频率' }).click();
+  await page.getByRole('option', { name: '单次', exact: true }).click();
   await popover.getByRole('combobox', { name: '时' }).click();
   await page.getByRole('listbox').getByRole('option', { name: '10', exact: true }).click();
   await popover.getByRole('button', { name: '保存' }).click();
@@ -71,7 +72,7 @@ test('a new schedule opened before the task list arrives shows it loading, then 
   await page.getByTestId('drawer-tab-advanced').click();
   await page.getByTestId('advanced-row-schedules').click();
   await page.getByRole('complementary', { name: '定时' }).getByTestId('schedule-new').click();
-  const popover = page.getByTestId('schedule-popover');
+  const popover = page.getByRole('dialog', { name: '新建定时' });
   await expect(popover.getByTestId('query-loading')).toBeVisible();
   await expect(popover).not.toContainText('这里暂无可以定时的任务');
 
@@ -98,8 +99,8 @@ test.describe('in a zone other than the server', () => {
 
     await page.goto('/app?pane=tasks&tab=scheduled');
     await page.getByRole('complementary', { name: '定时' }).getByTestId('schedule-new').click();
-    const popover = page.getByTestId('schedule-popover');
-    await expect(popover.getByRole('radio', { name: '每天' })).toHaveAttribute('aria-checked', 'true');
+    const popover = page.getByRole('dialog', { name: '新建定时' });
+    await expect(popover.getByRole('combobox', { name: '频率' })).toContainText('每天');
     await popover.getByRole('button', { name: '保存' }).click();
 
     await expect.poll(() => posts.length).toBe(1);

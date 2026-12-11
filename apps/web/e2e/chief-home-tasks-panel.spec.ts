@@ -181,18 +181,16 @@ test('the Up next and Done folds list their own entries, and Schedules list unde
   await expect(schedulesPanel(page)).not.toContainText('管理定时');
 });
 
-test('a schedule row opens a small editor next to it, not a dialog', async ({ page }) => {
+test('a schedule row opens its editor as an M dialog titled with the task', async ({ page }) => {
   await openSchedules(page);
   const row = schedulesPanel(page).locator('[data-slot="schedule-row"]').first();
   const title = (await row.locator('span.truncate').first().textContent()) ?? '';
   await row.click();
-  const editor = page.getByTestId('schedule-popover');
+  const editor = page.getByRole('dialog', { name: title });
   await expect(editor).toBeVisible();
-  await expect(editor).toContainText(title);
-  await expect(editor.getByTestId('schedule-popover-runs')).toContainText('下次运行');
+  await expect(editor.getByTestId('schedule-dialog-runs')).toContainText('下次运行');
   await expect(editor.getByRole('button', { name: '保存' })).toBeVisible();
-  await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0);
-  await expect(editor).toHaveCSS('width', '320px');
+  await expect(editor).toHaveCSS('width', '480px');
   await page.keyboard.press('Escape');
   await expect(editor).toHaveCount(0);
 });
@@ -272,13 +270,13 @@ test('a scheduled row menu offers run, pause and delete; delete asks first', asy
   await expect(page.getByRole('alertdialog')).toBeVisible();
 });
 
-test('Edit in the scheduled row menu opens the small editor', async ({ page }) => {
+test('Edit in the scheduled row menu opens the schedule dialog', async ({ page }) => {
   await openSchedules(page);
   const row = schedulesPanel(page).locator('[data-slot="schedule-row-frame"]').first();
   await row.hover();
   await row.getByTestId('schedule-row-menu-button').click();
   await page.getByRole('menuitem', { name: /编辑/ }).click();
-  await expect(page.getByTestId('schedule-popover')).toBeVisible();
+  await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible();
 });
 
 test('the task row menu groups open, move, mark done and rename above a divider, then archive and delete', async ({
@@ -434,7 +432,7 @@ test('an empty section says so in one quiet line with no action, and an empty sc
   await expect(empty).toContainText('暂无定时任务');
   await expect(empty).not.toContainText('也可以告诉 Coordinator');
   await empty.getByRole('button', { name: '新建定时' }).click();
-  await expect(page.getByTestId('schedule-popover')).toContainText('新建定时');
+  await expect(page.getByRole('dialog', { name: '新建定时' })).toBeVisible();
 });
 
 const queued = taskEntry({
@@ -802,7 +800,7 @@ test('Made lists finished documents with the opening line of each report and lea
   await expect(madePanel(page).getByTestId('made-card')).toContainText('Research export formats');
 });
 
-test('the scheduled tab opens from the URL, creates and edits schedules in the small editor, and folds ended ones', async ({
+test('the scheduled tab opens from the URL, creates and edits schedules in the dialog, and folds ended ones', async ({
   page,
 }) => {
   const free = taskEntry({ id: 'todo-2', title: 'Weekly dependency sweep', phase: 'todo', seqNum: 12, section: 'up_next' });
@@ -836,8 +834,8 @@ test('the scheduled tab opens from the URL, creates and edits schedules in the s
   await expect(schedulesPanel(page).getByText('Task archived')).toHaveCount(0);
 
   await schedulesPanel(page).getByTestId('schedule-new').click();
-  const editor = page.getByTestId('schedule-popover');
-  await expect(editor).toContainText('新建定时');
+  const editor = page.locator('[data-slot="dialog-content"]');
+  await expect(editor.getByRole('heading', { name: '新建定时' })).toBeVisible();
   await expect(editor.getByRole('combobox', { name: '任务' })).toContainText('Weekly dependency sweep');
   await editor.getByRole('button', { name: '保存' }).click();
   await expect(editor).toHaveCount(0);
@@ -853,10 +851,11 @@ test('the scheduled tab opens from the URL, creates and edits schedules in the s
 test('the schedule editor keeps Save off while a custom cron has the wrong number of fields', async ({ page }) => {
   await openSchedules(page);
   await schedulesPanel(page).locator('[data-slot="schedule-row"]').first().click();
-  const editor = page.getByTestId('schedule-popover');
+  const editor = page.locator('[data-slot="dialog-content"]');
   const save = editor.getByRole('button', { name: '保存' });
   await expect(save).toBeEnabled();
-  await editor.getByRole('radio', { name: '自定义' }).click();
+  await editor.getByRole('combobox', { name: '频率' }).click();
+  await page.getByRole('option', { name: '自定义 Cron', exact: true }).click();
   const cron = editor.getByRole('textbox', { name: 'Cron 表达式' });
   await cron.fill('0 9 * *');
   await expect(editor.getByText('Cron 需要 5 段：分 时 日 月 周。')).toBeVisible();
@@ -882,8 +881,8 @@ test('a schedule deleted while its editor is open says so and cannot be saved', 
   });
   await page.goto('/app?pane=tasks&tab=scheduled');
   await schedulesPanel(page).locator('[data-slot="schedule-row"]').first().click();
-  const editor = page.getByTestId('schedule-popover');
-  await expect(editor).toContainText('Nightly release checks');
+  const editor = page.getByRole('dialog', { name: 'Nightly release checks' });
+  await expect(editor).toBeVisible();
   await expect(editor.getByRole('button', { name: '保存' })).toBeEnabled();
   rows = [];
   await page.waitForFunction(() => window.__es.some((entry) => entry.url.includes('/api/teams/t1/stream')));
@@ -892,10 +891,10 @@ test('a schedule deleted while its editor is open says so and cannot be saved', 
     if (stream === undefined) throw new Error('team stream did not connect');
     stream.emit(frame);
   }, todoDocEventSchema.parse({ type: 'todo', v: 2, doc: taskEntry({ ...embed, v: 2 }) }));
-  await expect(editor.getByRole('status')).toHaveText('这条定时已被删除');
+  await expect(editor.getByTestId('dialog-foot').getByRole('status')).toHaveText('这条定时已被删除');
   await expect(editor.getByRole('button', { name: '保存' })).toHaveCount(0);
   expect(posted).toHaveLength(0);
-  await editor.getByRole('button', { name: '关闭' }).click();
+  await editor.getByTestId('dialog-foot').getByRole('button', { name: '关闭' }).click();
   await expect(editor).toHaveCount(0);
   await expect(schedulesPanel(page).locator('[data-slot="schedule-row"]')).toHaveCount(0);
 });

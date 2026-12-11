@@ -16,6 +16,8 @@ const STATUS_LINES: Record<string, string[]> = {
     '先给 Coordinator 选模型',
   ],
   'routes/account-page.tsx': ['1 status lines', '浏览器已拒绝通知权限，需到站点设置重新允许'],
+  // The schedule time row names the zone its clock reads in (中国标准时间); the webhook row shows the saved address, masked.
+  'schedules/schedule-fields.tsx': ['2 status lines'],
 };
 
 function sourceFiles(dir: string): string[] {

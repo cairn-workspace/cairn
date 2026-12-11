@@ -64,7 +64,12 @@ async function setup(page: Page, patch: Partial<ProbeSchedule> = {}) {
 
 // Schedules live on the drawer's Advanced tab (S7); the old tab link opens Advanced → Schedules once.
 const SCHEDULES = '/app?pane=tasks&tab=scheduled';
-const editor = (page: Page) => page.getByTestId('schedule-popover');
+// New and edit both open the M dialog (owner pick 12-11); the date calendar is a popover, so match the dialog layer.
+const editor = (page: Page) => page.locator('[data-slot="dialog-content"]');
+async function pickFrequency(page: Page, label: string) {
+  await editor(page).getByRole('combobox', { name: 'Frequency', exact: true }).click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Schedules', exact: true });
 const details = (page: Page) => page.getByRole('complementary', { name: 'Tasks', exact: true });
 const scheduleRow = (page: Page) =>
@@ -108,13 +113,13 @@ test('a schedule row opens the editor with its runs, saved prompt and a link to 
   await setup(page);
   await open(page);
   const popover = editor(page);
-  await expect(popover.getByTestId('schedule-popover-runs')).toContainText('Next run');
-  await expect(popover.getByTestId('schedule-popover-runs')).toContainText('Last run');
+  await expect(popover.getByTestId('schedule-dialog-runs')).toContainText('Next run');
+  await expect(popover.getByTestId('schedule-dialog-runs')).toContainText('Last run');
   await expect(popover.getByRole('textbox', { name: 'Saved prompt' })).toHaveValue(INITIAL.prompt);
-  await expect(popover.getByRole('radio', { name: 'Daily', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(popover.getByRole('combobox', { name: 'Frequency', exact: true })).toContainText('Daily');
   await expect(popover.getByTitle('Asia/Shanghai')).toHaveText('China Standard Time');
   await scheduleShot(page, 'schedule-editor-desktop.png');
-  await expect(popover).toContainText('Runs on the hour may start a few minutes late.');
+  await expect(popover.getByRole('button', { name: 'Runs on the hour may start a few minutes late.' })).toBeVisible();
   await popover.getByRole('link', { name: 'Open task', exact: true }).click();
   await expect(page).toHaveURL(/thread=todo-1/);
 });
@@ -187,7 +192,7 @@ test('Details lists no schedules; Advanced → Schedules lists them, and the row
   await frame.hover();
   await frame.getByTestId('schedule-row-menu-button').click();
   await page.getByRole('menuitem', { name: /Edit/ }).click();
-  await expect(page.getByTestId('schedule-popover')).toContainText('Nightly release checks');
+  await expect(editor(page)).toContainText('Nightly release checks');
 });
 
 test('Schedules list while the tasks request has failed', async ({ page }) => {
@@ -252,13 +257,13 @@ test('a rejected save keeps the editor and its input for retry', async ({ page }
 test('Weekdays and custom cron send the actual discriminated API body', async ({ page }) => {
   const probe = await setup(page);
   await open(page);
-  await editor(page).getByRole('radio', { name: 'Weekdays', exact: true }).click();
+  await pickFrequency(page, 'Weekdays');
   await scheduleShot(page, 'schedule-editor-weekdays.png');
   await editor(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor(page)).toBeHidden();
   expect(probe.calls.at(-1)?.body).toMatchObject({ kind: 'cron', cron: '0 9 * * 1-5', prompt: INITIAL.prompt, enabled: true });
   await scheduleRow(page).click();
-  await editor(page).getByRole('radio', { name: 'Custom', exact: true }).click();
+  await pickFrequency(page, 'Custom cron');
   const expression = editor(page).getByRole('textbox', { name: 'Cron expression' });
   await expression.fill('* *');
   await expect(expression).toHaveAttribute('aria-invalid', 'true');
@@ -278,7 +283,7 @@ test('auto-disabled records do not invent an upcoming epoch time', async ({ page
   await visit(page);
   await expect(scheduleRow(page)).toContainText('Host machine removed');
   await scheduleRow(page).click();
-  await expect(editor(page).getByTestId('schedule-popover-runs')).toContainText('No upcoming run');
+  await expect(editor(page).getByTestId('schedule-dialog-runs')).toContainText('No upcoming run');
   await expect(editor(page)).toContainText('Host machine removed');
   await scheduleShot(page, 'schedule-editor-auto-disabled.png');
   await expect(editor(page)).not.toContainText('1970');
@@ -287,8 +292,8 @@ test('auto-disabled records do not invent an upcoming epoch time', async ({ page
 test('a finished one-time schedule shows its last run and offers no pause or resume', async ({ page }) => {
   await setup(page, { kind: 'once', nextRunAt: null });
   await open(page, true);
-  await expect(editor(page).getByTestId('schedule-popover-runs')).toContainText('No upcoming run');
-  await expect(editor(page).getByTestId('schedule-popover-runs')).toContainText('Succeeded');
+  await expect(editor(page).getByTestId('schedule-dialog-runs')).toContainText('No upcoming run');
+  await expect(editor(page).getByTestId('schedule-dialog-runs')).toContainText('Succeeded');
   await scheduleShot(page, 'schedule-editor-finished-once.png');
   await page.keyboard.press('Escape');
   const items = (await menu(page)).getByRole('menuitem');
@@ -305,7 +310,7 @@ test('a fire skipped as past due or still running reads as words, never the raw 
   };
   await page.route('**/api/schedules/schedule-1/runs**', (route) => route.fulfill({ json: [run] }));
   await open(page);
-  await expect(editor(page).getByTestId('schedule-popover-runs')).toContainText('Skipped, past due');
+  await expect(editor(page).getByTestId('schedule-dialog-runs')).toContainText('Skipped, past due');
   await expect(editor(page).getByRole('region', { name: 'Recent runs' })).toContainText('Skipped, still running');
   await expect(editor(page)).not.toContainText('skipped_');
 });
@@ -362,7 +367,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await settleTransitions(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-    const { violations } = await new AxeBuilder({ page }).include('[data-testid="schedule-popover"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    const { violations } = await new AxeBuilder({ page }).include('[data-slot="dialog-content"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
     await scheduleShot(page, `schedule-editor-${width}-${theme}.png`, theme);
   });
@@ -434,18 +439,19 @@ test('ended one-time schedules fold into a collapsed 已结束 group with plain 
 test.describe('on a touch phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('the six frequency options stay inside their track above the next field and the title keeps its line', async ({ page }) => {
+  test('the cron row keeps its label on one line beside the field, inside the card, and the title keeps its line', async ({ page }) => {
     await setup(page);
     await open(page);
-    await editor(page).getByRole('radio', { name: 'Custom', exact: true }).click();
+    await pickFrequency(page, 'Custom cron');
     const title = await editor(page).getByRole('heading', { name: 'Nightly release checks' }).boundingBox();
     expect(title?.height ?? 0).toBeGreaterThanOrEqual(16);
-    const track = await editor(page).getByRole('radiogroup').boundingBox();
-    const custom = await editor(page).getByRole('radio', { name: 'Custom', exact: true }).boundingBox();
-    const label = await editor(page).getByText('Cron expression', { exact: true }).boundingBox();
-    expect(track && custom && label).toBeTruthy();
-    if (!track || !custom || !label) return;
-    expect(custom.y + custom.height).toBeLessThanOrEqual(track.y + track.height + 0.5);
-    expect(track.y + track.height).toBeLessThanOrEqual(label.y);
+    const card = await editor(page).locator('[data-slot="card"]').boundingBox();
+    const label = await editor(page).locator('[data-settings-label="Cron expression"]').getByText('Cron expression', { exact: true }).boundingBox();
+    const field = await editor(page).getByRole('textbox', { name: 'Cron expression' }).boundingBox();
+    expect(card && label && field).toBeTruthy();
+    if (!card || !label || !field) return;
+    expect(label.height).toBeLessThanOrEqual(24);
+    expect(label.x + label.width).toBeLessThan(field.x);
+    expect(field.x + field.width).toBeLessThanOrEqual(card.x + card.width);
   });
 });
