@@ -637,6 +637,114 @@ function createFakeClock() {
   };
 }
 
+describe('OAR worker input delivery confirmation (b03)', () => {
+  test('rejected delivery does not strand later queued inputs and writes confirmation records', async () => {
+    const harness = createHarness();
+    const delivered: string[] = [];
+    const session = harness.session as unknown as {
+      deliver: (input: string, options?: DeliverOptions) => Promise<DeliverResult>;
+    };
+    session.deliver = async (input: string, options?: DeliverOptions): Promise<DeliverResult> => {
+      delivered.push(input);
+      const inputId = options?.inputId ?? `in-${delivered.length}`;
+      if (input === 'first') {
+        return {
+          landed: 'rejected',
+          inputId,
+          code: 'turn_ended',
+          reason: 'turn ended',
+          result: {
+            kind: 'rejected',
+            seq: 0,
+            requestId: 'r1',
+            code: 'turn_ended',
+            reason: 'turn ended',
+            request: {},
+            response: {},
+          },
+        } as unknown as DeliverResult;
+      }
+      // accept and complete the turn so the run finishes
+      (harness.session as any).frame([
+        { kind: 'text_delta', text: `ok:${input}`, messageId: `m-${input}` },
+        { kind: 'turn_ended', outcome: { kind: 'completed' } },
+      ]);
+      return {
+        landed: 'prompted',
+        inputId,
+        result: {
+          kind: 'accepted',
+          seq: 0,
+          requestId: 'r2',
+          request: {} as any,
+          response: {} as any,
+        } as any,
+      };
+    };
+
+    // prevent the initial prompt from auto-completing so we can feed inputs
+    (harness.session as any).prompt = async (input: string) => {
+      harness.session.promptCalls.push(input);
+      return {
+        kind: 'accepted',
+        seq: 0,
+        requestId: 'p1',
+        request: {} as any,
+        response: {} as any,
+      } as any;
+    };
+
+    const queue = {
+      items: [
+        { text: 'first', clientMessageId: 'cm-1' },
+        { text: 'second', clientMessageId: 'cm-2' },
+      ] as Array<{ text: string; clientMessageId?: string }>,
+      closed: false,
+      waiters: [] as Array<(v: any) => void>,
+      push(input: any) {
+        const w = this.waiters.shift();
+        if (w) w(input);
+        else this.items.push(input);
+      },
+      next() {
+        const item = this.items.shift();
+        if (item !== undefined) return Promise.resolve(item);
+        if (this.closed) return Promise.resolve(null);
+        return new Promise((resolve) => this.waiters.push(resolve));
+      },
+      close() {
+        this.closed = true;
+        for (const w of this.waiters.splice(0)) w(null);
+      },
+    };
+
+    const resultPromise = runOarWorkerSession(DISPATCH, {
+      ...adapterOptions(harness),
+      inputs: queue as any,
+    });
+
+    // give the forwarder a moment to process, then close queue and complete
+    await new Promise((r) => setTimeout(r, 50));
+    // the second deliver triggered a turn_ended completion; close queue
+    queue.close();
+
+    const result = await resultPromise;
+    expect(delivered).toEqual(['first', 'second']);
+    const records = appendedRecords(harness);
+    const confirmations = records.filter(
+      (r) =>
+        r.kind === 'lifecycle' &&
+        typeof r.payload === 'object' &&
+        r.payload !== null &&
+        (r.payload as any).event === 'input_delivery',
+    );
+    expect(confirmations.map((r) => (r.payload as any).outcome)).toEqual(['rejected', 'landed']);
+    expect(confirmations.map((r) => (r.payload as any).clientMessageId)).toEqual(['cm-1', 'cm-2']);
+    // rejection must not fail the whole session
+    expect(result.status).toBe('completed');
+  });
+});
+
 describe('OAR worker host-tools bridge', () => {
   test('open receives a credential-free stdio mcpServers entry for the host-tools bridge', async () => {
     const directory = makeTestTempDir('oar-worker-bridge-');

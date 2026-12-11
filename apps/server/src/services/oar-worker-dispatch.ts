@@ -989,6 +989,172 @@ const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
   'stopping',
 ];
 
+type PendingOarInput = {
+  sessionId: string;
+  teamId: string;
+  runEpoch: number;
+  machineId: string;
+  clientMessageId: string;
+  text: string;
+  sentAt: number;
+  outcome?: 'landed' | 'queued' | 'rejected';
+  confirmedAt?: number;
+};
+
+const pendingOarInputs = new Map<string, PendingOarInput>();
+let OAR_INPUT_DELIVERY_TIMEOUT_MS = 10_000;
+
+export function setOarInputDeliveryTimeoutMsForTest(ms: number): void {
+  OAR_INPUT_DELIVERY_TIMEOUT_MS = ms;
+}
+
+function pendingOarInputKey(sessionId: string, runEpoch: number, clientMessageId: string): string {
+  return `${sessionId}\0${runEpoch}\0${clientMessageId}`;
+}
+
+export function trackPendingOarWorkerInput(
+  input: Omit<PendingOarInput, 'sentAt'> & { sentAt?: number },
+): void {
+  const key = pendingOarInputKey(input.sessionId, input.runEpoch, input.clientMessageId);
+  const prev = pendingOarInputs.get(key);
+  pendingOarInputs.set(key, { ...prev, ...input, sentAt: input.sentAt ?? prev?.sentAt ?? nowMs() });
+}
+
+export function confirmPendingOarWorkerInput(input: {
+  sessionId: string;
+  runEpoch: number;
+  clientMessageId: string;
+  outcome: 'landed' | 'queued' | 'rejected';
+}): PendingOarInput | undefined {
+  const key = pendingOarInputKey(input.sessionId, input.runEpoch, input.clientMessageId);
+  const prev = pendingOarInputs.get(key);
+  if (!prev) return undefined;
+  const next = { ...prev, outcome: input.outcome, confirmedAt: nowMs() };
+  pendingOarInputs.set(key, next);
+  return next;
+}
+
+export function clearPendingOarWorkerInput(
+  sessionId: string,
+  runEpoch: number,
+  clientMessageId: string,
+): void {
+  pendingOarInputs.delete(pendingOarInputKey(sessionId, runEpoch, clientMessageId));
+}
+
+export function listUnconfirmedOarWorkerInputsForMachine(
+  machineId: string,
+  now = nowMs(),
+): PendingOarInput[] {
+  const out: PendingOarInput[] = [];
+  for (const item of pendingOarInputs.values()) {
+    if (item.machineId !== machineId) continue;
+    if (item.confirmedAt !== undefined) continue;
+    if (now - item.sentAt < OAR_INPUT_DELIVERY_TIMEOUT_MS) continue;
+    out.push(item);
+  }
+  return out;
+}
+
+export function listConfirmedRejectedOarWorkerInputsForMachine(
+  machineId: string,
+): PendingOarInput[] {
+  const out: PendingOarInput[] = [];
+  for (const item of pendingOarInputs.values()) {
+    if (item.machineId !== machineId) continue;
+    if (item.outcome === 'rejected') out.push(item);
+  }
+  return out;
+}
+
+export async function followUpRejectedOarWorkerInput(
+  deps: OarWorkerDispatchDeps,
+  pending: PendingOarInput,
+): Promise<void> {
+  const row = sessionRow(deps.db, pending.sessionId);
+  if (!row || row.teamId !== pending.teamId) return;
+  if (row.machineId === null) {
+    clearPendingOarWorkerInput(pending.sessionId, pending.runEpoch, pending.clientMessageId);
+    return;
+  }
+  if (row.runEpoch !== pending.runEpoch) {
+    // already moved; leave to resend logic
+    return;
+  }
+  const nextEpoch = row.runEpoch + 1;
+  const ts = nowMs();
+  deps.db
+    .update(session)
+    .set({ runEpoch: nextEpoch, status: 'active', updatedAt: ts, closedAt: null })
+    .where(eq(session.id, row.id))
+    .run();
+  await deps.store.updateSessionStatus({ sessionId: row.id, status: 'active' }).catch(() => {});
+  clearPendingOarWorkerInput(pending.sessionId, pending.runEpoch, pending.clientMessageId);
+  trackPendingOarWorkerInput({
+    sessionId: row.id,
+    teamId: row.teamId,
+    runEpoch: nextEpoch,
+    machineId: row.machineId,
+    clientMessageId: pending.clientMessageId,
+    text: pending.text,
+  });
+  if (deps.machineHub.isConnected(row.machineId)) {
+    try {
+      relayOarWorkerInputSync(
+        deps,
+        { ...row, runEpoch: nextEpoch, machineId: row.machineId, status: 'active', id: row.id },
+        pending.text,
+        pending.clientMessageId,
+      );
+    } catch {
+      // resent on hello/presence
+    }
+  }
+}
+
+export async function resendUnconfirmedOarWorkerInputsForMachine(
+  deps: OarWorkerDispatchDeps,
+  machineId: string,
+): Promise<void> {
+  const now = nowMs();
+  for (const item of listUnconfirmedOarWorkerInputsForMachine(machineId, now)) {
+    const row = sessionRow(deps.db, item.sessionId);
+    if (!row || row.teamId !== item.teamId || row.machineId !== machineId) {
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
+      continue;
+    }
+    if (row.runEpoch !== item.runEpoch) {
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
+      continue;
+    }
+    if (SETTLED_OAR_INPUT_STATUSES.includes(row.status)) {
+      // Turn ended and input not confirmed: start follow-up at runEpoch + 1.
+      await followUpRejectedOarWorkerInput(deps, item);
+      continue;
+    }
+    // Re-send unconfirmed input of the current epoch.
+    try {
+      trackPendingOarWorkerInput({ ...item, sentAt: nowMs() });
+      relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId);
+    } catch {
+      // next hello/presence will retry
+    }
+  }
+  // Also handle inputs confirmed as rejected but not yet followed up (e.g. missed route).
+  for (const item of listConfirmedRejectedOarWorkerInputsForMachine(machineId)) {
+    const row = sessionRow(deps.db, item.sessionId);
+    if (!row || row.machineId !== machineId) {
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
+      continue;
+    }
+    if (row.runEpoch === item.runEpoch) {
+      await followUpRejectedOarWorkerInput(deps, item);
+    } else {
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
+    }
+  }
+}
+
 export function relayOarWorkerInputSync(
   deps: { machineHub?: SessionHub | undefined },
   row: { id: string; machineId: string | null; status: string; runEpoch: number },
@@ -1028,7 +1194,18 @@ export async function relayOarWorkerInput(
   if (SETTLED_OAR_INPUT_STATUSES.includes(row.status)) {
     throw new HttpError(409, `OAR session is ${row.status}.`);
   }
-  relayOarWorkerInputSync(deps, row, body.text, body.clientMessageId);
+  const clientMessageId = body.clientMessageId;
+  if (clientMessageId !== undefined) {
+    trackPendingOarWorkerInput({
+      sessionId,
+      teamId: row.teamId,
+      runEpoch: row.runEpoch,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+    });
+  }
+  relayOarWorkerInputSync(deps, row, body.text, clientMessageId);
   if (row.status !== 'active' && row.status !== 'opening') {
     await deps.store.updateSessionStatus({ sessionId, status: 'active' });
   }

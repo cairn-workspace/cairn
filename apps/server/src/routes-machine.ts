@@ -83,7 +83,10 @@ import {
   markPresence,
   toMachineRecord,
 } from './services/machines.js';
-import { resumeParkedOarWorkersForMachine } from './services/oar-worker-dispatch.js';
+import {
+  resendUnconfirmedOarWorkerInputsForMachine,
+  resumeParkedOarWorkersForMachine,
+} from './services/oar-worker-dispatch.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
@@ -356,6 +359,14 @@ export function createMachineRoutes(ctx: AppContext) {
           if (admission !== 'ignore') {
             markPresence(deps, row.id, body, admission === 'online');
           }
+          try {
+            await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
+          } catch (error) {
+            ctx.logger?.warn(
+              { err: error, machineId: row.id },
+              'failed to resend unconfirmed OAR worker inputs on presence',
+            );
+          }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
           const update = presenceUpdateFor(ctx, row, body.capabilities);
           return c.json({
@@ -408,6 +419,14 @@ export function createMachineRoutes(ctx: AppContext) {
           ctx.logger?.warn(
             { err: error, machineId: row.id },
             'failed to resume parked OAR workers for newly connected runner',
+          );
+        }
+        try {
+          await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, machineId: row.id },
+            'failed to resend unconfirmed OAR worker inputs on hello',
           );
         }
         const pingTimer = setInterval(() => {

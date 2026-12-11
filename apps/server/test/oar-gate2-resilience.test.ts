@@ -452,4 +452,87 @@ describe('Gate 2 — extreme resilience', () => {
     s.dispose();
     opened.close();
   }, 25_000);
+
+  test('unconfirmed input is resent on hello after delivery timeout (s43)', async () => {
+    const {
+      relayOarWorkerInput,
+      resendUnconfirmedOarWorkerInputsForMachine,
+      setOarInputDeliveryTimeoutMsForTest,
+    } = await import('../src/services/oar-worker-dispatch.js');
+
+    const home = tempHome('s43-input-');
+    const dbPath = join(home, 'server.db');
+    const opened = openDbWithHandle(dbPath);
+    const { seed } = await import('../src/db/seed.js');
+    const teamId = seed(opened.db).team.id;
+    const machineId = 'machine-1';
+    const sessionId = 'sess-1';
+    const now = 1_000;
+    opened.db
+      .insert(machineTable)
+      .values({
+        id: machineId,
+        teamId,
+        name: 'm1',
+        kind: 'runner',
+        online: true,
+        capabilities: null,
+        lastSeenAt: now,
+      } as any)
+      .run();
+    opened.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId,
+        kind: 'worker',
+        status: 'active',
+        runtime: 'acp',
+        runEpoch: 1,
+        machineId,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const sent: unknown[] = [];
+    const deps = {
+      db: opened.db,
+      machineHub: {
+        isConnected: (id: string) => id === machineId,
+        sendToMachine: (_id: string, event: unknown) => {
+          sent.push(event);
+          return true;
+        },
+      },
+      store: {
+        updateSessionStatus: async () => {},
+        append: async () => ({ accepted: 0, duplicates: 0, lastGlobalSeq: 0, acceptedRecords: [] }),
+      },
+      teamId,
+      secretBox: { seal: async () => '', open: async () => '' },
+    } as any;
+
+    setOarInputDeliveryTimeoutMsForTest(0);
+    try {
+      await relayOarWorkerInput(deps, sessionId, { text: 'hello', clientMessageId: 'cm-1' });
+      expect(sent).toHaveLength(1);
+
+      // No delivery confirmation record appended -> still unconfirmed. Next hello/presence resends.
+      await resendUnconfirmedOarWorkerInputsForMachine(deps, machineId);
+      expect(sent).toHaveLength(2);
+      expect(sent[1] as any).toMatchObject({
+        type: 'oar.worker.input',
+        sessionId,
+        runEpoch: 1,
+        text: 'hello',
+        clientMessageId: 'cm-1',
+      });
+    } finally {
+      setOarInputDeliveryTimeoutMsForTest(10_000);
+    }
+
+    opened.close();
+  }, 15_000);
 });

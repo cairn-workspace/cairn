@@ -39,7 +39,6 @@ import {
   codexRuntime,
   createPiRuntime,
   type DeliverOptions,
-  type DeliverResult,
   devinRuntime,
   type InstallationSnapshot,
   type RawEvent,
@@ -416,6 +415,10 @@ export interface OarWorkerLifecycleAdapterOptions {
    * this lets each run restore its own durable state without a fake per-run injection.
    */
   readonly stateForSession?: (sessionId: string) => WorkerPersistedState | undefined;
+  /** Durable unacked-record lookup paired with `stateForSession`. */
+  readonly unackedBufferFor?: (sessionId: string) => readonly OarBufferedRecord[];
+  /** Persists the unacked record buffer so a restart can replay it without loss. */
+  readonly persistUnacked?: (sessionId: string, records: readonly OarBufferedRecord[]) => void;
   /** Durable snapshot captured before the daemon stopped; takes precedence over `stateForSession`. */
   readonly persistedState?: WorkerPersistedState;
   /** Epoch for a fresh (non-restored) run; defaults to the dispatched `runEpoch`. */
@@ -618,11 +621,36 @@ export async function forwardOarWorkerInputs(args: {
       }),
       args.terminalSeen,
     );
-    if (delivered.terminal || args.isTerminal()) return;
-    if (delivered.value.landed === 'rejected') {
-      args.rejectInput(`${delivered.value.code}: ${delivered.value.reason}`);
-      return;
+    if (delivered.terminal) return;
+    const outcome =
+      delivered.value.landed === 'rejected'
+        ? 'rejected'
+        : delivered.value.landed === 'queued'
+          ? 'queued'
+          : 'landed';
+    if (input.clientMessageId !== undefined) {
+      enqueue([
+        {
+          kind: 'lifecycle',
+          at: Date.now(),
+          payload: {
+            event: 'input_delivery',
+            clientMessageId: input.clientMessageId,
+            outcome,
+            ...(delivered.value.landed === 'rejected'
+              ? { code: delivered.value.code, reason: delivered.value.reason }
+              : {}),
+          },
+        },
+      ]);
+      // The delivery landed; record its confirmation even if the turn ended meanwhile.
+      await args.pump.waitForIdle().catch(() => {});
     }
+    if (delivered.value.landed === 'rejected') {
+      // A rejected delivery must not strand later queued inputs; the server owns follow-up.
+      continue;
+    }
+    if (args.isTerminal()) return;
   }
 }
 
@@ -805,7 +833,8 @@ export async function runOarWorkerSession(
     const binding = options.lifecycle;
     // The adapter-level reopen/state lookup are context-bound; strip them before handing the
     // remaining options to the low-level lifecycle binder.
-    const { reopenSession, stateForSession, ...bindingOptions } = binding ?? {};
+    const { reopenSession, stateForSession, unackedBufferFor, persistUnacked, ...bindingOptions } =
+      binding ?? {};
     // A daemon-wide adapter restores each session from its own durable snapshot; an explicit
     // `persistedState` still wins for callers that inject one directly.
     const persistedState = binding?.persistedState ?? stateForSession?.(input.sessionId);
@@ -815,9 +844,16 @@ export async function runOarWorkerSession(
     const initialEpoch = binding?.initialEpoch ?? input.runEpoch;
     const restoresSameEpoch =
       persistedState !== undefined && persistedState.runEpoch === initialEpoch;
+    const restoredUnacked = restoresSameEpoch
+      ? (binding?.unackedBuffer ?? unackedBufferFor?.(input.sessionId) ?? [])
+      : (binding?.unackedBuffer ?? []);
     lifecycle = createOarWorkerLifecycle(openedSession, {
       ...bindingOptions,
       ...(persistedState !== undefined ? { persistedState } : {}),
+      ...(restoredUnacked.length > 0 ? { unackedBuffer: restoredUnacked } : {}),
+      ...(persistUnacked !== undefined
+        ? { persistUnacked: (records) => persistUnacked(input.sessionId, records) }
+        : {}),
       ...(persistedState !== undefined
         ? { initialNextOarSeq: restoresSameEpoch ? persistedState.nextOarSeq : 0 }
         : {}),
@@ -865,10 +901,14 @@ export async function runOarWorkerSession(
     const session = currentSession;
     options.control?.attach(session);
     runtimeSessionId = session.id;
+    const pendingReplay = lifecycle!.unackedBuffer
+      .filter((record) => record.runEpoch === lifecycle!.runEpoch)
+      .map(({ oarSeq, at, kind, payload }) => ({ oarSeq, at, kind, payload }));
     pump = new OarStreamRecordPump({
       sessionId: input.sessionId,
-      runEpoch: lifecycle.runEpoch,
-      initialOarSeq: lifecycle.snapshot().nextOarSeq,
+      runEpoch: lifecycle!.runEpoch,
+      initialOarSeq: lifecycle!.snapshot().nextOarSeq,
+      ...(pendingReplay.length > 0 ? { initialPending: pendingReplay } : {}),
       append: (appendInput) =>
         options.append(appendInput).then((response) => {
           // Durable immediately: the server accepted these records, so a restart must not

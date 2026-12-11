@@ -68,6 +68,8 @@ export interface OarStreamRecordPumpOptions {
   readonly runEpoch: number;
   readonly append: OarAppendRecords;
   readonly initialOarSeq?: number;
+  /** Unacked records to replay first, already stamped with their original oarSeq. */
+  readonly initialPending?: readonly StreamRecordInput[];
   readonly batchSize?: number;
   readonly retryBaseMs?: number;
   readonly retryMaxMs?: number;
@@ -92,11 +94,15 @@ export class OarStreamRecordPump {
   private readonly idleWaiters = new Set<() => void>();
 
   constructor(private readonly options: OarStreamRecordPumpOptions) {
-    this.nextOarSeq = options.initialOarSeq ?? 0;
+    const pending = options.initialPending ? [...options.initialPending] : [];
+    const maxPendingSeq = pending.reduce((max, r) => Math.max(max, r.oarSeq), -1);
+    this.nextOarSeq = Math.max(options.initialOarSeq ?? 0, maxPendingSeq + 1);
+    this.pending = pending;
     this.batchSize = options.batchSize ?? 100;
     this.retryBaseMs = options.retryBaseMs ?? 100;
     this.retryMaxMs = options.retryMaxMs ?? 2_000;
     this.sleep = options.sleep ?? defaultSleep;
+    if (this.pending.length > 0) this.scheduleKick();
   }
 
   get failure(): Error | undefined {

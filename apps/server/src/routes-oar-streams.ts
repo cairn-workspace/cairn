@@ -61,7 +61,9 @@ import {
   StreamSequenceGapError,
 } from './services/oar-stream-store.js';
 import {
+  confirmPendingOarWorkerInput,
   dispatchOarWorker,
+  followUpRejectedOarWorkerInput,
   reconcileOpeningWorkerSessions,
   relayOarWorkerInput,
 } from './services/oar-worker-dispatch.js';
@@ -513,6 +515,31 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           isEndedOarSessionStatus(current.status)
         ) {
           break;
+        }
+        if (record.kind === 'lifecycle' && isPlainObject(record.payload)) {
+          const p = record.payload as Record<string, unknown>;
+          if (
+            p.event === 'input_delivery' &&
+            typeof p.clientMessageId === 'string' &&
+            (p.outcome === 'landed' || p.outcome === 'queued' || p.outcome === 'rejected')
+          ) {
+            const confirmed = confirmPendingOarWorkerInput({
+              sessionId,
+              runEpoch: record.runEpoch,
+              clientMessageId: p.clientMessageId,
+              outcome: p.outcome,
+            });
+            if (confirmed && p.outcome === 'rejected') {
+              try {
+                await followUpRejectedOarWorkerInput(oarWorkerDispatchOf(ctx), confirmed);
+              } catch (error) {
+                ctx.logger?.warn(
+                  { err: error, sessionId, clientMessageId: p.clientMessageId },
+                  'OAR rejected input follow-up failed',
+                );
+              }
+            }
+          }
         }
         // The store redacts before persistence; mirror that on the forwarded payload so the
         // owner card and Needs You inbox never see raw secrets the request body carried.
