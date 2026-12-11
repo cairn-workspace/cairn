@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import type { JSONRPCMessage, Transport } from '@modelcontextprotocol/client';
 import { Client, ReadBuffer, serializeMessage } from '@modelcontextprotocol/client';
 import { getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
@@ -114,8 +114,14 @@ function connectorToolName(slug: string, tool: string): string {
   return `connector_${slug}__${tool}`;
 }
 
-async function listAllTools(client: Client): Promise<Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>> {
-  const tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }> = [];
+async function listAllTools(
+  client: Client,
+): Promise<Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>> {
+  const tools: Array<{
+    name: string;
+    description?: string;
+    inputSchema?: Record<string, unknown>;
+  }> = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < 20; page += 1) {
@@ -161,11 +167,18 @@ export async function startStdioMcpProxy(spec: StdioMcpServerSpec): Promise<Stdi
     const tools: HostToolDefinition[] = remoteTools.map((tool) => ({
       name: connectorToolName(spec.slug, tool.name),
       description: tool.description ?? `Connector tool ${tool.name} from ${spec.slug}`,
-      inputSchema: tool.inputSchema ?? { type: 'object', properties: {}, additionalProperties: true },
+      inputSchema: tool.inputSchema ?? {
+        type: 'object',
+        properties: {},
+        additionalProperties: true,
+      },
       invoke: async (arguments_) => {
         if (closed) throw new Error(`stdio MCP connector ${spec.slug} is closed`);
         const result = await client.request(
-          { method: 'tools/call', params: { name: tool.name, arguments: arguments_ as Record<string, unknown> } },
+          {
+            method: 'tools/call',
+            params: { name: tool.name, arguments: arguments_ as Record<string, unknown> },
+          },
           { timeout: 120_000 },
         );
         const content = (result.content ?? []) as Array<{ type?: string; text?: string }>;

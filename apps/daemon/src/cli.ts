@@ -11,6 +11,7 @@ import {
 import { join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { startStdioMcpProxy } from '@cairn/oar-runtime';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   askUserQuestionSchema,
@@ -65,7 +66,6 @@ import {
   type OarWorkerHostToolsBridgeOptions,
   runOarWorkerSession,
 } from './runtime/oar/worker-adapter.js';
-import { startStdioMcpProxy } from '@cairn/oar-runtime';
 import {
   classifyRunnerInstall,
   createRunnerSelfUpdater,

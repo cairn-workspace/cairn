@@ -375,39 +375,39 @@ describe('stdio MCP connector persistence (s87)', () => {
   });
 });
 
-  test('stdioMcpServerSpecs returns command/args/env for worker dispatch', async () => {
-    const dir = makeTestTempDir('cairn-mcp-stdio-spec-');
-    const mcpConfigPath = join(dir, 'claude.json');
-    writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
-    const s = bootServer({ mcpConfigPath });
-    try {
-      createMcpConnector(
-        {
-          db: s.db,
-          box: s.secretBox,
-          mcpConfigPath,
-          fetch: globalThis.fetch,
-          oauthFetch: globalThis.fetch,
-          oauthState: { registrations: new Map(), refreshes: new Map() },
-        },
-        s.team.id,
-        {
-          kind: 'stdio',
-          slug: 'runner-tool',
-          label: 'Runner Tool',
-          command: 'npx',
-          args: ['-y', '@acme/mcp'],
-          env: { TOKEN: 'sekret' },
-        },
-      );
-      const specs = stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id);
-      expect(specs).toEqual([
-        { slug: 'runner-tool', command: 'npx', args: ['-y', '@acme/mcp'], env: { TOKEN: 'sekret' } },
-      ]);
-      // secret is present in spec (for runner) but was not leaked in the record
-      const listed = listMcpServers({ mcpConfigPath, db: s.db }, s.team.id);
-      expect(JSON.stringify(listed)).not.toContain('sekret');
-    } finally {
-      s.dispose();
-    }
-  });
+test('stdioMcpServerSpecs returns command/args/env for worker dispatch', async () => {
+  const dir = makeTestTempDir('cairn-mcp-stdio-spec-');
+  const mcpConfigPath = join(dir, 'claude.json');
+  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
+  const s = bootServer({ mcpConfigPath });
+  try {
+    createMcpConnector(
+      {
+        db: s.db,
+        box: s.secretBox,
+        mcpConfigPath,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      },
+      s.team.id,
+      {
+        kind: 'stdio',
+        slug: 'runner-tool',
+        label: 'Runner Tool',
+        command: 'npx',
+        args: ['-y', '@acme/mcp'],
+        env: { TOKEN: 'sekret' },
+      },
+    );
+    const specs = stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id);
+    expect(specs).toEqual([
+      { slug: 'runner-tool', command: 'npx', args: ['-y', '@acme/mcp'], env: { TOKEN: 'sekret' } },
+    ]);
+    // secret is present in spec (for runner) but was not leaked in the record
+    const listed = listMcpServers({ mcpConfigPath, db: s.db }, s.team.id);
+    expect(JSON.stringify(listed)).not.toContain('sekret');
+  } finally {
+    s.dispose();
+  }
+});

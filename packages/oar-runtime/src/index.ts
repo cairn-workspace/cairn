@@ -14,7 +14,6 @@ export {
   startHostToolsBridge,
 } from './mcp.js';
 export * from './mcp-bridge.js';
-export * from './stdio-mcp-proxy.js';
 export type {
   GatedResultOutput,
   McpResultGateOptions,
@@ -70,5 +69,6 @@ export {
   listBuiltinSkills,
   readBuiltinSkillResource,
 } from './skills/genui/index.js';
+export * from './stdio-mcp-proxy.js';
 export type { OarStreamRecordPart } from './stream-mapper.js';
 export * from './tui-handoff.js';
