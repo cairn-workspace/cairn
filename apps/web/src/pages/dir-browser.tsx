@@ -239,7 +239,7 @@ export function DirBrowser({ onPick }: { onPick: (path: string) => void }) {
       side="bottom"
       align="start"
       sideOffset={8}
-      className="w-115"
+      className="w-115 max-w-[calc(100vw-2rem)]"
       aria-label={t('浏览本地文件夹')}
     >
       {browsing ? (
