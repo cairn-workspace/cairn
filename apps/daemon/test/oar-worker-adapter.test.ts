@@ -826,6 +826,31 @@ describe('OAR worker host-tools bridge', () => {
       releaseTestTempDir(directory);
     }
   });
+
+  test('an async createTools factory mounts its tools instead of failing the worker', async () => {
+    const directory = makeTestTempDir('oar-worker-bridge-async-');
+    try {
+      const harness = createHarness();
+      const result = await runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        hostToolsBridge: {
+          directory,
+          runnerCommand: '/opt/cairn/cairn-runner',
+          createTools: async () => [
+            {
+              name: 'probe_echo',
+              description: 'Echo probe text',
+              inputSchema: { type: 'object', properties: {} },
+              invoke: () => 'echo',
+            },
+          ],
+        },
+      });
+      expect(result.status).toBe('completed');
+    } finally {
+      releaseTestTempDir(directory);
+    }
+  });
 });
 
 function streamPart(at: number): OarStreamRecordPart {

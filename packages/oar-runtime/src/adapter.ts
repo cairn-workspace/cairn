@@ -974,7 +974,7 @@ export async function runOarWorkerSession(
         },
       };
       const baseTools =
-        bridgeOptions.createTools?.(resolvedInput, live) ?? bridgeOptions.tools ?? [];
+        (await bridgeOptions.createTools?.(resolvedInput, live)) ?? bridgeOptions.tools ?? [];
       const stdioSpecs =
         options.resolveStdioMcpServers !== undefined
           ? await options.resolveStdioMcpServers({
