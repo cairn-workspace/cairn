@@ -444,14 +444,15 @@ export async function openCoordinatorOarSession(
     ...oarSessionOptions(
       {
         cwd: opts.cwd,
+        runtime: opts.runtime,
         ...(opts.appendSystemPrompt !== undefined
           ? { appendSystemPrompt: opts.appendSystemPrompt }
           : {}),
+        ...(opts.model !== undefined ? { model: opts.model } : {}),
+        ...(opts.env !== undefined ? { env: opts.env } : {}),
       },
       opts.mcpServers,
     ),
-    ...(opts.model !== undefined ? { model: opts.model } : {}),
-    ...(opts.env !== undefined ? { env: opts.env } : {}),
   };
 
   const persistedState = opts.lifecycleStore.load(opts.sessionId);

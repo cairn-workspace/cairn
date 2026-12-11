@@ -11,6 +11,7 @@ import {
   MCP_SEARCH_TOOLS_NAME,
   searchToolsBm25f,
 } from '../src/mcp-tool-economy.js';
+import { oarWorkerSessionOptions } from '../src/session-options.js';
 
 interface JsonRpcMessage {
   jsonrpc: '2.0';
@@ -572,6 +573,17 @@ describe('P1-2 8KB MCP result gate + LRU + query_result', () => {
       await running;
       await bridge.close();
       cleanupTempDir(directory);
+    }
+  });
+});
+
+describe('P1-1 Claude tool search env', () => {
+  test('opens claude with ENABLE_TOOL_SEARCH=auto:5 and no other runtime with it', () => {
+    const claude = oarWorkerSessionOptions({ cwd: '/tmp/p', runtime: 'claude' }, undefined);
+    expect(claude.env?.ENABLE_TOOL_SEARCH).toBe('auto:5');
+    for (const runtime of ['pi', 'codex', 'devin', 'antigravity'] as const) {
+      const opened = oarWorkerSessionOptions({ cwd: '/tmp/p', runtime }, undefined);
+      expect(opened.env?.ENABLE_TOOL_SEARCH).toBeUndefined();
     }
   });
 });
