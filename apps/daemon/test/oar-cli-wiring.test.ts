@@ -225,7 +225,7 @@ describe('daemon CLI OAR worker wiring', () => {
     expect(start?.options.map((o) => o.long)).toContain('--managed-by-desktop');
   });
 
-  test('foreground runner options hand a live worker adapter and spawnable bridge to connectOarMachineRunner', () => {
+  test('foreground runner options hand a live worker adapter and spawnable bridge to connectOarMachineRunner', async () => {
     const home = testTempDir('oar-cli-runner-');
     const paths = statePaths(home, join(home, 'workspaces'));
     const config = testConfig(home);
@@ -251,10 +251,15 @@ describe('daemon CLI OAR worker wiring', () => {
     expect(bridge?.runnerArgs).toContain(process.argv[1]);
     vi.stubEnv('AGENT_BROWSER_BINARY', process.execPath);
     vi.stubEnv('AGENT_BROWSER_EXECUTABLE_PATH', process.execPath);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"tools":[]}', { status: 200 })),
+    );
     onTestFinished(() => {
       vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
     });
-    const sessionTools = bridge?.createTools?.(
+    const sessionTools = await bridge?.createTools?.(
       {
         sessionId: 'session-cwd-binding',
         runEpoch: 1,
@@ -293,7 +298,7 @@ describe('daemon CLI OAR worker wiring', () => {
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
-    const sessionTools = options.worker?.adapter?.hostToolsBridge?.createTools?.(
+    const sessionTools = await options.worker?.adapter?.hostToolsBridge?.createTools?.(
       { sessionId: 'session-closed', runEpoch: 2, prompt: 'Ask the owner', cwd: '/tmp/project' },
       { runEpoch: () => 2, isClosed: () => true, onSessionClosed: () => {} },
     );
@@ -1864,4 +1869,34 @@ setInterval(() => {
       restoreEnv();
     }
   }, 20_000);
+
+  test('hostToolsRunnerCommand spawns mcp-bridge from an external scratch cwd when cliPath is a relative .ts entry', () => {
+    const home = testTempDir('oar-cli-rel-ts-');
+    const outsideCwd = testTempDir('oar-cli-outside-cwd-');
+    const daemonRoot = join(import.meta.dirname, '..');
+    const prevCwd = process.cwd();
+    const prevArgv1 = process.argv[1];
+    let bridge: { runnerCommand: string; runnerArgs?: readonly string[] } | undefined;
+    try {
+      process.chdir(daemonRoot);
+      process.argv[1] = 'src/cli.ts';
+      const options = foregroundRunnerOptions({
+        config: testConfig(home),
+        paths: statePaths(home, join(home, 'workspaces')),
+        logger: noopLogger(),
+        signal: new AbortController().signal,
+        probeCapabilities: async () => ({}),
+      });
+      bridge = options.worker?.adapter?.hostToolsBridge;
+    } finally {
+      if (prevArgv1 !== undefined) process.argv[1] = prevArgv1;
+      process.chdir(prevCwd);
+    }
+    expect(bridge).toBeDefined();
+    const out = execFileSync(bridge!.runnerCommand, [...(bridge!.runnerArgs ?? []), '--help'], {
+      cwd: outsideCwd,
+      encoding: 'utf8',
+    });
+    expect(out).toContain('mcp-bridge');
+  });
 });

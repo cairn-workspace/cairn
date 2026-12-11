@@ -8,7 +8,8 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
@@ -205,8 +206,19 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
   };
 }
 
+function resolveTsxLoaderArgs(resolvedCli: string): string[] {
+  try {
+    return ['--import', pathToFileURL(createRequire(resolvedCli).resolve('tsx')).href];
+  } catch {
+    return ['--import', 'tsx'];
+  }
+}
+
 function nodeCliArgv(cliPath: string, rest: readonly string[]): string[] {
-  return cliPath.endsWith('.ts') ? ['--import', 'tsx', cliPath, ...rest] : [cliPath, ...rest];
+  const resolvedCli = resolve(cliPath);
+  return resolvedCli.endsWith('.ts')
+    ? [...resolveTsxLoaderArgs(resolvedCli), resolvedCli, ...rest]
+    : [resolvedCli, ...rest];
 }
 
 function hostToolsRunnerCommand(): { command: string; args: readonly string[] } {

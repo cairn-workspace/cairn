@@ -453,7 +453,7 @@ export interface OarWorkerHostToolsBridgeOptions {
   readonly createTools?: (
     input: OarWorkerRunInput & { readonly cwd: string },
     live: OarWorkerHostToolsLive,
-  ) => readonly HostToolDefinition[];
+  ) => Promise<readonly HostToolDefinition[]> | readonly HostToolDefinition[];
   /** Runner executable the runtime spawns, e.g. `cairn`. */
   readonly runnerCommand: string;
   /** Arguments before the fixed `--socket <path>` pair; defaults to `["mcp-bridge"]`. */
