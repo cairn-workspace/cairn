@@ -276,6 +276,8 @@ describe('daemon CLI OAR worker wiring', () => {
       'ask_user',
       'request_approval',
       'attach_file',
+      'attachment',
+      'read_mention',
       'get_secret',
       'browser_navigate',
       'browser_snapshot',

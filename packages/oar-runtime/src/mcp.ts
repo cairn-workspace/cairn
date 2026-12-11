@@ -164,6 +164,38 @@ function toolText(value: unknown): string {
   }
 }
 
+type HostToolContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; data: string; mimeType: string };
+
+/**
+ * A host tool may return `{ __mcpContent: [...] }` to emit MCP content blocks
+ * (for example a text summary plus an image) instead of one JSON text block.
+ * Only text and image blocks are passed through; anything malformed falls back
+ * to the normal JSON-string path so the result gate still applies.
+ */
+function passthroughContent(value: unknown): HostToolContentBlock[] | null {
+  if (!isRecord(value)) return null;
+  const blocks = value.__mcpContent;
+  if (!Array.isArray(blocks) || blocks.length === 0) return null;
+  const out: HostToolContentBlock[] = [];
+  for (const block of blocks) {
+    if (!isRecord(block)) return null;
+    if (block.type === 'text' && typeof block.text === 'string') {
+      out.push({ type: 'text', text: block.text });
+    } else if (
+      block.type === 'image' &&
+      typeof block.data === 'string' &&
+      typeof block.mimeType === 'string'
+    ) {
+      out.push({ type: 'image', data: block.data, mimeType: block.mimeType });
+    } else {
+      return null;
+    }
+  }
+  return out;
+}
+
 type Validation =
   | { readonly ok: true; readonly arguments: Record<string, unknown> }
   | { readonly ok: false; readonly message: string };
@@ -362,7 +394,7 @@ function createSessionMcpServer(
   const executeHostTool = async (
     name: string,
     rawArguments: unknown,
-  ): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> => {
+  ): Promise<{ content: HostToolContentBlock[]; isError?: boolean }> => {
     if (name === QUERY_RESULT_TOOL_NAME) {
       const validated = validateToolArguments(
         QUERY_RESULT_TOOL_NAME,
@@ -400,6 +432,8 @@ function createSessionMcpServer(
     assertSecretAcl(tool.name, validated.arguments, acl);
     try {
       const output = await tool.invoke(validated.arguments);
+      const passthrough = passthroughContent(output);
+      if (passthrough !== null) return { content: passthrough };
       const gated = resultGate.gate(tool.name, toolText(output));
       return { content: [{ type: 'text', text: gated.text }] };
     } catch (error) {

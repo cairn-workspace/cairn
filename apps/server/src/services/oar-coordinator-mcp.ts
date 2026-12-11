@@ -712,6 +712,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
           ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+          // The Coordinator's prompt is model-authored: it never authorizes attachments.
+          grantPromptAttachments: false,
         });
         const linkedTodo = linkWorkerTodoAndWatch(deps, {
           workerSessionId: dispatched.workerSessionId,
@@ -807,10 +809,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           throw new HttpError(409, 'Worker is stopping');
         }
         if (row.status === 'opening' || row.status === 'active' || row.status === 'warm_idle') {
-          await relayOarWorkerInput(dispatchDeps, targetSessionId, {
-            text,
-            ...(clientMessageId !== undefined ? { clientMessageId } : {}),
-          });
+          await relayOarWorkerInput(
+            dispatchDeps,
+            targetSessionId,
+            {
+              text,
+              ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+            },
+            { origin: 'coordinator' },
+          );
           return { ok: true, mode: 'live_steer', sessionId: targetSessionId };
         }
 

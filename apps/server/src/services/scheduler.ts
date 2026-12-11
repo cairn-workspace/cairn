@@ -425,6 +425,8 @@ export function createScheduler(
         ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
         clientMessageId: `schedule-${row.id}-${now}`,
         projectId: row.projectId,
+        grantAttachmentTexts: [todoRow.spec],
+        routeOverrideModel: todoRow.routeOverride?.model ?? null,
       });
       deps.db.transaction(() => {
         deps.db

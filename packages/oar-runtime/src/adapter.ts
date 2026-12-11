@@ -1171,6 +1171,15 @@ export async function runOarWorkerSession(
       },
     });
 
+    if (resolvedInput.model) {
+      enqueueParts([
+        {
+          at: Date.now(),
+          kind: 'lifecycle',
+          payload: { event: 'model', model: resolvedInput.model },
+        },
+      ]);
+    }
     if (openDropParts.length > 0) enqueueParts(openDropParts);
 
     unsubscribe =

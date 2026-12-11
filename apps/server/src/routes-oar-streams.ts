@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   askUserQuestionSchema,
   machineOarSessionStatusBodySchema,
@@ -27,12 +29,13 @@ import { and, desc, eq, or } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { chiefThread, machine, session, todo } from './db/schema.js';
+import { attachment, chiefThread, machine, project, session, todo } from './db/schema.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { openSseStream } from './lib/sse-headers.js';
-import { jsonBody } from './routes-helpers.js';
+import { jsonBody, svcOf } from './routes-helpers.js';
 import { proposalCardId } from './services/action-proposals.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
+import { normalizeAttachmentIdRef } from './services/attachment-authorization.js';
 import { settleAutomationRun } from './services/automation-pipeline.js';
 import { readQuestion } from './services/chief-question-store.js';
 import { openClaudeSubscription } from './services/claude-subscriptions.js';
@@ -88,7 +91,7 @@ import {
   syncOarWorkerTodoStatus,
 } from './services/oar-worker-todo-sync.js';
 import type { ProviderFailureEvidence } from './services/provider-state-machine.js';
-import { isEndedOarSessionStatus } from './services/queued-send.js';
+import { isEndedOarSessionStatus, sendOarWorkerControl } from './services/queued-send.js';
 import {
   applyOarQuotaWait,
   isQuotaOrRateLimitError,
@@ -100,6 +103,7 @@ import {
   settleScheduledSessionCompletion,
 } from './services/schedules.js';
 import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js';
+import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
 
@@ -946,7 +950,18 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       );
     }
     if (bound.runtime === 'pi') {
-      const routedModel = metadata?.model ?? resolveWorkerRoute(ctx.db, runner.teamId, 'pi').model;
+      const linkedTodo =
+        metadata?.projectId !== undefined && metadata?.model !== undefined
+          ? undefined
+          : ctx.db
+              .select({ routeOverride: todo.routeOverride })
+              .from(todo)
+              .where(and(eq(todo.latestBuildId, bound.id), eq(todo.teamId, runner.teamId)))
+              .get();
+      const overrideModel = linkedTodo?.routeOverride?.model ?? null;
+      const routedModel =
+        metadata?.model ??
+        resolveWorkerRoute(ctx.db, runner.teamId, { explicitRuntime: 'pi', overrideModel }).model;
       const allowed = allowedPiProviderIds(ctx.db, runner.teamId, providerIdOfModel(routedModel));
       const piAgent = buildPiAgentCredential({
         db: ctx.db,
@@ -972,6 +987,138 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
       }),
     );
+  });
+
+  app.post('/api/machine/oar/attachments/read', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(
+      z.object({
+        sessionId: recordId,
+        runEpoch: z.number().int().positive(),
+        attachmentId: z.string().min(1).max(500),
+      }),
+      await jsonBody(c),
+      'body',
+    );
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const cleanId = normalizeAttachmentIdRef(body.attachmentId);
+    const meta = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
+    const granted = meta?.grantedAttachmentIds ?? [];
+    if (!granted.includes(cleanId)) {
+      throw new HttpError(403, 'Attachment is not granted to this worker session');
+    }
+    const row = ctx.db
+      .select()
+      .from(attachment)
+      .where(and(eq(attachment.id, cleanId), eq(attachment.teamId, runner.teamId)))
+      .get();
+    if (!row) throw new HttpError(404, `attachment ${cleanId} not found`);
+    if (row.status !== 'ready') {
+      throw new HttpError(409, `attachment ${cleanId} is not ready`);
+    }
+    const path = join(ctx.attachmentsDir, row.storageKey);
+    let buf: Buffer;
+    try {
+      buf = readFileSync(path);
+    } catch {
+      throw new HttpError(404, `attachment ${cleanId} file not found`);
+    }
+    const mimeType = row.mimeType;
+    const isText =
+      mimeType.startsWith('text/') ||
+      mimeType === 'application/json' ||
+      mimeType === 'application/xml' ||
+      mimeType.endsWith('+json') ||
+      mimeType.endsWith('+xml');
+    if (isText) {
+      return c.json({
+        id: row.id,
+        filename: row.fileName,
+        mimeType,
+        sizeBytes: row.sizeBytes,
+        encoding: 'utf8',
+        content: buf.toString('utf8'),
+      });
+    }
+    return c.json({
+      id: row.id,
+      filename: row.fileName,
+      mimeType,
+      sizeBytes: row.sizeBytes,
+      encoding: 'base64',
+      content: buf.toString('base64'),
+    });
+  });
+
+  app.post('/api/machine/oar/mentions/read', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(
+      z.object({
+        sessionId: recordId,
+        runEpoch: z.number().int().positive(),
+        kind: z.enum(['skill', 'project', 'machine']).optional(),
+        id: z.string().min(1).max(200).optional(),
+        ref: z.string().min(1).max(300).optional(),
+      }),
+      await jsonBody(c),
+      'body',
+    );
+    hostToolWorkerSession(ctx, runner, body);
+    const rawRef = body.ref?.trim() ?? '';
+    const sep = rawRef.indexOf(':');
+    const kind = body.kind ?? (sep > 0 ? rawRef.slice(0, sep) : undefined);
+    const id = (body.id ?? (sep > 0 ? rawRef.slice(sep + 1) : rawRef)).trim();
+    if (
+      kind === undefined ||
+      id === '' ||
+      (kind !== 'skill' && kind !== 'project' && kind !== 'machine')
+    ) {
+      throw new HttpError(
+        400,
+        "mention ref must be 'skill:<id>', 'project:<id>' or 'machine:<id>'",
+      );
+    }
+    if (kind === 'skill') {
+      const found = resolveLocalSkill(ctx.skillsDir, id);
+      if (found === null) throw new HttpError(404, `skill ${id} not found`);
+      return c.json({
+        kind: 'skill' as const,
+        id: found.skill.id,
+        name: found.skill.name,
+        description: found.skill.description,
+        content: readSkillFile(found.dir, 'SKILL.md') ?? '',
+        files: listSkillFiles(found.dir),
+      });
+    }
+    if (kind === 'project') {
+      const row = ctx.db
+        .select()
+        .from(project)
+        .where(and(eq(project.id, id), eq(project.teamId, runner.teamId)))
+        .get();
+      if (row === undefined) throw new HttpError(404, `project ${id} not found`);
+      return c.json({
+        kind: 'project' as const,
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        repoUrl: row.githubRepo,
+        localPath: row.localPath,
+      });
+    }
+    const row = ctx.db
+      .select()
+      .from(machine)
+      .where(and(eq(machine.teamId, runner.teamId), or(eq(machine.id, id), eq(machine.name, id))))
+      .get();
+    if (row === undefined) throw new HttpError(404, `machine ${id} not found`);
+    return c.json({
+      kind: 'machine' as const,
+      id: row.id,
+      name: row.name,
+      online: ctx.machineHub?.isConnected(row.id) ?? false,
+      capabilities: row.capabilities,
+    });
   });
 
   app.post('/api/machine/oar/attachments', async (c) => {
@@ -1307,6 +1454,75 @@ export function createOarStreamRoutes(ctx: AppContext) {
       const sessionId = c.req.param('id');
       const body = parseWith(oarWorkerInputRequestSchema, await jsonBody(c), 'body');
       return c.json(await relayOarWorkerInput(oarWorkerDispatchOf(ctx), sessionId, body));
+    })
+
+    .post('/api/oar/sessions/:id/stop', async (c) => {
+      const sessionId = c.req.param('id');
+      const row = sessionRow(ctx, sessionId);
+      if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+      if (row.kind !== 'worker') throw new HttpError(409, 'Only worker sessions can be stopped');
+      const settled = new Set([
+        'completed',
+        'failed',
+        'disposed',
+        'aborted',
+        'interrupted',
+        'warm_idle',
+      ]);
+      if (settled.has(row.status) || row.status === 'stopping') {
+        return c.json({ ok: true, aborted: false, status: row.status });
+      }
+      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), sessionId);
+      const controlDeps = { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub };
+      let sent = false;
+      try {
+        sent = sendOarWorkerControl(controlDeps as never, row as never, 'abort', {
+          reason: 'owner_abort',
+          offlineTolerant: true,
+        });
+      } catch {
+        // offlineTolerant handles offline; keep stop idempotent/clean.
+      }
+      const now = Date.now();
+      try {
+        // Record the abort while the session is still live: a settled session refuses appends.
+        const store = oarStreamStoreOf(ctx);
+        const epochRecords = store
+          .readAll(sessionId)
+          .filter((record) => record.runEpoch === row.runEpoch);
+        const last = epochRecords[epochRecords.length - 1];
+        const oarSeq = (last?.oarSeq ?? -1) + 1;
+        await store.append({
+          sessionId,
+          runEpoch: row.runEpoch,
+          records: [
+            {
+              oarSeq,
+              at: now,
+              kind: 'lifecycle',
+              payload: { event: 'turn_aborted', reason: 'owner_abort' },
+            },
+          ],
+        });
+      } catch {
+        // runner may have already recorded terminal outcome
+      }
+      ctx.db
+        .update(session)
+        .set({ status: 'failed', closedAt: now, updatedAt: now })
+        .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
+        .run();
+      try {
+        settleOarWorkerTodoStopped(svcOf(ctx), {
+          id: sessionId,
+          teamId: ctx.team.id,
+          kind: 'worker',
+        });
+      } catch {
+        // best effort
+      }
+      const fresh = sessionRow(ctx, sessionId);
+      return c.json({ ok: true, aborted: true, status: fresh?.status ?? 'failed', sent });
     })
 
     .post('/api/oar/sessions/:id/handoff', async (c) => {

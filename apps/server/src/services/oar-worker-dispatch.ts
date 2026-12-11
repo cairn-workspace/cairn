@@ -29,6 +29,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import {
+  attachment,
   machine,
   oarSessionFollowup,
   project,
@@ -40,6 +41,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -231,12 +233,27 @@ export function resolveMeteredFallback(
 export function resolveWorkerRoute(
   db: Db,
   teamId: string,
-  explicitRuntime?: HarnessRuntime,
+  explicitRuntimeOrOpts?:
+    | HarnessRuntime
+    | {
+        explicitRuntime?: HarnessRuntime;
+        overrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+      },
 ): ResolvedWorkerRoute {
+  const opts =
+    typeof explicitRuntimeOrOpts === 'string' || explicitRuntimeOrOpts === undefined
+      ? { explicitRuntime: explicitRuntimeOrOpts }
+      : explicitRuntimeOrOpts;
+  const override = opts.overrideModel ?? null;
+  if (override) {
+    const runtime = opts.explicitRuntime ?? harnessRuntimeForProvider(override.provider);
+    const model = runtime === 'pi' ? `${override.provider}/${override.modelId}` : override.modelId;
+    return { runtime, model };
+  }
   const route = sessionRouteModel(db, teamId);
   const routedRuntime: HarnessRuntime =
     route === null ? 'antigravity' : harnessRuntimeForProvider(route.provider);
-  const runtime = explicitRuntime ?? routedRuntime;
+  const runtime = opts.explicitRuntime ?? routedRuntime;
   const model =
     route !== null && runtime === routedRuntime
       ? runtime === 'pi'
@@ -300,6 +317,12 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   parentChiefThreadId?: string | null;
   runtime?: HarnessRuntime;
   requiredCapabilities?: RequiredCapabilities | null;
+  /** Internal: extra human-authored texts (e.g. linked todo description) to scan for attachment grants. */
+  grantAttachmentTexts?: string[];
+  /** Internal: per-task model override (todo.routeOverride.model). */
+  routeOverrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  /** Internal: false when the prompt is model-authored (Coordinator dispatch), so it grants nothing. */
+  grantPromptAttachments?: boolean;
 };
 
 export interface OarWorkerReconcileScope {
@@ -593,6 +616,44 @@ function charCount(text: string): number {
   return Array.from(text).length;
 }
 
+export function grantWorkerAttachments(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'teamId'>,
+  sessionId: string,
+  opts: { texts?: readonly string[]; attachmentIds?: readonly string[]; verify?: boolean },
+): void {
+  const found = new Set<string>();
+  for (const text of opts.texts ?? []) {
+    for (const id of attachmentIdsInUserText(text, deps.teamId)) found.add(id);
+  }
+  for (const raw of opts.attachmentIds ?? []) {
+    const id = normalizeAttachmentIdRef(raw);
+    if (id) found.add(id);
+  }
+  if (found.size === 0) return;
+
+  const existing = deps.store.readSessionMetadata(sessionId);
+  const granted = new Set(existing?.grantedAttachmentIds ?? []);
+  let changed = false;
+  for (const id of found) {
+    if (granted.has(id)) continue;
+    if (opts.verify) {
+      const row = deps.db
+        .select({ id: attachment.id })
+        .from(attachment)
+        .where(and(eq(attachment.id, id), eq(attachment.teamId, deps.teamId)))
+        .get();
+      if (row === undefined) continue;
+    }
+    granted.add(id);
+    changed = true;
+  }
+  if (!changed) return;
+  deps.store.writeSessionMetadata(sessionId, {
+    ...(existing ?? {}),
+    grantedAttachmentIds: [...granted],
+  });
+}
+
 /**
  * Persist the dispatch-time prompt facts next to the worker's stream. The runtime
  * stream carries the prompt request and assistant output, but never the appended
@@ -622,7 +683,12 @@ function recordDispatchMetadata(
           .get();
   const instructions = projectRow?.instructions ?? null;
   try {
+    const existing = deps.store.readSessionMetadata(input.sessionId);
     deps.store.writeSessionMetadata(input.sessionId, {
+      ...(existing?.grantedAttachmentIds !== undefined
+        ? { grantedAttachmentIds: existing.grantedAttachmentIds }
+        : {}),
+      ...(existing?.ownerInputs !== undefined ? { ownerInputs: existing.ownerInputs } : {}),
       prompt: input.prompt,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       projectId: input.projectId,
@@ -834,7 +900,10 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
             );
       if (existing !== undefined) return { row: existing, created: false };
 
-      const route = resolveWorkerRoute(deps.db, deps.teamId, body.runtime);
+      const route = resolveWorkerRoute(deps.db, deps.teamId, {
+        explicitRuntime: body.runtime,
+        overrideModel: body.routeOverrideModel ?? null,
+      });
       const runner = tryWorkerDispatchRunner(deps, body.machineId, {
         runtime: route.runtime,
         requiredCapabilities: body.requiredCapabilities,
@@ -855,6 +924,15 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       const row = created.session;
       const requestId = body.clientMessageId ?? row.id;
       const projectId = body.projectId?.trim() ? body.projectId : null;
+      const grantTexts = [
+        ...(body.grantPromptAttachments === false ? [] : [body.prompt]),
+        ...(body.grantAttachmentTexts ?? []),
+      ];
+      try {
+        grantWorkerAttachments(deps, row.id, { texts: grantTexts, verify: true });
+      } catch {
+        // Attachment grants are best-effort; dispatch must not fail on grant scan.
+      }
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
@@ -1397,6 +1475,25 @@ export function redispatchCompletedWorkerWithPrompt(
   const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
   const runEpoch = row.runEpoch + 1;
   const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const linkedTodo = deps.db
+    .select({ routeOverride: todo.routeOverride, spec: todo.spec })
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, deps.teamId)))
+    .get();
+  const overrideModel = linkedTodo?.routeOverride?.model ?? null;
+  try {
+    grantWorkerAttachments(deps, row.id, {
+      texts: [input.prompt, ...(typeof linkedTodo?.spec === 'string' ? [linkedTodo.spec] : [])],
+      verify: true,
+    });
+  } catch {
+    // Attachment grants are best-effort; resume must not fail on grant scan.
+  }
+  const resolved = overrideModel
+    ? resolveWorkerRoute(deps.db, deps.teamId, { explicitRuntime: row.runtime, overrideModel })
+    : null;
+  const model =
+    resolved?.model ?? (typeof priorMetadata?.model === 'string' ? priorMetadata.model : undefined);
   const event = buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: row.runtime,
@@ -1404,7 +1501,7 @@ export function redispatchCompletedWorkerWithPrompt(
     runEpoch,
     clientMessageId: input.clientMessageId,
     projectId: priorMetadata?.projectId ?? null,
-    ...(typeof priorMetadata?.model === 'string' ? { model: priorMetadata.model } : {}),
+    ...(model !== undefined ? { model } : {}),
     ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
   });
   if (!deps.machineHub.sendToMachine(runner.id, event)) {
@@ -2255,7 +2352,9 @@ export async function relayOarWorkerInput(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
   body: OarWorkerInputRequest,
+  opts?: { origin?: 'user' | 'coordinator' },
 ): Promise<{ ok: true; queued?: boolean }> {
+  const origin = opts?.origin ?? 'user';
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
   if (row.machineId === null) throw new HttpError(409, 'OAR session has no runner.');
@@ -2278,6 +2377,23 @@ export async function relayOarWorkerInput(
     updateFollowup(deps.db, existing.id, { state: 'queued_offline', targetEpoch: null });
     await drainOarSessionFollowups(deps, sessionId);
     return { ok: true };
+  }
+  if (origin === 'user') {
+    try {
+      grantWorkerAttachments(deps, sessionId, {
+        texts: [body.text],
+        attachmentIds: body.attachmentIds ?? [],
+        verify: true,
+      });
+      const existingMeta = deps.store.readSessionMetadata(sessionId);
+      const ownerInputs = [
+        ...(existingMeta?.ownerInputs ?? []),
+        { text: body.text, at: nowMs() },
+      ].slice(-100);
+      deps.store.writeSessionMetadata(sessionId, { ...(existingMeta ?? {}), ownerInputs });
+    } catch {
+      // best-effort metadata enrichment
+    }
   }
 
   if (!deps.machineHub.isConnected(row.machineId)) {

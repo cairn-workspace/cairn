@@ -369,6 +369,52 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
     }
   });
 
+  test('passes __mcpContent blocks through tools/call without flattening them to text', async () => {
+    const directory = tempDir('oar-runtime-content-');
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'content-session',
+      tools: [
+        {
+          name: 'probe_image',
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          invoke: () => ({
+            __mcpContent: [
+              { type: 'text', text: '{"filename":"pixel.png"}' },
+              { type: 'image', data: 'iVBORw0=', mimeType: 'image/png' },
+            ],
+          }),
+        },
+      ],
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      peer.send({
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'tools/call',
+        params: { name: 'probe_image', arguments: {} },
+      });
+      const response = (await peer.response(9)) as unknown as {
+        result?: { content?: Array<Record<string, unknown>> };
+      };
+      expect(response.result?.content).toEqual([
+        { type: 'text', text: '{"filename":"pixel.png"}' },
+        { type: 'image', data: 'iVBORw0=', mimeType: 'image/png' },
+      ]);
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
   test('the standalone cairn-oar-mcp-bridge bin accepts the legacy mcp-bridge argv shape', async () => {
     const directory = tempDir('oar-runtime-bin-');
     const bridge = await startHostToolsBridge({

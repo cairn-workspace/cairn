@@ -501,6 +501,10 @@ export const oarSessionStreamMetadataSchema = z.object({
     })
     .nullable()
     .optional(),
+  grantedAttachmentIds: z.array(z.string()).optional(),
+  ownerInputs: z
+    .array(z.object({ text: z.string(), at: z.number().int().nonnegative() }))
+    .optional(),
 });
 export type OarSessionStreamMetadata = z.infer<typeof oarSessionStreamMetadataSchema>;
 

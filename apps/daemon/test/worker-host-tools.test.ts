@@ -74,12 +74,14 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts ask_user, request_approval, attach_file, and get_secret', () => {
+  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, and get_secret', () => {
     const { config, paths } = fixture();
     expect(createOarHostTools(config, paths, workerFor(paths)).map((tool) => tool.name)).toEqual([
       'ask_user',
       'request_approval',
       'attach_file',
+      'attachment',
+      'read_mention',
       'get_secret',
     ]);
   });
@@ -302,5 +304,86 @@ describe('worker HostTools', () => {
       /cwd.*pinned/i,
     );
     expect(calls).toHaveLength(0);
+  });
+
+  test('attachment reads a granted file through the session-bound machine route', async () => {
+    const { config, paths } = fixture();
+    const calls: Array<{ path: string; body: unknown }> = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      calls.push({
+        path: new URL(String(input)).pathname,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return Response.json({
+        id: 'att-1',
+        filename: 'notes.txt',
+        mimeType: 'text/plain',
+        sizeBytes: 5,
+        encoding: 'utf8',
+        content: 'hello',
+      });
+    }) as unknown as typeof fetch;
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+
+    const result = await tool.invoke({ attachmentId: 'att-1', sessionId: 'other', runEpoch: 99 });
+
+    expect(calls[0]?.path).toBe('/api/machine/oar/attachments/read');
+    expect(calls[0]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      attachmentId: 'att-1',
+    });
+    expect(JSON.parse(String(result))).toMatchObject({
+      id: 'att-1',
+      encoding: 'utf8',
+      content: 'hello',
+    });
+  });
+
+  test('attachment returns an MCP image block so pasted images stay viewable', async () => {
+    const { config, paths } = fixture();
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({
+        id: 'img-1',
+        filename: 'pixel.png',
+        mimeType: 'image/png',
+        sizeBytes: 4,
+        encoding: 'base64',
+        content: 'iVBORw0=',
+      }),
+    ) as unknown as typeof fetch;
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+
+    const result = await tool.invoke({ attachmentId: 'img-1' });
+
+    expect(result).toMatchObject({
+      __mcpContent: [
+        { type: 'text', text: expect.stringContaining('pixel.png') },
+        { type: 'image', data: 'iVBORw0=', mimeType: 'image/png' },
+      ],
+    });
+  });
+
+  test('read_mention resolves skill, project and machine refs for the worker', async () => {
+    const { config, paths } = fixture();
+    const calls: Array<{ path: string; body: unknown }> = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      calls.push({
+        path: new URL(String(input)).pathname,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return Response.json({ kind: 'skill', id: 'demo', name: 'demo' });
+    }) as unknown as typeof fetch;
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_mention');
+
+    const result = await tool.invoke({ ref: 'skill:demo' });
+
+    expect(calls[0]?.path).toBe('/api/machine/oar/mentions/read');
+    expect(calls[0]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      ref: 'skill:demo',
+    });
+    expect(JSON.parse(String(result))).toMatchObject({ kind: 'skill', id: 'demo' });
   });
 });

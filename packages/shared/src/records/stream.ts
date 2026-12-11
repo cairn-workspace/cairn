@@ -371,6 +371,7 @@ export type OarWorkerDispatchResponse = z.infer<typeof oarWorkerDispatchResponse
 export const oarWorkerInputRequestSchema = z.object({
   text: z.string().min(1).max(100_000),
   clientMessageId: z.string().min(1).max(200).optional(),
+  attachmentIds: z.array(recordId).max(32).optional(),
 });
 export type OarWorkerInputRequest = z.infer<typeof oarWorkerInputRequestSchema>;
 

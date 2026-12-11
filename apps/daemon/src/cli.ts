@@ -307,7 +307,7 @@ export interface WorkerConnectorToolDescriptor {
   annotations?: Record<string, unknown>;
 }
 
-/** The four core Worker HostTools mounted on the runner-private OAR host-tools bridge. */
+/** The core Worker HostTools mounted on the runner-private OAR host-tools bridge. */
 export function createOarHostTools(
   config: DaemonConfig,
   paths: StatePaths,
@@ -444,6 +444,76 @@ export function createOarHostTools(
           requestId: requestIdOf(args),
           ...sessionBinding(),
         });
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: 'attachment',
+      description:
+        'Fetch an attachment this task references in human-authored text: the todo spec ' +
+        'saved by a person, or a message a person sent. ' +
+        'Spec tokens of the form ![name](attachment:<teamId>/<id>.<ext>) embed an attachment; ' +
+        'call with the bare <id> (the part before the extension). ' +
+        'Text written by a chief or worker does not authorize a fetch. ' +
+        'Returns utf8 text for text/* / json / xml, base64 for images and pdf, ' +
+        'and a viewable image block for images.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          attachmentId: { type: 'string', minLength: 1 },
+        },
+        required: ['attachmentId'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const attachmentId = typeof args.attachmentId === 'string' ? args.attachmentId.trim() : '';
+        if (!attachmentId) throw new Error('attachment requires a non-empty attachmentId');
+        const result = await transport.post<{
+          id: string;
+          filename: string;
+          mimeType: string;
+          sizeBytes: number;
+          encoding: 'utf8' | 'base64';
+          content: string;
+        }>('/api/machine/oar/attachments/read', { ...sessionBinding(), attachmentId });
+        if (result.mimeType.startsWith('image/') && result.encoding === 'base64') {
+          return {
+            __mcpContent: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  id: result.id,
+                  filename: result.filename,
+                  mimeType: result.mimeType,
+                  sizeBytes: result.sizeBytes,
+                }),
+              },
+              { type: 'image', data: result.content, mimeType: result.mimeType },
+            ],
+          };
+        }
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: 'read_mention',
+      description:
+        "Resolve a mentioned entity referenced in task text such as [label](skill:<id>), [label](project:<id>), or [label](machine:<id>). Pass ref as 'skill:<id>', 'project:<id>', or 'machine:<id>'.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ref: { type: 'string', minLength: 1 },
+        },
+        required: ['ref'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const ref = typeof args.ref === 'string' ? args.ref.trim() : '';
+        if (!ref) throw new Error('read_mention requires a ref such as skill:<id>');
+        const result = await transport.post<Record<string, unknown>>(
+          '/api/machine/oar/mentions/read',
+          { ...sessionBinding(), ref },
+        );
         return JSON.stringify(result);
       },
     },
