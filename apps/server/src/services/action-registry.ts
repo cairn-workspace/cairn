@@ -27,7 +27,6 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposeAction, settlePendingProposal } from './action-proposals.js';
 import { type MachineWakePort, stopProjectChiefTurns } from './chief-turns.js';
 import type { ConversationStreamHub } from './events.js';
-import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
   type MeteredDispatchPlan,
   meteredDispatchPlanSchema,

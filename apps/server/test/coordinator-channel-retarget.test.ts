@@ -62,7 +62,7 @@ describe('a project message from the composer never falls back to the main threa
   });
 
   test('the main-thread conversation route redirects a project message to that channel', async () => {
-    const channel = await openChannel();
+    await openChannel();
     const res = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, {
       content: 'tag the export',
       clientMessageId: 'retarget-mainless-2',

@@ -41,6 +41,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
   'apps/server/src/services/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:CURL_VALUE_FLAGS': 'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:FORBIDDEN_INLINE_EXEC_FLAGS': 'constant lookup table',
   'apps/server/src/services/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/services/memory-import.ts:IMPORT_BASENAMES': 'constant lookup table',
   'apps/server/src/services/model-liveness.ts:catalogCache':
@@ -56,6 +58,7 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/machine-workspaces.ts:TERMINAL_OAR_SESSION_STATUSES':
     'constant lookup table',
+  'apps/server/src/services/oar-worker-todo-sync.ts:LIVE_OR_RESUMED_STATUSES': 'constant lookup table',
   'apps/server/src/services/oar-worker-wake-coalesce.ts:LIVE_WORKER_STATUSES':
     'constant lookup table',
   'apps/server/src/services/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':

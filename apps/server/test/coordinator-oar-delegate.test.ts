@@ -75,6 +75,10 @@ describe('Coordinator single-task delegation through the live MCP tools', () => 
         runEpoch: 1,
         clientMessageId: 'client-1',
         secretNames: [],
+        commitIdentity: expect.objectContaining({
+          name: expect.any(String),
+          email: expect.any(String),
+        }),
       },
     ]);
   });

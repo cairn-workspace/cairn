@@ -125,24 +125,20 @@ class MockOarSession implements OarRuntimeSession {
       input,
     });
     if (this.status === 'running') {
-      const response = this.respond(request.id, {
+      this.respond(request.id, {
         kind: 'rejected',
         code: 'busy',
         reason: 'a turn is already running',
       });
       return {
         kind: 'rejected',
-        seq: request.seq,
-        requestId: request.id,
         code: 'busy',
         reason: 'a turn is already running',
-        request,
-        response,
       };
     }
     this.status = 'running';
-    const response = this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
@@ -156,20 +152,18 @@ class MockOarSession implements OarRuntimeSession {
             inputId,
             code: outcome.code,
             reason: outcome.reason,
-            result: outcome,
           }
-        : { landed: 'prompted', inputId, result: outcome };
+        : { landed: 'prompted', inputId };
     }
     const request = this.request(`steer-${this.deliverCalls.length}`, 'toRuntime', {
       kind: 'steer',
       input,
       inputId,
     });
-    const response = this.respond(request.id, { kind: 'accepted' });
+    this.respond(request.id, { kind: 'accepted' });
     return {
       landed: 'steered',
       inputId,
-      result: { kind: 'accepted', seq: request.seq, requestId: request.id, request, response },
     };
   }
 
@@ -196,8 +190,8 @@ class MockOarSession implements OarRuntimeSession {
 
   async abort(): Promise<ControlOutcome> {
     const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
-    const response = this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async dispose(): Promise<void> {
@@ -613,6 +607,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
         await options.reportStatus({
           sessionId: event.sessionId,
           status: 'active',
+          runEpoch: resumed.runEpoch,
           runtimeSessionId: resumedSession.id,
         });
         return resumed;
@@ -668,6 +663,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       await options.reportStatus({
         sessionId: event.sessionId,
         status: 'active',
+        runEpoch: event.runEpoch,
         runtimeSessionId: opened.id,
       });
       const promptOutcome = await opened.prompt(event.prompt);
@@ -685,7 +681,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       await state.pump.waitForIdle();
       state.unsubscribe?.();
       await state.lifecycle.drain();
-      await options.reportStatus({ sessionId: event.sessionId, status: terminalState.status });
+      await options.reportStatus({ sessionId: event.sessionId, status: terminalState.status, runEpoch: event.runEpoch });
       return settleDone({
         status: terminalState.status,
         runtimeSessionId: nativeSessionId,
@@ -704,7 +700,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       } catch {
         // best-effort teardown for a failing run
       }
-      await options.reportStatus({ sessionId: event.sessionId, status: 'failed' });
+      await options.reportStatus({ sessionId: event.sessionId, status: 'failed', runEpoch: event.runEpoch });
       settleDone({
         status: 'failed',
         runtimeSessionId: nativeSessionId,

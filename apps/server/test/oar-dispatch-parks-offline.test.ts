@@ -8,15 +8,10 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { ensureChief } from '../src/services/chief-store.js';
-import {
-  type ChiefToolCtx,
-  type ChiefToolDeps,
-  executeChiefTool,
-} from '../src/services/chief-tools.js';
 import { ensureResearchProject } from '../src/services/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -24,32 +19,6 @@ afterEach(() => {
 });
 
 const THREAD_ID = 'chief-thread-parks-offline';
-
-function toolDeps(s: TestServer): ChiefToolDeps {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-    convHub: s.convHub,
-    oarWorkers: () => oarWorkerDispatchOf(s.ctx),
-  };
-}
-
-function toolCtx(s: TestServer): ChiefToolCtx {
-  return {
-    teamId: s.team.id,
-    userId: s.user.id,
-    chiefId: 'chief-parks-offline',
-    threadId: THREAD_ID,
-    chiefAgentId: null,
-    conversationId: THREAD_ID,
-  };
-}
 
 function seedCoordinatorThread(s: TestServer): void {
   const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
@@ -77,12 +46,15 @@ describe('s51: dispatch parks without runner and resumes on reconnect', () => {
     seedCoordinatorThread(s);
     const project = ensureResearchProject(s.db, s.team.id);
 
-    const raw = await executeChiefTool(toolDeps(s), toolCtx(s), 'dispatch_task', {
+    const raw = (await testCoordinatorMcpTool(s, 'dispatch_task', {
+      threadId: THREAD_ID,
+      sessionId: 'coord-session-parks-offline',
+      projectId: project.id,
+    }).invoke({
       title: 'Offline task',
       prompt: 'Investigate the cache behavior',
       projectId: project.id,
-    });
-    const parsed = JSON.parse(raw) as {
+    })) as {
       id: string;
       phase: string;
       status: string;
@@ -90,21 +62,21 @@ describe('s51: dispatch parks without runner and resumes on reconnect', () => {
       machineId: string | null;
     };
 
-    expect(parsed.status).toBe('parked_offline');
-    expect(parsed.machineId).toBeNull();
-    expect(parsed.phase).toBe('queued');
+    expect(raw.status).toBe('parked_offline');
+    expect(raw.machineId).toBeNull();
+    expect(raw.phase).toBe('queued');
 
     const sessionRow = s.db
       .select()
       .from(sessionTable)
-      .where(eq(sessionTable.id, parsed.workerSessionId))
+      .where(eq(sessionTable.id, raw.workerSessionId))
       .get();
     expect(sessionRow?.status).toBe('parked_offline');
     expect(sessionRow?.machineId).toBeNull();
 
-    const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, parsed.id)).get();
+    const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, raw.id)).get();
     expect(todoRow?.phase).toBe('queued');
-    expect(todoRow?.latestBuildId).toBe(parsed.workerSessionId);
+    expect(todoRow?.latestBuildId).toBe(raw.workerSessionId);
 
     // Now connect a fake runner over /api/machine/stream and verify it receives the oar.worker event.
     const machineId = insertMachine(s, { name: 'late-runner' });
@@ -153,7 +125,7 @@ describe('s51: dispatch parks without runner and resumes on reconnect', () => {
     const workerFrame = frames.find((f) => f.type === 'oar.worker');
     expect(workerFrame).toBeDefined();
     expect(workerFrame?.type === 'oar.worker' ? workerFrame.sessionId : null).toBe(
-      parsed.workerSessionId,
+      raw.workerSessionId,
     );
     expect(workerFrame?.type === 'oar.worker' ? workerFrame.prompt : null).toBe(
       'Investigate the cache behavior',
@@ -162,7 +134,7 @@ describe('s51: dispatch parks without runner and resumes on reconnect', () => {
     const updatedSession = s.db
       .select()
       .from(sessionTable)
-      .where(eq(sessionTable.id, parsed.workerSessionId))
+      .where(eq(sessionTable.id, raw.workerSessionId))
       .get();
     expect(updatedSession?.status).toBe('opening');
     expect(updatedSession?.machineId).toBe(machineId);

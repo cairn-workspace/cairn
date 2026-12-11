@@ -56,12 +56,12 @@ class MockOarSession implements OarRuntimeSession {
       kind: 'prompt',
       input,
     });
-    const response = this.respond(request.id, { kind: 'accepted' });
+    this.respond(request.id, { kind: 'accepted' });
     this.frame([
       { kind: 'text_delta', text: 'done', messageId: 'message-1' },
       { kind: 'turn_ended', outcome: { kind: 'completed' } },
     ]);
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    return { kind: 'accepted' };
   }
 
   async deliver(input: string): Promise<Awaited<ReturnType<OarRuntimeSession['deliver']>>> {
@@ -72,15 +72,14 @@ class MockOarSession implements OarRuntimeSession {
           inputId: 'deliver-1',
           code: outcome.code,
           reason: outcome.reason,
-          result: outcome,
         }
-      : { landed: 'prompted', inputId: 'deliver-1', result: outcome };
+      : { landed: 'prompted', inputId: 'deliver-1' };
   }
 
   async abort(): Promise<ControlOutcome> {
     const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
-    const response = this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async dispose(): Promise<void> {
