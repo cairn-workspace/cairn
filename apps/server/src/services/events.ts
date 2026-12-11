@@ -218,6 +218,19 @@ export class StreamSessionRegistry {
 export const CONV_TEXT_BUFFER_MAX_BYTES = 128 * 1024;
 
 export const CONV_TEXT_BUFFER_MAX_CONVS = 128;
+export const CONV_EVENT_HISTORY_MAX = 200;
+
+export type ConversationReplayResult =
+  | {
+      readonly status: 'ok';
+      readonly events: ReadonlyArray<{ readonly seq: number; readonly payload: object }>;
+      readonly latestSeq: number;
+    }
+  | {
+      readonly status: 'expired';
+      readonly earliestSeq: number;
+      readonly latestSeq: number;
+    };
 
 export class ConversationStreamHub {
   private readonly byConv = new Map<string, Set<StreamSubscriber<object>>>();
@@ -225,6 +238,10 @@ export class ConversationStreamHub {
   private readonly thinkingBuffers = new Map<string, string>();
   private readonly lastActivity = new Map<string, StepActivity>();
   private readonly lastStreamAt = new Map<string, number>();
+  private readonly seqByConv = new Map<string, number>();
+  private readonly historyByConv = new Map<string, Array<{ seq: number; payload: object }>>();
+
+  constructor(private readonly maxHistory: number = CONV_EVENT_HISTORY_MAX) {}
 
   subscribe<T extends StreamSubscriber<object>>(conversationId: string, conn: T): () => void {
     let set = this.byConv.get(conversationId);
@@ -371,7 +388,50 @@ export class ConversationStreamHub {
     this.lastStreamAt.delete(conversationId);
   }
 
+  replayAfter(conversationId: string, afterSeq: number): ConversationReplayResult {
+    const latestSeq = this.seqByConv.get(conversationId) ?? 0;
+    const history = this.historyByConv.get(conversationId) ?? [];
+    const earliestSeq = history.length > 0 ? (history[0]?.seq ?? latestSeq + 1) : latestSeq + 1;
+    if (afterSeq > latestSeq) {
+      return { status: 'expired', earliestSeq, latestSeq };
+    }
+    if (afterSeq === latestSeq) {
+      return { status: 'ok', events: [], latestSeq };
+    }
+    if (afterSeq < earliestSeq - 1) {
+      return { status: 'expired', earliestSeq, latestSeq };
+    }
+    return {
+      status: 'ok',
+      events: history.filter((entry) => entry.seq > afterSeq),
+      latestSeq,
+    };
+  }
+
   publish(conversationId: string, payload: object): void {
+    const seq = (this.seqByConv.get(conversationId) ?? 0) + 1;
+    this.seqByConv.delete(conversationId);
+    this.seqByConv.set(conversationId, seq);
+    let history = this.historyByConv.get(conversationId);
+    if (!history) {
+      history = [];
+    } else {
+      this.historyByConv.delete(conversationId);
+    }
+    if (this.maxHistory > 0) {
+      history.push({ seq, payload });
+      if (history.length > this.maxHistory) {
+        history.splice(0, history.length - this.maxHistory);
+      }
+    }
+    this.historyByConv.set(conversationId, history);
+    if (this.seqByConv.size > CONV_TEXT_BUFFER_MAX_CONVS) {
+      const oldest = this.seqByConv.keys().next().value;
+      if (oldest !== undefined) {
+        this.seqByConv.delete(oldest);
+        this.historyByConv.delete(oldest);
+      }
+    }
     const set = this.byConv.get(conversationId);
     if (!set) return;
     for (const conn of set) {

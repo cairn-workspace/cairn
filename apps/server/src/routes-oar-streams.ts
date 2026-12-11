@@ -1049,13 +1049,34 @@ export function createOarStreamRoutes(ctx: AppContext) {
       const sessionId = c.req.param('id');
       const row = sessionRow(ctx, sessionId);
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
-      const { afterSeq, viewKind: requestedViewKind } = parseWith(
+      const { afterSeq: queryAfterSeq, viewKind: requestedViewKind } = parseWith(
         oarSessionEventsQuerySchema,
         c.req.query(),
         'query',
       );
+      const rawLastEventId =
+        c.req.query('afterSeq') === undefined ? c.req.header('last-event-id') : undefined;
+      const parsedLastEventId =
+        rawLastEventId !== undefined && /^\d+$/.test(rawLastEventId.trim())
+          ? Number.parseInt(rawLastEventId.trim(), 10)
+          : undefined;
+      const afterSeq = parsedLastEventId ?? queryAfterSeq;
       const viewKind = requestedViewKind ?? row.kind;
       const store = oarStreamStoreOf(ctx);
+
+      if (afterSeq > 0) {
+        const head = await store.read({ sessionId, viewKind, limit: 1 });
+        if (afterSeq > head.latestGlobalSeq) {
+          return c.json(
+            {
+              error: 'cursor_expired',
+              afterSeq,
+              latestGlobalSeq: head.latestGlobalSeq,
+            },
+            410,
+          );
+        }
+      }
 
       return openSseStream(c, async (stream) => {
         let lastGlobalSeq = afterSeq;

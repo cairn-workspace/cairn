@@ -2,12 +2,14 @@ import { streamServerEventSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+  chiefThread as chiefThreadTable,
   machine as machineTable,
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { ensureChief } from '../src/services/chief-store.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -816,5 +818,76 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
         state: { revision: 'c2-same-ms' },
       },
     });
+  });
+
+  test('returns 410 cursor_expired when afterSeq exceeds latestGlobalSeq', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'one' } },
+      { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'two' } },
+      { oarSeq: 2, at: 3, kind: 'assistant', payload: { text: 'three' } },
+    ]);
+
+    const res = await s.app.request(`/api/oar/sessions/${sessionId}/events?afterSeq=8`, {
+      headers: ownerHeaders(),
+    });
+    expect(res.status).toBe(410);
+    const body = (await res.json()) as {
+      error: string;
+      afterSeq: number;
+      latestGlobalSeq: number;
+    };
+    expect(body).toEqual({
+      error: 'cursor_expired',
+      afterSeq: 8,
+      latestGlobalSeq: 3,
+    });
+  });
+
+  test('conversation SSE returns 410 when afterSeq is older than retained window', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+    const threadId = 'chief-cursor-expired-test';
+    const now = Date.now();
+    s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: threadId,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'cursor test',
+        createdAt: now,
+        updatedAt: now,
+        sessionId: '',
+        sessionOpenedAt: now,
+      })
+      .run();
+
+    // Publish more events than the retained window (default 200) so cursor 1 expires.
+    for (let i = 0; i < 205; i += 1) {
+      s.ctx.convHub?.publishTextDelta(threadId, `chunk-${i}`);
+    }
+
+    const expired = await s.app.request(`/api/conversations/${threadId}/stream?afterSeq=1`, {
+      headers: ownerHeaders(),
+    });
+    expect(expired.status).toBe(410);
+
+    const ahead = await s.app.request(`/api/conversations/${threadId}/stream?afterSeq=999`, {
+      headers: ownerHeaders(),
+    });
+    expect(ahead.status).toBe(410);
+
+    // A cursor inside the retained window still opens SSE with 200.
+    const valid = await openEvents(s, `/api/conversations/${threadId}/stream?afterSeq=204`);
+    disposables.push(() => valid.close());
+    expect(valid.status).toBe(200);
   });
 });
