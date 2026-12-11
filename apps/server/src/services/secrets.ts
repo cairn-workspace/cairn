@@ -311,6 +311,39 @@ export interface SecretGrants {
   http: HttpSecretRow[];
 }
 
+function isWorkerGrantRow(row: SecretRow, projectId: string | null): boolean {
+  return (
+    (row.projectId === null || row.projectId === projectId) &&
+    row.usernameCipher === null &&
+    !isReservedWorkerSecretName(row.name)
+  );
+}
+
+function workerGrantRows(
+  db: Db,
+  teamId: string,
+  ids: readonly string[],
+  projectId: string | null,
+): SecretRow[] {
+  if (ids.length === 0) return [];
+  return db
+    .select()
+    .from(secret)
+    .where(and(eq(secret.teamId, teamId), inArray(secret.id, [...ids])))
+    .all()
+    .filter((row) => isWorkerGrantRow(row, projectId));
+}
+
+/** Names granted to a worker ACL without opening or decrypting any secret value. */
+export function grantedSecretNames(
+  db: Db,
+  teamId: string,
+  ids: readonly string[],
+  projectId: string | null,
+): string[] {
+  return [...new Set(workerGrantRows(db, teamId, ids, projectId).map((row) => row.name))].sort();
+}
+
 export function openSecretValues(
   deps: SecretDeps,
   teamId: string,
@@ -349,17 +382,7 @@ export function openSecretGrants(
   projectId: string | null,
 ): SecretGrants {
   if (ids.length === 0) return { values: {}, env: {}, http: [] };
-  const granted = deps.db
-    .select()
-    .from(secret)
-    .where(and(eq(secret.teamId, teamId), inArray(secret.id, [...ids])))
-    .all()
-    .filter(
-      (row) =>
-        (row.projectId === null || row.projectId === projectId) &&
-        row.usernameCipher === null &&
-        !isReservedWorkerSecretName(row.name),
-    );
+  const granted = workerGrantRows(deps.db, teamId, ids, projectId);
   const names = [...new Set(granted.map((row) => row.name))];
   const projectRows =
     projectId === null || names.length === 0
@@ -375,7 +398,7 @@ export function openSecretGrants(
             ),
           )
           .all()
-          .filter((row) => row.usernameCipher === null && !isReservedWorkerSecretName(row.name));
+          .filter((row) => isWorkerGrantRow(row, projectId));
   const values: Record<string, string> = {};
   const env: Record<string, string> = {};
   const http = new Map<string, HttpSecretRow>();

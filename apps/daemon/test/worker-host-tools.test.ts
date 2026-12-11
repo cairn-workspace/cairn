@@ -40,8 +40,8 @@ function fixture(): { config: DaemonConfig; home: string; paths: ReturnType<type
   return { config, home, paths };
 }
 
-function workerFor(paths: ReturnType<typeof statePaths>) {
-  return { cwd: paths.workspacesDir, sessionId: 'worker-session-1', runEpoch: 7 };
+function workerFor(paths: ReturnType<typeof statePaths>, runEpoch: () => number = () => 7) {
+  return { cwd: paths.workspacesDir, sessionId: 'worker-session-1', runEpoch };
 }
 
 function capturePosts(): {
@@ -96,6 +96,28 @@ describe('worker HostTools', () => {
       sessionId: 'worker-session-1',
       runEpoch: 7,
     });
+  });
+
+  test('host-tool posts read the live run epoch on every call', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    let epoch = 7;
+    const tool = toolOf(
+      createOarHostTools(
+        config,
+        paths,
+        workerFor(paths, () => epoch),
+      ),
+      'get_secret',
+    );
+
+    await tool.invoke({ name: 'DEPLOY_TOKEN' });
+    epoch = 8;
+    await tool.invoke({ name: 'DEPLOY_TOKEN' });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.body).toMatchObject({ runEpoch: 7 });
+    expect(calls[1]?.body).toMatchObject({ runEpoch: 8 });
   });
 
   test('ask_user posts a validated question card with machine auth', async () => {

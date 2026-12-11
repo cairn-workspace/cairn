@@ -39,6 +39,7 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
   resolveOarWorkerRunner,
+  workerDispatchSecretNames,
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
 import { sendOarWorkerControl, settleOarSessionAfterControl } from './queued-send.js';
@@ -568,6 +569,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const nextEpoch = row.runEpoch + 1;
         const meta = deps.store.readSessionMetadata(targetSessionId);
         const cwd = str(args, 'cwd') ?? meta?.cwd ?? deps.defaultCwd ?? process.cwd();
+        const linkedTodo =
+          meta?.projectId == null
+            ? deps.db
+                .select({ projectId: todo.projectId })
+                .from(todo)
+                .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, deps.teamId)))
+                .get()
+            : undefined;
+        const projectId = meta?.projectId ?? linkedTodo?.projectId ?? null;
         const event = machineOarWorkerEventSchema.parse({
           type: 'oar.worker',
           sessionId: row.id,
@@ -575,6 +585,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           prompt: text,
           cwd,
           runEpoch: nextEpoch,
+          secretNames: workerDispatchSecretNames(deps.db, deps.teamId, projectId),
           clientMessageId: clientMessageId ?? `steer-followup-${row.id}-${nextEpoch}`,
         });
         if (!deps.machineHub.sendToMachine(runner.id, event)) {

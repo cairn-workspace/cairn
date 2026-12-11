@@ -245,12 +245,20 @@ export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'>;
 
 export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Promise<unknown>;
 
+export interface OarWorkerHostToolsLive {
+  /** Current lifecycle epoch, read when a host tool posts rather than when the bridge opens. */
+  readonly runEpoch: () => number;
+}
+
 export interface OarWorkerHostToolsBridgeOptions {
   /** Runner-private directory that will hold the 0600 host-tools socket. */
   readonly directory: string;
   readonly tools?: readonly HostToolDefinition[];
   /** Builds session-bound tools after the dispatched worker facts (notably cwd) are known. */
-  readonly createTools?: (input: OarWorkerRunInput) => readonly HostToolDefinition[];
+  readonly createTools?: (
+    input: OarWorkerRunInput,
+    live: OarWorkerHostToolsLive,
+  ) => readonly HostToolDefinition[];
   /** Runner executable the runtime spawns, e.g. `cairn`. */
   readonly runnerCommand: string;
   /** Arguments before the fixed `--socket <path>` pair; defaults to `["mcp-bridge"]`. */
@@ -549,7 +557,8 @@ export async function runOarWorkerSession(
     const mcpServers = buildCredentialFreeMcpServers(options.mcpServers ?? []);
     const bridgeOptions = options.hostToolsBridge;
     if (bridgeOptions !== undefined) {
-      const hostTools = bridgeOptions.createTools?.(input) ?? bridgeOptions.tools ?? [];
+      const live = { runEpoch: () => lifecycle?.runEpoch ?? input.runEpoch };
+      const hostTools = bridgeOptions.createTools?.(input, live) ?? bridgeOptions.tools ?? [];
       hostToolsBridge = await startHostToolsBridge({
         directory: bridgeOptions.directory,
         sessionId: input.sessionId,

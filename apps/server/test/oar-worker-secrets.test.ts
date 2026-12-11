@@ -9,6 +9,9 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { handoffOarSession } from '../src/services/oar-session-handoff.js';
+import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createSecret } from '../src/services/secrets.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -84,6 +87,56 @@ function linkTodo(s: TestServer, sessionId: string, projectId: string): void {
     .run();
 }
 
+function grantSessionSecrets(s: TestServer, secretIds: readonly string[]): void {
+  s.db
+    .insert(workPolicy)
+    .values({
+      id: `wp-${newRecordId()}`,
+      teamId: s.team.id,
+      use: 'session',
+      tools: [],
+      mcpServers: [],
+      skillsAllowlist: null,
+      defaultSkill: null,
+      secrets: [...secretIds],
+      seededFromAgentId: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+    .run();
+}
+
+async function dispatchWithoutSecretBox(
+  s: TestServer,
+  machineId: string,
+  input: { projectId?: string; clientMessageId: string },
+) {
+  return dispatchOarWorker(
+    {
+      db: s.db,
+      machineHub: s.machineHub,
+      store: oarStreamStoreOf(s.ctx),
+      teamId: s.team.id,
+    },
+    {
+      machineId,
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      prompt: 'Deploy app',
+      cwd: s.workspacesDir,
+      clientMessageId: input.clientMessageId,
+    },
+  );
+}
+
+function workerEvents(sent: readonly unknown[]): Array<Record<string, unknown>> {
+  return sent.filter(
+    (event): event is Record<string, unknown> =>
+      typeof event === 'object' &&
+      event !== null &&
+      (event as { type?: unknown }).type === 'oar.worker',
+  );
+}
+
 describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
   test('dispatch injects env grants, advertises readable secret names, and binds get_secret to the caller session', async () => {
     const { s, machineId, machineToken, sent } = setupServer();
@@ -129,22 +182,13 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
       kind: 'secret',
     });
 
-    s.db
-      .insert(workPolicy)
-      .values({
-        id: 'wp-session-test',
-        teamId: s.team.id,
-        use: 'session',
-        tools: [],
-        mcpServers: [],
-        skillsAllowlist: null,
-        defaultSkill: null,
-        secrets: [envGrant.id, secretGrant.id, mailSecret.id, imSecret.id, oauthSecret.id],
-        seededFromAgentId: null,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      })
-      .run();
+    grantSessionSecrets(s, [
+      envGrant.id,
+      secretGrant.id,
+      mailSecret.id,
+      imSecret.id,
+      oauthSecret.id,
+    ]);
 
     const dispatchRes = await s.app.request('/api/oar/worker-sessions', {
       method: 'POST',
@@ -233,5 +277,80 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
       const reservedRes = await getSecret({ ...caller, name: reservedName });
       expect(reservedRes.status).toBe(403);
     }
+  });
+
+  test('dispatch without a secret box still carries runner ACL secret names', async () => {
+    const { s, machineId, sent } = setupServer();
+    const deps = { db: s.db, box: s.secretBox };
+    const projectId = insertProject(s, 'project-no-box');
+    const envGrant = createSecret(deps, {
+      teamId: s.team.id,
+      name: 'SAFE_BUILD_ENV',
+      value: 'production',
+      kind: 'env',
+    });
+    const secretGrant = createSecret(deps, {
+      teamId: s.team.id,
+      projectId,
+      name: 'DEPLOY_API_KEY',
+      value: 'super-secret-token-value',
+      kind: 'secret',
+    });
+    grantSessionSecrets(s, [envGrant.id, secretGrant.id]);
+
+    const dispatched = await dispatchWithoutSecretBox(s, machineId, {
+      projectId,
+      clientMessageId: 'client-no-secret-box',
+    });
+
+    const events = workerEvents(sent);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      sessionId: dispatched.workerSessionId,
+      secretNames: ['DEPLOY_API_KEY', 'SAFE_BUILD_ENV'],
+    });
+    expect(events[0]).not.toHaveProperty('env');
+  });
+
+  test('handoff carries runner ACL secret names for its linked project', async () => {
+    const { s, machineId, sent } = setupServer();
+    const deps = { db: s.db, box: s.secretBox };
+    const projectId = insertProject(s, 'project-handoff');
+    const secretGrant = createSecret(deps, {
+      teamId: s.team.id,
+      projectId,
+      name: 'DEPLOY_API_KEY',
+      value: 'super-secret-token-value',
+      kind: 'secret',
+    });
+    grantSessionSecrets(s, [secretGrant.id]);
+    const dispatched = await dispatchWithoutSecretBox(s, machineId, {
+      clientMessageId: 'client-handoff-secret-names',
+    });
+    const sessionId = dispatched.workerSessionId;
+    linkTodo(s, sessionId, projectId);
+    s.db
+      .update(sessionTable)
+      .set({ status: 'rate_limited' })
+      .where(eq(sessionTable.id, sessionId))
+      .run();
+
+    const result = await handoffOarSession(
+      {
+        db: s.db,
+        store: oarStreamStoreOf(s.ctx),
+        machineHub: s.machineHub,
+        teamId: s.team.id,
+        hub: s.hub,
+        user: s.user,
+      },
+      { sessionId },
+    );
+
+    expect(result.runEpoch).toBe(2);
+    const handoff = workerEvents(sent).find(
+      (event) => event.clientMessageId === `oar-handoff-${sessionId}-2`,
+    );
+    expect(handoff).toMatchObject({ secretNames: ['DEPLOY_API_KEY'] });
   });
 });

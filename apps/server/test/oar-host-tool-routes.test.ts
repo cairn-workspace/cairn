@@ -3,12 +3,14 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   attachment,
+  chief,
   chiefMessage,
   chiefThread,
   designVersion,
   machine,
   project,
   session as sessionTable,
+  team,
   todo,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -268,6 +270,61 @@ describe('OAR worker host-tool routes', () => {
     const stale = await post('/api/machine/oar/questions', questionBody(current, 2, 'stale'));
     expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({ code: 'stale_run_epoch' });
+  });
+
+  test('attach_file refuses a thread owned by another team', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(s, { name: 'tw-dev-host-foreign-thread' });
+    const token = machineToken(s, machineId);
+    const sessionId = insertWorker(s, { machineId });
+    const now = nowMs();
+    s.db.insert(team).values({ id: 'foreign-team', name: 'Foreign', createdAt: now }).run();
+    s.db
+      .insert(chief)
+      .values({
+        id: 'foreign-chief',
+        userId: 'foreign-user',
+        teamId: 'foreign-team',
+        watches: [],
+        wakes: [],
+        createdAt: now,
+      })
+      .run();
+    const foreignThreadId = newChiefThreadId(newUuidv7());
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: foreignThreadId,
+        chiefId: 'foreign-chief',
+        userId: 'foreign-user',
+        teamId: 'foreign-team',
+        projectId: null,
+        title: 'Foreign thread',
+        createdAt: now,
+        updatedAt: now,
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: now,
+        toolDefHashes: {},
+        toolResultHashes: {},
+      })
+      .run();
+
+    const response = await s.app.request('/api/machine/oar/attachments', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        threadId: foreignThreadId,
+        fileName: 'report.html',
+        contentBase64: Buffer.from('<html><body>foreign</body></html>', 'utf8').toString('base64'),
+      }),
+    });
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: 'thread not found' });
+    expect(s.db.select().from(attachment).all()).toHaveLength(0);
   });
 
   test('attach_file records versions against the bound session todo', async () => {

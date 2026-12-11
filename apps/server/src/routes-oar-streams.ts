@@ -275,6 +275,18 @@ function machineSession(ctx: AppContext, c: Context, sessionId: string) {
   return { row, runner };
 }
 
+function assertThreadInTeam(ctx: AppContext, teamId: string, threadId: string): void {
+  if (
+    ctx.db
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
+      .get() === undefined
+  ) {
+    throw new HttpError(404, 'thread not found');
+  }
+}
+
 function hostToolWorkerSession(
   ctx: AppContext,
   runner: { id: string; teamId: string },
@@ -522,6 +534,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolAttachmentBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
+    if (body.threadId !== undefined) assertThreadInTeam(ctx, runner.teamId, body.threadId);
     const linkedTodo = ctx.db
       .select({ id: todo.id })
       .from(todo)
@@ -557,16 +570,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     ) {
       throw new HttpError(404, 'task not found');
     }
-    if (
-      body.threadId !== undefined &&
-      ctx.db
-        .select({ id: chiefThread.id })
-        .from(chiefThread)
-        .where(and(eq(chiefThread.id, body.threadId), eq(chiefThread.teamId, row.teamId)))
-        .get() === undefined
-    ) {
-      throw new HttpError(404, 'thread not found');
-    }
+    if (body.threadId !== undefined) assertThreadInTeam(ctx, row.teamId, body.threadId);
     const attached = attachOarWorkerFile(
       { db: ctx.db, attachmentsDir: ctx.attachmentsDir, convHub: ctx.convHub },
       {

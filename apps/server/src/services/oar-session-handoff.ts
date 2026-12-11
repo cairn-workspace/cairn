@@ -24,7 +24,7 @@ import { fairSectionBudgets, HANDOFF_SECTION_BUDGETS, historyExcerpt } from './h
 import { createLightweightModels, summarizerFor } from './lightweight-model.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
-import { resolveOarWorkerRunner } from './oar-worker-dispatch.js';
+import { resolveOarWorkerRunner, workerDispatchSecretNames } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 
 const execFileAsync = promisify(execFile);
@@ -343,9 +343,10 @@ export async function handoffOarSession(
   // Same runner unless the owner retargets (another configured runtime/profile).
   const runner = resolveOarWorkerRunner(deps, input.machineId ?? row.machineId ?? undefined);
   const facts = await collectHandoffFacts(deps, { sessionId: input.sessionId, cwd });
+  const projectId = linkedProjectId(deps.db, input.sessionId);
   const summarizeInput: OarHandoffSummarizerInput = {
     teamId: deps.teamId,
-    projectId: linkedProjectId(deps.db, input.sessionId),
+    projectId,
     goal: facts.goal,
     tail: facts.stepLines.join('\n') || '(no prior steps recorded)',
     diffStat: facts.diffStat,
@@ -381,6 +382,7 @@ export async function handoffOarSession(
     prompt: brief,
     cwd,
     runEpoch: nextEpoch,
+    secretNames: workerDispatchSecretNames(deps.db, deps.teamId, projectId),
     clientMessageId: `oar-handoff-${input.sessionId}-${nextEpoch}`,
   });
   if (!deps.machineHub.sendToMachine(runner.id, event))

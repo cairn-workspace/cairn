@@ -229,12 +229,15 @@ describe('daemon CLI OAR worker wiring', () => {
     // The same CLI entrypoint is respawned as the credential-free stdio bridge.
     expect(bridge?.runnerArgs?.at(-1)).toBe('mcp-bridge');
     expect(bridge?.runnerArgs).toContain(process.argv[1]);
-    const sessionTools = bridge?.createTools?.({
-      sessionId: 'session-cwd-binding',
-      runEpoch: 1,
-      prompt: 'Inspect the repository',
-      cwd: '/tmp/project',
-    });
+    const sessionTools = bridge?.createTools?.(
+      {
+        sessionId: 'session-cwd-binding',
+        runEpoch: 1,
+        prompt: 'Inspect the repository',
+        cwd: '/tmp/project',
+      },
+      { runEpoch: () => 1 },
+    );
     expect(sessionTools?.map((tool) => tool.name)).toEqual([
       'ask_user',
       'request_approval',
@@ -376,10 +379,15 @@ describe('daemon CLI OAR worker wiring', () => {
     expect(firstState.nextOarSeq).toBeGreaterThan(0);
 
     // The runner restarts into a brand-new wiring with the same home and no lifecycle injected.
+    let liveRunEpoch: (() => number) | undefined;
     const secondWorker = buildOarWorkerRuntime({
       home,
       runnerCommand: '/opt/cairn/cairn-runner',
       runnerArgs: ['mcp-bridge'],
+      createTools: (_input, live) => {
+        liveRunEpoch = live.runEpoch;
+        return [];
+      },
     });
     const second = await secondWorker.runSession(dispatch, {
       ...secondWorker.adapter,
@@ -392,6 +400,7 @@ describe('daemon CLI OAR worker wiring', () => {
     // The first run used the dispatched epoch 5; the restored run resumed into epoch 6.
     expect(appends[0]?.runEpoch).toBe(5);
     expect(appends.at(-1)?.runEpoch).toBe(6);
+    expect(liveRunEpoch?.()).toBe(6);
     const secondState = JSON.parse(readFileSync(statePath, 'utf8')) as WorkerPersistedState;
     expect(secondState).toMatchObject({
       phase: 'disposed',

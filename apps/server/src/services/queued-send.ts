@@ -356,12 +356,7 @@ export function dispatchOarWorkerSession(
       ? undefined
       : deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
   const env = workerDispatchEnv(deps.db, deps.secretBox, input.teamId, input.projectId);
-  const secretNames = workerDispatchSecretNames(
-    deps.db,
-    deps.secretBox,
-    input.teamId,
-    input.projectId,
-  );
+  const secretNames = workerDispatchSecretNames(deps.db, input.teamId, input.projectId);
   const event = machineOarWorkerEventSchema.parse({
     type: 'oar.worker',
     sessionId: input.sessionId,
@@ -372,7 +367,7 @@ export function dispatchOarWorkerSession(
       ? { appendSystemPrompt: input.appendSystemPrompt }
       : {}),
     ...(env !== undefined ? { env } : {}),
-    ...(secretNames !== undefined ? { secretNames } : {}),
+    secretNames,
     runEpoch,
     clientMessageId: dispatchClientMessageId,
   });

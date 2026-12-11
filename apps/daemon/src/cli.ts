@@ -49,7 +49,7 @@ import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
 import {
   type OarWorkerAdapterOptions,
-  type OarWorkerRunInput,
+  type OarWorkerHostToolsBridgeOptions,
   runOarWorkerSession,
 } from './runtime/oar/worker-adapter.js';
 import {
@@ -128,7 +128,7 @@ export interface OarWorkerRuntimeOptions {
   /** Tools the runner hosts on the private socket; empty until worker host tools land. */
   readonly tools?: readonly HostToolDefinition[];
   /** Session-bound host-tool factory; preferred when a tool depends on the dispatched cwd. */
-  readonly createTools?: (input: OarWorkerRunInput) => readonly HostToolDefinition[];
+  readonly createTools?: OarWorkerHostToolsBridgeOptions['createTools'];
 }
 
 export interface OarWorkerRuntimeWiring {
@@ -218,10 +218,10 @@ function workerToolTransport(config: DaemonConfig, paths: StatePaths): WorkerToo
 export function createOarHostTools(
   config: DaemonConfig,
   paths: StatePaths,
-  worker: { cwd: string; sessionId: string; runEpoch: number },
+  worker: { cwd: string; sessionId: string; runEpoch: () => number },
 ): readonly HostToolDefinition[] {
   const transport = workerToolTransport(config, paths);
-  const sessionBinding = { sessionId: worker.sessionId, runEpoch: worker.runEpoch };
+  const sessionBinding = () => ({ sessionId: worker.sessionId, runEpoch: worker.runEpoch() });
   const requestIdOf = (args: Readonly<Record<string, unknown>>): string =>
     typeof args.requestId === 'string' && args.requestId.trim() !== ''
       ? args.requestId
@@ -268,7 +268,7 @@ export function createOarHostTools(
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
         const result = await transport.post<{ threadId: string; requestId: string }>(
           '/api/machine/oar/questions',
-          { ...sessionBinding, requestId: requestIdOf(args), questions },
+          { ...sessionBinding(), requestId: requestIdOf(args), questions },
         );
         return JSON.stringify(result);
       },
@@ -289,7 +289,7 @@ export function createOarHostTools(
         const result = await transport.post<{ threadId: string; cardId: string }>(
           '/api/machine/oar/approvals',
           {
-            ...sessionBinding,
+            ...sessionBinding(),
             requestId: requestIdOf(args),
             ...(typeof args.text === 'string' ? { text: args.text } : {}),
             ...(typeof args.type === 'string' ? { type: args.type } : {}),
@@ -319,7 +319,7 @@ export function createOarHostTools(
           key: string;
           token: string;
           sha256: string;
-        }>('/api/machine/oar/attachments', { ...prepared, ...sessionBinding });
+        }>('/api/machine/oar/attachments', { ...prepared, ...sessionBinding() });
         return JSON.stringify(result);
       },
     },
@@ -339,7 +339,7 @@ export function createOarHostTools(
         if (!name) throw new Error('get_secret requires a non-empty secret name');
         const result = await transport.post<{ name: string; value: string }>(
           '/api/machine/oar/secrets',
-          { ...sessionBinding, name },
+          { ...sessionBinding(), name },
         );
         return JSON.stringify(result);
       },
@@ -415,7 +415,12 @@ export function foregroundRunnerOptions(
       home: input.paths.home,
       runnerCommand: runner.command,
       runnerArgs: runner.args,
-      createTools: (worker) => createOarHostTools(input.config, input.paths, worker),
+      createTools: (worker, live) =>
+        createOarHostTools(input.config, input.paths, {
+          cwd: worker.cwd,
+          sessionId: worker.sessionId,
+          runEpoch: live.runEpoch,
+        }),
     }),
   };
 }
