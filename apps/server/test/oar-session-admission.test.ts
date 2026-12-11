@@ -121,6 +121,57 @@ describe('OAR runner report admission', () => {
     });
   });
 
+  test('a completed worker enters warm_idle and accepts same-epoch records and reactivation', async () => {
+    const s = bootServer();
+    const machineId = insertMachine(s, { name: 'admission-warm-idle' });
+    const token = machineToken(s, machineId);
+    const sessionId = insertWorker(s, { machineId, runEpoch: 2 });
+
+    const completed = await post(s, token, `/api/machine/oar/sessions/${sessionId}/status`, {
+      sessionId,
+      runEpoch: 2,
+      status: 'completed',
+    });
+    expect(completed.status).toBe(200);
+    expect(workerRow(s, sessionId)).toMatchObject({ status: 'completed', closedAt: expect.any(Number) });
+
+    const closedAppend = await post(
+      s,
+      token,
+      `/api/machine/oar/sessions/${sessionId}/append`,
+      appendBody(sessionId, 2),
+    );
+    expect(closedAppend.status).toBe(409);
+    expect(await closedAppend.json()).toMatchObject({ code: 'session_closed' });
+
+    const warm = await post(s, token, `/api/machine/oar/sessions/${sessionId}/status`, {
+      sessionId,
+      runEpoch: 2,
+      status: 'warm_idle',
+    });
+    expect(warm.status).toBe(200);
+    expect(workerRow(s, sessionId)).toMatchObject({
+      status: 'warm_idle',
+      closedAt: expect.any(Number),
+    });
+
+    const append = await post(
+      s,
+      token,
+      `/api/machine/oar/sessions/${sessionId}/append`,
+      appendBody(sessionId, 2),
+    );
+    expect(append.status).toBe(200);
+
+    const active = await post(s, token, `/api/machine/oar/sessions/${sessionId}/status`, {
+      sessionId,
+      runEpoch: 2,
+      status: 'active',
+    });
+    expect(active.status).toBe(200);
+    expect(workerRow(s, sessionId)).toMatchObject({ status: 'active', runEpoch: 2, closedAt: null });
+  });
+
   test('a status for an older or newer epoch is refused and leaves the row unchanged', async () => {
     const s = bootServer();
     const machineId = insertMachine(s, { name: 'admission-status-epoch' });

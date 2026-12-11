@@ -1241,6 +1241,69 @@ describe('OAR worker session lifecycle wiring', () => {
       expect(harness.session.disposed).toBe(true);
     });
 
+    test('terminal stream records become durable before each warm completion', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const inputs = new OarWorkerInputQueue();
+      const calls: string[] = [];
+      let receiptCount = 0;
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        append: (input) => {
+          calls.push(
+            `append:${input.records
+              .map((record) =>
+                record.kind === 'tool' &&
+                typeof record.payload === 'object' &&
+                record.payload !== null &&
+                (record.payload as { type?: unknown }).type === 'git_receipt'
+                  ? 'receipt'
+                  : record.kind,
+              )
+              .join(',')}`,
+          );
+          return harness.append(input);
+        },
+        reportStatus: (input) => {
+          calls.push(`status:${input.status}`);
+          return harness.reportStatus(input);
+        },
+        terminalStreamRecords: () => {
+          receiptCount += 1;
+          return [
+            {
+              at: 2_000 + receiptCount,
+              kind: 'tool' as const,
+              payload: { type: 'git_receipt', output: { receipt: receiptCount } },
+            },
+          ];
+        },
+        inputs,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      expect(receiptCount).toBe(1);
+      const firstReceipt = calls.indexOf('append:receipt');
+      const firstCompleted = calls.indexOf('status:completed');
+      expect(firstReceipt).toBeGreaterThan(-1);
+      expect(firstCompleted).toBeGreaterThan(firstReceipt);
+
+      inputs.push({ text: 'Now add tests' });
+      await until(
+        () => harness.statuses.filter((status) => status.status === 'warm_idle').length === 2,
+      );
+      expect(receiptCount).toBe(2);
+      const secondReceipt = calls.indexOf('append:receipt', firstReceipt + 1);
+      const secondCompleted = calls.indexOf('status:completed', firstCompleted + 1);
+      expect(secondReceipt).toBeGreaterThan(-1);
+      expect(secondCompleted).toBeGreaterThan(secondReceipt);
+
+      fake.advance(1_000);
+      await running;
+      expect(receiptCount).toBe(2);
+    });
+
     test('draining the dispatcher releases a warm worker at once instead of waiting out the keepalive', async () => {
       const fake = createFakeClock();
       const harness = createHarness();

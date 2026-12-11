@@ -543,13 +543,15 @@ export function readOarStreamFileRecords(
 export function admitOarSessionWrite(
   row: Pick<SessionRow, 'status' | 'runEpoch'>,
   runEpoch: number,
-  options: { allowStopping?: boolean } = {},
+  options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus } = {},
 ): void {
+  const completedToWarmIdle = row.status === 'completed' && options.reportedStatus === 'warm_idle';
   if (
-    row.status === 'completed' ||
-    row.status === 'failed' ||
-    row.status === 'disposed' ||
-    (row.status === 'stopping' && options.allowStopping !== true)
+    !completedToWarmIdle &&
+    (row.status === 'completed' ||
+      row.status === 'failed' ||
+      row.status === 'disposed' ||
+      (row.status === 'stopping' && options.allowStopping !== true))
   ) {
     throw new HttpError(409, `OAR session is ${row.status}`, undefined, {
       code: 'session_closed',
@@ -791,7 +793,11 @@ export class OarStreamStore implements RecordStream {
       .set({
         status: nextStatus,
         runtimeSessionId: input.runtimeSessionId ?? row.runtimeSessionId,
-        closedAt: terminal ? (row.closedAt ?? now) : row.closedAt,
+        closedAt: terminal
+          ? (row.closedAt ?? now)
+          : input.status === 'active'
+            ? null
+            : row.closedAt,
         updatedAt: now,
       })
       .where(eq(session.id, input.sessionId))

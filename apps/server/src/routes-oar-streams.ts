@@ -830,7 +830,10 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const body = parseWith(machineOarSessionStatusBodySchema, await jsonBody(c), 'body');
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
     const { row } = machineSession(ctx, c, sessionId);
-    admitOarSessionWrite(row, body.runEpoch, { allowStopping: true });
+    admitOarSessionWrite(row, body.runEpoch, {
+      allowStopping: true,
+      reportedStatus: body.status,
+    });
     if (row.kind === 'worker' && row.status === 'stopping') {
       if (!['disposed', 'failed', 'completed'].includes(body.status)) {
         return c.json(streamCreateSessionResponseSchema.parse({ session: row }));
