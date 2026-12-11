@@ -567,7 +567,7 @@ describe('OAR worker lifecycle sync', () => {
     // Simulate Coordinator consuming Epoch 1's wake turn before invoking steer_task.
     s.db
       .update(coordinatorInput)
-      .set({ state: 'done' })
+      .set({ state: 'consumed', entryId: 'entry-epoch-1' })
       .where(eq(coordinatorInput.threadId, THREAD_ID))
       .run();
 
