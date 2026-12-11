@@ -101,6 +101,8 @@ export interface ComposerSurfaceProps {
   context?: ChiefContextUsage | null | undefined;
   running?: boolean | undefined;
   threadId?: string | null;
+  /** The Coordinator thread's model chip and context meter; off for a composer that does not talk to a thread. */
+  threadControls?: boolean;
   handleRef?: Ref<ComposerSurfaceHandle>;
   dropActive?: boolean;
   seededFiles?: ComposerFileSeed[] | undefined;
@@ -129,6 +131,7 @@ export function ComposerSurface({
   context = null,
   running = false,
   threadId = null,
+  threadControls = true,
   handleRef,
   dropActive = false,
   seededFiles,
@@ -137,7 +140,7 @@ export function ComposerSurface({
 }: ComposerSurfaceProps) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
-  const chiefQ = useChief(teamId, live, threadId);
+  const chiefQ = useChief(teamId, live && threadControls, threadId);
   const historyQ = useComposerHistory(teamId, live && editable);
   const shownContext = live ? chiefQ.data?.context : context;
   const contextPercent = contextPercentOf(shownContext);
@@ -206,10 +209,11 @@ export function ComposerSurface({
         wire.draft !== '' ||
         wire.tokens.length > 0 ||
         pendingAttachments.some((entry) => !entry.failed);
-  const noModel = live && coordinatorCanAnswer(chiefQ.data) === false;
+  const noModel = live && threadControls && coordinatorCanAnswer(chiefQ.data) === false;
   const modelControl = useThreadModelControl(threadId, noModel);
-  const modelParts = useComposerModel(active ? modelControl : null, narrow);
-  const showMeter = !live || contextPercent != null || contextLoading || running;
+  const modelParts = useComposerModel(active && threadControls ? modelControl : null, narrow);
+  const showMeter =
+    threadControls && (!live || contextPercent != null || contextLoading || running);
   const showPlus = composerPlusVisible({
     editable,
     hasAttachment: onAttachment != null,

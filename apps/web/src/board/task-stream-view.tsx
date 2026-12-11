@@ -1,28 +1,23 @@
 import { ArrowLeft } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { EmptyState } from '../components/empty-state.js';
+import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { StatusChip } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
-import type {
-  OarWorkerControlCapabilities,
-  OarWorkerStreamController,
-  OarWorkerStreamControllerOptions,
-} from '../oar/stream-controller.js';
+import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
-import { OarWorkerStreamPanel } from '../oar/worker-stream-panel.js';
+import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
+import { WorkerConversation } from '../oar/worker-conversation.js';
 import { isEditableTarget } from '../overlay/hotkeys.js';
 import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
 import { hasBlockingLayer } from './artifact/viewers/zoom.js';
-import { TasksPanel, type TasksPanelProps } from './tasks-panel.js';
+import { DrawerHead } from './drawer-head.js';
 
-interface StreamDependencies {
-  /** Test seam; production uses the panel's shared OAR controller and transport. */
-  createController?: (options: OarWorkerStreamControllerOptions) => OarWorkerStreamController;
-  createClientMessageId?: () => string;
+interface StreamDependencies extends OarWorkerStreamDependencies {
   /** Session/runtime flags passed to the right-panel controls. */
   capabilities?: OarWorkerControlCapabilities | undefined;
 }
@@ -30,6 +25,10 @@ interface StreamDependencies {
 export interface TaskStreamViewProps extends StreamDependencies {
   todo: TodoRecord;
   onBack: () => void;
+  /** Closes the drawer, from the head's close button. */
+  onClose: () => void;
+  /** The folded sidebar's toolbar, at the head's start (`SheetToolbarSlot`). */
+  toolbarSlot: ReactNode;
 }
 
 function statusChipOf(
@@ -49,10 +48,15 @@ function statusChipOf(
   }
 }
 
-/** The task detail shown in the right-hand tasks pane, with its live worker stream. */
+/**
+ * An opened task in the drawer (C14): the drawer's one head row with back, the task's title, its status and 详情, then
+ * the task's conversation, the Coordinator's own one at the steps disclosure, its composer docked at the bottom.
+ */
 export function TaskStreamView({
   todo,
   onBack,
+  onClose,
+  toolbarSlot,
   createController,
   createClientMessageId,
   capabilities,
@@ -85,23 +89,29 @@ export function TaskStreamView({
     <div
       data-testid="task-stream-view"
       data-session-id={sessionId ?? ''}
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
-      <header className="flex h-12 flex-none items-center gap-2 border-b border-border px-3">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          data-testid="task-stream-back"
-          onClick={onBack}
-          className="flex-none gap-1 text-ui text-content-secondary"
+      <DrawerHead toolbarSlot={toolbarSlot} onClose={onClose}>
+        <IconTooltip
+          label={t('返回')}
+          side="bottom"
+          trigger={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              data-testid="task-stream-back"
+              aria-label={t('返回')}
+              onClick={onBack}
+              className={PANE_ICON_BTN}
+            />
+          }
         >
-          <ArrowLeft aria-hidden="true" className="size-4" strokeWidth={1.75} />
-          {t('返回')}
-        </Button>
+          <ArrowLeft aria-hidden="true" {...TOOLBAR_GLYPH_OPEN} />
+        </IconTooltip>
         <h2
           data-testid="task-stream-title"
-          className="m-0 min-w-0 flex-1 truncate text-ui font-medium text-foreground"
+          className="m-0 min-w-0 flex-1 truncate px-1 text-ui leading-5 font-medium text-foreground"
         >
           {todo.title}
         </h2>
@@ -125,15 +135,17 @@ export function TaskStreamView({
             <RunTraceLink runId={traceId} />
           </span>
         )}
-      </header>
+      </DrawerHead>
       {sessionId !== null ? (
         <div
           data-testid="task-stream-panel"
           data-session-id={sessionId}
           className="flex min-h-0 min-w-0 flex-1 flex-col"
         >
-          <OarWorkerStreamPanel
+          <WorkerConversation
+            key={sessionId}
             sessionId={sessionId}
+            draftScope={`todo:${todo.id}`}
             onStreamStatus={setStreamStatus}
             {...(capabilities !== undefined ? { capabilities } : {})}
             {...(createController !== undefined ? { createController } : {})}
@@ -152,38 +164,44 @@ export function TaskStreamView({
   );
 }
 
-export interface TasksPaneBodyProps extends StreamDependencies {
+export interface OpenedTaskDrawerProps extends StreamDependencies {
   todos: readonly TodoRecord[];
   openedTaskId: string | null;
   onOpenTask: (id: string | null) => void;
-  panel: Omit<TasksPanelProps, 'onOpenThread'>;
+  onClose: () => void;
+  toolbarSlot: ReactNode;
+  /** The drawer as it is with no task open: its tabs and the section body. */
+  children: ReactNode;
 }
 
 /**
- * The tasks pane is either the list or the selected task's detail. HomeC owns
- * `openedTaskId` so chat mentions and task clicks share one path into it.
+ * While a task is open the drawer is that task's thread, its head and conversation in place of the drawer's tabs and
+ * body; otherwise it is `children`. HomeC owns `openedTaskId`, so chat mentions and task clicks share one path into it.
  */
-export function TasksPaneBody({
+export function OpenedTaskDrawer({
   todos,
   openedTaskId,
   onOpenTask,
-  panel,
+  onClose,
+  toolbarSlot,
+  children,
   createController,
   createClientMessageId,
   capabilities,
-}: TasksPaneBodyProps) {
+}: OpenedTaskDrawerProps) {
   const openedTodo =
     openedTaskId === null ? null : (todos.find((item) => item.id === openedTaskId) ?? null);
-  if (openedTodo !== null) {
-    return (
-      <TaskStreamView
-        todo={openedTodo}
-        onBack={() => onOpenTask(null)}
-        {...(capabilities !== undefined ? { capabilities } : {})}
-        {...(createController !== undefined ? { createController } : {})}
-        {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
-      />
-    );
-  }
-  return <TasksPanel {...panel} onOpenThread={(id) => onOpenTask(id)} />;
+  if (openedTodo === null) return children;
+  return (
+    <TaskStreamView
+      key={openedTodo.id}
+      todo={openedTodo}
+      onBack={() => onOpenTask(null)}
+      onClose={onClose}
+      toolbarSlot={toolbarSlot}
+      {...(capabilities !== undefined ? { capabilities } : {})}
+      {...(createController !== undefined ? { createController } : {})}
+      {...(createClientMessageId !== undefined ? { createClientMessageId } : {})}
+    />
+  );
 }

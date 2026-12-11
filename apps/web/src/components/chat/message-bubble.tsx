@@ -5,8 +5,12 @@ import { CHAT_BODY_CLS } from './chat-body.js';
 /** A message column with no hover meta beside it: a narrow panel keeps 85% for the bubble. */
 export const BARE_MESSAGE_COL_MAX_CLS = 'max-w-[min(85%,42rem)]';
 
-/** A message column whose hover meta sits beside the bubble keeps 10rem free for it. */
-export const MESSAGE_COL_MAX_CLS = `${BARE_MESSAGE_COL_MAX_CLS} sm:max-w-[min(85%,42rem,calc(100%-10rem))]`;
+/**
+ * A message column whose hover meta sits beside the bubble keeps 10rem free for it when the conversation (its stream,
+ * the `@container/chat`) is at least 28rem wide; a narrower one, such as a task's thread in the drawer, keeps 85% for
+ * the bubble and moves the meta into the press menu (`NarrowColumnProvider` in message-press-menu.tsx).
+ */
+export const MESSAGE_COL_MAX_CLS = `${BARE_MESSAGE_COL_MAX_CLS} @min-[28rem]/chat:max-w-[min(85%,42rem,calc(100%-10rem))]`;
 
 export type MessageSide = 'owner' | 'coordinator';
 

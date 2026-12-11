@@ -7,7 +7,6 @@ import {
   PanelRight,
   Plus,
   ScrollText,
-  X,
 } from 'lucide-react';
 import {
   type CSSProperties,
@@ -48,7 +47,7 @@ import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
-import { HEADER_ICON, HEADER_ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
+import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_FRAMED } from '../components/icon-tooltip.js';
 import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -105,6 +104,7 @@ import {
   withArtifact,
 } from './artifact/artifact-route.js';
 import { BrowserGlobeButton, useAgentBrowser, useBrowserDot } from './browser-pane.js';
+import { DrawerHead } from './drawer-head.js';
 import { DRAWER_ROW, DRAWER_TAB, ROW_STACK } from './drawer-rows.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
@@ -132,7 +132,8 @@ import {
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import { SidePanelTabBar } from './side-panel-tab-bar.js';
 import { channelIdentityLabel, useSidebarRailed } from './sidebar-state.js';
-import { TasksPaneBody } from './task-stream-view.js';
+import { OpenedTaskDrawer } from './task-stream-view.js';
+import { TasksPanel } from './tasks-panel.js';
 import { TasksScheduleList } from './tasks-schedule-list.js';
 import {
   needsYouBadge,
@@ -1034,11 +1035,11 @@ export function HomeC({
                 onPointerEnter={prefetchRunTraceRoute}
                 onFocus={prefetchRunTraceRoute}
                 onClick={() => (tracing ? trace.close() : openTrace())}
-                className={HEADER_ICON_BTN}
+                className={PANE_ICON_BTN}
               />
             }
           >
-            <ScrollText aria-hidden="true" className={HEADER_ICON} strokeWidth={1.75} />
+            <ScrollText aria-hidden="true" {...TOOLBAR_GLYPH_FRAMED} />
             <span data-testid="trace-badge" className="sr-only">
               {traceProblems}
             </span>
@@ -1055,11 +1056,11 @@ export function HomeC({
               data-testid="drawer-toggle"
               aria-expanded={drawerOpen}
               onClick={toggleRightDrawer}
-              className={HEADER_ICON_BTN}
+              className={PANE_ICON_BTN}
             />
           }
         >
-          <PanelRight aria-hidden="true" className={HEADER_ICON} strokeWidth={1.75} />
+          <PanelRight aria-hidden="true" {...TOOLBAR_GLYPH_FRAMED} />
         </IconTooltip>
       </div>
     </header>
@@ -1223,23 +1224,15 @@ export function HomeC({
   );
 
   const tasksBodyNode = (
-    <div className="flex flex-col">
-      <div className="flex flex-col">
-        <TasksPaneBody
-          todos={todos}
-          openedTaskId={openedTaskId}
-          onOpenTask={openTaskView}
-          panel={{
-            entries: scopedTasks.entries,
-            questions: scopedTasks.questions,
-            projectId,
-            now,
-            onOpenQuestion: openQuestion,
-            query: tasksQuery,
-          }}
-        />
-      </div>
-    </div>
+    <TasksPanel
+      entries={scopedTasks.entries}
+      questions={scopedTasks.questions}
+      projectId={projectId}
+      now={now}
+      onOpenQuestion={openQuestion}
+      query={tasksQuery}
+      onOpenThread={openTaskView}
+    />
   );
 
   const computerBodyNode = (
@@ -1831,16 +1824,20 @@ export function HomeC({
             />
           </SidePanelTabBar>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {/* Rex's pane header on the drawer sheet: the section tabs on the corner line at the top left (the
-                selected one is the selection capsule; no track, no underline), close at the top right. */}
-            <div
-              data-panel-head=""
-              data-testid="side-panel-head"
-              className="flex h-8.5 flex-none items-center gap-2 pr-1 pl-2"
-            >
-              <SheetToolbarSlot active={layout.fullWidth} />
-              {openedTaskId === null && (
+          <OpenedTaskDrawer
+            todos={todos}
+            openedTaskId={openedTaskId}
+            onOpenTask={openTaskView}
+            onClose={collapsePanel}
+            toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
+          >
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              {/* Rex's pane header on the drawer sheet: the section tabs on the corner line at the top left (the
+                  selected one is the selection capsule; no track, no underline), close at the top right. */}
+              <DrawerHead
+                toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
+                onClose={collapsePanel}
+              >
                 <div
                   role="tablist"
                   aria-label={t('面板分区')}
@@ -1874,44 +1871,26 @@ export function HomeC({
                     );
                   })}
                 </div>
-              )}
-              <IconTooltip
-                label={t('关闭')}
-                side="bottom"
-                trigger={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    data-panel-close=""
-                    data-testid="side-panel-close"
-                    aria-label={t('关闭')}
-                    onClick={collapsePanel}
-                    className={cn(HEADER_ICON_BTN, 'ml-auto')}
-                  />
-                }
-              >
-                <X aria-hidden="true" className={HEADER_ICON} strokeWidth={1.75} />
-              </IconTooltip>
-            </div>
+              </DrawerHead>
 
-            <div
-              data-testid="side-panel-scroll"
-              className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-2 pb-8"
-            >
               <div
-                key={drawerSection}
-                data-testid={`drawer-body-${drawerSection}`}
-                className={cn('flex shrink-0 grow flex-col', tabSwapped && 'panel-tab-swap')}
+                data-testid="side-panel-scroll"
+                className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-2 pb-8"
               >
-                {drawerSection === 'computer'
-                  ? computerBodyNode
-                  : drawerSection === 'advanced'
-                    ? advancedBodyNode
-                    : tasksBodyNode}
+                <div
+                  key={drawerSection}
+                  data-testid={`drawer-body-${drawerSection}`}
+                  className={cn('flex shrink-0 grow flex-col', tabSwapped && 'panel-tab-swap')}
+                >
+                  {drawerSection === 'computer'
+                    ? computerBodyNode
+                    : drawerSection === 'advanced'
+                      ? advancedBodyNode
+                      : tasksBodyNode}
+                </div>
               </div>
             </div>
-          </div>
+          </OpenedTaskDrawer>
         )}
       </SidePanel>
     </PanelBoundary>

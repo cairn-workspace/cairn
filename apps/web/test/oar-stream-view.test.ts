@@ -224,23 +224,6 @@ describe('OarStreamView disclosure depth', () => {
     expect(html).not.toContain('agentPath coordinator › worker-a');
     expect(html).not.toContain('globalSeq 4');
   });
-
-  test('an expanded step still shows its input and output without worker meta or raw JSON', () => {
-    const html = page(
-      createElement(OarStreamItemView, {
-        item: disclosures()[1] as OarStreamDisplayItem,
-        displayMode: 'worker',
-      }),
-    );
-    expect(tag(html, 'oar-stream-tool-toggle')).toContain('aria-expanded="true"');
-    expect(html).toContain('data-testid="oar-stream-tool-input"');
-    expect(html).toContain('README.md');
-    expect(html).toContain('data-testid="oar-stream-tool-duration"');
-    expect(html).toContain('1.2s');
-    expect(html).not.toContain('data-testid="oar-stream-item-meta"');
-    expect(html).not.toContain('data-testid="oar-stream-tool-payload"');
-    expect(html).not.toContain('globalSeq');
-  });
 });
 
 describe('OarStreamView conversation-only inspection', () => {

@@ -1,11 +1,11 @@
 // The drawer's shared row vocabulary (plan S7, Rex's sidebar and tab bar). Hover and press for every one of these come
 // from the shared row rules in styles/app.css (data-slot="drawer-row" or role="tab"), never from per-component classes.
 
-// A section tab in the drawer header, ink-2 at rest; the selected one wears the selection material (--select-fill,
-// --select-edge). It centres on the corner line, kept --tab-inset from the sheet's top and left edge and concentric with
-// its corner (--tab-h, --radius-tab; OWN-3). The after: inset keeps a 34px hit area, and 46px on touch (A8).
+// A section tab in the drawer header: a labelled capsule (V38) as tall as the sheet heads' icon plates, ink-2 at rest;
+// the selected one wears the selection material (--select-fill, --select-edge) like the selected sidebar row (OWN-3).
+// The after: inset keeps a 36px hit area, and 44px on touch (A8).
 export const DRAWER_TAB =
-  'relative inline-flex h-(--tab-h) flex-none cursor-pointer items-center rounded-(--radius-tab) border-0 px-2 text-ui font-normal after:absolute after:inset-x-0 after:-inset-y-2 pointer-coarse:after:-inset-y-3.5';
+  'relative inline-flex h-7 flex-none cursor-pointer items-center rounded-(--radius-button) border-0 px-2.5 text-ui font-normal after:absolute after:inset-x-0 after:-inset-y-1 pointer-coarse:after:-inset-y-2';
 
 // A list row (Details folds, Advanced, the runner switcher): Rex's 32px capsule with its label at x 20 from the sheet
 // edge (the list's 8px inset plus the row's 12px padding).

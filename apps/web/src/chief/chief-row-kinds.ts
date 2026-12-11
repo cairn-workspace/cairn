@@ -1,9 +1,9 @@
 import type { ChiefStreamItem } from '../fixtures/records.js';
-import type { ChannelMirror, ThinkingGroup } from './thread-activity.js';
+import type { ChannelMirror, StepGroup, ThinkingGroup } from './thread-activity.js';
 
 export type ChiefRowClass = 'message' | 'card' | 'exception-alert' | 'status';
 
-type ChiefRowKind = (ChiefStreamItem | ChannelMirror | ThinkingGroup)['kind'];
+type ChiefRowKind = (ChiefStreamItem | ChannelMirror | ThinkingGroup | StepGroup)['kind'];
 
 export const CHIEF_ROW_CLASS: Readonly<Record<ChiefRowKind, ChiefRowClass | 'hidden'>> = {
   user: 'message',
@@ -25,6 +25,8 @@ export const CHIEF_ROW_CLASS: Readonly<Record<ChiefRowKind, ChiefRowClass | 'hid
   'memory-receipt': 'status',
   thinking: 'status',
   'thinking-group': 'status',
+  step: 'card',
+  'step-group': 'status',
   streaming: 'status',
   'thread-report': 'hidden',
   'thread-message': 'hidden',
@@ -36,7 +38,7 @@ export function chiefRowRenders(kind: string): boolean {
   return rowClass !== undefined && rowClass !== 'hidden';
 }
 
-type ChiefRowItem = ChiefStreamItem | ChannelMirror | ThinkingGroup;
+type ChiefRowItem = ChiefStreamItem | ChannelMirror | ThinkingGroup | StepGroup;
 type NeverShownKind =
   | 'thinking'
   | 'thinking-group'

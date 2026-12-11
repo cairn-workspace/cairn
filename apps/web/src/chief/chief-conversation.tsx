@@ -26,6 +26,7 @@ import { useUnreadThreadIds } from '../board/use-thread-unread.js';
 import { EarlierLoader, type EarlierPages } from '../components/chat/earlier-loader.js';
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
 import { FOLLOW_THRESHOLD, JumpToLatestButton } from '../components/chat/jump-to-latest.js';
+import { NarrowColumnProvider } from '../components/chat/message-press-menu.js';
 import { TimeDivider } from '../components/chat/message-time.js';
 import type { UnsentActions } from '../components/chat/unsent-send-retry.js';
 import { useArrivals } from '../components/growth.js';
@@ -75,7 +76,9 @@ import {
 } from './reply-source-highlight.js';
 import { SelectionReply } from './selection-reply.js';
 import {
+  type ChiefDisclosure,
   collapseThinkingRuns,
+  discloseSteps,
   type GroupedRow,
   groupThreadEvents,
   type StreamRow,
@@ -85,7 +88,7 @@ import { CardFailureContext, QueueWaitCard, TurnFailureCard } from './turn-failu
 
 const SCROLLER_ROOT_CLS = 'h-auto min-h-0 min-w-0 flex-1 pointer-fine:overscroll-none';
 const SCROLLER_CONTENT_CLS =
-  'mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip pt-8 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4 [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]';
+  '@container/chat mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip pt-8 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]]:px-4 [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]';
 
 const VISIBLE_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
 
@@ -103,10 +106,11 @@ function layoutStream(
   list: readonly StreamRow[],
   previousAt: number | null,
   cardFailure: string | null,
-  focusMessageId: string | null = null,
+  focusMessageId: string | null,
+  disclosure: ChiefDisclosure,
 ): StreamLayout {
   const { rows: folded, startedBy } = foldTaskCards(groupThreadEvents(list));
-  const grouped = collapseThinkingRuns(folded);
+  const grouped = discloseSteps(collapseThinkingRuns(folded), disclosure);
   const { dividers, lastAt } = streamDividers(grouped, previousAt, cardFailure);
   return {
     grouped,
@@ -184,7 +188,16 @@ export function useMentionGroups(): MentionGroups {
 
 export interface ChiefConversationProps {
   chief: ChiefContent;
-  mentionGroups: MentionGroups;
+  /**
+   * The one difference between the Coordinator chat and a task's conversation. `replies` (the Coordinator): messages,
+   * replies and cards, with the Coordinator thread's model, context meter and attachments on the composer. `steps` (a
+   * worker's task): the same messages and replies, plus each run of thinking and tool steps as one closed trace; the
+   * composer sends plain text, so it drops the Coordinator-only model, meter and attachments.
+   */
+  disclosure?: ChiefDisclosure;
+  /** Names the stream for its scroll memory when it is not a Coordinator thread (a worker session). */
+  streamKey?: string;
+  mentionGroups?: MentionGroups;
   onSettings?: () => void;
   onSend?: (text: string) => void | Promise<void>;
   onRewind?: (messageId: string) => void | Promise<unknown>;
@@ -214,6 +227,8 @@ export interface ChiefConversationProps {
 
 export function ChiefConversation({
   chief,
+  disclosure = 'replies',
+  streamKey = chief.threadId ?? '',
   mentionGroups,
   onSettings,
   onSend,
@@ -266,8 +281,11 @@ export function ChiefConversation({
           : (placeholder ?? t(CHIEF_INPUT_PLACEHOLDER)));
   const { live, teamId } = useLiveData();
   const todosQ = useTodos(teamId, live);
+  const threadControls = disclosure === 'replies';
   const onAttachment =
-    onSend != null ? (files: File[]) => uploadMessageAttachments(files, t) : undefined;
+    onSend != null && threadControls
+      ? (files: File[]) => uploadMessageAttachments(files, t)
+      : undefined;
   const { scrollToEnd, scrollToMessage } = useMessageScroller();
   const { setReaderLeft } = useContext(ReaderFollowContext);
   const reader = useReaderFollow();
@@ -361,6 +379,7 @@ export function ChiefConversation({
   const empty = (chief.stream?.length ?? 0) === 0;
   const heroLayout = empty && !heroCollapsed && !questionPending;
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const streamRef = useRef<HTMLDivElement | null>(null);
   const connected = useConnected();
   const outage = useConnectionOutage();
   const restoreSent = (text: string) => {
@@ -626,12 +645,24 @@ export function ChiefConversation({
     connected && chief.outage == null && queueWait === null ? (failure?.id ?? null) : null;
   const dayEarlier = day?.earlier ?? 0;
   const [earlierLayout, streamLayout] = useMemo(() => {
-    const before = layoutStream(shownRows.slice(0, dayEarlier), null, cardFailure, focusMessageId);
+    const before = layoutStream(
+      shownRows.slice(0, dayEarlier),
+      null,
+      cardFailure,
+      focusMessageId,
+      disclosure,
+    );
     return [
       before,
-      layoutStream(shownRows.slice(dayEarlier), before.lastAt, cardFailure, focusMessageId),
+      layoutStream(
+        shownRows.slice(dayEarlier),
+        before.lastAt,
+        cardFailure,
+        focusMessageId,
+        disclosure,
+      ),
     ] as const;
-  }, [shownRows, dayEarlier, cardFailure, focusMessageId]);
+  }, [shownRows, dayEarlier, cardFailure, focusMessageId, disclosure]);
   const focusStreamIndex = useMemo(() => {
     if (focusMessageId === null || focusMessageId === '') return null;
     const index = streamLayout.grouped.findIndex(
@@ -786,52 +817,60 @@ export function ChiefConversation({
                 data-testid="chief-body"
                 className="pb-8 scrollbar-gutter-both data-pending-scroll:visible data-pending-scroll:opacity-0 [--scroll-fade-size:24px] [html[data-narrow-chrome]_&]:[--scroll-fade-size-top:120px] [html[data-narrow-chrome]_&]:[--scroll-fade-inset-top:72px]"
               >
-                <MessageScrollerContent className={SCROLLER_CONTENT_CLS} data-testid="chief-stream">
-                  <TodoGlanceContext.Provider value={glances}>
-                    <ThreadUnreadContext.Provider value={unread}>
-                      <ReplySourceHighlightContext.Provider
-                        value={
-                          highlightedSource !== null && replyQuotes.includes(highlightedSource)
-                            ? highlightedSource
-                            : null
-                        }
-                      >
-                        <CardFailureContext.Provider value={cardFailure}>
-                          <WorkspaceFileConversationContext.Provider value={chief.threadId ?? null}>
-                            <GenuiCapabilitiesProvider
-                              sessionId={chief.threadId ?? 'chief'}
-                              sendPrompt={
-                                onSend == null
-                                  ? undefined
-                                  : (prompt) => {
-                                      void onSend(prompt);
-                                    }
-                              }
+                <MessageScrollerContent
+                  ref={streamRef}
+                  className={SCROLLER_CONTENT_CLS}
+                  data-testid="chief-stream"
+                >
+                  <NarrowColumnProvider columnRef={streamRef}>
+                    <TodoGlanceContext.Provider value={glances}>
+                      <ThreadUnreadContext.Provider value={unread}>
+                        <ReplySourceHighlightContext.Provider
+                          value={
+                            highlightedSource !== null && replyQuotes.includes(highlightedSource)
+                              ? highlightedSource
+                              : null
+                          }
+                        >
+                          <CardFailureContext.Provider value={cardFailure}>
+                            <WorkspaceFileConversationContext.Provider
+                              value={chief.threadId ?? null}
                             >
-                              {lead}
-                              {day == null ? (
-                                <VirtualStream
-                                  cacheKey={chief.threadId ?? ''}
-                                  keys={streamLayout.keys}
-                                  pinned={streamLayout.pinned}
-                                  focusIndex={focusStreamIndex}
-                                  renderRow={(n) => streamEntry(streamLayout, n)}
-                                />
-                              ) : (
-                                <>
-                                  <div data-testid="chief-earlier" className="opacity-60">
-                                    {renderRows(earlierLayout)}
-                                  </div>
-                                  {day.today}
-                                  {renderRows(streamLayout)}
-                                </>
-                              )}
-                            </GenuiCapabilitiesProvider>
-                          </WorkspaceFileConversationContext.Provider>
-                        </CardFailureContext.Provider>
-                      </ReplySourceHighlightContext.Provider>
-                    </ThreadUnreadContext.Provider>
-                  </TodoGlanceContext.Provider>
+                              <GenuiCapabilitiesProvider
+                                sessionId={streamKey || 'chief'}
+                                sendPrompt={
+                                  onSend == null
+                                    ? undefined
+                                    : (prompt) => {
+                                        void onSend(prompt);
+                                      }
+                                }
+                              >
+                                {lead}
+                                {day == null ? (
+                                  <VirtualStream
+                                    cacheKey={streamKey}
+                                    keys={streamLayout.keys}
+                                    pinned={streamLayout.pinned}
+                                    focusIndex={focusStreamIndex}
+                                    renderRow={(n) => streamEntry(streamLayout, n)}
+                                  />
+                                ) : (
+                                  <>
+                                    <div data-testid="chief-earlier" className="opacity-60">
+                                      {renderRows(earlierLayout)}
+                                    </div>
+                                    {day.today}
+                                    {renderRows(streamLayout)}
+                                  </>
+                                )}
+                              </GenuiCapabilitiesProvider>
+                            </WorkspaceFileConversationContext.Provider>
+                          </CardFailureContext.Provider>
+                        </ReplySourceHighlightContext.Provider>
+                      </ThreadUnreadContext.Provider>
+                    </TodoGlanceContext.Provider>
+                  </NarrowColumnProvider>
                 </MessageScrollerContent>
               </FadeScrollerViewport>
               <JumpToLatestButton label={t('滚动到最新')} onClick={reader.follow}>
@@ -911,6 +950,7 @@ export function ChiefConversation({
                 context={chief.context}
                 running={chief.running}
                 threadId={chief.threadId ?? null}
+                threadControls={threadControls}
                 dropActive={drop.active}
                 seededFiles={live ? undefined : chief.composerFiles}
               />

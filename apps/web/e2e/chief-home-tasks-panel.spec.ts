@@ -1117,3 +1117,63 @@ test('Details says the tasks did not load instead of claiming there are none', a
   await expect(drawer.getByText('任务未能加载')).toBeVisible();
   await expect(drawer.getByText('现在没有进行中的任务')).toHaveCount(0);
 });
+
+// C14: an opened task is its conversation under the drawer's one head row (back, title, status, 详情 and close), in the
+// Coordinator's own bubbles and composer, the composer docked at the sheet's bottom edge.
+test('an opened task is the Coordinator conversation under the drawer head, its composer docked at the bottom', async ({
+  page,
+}) => {
+  const at = Date.now() - 60_000;
+  const record = (globalSeq: number, kind: string, payload: unknown) => ({
+    sessionId: TASK.latestBuildId,
+    runEpoch: 1,
+    oarSeq: globalSeq,
+    globalSeq,
+    at: at + globalSeq,
+    kind,
+    payload,
+  });
+  const records = [
+    record(1, 'user', { event: 'user_message', input: '新建 hello.txt' }),
+    record(2, 'thinking', { delta: { text: '先看目录' } }),
+    record(3, 'tool', { name: 'write', input: { path: 'hello.txt' } }),
+    record(4, 'assistant', {
+      text: '已创建 hello.txt，内容是「OAR 测试 12-11 第五次」，末尾带一个换行符，并用 cat 和 pwd 验证过它所在的目录。',
+      messageId: 'm-4',
+    }),
+  ];
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK] }, (path, _route, json) =>
+    path === `/api/oar/sessions/${TASK.latestBuildId}/records`
+      ? json({ sessionId: TASK.latestBuildId, records, checkpoint: null, latestGlobalSeq: 4, nextBeforeSeq: null })
+      : undefined,
+  );
+  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
+  const drawer = page.locator('aside.side-panel');
+  const head = drawer.getByTestId('side-panel-head');
+  await expect(head).toHaveCount(1);
+  await expect(head.getByTestId('task-stream-title')).toHaveText(TASK.title);
+  await expect(head.getByTestId('task-stream-back')).toBeVisible();
+  await expect(head.getByTestId('side-panel-close')).toBeVisible();
+  await expect(drawer.getByRole('tab')).toHaveCount(0);
+  await expect(drawer.getByTestId('chief-bubble')).toContainText('新建 hello.txt');
+  await expect(drawer.getByTestId('chief-reply')).toContainText('已创建 hello.txt');
+  // The drawer is a narrow column: a long reply takes most of its width, and its meta moves into the press menu
+  // instead of squeezing the bubble to leave room beside it.
+  const widths = await drawer.evaluate((aside) => ({
+    stream: aside.querySelector('[data-testid="chief-stream"]')?.getBoundingClientRect().width ?? 0,
+    reply: aside.querySelector('[data-testid="chief-reply"]')?.getBoundingClientRect().width ?? 0,
+  }));
+  expect(widths.reply).toBeGreaterThan(widths.stream * 0.7);
+  await drawer.getByTestId('chief-reply').hover();
+  await expect(drawer.locator('[data-slot="message-meta"]')).toHaveCount(0);
+  await expect(drawer.getByTestId('oar-stream-steps-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(drawer.getByTestId('chief-composer-input')).toHaveCount(1);
+  const gap = await drawer.evaluate((aside) => {
+    const block = aside.querySelector('[data-testid="chief-composer-block"]');
+    return block === null ? null : aside.getBoundingClientRect().bottom - block.getBoundingClientRect().bottom;
+  });
+  expect(gap).not.toBeNull();
+  expect(gap ?? Infinity).toBeLessThanOrEqual(24);
+  await head.getByTestId('task-stream-back').click();
+  await expect(drawer.getByRole('tab')).toHaveCount(3);
+});

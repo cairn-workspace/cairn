@@ -1,5 +1,14 @@
 import { TextSelect, Undo } from 'lucide-react';
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useMediaQuery } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
 import { Copy } from '../../icons/index.js';
@@ -16,8 +25,40 @@ import { MessageTime } from './message-time.js';
 
 const PRESS_MENU_QUERY = '(max-width: 640px), (pointer: coarse)';
 
+// A conversation column narrower than 28rem (a task's thread in the drawer) has no room for the meta beside its
+// bubbles, so it lays out like a phone column: the meta moves into the press menu. 28rem matches the bubble's
+// `@min-[28rem]/chat` reserve in message-bubble.tsx.
+const NARROW_COLUMN_PX = 448;
+const NarrowColumnContext = createContext(false);
+
 export function useMessagePressMenu(): boolean {
-  return useMediaQuery(PRESS_MENU_QUERY);
+  const narrowColumn = useContext(NarrowColumnContext);
+  return useMediaQuery(PRESS_MENU_QUERY) || narrowColumn;
+}
+
+/** Measures the conversation column (`columnRef`, the stream around these messages) and tells them when it is narrow. */
+export function NarrowColumnProvider({
+  columnRef,
+  children,
+}: {
+  columnRef: RefObject<HTMLElement | null>;
+  children: ReactNode;
+}) {
+  const [narrow, setNarrow] = useState(false);
+  // A passive effect: the column is an ancestor, whose ref is attached only after its children's layout effects.
+  useEffect(() => {
+    const node = columnRef.current;
+    if (node === null) return;
+    setNarrow(node.getBoundingClientRect().width < NARROW_COLUMN_PX);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (width !== undefined) setNarrow(width < NARROW_COLUMN_PX);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [columnRef]);
+  return <NarrowColumnContext.Provider value={narrow}>{children}</NarrowColumnContext.Provider>;
 }
 
 export interface MessageActions {

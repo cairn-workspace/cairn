@@ -1,5 +1,6 @@
 import type { ThreadReportContent } from '@cairn/shared';
 import type { ChiefStreamItem } from '../fixtures/records.js';
+import type { OarStreamDisplayItem } from '../oar/stream-model.js';
 
 export interface StreamRow {
   item: ChiefStreamItem;
@@ -21,9 +22,51 @@ export interface ThinkingGroup {
   texts: readonly string[];
 }
 
+/** A run of consecutive thinking and tool steps, shown as one 「已执行 N 步」 trace. */
+export interface StepGroup {
+  kind: 'step-group';
+  id: string;
+  steps: readonly OarStreamDisplayItem[];
+}
+
 export interface GroupedRow {
-  item: ChiefStreamItem | ChannelMirror | ThinkingGroup;
+  item: ChiefStreamItem | ChannelMirror | ThinkingGroup | StepGroup;
   i: number;
+}
+
+/**
+ * How much of an agent's work a conversation shows. `replies`: messages, replies and cards only (the Coordinator
+ * chat, C26). `steps`: the same, plus each run of thinking and tool steps as one closed trace (a worker's task).
+ */
+export type ChiefDisclosure = 'replies' | 'steps';
+
+const isTraceStep = (
+  item: GroupedRow['item'],
+): item is Extract<ChiefStreamItem, { kind: 'step' }> =>
+  item.kind === 'step' && (item.step.kind === 'thinking' || item.step.kind === 'tool');
+
+export function discloseSteps(
+  rows: readonly GroupedRow[],
+  disclosure: ChiefDisclosure,
+): GroupedRow[] {
+  if (disclosure === 'replies') return rows.filter(({ item }) => item.kind !== 'step');
+  const disclosed: GroupedRow[] = [];
+  for (const row of rows) {
+    const last = disclosed.at(-1);
+    if (isTraceStep(row.item)) {
+      if (last?.item.kind === 'step-group') {
+        last.item = { ...last.item, steps: [...last.item.steps, row.item.step] };
+      } else {
+        disclosed.push({
+          item: { kind: 'step-group', id: row.item.id, steps: [row.item.step] },
+          i: row.i,
+        });
+      }
+      continue;
+    }
+    disclosed.push(row);
+  }
+  return disclosed;
 }
 
 export function groupThreadEvents(rows: readonly StreamRow[]): GroupedRow[] {

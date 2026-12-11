@@ -1,10 +1,12 @@
-import { act, createElement, useState } from 'react';
+import { act, cloneElement, createElement, type ReactElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OpenTaskContext, useOpenTaskClick } from '../src/board/open-task-context.js';
-import { TasksPaneBody, TaskStreamView } from '../src/board/task-stream-view.js';
+import { OpenedTaskDrawer, TaskStreamView } from '../src/board/task-stream-view.js';
+import { TasksPanel } from '../src/board/tasks-panel.js';
+import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { oarSessionIdOfTodo } from '../src/oar/session-link.js';
@@ -30,16 +32,22 @@ vi.mock('../src/board/tasks-panel.js', () => ({
   },
 }));
 
-vi.mock('../src/oar/worker-stream-panel.js', () => ({
-  OarWorkerStreamPanel: ({ sessionId }: { sessionId: string }) => {
+vi.mock('../src/oar/worker-conversation.js', () => ({
+  WorkerConversation: ({ sessionId }: { sessionId: string }) => {
     captured.sessionId = sessionId;
     captured.view = 'stream';
     return createElement(
       'div',
-      { 'data-testid': 'oar-worker-stream-panel', 'data-session-id': sessionId },
-      'Worker stream',
+      { 'data-testid': 'worker-conversation', 'data-session-id': sessionId },
+      'Worker conversation',
     );
   },
+}));
+
+vi.mock('../src/components/icon-tooltip.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/components/icon-tooltip.js')>()),
+  IconTooltip: ({ trigger, children }: { trigger: ReactElement; children: unknown }) =>
+    cloneElement(trigger, {}, children as never),
 }));
 
 vi.mock('../src/components/ui/button.js', () => ({
@@ -120,7 +128,7 @@ function providers(children: unknown): unknown {
     initialLocale: 'zh',
     children: createElement(MemoryRouter, {
       initialEntries: ['/app'],
-      children: children as never,
+      children: createElement(TooltipProvider, { children: children as never }),
     }),
   });
 }
@@ -152,19 +160,29 @@ describe('task side panel stream', () => {
     expect(oarSessionIdOfTodo({})).toBeNull();
   });
 
-  test('renders one compact header with back, title and a RunTrace detail link', () => {
+  test('renders the drawer head once with back, title, a RunTrace detail link and close', () => {
     const html = renderToStaticMarkup(
       providers(
         createElement(TaskStreamView, {
           todo: todo({ latestBuildId: 'session-1' }),
           onBack: () => {},
+          onClose: () => {},
+          toolbarSlot: null,
           createController: fakeController,
         }),
       ) as never,
     );
     expect(html).toContain('data-testid="task-stream-panel"');
     expect(html).toContain('data-session-id="session-1"');
-    expect(html).toContain('data-testid="oar-worker-stream-panel"');
+    expect(html).toContain('data-testid="worker-conversation"');
+    expect(html.match(/data-testid="side-panel-head"/g)).toHaveLength(1);
+    const head = html.slice(
+      html.indexOf('data-testid="side-panel-head"'),
+      html.indexOf('data-testid="task-stream-panel"'),
+    );
+    for (const part of ['task-stream-back', 'task-stream-title', 'run-trace-link', 'side-panel-close']) {
+      expect(head).toContain(`data-testid="${part}"`);
+    }
     expect(html).toContain('data-testid="task-stream-trace-link"');
     expect(html).toContain('data-testid="run-trace-link"');
     expect(html).toContain('href="/app?trace=1&amp;run=session-1"');
@@ -172,7 +190,7 @@ describe('task side panel stream', () => {
     expect(html).not.toContain('href="/oar/sessions/session-1"');
     expect(html).not.toContain('data-testid="task-stream-session-link"');
     expect(html.match(/data-testid="task-stream-back"/g)).toHaveLength(1);
-    expect(html).toContain('>返回<');
+    expect(html).toContain('aria-label="返回"');
     expect(html).toContain('Docs from dispatch');
   });
 
@@ -182,6 +200,8 @@ describe('task side panel stream', () => {
         createElement(TaskStreamView, {
           todo: todo({ phase: 'todo', latestBuildId: null }),
           onBack: () => {},
+          onClose: () => {},
+          toolbarSlot: null,
         }),
       ) as never,
     );
@@ -189,7 +209,7 @@ describe('task side panel stream', () => {
     expect(html).toContain('Docs from dispatch');
     expect(html).toContain('待开始');
     expect(html).not.toContain('data-testid="task-stream-trace-link"');
-    expect(html).not.toContain('data-testid="oar-worker-stream-panel"');
+    expect(html).not.toContain('data-testid="worker-conversation"');
   });
 
   test('a chat task mention hands the task to the side panel handler', () => {
@@ -235,11 +255,16 @@ describe('task side panel stream', () => {
     const item = todo({ latestBuildId: 'session-1' });
     function Host() {
       const [openedTaskId, setOpenedTaskId] = useState<string | null>(null);
-      return createElement(TasksPaneBody, {
+      return createElement(OpenedTaskDrawer, {
         todos: [item],
         openedTaskId,
         onOpenTask: setOpenedTaskId,
-        panel: panelProps(item),
+        onClose: () => {},
+        toolbarSlot: null,
+        children: createElement(TasksPanel, {
+          ...panelProps(item),
+          onOpenThread: setOpenedTaskId,
+        } as never),
       });
     }
 

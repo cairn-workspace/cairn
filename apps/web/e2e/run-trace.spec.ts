@@ -47,6 +47,26 @@ test('the top-right trace button opens the master-detail run log dialog, and foc
   await expect(traceToggle(page)).toBeFocused();
 });
 
+// C32: a 详情 link is already marked by its underline, so hover changes its ink and paints no plate behind it.
+test('a 详情 link answers hover with its ink alone, no plate behind the underline', async ({ page }) => {
+  await page.goto(SCENARIO);
+  const link = page.getByTestId('home-c').getByTestId('run-trace-link').first();
+  await link.scrollIntoViewIfNeeded();
+  const style = () =>
+    link.evaluate((el) => {
+      const computed = getComputedStyle(el);
+      return { fill: computed.backgroundColor, ink: computed.color, line: computed.textDecorationLine };
+    });
+  const rest = await style();
+  expect(rest.line).toBe('underline');
+  await link.hover();
+  await expect.poll(async () => (await style()).ink).not.toBe(rest.ink);
+  expect((await style()).fill).toBe('rgba(0, 0, 0, 0)');
+  await page.mouse.down();
+  expect((await style()).fill).toBe('rgba(0, 0, 0, 0)');
+  await page.mouse.up();
+});
+
 test('a click outside the run log closes it', async ({ page }) => {
   await page.goto(`${SCENARIO}&trace=1`);
   await expect(traceDialog(page)).toHaveCount(1);

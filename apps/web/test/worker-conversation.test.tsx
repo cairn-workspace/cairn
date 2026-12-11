@@ -1,25 +1,35 @@
 import type { StreamRecord } from '@cairn/shared';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
-import { I18nProvider } from '../src/i18n/provider.js';
+import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
 import {
-  type OarWorkerComposer,
-  OarWorkerStreamPanelView,
-  type OarWorkerSendState,
-  useOarWorkerComposer,
-  useOarWorkerStreamController,
-} from '../src/oar/worker-stream-panel.js';
-import { displayItemOfStreamRecord, type OarStreamDisplayItem } from '../src/oar/stream-model.js';
-import { controlRejectionOfRecords } from '../src/oar/stream-controller.js';
+  type ChiefDisclosure,
+  discloseSteps,
+  type GroupedRow,
+  groupThreadEvents,
+} from '../src/chief/thread-activity.js';
+import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
+import type { ChiefStreamItem } from '../src/fixtures/records.js';
+import { I18nProvider } from '../src/i18n/provider.js';
 import type {
   OarWorkerControlCapabilities,
   OarWorkerStreamController,
   OarWorkerStreamControllerOptions,
   OarWorkerStreamState,
 } from '../src/oar/stream-controller.js';
+import { controlRejectionOfRecords } from '../src/oar/stream-controller.js';
+import { displayItemOfStreamRecord, type OarStreamDisplayItem } from '../src/oar/stream-model.js';
+import { useOarWorkerStreamController } from '../src/oar/use-worker-stream.js';
+import {
+  useWorkerSends,
+  WorkerConversationView,
+  workerChiefStream,
+} from '../src/oar/worker-conversation.js';
 import { installPresenceDom } from './presence-dom.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -44,17 +54,20 @@ function streamState(overrides: Partial<OarWorkerStreamState> = {}): OarWorkerSt
   };
 }
 
-function assistantItem(text: string, globalSeq = 1): OarStreamDisplayItem {
-  const record: StreamRecord = {
+function itemOf(kind: StreamRecord['kind'], payload: unknown, globalSeq: number): OarStreamDisplayItem {
+  return displayItemOfStreamRecord({
     sessionId: 'session-1',
     runEpoch: 1,
     oarSeq: globalSeq,
-    at: globalSeq,
+    at: 1_796_992_000_000 + globalSeq,
     globalSeq,
-    kind: 'assistant',
-    payload: { text, messageId: `message-${globalSeq}` },
-  };
-  return displayItemOfStreamRecord(record);
+    kind,
+    payload,
+  });
+}
+
+function assistantItem(text: string, globalSeq = 1): OarStreamDisplayItem {
+  return itemOf('assistant', { text, messageId: `message-${globalSeq}` }, globalSeq);
 }
 
 function tagWith(html: string, testId: string): string {
@@ -63,25 +76,21 @@ function tagWith(html: string, testId: string): string {
   return html.slice(html.lastIndexOf('<', at), html.indexOf('>', at) + 1);
 }
 
-function renderView(
-  state: OarWorkerStreamState,
-  draft = '',
-  sendState: OarWorkerSendState = 'idle',
-  onLoadOlder?: () => void,
-  rateLimited = false,
-): string {
+function renderView(state: OarWorkerStreamState, rateLimited = false): string {
   return renderToStaticMarkup(
-    createElement(I18nProvider, {
-      initialLocale: 'zh',
-      children: createElement(TooltipProvider, {
-        children: createElement(OarWorkerStreamPanelView, {
-          state,
-          draft,
-          sendState,
-          onDraftChange: () => {},
-          onSend: () => {},
-          onLoadOlder,
-          rateLimited,
+    createElement(QueryClientProvider, {
+      client: new QueryClient(),
+      children: createElement(MemoryRouter, {
+        children: createElement(I18nProvider, {
+          initialLocale: 'zh',
+          children: createElement(TooltipProvider, {
+            children: createElement(WorkerConversationView, {
+              sessionId: 'session-1',
+              draftScope: 'todo:task-1',
+              stream: { state, sendInput: async () => {}, loadOlder: async () => {} },
+              rateLimited,
+            }),
+          }),
         }),
       }),
     }),
@@ -149,25 +158,97 @@ function ControllerProbe({
   return null;
 }
 
-function ComposerProbe({
-  sendInput,
-  onComposer,
-}: {
-  sendInput: (text: string) => Promise<void>;
-  onComposer: (composer: OarWorkerComposer) => void;
-}) {
-  const composer = useOarWorkerComposer(sendInput);
-  onComposer(composer);
-  return null;
-}
+describe('a task conversation is the Coordinator conversation at the steps disclosure', () => {
+  const worked = () =>
+    streamState({
+      items: [
+        itemOf('user', { event: 'user_message', input: '新建 hello.txt' }, 1),
+        itemOf('thinking', { delta: { text: '先看目录' } }, 2),
+        itemOf('tool', { name: 'write', input: { path: 'hello.txt' } }, 3),
+        itemOf('tool', { name: 'bash', input: { command: 'cat hello.txt' } }, 4),
+        assistantItem('已创建 hello.txt', 5),
+      ],
+    });
 
-describe('OarWorkerStreamPanelView', () => {
+  const rowsAt = (disclosure: ChiefDisclosure) =>
+    discloseSteps(
+      groupThreadEvents(workerChiefStream(worked().items, 'done').map((item, i) => ({ item, i }))),
+      disclosure,
+    );
+  const rowHtml = (item: GroupedRow['item']) =>
+    renderToStaticMarkup(
+      createElement(QueryClientProvider, {
+        client: new QueryClient(),
+        children: createElement(MemoryRouter, {
+          children: createElement(I18nProvider, {
+            initialLocale: 'zh',
+            children: createElement(TooltipProvider, {
+              children: createElement(MessageScrollerProvider, {
+                children: createElement(MessageScroller, {
+                  children: createElement(ChiefStreamRow, { item }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    );
+
+  test('it is the Coordinator conversation and composer, the composer docked under the transcript', () => {
+    const html = renderView(worked());
+    expect(html).toContain('data-testid="chief-stream"');
+    expect(html.match(/data-testid="chief-composer-input"/g)).toHaveLength(1);
+    expect(html).toContain('data-testid="chief-composer-send"');
+    expect(html.indexOf('data-testid="chief-body"')).toBeLessThan(
+      html.indexOf('data-testid="chief-composer-block"'),
+    );
+    expect(html).not.toContain('oar-worker-composer');
+    expect(html).not.toContain('data-testid="oar-stream-view"');
+  });
+
+  test('the owner message and the reply are the Coordinator bubbles', () => {
+    const [sent, , reply] = rowsAt('steps');
+    if (sent === undefined || reply === undefined) throw new Error('expected rows');
+    const sentHtml = rowHtml(sent.item);
+    expect(sentHtml).toContain('data-testid="chief-bubble"');
+    expect(sentHtml).toContain('新建 hello.txt');
+    const replyHtml = rowHtml(reply.item);
+    expect(replyHtml).toContain('data-testid="chief-reply"');
+    expect(replyHtml).toContain('已创建 hello.txt');
+  });
+
+  test('at the steps level the worker steps between them fold into one closed trace', () => {
+    const rows = rowsAt('steps');
+    expect(rows.map(({ item }) => item.kind)).toEqual(['user', 'step-group', 'robot']);
+    const trace = rows[1];
+    if (trace === undefined) throw new Error('expected a trace');
+    const html = rowHtml(trace.item);
+    expect(html.match(/data-testid="oar-stream-steps"/g)).toHaveLength(1);
+    expect(tagWith(html, 'oar-stream-steps')).toContain('data-step-count="3"');
+    expect(tagWith(html, 'oar-stream-steps-toggle')).toContain('aria-expanded="false"');
+    expect(html).toContain('已执行 3 步');
+    expect(html).not.toContain('data-testid="oar-stream-tool"');
+  });
+
+  test('at the replies level, the Coordinator one, the same rows show no steps', () => {
+    expect(rowsAt('replies').map(({ item }) => item.kind)).toEqual(['user', 'robot']);
+  });
+
+  test('the composer has no Coordinator model chip, context meter or attachment menu', () => {
+    const html = renderView(worked());
+    expect(html).not.toContain('data-testid="composer-plus"');
+    expect(html).not.toContain('context-meter');
+    expect(html).not.toContain('composer-model');
+  });
+
+});
+
+describe('task conversation notices', () => {
   test.each([
     ['reconnecting', '正在重连'],
     ['error', '无法连接'],
   ] as const)('shows a connection notice only when %s needs attention', (status, label) => {
     const html = renderView(streamState({ status }));
-    expect(html).toContain(`data-status="${status}"`);
     expect(html).toContain(`data-testid="oar-worker-status-label">${label}<`);
   });
 
@@ -176,80 +257,17 @@ describe('OarWorkerStreamPanelView', () => {
       const html = renderView(streamState({ status }));
       expect(html).not.toContain('data-testid="oar-worker-status"');
       expect(html).not.toContain('已连接');
-      expect(html).toContain(`data-status="${status}"`);
     }
   });
 
-  test('renders controller display items through OarStreamView in worker mode', () => {
-    const html = renderView(streamState({ items: [assistantItem('任务已经完成')] }));
-    expect(html).toContain('data-display-mode="worker"');
-    expect(html).toContain('data-testid="oar-stream-assistant"');
-    expect(html).toContain('任务已经完成');
-  });
-
-  test('renders the follow-up composer bound to the worker session', () => {
-    const html = renderView(streamState());
-    expect(html).toContain('data-testid="oar-worker-composer"');
-    expect(html).toContain('aria-label="给这个任务补充说明"');
-    expect(html).toContain('data-testid="oar-worker-send"');
-  });
-
-  test('renders exactly one Coordinator-style rounded composer that keeps its skin when send is disabled', () => {
-    const html = renderView(streamState());
-    expect(html.match(/data-slot="worker-stream-composer"/g)).toHaveLength(1);
-    expect(html.match(/data-testid="oar-worker-composer"/g)).toHaveLength(1);
-    const at = html.indexOf('data-slot="worker-stream-composer"');
-    const start = html.lastIndexOf('<', at);
-    const groupTag = html.slice(start, html.indexOf('>', at) + 1);
-    expect(groupTag).toContain('rounded-(--radius-composer)');
-    expect(groupTag).toContain('bg-(--composer-fill)');
-    // The group's own dark field fill would otherwise win over the composer fill in dark mode.
-    expect(groupTag).toContain('dark:bg-(--composer-fill)');
-    expect(groupTag).toContain('shadow-(--shadow-composer)');
-    // A disabled send button inside must not grey the field: only a disabled text control does.
-    expect(groupTag).not.toMatch(/(?:^|[\s"])(?:dark:)?has-disabled:/);
-  });
-
-  test('offers load-older while older history remains', () => {
-    const html = renderView(
-      streamState({ items: [assistantItem('任务已经完成')], hasOlder: true }),
-      '',
-      'idle',
-      () => {},
+  test('renders the follow-up composer for a running task and a finished one', () => {
+    expect(renderView(streamState({ items: [assistantItem('处理中')] }))).toContain(
+      '给这个任务补充说明…',
     );
-    expect(html).toContain('data-testid="oar-stream-older"');
-    expect(html).toContain('data-testid="oar-stream-load-older"');
-    expect(html).toContain('加载更早');
-  });
-
-  test('hides load-older once the earliest page is loaded', () => {
-    const html = renderView(streamState({ items: [assistantItem('任务已经完成')], hasOlder: false }));
-    expect(html).not.toContain('data-testid="oar-stream-older"');
-    expect(html).not.toContain('加载更早');
-  });
-
-  test('shows the loading label while an older page is in flight', () => {
-    const html = renderView(
-      streamState({
-        items: [assistantItem('任务已经完成')],
-        hasOlder: true,
-        loadingOlder: true,
-      }),
-      '',
-      'idle',
-      () => {},
-    );
-    expect(html).toContain('正在加载更早的记录');
-  });
-
-  test('keeps a page loaded from older history visible past the window', () => {
-    const items = [
-      assistantItem('更早的记录', 1),
-      ...Array.from({ length: 205 }, (_, index) => assistantItem(`记录 ${index + 100}`, index + 100)),
-    ];
-    const html = renderView(streamState({ items, olderLoaded: true }), '', 'idle', () => {});
-    expect(html).toContain('data-oar-index="0"');
-    expect(html).toContain('更早的记录');
+    const done = streamState({
+      items: [assistantItem('完成了'), itemOf('lifecycle', { event: 'turn_ended', outcome: 'completed' }, 2)],
+    });
+    expect(renderView(done)).toContain('继续这个任务…');
   });
 
   test('shows a retryable notice when loading older history fails', () => {
@@ -259,9 +277,6 @@ describe('OarWorkerStreamPanelView', () => {
         hasOlder: true,
         loadOlderError: '更早的记录未能读取',
       }),
-      '',
-      'idle',
-      () => {},
     );
     expect(html).toContain('data-testid="oar-worker-older-error"');
     expect(html).toContain('未能加载，重试');
@@ -269,13 +284,8 @@ describe('OarWorkerStreamPanelView', () => {
     expect(html).toContain('data-testid="failure-marker-detail"');
   });
 
-  test('does not show the older-history error notice on a clean panel', () => {
-    const html = renderView(
-      streamState({ items: [assistantItem('任务已经完成')], hasOlder: true }),
-      '',
-      'idle',
-      () => {},
-    );
+  test('does not show the older-history error notice on a clean conversation', () => {
+    const html = renderView(streamState({ items: [assistantItem('任务已经完成')], hasOlder: true }));
     expect(html).not.toContain('data-testid="oar-worker-older-error"');
   });
 
@@ -286,63 +296,43 @@ describe('OarWorkerStreamPanelView', () => {
 
   test('keeps the failed state from claiming there are no records', () => {
     const html = renderView(streamState({ status: 'error', error: new Error('服务器不可用') }));
-    expect(html).toContain('data-status="error"');
     expect(html).toContain('无法连接');
     expect(html).not.toContain('暂无记录');
   });
 
-  test('keeps the send control at a touch target on coarse pointers', () => {
-    expect(renderView(streamState())).toContain('pointer-coarse:size-11');
-  });
-
   test('shows a calm rate-limited notice with a retry hint when asked', () => {
-    const html = renderView(streamState(), '', 'idle', undefined, true);
+    const html = renderView(streamState(), true);
     expect(html).toContain('data-testid="oar-worker-rate-limited"');
-    expect(html).toContain('data-testid="oar-worker-rate-limited-label"');
     expect(html).toContain('已限流，请稍后重试。');
     expect(html).not.toContain('failure-marker-detail');
   });
 
-  test('omits the rate-limited notice on a live panel', () => {
+  test('omits the rate-limited notice on a live conversation', () => {
     expect(renderView(streamState())).not.toContain('data-testid="oar-worker-rate-limited"');
   });
 });
 
-describe('worker stream layout', () => {
-  test('pins the composer to the bottom with a flexing scroll area and a fixed footer', () => {
-    const html = renderView(streamState());
-    expect(tagWith(html, 'oar-worker-stream-panel')).toContain('flex-1');
-    expect(tagWith(html, 'oar-worker-stream-panel')).toContain('min-h-0');
-    expect(tagWith(html, 'oar-worker-items')).toContain('min-h-0 flex-1 overflow-y-auto');
-    const at = html.indexOf('data-slot="worker-stream-composer"');
-    const composerTag = html.slice(html.lastIndexOf('<', at), html.indexOf('>', at) + 1);
-    expect(composerTag).toContain('flex-none');
-  });
-});
-
-describe('worker stream capability gating', () => {
-  test('disables the follow-up composer when steer is unsupported', () => {
+describe('task conversation capability gating', () => {
+  test('makes the follow-up composer read-only when steer is unsupported', () => {
     const html = renderView(streamState({ capabilities: { steer: 'unsupported' } }));
-    expect(tagWith(html, 'oar-worker-composer')).toContain('disabled=""');
-    expect(tagWith(html, 'oar-worker-send')).toContain('disabled=""');
-    expect(html).toContain('data-testid="oar-worker-steer-disabled"');
+    expect(tagWith(html, 'chief-composer-input')).toContain('aria-readonly="true"');
     expect(html).toContain('当前运行方式不支持追问');
   });
 
   test('keeps the composer active when the capability is unprobed', () => {
     const html = renderView(streamState({ capabilities: { steer: 'unprobed' } }));
-    expect(tagWith(html, 'oar-worker-composer')).not.toContain('disabled=""');
-    expect(html).not.toContain('data-testid="oar-worker-steer-disabled"');
+    expect(tagWith(html, 'chief-composer-input')).not.toContain('aria-readonly="true"');
+    expect(html).not.toContain('当前运行方式不支持追问');
   });
 
   test('says which side controls are unavailable with an honest reason', () => {
     const html = renderView(
       streamState({ capabilities: { abort: 'unsupported', resume: 'unsupported' } }),
     );
-    const notice = tagWith(html, 'oar-worker-capability-disabled');
-    expect(notice).toContain('data-operations="abort,resume"');
+    expect(tagWith(html, 'oar-worker-capability-disabled')).toContain(
+      'data-operations="abort,resume"',
+    );
     expect(html).toContain('当前运行方式不支持停止与恢复');
-    expect(html).not.toContain('data-testid="oar-worker-steer-disabled"');
   });
 
   test('surfaces a typed control rejection with its raw code and reason', () => {
@@ -582,7 +572,7 @@ describe('useOarWorkerStreamController', () => {
     expect(handle?.state.olderLoaded).toBe(true);
   });
 
-  test('a page returned by loadOlder shows its prepended record in the panel', async () => {
+  test('a page returned by loadOlder puts its record first in the conversation', async () => {
     const { host } = installPresenceDom();
     const latest = Array.from({ length: 205 }, (_, index) =>
       assistantItem(`记录 ${index + 100}`, index + 100),
@@ -614,9 +604,9 @@ describe('useOarWorkerStreamController', () => {
     });
 
     if (handle === undefined) throw new Error('expected a controller handle');
-    const html = renderView(handle.state);
-    expect(html).toContain('data-oar-index="0"');
-    expect(html).toContain('更早的记录');
+    const rows = workerChiefStream(handle.state.items, null);
+    expect(rows[0]).toMatchObject({ kind: 'robot', markdown: '更早的记录' });
+    expect(rows).toHaveLength(206);
   });
 
   test('reflects live controller state updates', async () => {
@@ -647,91 +637,76 @@ describe('useOarWorkerStreamController', () => {
   });
 });
 
-describe('useOarWorkerComposer', () => {
-  test('submits trimmed text and clears the draft on success', async () => {
+type Sends = ReturnType<typeof useWorkerSends>;
+
+function SendsProbe({
+  sendInput,
+  recorded,
+  onSends,
+}: {
+  sendInput: (text: string) => Promise<void>;
+  recorded: readonly ChiefStreamItem[];
+  onSends: (sends: Sends) => void;
+}) {
+  onSends(useWorkerSends(sendInput, recorded));
+  return null;
+}
+
+describe('a follow-up to a worker', () => {
+  async function mount(sendInput: (text: string) => Promise<void>) {
     const { host } = installPresenceDom();
-    const sendInput = vi.fn(async () => {});
-    let composer: OarWorkerComposer | undefined;
     const root = createRoot(host as HTMLElement);
     roots.push(root);
+    let sends: Sends | undefined;
+    const render = async (recorded: readonly ChiefStreamItem[]) => {
+      await act(async () => {
+        root.render(
+          createElement(SendsProbe, {
+            sendInput,
+            recorded,
+            onSends: (next) => {
+              sends = next;
+            },
+          }),
+        );
+      });
+    };
+    await render([]);
+    return { render, current: () => sends };
+  }
 
-    await act(async () => {
-      root.render(
-        createElement(ComposerProbe, {
-          sendInput,
-          onComposer: (next) => {
-            composer = next;
-          },
-        }),
-      );
-    });
-
-    await act(async () => {
-      composer?.setDraft('  继续运行  ');
-    });
-    await act(async () => {
-      composer?.submit();
-    });
-
+  test('shows at once, then as sent, and gives way to the worker record of it', async () => {
+    let resolve: () => void = () => {};
+    const sendInput = vi.fn(() => new Promise<void>((done) => (resolve = done)));
+    const probe = await mount(sendInput);
+    await act(async () => probe.current()?.send('继续运行'));
     expect(sendInput).toHaveBeenCalledWith('继续运行');
-    expect(composer?.sendState).toBe('sent');
-    expect(composer?.draft).toBe('');
+    expect(probe.current()?.rows).toMatchObject([
+      { kind: 'user', text: '继续运行', delivery: 'sending' },
+    ]);
+    await act(async () => resolve());
+    expect(probe.current()?.rows).toHaveLength(1);
+    expect(probe.current()?.rows[0]).not.toHaveProperty('delivery');
+    await probe.render([{ kind: 'user', id: 'session-1:9', text: '继续运行' }]);
+    expect(probe.current()?.rows).toEqual([]);
   });
 
-  test('keeps the draft and reports failure when the send rejects', async () => {
-    const { host } = installPresenceDom();
+  test('a failed send stays with retry, and 撤回 hands the text back', async () => {
     const sendInput = vi.fn(async () => {
-      throw new Error('无法连接');
+      throw new Error('Runner is offline.');
     });
-    let composer: OarWorkerComposer | undefined;
-    const root = createRoot(host as HTMLElement);
-    roots.push(root);
-
+    const probe = await mount(sendInput);
+    await act(async () => probe.current()?.send('重试一次'));
+    const row = probe.current()?.rows[0];
+    expect(row).toMatchObject({ kind: 'user', delivery: 'failed' });
+    const key = row?.kind === 'user' ? (row.outboxKey ?? '') : '';
+    await act(async () => probe.current()?.unsent.retry(key));
+    expect(sendInput).toHaveBeenCalledTimes(2);
+    let restored: string | null = null;
     await act(async () => {
-      root.render(
-        createElement(ComposerProbe, {
-          sendInput,
-          onComposer: (next) => {
-            composer = next;
-          },
-        }),
-      );
+      restored = probe.current()?.unsent.discard(key) ?? null;
     });
-
-    await act(async () => {
-      composer?.setDraft('重试一次');
-    });
-    await act(async () => {
-      composer?.submit();
-    });
-
-    expect(composer?.sendState).toBe('failed');
-    expect(composer?.draft).toBe('重试一次');
-  });
-
-  test('does not send an empty draft', async () => {
-    const { host } = installPresenceDom();
-    const sendInput = vi.fn(async () => {});
-    let composer: OarWorkerComposer | undefined;
-    const root = createRoot(host as HTMLElement);
-    roots.push(root);
-
-    await act(async () => {
-      root.render(
-        createElement(ComposerProbe, {
-          sendInput,
-          onComposer: (next) => {
-            composer = next;
-          },
-        }),
-      );
-    });
-
-    await act(async () => {
-      composer?.submit();
-    });
-
-    expect(sendInput).not.toHaveBeenCalled();
-    expect(composer?.sendState).toBe('idle');
+    expect(restored).toBe('重试一次');
+    expect(probe.current()?.rows).toEqual([]);
   });
 });

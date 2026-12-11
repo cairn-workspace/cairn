@@ -109,8 +109,10 @@ const DEFAULT_ICON: Record<NoticeTone, ComponentType<SVGProps<SVGSVGElement>> | 
   danger: CircleAlert,
 };
 
+// A notice's action (`详情`, a quiet fix): its underline already marks it, so hover and press change its ink and paint
+// no plate behind it (`hover:bg-transparent` opts out of the shared press rules in styles/app.css).
 export const NOTICE_ACTION_CLS =
-  'h-6 flex-none px-1.5 font-normal text-content-secondary underline decoration-content-secondary/55 underline-offset-3 hover:text-foreground hover:decoration-foreground pointer-coarse:h-11';
+  'h-6 flex-none px-1.5 font-normal text-content-secondary underline decoration-content-secondary/55 underline-offset-3 hover:bg-transparent hover:text-foreground hover:decoration-foreground active:text-foreground pointer-coarse:h-11';
 
 export const NOTICE_LINE_PLAIN_CLS =
   'flex min-h-6 min-w-0 items-center gap-2 text-left font-sans text-ui tabular-nums text-(--text-secondary)';

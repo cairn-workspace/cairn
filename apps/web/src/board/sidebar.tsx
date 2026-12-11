@@ -36,7 +36,13 @@ import { useSidebarActiveFlip } from '../components/continuity-motion.js';
 import { Disclosure } from '../components/disclosure.js';
 import { FeedbackDialog } from '../components/feedback-dialog.js';
 import { createdHere, useArrivals } from '../components/growth.js';
-import { ICON_BTN, ICON_BTN_ICON } from '../components/icon-tooltip.js';
+import {
+  ICON_BTN,
+  ICON_BTN_ICON,
+  TOOLBAR_GLYPH_FRAMED,
+  TOOLBAR_GLYPH_OPEN,
+  TOOLBAR_GLYPH_STACKED,
+} from '../components/icon-tooltip.js';
 import { DelayedGate } from '../components/loading-frames.js';
 import { SidebarNavRow } from '../components/shell/sidebar-nav-row.js';
 import {
@@ -475,14 +481,6 @@ function readGroupsCollapsed(storage: Storage | null): ReadonlySet<string> {
 }
 
 const STROKE = 1.75;
-
-// Toolbar glyphs (the top row and the rail's): Rex draws them 11–12pt tall in ink-2 with a 1.25pt stroke (OWN-1). Lucide
-// glyphs fill different shares of their 24-unit box, so each takes the box that draws it 11–12px tall: framed glyphs
-// (panel, search) 14px, the stacked server 13px, the open laptop and the + 16px. `.toolbar-glyph` (styles/app.css) turns
-// --glyph-box into the one 1.25px stroke.
-const TOOLBAR_GLYPH_FRAMED = { className: 'toolbar-glyph size-3.5 flex-none [--glyph-box:14]' };
-const TOOLBAR_GLYPH_STACKED = { className: 'toolbar-glyph size-3.25 flex-none [--glyph-box:13]' };
-const TOOLBAR_GLYPH_OPEN = { className: 'toolbar-glyph size-4 flex-none [--glyph-box:16]' };
 
 const FOCUS =
   'outline-none focus-visible:[outline:var(--focus-width)_solid_var(--focus-ring)] focus-visible:outline-offset-0';

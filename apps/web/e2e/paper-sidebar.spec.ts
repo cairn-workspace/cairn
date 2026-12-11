@@ -214,40 +214,48 @@ test.describe('in the mac desktop window', () => {
   });
 });
 
-// OWN-3: the drawer's tab row sits on the same corner line as the main pane title, each tab kept --tab-inset (8px) clear
-// of the sheet's top and left edge and concentric with the sheet's 10px corner; the selected tab wears the selected
-// sidebar row's material.
-test('OWN-3: drawer tabs centre on the corner line, 8px inside the sheet, concentric, in the selection material', async ({
-  page,
-}) => {
+// OWN-3: every control in the sheet heads is rounded like the sidebar's own: an icon button is the sidebar's 28px plate
+// with its 8px corner, a drawer tab is a labelled capsule in the selected sidebar row's material (V33, V38), and all of
+// them centre on the corner line with the main pane title.
+test('OWN-3: sheet-head controls are the sidebar plates and capsules, centred on the corner line', async ({ page }) => {
   await page.goto('/app?scenario=sidebar-ref&pane=tasks');
-  const panel = page.locator('aside.side-panel');
-  await expect(panel.getByRole('tab')).toHaveCount(3);
-  const geometry = await panel.evaluate((aside) => {
-    const tabs = [...aside.querySelectorAll<HTMLElement>('[role="tab"]')];
-    let sheet: HTMLElement | null = tabs[0] ?? null;
-    while (sheet !== null && getComputedStyle(sheet).borderTopLeftRadius !== '10px') sheet = sheet.parentElement;
-    const sheetBox = sheet?.getBoundingClientRect();
-    const first = tabs[0]?.getBoundingClientRect();
-    const selected = tabs.find((tab) => tab.getAttribute('aria-selected') === 'true');
-    const row = document.querySelector<HTMLElement>('.board-sidebar [aria-current="page"]');
-    const title = document.querySelector<HTMLElement>('[data-testid="home-c"] h1');
+  await expect(page.locator('aside.side-panel').getByRole('tab')).toHaveCount(3);
+  const geometry = await page.evaluate(() => {
+    const box = (el: Element | null) => {
+      if (el === null) return null;
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        width: rect.width,
+        height: rect.height,
+        centre: rect.top + rect.height / 2,
+        radius: style.borderTopLeftRadius,
+        material: [style.backgroundColor, style.boxShadow],
+      };
+    };
+    const tabs = [...document.querySelectorAll('aside.side-panel [role="tab"]')];
     return {
-      top: (first?.top ?? 0) - (sheetBox?.top ?? 0),
-      left: (first?.left ?? 0) - (sheetBox?.left ?? 0),
-      centres: tabs.map((tab) => tab.getBoundingClientRect().top + tab.getBoundingClientRect().height / 2),
-      title: title === null ? null : title.getBoundingClientRect().top + title.getBoundingClientRect().height / 2,
-      radius: selected === undefined ? '' : getComputedStyle(selected).borderTopLeftRadius,
-      material: selected === undefined ? [] : [getComputedStyle(selected).backgroundColor, getComputedStyle(selected).boxShadow],
-      rowMaterial: row === null ? [] : [getComputedStyle(row).backgroundColor, getComputedStyle(row).boxShadow],
+      sidebar: box(document.querySelector('[data-testid="team-row"] [data-testid="sidebar-toggle"]')),
+      plates: ['drawer-toggle', 'side-panel-close'].map((id) => box(document.querySelector(`[data-testid="${id}"]`))),
+      tabs: tabs.map(box),
+      selected: box(tabs.find((tab) => tab.getAttribute('aria-selected') === 'true') ?? null),
+      row: box(document.querySelector('.board-sidebar [aria-current="page"]')),
+      title: box(document.querySelector('[data-testid="home-c"] h1'))?.centre ?? null,
     };
   });
-  expect(geometry.top).toBeGreaterThanOrEqual(8);
-  expect(geometry.left).toBeGreaterThanOrEqual(8);
-  expect(geometry.centres).toEqual([25, 25, 25]);
+  expect(geometry.sidebar).not.toBeNull();
+  for (const plate of geometry.plates) {
+    expect(plate).toMatchObject({
+      width: geometry.sidebar?.width,
+      height: geometry.sidebar?.height,
+      radius: geometry.sidebar?.radius,
+      centre: 25,
+    });
+  }
+  expect(geometry.tabs.map((tab) => tab?.centre)).toEqual([25, 25, 25]);
+  for (const tab of geometry.tabs) expect(tab?.radius).toBe(geometry.row?.radius);
   if (geometry.title !== null) expect(geometry.title).toBe(25);
-  expect(geometry.radius).toBe('2px');
-  expect(geometry.material).toEqual(geometry.rowMaterial);
+  expect(geometry.selected?.material).toEqual(geometry.row?.material);
 });
 
 // OWN-2: a row draws its icon as the bare glyph in the row's ink. Every box between the glyph and the row it sits in

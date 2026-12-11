@@ -13,7 +13,7 @@ import type {
   OarWorkerStreamControllerOptions,
   OarWorkerTerminalStatus,
 } from './stream-controller.js';
-import { OarWorkerStreamPanel } from './worker-stream-panel.js';
+import { WorkerConversation } from './worker-conversation.js';
 
 /** Session metadata is terminal only when the run cannot continue on its own. */
 function terminalStatusOf(sessionOrStatus: unknown): OarWorkerTerminalStatus | null {
@@ -193,14 +193,17 @@ export function OarWorkerStreamPageView({
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-4 py-4 lg:flex-row lg:overflow-hidden">
         <div className="flex min-h-80 min-w-0 flex-1 justify-center lg:min-h-0">
-          <OarWorkerStreamPanel
-            sessionId={sessionId}
-            className="w-full max-w-3xl"
-            createController={createController}
-            createClientMessageId={createClientMessageId}
-            onTerminalStatus={setStreamTerminal}
-            rateLimited={terminalStatus === 'rate_limited'}
-          />
+          <div className="flex w-full max-w-3xl min-w-0 flex-col">
+            <WorkerConversation
+              key={sessionId}
+              sessionId={sessionId}
+              draftScope={`todo:${sessionId}`}
+              createController={createController}
+              createClientMessageId={createClientMessageId}
+              onTerminalStatus={setStreamTerminal}
+              rateLimited={terminalStatus === 'rate_limited'}
+            />
+          </div>
         </div>
         <div className="flex min-w-0 flex-none flex-col lg:h-full lg:w-96">
           <OarWorkerInspectorSection />

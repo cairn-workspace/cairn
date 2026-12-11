@@ -54,6 +54,7 @@ import { Segments as DocSegments, TodoGlanceContext } from '../detail/segments.j
 import type { ChiefSegment } from '../fixtures/records.js';
 import { useMinuteClock } from '../hooks/use-minute-clock.js';
 import { useI18n } from '../i18n/provider.js';
+import { OarStepTrace, OarStreamItemView } from '../oar/stream-view.js';
 import { parseAttachmentTokens, splitDraft } from '../overlay/attachment-paste.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { RunTraceLink, turnRunIdOf } from '../runs/run-trace-link.js';
@@ -283,6 +284,9 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
       return LIVE_TURN_KEY;
     case 'robot':
       return item.id ?? index;
+    case 'step':
+    case 'step-group':
+      return item.id;
     case 'thinking':
     case 'thinking-group':
     case 'chat-block':
@@ -589,6 +593,20 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       ? { [REPLY_HIGHLIGHT_ATTR]: '' }
       : {};
   if (!chiefRowShows(item, cardFailure)) return null;
+  if (item.kind === 'step-group' || item.kind === 'step')
+    return (
+      <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
+        <Message className={REPLY_ROW_CLS} data-testid="chief-step">
+          <MessageContent className={BUBBLE_COL_CLS}>
+            {item.kind === 'step-group' ? (
+              <OarStepTrace steps={item.steps} />
+            ) : (
+              <OarStreamItemView item={item.step} />
+            )}
+          </MessageContent>
+        </Message>
+      </MessageScrollerItem>
+    );
   if (item.kind === 'compaction') return <CompactionRow id={item.id} />;
   if (item.kind === 'stopped') return <StoppedRow id={item.id} todos={item.todos} />;
   if (item.kind === 'channel-mirror') return <ChannelMirrorRow mirror={item} />;

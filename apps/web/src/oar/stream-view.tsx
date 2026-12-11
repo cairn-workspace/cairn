@@ -340,7 +340,6 @@ function InspectDisclosure({
   testId,
   title,
   description,
-  defaultOpen,
   error = false,
   running = false,
   children,
@@ -348,13 +347,12 @@ function InspectDisclosure({
   testId: string;
   title: ReactNode;
   description?: ReactNode;
-  defaultOpen: boolean;
   error?: boolean;
   running?: boolean;
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(false);
   return (
     <Trace data-testid={testId}>
       <TraceCollapsible open={open} onOpenChange={setOpen}>
@@ -417,24 +415,18 @@ function AssistantRow({ input }: { input: unknown }) {
   );
 }
 
-function ThinkingDisplayRow({
-  input,
-  displayMode,
-}: {
-  input: unknown;
-  displayMode: OarStreamDisplayMode;
-}) {
+function ThinkingDisplayRow({ input }: { input: unknown }) {
   if (!isObject(input)) return null;
   const text = stringValue(safeGet(input, 'text'));
   if (text === null) return null;
   return (
     <div data-testid="oar-stream-thinking" className="flex min-w-0 flex-col gap-1.5">
-      <ThinkingRow text={text} defaultOpen={displayMode === 'worker'} />
+      <ThinkingRow text={text} />
     </div>
   );
 }
 
-function ToolRow({ input, displayMode }: { input: unknown; displayMode: OarStreamDisplayMode }) {
+function ToolRow({ input }: { input: unknown }) {
   const { t } = useI18n();
   if (!isObject(input)) return null;
   const name =
@@ -454,7 +446,6 @@ function ToolRow({ input, displayMode }: { input: unknown; displayMode: OarStrea
   return (
     <InspectDisclosure
       testId="oar-stream-tool"
-      defaultOpen={displayMode === 'worker'}
       error={failed}
       running={running}
       title={
@@ -673,13 +664,11 @@ function ErrorRow({ input }: { input: unknown }) {
 
 export function OarStreamItemView({
   item,
-  displayMode = 'coordinator',
   onQuestionAnswer,
   onQuestionCancel,
   onApprovalDecision,
 }: {
   item: OarStreamDisplayItem;
-  displayMode?: OarStreamDisplayMode;
   onQuestionAnswer?: OarStreamViewProps['onQuestionAnswer'];
   onQuestionCancel?: OarStreamViewProps['onQuestionCancel'];
   onApprovalDecision?: OarStreamViewProps['onApprovalDecision'];
@@ -692,9 +681,9 @@ export function OarStreamItemView({
     case 'assistant':
       return <AssistantRow input={item} />;
     case 'thinking':
-      return <ThinkingDisplayRow input={item} displayMode={displayMode} />;
+      return <ThinkingDisplayRow input={item} />;
     case 'tool':
-      return <ToolRow input={item} displayMode={displayMode} />;
+      return <ToolRow input={item} />;
     case 'question':
       return <QuestionRow input={item} onAnswer={onQuestionAnswer} onCancel={onQuestionCancel} />;
     case 'approval':
@@ -743,28 +732,24 @@ function stepLabel(item: OarStreamDisplayItem, t: TFunc): string | null {
   return `${t(running ? '正在调用' : '调用了')} ${name}`;
 }
 
-/** Consecutive tool/thinking work folds into one L1 row; each step opens on demand. */
-function StepGroupRow({
-  rows,
-  displayMode,
-}: {
-  rows: readonly StreamRow[];
-  displayMode: OarStreamDisplayMode;
-}) {
+/**
+ * Consecutive tool/thinking work as one trace line, 「已执行 N 步」. Nothing opens on its own: the trace starts closed
+ * and every step inside it starts closed.
+ */
+export function OarStepTrace({ steps }: { steps: readonly OarStreamDisplayItem[] }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const first = rows[0];
-  if (first === undefined) return null;
-  const activeStep = rows.find((row) => {
-    if (!isObject(row.item)) return false;
-    const status = nonEmptyString(safeGet(row.item, 'status'));
+  if (steps.length === 0) return null;
+  const activeStep = steps.find((item) => {
+    if (!isObject(item)) return false;
+    const status = nonEmptyString(safeGet(item, 'status'));
     return status === 'running' || status === 'streaming';
   });
-  const summaryStep = activeStep ?? rows[rows.length - 1];
+  const summaryStep = activeStep ?? steps[steps.length - 1];
   const description =
-    summaryStep === undefined ? undefined : (stepLabel(summaryStep.item, t) ?? undefined);
+    summaryStep === undefined ? undefined : (stepLabel(summaryStep, t) ?? undefined);
   return (
-    <Trace data-testid="oar-stream-steps" data-step-count={rows.length}>
+    <Trace data-testid="oar-stream-steps" data-step-count={steps.length}>
       <TraceCollapsible open={open} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger
           data-testid="oar-stream-steps-toggle"
@@ -772,18 +757,14 @@ function StepGroupRow({
         >
           <TraceLine status={activeStep !== undefined ? 'running' : undefined}>
             <TraceTitle data-testid="oar-stream-steps-title">
-              {t('已执行 {n} 步', { n: rows.length })}
+              {t('已执行 {n} 步', { n: steps.length })}
             </TraceTitle>
             {description !== undefined && <TraceDescription>{description}</TraceDescription>}
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent className="flex flex-col gap-3">
-          {rows.map((row) => (
-            <OarStreamItemView
-              key={keyOf(row.item, row.index)}
-              item={row.item}
-              displayMode={displayMode}
-            />
+          {steps.map((item, index) => (
+            <OarStreamItemView key={keyOf(item, index)} item={item} />
           ))}
         </TraceCollapsibleContent>
       </TraceCollapsible>
@@ -889,11 +870,10 @@ function VirtualizedOarEntries({
             style={{ transform: `translateY(${virtualItem.start}px)` }}
           >
             {entry.kind === 'steps' ? (
-              <StepGroupRow rows={entry.rows} displayMode={displayMode} />
+              <OarStepTrace steps={entry.rows.map((row) => row.item)} />
             ) : (
               <OarStreamItemView
                 item={entry.row.item}
-                displayMode={displayMode}
                 onQuestionAnswer={onQuestionAnswer}
                 onQuestionCancel={onQuestionCancel}
                 onApprovalDecision={onApprovalDecision}
@@ -989,11 +969,10 @@ export function OarStreamView({
         entries.map((entry) => (
           <div key={entryKeyOf(entry)} data-oar-index={entryIndexOf(entry)} className="min-w-0">
             {entry.kind === 'steps' ? (
-              <StepGroupRow rows={entry.rows} displayMode={displayMode} />
+              <OarStepTrace steps={entry.rows.map((row) => row.item)} />
             ) : (
               <OarStreamItemView
                 item={entry.row.item}
-                displayMode={displayMode}
                 onQuestionAnswer={onQuestionAnswer}
                 onQuestionCancel={onQuestionCancel}
                 onApprovalDecision={onApprovalDecision}

@@ -29,7 +29,12 @@ describe('the Coordinator has one surface: the /app home', () => {
   });
 
   test('the conversation renders only inside the home component', () => {
-    expect(importersOf('chief-conversation')).toEqual(['board/home-c.tsx']);
+    // The one conversation component also renders an opened task's thread, at the steps disclosure and on that
+    // worker's own session stream, never a Coordinator thread.
+    expect(importersOf('chief-conversation')).toEqual([
+      'board/home-c.tsx',
+      'oar/worker-conversation.tsx',
+    ]);
     expect(importersOf('board/home-c')).toEqual(['routes/board-page.tsx']);
   });
 

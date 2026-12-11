@@ -49,6 +49,7 @@ import {
 } from '@cairn/shared';
 import type { MachineProvider } from '../api/claude-accounts.js';
 import type { DocumentPreview } from '../board/file-data.js';
+import type { OarStreamDisplayItem } from '../oar/stream-model.js';
 import type { AccountsContent } from './accounts.js';
 
 export type { Phase };
@@ -729,6 +730,13 @@ export type ChiefStreamItem =
       kind: 'thinking';
       text: string;
       id?: string;
+    }
+  | {
+      /** One record of a worker's own work (thinking, a tool call, a question or approval it raised). */
+      kind: 'step';
+      id: string;
+      step: OarStreamDisplayItem;
+      createdAt?: number;
     }
   | {
       kind: 'chat-block';

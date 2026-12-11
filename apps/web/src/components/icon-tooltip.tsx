@@ -13,14 +13,18 @@ export const ICON_BTN = `${ICON_PLATE_BASE} text-content-secondary hover:text-fo
 // D5, 3:1 for glyphs) and ink-2 on hover, press and while its panel is open.
 export const PANE_ICON_BTN = `${ICON_PLATE_BASE} text-content-faint hover:text-content-secondary active:text-content-secondary aria-expanded:text-content-secondary`;
 
-// A sheet header's icon button (the chat header's trace and drawer toggles, the drawer's close): Rex's small header plate,
-// kept --tab-inset clear of the sheet's top edge and concentric with its corner like the drawer tabs (OWN-3), so an open
-// drawer's toggle does not hug the edge. The after: inset keeps a 30×34 hit area, 44×46 on touch (A8).
-export const HEADER_ICON_BTN =
-  'icon-plate relative grid h-(--tab-h) w-5.5 flex-none cursor-pointer place-items-center rounded-(--radius-tab) border-0 bg-transparent p-0 shadow-none text-content-faint after:absolute after:-inset-x-1 after:-inset-y-2 hover:text-content-secondary active:text-content-secondary aria-expanded:text-content-secondary pointer-coarse:after:-inset-x-2.75 pointer-coarse:after:-inset-y-3.5';
-
-// Its glyph: 14px, so a framed glyph draws 12px like the toolbar's (OWN-1) and clears the 18px plate.
-export const HEADER_ICON = 'size-3.5';
+// A chrome glyph (the sidebar's top row, a sheet's header): lucide glyphs fill different shares of their 24-unit box, so
+// each takes the box that draws it 11–12px tall: framed glyphs (panel, search, scroll) 14px, the stacked server 13px,
+// open glyphs (+, ×, ←, the laptop) 16px. `.toolbar-glyph` (styles/app.css) turns --glyph-box into the one 1.25px stroke.
+export const TOOLBAR_GLYPH_FRAMED = {
+  className: 'toolbar-glyph size-3.5 flex-none [--glyph-box:14]',
+} as const;
+export const TOOLBAR_GLYPH_STACKED = {
+  className: 'toolbar-glyph size-3.25 flex-none [--glyph-box:13]',
+} as const;
+export const TOOLBAR_GLYPH_OPEN = {
+  className: 'toolbar-glyph size-4 flex-none [--glyph-box:16]',
+} as const;
 
 export const ICON_BTN_ICON = 'size-4';
 
