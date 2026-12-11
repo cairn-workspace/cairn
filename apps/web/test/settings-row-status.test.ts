@@ -9,7 +9,6 @@ const HELPER_ATTRS = ['hint', 'description', 'hintClassName'];
 const STATUS_LINES: Record<string, string[]> = {
   'design/patterns.tsx': ['1 status lines'],
   'pages/project-settings-page.tsx': ['1 status lines'],
-  'resources/backup-settings-section.tsx': ['1 status lines', '收起原因', '查看原因'],
   'resources/routing-settings-page.tsx': [
     '2 status lines',
     'Coordinator',

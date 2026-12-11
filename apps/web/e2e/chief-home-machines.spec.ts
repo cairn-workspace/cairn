@@ -40,7 +40,7 @@ test('the 电脑 tab shows one screen frame for the selected runner, then the ru
   await expect(marks.nth(4)).toHaveAttribute('data-online', 'false');
 });
 
-test('the frame shows each remote screen state: live with 接管, asleep with 唤醒, connecting, offline and unavailable', async ({
+test('the frame shows each remote screen state: live with 接管, asleep with 唤醒, connecting and offline; a runner without a stream draws no frame', async ({
   page,
 }) => {
   await page.clock.setFixedTime(MIDDAY_IN_BEIJING);
@@ -63,10 +63,10 @@ test('the frame shows each remote screen state: live with 接管, asleep with �
   await expect(screen(page)).toContainText('离线 · 2 小时前');
 
   await rows(page).filter({ hasText: 'tw-dev' }).click();
-  await expect(screen(page)).toHaveAttribute('data-state', 'unavailable');
-  await expect(panel(page).getByTestId('machine-desktop-unavailable')).toHaveText(
-    '这台执行机的桌面不可用',
-  );
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('tw-dev');
+  await expect(panel(page).getByTestId('computer-screen-frame')).toHaveCount(0);
+  await expect(panel(page)).not.toContainText('不可用');
 });
 
 test('this computer shows the Coordinator browser slot, and the … menu carries rename, settings, the manual terminal and Add Runner', async ({
@@ -111,7 +111,7 @@ test('keyboard focus on a runner row and on an Advanced row draws the focus outl
   await evidencePanelShot(page, 'advanced-row-focus.png', page.getByTestId('advanced-list'));
 });
 
-test('a remote runner waiting on a login offers 接管 under its frame, and 接管 takes the screen', async ({
+test('a remote runner waiting on a login offers 接管, and 接管 takes the screen', async ({
   page,
 }) => {
   const control: string[] = [];
@@ -146,7 +146,7 @@ test('a remote runner waiting on a login offers 接管 under its frame, and 接�
     },
   );
   await page.goto('/app?pane=machines');
-  await expect(screen(page)).toHaveAttribute('data-state', 'unavailable');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('machine-screen-note')).toHaveText('需要你登录');
   const takeOver = panel(page).getByTestId('machine-take-over');
   await expect(takeOver).toHaveText('接管');
@@ -158,6 +158,65 @@ test('a remote runner waiting on a login offers 接管 under its frame, and 接�
     '你在操作，Coordinator 先等着',
   );
   await evidencePanelShot(page, 'takeover-held.png', panel(page));
+});
+
+// The owner's runners (12-11): the Coordinator runs on tw-dev, its browser is open on the Mac mini, and he looks from
+// his MacBook, whose runner the server matches to his page's address.
+const OWNER_RUNNERS = [
+  { id: 'm-tw', kind: 'local', name: 'tw-dev', online: true, chiefHost: true },
+  { id: 'm-mini', kind: 'remote', name: 'Ians-Mac-mini', online: true },
+  { id: 'm-mac', kind: 'remote', name: 'xmonsMac', online: true },
+];
+const MINI_BROWSER = {
+  id: 'comp-b',
+  kind: 'browser',
+  scopeKey: 'browser:m-mini',
+  state: 'running',
+  controlHolder: 'bot',
+  handoffReason: null,
+  machine: { id: 'm-mini', name: 'Ians-Mac-mini', online: true },
+  activity: null,
+};
+
+async function ownerRunners(page: Page, hereMachineId: string | null) {
+  await mockLive(
+    page,
+    { threads: [THREAD], messages: [], machines: OWNER_RUNNERS, hereMachineId },
+    (path, route, json) =>
+      path === '/api/computers' && route.request().method() === 'GET'
+        ? json({ computers: [MINI_BROWSER] })
+        : undefined,
+  );
+}
+
+test('this computer’s runner opens first with the Coordinator browser slot, and another runner never shows the browser', async ({
+  page,
+}) => {
+  await ownerRunners(page, 'm-mac');
+  await page.goto('/app?pane=machines');
+  await expect(rows(page).filter({ hasText: 'xmonsMac' })).toHaveAttribute('aria-current', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'no-browser');
+  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('Coordinator 的浏览器');
+  await expect(panel(page).getByTestId('browser-pane-empty')).toHaveText(
+    'Coordinator 的浏览器开在 Ians-Mac-mini 上',
+  );
+
+  await rows(page).filter({ hasText: 'Ians-Mac-mini' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('Ians-Mac-mini');
+  await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
+  await expect(panel(page)).not.toContainText('不可用');
+});
+
+test('a page open on the computer where the browser runs shows that browser', async ({ page }) => {
+  await ownerRunners(page, 'm-mini');
+  await page.goto('/app?pane=machines');
+  await expect(rows(page).filter({ hasText: 'Ians-Mac-mini' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  await expect(panel(page).getByTestId('browser-pane-frame')).toBeVisible();
 });
 
 test('Runner settings in the … menu opens the selected runner in settings', async ({ page }) => {

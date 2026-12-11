@@ -301,21 +301,6 @@ test('settings account: section titles align with rows below and account name us
   await page.route('**/api/server/version', (route) =>
     route.fulfill({ json: { version: '0.1.765', commit: 'abc1234' } }),
   );
-  await page.route('**/api/server/backup', (route) =>
-    route.fulfill({
-      json: {
-        state: 'none',
-        managed: {
-          enabled: true,
-          storage: 'local',
-          schedule: 'daily',
-          inProgress: false,
-          snapshots: [],
-        },
-      },
-    }),
-  );
-
   await page.goto('/app/settings/account');
   await expect(page.getByTestId('account-appearance')).toBeVisible();
   await expect(page.getByTestId('account-about')).toBeVisible();
@@ -382,21 +367,6 @@ test('settings account: section titles align with rows below and account name us
   expect(metrics.headFont).not.toMatch(/sourceSerif4/i);
   expect(metrics.nameSize).toBe('18px');
   expect(metrics.nameWeight).toBe('600');
-
-  await page.locator('[data-settings-section="backup"]').click();
-  await expect(page.getByTestId('settings-head')).toHaveText('数据与备份');
-  const backup = page.getByTestId('account-backup');
-  await backup.waitFor();
-  await expect(backup.locator('[data-settings-label="导出数据"] span[id]')).toHaveText('导出数据');
-  await expect(backup.getByTestId('backup-export-all')).toHaveText('下载备份');
-  await expect(backup.getByTestId('backup-import-trigger')).toHaveText('选择文件');
-  const backupWidths = await backup.evaluate(() => ({
-    runNow: document.querySelector('[data-testid="backup-run-now"]')?.getBoundingClientRect().width ?? 0,
-    exportAll: document.querySelector('[data-testid="backup-export-all"]')?.getBoundingClientRect().width ?? 0,
-    importBtn: document.querySelector('[data-testid="backup-import-trigger"]')?.getBoundingClientRect().width ?? 0,
-  }));
-  expect(Math.abs(backupWidths.runNow - backupWidths.exportAll)).toBeLessThanOrEqual(1);
-  expect(Math.abs(backupWidths.exportAll - backupWidths.importBtn)).toBeLessThanOrEqual(1);
 
   await page.goto('/app/settings/secrets?scenario=secrets-list');
   const toolbar = page.getByTestId('secrets-toolbar');

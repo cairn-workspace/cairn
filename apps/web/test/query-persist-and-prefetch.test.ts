@@ -380,7 +380,6 @@ describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
       prs: [],
       notifications: { entries: [], unreadCount: 0 } as unknown as BootstrapPayload['notifications'],
       imPairingRequests: [],
-      backupHealth: null,
     });
 
     expect(isBootstrapOnlyTodos(qc, 'team-1')).toBe(true);

@@ -69,6 +69,13 @@ export default defineConfig(({ mode }) => ({
         ws: true,
         changeOrigin: false,
       },
+      // Which runner is on the computer this page is open on: the server matches the page's address, so this one
+      // request carries it (the rest keep the proxy's loopback address, which the server's own-computer auth reads).
+      '^/api/teams/[^/]+/machines/here': {
+        target: `http://127.0.0.1:${process.env.CAIRN_DEV_SERVER_PORT ?? 8787}`,
+        changeOrigin: false,
+        xfwd: true,
+      },
       '/api/teams': {
         target: `http://127.0.0.1:${process.env.CAIRN_DEV_SERVER_PORT ?? 8787}`,
         ws: true,

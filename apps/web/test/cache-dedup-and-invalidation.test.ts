@@ -108,7 +108,6 @@ const SAMPLE_BOOTSTRAP = {
   prs: [],
   notifications: { unreadThreadIds: [] },
   imPairingRequests: [],
-  backupHealth: { state: 'none' },
 };
 
 function mount(qc: QueryClient, node: ReturnType<typeof createElement>): Root {

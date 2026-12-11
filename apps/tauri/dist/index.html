@@ -214,13 +214,27 @@
 
       const isSwitchMode = () => window.location.hash === '#switch-host';
 
+      // A host's address as people read it: its origin, never the page path or pairing link it was saved from.
+      function originOf(url) {
+        try {
+          const origin = new URL(String(url).trim()).origin;
+          return origin === 'null' ? null : origin;
+        } catch {
+          return null;
+        }
+      }
+
+      // An error that quotes a host's saved address quotes its origin; trailing punctuation stays with the sentence.
+      const withOrigins = (text) =>
+        String(text).replace(/https?:\/\/[^\s'"]*[^\s'":,.;)]/g, (url) => originOf(url) ?? url);
+
       function setSwitchError(msg) {
         if (!msg) {
           switchErrorEl.textContent = '';
           switchErrorEl.classList.remove('visible');
           return;
         }
-        switchErrorEl.textContent = msg;
+        switchErrorEl.textContent = withOrigins(msg);
         switchErrorEl.classList.add('visible');
       }
 
@@ -248,10 +262,11 @@
           }
           meta.appendChild(nameRow);
 
-          if (conn.url) {
+          const origin = conn.url ? originOf(conn.url) : null;
+          if (origin) {
             const urlSpan = document.createElement('div');
             urlSpan.className = 'host-url';
-            urlSpan.textContent = conn.url;
+            urlSpan.textContent = origin;
             meta.appendChild(urlSpan);
           }
 
@@ -325,8 +340,9 @@
         if (isSwitchMode() || !payload || !payload.message) return;
         bootEl.style.display = 'none';
         boxEl.classList.add('visible');
-        msgEl.textContent = payload.message;
-        if (payload.hostUrl && !urlEl.value) urlEl.value = payload.hostUrl;
+        msgEl.textContent = withOrigins(payload.message);
+        const hostOrigin = payload.hostUrl ? originOf(payload.hostUrl) : null;
+        if (hostOrigin && !urlEl.value) urlEl.value = hostOrigin;
       }
 
       document.getElementById('connect-btn').addEventListener('click', async () => {

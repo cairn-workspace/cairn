@@ -68,8 +68,6 @@ interface State {
   outage: Outage;
   messages: Row[];
   bodies?: unknown[];
-  todoQuota?: Record<string, unknown> | null;
-  claudeSubscriptions?: unknown[];
   turnQueue?: {
     stepId?: string;
     position: number;
@@ -173,15 +171,13 @@ async function mockLive(page: Page, state: State) {
         outage: state.outage,
       });
     if (p === '/api/conversations/chief-home/messages') return json({ messages: state.messages });
-    if (p === '/api/todos')
-      return json([state.todoQuota ? { ...TASK, quotaWait: state.todoQuota } : TASK]);
+    if (p === '/api/todos') return json([TASK]);
     if (p === '/api/projects') return json([PROJECT]);
     if (p === '/api/teams/t1/machines') return json([{ id: 'm-ready', name: 'omarchy', online: true }]);
     if (p === '/api/teams/t1/providers') {
       return json({ presets: [], providers: [{ id: 'p-ready', providerId: 'r3-gw', label: 'r3-gw' }] });
     }
     if (p === '/api/teams/t1/routing-settings') return json({ rules: [], policies: [] });
-    if (p === '/api/teams/t1/claude-subscriptions') return json(state.claudeSubscriptions ?? []);
     return json([]);
   });
   return calls;
@@ -920,69 +916,5 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
         bg: getComputedStyle(el).backgroundColor,
       })),
     ).toEqual({ opacity: '1', bg: settledBg });
-  });
-});
-
-test.describe('the floating status mark and the home banner', () => {
-  test('a working mark sits below the login banner instead of inking over its text', async ({
-    page,
-  }) => {
-    await mockLive(page, {
-      activeRun: { phase: 'chief' },
-      pending: [],
-      outage: null,
-      messages: [FIRST],
-      claudeSubscriptions: [
-        { id: 'sub-1', label: 'subscription-1', expiresAt: Date.now() - 3_600_000, createdAt: 1 },
-      ],
-    });
-    await page.goto('/app');
-    const home = page.getByTestId('home-c');
-    const banner = home.locator('[data-home-banner]');
-    await expect(banner.getByTestId('claude-login-banner')).toBeVisible();
-    const pill = home.getByTestId('chief-status-pill');
-    await expect(pill).not.toHaveText('');
-    await evidenceShot(page, 'mark-below-banner.png');
-    const bannerBox = await banner.boundingBox();
-    expect(bannerBox).not.toBeNull();
-    for (const testId of ['chief-status-pill', 'chief-status-mark']) {
-      const markBox = await home.getByTestId(testId).boundingBox();
-      expect(markBox).not.toBeNull();
-      expect(markBox!.y).toBeGreaterThanOrEqual(bannerBox!.y + bannerBox!.height - 1);
-    }
-  });
-
-  test('the task quota wait sits above the composer, clear of the working mark', async ({
-    page,
-  }) => {
-    await mockLive(page, {
-      activeRun: { phase: 'chief' },
-      pending: [],
-      outage: null,
-      messages: [FIRST],
-      todoQuota: {
-        kind: 'quota',
-        providerId: 'antigravity',
-        label: 'Antigravity subscription',
-        modelId: 'gemini-4-carbon',
-        retryAfterMs: null,
-        probeAt: Date.now() + 60_000,
-      },
-    });
-    await page.goto('/app');
-    const home = page.getByTestId('home-c');
-    const notice = home.locator('[data-quota-banner]');
-    await expect(notice).toContainText('额度用完');
-    await expect(notice).toContainText('1 个任务 ·');
-    await expect(home.getByTestId('chief-status-pill')).not.toHaveText('');
-    const noticeBox = await notice.boundingBox();
-    const composerBox = await home.getByTestId('chief-composer-input').boundingBox();
-    expect(noticeBox).not.toBeNull();
-    expect(noticeBox!.y + noticeBox!.height).toBeLessThanOrEqual(composerBox!.y);
-    for (const testId of ['chief-status-pill', 'chief-status-mark']) {
-      const markBox = await home.getByTestId(testId).boundingBox();
-      expect(markBox).not.toBeNull();
-      expect(markBox!.y + markBox!.height).toBeLessThanOrEqual(noticeBox!.y);
-    }
   });
 });

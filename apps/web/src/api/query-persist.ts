@@ -37,7 +37,6 @@ const PERSISTABLE_QUERY_ROOTS = new Set([
   'claude-subscriptions',
   'devin-subscriptions',
   'antigravity-subscriptions',
-  'server-backup',
   'imPairingRequests',
   'capabilities',
   'mcpServers',

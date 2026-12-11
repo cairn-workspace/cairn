@@ -65,11 +65,6 @@ import type {
   XaiDevicePollResponse,
 } from '@cairn/shared';
 import {
-  type BackupHealth,
-  type BackupImportResult,
-  backupHealthSchema,
-  backupImportResultSchema,
-  backupNotice,
   IN_PROGRESS_PHASES,
   isRegisteredMachine,
   NOTHING_TO_STOP,
@@ -104,7 +99,6 @@ import { applyTodoDoc, cachedTodo, optimisticTodo } from './team-stream-cache.js
 import { keepNewerTasks, keepNewerTodo, keepNewerTodos } from './todo-freshness.js';
 
 const CHIEF_THREADS_INFLIGHT_POLL_MS = 3000;
-const BACKUP_HEALTH_POLL_MS = 5 * 60 * 1000;
 const STREAM_KEPT_FRESH_MS = 60_000;
 export const PREFETCH_FRESH_MS = 10_000;
 
@@ -414,108 +408,25 @@ export function useComputers(
   });
 }
 
-const serverBackupQuery = () => ({
-  queryKey: ['server-backup'] as const,
-  queryFn: async (): Promise<BackupHealth | null> =>
-    backupHealthSchema.safeParse(await unwrapRpc(rpcClient.api.server.backup.$get())).data ?? null,
-  staleTime: STREAM_KEPT_FRESH_MS,
-  refetchInterval: BACKUP_HEALTH_POLL_MS,
-});
-
-export const useServerBackup = (enabled: boolean) => {
-  const waitingForBootstrap = useBootstrapWaiting();
+// The runner on the computer this page is open on: the server matches the page's address against its runners'
+// connections, so it works the same in the desktop app and in a browser.
+export function useHereMachine(
+  teamId: string | undefined,
+  enabled: boolean,
+  refetchIntervalMs: number,
+) {
+  const auth = useAuth();
   return useQuery({
-    ...serverBackupQuery(),
-    enabled: enabled && !waitingForBootstrap,
+    queryKey: ['machine-here', teamId, auth.generation] as const,
+    queryFn: async () =>
+      (
+        await unwrapRpc(
+          rpcClient.api.teams[':id'].machines.here.$get({ param: { id: teamId ?? '' } }),
+        )
+      ).machineId,
+    enabled: enabled && teamId !== undefined && !auth.gateOpen,
+    refetchInterval: refetchIntervalMs,
   });
-};
-
-export const useBackupNotice = (enabled: boolean) => {
-  const waitingForBootstrap = useBootstrapWaiting();
-  return useQuery({
-    ...serverBackupQuery(),
-    select: (health) => backupNotice(health, Date.now()),
-    enabled: enabled && !waitingForBootstrap,
-  });
-};
-
-export function useBackupMutations() {
-  const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['server-backup'] });
-  return {
-    runNow: useMutation({
-      meta: { action: '立即备份' },
-      mutationFn: () => unwrapRpc(rpcClient.api.server.backup.run.$post()),
-      onSuccess: (data) => {
-        qc.setQueryData(['server-backup'], data.health);
-      },
-      onSettled: invalidate,
-    }),
-    restore: useMutation({
-      meta: { action: '恢复备份' },
-      mutationFn: (snapshotId: string) =>
-        unwrapRpc(rpcClient.api.server.backup[':id'].restore.$post({ param: { id: snapshotId } })),
-      onSettled: invalidate,
-    }),
-    importArchive: useMutation({
-      meta: { action: '导入备份' },
-      mutationFn: async (input: {
-        file: File;
-        onProgress?: (percent: number) => void;
-      }): Promise<BackupImportResult> => {
-        const uploadViaFetch = async (): Promise<BackupImportResult> => {
-          const res = await fetchWithSession('/api/server/backup/import', {
-            method: 'POST',
-            headers: { 'content-type': 'application/gzip' },
-            body: input.file,
-          });
-          const body = (await res.json().catch(() => null)) as { error?: string } | null;
-          if (!res.ok) {
-            throw new ApiError(res.status, body?.error ?? res.statusText);
-          }
-          return backupImportResultSchema.parse(body);
-        };
-        if (typeof XMLHttpRequest === 'undefined') {
-          return uploadViaFetch();
-        }
-        const xhrResult = await new Promise<{ status: number; statusText: string; text: string }>(
-          (resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            xhr.open('POST', '/api/server/backup/import');
-            xhr.withCredentials = true;
-            xhr.setRequestHeader('content-type', 'application/gzip');
-            xhr.upload.onprogress = (event) => {
-              if (event.lengthComputable && event.total > 0) {
-                input.onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
-              }
-            };
-            xhr.onload = () =>
-              resolve({ status: xhr.status, statusText: xhr.statusText, text: xhr.responseText });
-            xhr.onerror = () => reject(new Error('Network error while uploading backup archive.'));
-            xhr.send(input.file);
-          },
-        );
-        if (xhrResult.status === 401) {
-          return uploadViaFetch();
-        }
-        const parsedBody = (() => {
-          try {
-            return JSON.parse(xhrResult.text) as { error?: string } | null;
-          } catch {
-            return null;
-          }
-        })();
-        if (xhrResult.status < 200 || xhrResult.status >= 300) {
-          throw new ApiError(
-            xhrResult.status,
-            parsedBody?.error ?? (xhrResult.statusText || 'Import failed.'),
-          );
-        }
-        return backupImportResultSchema.parse(parsedBody);
-      },
-      onSettled: invalidate,
-    }),
-  };
 }
 
 export const serverVersionQuery = () => ({

@@ -56,6 +56,26 @@ async function expectCleanCorners(locator: Locator, label: string) {
 async function setupBannerAndArtifact(page: Page) {
   const now = Date.now();
   await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK], projects: [PROJECT] }, (path, route, json) => {
+    if (path === '/api/teams/t1/routing-settings') {
+      return json({
+        rules: [
+          {
+            id: 'rule-session',
+            teamId: 't1',
+            use: 'session',
+            provider: 'antigravity',
+            modelId: 'gemini-3-pro',
+            thinkingLevel: null,
+            machineId: null,
+            requiredCapabilities: null,
+            seededFromAgentId: null,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        policies: [],
+      });
+    }
     if (path === '/api/teams/t1/antigravity-subscriptions') {
       return json([
         {

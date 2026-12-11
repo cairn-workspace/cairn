@@ -92,7 +92,7 @@ test('the dialog is labelled by its title', async ({ page }) => {
   await expect(settings(page)).toHaveAccessibleName('设置');
 });
 
-test('groups follow the design: top account, models & execution, connections, security & data', async ({
+test('groups follow the design: top account, models & execution, connections, security', async ({
   page,
 }) => {
   await page.goto(`/app/settings/appearance?${FLEET}`);
@@ -100,14 +100,15 @@ test('groups follow the design: top account, models & execution, connections, se
   await expect(nav).not.toContainText('通用');
   await expect(nav).toContainText('模型与执行');
   await expect(nav).toContainText('连接');
-  await expect(nav).toContainText('安全与数据');
+  await expect(nav).toContainText('安全');
+  await expect(nav).not.toContainText('数据与备份');
   await expect(nav).not.toContainText('消息');
   await expect(nav.locator('[data-slot="separator"]')).toHaveCount(0);
   const order = await nav.locator('[data-settings-section]').evaluateAll((els) =>
     els.map((el) => el.getAttribute('data-settings-section')),
   );
   expect(order.indexOf('secrets')).toBeGreaterThan(order.indexOf('mcp'));
-  expect(order.indexOf('backup')).toBeGreaterThan(order.indexOf('remote'));
+  expect(order).not.toContain('backup');
   expect(order).toContain('remote');
   expect(order).toContain('routing');
   expect(order).not.toContain('work-routing');

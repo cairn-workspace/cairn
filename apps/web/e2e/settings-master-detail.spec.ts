@@ -25,7 +25,6 @@ test('every settings section keeps one heading for the page and clears page info
     ['mcp', '应用'],
     ['secrets', '密钥与环境变量'],
     ['remote', '远程访问'],
-    ['backup', '数据与备份'],
     ['im', '聊天应用'],
   ] as const;
   for (const [section, label] of sections) {

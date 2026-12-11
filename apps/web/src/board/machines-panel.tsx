@@ -1,10 +1,10 @@
 import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
 import { Laptop, Maximize2, Minimize2 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../api/auth.js';
-import { useApiMutations, useComputers } from '../api/hooks.js';
+import { useApiMutations, useComputers, useHereMachine } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
 import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
@@ -15,7 +15,6 @@ import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
-import { ownComputerBridge } from '../desktop-shell.js';
 import type { FixtureScreen, MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
@@ -255,9 +254,10 @@ function RunnerLine({
   );
 }
 
-// What the screen frame shows for the selected runner (plan S7, DuskBot's computer tab): Coordinator's browser where it
-// runs, this computer's empty browser, or a remote runner's desktop. The desktop stream is a backend lane, so live data
-// yields offline, connecting or unavailable; live and asleep come from fixtures until the stream ships.
+// What the tab shows for the selected runner (owner rule 12-10, DuskBot's computer tab): the runner on this computer
+// shows the Coordinator's browser, or says none is open here; every other runner shows its desktop. The desktop stream
+// is a backend lane, so live data yields offline or connecting, and `not-streamed` draws no frame until a stream
+// exists; live and asleep come from fixtures until the stream ships.
 export type ScreenState =
   | 'browser'
   | 'no-browser'
@@ -265,7 +265,7 @@ export type ScreenState =
   | 'asleep'
   | 'connecting'
   | 'offline'
-  | 'unavailable';
+  | 'not-streamed';
 
 export function screenStateOf({
   machine,
@@ -281,38 +281,24 @@ export function screenStateOf({
   fixture: FixtureScreen | undefined;
 }): ScreenState {
   if (machine.online !== true) return 'offline';
-  if (browserHere) return 'browser';
+  if (here) return browserHere ? 'browser' : 'no-browser';
   if (fixture !== undefined) return fixture.state;
-  if (here) return 'no-browser';
   if (computer?.state === 'starting') return 'connecting';
-  return 'unavailable';
+  return 'not-streamed';
 }
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const MACHINE_PARAM = 'machine';
 
 const keyOf = (machine: MachineRow) => machine.id ?? machine.name;
 
-// The runner on the computer this page runs on: the desktop app names its own runner; a page served from loopback sits
-// on the server's own (local) runner; anywhere else there is none.
-function useHereKey(machines: readonly MachineRow[]): string | null {
-  const [bridgeId, setBridgeId] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void ownComputerBridge()
-      ?.machineId?.()
-      .then((id) => {
-        if (alive) setBridgeId(id);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
-  if (bridgeId !== null) return bridgeId;
-  if (typeof window === 'undefined' || !LOOPBACK_HOSTS.has(window.location.hostname)) return null;
-  const local = machines.find((machine) => machine.kind === 'local');
-  return local === undefined ? null : keyOf(local);
+// The runner on the computer this page is open on, as the server matches it; fixtures put it on the local runner.
+function useHereKey(machines: readonly MachineRow[], refetchIntervalMs: number): string | null {
+  const { live, teamId } = useLiveData();
+  const hereQ = useHereMachine(teamId, live, refetchIntervalMs);
+  const here = live
+    ? machines.find((machine) => machine.id !== undefined && machine.id === hereQ.data)
+    : machines.find((machine) => machine.kind === 'local');
+  return here === undefined ? null : keyOf(here);
 }
 
 // The frame: a 16:10 sheet inside the drawer sheet (V37, Rex's window material), r10 with the sheet edge.
@@ -324,9 +310,12 @@ function ScreenFrame({
   machine,
   name,
   fixture,
+  browserElsewhere,
   onWake,
 }: {
-  state: Exclude<ScreenState, 'browser'>;
+  state: Exclude<ScreenState, 'browser' | 'not-streamed'>;
+  // Where the Coordinator's browser is open when it is not on this computer.
+  browserElsewhere: string | null;
   machine: MachineRow;
   name: string;
   fixture: FixtureScreen | undefined;
@@ -374,13 +363,14 @@ function ScreenFrame({
             {t('在这台执行机上打开 Cairn，它就会上线')}
           </span>
         </>
-      ) : state === 'no-browser' ? (
-        <span data-testid="browser-pane-empty" className="text-ui text-content-secondary">
-          {t('Coordinator 尚未打开浏览器')}
-        </span>
       ) : (
-        <span data-testid="machine-desktop-unavailable" className="text-ui text-content-secondary">
-          {t('这台执行机的桌面不可用')}
+        <span
+          data-testid="browser-pane-empty"
+          className="text-ui text-balance text-content-secondary"
+        >
+          {browserElsewhere === null
+            ? t('Coordinator 尚未打开浏览器')
+            : t('Coordinator 的浏览器开在 {name} 上', { name: browserElsewhere })}
         </span>
       )}
     </div>
@@ -454,7 +444,7 @@ export function ComputersTab({
   const [searchParams, setSearchParams] = useSearchParams();
   const computersQ = useComputers(teamId, live && !auth.gateOpen, COMPUTERS_TAB_REFRESH_MS);
   const agentBrowser = useAgentBrowser();
-  const hereKey = useHereKey(machines);
+  const hereKey = useHereKey(machines, COMPUTERS_TAB_REFRESH_MS);
   const [waking, setWaking] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [terminalFor, setTerminalFor] = useState<string | null>(null);
@@ -464,7 +454,7 @@ export function ComputersTab({
   const asked = searchParams.get(MACHINE_PARAM);
   const selected =
     machines.find((machine) => keyOf(machine) === asked) ??
-    machines.find((machine) => agentBrowser !== null && machine.id === agentBrowser.machine.id) ??
+    machines.find((machine) => keyOf(machine) === hereKey) ??
     host;
   const select = (machine: MachineRow) => {
     setSearchParams(
@@ -493,6 +483,16 @@ export function ComputersTab({
     const name = machineDisplayName(selected);
     const fixture = screens?.[key];
     const browserHere = agentBrowser !== null && agentBrowser.machine.id === selected.id;
+    const browserMachine =
+      agentBrowser === null
+        ? undefined
+        : machines.find((machine) => machine.id === agentBrowser.machine.id);
+    const browserElsewhere =
+      agentBrowser === null || browserHere
+        ? null
+        : browserMachine === undefined
+          ? agentBrowser.machine.name
+          : machineDisplayName(browserMachine);
     const derived = screenStateOf({
       machine: selected,
       here: hereKey === key,
@@ -508,7 +508,9 @@ export function ComputersTab({
     const caption =
       state === 'browser' || state === 'no-browser'
         ? t('Coordinator 的浏览器')
-        : t('{name} 的屏幕', { name });
+        : state === 'not-streamed'
+          ? name
+          : t('{name} 的屏幕', { name });
     const terminalOpen = terminalFor === key;
     // 接管 pauses the Coordinator on this computer so the user can act on it: offered while the screen is live, and
     // whenever the computer waits on the user (a login) while its runner is online, stream or not.
@@ -564,12 +566,13 @@ export function ComputersTab({
           </figcaption>
           {state === 'browser' ? (
             <BrowserPane />
-          ) : (
+          ) : state === 'not-streamed' ? null : (
             <ScreenFrame
               state={state}
               machine={selected}
               name={name}
               fixture={fixture}
+              browserElsewhere={browserElsewhere}
               onWake={() => setWaking(key)}
             />
           )}

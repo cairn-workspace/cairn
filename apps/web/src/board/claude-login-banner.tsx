@@ -8,10 +8,11 @@ import { MODEL_ROUTING_KEY } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
 import { subscriptionLoginWarning } from '../claude-login-warning.js';
-import { coordinatorProviderOf } from '../coordinator-provider.js';
+import { coordinatorProviderOf, routedProviders } from '../coordinator-provider.js';
 import { useI18n } from '../i18n/provider.js';
 import { AddClaudeSubscriptionDialog } from '../resources/claude-subscriptions.js';
 import {
+  blockedRoutedWarnings,
   expiryLoginBannerSummary,
   expiryWarningKind,
   SubscriptionLoginBanner,
@@ -27,9 +28,10 @@ export function useClaudeLoginWarnings(now: number): ClaudeLoginWarning[] {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const subscriptions = useClaudeSubscriptions(teamId, live);
-  const coordinatorUsesIt =
-    coordinatorProviderOf(useRoutingSettings(teamId, live).data) === 'claude-code';
-  return (subscriptions.data ?? []).flatMap((connection) => {
+  const routing = useRoutingSettings(teamId, live).data;
+  const coordinatorUsesIt = coordinatorProviderOf(routing) === 'claude-code';
+  const listed = subscriptions.data ?? [];
+  const warnings = listed.flatMap((connection) => {
     const text = subscriptionLoginWarning(connection, now, t, coordinatorUsesIt);
     return text === null
       ? []
@@ -43,6 +45,7 @@ export function useClaudeLoginWarnings(now: number): ClaudeLoginWarning[] {
           },
         ];
   });
+  return blockedRoutedWarnings(warnings, listed, routedProviders(routing).has('claude-code'));
 }
 
 export function ClaudeLoginBanner({ warnings }: { warnings: readonly ClaudeLoginWarning[] }) {

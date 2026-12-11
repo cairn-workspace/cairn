@@ -1,8 +1,7 @@
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   useApiMutations,
-  useBackupNotice,
   useChief,
   useMachines,
   useProjects,
@@ -19,7 +18,6 @@ import {
 } from '../board/antigravity-login-banner.js';
 import { AppSidebar } from '../board/app-sidebar.js';
 import type { ArchivedProjectState } from '../board/archived-project-bar.js';
-import { BackupBanner } from '../board/backup-banner.js';
 import { ClaudeLoginBanner, useClaudeLoginWarnings } from '../board/claude-login-banner.js';
 import { DevinLoginBanner, useDevinLoginWarnings } from '../board/devin-login-banner.js';
 import { holdFirstRunFrame, setupShown } from '../board/first-run-checklist-model.js';
@@ -32,7 +30,6 @@ import {
   setFirstRunSkipped,
   useFirstRunSetup,
 } from '../board/first-run-setup.js';
-import { type HomeBannerKind, pickHomeBanners } from '../board/home-banners.js';
 import { HomeC } from '../board/home-c.js';
 import { MESSAGE_PARAM } from '../board/message-jump.js';
 import { NotificationBanner, useNotificationBanner } from '../board/notify-banner.js';
@@ -67,7 +64,6 @@ export function BoardPage() {
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
   const machinesQ = useMachines(teamId, live);
   const chiefQ = useChief(teamId, live);
-  const backupQ = useBackupNotice(live);
   const mutations = useApiMutations(teamId);
   const teamsQ = useTeams(live);
 
@@ -172,52 +168,27 @@ export function BoardPage() {
     [projectsQ.data],
   );
   const quotaInfos = quotaNoticeInfo(todos, archivedProjectIds);
-  const backupWarning = backupQ.data ?? null;
   const loginWarnings = useClaudeLoginWarnings(now);
   const devinLoginWarnings = useDevinLoginWarnings(now);
   const antigravityLoginWarnings = useAntigravityLoginWarnings(now);
   const setup = useFirstRunSetup({ onlyWhenEmpty: true });
   const [setupSkipped, setSetupSkipped] = useState(firstRunSkipped);
-  const bannerCandidates: { kind: HomeBannerKind; node: ReactNode }[] = [
-    ...(backupWarning != null
-      ? [{ kind: 'backup' as const, node: <BackupBanner key="backup" notice={backupWarning} /> }]
+  // Work that cannot run waits above the composer (C32): a sign-in its account needs, then quota.
+  const waitNotices = [
+    ...(loginWarnings.length > 0
+      ? [<ClaudeLoginBanner key="claude" warnings={loginWarnings} />]
       : []),
-    ...(loginWarnings.length > 0 ||
-    devinLoginWarnings.length > 0 ||
-    antigravityLoginWarnings.length > 0
-      ? [
-          {
-            kind: 'login' as const,
-            node: (
-              <div key="login" className="flex flex-col gap-2">
-                <ClaudeLoginBanner warnings={loginWarnings} />
-                <DevinLoginBanner warnings={devinLoginWarnings} />
-                <AntigravityLoginBanner warnings={antigravityLoginWarnings} />
-              </div>
-            ),
-          },
-        ]
+    ...(devinLoginWarnings.length > 0
+      ? [<DevinLoginBanner key="devin" warnings={devinLoginWarnings} />]
       : []),
-    ...(notifyBanner.visible
-      ? [
-          {
-            kind: 'notify' as const,
-            node: (
-              <NotificationBanner
-                key="notify"
-                onEnable={notifyBanner.enable}
-                onDismiss={notifyBanner.dismiss}
-              />
-            ),
-          },
-        ]
+    ...(antigravityLoginWarnings.length > 0
+      ? [<AntigravityLoginBanner key="antigravity" warnings={antigravityLoginWarnings} />]
       : []),
+    ...(quotaInfos != null ? [<QuotaNotice key="quota" infos={quotaInfos} />] : []),
   ];
-  const picked = pickHomeBanners(bannerCandidates);
-  const homeBanner =
-    picked.length === 0 ? undefined : (
-      <div className="flex flex-col gap-2">{picked.map((entry) => entry.node)}</div>
-    );
+  const homeBanner = notifyBanner.visible ? (
+    <NotificationBanner onEnable={notifyBanner.enable} onDismiss={notifyBanner.dismiss} />
+  ) : undefined;
   const setupHome = live && homeProjectId === null;
   const setupDecision = setupShown({
     projects: setup.projects,
@@ -330,7 +301,7 @@ export function BoardPage() {
                 draftProjectId={resolvedProjectId}
                 projectName={resolvedProjectName}
                 banner={homeBanner}
-                waitNotice={quotaInfos != null ? <QuotaNotice infos={quotaInfos} /> : undefined}
+                waitNotice={waitNotices.length === 0 ? undefined : waitNotices}
                 machines={machines}
                 coordinatorMachineId={live ? (chiefQ.data?.agentActor?.machineId ?? null) : null}
                 defaultMachineId={live ? (teamsQ.data?.[0]?.defaultMachineId ?? null) : null}

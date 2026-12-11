@@ -1,6 +1,5 @@
 import { QueryClientContext } from '@tanstack/react-query';
 import {
-  Database,
   type LucideIcon,
   MessageCircle,
   Plug,
@@ -76,9 +75,6 @@ const SkillsPage = retryableLazy(() =>
 );
 const AccountPage = retryableLazy(() =>
   import('../routes/account-page.js').then((m) => ({ default: m.AccountPage })),
-);
-const BackupPage = retryableLazy(() =>
-  import('../routes/backup-page.js').then((m) => ({ default: m.BackupPage })),
 );
 const ImConnectionsPage = retryableLazy(() =>
   import('../routes/im-page.js').then((m) => ({ default: m.ImConnectionsPage })),
@@ -212,7 +208,7 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    heading: '安全与数据',
+    heading: '安全',
     sections: [
       {
         id: 'secrets',
@@ -220,13 +216,6 @@ const GROUPS: Group[] = [
         Icon: ShieldEllipsis,
         keywords: ['secret', 'env', 'environment', 'token', '密钥', '环境变量', '机密'],
         element: () => <SecretsPage />,
-      },
-      {
-        id: 'backup',
-        label: '数据与备份',
-        Icon: Database,
-        keywords: ['backup', 'restore', 'export', '自动备份', '历史备份', '数据与备份', '导出'],
-        element: () => <BackupPage />,
       },
     ],
   },

@@ -33,9 +33,6 @@ test('Account settings exposes Local scripts API toggle and loopback URL without
   await page.route('**/api/server/version', (route) =>
     route.fulfill({ json: { version: '0.1.2', commit: null } }),
   );
-  await page.route('**/api/server/backup', (route) =>
-    route.fulfill({ json: { state: 'none' } }),
-  );
   await page.route('**/api/local-api', async (route) => {
     const method = route.request().method();
     if (method === 'PUT') {

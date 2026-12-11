@@ -34,7 +34,7 @@ export function PermissionSection() {
             command={
               '$ pnpm db:migrate\n+ ALTER TABLE thread ADD COLUMN owner_hint text;\n+ ALTER TABLE thread ADD COLUMN handoff_note text;'
             }
-            help="Writes to the self-use database. A backup ran 47 minutes ago."
+            help="Writes to the self-use database."
             alwaysLabel="Always allow in this project"
             resolution={resolution}
             resolvedBy="ian"

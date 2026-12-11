@@ -24,7 +24,7 @@ describe('UI-04 settings search row index coverage', () => {
     expect(matches('slack')).toContain('im');
     expect(matches('wechat')).toContain('im');
     expect(matches('password')).toContain('remote');
-    expect(matches('backup')).toContain('backup');
+    expect(matches('backup')).toEqual([]);
     expect(matches('theme')).toContain('account');
   });
 });

@@ -4,11 +4,12 @@ import { useCreateDevinSubscription, useDevinSubscriptions } from '../api/devin-
 import { MODEL_ROUTING_KEY } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
-import { coordinatorProviderOf } from '../coordinator-provider.js';
+import { coordinatorProviderOf, routedProviders } from '../coordinator-provider.js';
 import { devinSubscriptionLoginWarning } from '../devin-login-warning.js';
 import { useI18n } from '../i18n/provider.js';
 import { AddDevinSubscriptionDialog } from '../resources/devin-subscriptions.js';
 import {
+  blockedRoutedWarnings,
   expiryLoginBannerSummary,
   expiryWarningKind,
   SubscriptionLoginBanner,
@@ -24,9 +25,10 @@ export function useDevinLoginWarnings(now: number): DevinLoginWarning[] {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const subscriptions = useDevinSubscriptions(teamId, live);
-  const coordinatorUsesIt =
-    coordinatorProviderOf(useRoutingSettings(teamId, live).data) === 'devin';
-  return (subscriptions.data ?? []).flatMap((subscription) => {
+  const routing = useRoutingSettings(teamId, live).data;
+  const coordinatorUsesIt = coordinatorProviderOf(routing) === 'devin';
+  const listed = subscriptions.data ?? [];
+  const warnings = listed.flatMap((subscription) => {
     const text = devinSubscriptionLoginWarning(subscription, now, t, coordinatorUsesIt);
     return text === null
       ? []
@@ -40,6 +42,7 @@ export function useDevinLoginWarnings(now: number): DevinLoginWarning[] {
           },
         ];
   });
+  return blockedRoutedWarnings(warnings, listed, routedProviders(routing).has('devin'));
 }
 
 export function DevinLoginBanner({ warnings }: { warnings: readonly DevinLoginWarning[] }) {

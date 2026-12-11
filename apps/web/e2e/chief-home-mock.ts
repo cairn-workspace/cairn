@@ -146,7 +146,8 @@ export interface MockState {
   tasks?: unknown[];
   projects?: unknown[];
   machines?: unknown[];
-  backup?: unknown;
+  // The runner the server matches to this page's computer.
+  hereMachineId?: string | null;
   sendAt?: number;
 }
 
@@ -308,6 +309,7 @@ export async function mockLive(
     if (p === '/api/tasks') return json({ entries: [...(state.tasks ?? []), ...pendingQuestionEntries(state.messages)] });
     if (p === '/api/projects') return json(state.projects ?? [PROJECT]);
     if (p === '/api/teams/t1/machines') return json(state.machines ?? [READY_MACHINE]);
+    if (p === '/api/teams/t1/machines/here') return json({ machineId: state.hereMachineId ?? null });
     // OAR vNext machines pane reads the AGY runtime inventory; the generic
     // `json([])` fallback would crash its summarizer and blank the pane.
     if (p === '/api/oar/runtimes/antigravity')
@@ -322,7 +324,6 @@ export async function mockLive(
     if (p === '/api/computers/steps') return json({ steps: [] });
     if (p === '/api/teams/t1/providers') return json({ presets: [], providers: [READY_PROVIDER] });
     if (p === '/api/teams/t1/usage/daily') return json({ days: [], models: [], projects: [] });
-    if (p === '/api/server/backup') return json(state.backup ?? { state: 'none' });
     if (p === '/api/teams/t1/members' || p === '/api/skills') return json([]);
     return json([]);
   });

@@ -8,11 +8,12 @@ import { useAntigravitySubscriptions } from '../api/antigravity-subscriptions.js
 import { MODEL_ROUTING_KEY } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
-import { coordinatorProviderOf } from '../coordinator-provider.js';
+import { coordinatorProviderOf, routedProviders } from '../coordinator-provider.js';
 import { isDesktopShell } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import { AntigravityReloginDialog } from '../resources/antigravity-subscriptions.js';
 import {
+  blockedRoutedWarnings,
   expiryWarningKind,
   SubscriptionLoginBanner,
   type SubscriptionLoginWarning,
@@ -30,9 +31,10 @@ export function useAntigravityLoginWarnings(now: number): AntigravityLoginWarnin
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const subscriptions = useAntigravitySubscriptions(teamId, live);
-  const coordinatorUsesIt =
-    coordinatorProviderOf(useRoutingSettings(teamId, live).data) === 'antigravity';
-  return (subscriptions.data ?? []).flatMap((subscription): AntigravityLoginWarning[] => {
+  const routing = useRoutingSettings(teamId, live).data;
+  const coordinatorUsesIt = coordinatorProviderOf(routing) === 'antigravity';
+  const listed = subscriptions.data ?? [];
+  const warnings = listed.flatMap((subscription): AntigravityLoginWarning[] => {
     const target = {
       subscriptionId: subscription.id,
       label: subscription.label,
@@ -63,6 +65,7 @@ export function useAntigravityLoginWarnings(now: number): AntigravityLoginWarnin
       ? []
       : [{ key: subscription.id, kind: 'signed-out' as const, text: signedOutText, ...target }];
   });
+  return blockedRoutedWarnings(warnings, listed, routedProviders(routing).has('antigravity'));
 }
 
 export function AntigravityLoginBanner({

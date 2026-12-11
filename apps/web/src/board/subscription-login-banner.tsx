@@ -1,6 +1,7 @@
 import { KeyRound } from 'lucide-react';
 import { Link } from 'react-router';
-import { NoticeBanner, withCodeSpans } from '../components/notice-banner.js';
+import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
+import { withCodeSpans } from '../components/notice-banner.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
@@ -10,6 +11,22 @@ export interface SubscriptionLoginWarning<Kind extends string = 'expired' | 'exp
   key: string;
   kind: Kind;
   text: string;
+}
+
+// A sign-in reaches the conversation only when work routed to its provider cannot run: the provider takes some work and
+// none of its subscriptions can. An expiring or unrouted subscription shows its state on its row in settings instead.
+export function blockedRoutedWarnings<W extends SubscriptionLoginWarning<string>>(
+  warnings: readonly W[],
+  subscriptions: readonly { id: string; enabled?: boolean | undefined }[],
+  routed: boolean,
+): W[] {
+  if (!routed) return [];
+  const blocked = warnings.filter((warning) => warning.kind !== 'expiring');
+  const blockedIds = new Set(blocked.map((warning) => warning.key));
+  const usable = subscriptions.some(
+    (subscription) => subscription.enabled !== false && !blockedIds.has(subscription.id),
+  );
+  return usable ? [] : blocked;
 }
 
 export function expiryWarningKind(expiresAt: number | null, now: number): 'expired' | 'expiring' {
@@ -58,13 +75,13 @@ export function SubscriptionLoginBanner<Kind extends string>({
   const { t } = useI18n();
   const [only] = warnings;
   if (only === undefined) return null;
-  const action = (
-    <div className="flex items-center gap-2">
+  const actions = (
+    <>
       {onSignInAgain !== undefined && (
         <Button
           variant="primary"
           size="sm"
-          className="px-3"
+          className={COMPOSER_NOTICE_ACTION_CLS}
           data-testid={`${testIdPrefix}-login-relogin`}
           onClick={onSignInAgain}
         >
@@ -74,38 +91,30 @@ export function SubscriptionLoginBanner<Kind extends string>({
       <Button
         variant="secondary"
         size="sm"
-        className="px-3"
+        className={COMPOSER_NOTICE_ACTION_CLS}
         render={<Link to={settingsHref('routing')} />}
       >
         {t('查看')}
       </Button>
-    </div>
+    </>
   );
-  if (warnings.length === 1) {
-    return (
-      <NoticeBanner
-        data-testid={`${testIdPrefix}-login-banner`}
-        tone="warning"
-        icon={KeyRound}
-        title={singleTitle}
-        body={
-          <span data-testid={`${testIdPrefix}-login-warning`} data-login={only.kind}>
-            {withCodeSpans(only.text)}
-          </span>
-        }
-        actions={action}
-      />
-    );
-  }
-  const { title, body } = summary(warnings);
+  const single = warnings.length === 1;
+  const { title, body } = single ? { title: singleTitle, body: only.text } : summary(warnings);
   return (
-    <NoticeBanner
-      data-testid={`${testIdPrefix}-login-banner`}
-      tone="warning"
+    <ComposerNotice
+      testId={`${testIdPrefix}-login-banner`}
+      tone="waiting"
       icon={KeyRound}
       title={title}
-      body={<span data-testid={`${testIdPrefix}-login-summary`}>{body}</span>}
-      actions={action}
+      why={
+        <span
+          data-testid={single ? `${testIdPrefix}-login-warning` : `${testIdPrefix}-login-summary`}
+          data-login={single ? only.kind : undefined}
+        >
+          {single ? withCodeSpans(body) : body}
+        </span>
+      }
+      actions={actions}
     />
   );
 }

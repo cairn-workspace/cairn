@@ -4,11 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
-import {
-  type AccountHostRow,
-  SidebarAccount,
-  SidebarAccountPanel,
-} from '../src/board/sidebar-account.js';
+import { SidebarAccount, SidebarAccountPanel } from '../src/board/sidebar-account.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 function renderTrigger(options: { live?: boolean; displayName?: string }) {
@@ -47,8 +43,6 @@ function renderPanel(options: {
   displayName: string;
   avatarUrl?: string | null;
   desktopHostAvailable?: boolean;
-  onRemoteHost?: boolean;
-  hosts?: readonly AccountHostRow[];
 }) {
   return renderToStaticMarkup(
     createElement(I18nProvider, {
@@ -56,25 +50,13 @@ function renderPanel(options: {
       children: createElement(SidebarAccountPanel, {
         displayName: options.displayName,
         avatarSrc: options.avatarUrl ?? null,
-        onRemoteHost: options.onRemoteHost ?? false,
-        desktopHostAvailable: options.desktopHostAvailable ?? false,
-        hosts: options.hosts,
-        switchingHost: false,
+        ...(options.desktopHostAvailable === true ? { onChangeHost: noop } : {}),
         onCommandPalette: noop,
         onOpenDocs: noop,
         onFeedback: noop,
-        onSwitchHost: noop,
       }),
     }),
   );
-}
-
-function hostRowTag(html: string, id: string): string {
-  return html.match(new RegExp(`<button[^>]*data-host-id="${id}"[^>]*>`))?.[0] ?? '';
-}
-
-function hostRowIsDisabled(html: string, id: string): boolean {
-  return / disabled(=|>|\s)/.test(hostRowTag(html, id).replace(/ class="[^"]*"/, ''));
 }
 
 describe('SidebarAccount', () => {
@@ -102,54 +84,16 @@ describe('SidebarAccount', () => {
     expect(html).not.toContain('迁移本机数据');
   });
 
-  test('lists every desktop host in the account popover and marks the active one', () => {
-    const html = renderPanel({
-      displayName: 'Local Ian',
-      desktopHostAvailable: true,
-      hosts: [
-        { id: 'local', label: '本机', active: true, local: true, switchable: false },
-        { id: 'remote-1', label: 'Mac mini', active: false, local: false, switchable: true },
-      ],
-    });
-    expect(html).toContain('data-testid="account-host-list"');
-    expect(html).toContain('Mac mini');
-    expect(hostRowIsDisabled(html, 'remote-1')).toBe(false);
-    expect(hostRowIsDisabled(html, 'local')).toBe(true);
-    expect(hostRowTag(html, 'local')).toContain('data-host-active="true"');
-    expect(html).toContain('当前');
+  test('the desktop app offers one 更换主机 entry and no host row that switches on a click', () => {
+    const html = renderPanel({ displayName: 'Local Ian', desktopHostAvailable: true });
+    expect(html).toContain('data-testid="account-host-change"');
+    expect(html).toContain('更换主机');
+    expect(html).not.toContain('data-host-id=');
   });
 
-  test('offers only this computer while the workspace runs on a remote host', () => {
-    const html = renderPanel({
-      displayName: 'Remote Ian',
-      desktopHostAvailable: true,
-      onRemoteHost: true,
-      hosts: [
-        { id: 'local', label: '本机', active: false, local: true, switchable: true },
-        { id: 'remote-1', label: 'Mac mini', active: true, local: false, switchable: false },
-      ],
-    });
-    expect(hostRowIsDisabled(html, 'local')).toBe(false);
-    expect(hostRowIsDisabled(html, 'remote-1')).toBe(true);
-    expect(hostRowTag(html, 'remote-1')).toContain('data-host-active="true"');
-    expect(html).toContain('data-testid="account-host-hint"');
-    expect(html).toContain('使用文档');
-  });
-
-  test('shows no host list when this computer is the only host or in a browser tab', () => {
-    const singleHost = renderPanel({
-      displayName: 'Local Ian',
-      desktopHostAvailable: true,
-    });
-    expect(singleHost).not.toContain('data-testid="account-host-list"');
-    const browser = renderPanel({
-      displayName: 'Local Ian',
-      hosts: [
-        { id: 'local', label: '本机', active: true, local: true, switchable: false },
-        { id: 'remote-1', label: 'Mac mini', active: false, local: false, switchable: true },
-      ],
-    });
-    expect(browser).not.toContain('data-testid="account-host-list"');
+  test('a browser tab shows no host entry', () => {
+    const html = renderPanel({ displayName: 'Local Ian' });
+    expect(html).not.toContain('data-testid="account-host-change"');
   });
 
   test('falls back to local display in fixture mode', () => {

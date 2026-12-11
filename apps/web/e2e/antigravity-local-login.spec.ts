@@ -447,7 +447,9 @@ test('a host-keyring subscription detail offers re-login and verifies green afte
   expect(verifyCalls).toBe(1);
 });
 
-test('a signed-out runner brings the login banner back on the board', async ({ page }) => {
+test('a signed-out runner brings the login notice back above the composer while sessions route to Antigravity', async ({
+  page,
+}) => {
   await mockLive(
     page,
     {
@@ -468,8 +470,27 @@ test('a signed-out runner brings the login banner back on the board', async ({ p
         },
       ],
     },
-    (path, _route, json) =>
-      path === '/api/teams/t1/antigravity-subscriptions'
+    (path, _route, json) => {
+      if (path === '/api/teams/t1/routing-settings')
+        return json({
+          rules: [
+            {
+              id: 'rule-session',
+              teamId: 't1',
+              use: 'session',
+              provider: 'antigravity',
+              modelId: 'gemini-3-pro',
+              thinkingLevel: null,
+              machineId: null,
+              requiredCapabilities: null,
+              seededFromAgentId: null,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          policies: [],
+        });
+      return path === '/api/teams/t1/antigravity-subscriptions'
         ? json([
             {
               id: 'ag-sub-1',
@@ -483,7 +504,8 @@ test('a signed-out runner brings the login banner back on the board', async ({ p
               createdAt: 1,
             },
           ])
-        : undefined,
+        : undefined;
+    },
   );
   await page.goto('/app');
   const banner = page.getByTestId('antigravity-login-banner');

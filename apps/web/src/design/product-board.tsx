@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { BackupBanner } from '../board/backup-banner.js';
 import { NotificationBanner } from '../board/notify-banner.js';
 import { ProjectAvatar } from '../board/project-avatar.js';
 import { QuotaNotice, quotaNoticeInfo } from '../board/quota-notice.js';
@@ -59,17 +58,6 @@ export function ProductBoardSection() {
         </Labeled>
         <Labeled label="QuotaNotice, several lanes">
           <QuotaNotice infos={QUOTA_MANY} />
-        </Labeled>
-        <Labeled label="BackupBanner, stale">
-          <BackupBanner notice={{ kind: 'stale', host: 'cairn-server', hours: 52 }} />
-        </Labeled>
-        <Labeled label="BackupBanner, failing">
-          <BackupBanner
-            notice={{ kind: 'failing', host: 'cairn-server', detail: 'failed exit 2', hours: 6 }}
-          />
-        </Labeled>
-        <Labeled label="BackupBanner, unreadable">
-          <BackupBanner notice={{ kind: 'unreadable' }} />
         </Labeled>
       </Specimen>
       <Specimen

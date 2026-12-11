@@ -56,7 +56,6 @@ export function prefetchSettingsShell(qc?: QueryClient, teamId?: string): void {
     'secrets',
     'im',
     'remote',
-    'backup',
   ]) {
     prefetchSettingsSection(section);
   }
@@ -104,9 +103,6 @@ export function prefetchSettingsSection(section: string, qc?: QueryClient, teamI
       return;
     case 'im':
       warmupChunk('settings-im', () => import('../routes/im-page.js'));
-      return;
-    case 'backup':
-      warmupChunk('settings-backup', () => import('../routes/backup-page.js'));
       return;
     default:
       return;

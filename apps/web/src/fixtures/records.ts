@@ -266,7 +266,7 @@ export interface FixtureSet {
 }
 
 export interface FixtureScreen {
-  state: 'live' | 'asleep' | 'connecting' | 'unavailable';
+  state: 'live' | 'asleep' | 'connecting';
   image?: string;
 }
 

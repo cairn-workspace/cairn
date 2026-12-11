@@ -232,38 +232,16 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
   });
 
-  test('settings account: server version loading and backup run failure keep rows below steady', async ({
+  test('settings account: server version loading keeps rows below steady', async ({
     page,
   }) => {
     let releaseVersion!: () => void;
     const versionHeld = new Promise<void>((resolve) => {
       releaseVersion = resolve;
     });
-    await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
+    await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
       if (path === '/api/server/version') {
         return versionHeld.then(() => json({ version: '0.1.774', commit: 'abcdef1' }));
-      }
-      if (path === '/api/server/backup') {
-        return json({
-          state: 'recorded',
-          status: {
-            host: 'mini',
-            lastRunAt: Date.now() - 3_600_000,
-            lastRunResult: 'success',
-            lastRunExitStatus: '0',
-            lastSuccessAt: Date.now() - 3_600_000,
-          },
-          managed: {
-            enabled: true,
-            storage: 'local',
-            schedule: 'daily',
-            inProgress: false,
-            snapshots: [],
-          },
-        });
-      }
-      if (path === '/api/server/backup/run' && route.request().method() === 'POST') {
-        return delay(650).then(() => json({ error: 'disk full' }, 500));
       }
       return undefined;
     });
@@ -281,16 +259,6 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
         await expect(page.getByTestId('server-version')).toHaveAttribute('aria-busy', 'false');
       },
     );
-
-    await page.locator('[data-settings-section="backup"]').click();
-    const backup = page.getByTestId('account-backup');
-    await expect(backup).toBeVisible();
-
-    const exportRow = page.locator('[data-settings-label="导出数据"]');
-    await expectNoLayoutShift(page, exportRow, 'account backup run-now loading + error toast', async () => {
-      await page.getByTestId('backup-run-now').click();
-      await expect(page.locator('[data-sonner-toast]').filter({ hasText: '备份失败，请重试。' })).toBeVisible();
-    });
   });
 
   test('settings routing: subscription verify, provider test-all and rule save failure never shift rows below', async ({

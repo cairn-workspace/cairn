@@ -1,20 +1,18 @@
-import {
-  type BackupHealth,
-  backupHealthSchema,
-  type ChiefGetResponse,
-  type ChiefThread,
-  type ImPairingRequestRecord,
-  type MachineRecord,
-  type ModelSourcesEnvelope,
-  type NotificationsResponse,
-  type ProjectRecord,
-  type PrPanelRow,
-  type SkillRecord,
-  type TeamRecord,
-  type TeamRoutingSettings,
-  type TodoRecord,
-  type TopModelsEnvelope,
-  type UserRecord,
+import type {
+  ChiefGetResponse,
+  ChiefThread,
+  ImPairingRequestRecord,
+  MachineRecord,
+  ModelSourcesEnvelope,
+  NotificationsResponse,
+  ProjectRecord,
+  PrPanelRow,
+  SkillRecord,
+  TeamRecord,
+  TeamRoutingSettings,
+  TodoRecord,
+  TopModelsEnvelope,
+  UserRecord,
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
 import { BOOTSTRAP_QUERY_KEY } from './bootstrap-key.js';
@@ -54,7 +52,6 @@ export interface BootstrapPayload {
   prs: PrPanelRow[];
   notifications: NotificationsResponse;
   imPairingRequests: ImPairingRequestRecord[];
-  backupHealth: unknown;
 }
 
 export function isBootstrapPayload(value: unknown): value is BootstrapPayload {
@@ -114,7 +111,4 @@ export function hydrateBootstrapCache(
   qc.setQueryData(['prs', teamId, null], payload.prs, opts);
   qc.setQueryData(['notifications', teamId], payload.notifications, opts);
   qc.setQueryData(['imPairingRequests', teamId], { requests: payload.imPairingRequests }, opts);
-  const parsedBackup: BackupHealth | null =
-    backupHealthSchema.safeParse(payload.backupHealth).data ?? null;
-  qc.setQueryData(['server-backup'], parsedBackup, opts);
 }

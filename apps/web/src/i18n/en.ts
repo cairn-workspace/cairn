@@ -391,7 +391,6 @@ export const EN: Record<string, string> = {
   缩小: 'Shrink',
   '只看画面，Coordinator 照常工作': 'Watching only; the Coordinator keeps working',
   放大: 'Enlarge',
-  打开设置: 'Open settings',
   接管: 'Take over',
   需要你登录: 'Login needed',
   '连接你的 Chrome': 'Connect your Chrome',
@@ -418,6 +417,7 @@ export const EN: Record<string, string> = {
   在网页里输入: 'Type into the page',
   对话或浏览器: 'Chat or browser',
   'Coordinator 尚未打开浏览器': 'The Coordinator has not opened a browser yet',
+  'Coordinator 的浏览器开在 {name} 上': 'The Coordinator’s browser is open on {name}',
   '你已交还 · Coordinator 已继续': 'Handed back · the Coordinator continued',
   在桌面端或更宽的窗口里接管: 'Take over in the desktop app or a wider window',
   '浏览器，需要你登录': 'Browser, login needed',
@@ -1367,79 +1367,10 @@ export const EN: Record<string, string> = {
   未设置模型: 'No model',
   '保存失败，请重试。': 'Save failed. Try again.',
   离线: 'Offline',
-  服务器数据库备份: 'Server database backup',
-  数据库备份已停止: 'Database backup stopped',
-  数据库备份失败: 'Database backup failed',
-  无法确认数据库备份状态: 'Backup status unknown',
-  '自动备份状态暂时无法读取，请打开设置查看或立即备份。':
-    'Automatic backup status cannot be read right now. Open Settings to inspect or run a backup.',
-  '自动备份已有 {hours} 小时未完成，请打开设置检查并重试。':
-    'Automatic backup has not completed for {hours## hour|# hours}. Open Settings to check and retry.',
-  '最近一次自动备份失败（{detail}），尚无成功的备份。请打开设置重试。':
-    'The latest automatic backup failed ({detail}), and no backup has succeeded yet. Open Settings to retry.',
-  '最近一次自动备份失败（{detail}），上次成功备份在不到 1 小时前。请打开设置查看或重试。':
-    'The latest automatic backup failed ({detail}); the last successful backup was less than an hour ago. Open Settings to inspect or retry.',
-  '最近一次自动备份失败（{detail}），上次成功备份在 {hours} 小时前。请打开设置查看或重试。':
-    'The latest automatic backup failed ({detail}); the last successful backup was {hours## hour|# hours} ago. Open Settings to inspect or retry.',
-  数据与备份: 'Data and backups',
   模型与执行: 'Models & Execution',
-  安全与数据: 'Security & Data',
-  导出数据: 'Export data',
-  下载备份: 'Download backup',
   选择文件: 'Choose file',
-  连接服务端后可管理自动备份与数据导入导出:
-    'Connect to a live server to manage automatic backups, exports, and restores.',
-  自动备份: 'Automatic backups',
-  尚未完成首次备份: 'No backup completed yet',
-  状态无法读取: 'Status unavailable',
-  '最近备份：{time} · 正常': 'Last backup: {time} · Healthy',
-  '最近备份：{time} · 失败': 'Last backup: {time} · Failed',
-  查看原因: 'Show details',
-  收起原因: 'Hide details',
-  立即备份: 'Back up now',
-  '正在备份…': 'Backing up…',
-  备份已完成: 'Backup complete',
-  '备份失败，请重试。': 'Backup failed. Try again.',
-  下载全部数据: 'Download all data',
-  '导出所有对话、任务、附件和配置到本地文件（不含密钥文件）':
-    'Export all conversations, tasks, attachments, and settings to a local file (excluding key files).',
-  '正在打包…': 'Preparing…',
-  已开始下载全部数据: 'Download started',
   '下载失败，请重试。': 'Download failed. Try again.',
-  历史备份: 'Backup history',
-  暂无历史备份: 'No backups yet',
-  收起历史备份: 'Hide history',
-  '查看历史备份 ({count})': 'View backups ({count})',
-  恢复前自动快照: 'Pre-restore snapshot',
-  手动备份: 'Manual backup',
-  每日自动备份: 'Daily backup',
-  恢复到这份备份: 'Restore this backup',
-  '将把全部对话、任务与设置回滚到 {time} 的状态。':
-    'This rolls back all conversations, tasks, and settings to {time}.',
   确认恢复: 'Confirm restore',
-  '执行恢复前，系统会自动为当前数据留存一份快照。如果恢复后发现选错，随时可以从历史备份一键撤回。':
-    'Before restoring, the system automatically saves a snapshot of your current data. You can revert from backup history at any time.',
-  '已保存当前状态并开始恢复，服务正在重启':
-    'Current state saved and restore started. The server is restarting.',
-  '已保存当前状态并完成恢复准备，重启服务后生效':
-    'Current state saved and restore staged. Restart the server to apply.',
-  导入数据: 'Import data',
-  '正在导入…': 'Importing…',
-  '正在上传备份文件 ({percent}%)…': 'Uploading backup archive ({percent}%)…',
-  '正在校验并导入数据…': 'Verifying and importing data…',
-  确认导入数据: 'Confirm data import',
-  确认导入: 'Confirm import',
-  '导入失败，请检查备份文件后重试。': 'Import failed. Check the backup archive and try again.',
-  '已保存当前状态并开始导入，服务正在重启':
-    'Current state saved and import started. The server is restarting.',
-  '已保存当前状态并完成导入准备，重启服务后生效':
-    'Current state saved and import staged. Restart the server to apply.',
-  '{base}；已暂停 {paused} 项外部触发器，{cleared} 项密钥需重新填写':
-    '{base}; {paused} external triggers paused and {cleared} stored credentials need re-entry.',
-  '{base}；已暂停 {paused} 项外部触发器': '{base}; {paused} external triggers paused.',
-  '{base}；{cleared} 项密钥需重新填写': '{base}; {cleared} stored credentials need re-entry.',
-  '导入前会为当前数据留存快照，同时暂停导入的聊天软件连接与定时任务。':
-    'Current data is saved as a snapshot before import. Imported chat apps and schedules start paused on this host.',
   '该 Agent 执行任务时可读取的团队技能范围。开启「不限制」= 全量可读；关闭后仅勾选的技能可读，未勾选一律拒绝——「不限制」与全不勾是两种状态，可随时互转。':
     'Which team skills this Agent may read. Unrestricted reads everything; once restricted, only the checked skills are readable and every unchecked one is denied. Unrestricted and nothing-checked are two different states, switchable either way.',
   '、': ', ',
@@ -2766,32 +2697,24 @@ export const EN: Record<string, string> = {
     'This project folder exists only on that Runner. Check that it is awake and running Cairn.',
   '正在登录…': 'Signing in…',
   主机连接与常驻: 'Host connection and resident service',
+  更换主机: 'Change host',
+  '应用会重启并打开所选主机，项目和对话留在各自的主机上。':
+    'The app restarts on the chosen host. Projects and conversations stay on their own host.',
+  新地址: 'New address',
+  '更换主机失败，请重试。': 'Could not change host. Try again.',
   连接远程主机: 'Connect remote host',
   本机常驻主机: 'Resident host on this computer',
   '退出应用后保持服务在线，随应用自动更新':
     'Keep the server online after quitting; updates with the app',
   本机: 'This computer',
   主机: 'Host',
-  远程工作区只能切回本机: 'A remote workspace can only switch back to this computer',
   切换: 'Switch',
   '更新常驻主机设置失败，请重试。': 'Could not update resident host setting. Try again.',
-  '添加远程主机失败，请检查地址后重试。': 'Could not add remote host. Check the URL and try again.',
-  '切换主机失败，请重试。': 'Could not switch host. Try again.',
   '移除远程主机失败，请重试。': 'Could not remove remote host. Try again.',
-  '主机名称（可选），例如 Mac mini': 'Host name (optional), e.g. Mac mini',
   主机名称: 'Host name',
   '主机地址，例如 https://studio-mac.tail4c2a.ts.net':
     'Host URL, e.g. https://studio-mac.tail4c2a.ts.net',
   主机地址: 'Host URL',
-  '切换到「{name}」？': 'Switch to {name}?',
-  '每台主机的项目、对话和任务彼此独立。切换后应用会重启并连接到「{name}」，原主机的数据均保留。':
-    'Projects, chats, and tasks are stored separately on each host. Cairn will restart to connect to {name}, and data on the previous host stays intact.',
-  '移除「{name}」并切回本机？': 'Remove {name} and switch back to this computer?',
-  '「{name}」是当前连接的主机。移除后应用会重启并切回本机服务器，远程主机上的数据均保留。':
-    '{name} is the active host. Removing it restarts Cairn on this computer, and data on the remote host stays intact.',
-  移除并切回本机: 'Remove and switch back',
-  '移除后仅删除这条连接记录，远程主机上的数据均保留。':
-    'Removing this entry only deletes the saved connection; data on the remote host stays intact.',
   切回本机: 'Switch back to this computer',
   '正在切回本机…': 'Switching back to this computer…',
   正在生成改动: 'Preparing the change',
@@ -2867,8 +2790,6 @@ export const EN: Record<string, string> = {
   '转换后将改为从 GitHub 仓库（{repo}）克隆执行，不再使用本机文件夹，且不能转回本地形态。':
     'Tasks will clone from {repo} on GitHub instead of the local folder, and this cannot be switched back.',
   取消授权: 'Cancel authorization',
-  切换主机: 'Switch host',
-  切换并重启: 'Switch and restart',
   '接入失败，请重试。': 'Could not connect. Try again.',
   '撤销后，这台已配对设备需要重新扫码配对才能访问':
     'This paired device will need a new QR code scan to reconnect',
@@ -2928,8 +2849,6 @@ export const EN: Record<string, string> = {
   在另一台电脑连接并登录: 'Connect and sign in on the other computer',
   '新装打开后点击「连接已有 Cairn 主机」粘贴上面的地址并重启；已初始化的桌面端可在「执行机」页底部的「主机连接与常驻」中连接。完成登录后，那台电脑会自动作为执行机接入。':
     'On a fresh launch, click Connect existing Cairn host, paste this URL, and restart; an existing setup can connect under Host connection and resident service at the bottom of the Runners page. After sign-in, that computer automatically connects as a Runner.',
-  '连接并登录后，这台电脑会自动注册为该主机的执行机。':
-    'After connecting and signing in, this computer registers as a Runner on that host automatically.',
   文档已关闭: 'Document closed',
   '请回到对话里重新打开这篇内容。': 'Reopen this document from the conversation.',
   无法连接服务器: 'Cannot connect to the server',
@@ -2965,8 +2884,6 @@ export const EN: Record<string, string> = {
   '移除 Claude 订阅': 'Remove the Claude subscription',
   '移除 Devin 订阅': 'Remove the Devin subscription',
   保存常用模型: 'Save frequent models',
-  恢复备份: 'Restore the backup',
-  导入备份: 'Import the backup',
   保存服务商顺序: 'Save the provider order',
   更新运行时: 'Update the runtime',
   发送反馈: 'Send feedback',
@@ -3154,7 +3071,6 @@ export const EN: Record<string, string> = {
   '屏幕录制让 Coordinator 看到屏幕，辅助功能让它读取并操作应用':
     'Screen Recording lets the Coordinator see the screen; Accessibility lets it read and operate apps',
   '授权后状态会自动更新，无需重启': 'The status updates by itself once allowed; no restart needed',
-  备份: 'Backup',
   恢复: 'Restore',
   默认模型: 'Default model',
   添加电脑: 'Add computer',
@@ -3216,7 +3132,6 @@ export const EN: Record<string, string> = {
     'Manual terminal ready. No runner shell is attached; keystrokes are not sent to the runner.',
   暂无可用的终端: 'No terminal available',
   无法连接手动终端: 'Cannot connect to the manual terminal',
-  这台执行机的桌面不可用: 'The desktop on this runner is unavailable',
   配额: 'Quota',
   新版本: 'New version',
   '正在加载运行记录…': 'Loading runs…',

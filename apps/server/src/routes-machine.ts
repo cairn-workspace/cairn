@@ -28,6 +28,7 @@ import type { AppContext } from './context.js';
 import { machine, type machine as machineTable } from './db/schema.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { forwardedOrigin } from './lib/forwarded-origin.js';
+import { peerHostOf } from './lib/peer-host.js';
 import {
   forwardedHostFor,
   isDirectLoopbackPeer,
@@ -377,6 +378,7 @@ export function createMachineRoutes(ctx: AppContext) {
           () => {
             void lastWrite.then(() => release());
           },
+          peerHostOf(requestPeerOf(c, ctx.trustedProxies)),
         );
         const connectionId = ctx.machineHub.connectionId(row.id) ?? '';
         markConnected(deps, row.id);
