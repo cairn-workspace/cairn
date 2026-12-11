@@ -61,6 +61,14 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/oar-worker-todo-sync.ts:LIVE_OR_RESUMED_STATUSES':
     'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:lastRunnerBootId':
+    'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
+  'apps/server/src/services/oar-worker-dispatch.ts:LIVE_STATUSES_FOR_RECONCILE':
+    'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:WAITING_HOLD': 'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:pendingOarInputs':
+    'in-flight runner input ack waiters keyed on unique inputId; cleared on settle or timeout',
+  'apps/server/src/services/runner-offline.ts:OAR_WAITING_HOLD_STATUSES': 'constant lookup table',
   'apps/server/src/services/oar-worker-wake-coalesce.ts:LIVE_WORKER_STATUSES':
     'constant lookup table',
   'apps/server/src/services/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':

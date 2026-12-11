@@ -14,7 +14,6 @@ import { createApp } from '../../apps/server/src/app.js';
 import type { AppContext } from '../../apps/server/src/context.js';
 import { openDbWithHandle, openMemoryDb } from '../../apps/server/src/db/client.js';
 import {
-  build as buildTable,
   provider as providerTable,
   routingRule as routingRuleTable,
   team as teamTable,
@@ -22,17 +21,15 @@ import {
   workPolicy as workPolicyTable,
 } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
-import { newUuidv7 } from '../../apps/server/src/lib/ids.js';
+import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { createStreamTicketBook } from '../../apps/server/src/services/browser-session.js';
 import type { BuildDeps } from '../../apps/server/src/services/builds.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
 import { MachineWakeHub } from '../../apps/server/src/services/machine-wake-hub.js';
-import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js';
 import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
-import { setTodoPhase } from '../../apps/server/src/services/todos.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
 

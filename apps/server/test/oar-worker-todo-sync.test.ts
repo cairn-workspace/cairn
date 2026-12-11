@@ -216,8 +216,8 @@ describe('OAR worker lifecycle sync', () => {
         payload: {
           event: 'turn_ended',
           outcome: 'failed',
-          failure: 'quota',
-          reason: 'usage limit reached for this account',
+          failure: 'runtime_error',
+          reason: 'worker crashed unexpectedly',
         },
       },
     ]);
@@ -231,7 +231,7 @@ describe('OAR worker lifecycle sync', () => {
     const prompts = wakePrompts(s);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('status=failed');
-    expect(prompts[0]).toContain('usage limit reached for this account');
+    expect(prompts[0]).toContain('worker crashed unexpectedly');
   });
 
   test('an active worker keeps its todo In progress and publishes the update', async () => {
@@ -268,7 +268,11 @@ describe('OAR worker lifecycle sync', () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
     disposables.push(() => s.dispose());
     insertMachine(s, { name: 'sync-reconcile' });
-    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const store = new OarStreamStore({
+      db: s.db,
+      streamsDir: join(s.homeDir, 'streams'),
+      openingTimeoutMs: 0,
+    });
     const session = await store.createSession({
       teamId: s.team.id,
       kind: 'worker',

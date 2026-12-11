@@ -42,7 +42,6 @@ import {
   notification,
   session as sessionTable,
 } from '../../apps/server/src/db/schema.js';
-import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes-oar-streams.js';
 import {
   encryptBackupPayload,
@@ -588,7 +587,6 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
             ...warmSnapshot,
             runEpoch: warmSnapshot.runEpoch + 1,
             nextOarSeq: 0,
-            unackedBuffer: [],
           },
           initialState: 'disposed',
           clock: fakeClock.clock,

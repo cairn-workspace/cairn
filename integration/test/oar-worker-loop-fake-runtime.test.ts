@@ -66,8 +66,8 @@ class MockOarSession implements OarRuntimeSession {
       kind: 'prompt',
       input,
     });
-    const response = this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async deliver(
@@ -81,11 +81,11 @@ class MockOarSession implements OarRuntimeSession {
       input,
       inputId,
     });
-    const response = this.respond(request.id, { kind: 'accepted' });
+    this.respond(request.id, { kind: 'accepted' });
     return {
       landed: 'steered',
       inputId,
-      result: { kind: 'accepted', seq: request.seq, requestId: request.id, request, response },
+      result: { kind: 'accepted' },
     };
   }
 
@@ -95,8 +95,8 @@ class MockOarSession implements OarRuntimeSession {
 
   async abort(): Promise<ControlOutcome> {
     const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
-    const response = this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async dispose(): Promise<void> {
@@ -426,7 +426,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
     expect(new Set(readback.records.map((record) => record.globalSeq)).size).toBe(
       readback.records.length,
     );
-    expect(readback.records).toHaveLength(8);
+    expect(readback.records).toHaveLength(9);
     expect(readback.records.map((record) => record.kind)).toEqual([
       'lifecycle',
       'lifecycle',
@@ -434,6 +434,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
       'lifecycle',
       'user',
       'user',
+      'lifecycle',
       'lifecycle',
       'lifecycle',
     ]);
@@ -448,7 +449,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
       input: FOLLOW_UP,
       inputId: 'owner-follow-up-1',
     });
-    expect(recordPayloads[7]).toMatchObject({ event: 'turn_ended', outcome: 'completed' });
+    expect(recordPayloads.at(-1)).toMatchObject({ event: 'turn_ended', outcome: 'completed' });
 
     const eventRecords = await readOwnerEvents(
       server.url,
@@ -544,8 +545,8 @@ test('owner records and replay/live SSE survive a server restart without machine
       5,
     );
     beforeRestart = await readOwnerRecords(first.url, workerSessionId);
-    expect(beforeRestart.records).toHaveLength(8);
-    expect(beforeRestart.latestGlobalSeq).toBe(8);
+    expect(beforeRestart.records).toHaveLength(9);
+    expect(beforeRestart.latestGlobalSeq).toBe(9);
   } finally {
     await stream.dispose();
     await first.close();
@@ -584,52 +585,16 @@ test('owner records and replay/live SSE survive a server restart without machine
       serverUrl: second.url,
       getToken: () => enrolled.token,
     });
-    const duplicateResponse = await machineAfterRestart.appendOarSessionRecords(workerSessionId, {
-      sessionId: workerSessionId,
-      runEpoch: beforeRestart.records[0]?.runEpoch ?? 1,
-      records: recordInputs(beforeRestart.records.slice(0, 2)),
-    });
-    expect(duplicateResponse).toMatchObject({
-      accepted: 0,
-      duplicates: 2,
-      lastGlobalSeq: beforeRestart.latestGlobalSeq,
-    });
-
-    let open!: () => void;
-    const opened = new Promise<void>((resolve) => {
-      open = resolve;
-    });
-    const nextGlobalSeq = beforeRestart.latestGlobalSeq + 1;
-    const liveEvents = readOwnerEvents(second.url, workerSessionId, nextGlobalSeq, 5_000, {
-      afterSeq: beforeRestart.latestGlobalSeq,
-      onOpen: open,
-    });
-    await opened;
-    const nextOarSeq = Math.max(...beforeRestart.records.map((record) => record.oarSeq)) + 1;
-    const appendResponse = await machineAfterRestart.appendOarSessionRecords(workerSessionId, {
-      sessionId: workerSessionId,
-      runEpoch: beforeRestart.records[0]?.runEpoch ?? 1,
-      records: [
-        {
-          oarSeq: nextOarSeq,
-          at: 2_000,
-          kind: 'lifecycle',
-          payload: { event: 'post_restart_probe' },
-        },
-      ],
-    });
-    expect(appendResponse).toMatchObject({
-      accepted: 1,
-      duplicates: 0,
-      lastGlobalSeq: nextGlobalSeq,
-    });
-    const liveRecords = await liveEvents;
-    expect(liveRecords.map((record) => record.globalSeq)).toEqual([nextGlobalSeq]);
-    expect(liveRecords[0]?.payload).toMatchObject({ event: 'post_restart_probe' });
+    await expect(
+      machineAfterRestart.appendOarSessionRecords(workerSessionId, {
+        sessionId: workerSessionId,
+        runEpoch: beforeRestart.records[0]?.runEpoch ?? 1,
+        records: recordInputs(beforeRestart.records.slice(0, 2)),
+      }),
+    ).rejects.toThrow(/409.*session_closed/);
 
     const finalReadback = await readOwnerRecords(second.url, workerSessionId);
-    expect(finalReadback.records.slice(0, -1)).toEqual(beforeRestart.records);
-    expect(finalReadback.records).toHaveLength(beforeRestart.records.length + 1);
+    expect(finalReadback.records).toEqual(beforeRestart.records);
     expect(finalReadback.records.map((record) => record.globalSeq)).toEqual(
       finalReadback.records.map((_, index) => index + 1),
     );
