@@ -340,6 +340,53 @@ describe('wechat adapter connect', () => {
     await stop();
   });
 
+  test('shows and clears the typing indicator with a cached ticket', async () => {
+    const { calls, messages, typing, stop } = await connectWith({
+      notifystart: [{}],
+      getupdates: [
+        {
+          msgs: [
+            {
+              from_user_id: 'u1@im.wechat',
+              context_token: 'CTX1',
+              item_list: [{ type: 1, text_item: { text: 'hi' } }],
+            },
+          ],
+        },
+      ],
+      getconfig: [{ ret: 0, typing_ticket: 'TICKET-1' }],
+      sendtyping: [{ ret: 0 }, { ret: 0 }],
+    });
+    await waitFor(() => messages.length === 1);
+
+    await typing?.('u1@im.wechat');
+    await typing?.('u1@im.wechat', 'stop');
+
+    const configs = callsTo(calls, 'getconfig');
+    expect(configs).toHaveLength(1);
+    expect(callBody(configs[0] as RecordedCall)).toMatchObject({
+      ilink_user_id: 'u1@im.wechat',
+      context_token: 'CTX1',
+      base_info: { channel_version: '2.4.6' },
+    });
+
+    const typingCalls = callsTo(calls, 'sendtyping');
+    expect(typingCalls.map(callBody)).toEqual([
+      expect.objectContaining({
+        ilink_user_id: 'u1@im.wechat',
+        typing_ticket: 'TICKET-1',
+        status: 1,
+      }),
+      expect.objectContaining({
+        ilink_user_id: 'u1@im.wechat',
+        typing_ticket: 'TICKET-1',
+        status: 2,
+      }),
+    ]);
+    expect(callHeaders(typingCalls[0] as RecordedCall).authorization).toBe('Bearer BOT-TOKEN');
+    await stop();
+  });
+
   test('a refused sendmessage rejects the send', async () => {
     const { send, stop } = await connectWith({
       notifystart: [{}],

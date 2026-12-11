@@ -250,6 +250,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     cancelPendingStatusTimer: delivery.cancelPendingStatusTimer,
     chainChatTask: delivery.chainChatTask,
     safeReact: delivery.safeReact,
+    safeTyping: delivery.safeTyping,
     enqueueSend: delivery.enqueueSend,
     sendToOrigin: delivery.sendToOrigin,
   });

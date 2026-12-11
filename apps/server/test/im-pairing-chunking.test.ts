@@ -95,6 +95,42 @@ afterEach(() => {
   setImRuntime(null);
 });
 
+function fakeTypingSetup() {
+  let handlers: ImConnectionHandlers | null = null;
+  const sent: ImOutboundMessage[] = [];
+  const typing: { chatKey: string; state?: 'start' | 'stop' }[] = [];
+
+  const session: ImLiveSession = {
+    send: async (msg) => {
+      sent.push(msg);
+    },
+    typing: async (chatKey, state) => {
+      typing.push({ chatKey, state });
+    },
+    stop: async () => {},
+  };
+
+  const adapter: ImAdapter = {
+    platform: 'wechat',
+    check: async () => ({ ok: true, accountLabel: 'WeChat typing test' }),
+    connect: async (_fields, h) => {
+      handlers = h;
+      h.onStatus('ready');
+      return session;
+    },
+  };
+
+  return {
+    adapter,
+    sent,
+    typing,
+    emitMessage: (msg: Parameters<ImConnectionHandlers['onMessage']>[0]) => {
+      if (!handlers) throw new Error('adapter not connected');
+      handlers.onMessage(msg);
+    },
+  };
+}
+
 const OWNER_ACCESS_DENIAL_ZH = '只有所有者才能执行这个操作。';
 
 type TestServer = ReturnType<typeof bootServer>;
@@ -642,6 +678,45 @@ describe('IM owner gate for cards and notices', () => {
     } finally {
       await setup.im.shutdown();
     }
+  });
+});
+
+describe('IM pickup typing signal', () => {
+  test('a paired inbound message starts typing without waiting for the status card delay', async () => {
+    const s = bootServer({ vapidKeys: null });
+    const fake = fakeTypingSetup();
+    const im = createImService({
+      db: s.db,
+      box: s.secretBox,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      user: { ...s.user, locale: 'zh' },
+      reposDir: s.reposDir,
+      attachmentsDir: s.attachmentsDir,
+      env: fakeImEnv(),
+      adapters: { wechat: fake.adapter },
+      ownerAllowlist: 'wx-owner',
+      statusCardDelayMs: 60_000,
+    });
+
+    await im.createConnection(s.team.id, 'wechat', { token: 'ilinkbot-test' });
+
+    fake.emitMessage({
+      chat: { key: 'wx-owner', kind: 'direct', title: null },
+      sender: { id: 'wx-owner', name: null },
+      text: 'hello',
+      images: [],
+      files: [],
+      messageId: 'm-typing-1',
+      mentioned: false,
+    });
+
+    await vi.waitFor(() => {
+      expect(fake.typing).toContainEqual({ chatKey: 'wx-owner', state: 'start' });
+    });
+
+    await im.shutdown();
   });
 });
 

@@ -174,6 +174,21 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
     }
   };
 
+  const safeTyping = async (
+    connId: string,
+    session: ImLiveSession,
+    chatKey: string,
+    state: 'start' | 'stop',
+  ): Promise<void> => {
+    if (session.typing === undefined) return;
+    try {
+      await session.typing(chatKey, state);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      ctx.recordDiagnostic(ctx.connRow(connId), 'typing_error', `${state} ${msg}`);
+    }
+  };
+
   const recordSendFailure = (
     connId: string,
     failure: { message: string; reason: ImSendFailureReason | null },
@@ -416,6 +431,7 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
     cancelPendingStatusTimer,
     chainChatTask,
     safeReact,
+    safeTyping,
     clearSendFailure,
     deliverOnce,
     enqueueSend,

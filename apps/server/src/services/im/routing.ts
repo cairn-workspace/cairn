@@ -69,6 +69,12 @@ export interface ImRoutingDeps {
     emoji: string,
     action: 'add' | 'remove',
   ): Promise<void>;
+  safeTyping(
+    connId: string,
+    session: ImLiveSession,
+    chatKey: string,
+    state: 'start' | 'stop',
+  ): Promise<void>;
   enqueueSend(connId: string, rawMsg: ImOutboundMessage, scope?: ImSendScope): void;
   sendToOrigin(
     origin: { connId: string; chatKey: string; senderId: string },
@@ -198,6 +204,7 @@ export function createImRouting(ctx: ImRoutingDeps) {
     ctx.chainChatTask(connId, msg.chat.key, async () => {
       const session = ctx.live.get(connId);
       if (session === undefined) return;
+      await ctx.safeTyping(connId, session, msg.chat.key, 'start');
       await ctx.safeReact(connId, session, msg.chat.key, msg.messageId, 'eyes', 'add');
     });
   };
@@ -441,6 +448,7 @@ export function createImRouting(ctx: ImRoutingDeps) {
           await ctx.safeReact(connId, session, ref.chatKey, ref.messageId, 'eyes', 'remove');
           await ctx.safeReact(connId, session, ref.chatKey, ref.messageId, terminalEmoji, 'add');
         }
+        await ctx.safeTyping(connId, session, chatKey, 'stop');
       });
     };
     if (origin === undefined) {

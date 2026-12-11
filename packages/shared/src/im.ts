@@ -137,6 +137,7 @@ export const IM_DIAGNOSTIC_EVENT_KINDS = [
   'inbound',
   'action',
   'react_error',
+  'typing_error',
   'outbound_ok',
   'outbound_error',
 ] as const;
