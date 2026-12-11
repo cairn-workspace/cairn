@@ -156,10 +156,13 @@ export function resolveMeteredFallback(
     excludeProvider?: string | undefined;
   },
 ): MeteredFallbackRoute | null {
+  // Only pi routes can be metered here; claude/devin/antigravity are flat-rate
+  // subscriptions and their account failover belongs to s48.
+  if (input.runtime !== 'pi') return null;
   const model = input.model?.trim();
   if (model === undefined || model === '') return null;
   const slash = model.indexOf('/');
-  const modelId = input.runtime === 'pi' && slash > 0 ? model.slice(slash + 1) : model;
+  const modelId = slash > 0 ? model.slice(slash + 1) : model;
   if (modelId === '') return null;
   const rows = db
     .select({
