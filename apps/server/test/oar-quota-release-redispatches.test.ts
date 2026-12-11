@@ -6,6 +6,7 @@ import {
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
+  workPolicy,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
@@ -62,6 +63,23 @@ describe('s31 quota release redispatches', () => {
       projectIds: [projectId],
     });
     expect(secretRes.status).toBe(201);
+    const createdSecret = (await secretRes.json()) as { id: string };
+    s.db
+      .insert(workPolicy)
+      .values({
+        id: 'wp-s31-quota-test',
+        teamId: s.team.id,
+        use: 'session',
+        tools: [],
+        mcpServers: [],
+        skillsAllowlist: null,
+        defaultSkill: null,
+        secrets: [createdSecret.id],
+        seededFromAgentId: null,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
 
     const createRes = await s.app.request('/api/machine/oar/sessions', {
       method: 'POST',
