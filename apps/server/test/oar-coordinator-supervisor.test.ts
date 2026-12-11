@@ -2215,6 +2215,48 @@ describe('OAR Coordinator Supervisor', () => {
     await coordinator.idle();
   });
 
+  test('a steer queued before the turn reached the runtime is delivered by the next wake', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'chief-steer-late');
+    const stepId = queueInServerUserTurn(s, threadId, 'FIRST question');
+    const delivered: string[] = [];
+    const { fake, release } = steerHarness((input) => delivered.push(input));
+    setCoordinatorInServer(true);
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      release();
+      await coordinator.close();
+      setCoordinatorInServer(false);
+    });
+    await waitFor(() => coordinator.supervisor.hasActiveTurn(threadId));
+    // The steer row was retargeted while the turn was still opening, so its signal found no live turn.
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: 'late-steer-1',
+        threadId,
+        stepId,
+        kind: 'steer',
+        ownerMessageIds: [],
+        content: 'LATE correction',
+        conversationId: null,
+        state: 'pending',
+        attempt: 1,
+        entryId: null,
+        successorStepId: null,
+        createdAt: nowMs(),
+      })
+      .run();
+
+    coordinator.wake(threadId);
+
+    await waitFor(() => delivered.length > 0);
+    expect(delivered).toEqual(['LATE correction']);
+    release();
+    await coordinator.idle();
+  });
+
   test('stopping a running turn aborts it without an assistant row and the next message opens a new turn', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());

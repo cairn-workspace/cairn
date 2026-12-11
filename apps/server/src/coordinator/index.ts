@@ -399,13 +399,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     dirty.add(threadId);
     if (draining.has(threadId)) {
       const runningStepId = runningSteps.get(threadId);
-      if (
-        runningStepId !== undefined &&
-        supervisor.hasActiveTurn(threadId) &&
-        steerQueuedCoordinatorTurns(db, threadId, runningStepId) > 0
-      ) {
+      if (runningStepId !== undefined && supervisor.hasActiveTurn(threadId)) {
+        steerQueuedCoordinatorTurns(db, threadId, runningStepId);
         void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
-        return;
       }
       return;
     }

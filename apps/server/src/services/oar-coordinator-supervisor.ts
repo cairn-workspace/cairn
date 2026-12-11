@@ -796,7 +796,9 @@ export class OarCoordinatorSupervisor {
     if (!managed || managed.inFlight === null) return { steered: false };
     const delivery = managed.steerDeliveries.then(async () => {
       const stillRunning = () =>
-        this.threads.get(threadId) === managed && managed.inFlight !== null;
+        this.threads.get(threadId) === managed &&
+        managed.inFlight !== null &&
+        managed.inFlight.messageId === stepId;
       if (!stillRunning()) return { steered: false };
       const rows = this.deps.db
         .select()
@@ -814,9 +816,20 @@ export class OarCoordinatorSupervisor {
       let steered = false;
       for (const row of rows) {
         if (!stillRunning()) break;
+        const current = this.deps.db
+          .select({ state: coordinatorInput.state })
+          .from(coordinatorInput)
+          .where(eq(coordinatorInput.id, row.id))
+          .get();
+        if (current?.state !== 'pending') continue;
         const result = await managed.live.deliver(row.content, { inputId: row.id });
         if (result.landed === 'rejected') continue;
-        consumeCoordinatorInput(this.deps.db, inputRequestId(row));
+        try {
+          consumeCoordinatorInput(this.deps.db, inputRequestId(row));
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) continue;
+          throw error;
+        }
         steered = true;
       }
       return { steered };
