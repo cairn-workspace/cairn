@@ -56,6 +56,7 @@ export class MachineApiError extends Error {
 }
 
 const STREAM_SILENCE_MS = 3 * TEAM_STREAM_PING_INTERVAL_MS;
+const MAX_SSE_BUFFER_CHARS = 4 * 1024 * 1024;
 
 class MachineStreamSilentError extends Error {
   constructor() {
@@ -531,18 +532,35 @@ export class MachineClient implements MachineApi {
       reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffered = '';
+      let pendingCr = false;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) return;
         heard();
-        buffered += decoder.decode(value, { stream: true });
+        let text = decoder.decode(value, { stream: true });
+        if (pendingCr) {
+          if (text.startsWith('\n')) text = text.slice(1);
+          pendingCr = false;
+        }
+        if (text.endsWith('\r')) {
+          pendingCr = true;
+        }
+        buffered += text.replace(/\r\n?/g, '\n');
+        if (buffered.length > MAX_SSE_BUFFER_CHARS) {
+          throw new MachineApiError(502, 'stream frame exceeded buffer limit');
+        }
         let index = buffered.indexOf('\n\n');
         while (index >= 0) {
           const frame = buffered.slice(0, index);
           buffered = buffered.slice(index + 2);
+          const dataLines: string[] = [];
           for (const line of frame.split('\n')) {
             if (!line.startsWith('data:')) continue;
-            const raw: unknown = JSON.parse(line.slice(5).trim());
+            const payload = line.slice(5);
+            dataLines.push(payload.startsWith(' ') ? payload.slice(1) : payload);
+          }
+          if (dataLines.length > 0) {
+            const raw: unknown = JSON.parse(dataLines.join('\n').trim());
             const parsed = machineStreamEventSchema.safeParse(raw);
             if (parsed.success) onEvent(parsed.data);
             else if (hasKnownStreamEventType(raw)) throw parsed.error;
