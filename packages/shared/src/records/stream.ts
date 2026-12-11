@@ -362,7 +362,7 @@ export type OarWorkerDispatchRequest = z.infer<typeof oarWorkerDispatchRequestSc
 export const oarWorkerDispatchResponseSchema = z.object({
   requestId: z.string().min(1).max(200),
   workerSessionId: recordId,
-  machineId: recordId,
+  machineId: recordId.nullable(),
   status: oarSessionStatusSchema,
   session: oarSessionSchema,
 });

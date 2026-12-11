@@ -338,6 +338,7 @@ function linkWorkerTodoAndWatch(
     readonly prompt: string;
     readonly title: string | undefined;
     readonly projectId: string | null | undefined;
+    readonly parked?: boolean | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -375,9 +376,9 @@ function linkWorkerTodoAndWatch(
     .update(todo)
     .set({
       latestBuildId: args.workerSessionId,
-      phase: 'building',
+      phase: args.parked ? 'queued' : 'building',
       phaseAt: now,
-      lastRunAt: now,
+      ...(args.parked ? {} : { lastRunAt: now }),
       v: created.v + 1,
     })
     .where(eq(todo.id, created.id))
@@ -545,6 +546,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           prompt,
           title,
           projectId,
+          parked: dispatched.status === 'parked_offline',
         });
         const todoResult =
           linkedTodo !== null

@@ -25,7 +25,7 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { machine, project, provider, routingRule, session, team } from '../db/schema.js';
+import { machine, project, provider, routingRule, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { coalesceClientMessage } from './client-message.js';
@@ -418,7 +418,7 @@ export function resolveOarWorkerRunner(
   return workerDispatchRunner(deps, requestedMachineId, options);
 }
 
-function workerDispatchRunner(
+function tryWorkerDispatchRunner(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   requestedMachineId: string | undefined,
   options?: WorkerRunnerSelectionOptions,
@@ -464,7 +464,7 @@ function workerDispatchRunner(
       .all()
       .filter((row) => deps.machineHub.isConnected(row.id)),
   );
-  if (connected.length === 0) throw new HttpError(409, 'No online runner is connected.');
+  if (connected.length === 0) return null;
 
   const runtimeReasons: string[] = [];
   const capabilityReasons: string[] = [];
@@ -510,8 +510,18 @@ function workerDispatchRunner(
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
       ?.id ?? null;
   const first = preferred[0];
-  if (first === undefined) throw new HttpError(409, 'No online runner is connected.');
+  if (first === undefined) return null;
   return preferred.find((row) => row.id === defaultMachineId) ?? first;
+}
+
+function workerDispatchRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  requestedMachineId: string | undefined,
+  options?: WorkerRunnerSelectionOptions,
+) {
+  const runner = tryWorkerDispatchRunner(deps, requestedMachineId, options);
+  if (runner === null) throw new HttpError(409, 'No online runner is connected.');
+  return runner;
 }
 
 export function reconcileOpeningWorkerSessions(
@@ -779,7 +789,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       if (existing !== undefined) return { row: existing, created: false };
 
       const route = resolveWorkerRoute(deps.db, deps.teamId, body.runtime);
-      const runner = workerDispatchRunner(deps, body.machineId, {
+      const runner = tryWorkerDispatchRunner(deps, body.machineId, {
         runtime: route.runtime,
         requiredCapabilities: body.requiredCapabilities,
       });
@@ -787,7 +797,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         teamId: deps.teamId,
         kind: 'worker',
         runtime: route.runtime,
-        machineId: runner.id,
+        ...(runner !== null ? { machineId: runner.id } : {}),
         ...(body.parentChiefThreadId !== undefined
           ? { parentChiefThreadId: body.parentChiefThreadId }
           : {}),
@@ -809,6 +819,13 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         model: route.model,
         accountId: route.accountId,
       });
+      if (runner === null) {
+        const parked = await deps.store.updateSessionStatus({
+          sessionId: row.id,
+          status: 'parked_offline',
+        });
+        return { row: parked, created: true };
+      }
       if (!deps.machineHub.sendToMachine(runner.id, event)) {
         await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
         throw new HttpError(409, 'Runner is offline.');
@@ -817,7 +834,9 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     },
   );
   const row = dispatch.row;
-  if (row.machineId === null) throw new Error(`OAR worker session ${row.id} has no runner`);
+  if (row.machineId === null && row.status !== 'parked_offline') {
+    throw new Error(`OAR worker session ${row.id} has no runner`);
+  }
   return oarWorkerDispatchResponseSchema.parse({
     requestId: body.clientMessageId ?? row.id,
     workerSessionId: row.id,
@@ -825,6 +844,83 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     status: row.status,
     session: row,
   });
+}
+
+/**
+ * Deliver queued `parked_offline` OAR worker sessions (created when no runner was
+ * connected) to a newly connected runner within the supported protocol window.
+ */
+export function resumeParkedOarWorkersForMachine(
+  deps: OarWorkerDispatchDeps,
+  machineId: string,
+): number {
+  if (!deps.machineHub.isConnected(machineId)) return 0;
+  const runner = deps.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.id, machineId), eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)))
+    .get();
+  if (runner === undefined || !runner.online) return 0;
+  if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return 0;
+
+  const parkedRows = deps.db
+    .select()
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, deps.teamId),
+        eq(session.kind, 'worker'),
+        eq(session.status, 'parked_offline'),
+        isNull(session.machineId),
+      ),
+    )
+    .orderBy(asc(session.createdAt))
+    .all();
+
+  let resumed = 0;
+  for (const row of parkedRows) {
+    const meta = deps.store.readSessionMetadata(row.id);
+    if (meta === null || meta.prompt.trim() === '') continue;
+    const now = nowMs();
+    const claimed = deps.db
+      .update(session)
+      .set({ machineId: runner.id, status: 'opening', updatedAt: now })
+      .where(
+        and(
+          eq(session.id, row.id),
+          eq(session.status, 'parked_offline'),
+          isNull(session.machineId),
+        ),
+      )
+      .run();
+    if (claimed.changes !== 1) continue;
+
+    const event = buildOarWorkerEvent(deps, {
+      sessionId: row.id,
+      runtime: row.runtime,
+      runEpoch: row.runEpoch,
+      clientMessageId: row.dispatchClientMessageId ?? row.id,
+      prompt: meta.prompt,
+      projectId: meta.projectId ?? null,
+      ...(meta.model !== undefined ? { model: meta.model } : {}),
+      ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+    });
+    if (!deps.machineHub.sendToMachine(runner.id, event)) {
+      deps.db
+        .update(session)
+        .set({ machineId: null, status: 'parked_offline', updatedAt: nowMs() })
+        .where(and(eq(session.id, row.id), eq(session.machineId, runner.id)))
+        .run();
+      continue;
+    }
+    deps.db
+      .update(todo)
+      .set({ phase: 'building', phaseAt: now, lastRunAt: now })
+      .where(and(eq(todo.latestBuildId, row.id), eq(todo.phase, 'queued')))
+      .run();
+    resumed += 1;
+  }
+  return resumed;
 }
 
 /**

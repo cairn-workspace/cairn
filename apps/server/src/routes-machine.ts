@@ -46,6 +46,7 @@ import {
   oarWorkerDispatchOf,
   registerMachineOarStreamRoutes,
 } from './routes-oar-streams.js';
+import { resumeParkedOarWorkersForMachine } from './services/oar-worker-dispatch.js';
 import {
   claimAntigravityUsageProbe,
   finishAntigravityUsageProbe,
@@ -399,6 +400,14 @@ export function createMachineRoutes(ctx: AppContext) {
         lastWrite = stream
           .writeSSE({ data: JSON.stringify({ type: 'hello', connectionId }) })
           .catch(() => {});
+        try {
+          resumeParkedOarWorkersForMachine(oarWorkerDispatchOf(ctx), row.id);
+        } catch (error) {
+          ctx.logger.warn(
+            { err: error, machineId: row.id },
+            'failed to resume parked OAR workers for newly connected runner',
+          );
+        }
         const pingTimer = setInterval(() => {
           if (!machineStillAuthorized(ctx, token, row.id)) {
             if (ctx.machineHub.endConnection(row.id, connectionId)) markOffline(deps, row.id);

@@ -1217,8 +1217,13 @@ export async function executeChiefTool(
         }
         throw error;
       }
+      const isParkedOffline = dispatched.status === 'parked_offline';
       db.update(todo)
-        .set({ latestBuildId: dispatched.workerSessionId, v: linked.v + 1 })
+        .set({
+          latestBuildId: dispatched.workerSessionId,
+          ...(isParkedOffline ? { phase: 'queued', phaseAt: nowMs() } : {}),
+          v: linked.v + 1,
+        })
         .where(eq(todo.id, linked.id))
         .run();
       const updated = getTodo(svc, linked.id) ?? linked;
@@ -1228,13 +1233,16 @@ export async function executeChiefTool(
         seqNum: updated.seqNum,
         title: updated.title,
         projectId: updated.projectId,
-        phase: 'running',
+        phase: isParkedOffline ? 'queued' : 'running',
+        status: dispatched.status,
         latestBuildId: dispatched.workerSessionId,
         oarSessionId: dispatched.workerSessionId,
         workerSessionId: dispatched.workerSessionId,
         machineId: dispatched.machineId,
         link: taskLink(updated.id, updated.title),
-        note: 'Dispatched to the Runner and In progress. When the worker finishes or fails the Coordinator is woken with the result and reports to the owner.',
+        note: isParkedOffline
+          ? 'No online Runner is connected; the task is queued and parked offline, and will start automatically when a Runner connects.'
+          : 'Dispatched to the Runner and In progress. When the worker finishes or fails the Coordinator is woken with the result and reports to the owner.',
       });
     }
     case 'update_todo': {
