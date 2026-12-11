@@ -108,6 +108,7 @@ async function buildWorkspaceGitReceipt(input: {
   cwd: string;
   branch: string;
   baseBranch: string;
+  projectId?: string | undefined;
   localPath?: string | undefined;
   landingMode?: ProjectLandingMode | undefined;
   sessionId: string;
@@ -202,6 +203,7 @@ async function buildWorkspaceGitReceipt(input: {
           },
         );
         const merged = await landLocalMerge(input.localPath, {
+          projectId: input.projectId ?? input.sessionId,
           buildId: input.sessionId,
           workBranch: input.branch,
           defaultBranch: input.baseBranch,

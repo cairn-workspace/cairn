@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { project as projectTable } from '../src/db/schema.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
@@ -6,7 +7,7 @@ import { bootServer, req } from './helpers.js';
 
 describe('per-project landingMode (c03)', () => {
   const srv = bootServer();
-  afterAll(() => srv.cleanup());
+  afterAll(() => srv.dispose());
 
   test('defaults to branch, persists main via PATCH /api/projects/{id}, and forwards to worker workspace', async () => {
     const id = 'proj-c03-landing';
@@ -29,7 +30,7 @@ describe('per-project landingMode (c03)', () => {
     const listed = (await listRes.json()) as Array<{ id: string; landingMode?: string }>;
     expect(listed.find((p) => p.id === id)?.landingMode).toBe('branch');
 
-    const store = new OarStreamStore({ db: srv.db, streamsDir: srv.streamsDir });
+    const store = new OarStreamStore({ db: srv.db, streamsDir: join(srv.dataDir, 'streams') });
     const defaultPlacement = resolveOarWorkerPlacement(
       { db: srv.db, store },
       { sessionId: 'sess-c03-default', projectId: id },
