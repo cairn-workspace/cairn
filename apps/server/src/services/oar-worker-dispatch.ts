@@ -23,7 +23,7 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { machine, project, provider, session, team } from '../db/schema.js';
+import { machine, project, provider, routingRule, session, team } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { coalesceClientMessage } from './client-message.js';
@@ -135,6 +135,22 @@ function allowedPiProviderIds(
   return allowed;
 }
 
+/**
+ * Keys the Coordinator's own pi turns may see: every subscription provider plus the
+ * providers the owner routed a use to. An unrouted pay-per-token key stays out until
+ * a worker is explicitly allowed onto it.
+ */
+export function coordinatorPiProviderIds(db: Pick<Db, 'select'>, teamId: string): Set<string> {
+  const allowed = allowedPiProviderIds(db, teamId, undefined);
+  const routed = db
+    .select({ provider: routingRule.provider })
+    .from(routingRule)
+    .where(eq(routingRule.teamId, teamId))
+    .all();
+  for (const rule of routed) allowed.add(rule.provider);
+  return allowed;
+}
+
 interface MeteredFallbackRoute {
   runtime: HarnessRuntime;
   provider: string;
@@ -177,7 +193,13 @@ export function resolveMeteredFallback(
     (row) =>
       row.providerId !== input.excludeProvider && row.models.some((entry) => entry.id === modelId),
   );
-  if (serving.some((row) => providerCredentialKind(row.providerId) === 'subscription')) return null;
+  if (
+    serving.some(
+      (row) => providerCredentialKind(row.providerId) === 'subscription' && row.keyed === 1,
+    )
+  ) {
+    return null;
+  }
   const metered = serving.find(
     (row) => providerCredentialKind(row.providerId) === 'api_key' && row.keyed === 1,
   );
@@ -679,6 +701,7 @@ export function redispatchMeteredWorker(
   }
   const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
   const runEpoch = row.runEpoch + 1;
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
   const event = buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: plan.runtime,
@@ -690,6 +713,9 @@ export function redispatchMeteredWorker(
     model: plan.runtime === 'pi' ? `${plan.provider}/${plan.modelId}` : plan.modelId,
   });
   if (!deps.machineHub.sendToMachine(runner.id, event)) {
+    // buildOarWorkerEvent already rewrote the sidecar to the metered model; a send that
+    // never left must not leave the parked session reading as if it had switched.
+    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
     throw new HttpError(409, 'Runner is offline.');
   }
   deps.db

@@ -83,7 +83,13 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     const prevHostDir = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = hostAgentDir;
     try {
-      const env = syncCoordinatorPiAgentDir({ db, box, dataDir, teamId: team.id });
+      const env = syncCoordinatorPiAgentDir({
+        db,
+        box,
+        dataDir,
+        teamId: team.id,
+        allowedProviderIds: new Set(['journey-gateway']),
+      });
       expect(env).toBeDefined();
       const agentDir = env?.PI_CODING_AGENT_DIR ?? '';
       expect(agentDir).not.toBe('');
@@ -147,7 +153,12 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     const prevHostDir = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = hostAgentDir;
     try {
-      const env = syncCoordinatorPiAgentDir({ db, dataDir, teamId: team.id });
+      const env = syncCoordinatorPiAgentDir({
+        db,
+        dataDir,
+        teamId: team.id,
+        allowedProviderIds: new Set(['openai']),
+      });
       expect(env).toBeDefined();
       const agentDir = env?.PI_CODING_AGENT_DIR ?? '';
       expect(agentDir).not.toBe('');

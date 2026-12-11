@@ -49,6 +49,7 @@ import {
 import { syncCoordinatorPiAgentDir } from '../services/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../services/oar-stream-store.js';
 import { generateAndStoreSuggestedReplies } from '../services/oar-suggested-replies.js';
+import { coordinatorPiProviderIds } from '../services/oar-worker-dispatch.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
 import { ProviderCredentialStateMachine } from '../services/provider-state-machine.js';
 import { coordinatorProviders, scrubProviderError } from './credentials.js';
@@ -301,6 +302,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             box: machine.box,
             dataDir: options.storageDir,
             teamId,
+            allowedProviderIds: coordinatorPiProviderIds(db, teamId),
           });
           const suggestionTask = generateAndStoreSuggestedReplies(
             { db, convHub: machine.convHub, registry, logger },

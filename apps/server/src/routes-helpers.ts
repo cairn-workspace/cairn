@@ -151,7 +151,6 @@ export function svcOf(ctx: AppContext) {
     box: ctx.secretBox,
     oauthClient: ctx.oauthClient,
     oarWorkers: () => oarWorkerDispatchOf(ctx),
-    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
     ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),
   };
 }

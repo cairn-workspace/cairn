@@ -20,7 +20,6 @@ import {
   uiText,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
-import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import {
   actionJournal,
@@ -58,6 +57,7 @@ import {
 } from './oar-worker-dispatch.js';
 import { isPersonDecider } from './person-decider.js';
 import { deleteProject, type ProjectTx } from './projects.js';
+import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { deleteTodo } from './todos.js';
 import { localeOfTeam } from './user-locale.js';
 
@@ -104,7 +104,6 @@ export interface AnswerDeps {
   registry?: readonly ActionEntry[];
   /** Needed to re-dispatch a worker the owner allowed onto a metered key. */
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
-  logger?: Pick<Logger, 'warn'> | undefined;
 }
 
 function entryOf(deps: AnswerDeps, actionId: string): ActionEntry | undefined {
@@ -577,7 +576,12 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
   if (pending?.actionId === OAR_METERED_DISPATCH_ACTION && deps.oarWorkers === undefined) {
     throw new HttpError(503, 'OAR worker dispatch is unavailable.');
   }
-  const outcome: { status: ProposalStatus; expired: boolean; actionId: string | null } = {
+  const outcome: {
+    status: ProposalStatus;
+    expired: boolean;
+    actionId: string | null;
+    switchedSessionId?: string;
+  } = {
     status: 'pending',
     expired: false,
     actionId: null,
@@ -650,6 +654,17 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
         outcome.status = 'failed';
         return;
       }
+      if (row.actionId === OAR_METERED_DISPATCH_ACTION && deps.oarWorkers !== undefined) {
+        // A send that fails throws out of the transaction: the approval rolls back, the
+        // card stays pending, and the owner can retry once the runner is back.
+        const plan = parseMeteredDispatchPlan(JSON.parse(row.inputJson));
+        redispatchMeteredWorker(deps.oarWorkers(), plan);
+        releaseOarQuotaWaitForHandoff(
+          { db: deps.db, hub: deps.hub, user: deps.user },
+          plan.sessionId,
+        );
+        outcome.switchedSessionId = plan.sessionId;
+      }
       closeProposal(tx, row, 'executed', granted, input.decidedBy, now, locale);
       outcome.status = 'executed';
     },
@@ -659,20 +674,8 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
   if (outcome.status === 'executed' && outcome.actionId === 'project.delete') {
     dispatchHostedCleanup(deps.db, deps.reposDir);
   }
-  if (outcome.status === 'executed' && outcome.actionId === OAR_METERED_DISPATCH_ACTION) {
-    const row = proposalById(deps.db, input.proposalId);
-    const dispatch = deps.oarWorkers;
-    if (row !== undefined && dispatch !== undefined) {
-      try {
-        redispatchMeteredWorker(dispatch(), parseMeteredDispatchPlan(JSON.parse(row.inputJson)));
-      } catch (error) {
-        // The approval is already durable; a failed runner send must not undo it.
-        deps.logger?.warn(
-          { component: 'action-proposals', event: 'metered_dispatch_failed', err: error },
-          'Approved metered worker dispatch failed',
-        );
-      }
-    }
+  if (outcome.switchedSessionId !== undefined) {
+    deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
   }
   return { status: outcome.status };
 }

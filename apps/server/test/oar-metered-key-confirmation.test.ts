@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -12,8 +12,14 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { syncCoordinatorPiAgentDir } from '../src/services/oar-pi-agent-dir.js';
+import {
+  coordinatorPiProviderIds,
+  resolveMeteredFallback,
+} from '../src/services/oar-worker-dispatch.js';
+import { quotaWaitForSession } from '../src/services/quota-wait.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-metered-key';
@@ -237,6 +243,7 @@ describe('metered API key confirmation', () => {
       const secondAuth = readAuth(second.env?.PI_CODING_AGENT_DIR);
       expect(secondAuth.openrouter).toEqual({ type: 'api_key', key: METERED_KEY });
       expect(sessionRow(s, sessionId)).toMatchObject({ status: 'opening', runEpoch: 2 });
+      expect(quotaWaitForSession({ db: s.db }, sessionId)).toBeNull();
     } finally {
       release();
       if (previousHostDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -280,5 +287,168 @@ describe('metered API key confirmation', () => {
       else process.env.PI_CODING_AGENT_DIR = previousHostDir;
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test('a runner that is offline on Allow leaves the card pending and the session parked', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'metered-runner-offline' });
+    const token = machineToken(s, machineId);
+    seedProviders(s);
+    s.db
+      .insert(routingRule)
+      .values({
+        id: 'session-rule-offline',
+        teamId: s.team.id,
+        use: 'session',
+        provider: 'openai-codex',
+        modelId: MODEL_ID,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    const events: Array<Record<string, unknown>> = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as Record<string, unknown>);
+    });
+    const hostDir = mkdtempSync(join(tmpdir(), 'cairn-metered-host-'));
+    const previousHostDir = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = hostDir;
+    try {
+      const dispatched = await ownerDispatch(s, machineId);
+      const body = (await dispatched.json()) as { session: { id: string; runEpoch: number } };
+      const sessionId = body.session.id;
+      await appendQuotaError(s, token, sessionId, body.session.runEpoch);
+      const proposal = s.db
+        .select()
+        .from(actionProposal)
+        .where(eq(actionProposal.actionId, 'oar.metered-dispatch'))
+        .get();
+      const cardRow = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `approval-${proposal?.id}`))
+        .get();
+      const card = askQuestionContentOf(cardRow?.content);
+      const metaBefore = oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId)?.model;
+      expect(metaBefore).toBe(`openai-codex/${MODEL_ID}`);
+      release();
+      const answered = await s.app.request(
+        `/api/teams/${s.team.id}/chief/threads/${cardRow?.threadId}/questions/${cardRow?.id}/answer`,
+        {
+          method: 'POST',
+          headers: ownerHeaders(),
+          body: JSON.stringify({
+            answers: [
+              {
+                header: card?.questions[0]?.header,
+                choices: [card?.questions[0]?.options[0]?.label],
+              },
+            ],
+          }),
+        },
+      );
+      expect(answered.status).toBe(409);
+      expect(
+        s.db
+          .select()
+          .from(actionProposal)
+          .where(eq(actionProposal.id, proposal?.id ?? ''))
+          .get()?.status,
+      ).toBe('pending');
+      expect(sessionRow(s, sessionId)).toMatchObject({ status: 'rate_limited', runEpoch: 1 });
+      expect(oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId)?.model).toBe(metaBefore);
+    } finally {
+      release();
+      if (previousHostDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previousHostDir;
+      rmSync(hostDir, { recursive: true, force: true });
+    }
+  });
+
+  test('the Coordinator and concurrent sessions never share a key set or host api keys', () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    seedProviders(s);
+    const root = mkdtempSync(join(tmpdir(), 'cairn-metered-iso-'));
+    const hostDir = join(root, 'host-pi-agent');
+    mkdirSync(hostDir, { recursive: true });
+    writeFileSync(
+      join(hostDir, 'auth.json'),
+      JSON.stringify({ stray: { type: 'api_key', key: 'host-stray-key' } }),
+    );
+    writeFileSync(
+      join(hostDir, 'models.json'),
+      JSON.stringify({
+        providers: {
+          stray: { baseUrl: 'https://stray.test/v1', apiKey: 'host-stray-key', models: [] },
+        },
+      }),
+    );
+    const previousHostDir = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = hostDir;
+    try {
+      const dataDir = join(root, 'server-data');
+      expect([...coordinatorPiProviderIds(s.db, s.team.id)]).toEqual(['openai-codex']);
+      const metered = syncCoordinatorPiAgentDir({
+        db: s.db,
+        box: s.secretBox,
+        dataDir,
+        teamId: s.team.id,
+        allowedProviderIds: new Set(['openai-codex', 'openrouter']),
+      });
+      const subscription = syncCoordinatorPiAgentDir({
+        db: s.db,
+        box: s.secretBox,
+        dataDir,
+        teamId: s.team.id,
+        allowedProviderIds: coordinatorPiProviderIds(s.db, s.team.id),
+      });
+      expect(subscription.PI_CODING_AGENT_DIR).not.toBe(metered.PI_CODING_AGENT_DIR);
+      expect(readAuth(metered.PI_CODING_AGENT_DIR).openrouter?.key).toBe(METERED_KEY);
+      const subscriptionAuth = readAuth(subscription.PI_CODING_AGENT_DIR);
+      expect(subscriptionAuth.openrouter).toBeUndefined();
+      expect(subscriptionAuth.stray).toBeUndefined();
+      const hostProviders = JSON.parse(
+        readFileSync(join(subscription.PI_CODING_AGENT_DIR ?? '', 'models.json'), 'utf8'),
+      ) as { providers: Record<string, { apiKey?: string }> };
+      expect(hostProviders.providers.stray?.apiKey).toBeUndefined();
+    } finally {
+      if (previousHostDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = previousHostDir;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('a signed-out subscription row does not hide the metered fallback', () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    seedProviders(s);
+    s.db
+      .insert(provider)
+      .values({
+        id: 'prov-copilot-signed-out',
+        teamId: s.team.id,
+        kind: 'preset',
+        providerId: 'github-copilot',
+        label: 'Copilot',
+        baseUrl: 'https://api.githubcopilot.com',
+        api: 'openai-completions',
+        authHeader: true,
+        compat: {},
+        models: [{ id: MODEL_ID, name: 'GPT-5 Codex' }],
+        apiKeyCipher: null,
+        createdBy: s.user.id,
+        createdAt: 3,
+        updatedAt: 3,
+      })
+      .run();
+    expect(
+      resolveMeteredFallback(s.db, s.team.id, {
+        runtime: 'pi',
+        model: `openai-codex/${MODEL_ID}`,
+        excludeProvider: 'openai-codex',
+      }),
+    ).toMatchObject({ provider: 'openrouter' });
   });
 });

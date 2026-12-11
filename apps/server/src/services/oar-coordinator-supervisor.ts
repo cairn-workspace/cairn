@@ -59,6 +59,7 @@ import {
   writeTurnLockFile,
 } from './oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { coordinatorPiProviderIds } from './oar-worker-dispatch.js';
 import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
 import { turnForcesOutboundApproval } from './report-turn.js';
 
@@ -431,6 +432,7 @@ export class OarCoordinatorSupervisor {
               box: this.deps.box,
               ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
               teamId: input.teamId,
+              allowedProviderIds: coordinatorPiProviderIds(this.deps.db, input.teamId),
             }),
             ...(turnLockFile !== undefined ? { [CAIRN_TURN_LOCK_ENV]: turnLockFile } : {}),
           }
