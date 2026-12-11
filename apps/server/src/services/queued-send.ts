@@ -16,6 +16,7 @@ import {
   buildOarWorkerEvent,
   type OarWorkerDispatchDeps,
   resolveOarWorkerCwd,
+  resolveWorkerRoute,
   runnersInProtocolWindow,
 } from './oar-worker-dispatch.js';
 
@@ -284,7 +285,14 @@ export function dispatchOarWorkerSession(
   if (target === undefined) throw new HttpError(409, 'No online runner is available');
   const now = nowMs();
   const runEpoch = (previous?.runEpoch ?? 0) + 1;
-  const runtime = previous?.runtime ?? 'antigravity';
+  let route: ReturnType<typeof resolveWorkerRoute> | undefined;
+  let runtime: ReturnType<typeof resolveWorkerRoute>['runtime'];
+  if (previous === undefined) {
+    route = resolveWorkerRoute(deps.db, input.teamId);
+    runtime = route.runtime;
+  } else {
+    runtime = previous.runtime;
+  }
   const dispatchClientMessageId = input.clientMessageId ?? input.sessionId;
   if (previous === undefined) {
     deps.db
@@ -332,6 +340,7 @@ export function dispatchOarWorkerSession(
     runEpoch,
     clientMessageId: dispatchClientMessageId,
     projectId: input.projectId,
+    ...(route !== undefined ? { model: route.model, accountId: route.accountId } : {}),
   });
   if (!dispatchDeps.machineHub.sendToMachine(target.id, event)) {
     throw new HttpError(409, 'OAR runner is offline');

@@ -9,6 +9,7 @@ import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
 export interface OarWorkerDispatchContext {
   db: Db;
   homeDir: string;
+  dataDir?: string | undefined;
   oarStreamStore?: OarStreamStore | undefined;
   machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
   secretBox: SecretBox;
@@ -32,6 +33,7 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
     store: oarStreamStoreOf(ctx),
     teamId: ctx.team.id,
     secretBox: ctx.secretBox,
+    ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
     ...(ctx.hub !== undefined ? { hub: ctx.hub } : {}),
     ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
   };

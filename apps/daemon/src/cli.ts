@@ -11,7 +11,13 @@ import {
 import { join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { askUserQuestionSchema, BRAND, PROVIDER_COMMAND_NOTICE, sleep } from '@cairn/shared';
+import {
+  askUserQuestionSchema,
+  BRAND,
+  machineOarWorkerCredentialResponseSchema,
+  PROVIDER_COMMAND_NOTICE,
+  sleep,
+} from '@cairn/shared';
 import { runLocalApiCommand } from '@cairn/shared/local-api-command';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
@@ -40,6 +46,7 @@ import {
   type OarMachineRunnerOptions,
   type OarRunnerRelease,
 } from './machine-oar-runner.js';
+import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
@@ -129,6 +136,8 @@ export interface OarWorkerRuntimeOptions {
   readonly tools?: readonly HostToolDefinition[];
   /** Session-bound host-tool factory; preferred when a tool depends on the dispatched cwd. */
   readonly createTools?: OarWorkerHostToolsBridgeOptions['createTools'];
+  readonly fetchCredential?: FetchOarWorkerCredential;
+  readonly resolveRuntimeEnv?: OarWorkerAdapterOptions['resolveRuntimeEnv'];
 }
 
 export interface OarWorkerRuntimeWiring {
@@ -143,10 +152,19 @@ export interface OarWorkerRuntimeWiring {
  * options it consumes keeps the CLI from silently dropping `worker.adapter` or its lifecycle.
  */
 export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWorkerRuntimeWiring {
+  const resolveRuntimeEnv =
+    options.resolveRuntimeEnv ??
+    (options.fetchCredential !== undefined
+      ? createRuntimeEnvResolver({
+          home: options.home,
+          fetchCredential: options.fetchCredential,
+        })
+      : undefined);
   return {
     runSession: runOarWorkerSession,
     adapter: {
       lifecycle: productionOarLifecycleOptions(options.home),
+      ...(resolveRuntimeEnv !== undefined ? { resolveRuntimeEnv } : {}),
       hostToolsBridge: {
         directory: join(options.home, 'oar', 'host-tools'),
         tools: options.tools ?? [],
@@ -178,7 +196,11 @@ interface WorkerToolTransport {
  * Machine-authenticated transport for the worker host tools. Device-key runners mint a short-lived
  * token through `RunnerAccess`; pairing-token runners keep using the stored machine token.
  */
-function workerToolTransport(config: DaemonConfig, paths: StatePaths): WorkerToolTransport {
+function workerToolTransport(
+  config: DaemonConfig,
+  paths: StatePaths,
+  fetchBase: typeof fetch = fetch,
+): WorkerToolTransport {
   let access: RunnerAccess | undefined;
   return {
     async post<T>(path: string, body: unknown): Promise<T> {
@@ -186,16 +208,16 @@ function workerToolTransport(config: DaemonConfig, paths: StatePaths): WorkerToo
       if (machine === null) throw new Error('the runner is not enrolled; host tools cannot post');
       const key = readDeviceKey(paths.home);
       let token = machine.token ?? '';
-      let fetchImpl: typeof fetch = fetch;
+      let fetchImpl: typeof fetch = fetchBase;
       if (key !== undefined) {
         access ??= new RunnerAccess({
           origin: config.serverUrl,
           machineId: machine.machineId,
           key,
-          fetchImpl: fetch,
+          fetchImpl: fetchBase,
         });
         token = access.bearerHint();
-        fetchImpl = access.fetch(fetch);
+        fetchImpl = access.fetch(fetchBase);
       }
       const response = await fetchImpl(new URL(path, config.serverUrl), {
         method: 'POST',
@@ -392,6 +414,7 @@ export function foregroundRunnerOptions(
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     ...(probationMs !== undefined ? { probationMs } : {}),
   });
+  const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
   return {
     config: input.config,
     paths: input.paths,
@@ -415,6 +438,10 @@ export function foregroundRunnerOptions(
       home: input.paths.home,
       runnerCommand: runner.command,
       runnerArgs: runner.args,
+      fetchCredential: async (request) =>
+        machineOarWorkerCredentialResponseSchema.parse(
+          await credentialTransport.post('/api/machine/oar/credential', request),
+        ),
       createTools: (worker, live) =>
         createOarHostTools(input.config, input.paths, {
           cwd: worker.cwd,

@@ -372,6 +372,12 @@ export interface OarWorkerAdapterOptions {
   readonly sleep?: OarPumpSleep;
   readonly inputs?: OarWorkerInputQueue;
   readonly control?: OarWorkerControl;
+  readonly resolveRuntimeEnv?: (input: {
+    runtime: HarnessRuntime;
+    accountId: string | undefined;
+    sessionId: string;
+    runEpoch: number;
+  }) => Promise<Readonly<Record<string, string>>>;
   /** Optional durable lifecycle state; without it the run still drives the lifecycle in memory. */
   readonly lifecycle?: OarWorkerLifecycleAdapterOptions;
 }
@@ -671,10 +677,24 @@ export async function runOarWorkerSession(
         }),
       );
     }
+    const runtimeEnv =
+      options.resolveRuntimeEnv !== undefined
+        ? await options.resolveRuntimeEnv({
+            runtime,
+            accountId: input.accountId,
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+          })
+        : undefined;
+    const mergedEnv =
+      input.env !== undefined || runtimeEnv !== undefined
+        ? { ...input.env, ...runtimeEnv }
+        : undefined;
     const sessionOptions = oarWorkerSessionOptions(
       {
         ...input,
         runtime,
+        ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
         ...(runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
       },
       mcpServers,

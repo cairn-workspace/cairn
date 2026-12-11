@@ -422,6 +422,8 @@ export const oarSessionStreamMetadataSchema = z.object({
   prompt: z.string().optional(),
   cwd: z.string().optional(),
   projectId: z.string().nullable().optional(),
+  model: z.string().optional(),
+  accountId: z.string().optional(),
   appendSystemPrompt: z
     .object({
       present: z.boolean(),

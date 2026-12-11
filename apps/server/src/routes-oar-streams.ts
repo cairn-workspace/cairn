@@ -1,6 +1,8 @@
 import {
   askUserQuestionSchema,
   machineOarSessionStatusBodySchema,
+  machineOarWorkerCredentialRequestSchema,
+  machineOarWorkerCredentialResponseSchema,
   oarSessionEventsQuerySchema,
   oarSessionListQuerySchema,
   oarSessionListResponseSchema,
@@ -30,6 +32,7 @@ import { openSseStream } from './lib/sse-headers.js';
 import { jsonBody } from './routes-helpers.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
 import { settleAutomationRun } from './services/automation-pipeline.js';
+import { openClaudeSubscription } from './services/claude-subscriptions.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
 import {
   approvalRecordOf,
@@ -150,6 +153,7 @@ function oarHandoffDepsOf(ctx: AppContext): OarSessionHandoffDeps {
     store: oarStreamStoreOf(ctx),
     machineHub: ctx.machineHub,
     secretBox: ctx.secretBox,
+    dataDir: ctx.dataDir,
     teamId: ctx.team.id,
     hub: ctx.hub,
     user: ctx.user,
@@ -509,6 +513,46 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       throw new HttpError(403, `secret ${body.name} is not granted to this worker`);
     }
     return c.json({ name: body.name, value });
+  });
+
+  app.post('/api/machine/oar/credential', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(machineOarWorkerCredentialRequestSchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const accountId = oarStreamStoreOf(ctx).readSessionMetadata(bound.id)?.accountId;
+    ctx.logger?.info(
+      {
+        component: 'oar-credential',
+        sessionId: bound.id,
+        machineId: runner.id,
+        runtime: bound.runtime,
+      },
+      'OAR worker credential requested',
+    );
+    if (bound.runtime === 'claude') {
+      let token: string | undefined;
+      if (accountId !== undefined) {
+        try {
+          token = openClaudeSubscription(
+            { db: ctx.db, box: ctx.secretBox },
+            runner.teamId,
+            'claude-code',
+            accountId,
+          );
+        } catch {
+          token = undefined;
+        }
+      }
+      if (token === undefined) {
+        throw new HttpError(409, 'Claude subscription is unavailable.');
+      }
+      return c.json(
+        machineOarWorkerCredentialResponseSchema.parse({
+          env: { CLAUDE_CODE_OAUTH_TOKEN: token },
+        }),
+      );
+    }
+    return c.json(machineOarWorkerCredentialResponseSchema.parse({ env: {} }));
   });
 
   app.post('/api/machine/oar/attachments', async (c) => {

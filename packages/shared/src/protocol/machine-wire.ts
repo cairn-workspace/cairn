@@ -443,8 +443,24 @@ export const machineOarWorkerEventSchema = z.object({
   env: z.record(z.string(), z.string()).optional(),
   secretNames: z.array(z.string().min(1).max(200)).optional(),
   model: z.string().min(1).optional(),
+  accountId: z.string().min(1).max(200).optional(),
 });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
+
+export const machineOarWorkerCredentialRequestSchema = z.object({
+  sessionId: z.string().min(1).max(256),
+  runEpoch: z.number().int().positive(),
+});
+export type MachineOarWorkerCredentialRequest = z.infer<
+  typeof machineOarWorkerCredentialRequestSchema
+>;
+
+export const machineOarWorkerCredentialResponseSchema = z.object({
+  env: z.record(z.string(), z.string()),
+});
+export type MachineOarWorkerCredentialResponse = z.infer<
+  typeof machineOarWorkerCredentialResponseSchema
+>;
 
 export const machineOarWorkerInputEventSchema = z.object({
   type: z.literal('oar.worker.input'),

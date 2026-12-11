@@ -425,6 +425,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     store: deps.store,
     teamId: deps.teamId,
     secretBox: deps.secretBox,
+    ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
     ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
   };

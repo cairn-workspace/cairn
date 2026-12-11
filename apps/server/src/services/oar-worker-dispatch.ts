@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
+  type HarnessRuntime,
   type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineOarWorkerEventSchema,
@@ -19,12 +20,15 @@ import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import { machine, project, session, team } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
+import { enabledSubscriptionId } from './claude-subscriptions.js';
 import { coalesceClientMessage } from './client-message.js';
+import { harnessRuntimeForProvider } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
+import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
-import { workPolicyFor } from './routing-rules.js';
+import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 
 type SessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
@@ -36,8 +40,40 @@ export interface OarWorkerDispatchDeps {
   store: OarStreamStore;
   teamId: string;
   secretBox: SecretBox;
+  dataDir?: string | undefined;
   hub?: TeamHub | undefined;
   logger?: Pick<Logger, 'warn'>;
+}
+
+export interface ResolvedWorkerRoute {
+  runtime: HarnessRuntime;
+  model?: string;
+  accountId?: string;
+}
+
+export function resolveWorkerRoute(
+  db: Db,
+  teamId: string,
+  explicitRuntime?: HarnessRuntime,
+): ResolvedWorkerRoute {
+  const route = sessionRouteModel(db, teamId);
+  const routedRuntime: HarnessRuntime =
+    route === null ? 'antigravity' : harnessRuntimeForProvider(route.provider);
+  const runtime = explicitRuntime ?? routedRuntime;
+  const model =
+    route !== null && runtime === routedRuntime
+      ? runtime === 'pi'
+        ? `${route.provider}/${route.modelId}`
+        : route.modelId
+      : undefined;
+  if (runtime === 'claude') {
+    const accountId = enabledSubscriptionId({ db }, teamId);
+    if (accountId === null) {
+      throw new HttpError(409, 'No enabled Claude subscription for this team.');
+    }
+    return { runtime, ...(model !== undefined ? { model } : {}), accountId };
+  }
+  return { runtime, ...(model !== undefined ? { model } : {}) };
 }
 
 /** Resolves `kind: 'env'` plaintext grants for safe worker environment injection. */
@@ -92,6 +128,7 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   projectId?: string;
   parentChiefThreadId?: string | null;
+  runtime?: HarnessRuntime;
 };
 
 export interface OarWorkerReconcileScope {
@@ -222,6 +259,8 @@ function recordDispatchMetadata(
     prompt: string;
     cwd: string;
     projectId: string | null;
+    model?: string | undefined;
+    accountId?: string | undefined;
     appendSystemPrompt: string | null;
     memoryIds: readonly string[];
     memoriesOmitted: number;
@@ -241,6 +280,8 @@ function recordDispatchMetadata(
       prompt: input.prompt,
       cwd: input.cwd,
       projectId: input.projectId,
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
       appendSystemPrompt:
         input.appendSystemPrompt === null
           ? null
@@ -310,7 +351,7 @@ export function resolveOarWorkerCwd(
 }
 
 export function buildOarWorkerEvent(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'secretBox' | 'logger'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'secretBox' | 'dataDir' | 'logger'>,
   input: {
     sessionId: string;
     runtime: MachineOarWorkerEvent['runtime'];
@@ -319,6 +360,8 @@ export function buildOarWorkerEvent(
     prompt: string;
     cwd: string;
     projectId: string | null;
+    model?: string | undefined;
+    accountId?: string | undefined;
   },
 ): MachineOarWorkerEvent {
   const row = deps.db
@@ -327,6 +370,13 @@ export function buildOarWorkerEvent(
     .where(eq(session.id, input.sessionId))
     .get();
   if (row === undefined) throw notFound(`OAR session ${input.sessionId}`);
+  const existingMeta = deps.store.readSessionMetadata(input.sessionId);
+  const resolved =
+    existingMeta !== null
+      ? { model: existingMeta.model, accountId: existingMeta.accountId }
+      : 'model' in input || 'accountId' in input
+        ? { model: input.model, accountId: input.accountId }
+        : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
     agentId: null,
@@ -338,7 +388,18 @@ export function buildOarWorkerEvent(
       ? UI_PROTOTYPE_WORKER_NOTE
       : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
     : baseAppendPrompt;
-  const env = workerDispatchEnv(deps.db, deps.secretBox, row.teamId, input.projectId);
+  const grantedEnv = workerDispatchEnv(deps.db, deps.secretBox, row.teamId, input.projectId);
+  const piEnv =
+    input.runtime === 'pi'
+      ? syncCoordinatorPiAgentDir({
+          db: deps.db,
+          box: deps.secretBox,
+          ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+          teamId: row.teamId,
+        })
+      : undefined;
+  const env =
+    piEnv !== undefined || grantedEnv !== undefined ? { ...piEnv, ...grantedEnv } : undefined;
   const event = machineOarWorkerEventSchema.parse({
     type: 'oar.worker',
     sessionId: input.sessionId,
@@ -350,12 +411,16 @@ export function buildOarWorkerEvent(
     ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
     ...(env !== undefined ? { env } : {}),
     secretNames: workerDispatchSecretNames(deps.db, row.teamId, input.projectId),
+    ...(resolved.model !== undefined ? { model: resolved.model } : {}),
+    ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
   });
   recordDispatchMetadata(deps, {
     sessionId: input.sessionId,
     prompt: input.prompt,
     cwd: input.cwd,
     projectId: input.projectId,
+    model: resolved.model,
+    accountId: resolved.accountId,
     appendSystemPrompt,
     memoryIds: promptContext.memoryIds,
     memoriesOmitted: promptContext.memoriesOmitted,
@@ -380,10 +445,11 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
       if (existing !== undefined) return { row: existing, created: false };
 
       const runner = workerDispatchRunner(deps, body.machineId);
+      const route = resolveWorkerRoute(deps.db, deps.teamId, body.runtime);
       const created = await deps.store.createSessionIfAbsent({
         teamId: deps.teamId,
         kind: 'worker',
-        runtime: 'antigravity',
+        runtime: route.runtime,
         machineId: runner.id,
         ...(body.parentChiefThreadId !== undefined
           ? { parentChiefThreadId: body.parentChiefThreadId }
@@ -404,6 +470,8 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
         prompt: body.prompt,
         cwd: body.cwd,
         projectId,
+        model: route.model,
+        accountId: route.accountId,
       });
       if (!deps.machineHub.sendToMachine(runner.id, event)) {
         await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });

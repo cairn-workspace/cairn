@@ -3,6 +3,7 @@ import {
   type ClaudeCodeReport,
   capabilityMissingLabels,
   GITHUB_PUSH_REPORT_MAX_AGE_MS,
+  type HarnessRuntime,
   isBackendRuntimeId,
   isBuildStepKind,
   isInfoOutput,
@@ -39,6 +40,14 @@ export function stepRuntimeFor(
   if (agentProvider === 'devin') return 'devin';
   if (agentProvider === 'antigravity') return 'antigravity';
   return isBackendRuntimeId(agentProvider) ? 'claude-code' : 'pi';
+}
+
+export function harnessRuntimeForProvider(
+  agentProvider: string | null | undefined,
+): HarnessRuntime {
+  if (agentProvider === 'codex') return 'codex';
+  const runtime = stepRuntimeFor(agentProvider);
+  return runtime === 'claude-code' ? 'claude' : runtime;
 }
 
 export function machineRuntimeClaimable(

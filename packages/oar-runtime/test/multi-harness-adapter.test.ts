@@ -84,6 +84,12 @@ class FakeOarSession implements OarRuntimeSession {
     return { landed: 'prompted', inputId: options?.inputId ?? 'deliver-1', result: outcome };
   }
 
+  async abort(): Promise<ControlOutcome> {
+    const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
+    const response = this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+  }
+
   async dispose(): Promise<void> {}
 
   private request(id: string, direction: 'toRuntime' | 'toApp', body: RequestBody): RequestRecord {

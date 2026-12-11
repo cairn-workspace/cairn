@@ -71,6 +71,7 @@ export interface OarSessionHandoffDeps {
   store: OarStreamStore;
   machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
   secretBox: SecretBox;
+  dataDir?: string | undefined;
   teamId: string;
   hub: TeamStreamHub;
   user: UserRecord;
