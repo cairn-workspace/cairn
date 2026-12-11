@@ -132,7 +132,11 @@ describe('s30 quota wait truth', () => {
       .select()
       .from(chiefMessage)
       .all()
-      .filter((m) => m.content.includes('status=failed') || m.content.includes('failed'));
+      .filter(
+        (m) =>
+          typeof m.content === 'string' &&
+          (m.content.includes('status=failed') || m.content.includes('failed')),
+      );
     expect(wakes).toEqual([]);
   });
 
