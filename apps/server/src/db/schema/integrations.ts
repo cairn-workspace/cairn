@@ -56,6 +56,7 @@ export const imPairingRequest = sqliteTable(
     senderName: text('senderName'),
     chatKey: text('chatKey').notNull(),
     status: text('status').$type<ImPairingRequestStatus>().notNull(),
+    codeHash: text('codeHash'),
     requestedAt: epochMs('requestedAt').notNull(),
     decidedAt: epochMs('decidedAt'),
     createdAt: epochMs('createdAt').notNull(),

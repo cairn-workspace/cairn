@@ -19,6 +19,7 @@ import {
   imTurnOrigin,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { hashCredential } from '../../lib/hash.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
@@ -84,7 +85,7 @@ export interface ImService {
     requestId: string,
     decision: 'approved' | 'rejected',
   ): Promise<ImPairingRequestRecord>;
-  approvePairingCode?(teamId: string, code: string): Promise<ImPairingRequestRecord>;
+  approvePairingCode(teamId: string, code: string): Promise<ImPairingRequestRecord>;
   resume(): Promise<void>;
   shutdown(): Promise<void>;
 }
@@ -107,10 +108,6 @@ export function createImService(deps: ImServiceDeps): ImService {
   const queueChains = new Map<string, Promise<void>>();
   const activeStatusByChat = new Map<string, ImCardMessageRef>();
   const pendingStatusTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const pairingCodes = new Map<
-    string,
-    { code: string; requestId: string; connId: string; senderId: string; requestedAt: number }
-  >();
   const ownerAllowlist = parseOwnerAllowlist(
     deps.ownerAllowlist ?? process.env.CAIRN_IM_OWNER_ALLOWLIST,
   );
@@ -345,6 +342,20 @@ export function createImService(deps: ImServiceDeps): ImService {
     return true;
   };
 
+  const hasPendingRoom = (row: ConnectionRow, now: number): boolean => {
+    const activePendingCount = deps.db
+      .select({ requestedAt: imPairingRequest.requestedAt })
+      .from(imPairingRequest)
+      .where(and(eq(imPairingRequest.connId, row.id), eq(imPairingRequest.status, 'pending')))
+      .all()
+      .filter((entry) => !isPairingExpired(entry.requestedAt, now)).length;
+    if (activePendingCount >= PAIRING_MAX_PENDING) {
+      recordDiagnostic(row, 'inbound', 'pairing_limit_reached');
+      return false;
+    }
+    return true;
+  };
+
   const recordPairingRequest = (row: ConnectionRow, msg: ImInboundMessage): void => {
     const now = nowMs();
     const existing = deps.db
@@ -368,7 +379,9 @@ export function createImService(deps: ImServiceDeps): ImService {
       if (existing.status === 'rejected') {
         return;
       }
-      // Expired pending request: issue a fresh 8-char pairing code and reset TTL.
+      // Expired or previously approved request: issue a fresh 8-char code and
+      // reset the TTL, but only while another pending slot is free.
+      if (!hasPendingRoom(row, now)) return;
       const code = generatePairingCode();
       deps.db
         .update(imPairingRequest)
@@ -376,19 +389,13 @@ export function createImService(deps: ImServiceDeps): ImService {
           senderName: msg.sender.name,
           chatKey: msg.chat.key,
           status: 'pending',
+          codeHash: hashCredential(code),
           requestedAt: now,
           decidedAt: null,
           updatedAt: now,
         })
         .where(eq(imPairingRequest.id, existing.id))
         .run();
-      pairingCodes.set(`${row.id}\n${msg.sender.id}`, {
-        code,
-        requestId: existing.id,
-        connId: row.id,
-        senderId: msg.sender.id,
-        requestedAt: now,
-      });
       delivery.enqueueSend(
         row.id,
         {
@@ -400,16 +407,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       );
       return;
     }
-    const activePendingCount = deps.db
-      .select({ requestedAt: imPairingRequest.requestedAt })
-      .from(imPairingRequest)
-      .where(and(eq(imPairingRequest.connId, row.id), eq(imPairingRequest.status, 'pending')))
-      .all()
-      .filter((entry) => !isPairingExpired(entry.requestedAt, now)).length;
-    if (activePendingCount >= PAIRING_MAX_PENDING) {
-      recordDiagnostic(row, 'inbound', 'pairing_limit_reached');
-      return;
-    }
+    if (!hasPendingRoom(row, now)) return;
     const requestId = newRecordId();
     const code = generatePairingCode();
     deps.db
@@ -421,18 +419,12 @@ export function createImService(deps: ImServiceDeps): ImService {
         senderName: msg.sender.name,
         chatKey: msg.chat.key,
         status: 'pending',
+        codeHash: hashCredential(code),
         requestedAt: now,
         createdAt: now,
         updatedAt: now,
       })
       .run();
-    pairingCodes.set(`${row.id}\n${msg.sender.id}`, {
-      code,
-      requestId,
-      connId: row.id,
-      senderId: msg.sender.id,
-      requestedAt: now,
-    });
     delivery.enqueueSend(
       row.id,
       {
@@ -851,19 +843,17 @@ export function createImService(deps: ImServiceDeps): ImService {
       }
       const now = nowMs();
       if (isPairingExpired(found.request.requestedAt, now)) {
-        pairingCodes.delete(`${found.conn.id}\n${found.request.senderId}`);
         deps.db
           .update(imPairingRequest)
-          .set({ status: 'rejected', decidedAt: now, updatedAt: now })
+          .set({ status: 'rejected', codeHash: null, decidedAt: now, updatedAt: now })
           .where(eq(imPairingRequest.id, requestId))
           .run();
         throw new HttpError(410, 'pairing request expired');
       }
-      pairingCodes.delete(`${found.conn.id}\n${found.request.senderId}`);
       deps.db.transaction(() => {
         deps.db
           .update(imPairingRequest)
-          .set({ status: decision, decidedAt: now, updatedAt: now })
+          .set({ status: decision, codeHash: null, decidedAt: now, updatedAt: now })
           .where(eq(imPairingRequest.id, requestId))
           .run();
         if (decision === 'approved') {
@@ -917,16 +907,19 @@ export function createImService(deps: ImServiceDeps): ImService {
       if (!isValidPairingCode(normalized)) {
         throw new HttpError(400, 'invalid pairing code');
       }
-      const now = nowMs();
-      for (const [key, entry] of pairingCodes.entries()) {
-        if (entry.code !== normalized) continue;
-        if (isPairingExpired(entry.requestedAt, now)) {
-          pairingCodes.delete(key);
-          throw new HttpError(410, 'pairing code expired');
-        }
-        return service.decidePairingRequest(teamId, entry.requestId, 'approved');
-      }
-      throw new HttpError(404, 'pairing code not found');
+      const found = deps.db
+        .select({ request: imPairingRequest })
+        .from(imPairingRequest)
+        .innerJoin(imConnection, eq(imPairingRequest.connId, imConnection.id))
+        .where(
+          and(
+            eq(imPairingRequest.codeHash, hashCredential(normalized)),
+            eq(imConnection.teamId, teamId),
+          ),
+        )
+        .get();
+      if (found === undefined) throw new HttpError(404, 'pairing code not found');
+      return service.decidePairingRequest(teamId, found.request.id, 'approved');
     },
 
     async resume(): Promise<void> {

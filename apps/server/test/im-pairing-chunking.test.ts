@@ -7,7 +7,7 @@ import {
   imPairingRequest,
   notification,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/hash.js';
+import { hashCredential } from '../src/lib/hash.js';
 import { nowMs } from '../src/lib/ids.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
 import { createOrGetQuestion } from '../src/services/chief-questions.js';
@@ -15,6 +15,7 @@ import { chunkMarkdownCodeFenceSafe } from '../src/services/im/chunking.js';
 import { createImService } from '../src/services/im/core.js';
 import {
   generatePairingCode,
+  isPairingExpired,
   isValidPairingCode,
   PAIRING_CODE_ALPHABET,
   PAIRING_CODE_TTL_MS,
@@ -396,7 +397,7 @@ describe('IM pairing code, TTL, limit, and allowlist', () => {
       .from(imPairingRequest)
       .where(eq(imPairingRequest.senderId, 'U-RESTART'))
       .get();
-    expect(stored?.codeHash).toBe(sha256Hex(code));
+    expect(stored?.codeHash).toBe(hashCredential(code));
     expect(JSON.stringify(stored)).not.toContain(code);
 
     await first.shutdown();
