@@ -372,9 +372,7 @@ function defaultCreateApp(opts: { appToken: string; botToken: string }): {
   };
 }
 
-export function createSlackAdapter(
-  boltDeps: SlackBoltDeps = {},
-): ImAdapter {
+export function createSlackAdapter(boltDeps: SlackBoltDeps = {}): ImAdapter {
   const createClient = boltDeps.createClient ?? defaultCreateClient;
   const createApp = boltDeps.createApp ?? defaultCreateApp;
 
