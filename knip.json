@@ -29,7 +29,7 @@
     "apps/server": {
       "entry": [
         "src/rehearse-migrations.ts!",
-        "scripts/*.mjs!"
+        "scripts/*.{mjs,ts}!"
       ],
       "project": [
         "src/**/*.{ts,mts}!"
