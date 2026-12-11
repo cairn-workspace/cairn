@@ -59,6 +59,8 @@ import {
   isGithubAppUserToken,
 } from './lib/github.js';
 import { nowMs } from './lib/ids.js';
+import { peerHostOf } from './lib/peer-host.js';
+import { requestPeerOf } from './lib/request-origin.js';
 import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { newWebhookToken } from './lib/webhook-token.js';
 import {
@@ -408,6 +410,15 @@ export function createResourceRoutes(ctx: AppContext) {
       rejectEnrollment(ctx.enrollments, { enrollId: c.req.param('enrollId'), teamId: id });
       publishEnrollmentsChanged(ctx.hub, id);
       return c.body(null, 204);
+    })
+
+    // The runner on the computer this request comes from: the one connected runner whose stream shares its address.
+    .get('/api/teams/:id/machines/here', (c) => {
+      const id = c.req.param('id');
+      requireTeam(ctx, id);
+      c.header('cache-control', 'no-store');
+      const host = peerHostOf(requestPeerOf(c, ctx.trustedProxies));
+      return c.json({ machineId: host === null ? null : ctx.machineHub.machineAt(id, host) });
     })
 
     .patch('/api/machines/:id', zodJson(patchMachineBodySchema), (c) => {
