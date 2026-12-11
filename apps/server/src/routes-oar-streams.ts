@@ -11,9 +11,9 @@ import {
   recordId,
   redactSecrets,
   type StreamRecord,
-  type StreamRecordInput,
   type StreamServerEvent,
   type StreamViewCheckpoint,
+  sleep,
   streamAppendRequestSchema,
   streamCreateSessionRequestSchema,
   streamCreateSessionResponseSchema,
@@ -33,18 +33,18 @@ import { openSseStream } from './lib/sse-headers.js';
 import { jsonBody } from './routes-helpers.js';
 import { attachOarWorkerFile } from './services/agent-attachments.js';
 import { settleAutomationRun } from './services/automation-pipeline.js';
+import { readQuestion } from './services/chief-question-store.js';
 import { openClaudeSubscription } from './services/claude-subscriptions.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
 import {
-  approvalRecordOf,
   closeOarWorkerCardsForSession,
   forwardOarApproval,
   forwardOarQuestion,
   isCoordinatorWatchedWorker,
   OAR_LIFECYCLE_OUTCOMES,
   type OarLifecycleOutcome,
-  type OarQuestionStreamRecord,
   oarLifecycleTargetOf,
+  oarQuestionAnswerText,
   routeOarLifecycleOutcome,
 } from './services/oar-control-plane-hooks.js';
 import {
@@ -348,39 +348,46 @@ function recordWorkerProviderFailure(ctx: AppContext, row: typeof session.$infer
   if (evidence !== null) recordWorkerFailure(ctx, row, evidence);
 }
 
-/**
- * Read the structured question out of a persisted OAR `question` record. Unstructured
- * question frames (native text without `questions`) stay stream-only; the owner card
- * requires real questions.
- */
-function forwardedQuestionOf(
-  sessionId: string,
-  record: StreamRecordInput,
-): OarQuestionStreamRecord | null {
-  if (record.kind !== 'question' || !isPlainObject(record.payload)) return null;
-  const payload = record.payload;
-  const questions = askUserQuestionSchema.array().safeParse(payload.questions);
-  if (!questions.success || questions.data.length === 0) return null;
-  const requestId =
-    typeof payload.requestId === 'string' && payload.requestId !== ''
-      ? payload.requestId
-      : `${sessionId}:${record.oarSeq}`;
-  const provenance = typeof payload.provenance === 'string' ? payload.provenance : undefined;
-  const askedFor =
-    Array.isArray(payload.askedFor) && payload.askedFor.every((value) => typeof value === 'string')
-      ? (payload.askedFor as string[])
-      : undefined;
-  return {
-    kind: payload.kind === 'ask_user' ? 'ask_user' : 'question',
-    requestId,
-    questions: questions.data,
-    ...(provenance !== undefined ? { provenance } : {}),
-    ...(askedFor !== undefined ? { askedFor } : {}),
-  };
-}
-
 function isOarLifecycleOutcome(status: string): status is OarLifecycleOutcome {
   return (OAR_LIFECYCLE_OUTCOMES as readonly string[]).includes(status);
+}
+
+type OarQuestionResolution =
+  | {
+      kind: 'answered';
+      content: {
+        questions: readonly { header: string; question: string }[];
+        answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+      };
+    }
+  | { kind: 'cancelled' }
+  | { kind: 'closed' };
+
+async function waitForOarQuestionResolution(
+  ctx: AppContext,
+  input: { sessionId: string; threadId: string; requestId: string },
+): Promise<OarQuestionResolution> {
+  for (;;) {
+    const content = readQuestion(ctx.db, input.threadId, input.requestId);
+    if (content?.status === 'answered' && content.answers !== null) {
+      return { kind: 'answered', content };
+    }
+    if (content?.status === 'cancelled') return { kind: 'cancelled' };
+    const row = ctx.db
+      .select({ status: session.status })
+      .from(session)
+      .where(eq(session.id, input.sessionId))
+      .get();
+    if (
+      row === undefined ||
+      isEndedOarSessionStatus(row.status) ||
+      row.status === 'stopping' ||
+      row.status === 'disposed'
+    ) {
+      return { kind: 'closed' };
+    }
+    await sleep(400);
+  }
 }
 
 export interface CoordinatorStreamRecordsOptions {
@@ -541,75 +548,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             }
           }
         }
-        // The store redacts before persistence; mirror that on the forwarded payload so the
-        // owner card and Needs You inbox never see raw secrets the request body carried.
-        const question = forwardedQuestionOf(sessionId, {
-          ...record,
-          payload: redactSecrets(record.payload).value,
-        });
-        if (question !== null) {
-          try {
-            forwardOarQuestion(oarControlPlaneDepsOf(ctx), {
-              teamId: row.teamId,
-              sessionId,
-              record: question,
-            });
-            await oarStreamStoreOf(ctx).updateSessionStatus({
-              sessionId,
-              status: 'waiting_question',
-            });
-          } catch (error) {
-            ctx.logger?.warn(
-              {
-                component: 'oar-control-plane',
-                event: 'question_forward_failed',
-                err: error,
-                sessionId,
-                requestId: question.requestId,
-              },
-              'OAR question forward failed after append committed',
-            );
-          }
-          continue;
-        }
-        const approval = approvalRecordOf(sessionId, {
-          ...record,
-          payload: redactSecrets(record.payload).value,
-        });
-        if (approval !== null) {
-          try {
-            forwardOarApproval(oarControlPlaneDepsOf(ctx), {
-              teamId: row.teamId,
-              sessionId,
-              record: approval,
-            });
-            await oarStreamStoreOf(ctx).updateSessionStatus({
-              sessionId,
-              status: 'waiting_approval',
-            });
-            routeOarLifecycleOutcome(
-              oarControlPlaneDepsOf(ctx),
-              oarLifecycleTargetOf(ctx.db, {
-                sessionId,
-                teamId: row.teamId,
-                kind: row.kind,
-              }),
-              'waiting_approval',
-            );
-          } catch (error) {
-            ctx.logger?.warn(
-              {
-                component: 'oar-control-plane',
-                event: 'approval_forward_failed',
-                err: error,
-                sessionId,
-                requestId: approval.requestId,
-              },
-              'OAR approval forward failed after append committed',
-            );
-          }
-          continue;
-        }
         if (record.kind === 'error' && isPlainObject(record.payload)) {
           const payload = redactSecrets(record.payload).value as Record<string, unknown>;
           const reason = `${String(payload.failure ?? '')} ${String(payload.reason ?? '')}`;
@@ -673,12 +611,34 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       record: {
         kind: 'ask_user',
         requestId: body.requestId,
-        questions: body.questions,
+        questions: redactSecrets(body.questions).value as typeof body.questions,
         ...(body.provenance !== undefined ? { provenance: body.provenance } : {}),
         ...(body.askedFor !== undefined ? { askedFor: body.askedFor } : {}),
       },
     });
-    return c.json({ threadId: forwarded.threadId, requestId: forwarded.requestId });
+    await oarStreamStoreOf(ctx).updateSessionStatus({
+      sessionId: bound.id,
+      status: 'waiting_question',
+    });
+    const resolved = await waitForOarQuestionResolution(ctx, {
+      sessionId: bound.id,
+      threadId: forwarded.threadId,
+      requestId: forwarded.requestId,
+    });
+    if (resolved.kind === 'answered') {
+      const text = oarQuestionAnswerText(resolved.content);
+      // The runner is still holding the tool call; resume active so the session is runnable.
+      ctx.db
+        .update(session)
+        .set({ status: 'active', updatedAt: Date.now() })
+        .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_question')))
+        .run();
+      return c.json({ requestId: forwarded.requestId, answer: text });
+    }
+    if (resolved.kind === 'cancelled') {
+      return c.json({ requestId: forwarded.requestId, cancelled: true });
+    }
+    throw new HttpError(409, 'session closed', undefined, { code: 'session_closed' });
   });
 
   app.post('/api/machine/oar/approvals', async (c) => {
@@ -689,9 +649,53 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       teamId: runner.teamId,
       sessionId: bound.id,
       parentChiefThreadId: bound.parentChiefThreadId,
-      record: body,
+      record: {
+        ...body,
+        ...(body.text !== undefined ? { text: String(redactSecrets(body.text).value) } : {}),
+      },
     });
-    return c.json({ threadId: forwarded.threadId, cardId: forwarded.cardId });
+    await oarStreamStoreOf(ctx).updateSessionStatus({
+      sessionId: bound.id,
+      status: 'waiting_approval',
+    });
+    for (;;) {
+      const content = readQuestion(ctx.db, forwarded.threadId, forwarded.cardId);
+      if (content?.status === 'answered' && content.answers !== null) {
+        const choice = content.answers[0]?.choices?.[0] ?? content.answers[0]?.text ?? 'Decline';
+        const option = content.questions[0]?.options.find(
+          (candidate) => candidate.label === choice,
+        );
+        const approved = option?.decision === 'allow-once' || choice === 'Approve';
+        ctx.db
+          .update(session)
+          .set({ status: 'active', updatedAt: Date.now() })
+          .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
+          .run();
+        return c.json({ requestId: body.requestId, approved });
+      }
+      if (content?.status === 'cancelled') {
+        ctx.db
+          .update(session)
+          .set({ status: 'active', updatedAt: Date.now() })
+          .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
+          .run();
+        return c.json({ requestId: body.requestId, approved: false, cancelled: true });
+      }
+      const row = ctx.db
+        .select({ status: session.status })
+        .from(session)
+        .where(eq(session.id, bound.id))
+        .get();
+      if (
+        row === undefined ||
+        isEndedOarSessionStatus(row.status) ||
+        row.status === 'stopping' ||
+        row.status === 'disposed'
+      ) {
+        throw new HttpError(409, 'session closed', undefined, { code: 'session_closed' });
+      }
+      await sleep(400);
+    }
   });
 
   app.post('/api/machine/oar/secrets', async (c) => {

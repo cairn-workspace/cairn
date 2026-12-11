@@ -345,11 +345,12 @@ export function createOarHostTools(
       },
       invoke: async (args) => {
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
-        const result = await transport.post<{ threadId: string; requestId: string }>(
+        const result = await transport.post<{ answer?: string; cancelled?: boolean }>(
           '/api/machine/oar/questions',
           { ...sessionBinding(), requestId: requestIdOf(args), questions },
         );
-        return JSON.stringify(result);
+        if (result.cancelled === true) return 'The owner cancelled this question.';
+        return result.answer ?? '';
       },
     },
     {
@@ -365,16 +366,13 @@ export function createOarHostTools(
         required: [],
       },
       invoke: async (args) => {
-        const result = await transport.post<{ threadId: string; cardId: string }>(
-          '/api/machine/oar/approvals',
-          {
-            ...sessionBinding(),
-            requestId: requestIdOf(args),
-            ...(typeof args.text === 'string' ? { text: args.text } : {}),
-            ...(typeof args.type === 'string' ? { type: args.type } : {}),
-          },
-        );
-        return JSON.stringify(result);
+        const result = await transport.post<{ approved: boolean }>('/api/machine/oar/approvals', {
+          ...sessionBinding(),
+          requestId: requestIdOf(args),
+          ...(typeof args.text === 'string' ? { text: args.text } : {}),
+          ...(typeof args.type === 'string' ? { type: args.type } : {}),
+        });
+        return JSON.stringify({ approved: result.approved === true });
       },
     },
     {

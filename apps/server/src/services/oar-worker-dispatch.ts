@@ -1210,6 +1210,51 @@ export function reconcileOarWorkerPresence(
   return { actions };
 }
 
+/**
+ * Late answer to a completed worker's ask_user: resume the same session at runEpoch+1 with the
+ * owner's answer as the prompt. No-op path for the blocking case (the tool call is still held).
+ */
+export function redispatchCompletedWorkerWithPrompt(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; prompt: string; clientMessageId: string },
+): { runEpoch: number } {
+  const row = sessionRow(deps.db, input.sessionId);
+  if (row === undefined || row.teamId !== deps.teamId)
+    throw notFound(`OAR session ${input.sessionId}`);
+  if (row.kind !== 'worker') throw new HttpError(409, 'Only worker sessions can be resumed.');
+  if (row.status !== 'completed') throw new HttpError(409, `OAR session is ${row.status}.`);
+  const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
+  const runEpoch = row.runEpoch + 1;
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const event = buildOarWorkerEvent(deps, {
+    sessionId: row.id,
+    runtime: row.runtime,
+    prompt: input.prompt,
+    runEpoch,
+    clientMessageId: input.clientMessageId,
+    projectId: priorMetadata?.projectId ?? null,
+    ...(typeof priorMetadata?.model === 'string' ? { model: priorMetadata.model } : {}),
+    ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
+  });
+  if (!deps.machineHub.sendToMachine(runner.id, event)) {
+    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  deps.db
+    .update(session)
+    .set({
+      status: 'opening',
+      runEpoch,
+      machineId: runner.id,
+      runtimeSessionId: null,
+      closedAt: null,
+      updatedAt: nowMs(),
+    })
+    .where(and(eq(session.id, row.id), eq(session.status, 'completed')))
+    .run();
+  return { runEpoch };
+}
+
 const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
   'completed',
   'failed',

@@ -133,15 +133,35 @@ describe('OAR worker host-tool routes', () => {
     const token = machineToken(s, machineId);
     const sessionId = insertWorker(s, { machineId });
 
-    const question = await s.app.request('/api/machine/oar/questions', {
+    const pendingQuestion = s.app.request('/api/machine/oar/questions', {
       method: 'POST',
       headers: headers(token),
       body: JSON.stringify(questionBody(sessionId, 1, 'req-question-1')),
     });
+    for (let i = 0; i < 40; i++) {
+      if (s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'req-question-1')).get())
+        break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const qCard = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, 'req-question-1'))
+      .get();
+    expect(qCard).toBeTruthy();
+    await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${qCard!.threadId}/questions/req-question-1/answer`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ answers: [{ header: 'Choice', choices: ['A'] }] }),
+      },
+    );
+    const question = await pendingQuestion;
     expect(question.status).toBe(200);
     expect(await question.json()).toMatchObject({ requestId: 'req-question-1' });
 
-    const approval = await s.app.request('/api/machine/oar/approvals', {
+    const pendingApproval = s.app.request('/api/machine/oar/approvals', {
       method: 'POST',
       headers: headers(token),
       body: JSON.stringify({
@@ -151,8 +171,32 @@ describe('OAR worker host-tool routes', () => {
         text: 'Deploy?',
       }),
     });
+    for (let i = 0; i < 40; i++) {
+      const card = s.db
+        .select()
+        .from(chiefMessage)
+        .all()
+        .find((row) => String(row.content).includes('req-approval-1'));
+      if (card) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const aCard = s.db
+      .select()
+      .from(chiefMessage)
+      .all()
+      .find((row) => String(row.content).includes('req-approval-1'));
+    expect(aCard).toBeTruthy();
+    await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${aCard!.threadId}/questions/${aCard!.id}/answer`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ answers: [{ header: 'Sensitive approval', choices: ['Approve'] }] }),
+      },
+    );
+    const approval = await pendingApproval;
     expect(approval.status).toBe(200);
-    expect(await approval.json()).toMatchObject({ cardId: expect.any(String) });
+    expect(await approval.json()).toMatchObject({ approved: true });
   });
 
   test('two live workers stay bound to their own threads and todos', async () => {
@@ -175,18 +219,32 @@ describe('OAR worker host-tool routes', () => {
     });
     const todoOne = seedLinkedTodo(s, workerOne, projectOne);
 
-    const question = await s.app.request('/api/machine/oar/questions', {
+    const pendingQuestion = s.app.request('/api/machine/oar/questions', {
       method: 'POST',
       headers: headers(token),
       body: JSON.stringify(questionBody(workerOne, 1, 'req-worker-one')),
     });
-    expect(question.status).toBe(200);
-    expect(await question.json()).toMatchObject({ threadId: threadOne });
+    for (let i = 0; i < 40; i++) {
+      if (s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'req-worker-one')).get())
+        break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
     expect(
       s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'req-worker-one')).get()?.threadId,
     ).toBe(threadOne);
+    await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${threadOne}/questions/req-worker-one/answer`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ answers: [{ header: 'Choice', choices: ['A'] }] }),
+      },
+    );
+    const question = await pendingQuestion;
+    expect(question.status).toBe(200);
+    expect(await question.json()).toMatchObject({ requestId: 'req-worker-one' });
 
-    const approval = await s.app.request('/api/machine/oar/approvals', {
+    const pendingApproval = s.app.request('/api/machine/oar/approvals', {
       method: 'POST',
       headers: headers(token),
       body: JSON.stringify({
@@ -196,8 +254,32 @@ describe('OAR worker host-tool routes', () => {
         text: 'Deploy project one?',
       }),
     });
+    for (let i = 0; i < 40; i++) {
+      const card = s.db
+        .select()
+        .from(chiefMessage)
+        .all()
+        .find((row) => String(row.content).includes('approval-worker-one'));
+      if (card) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const approvalCard = s.db
+      .select()
+      .from(chiefMessage)
+      .all()
+      .find((row) => String(row.content).includes('approval-worker-one'));
+    expect(approvalCard?.threadId).toBe(threadOne);
+    await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${threadOne}/questions/${approvalCard!.id}/answer`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ answers: [{ header: 'Sensitive approval', choices: ['Approve'] }] }),
+      },
+    );
+    const approval = await pendingApproval;
     expect(approval.status).toBe(200);
-    expect(await approval.json()).toMatchObject({ threadId: threadOne });
+    expect(await approval.json()).toMatchObject({ approved: true });
 
     const attachedResponse = await s.app.request('/api/machine/oar/attachments', {
       method: 'POST',
@@ -371,5 +453,152 @@ describe('OAR worker host-tool routes', () => {
     });
     expect(repeat.status).toBe(200);
     expect((await s.db.select().from(designVersion).all()).map((row) => row.seq)).toEqual([1, 2]);
+  });
+
+  test('ask_user blocks until answered, sets waiting_question, and resolves with answer text', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(s, { name: 'tw-dev-ask-blocking' });
+    const token = machineToken(s, machineId);
+    const sessionId = insertWorker(s, { machineId });
+
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify(questionBody(sessionId, 1, 'req-block-1')),
+    });
+
+    for (let i = 0; i < 40; i++) {
+      const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+      if (row?.status === 'waiting_question') break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('waiting_question');
+    const card = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'req-block-1')).get();
+    expect(card).toBeTruthy();
+
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${card!.threadId}/questions/req-block-1/answer`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ answers: [{ header: 'Choice', choices: ['A'] }] }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+
+    const result = await pending;
+    expect(result.status).toBe(200);
+    const body = (await result.json()) as { answer?: string; requestId?: string };
+    expect(body.requestId).toBe('req-block-1');
+    expect(body.answer).toContain('A');
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('active');
+  });
+
+  test('ask_user cancel resolves blocked call with cancelled:true and leaves waiting_question', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(s, { name: 'tw-dev-ask-cancel' });
+    const token = machineToken(s, machineId);
+    const sessionId = insertWorker(s, { machineId });
+
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify(questionBody(sessionId, 1, 'req-cancel-1')),
+    });
+    for (let i = 0; i < 40; i++) {
+      const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+      if (row?.status === 'waiting_question') break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const card = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'req-cancel-1')).get();
+    const cancelRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${card!.threadId}/questions/req-cancel-1/cancel`,
+      { method: 'POST', headers: { authorization: `Bearer ${OWNER_TOKEN}` } },
+    );
+    expect(cancelRes.status).toBe(200);
+
+    const result = await pending;
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ requestId: 'req-cancel-1', cancelled: true });
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('waiting_question');
+  });
+
+  test('late answer after completed returns 200 and dispatches oar.worker at runEpoch+1', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(s, { name: 'tw-dev-ask-late' });
+    const token = machineToken(s, machineId);
+    const sessionId = insertWorker(s, { machineId });
+
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify(questionBody(sessionId, 1, 'req-late-1')),
+    });
+    for (let i = 0; i < 40; i++) {
+      const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+      if (row?.status === 'waiting_question') break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const card = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'req-late-1')).get();
+    s.db
+      .update(sessionTable)
+      .set({ status: 'completed', updatedAt: Date.now() })
+      .where(eq(sessionTable.id, sessionId))
+      .run();
+    expect((await pending).status).toBe(409);
+
+    const events: Array<Record<string, unknown>> = [];
+    s.machineHub.subscribeMachine(s.team.id, machineId, (ev: unknown) =>
+      events.push(ev as Record<string, unknown>),
+    );
+
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${card!.threadId}/questions/req-late-1/answer`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ answers: [{ header: 'Choice', choices: ['A'] }] }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+    const dispatched = events.filter((e) => e.type === 'oar.worker');
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]?.runEpoch).toBe(2);
+    expect(String(dispatched[0]?.prompt ?? '')).toContain('A');
+  });
+
+  test('native approval stream record does not set waiting_approval or create a card', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(s, { name: 'tw-dev-approval-stream' });
+    const token = machineToken(s, machineId);
+    const sessionId = insertWorker(s, { machineId });
+
+    const append = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: 1,
+            kind: 'approval',
+            payload: { requestId: 'native-approval-1', text: 'Deploy?' },
+          },
+        ],
+      }),
+    });
+    expect(append.status).toBe(200);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('active');
+    expect(s.db.select().from(chiefMessage).all()).toHaveLength(0);
   });
 });

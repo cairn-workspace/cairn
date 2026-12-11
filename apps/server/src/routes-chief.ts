@@ -10,19 +10,19 @@ import {
   conversationModelBodySchema,
   decisionOfAnswer,
   isChiefSideThreadId,
-  machineOarWorkerInputEventSchema,
   pickModelBodySchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { chiefMessage, session } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
-import { HttpError, notFound, parseWith } from './lib/errors.js';
+import { notFound, parseWith } from './lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './routes-helpers.js';
+import { oarWorkerDispatchOf } from './routes-oar-streams.js';
 import {
   answerProposal,
   type Decision,
@@ -49,6 +49,8 @@ import {
   cancelQuestion,
   proposalIdOfCard,
   publishQuestion,
+  readQuestion,
+  writeQuestion,
 } from './services/chief-question-store.js';
 import { answerQuestion, parseAnswerBody } from './services/chief-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
@@ -62,9 +64,11 @@ import { listMemoryCorrections } from './services/memory-corrections.js';
 import { chiefModelChoices, pickChiefTurnModel } from './services/model-pick.js';
 import {
   oarApprovalRefOf,
+  oarQuestionAnswerText,
   oarQuestionRefOf,
   settleOarApproval,
 } from './services/oar-control-plane-hooks.js';
+import { redispatchCompletedWorkerWithPrompt } from './services/oar-worker-dispatch.js';
 import {
   cancelQueuedMessage,
   deliverQueuedMessage,
@@ -80,72 +84,6 @@ function sendFromComposer(
   body: ChiefSendMessageBody,
 ) {
   return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, body, { turnOrigin: 'typed' }));
-}
-
-function oarControlSession(ctx: AppContext, sessionId: string): typeof session.$inferSelect {
-  const row = ctx.db.select().from(session).where(eq(session.id, sessionId)).get();
-  if (row === undefined || row.teamId !== ctx.team.id || row.kind !== 'worker') {
-    throw notFound(`OAR session ${sessionId}`);
-  }
-  if (row.machineId === null || !ctx.machineHub.isConnected(row.machineId)) {
-    throw new HttpError(409, 'Runner is offline.');
-  }
-  if (
-    [
-      'completed',
-      'failed',
-      'disposed',
-      'warm_idle',
-      'parked_offline',
-      'rate_limited',
-      'stopping',
-    ].includes(row.status)
-  ) {
-    throw new HttpError(409, `OAR session is ${row.status}.`);
-  }
-  return row;
-}
-
-function sendOarControlInput(
-  ctx: AppContext,
-  row: typeof session.$inferSelect,
-  text: string,
-  clientMessageId: string,
-): void {
-  const sent = ctx.machineHub.sendToMachine(
-    row.machineId as string,
-    machineOarWorkerInputEventSchema.parse({
-      type: 'oar.worker.input',
-      sessionId: row.id,
-      runEpoch: row.runEpoch,
-      text,
-      clientMessageId,
-    }),
-  );
-  if (!sent) throw new HttpError(409, 'Runner is offline.');
-  if (row.status !== 'active' && row.status !== 'opening') {
-    ctx.db
-      .update(session)
-      .set({ status: 'active', updatedAt: Date.now() })
-      .where(and(eq(session.id, row.id), eq(session.status, row.status)))
-      .run();
-  }
-}
-
-function oarQuestionAnswerText(content: {
-  questions: readonly { header: string; question: string }[];
-  answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
-}): string {
-  const lines = content.questions.map((question, index) => {
-    const answer = content.answers?.[index];
-    const reply = answer?.text ?? answer?.choices?.join(', ') ?? '';
-    return `- ${question.header}: ${question.question}\n  Answer: ${reply}`;
-  });
-  return [
-    'The owner answered the question that paused this work.',
-    ...lines,
-    'Use that answer and resume the work; ask again only if the answer is genuinely insufficient.',
-  ].join('\n');
 }
 
 const chiefThreadQuerySchema = z.object({ threadId: z.string().optional() });
@@ -382,16 +320,46 @@ export function createChiefRoutes(ctx: AppContext) {
       const proposalId = card === null ? null : proposalIdOfCard(card);
       const approvalRef = card === null ? null : oarApprovalRefOf(card);
       if (card !== null && approvalRef !== null) {
-        const worker = oarControlSession(ctx, approvalRef.sessionId);
         const settled = settleOarApproval(svc, { threadId, requestId, answers });
-        sendOarControlInput(ctx, worker, settled.answerText, `approval-${requestId}`);
+        ctx.db
+          .update(session)
+          .set({ status: 'active', updatedAt: Date.now() })
+          .where(
+            and(
+              eq(session.id, approvalRef.sessionId),
+              or(eq(session.status, 'waiting_approval'), eq(session.status, 'waiting_question')),
+            ),
+          )
+          .run();
         return c.json(settled.content);
       }
       const questionRef = card === null ? null : oarQuestionRefOf(card);
       if (card !== null && questionRef !== null) {
-        const worker = oarControlSession(ctx, questionRef.sessionId);
+        const workerRow = ctx.db
+          .select()
+          .from(session)
+          .where(eq(session.id, questionRef.sessionId))
+          .get();
+        if (!workerRow || workerRow.teamId !== teamId) {
+          throw notFound(`oar session ${questionRef.sessionId}`);
+        }
+        if (workerRow.status === 'completed') {
+          const answered = answerQuestion(svc, { threadId, requestId, answers });
+          const text = oarQuestionAnswerText(answered);
+          redispatchCompletedWorkerWithPrompt(oarWorkerDispatchOf(ctx), {
+            sessionId: workerRow.id,
+            prompt: text,
+            clientMessageId: `question-answer-${requestId}`,
+          });
+          return c.json(answered);
+        }
+        // Blocked ask_user: mark answered + resume active; the held host-tool call resolves.
         const answered = answerQuestion(svc, { threadId, requestId, answers });
-        sendOarControlInput(ctx, worker, oarQuestionAnswerText(answered), `question-${requestId}`);
+        ctx.db
+          .update(session)
+          .set({ status: 'active', updatedAt: Date.now() })
+          .where(and(eq(session.id, workerRow.id), eq(session.status, 'waiting_question')))
+          .run();
         return c.json(answered);
       }
       if (card?.forwardedFrom !== undefined) {
@@ -435,6 +403,23 @@ export function createChiefRoutes(ctx: AppContext) {
       const proposalId = card === null ? null : proposalIdOfCard(card);
       if (card !== null && proposalId !== null) {
         answerCard(teamId, threadId, requestId, proposalId, 'refuse', c);
+        return c.json({ ok: true as const });
+      }
+      const questionRef = card === null ? null : oarQuestionRefOf(card);
+      const approvalRef = card === null ? null : oarApprovalRefOf(card);
+      if (card !== null && questionRef !== null && approvalRef === null) {
+        const content = readQuestion(ctx.db, threadId, requestId);
+        if (content !== null && content.status === 'pending') {
+          writeQuestion(
+            ctx.db,
+            threadId,
+            requestId,
+            { ...content, status: 'cancelled', cancelReason: t('http.chief.cancel_reason') },
+            Date.now(),
+          );
+          publishQuestion(svc, threadId, requestId);
+        }
+        // Leave session waiting_question (spec): the blocking tool call resolves with {cancelled:true}.
         return c.json({ ok: true as const });
       }
       cancelQuestion(svc, { threadId, requestId, reason: t('http.chief.cancel_reason') });

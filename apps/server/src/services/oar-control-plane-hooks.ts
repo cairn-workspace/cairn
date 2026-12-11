@@ -334,6 +334,22 @@ export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: 
   return null;
 }
 
+export function oarQuestionAnswerText(content: {
+  questions: readonly { header: string; question: string }[];
+  answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+}): string {
+  const lines = content.questions.map((question, index) => {
+    const answer = content.answers?.[index];
+    const reply = answer?.text ?? answer?.choices?.join(', ') ?? '';
+    return `- ${question.header}: ${question.question}\n  Answer: ${reply}`;
+  });
+  return [
+    'The owner answered the question that paused this work.',
+    ...lines,
+    'Use that answer and resume the work; ask again only if the answer is genuinely insufficient.',
+  ].join('\n');
+}
+
 export const OAR_TASK_ENDED_REASON = '任务已结束';
 
 /** A session's pending cards belong to the task: they close only when it ends. */

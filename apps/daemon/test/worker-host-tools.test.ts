@@ -158,25 +158,45 @@ describe('worker HostTools', () => {
     expect(closedNotices).toBe(1);
   });
 
-  test('ask_user posts a validated question card with machine auth', async () => {
+  test('ask_user stays pending until the server answers, then resolves with the answer text', async () => {
     const { config, paths } = fixture();
-    const { calls } = capturePosts();
+    const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
+    let resolveFetch!: (value: Response) => void;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      calls.push({
+        path: url.pathname,
+        authorization: headers.get('authorization'),
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return await new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      });
+    }) as unknown as typeof fetch;
+
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'ask_user');
+    let settled = false;
+    const pending = (tool as any)
+      .invoke({
+        requestId: 'req-1',
+        sessionId: 'other-session',
+        runEpoch: 99,
+        questions: [
+          {
+            header: 'Choice',
+            question: 'Which one?',
+            options: [{ label: 'A' }, { label: 'B' }],
+          },
+        ],
+      })
+      .then((value: unknown) => {
+        settled = true;
+        return value;
+      });
 
-    const result = await tool.invoke({
-      requestId: 'req-1',
-      sessionId: 'other-session',
-      runEpoch: 99,
-      questions: [
-        {
-          header: 'Choice',
-          question: 'Which one?',
-          options: [{ label: 'A' }, { label: 'B' }],
-        },
-      ],
-    });
-
-    expect(JSON.parse(String(result))).toEqual({ ok: true, requestId: 'req-1', cardId: 'card-1' });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       path: '/api/machine/oar/questions',
@@ -185,27 +205,46 @@ describe('worker HostTools', () => {
     expect(calls[0]?.body).toMatchObject({
       sessionId: 'worker-session-1',
       runEpoch: 7,
-      questions: [
-        {
-          header: 'Choice',
-          question: 'Which one?',
-        },
-      ],
+      questions: [{ header: 'Choice', question: 'Which one?' }],
     });
+
+    resolveFetch(Response.json({ requestId: 'req-1', answer: 'Use option A.' }));
+    await expect(pending).resolves.toBe('Use option A.');
   });
 
-  test('request_approval posts an approval card', async () => {
+  test('request_approval stays pending until the server decides, then resolves approved:false on decline', async () => {
     const { config, paths } = fixture();
-    const { calls } = capturePosts();
+    const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
+    let resolveFetch!: (value: Response) => void;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      calls.push({
+        path: url.pathname,
+        authorization: headers.get('authorization'),
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return await new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      });
+    }) as unknown as typeof fetch;
+
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'request_approval');
+    let settled = false;
+    const pending = (tool as any)
+      .invoke({
+        requestId: 'req-2',
+        text: 'Deploy to production?',
+        sessionId: 'other-session',
+        runEpoch: 99,
+      })
+      .then((value: unknown) => {
+        settled = true;
+        return value;
+      });
 
-    await tool.invoke({
-      requestId: 'req-2',
-      text: 'Deploy to production?',
-      sessionId: 'other-session',
-      runEpoch: 99,
-    });
-
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
     expect(calls[0]).toMatchObject({
       path: '/api/machine/oar/approvals',
       authorization: `Bearer ${'a'.repeat(64)}`,
@@ -216,6 +255,9 @@ describe('worker HostTools', () => {
       sessionId: 'worker-session-1',
       runEpoch: 7,
     });
+
+    resolveFetch(Response.json({ requestId: 'req-2', approved: false }));
+    await expect(pending).resolves.toBe(JSON.stringify({ approved: false }));
   });
 
   test('attach_file prepares the file inside the worktree and submits it', async () => {
