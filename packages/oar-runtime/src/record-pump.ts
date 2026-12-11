@@ -34,6 +34,7 @@ export interface OarStreamRecordPumpOptions {
   readonly sessionId: string;
   readonly runEpoch: number;
   readonly append: OarAppendRecords;
+  readonly initialOarSeq?: number;
   readonly batchSize?: number;
   readonly retryBaseMs?: number;
   readonly retryMaxMs?: number;
@@ -50,7 +51,7 @@ export class OarStreamRecordPump {
   private readonly retryBaseMs: number;
   private readonly retryMaxMs: number;
   private readonly sleep: OarPumpSleep;
-  private nextOarSeq = 0;
+  private nextOarSeq: number;
   private pending: StreamRecordInput[] = [];
   private scheduled = false;
   private sending: Promise<void> | undefined;
@@ -58,6 +59,7 @@ export class OarStreamRecordPump {
   private readonly idleWaiters = new Set<() => void>();
 
   constructor(private readonly options: OarStreamRecordPumpOptions) {
+    this.nextOarSeq = options.initialOarSeq ?? 0;
     this.batchSize = options.batchSize ?? 100;
     this.retryBaseMs = options.retryBaseMs ?? 100;
     this.retryMaxMs = options.retryMaxMs ?? 2_000;

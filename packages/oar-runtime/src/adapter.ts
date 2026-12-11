@@ -34,7 +34,12 @@ import {
   type HostToolsBridge,
   startHostToolsBridge,
 } from './mcp.js';
-import { type OarAppendRecords, type OarPumpSleep, OarStreamRecordPump } from './record-pump.js';
+import {
+  isTerminalOarAppendError,
+  type OarAppendRecords,
+  type OarPumpSleep,
+  OarStreamRecordPump,
+} from './record-pump.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import { mapOarRawEvent, type OarStreamRecordPart } from './stream-mapper.js';
 
@@ -335,6 +340,32 @@ type TerminalState = {
 
 function messageOf(error: unknown): string {
   return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
+}
+
+function defaultStatusSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref();
+  });
+}
+
+async function reportStatusWithRetry(
+  reportStatus: OarReportSessionStatus,
+  input: MachineOarSessionStatusBody,
+  options: Pick<OarWorkerAdapterOptions, 'retryBaseMs' | 'retryMaxMs' | 'sleep'>,
+): Promise<unknown> {
+  let backoff = options.retryBaseMs ?? 100;
+  const retryMaxMs = options.retryMaxMs ?? 2_000;
+  const sleep = options.sleep ?? defaultStatusSleep;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      return await reportStatus(input);
+    } catch (error) {
+      if (isTerminalOarAppendError(error) || attempt === 7) throw error;
+      await sleep(backoff);
+      backoff = Math.min(Math.max(backoff * 2, 1), retryMaxMs);
+    }
+  }
 }
 
 function appendSystemPromptUnsupported(error: unknown): boolean {
@@ -648,6 +679,7 @@ export async function runOarWorkerSession(
     pump = new OarStreamRecordPump({
       sessionId: input.sessionId,
       runEpoch: lifecycle.runEpoch,
+      initialOarSeq: lifecycle.snapshot().nextOarSeq,
       append: (appendInput) =>
         options.append(appendInput).then((response) => {
           // Durable immediately: the server accepted these records, so a restart must not
@@ -684,11 +716,15 @@ export async function runOarWorkerSession(
     // before work starts; a sequence conflict here means the epoch is unusable.
     await pump.waitForIdle();
     if (runtimeTerminal === undefined) {
-      await options.reportStatus({
-        sessionId: input.sessionId,
-        status: 'active',
-        runtimeSessionId: session.id,
-      });
+      await reportStatusWithRetry(
+        options.reportStatus,
+        {
+          sessionId: input.sessionId,
+          status: 'active',
+          runtimeSessionId: session.id,
+        },
+        options,
+      );
     }
 
     if (runtimeTerminal === undefined) {
@@ -765,7 +801,11 @@ export async function runOarWorkerSession(
     };
     const terminalStatus = failureOverride !== undefined ? 'failed' : terminal.status;
     const terminalError = failureOverride ?? terminal.error;
-    await options.reportStatus({ sessionId: input.sessionId, status: terminalStatus });
+    await reportStatusWithRetry(
+      options.reportStatus,
+      { sessionId: input.sessionId, status: terminalStatus },
+      options,
+    );
     return {
       status: terminalStatus,
       runtimeSessionId,

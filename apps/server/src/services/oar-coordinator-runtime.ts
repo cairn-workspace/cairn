@@ -566,6 +566,7 @@ export async function openCoordinatorOarSession(
   const pump = new OarStreamRecordPump({
     sessionId: opts.sessionId,
     runEpoch: lifecycle.runEpoch,
+    initialOarSeq: lifecycle.snapshot().nextOarSeq,
     append: (appendInput) =>
       host.append(appendInput).then((response) => {
         const lastRecord = appendInput.records.at(-1);

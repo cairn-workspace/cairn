@@ -565,6 +565,63 @@ describe('OAR Coordinator Supervisor', () => {
     expect(allRecords.some((r) => r.runEpoch === 2)).toBe(true);
   });
 
+  test('re-entry into an active epoch without dispose continues the pump watermark', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const lifecycleStore = createCoordinatorLifecycleStore({ db: s.db, streamsDir });
+    const fake = createFakeOarRuntime({ nativeSessionId: 'native-active-reentry' });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+
+    const created = await store.createSession({
+      teamId: s.team.id,
+      kind: 'coordinator',
+      runtime: 'pi',
+    });
+    const open = () =>
+      openCoordinatorOarSession({
+        sessionId: created.id,
+        runtime: 'pi',
+        registry,
+        store,
+        lifecycleStore,
+        cwd: s.dataDir,
+      });
+
+    const first = await open();
+    await first.prompt('Turn 1');
+    await first.waitForIdle();
+    const beforeReentry = store.readAll(created.id);
+    expect(beforeReentry.length).toBeGreaterThan(0);
+
+    const second = await open();
+    await second.prompt('Turn 2');
+    await second.waitForIdle();
+
+    const allRecords = store.readAll(created.id);
+    expect(allRecords.length).toBeGreaterThan(beforeReentry.length);
+    expect(allRecords.map((record) => record.globalSeq)).toEqual(
+      Array.from({ length: allRecords.length }, (_, index) => index + 1),
+    );
+    const reenteredRecords = allRecords.slice(beforeReentry.length);
+    expect(
+      reenteredRecords.some(
+        (record) =>
+          record.kind === 'assistant' &&
+          (record.payload as { text?: unknown }).text === 'ack:Turn 2',
+      ),
+    ).toBe(true);
+    expect(
+      reenteredRecords.some(
+        (record) =>
+          record.kind === 'lifecycle' &&
+          (record.payload as { event?: unknown; outcome?: unknown }).event === 'turn_ended' &&
+          (record.payload as { event?: unknown; outcome?: unknown }).outcome === 'completed',
+      ),
+    ).toBe(true);
+  });
+
   test('routes-chief.ts controls (stop, steer, withdraw, rewind) drive OarCoordinatorSupervisor', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());

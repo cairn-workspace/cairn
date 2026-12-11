@@ -533,6 +533,28 @@ describe('OAR worker adapter', () => {
     );
   });
 
+  test('retries a transient status report failure and delivers active then completed after flushed appends', async () => {
+    const harness = createHarness();
+    let transientThrown = false;
+    const appendCountsAtStatus: number[] = [];
+    harness.reportStatus.mockImplementation((input) => {
+      if (!transientThrown && input.status === 'active') {
+        transientThrown = true;
+        return Promise.reject(new TypeError('fetch failed'));
+      }
+      harness.statuses.push(input);
+      appendCountsAtStatus.push(appendedRecords(harness).length);
+      return Promise.resolve();
+    });
+
+    const result = await runOarWorkerSession(DISPATCH, adapterOptions(harness));
+    expect(result.status).toBe('completed');
+    expect(harness.reportStatus).toHaveBeenCalledTimes(3);
+    expect(harness.statuses.map((status) => status.status)).toEqual(['active', 'completed']);
+    expect(appendCountsAtStatus[0]).toBeGreaterThan(0);
+    expect(appendCountsAtStatus[1]).toBe(appendedRecords(harness).length);
+  });
+
   test('a 409 sequence conflict is terminal: it does not prompt, drop, reorder, or retry the unacked head', async () => {
     const harness = createHarness(async () => {
       throw new MachineApiError(409, 'stream_sequence_gap');
@@ -814,6 +836,52 @@ describe('OAR worker lifecycle integration', () => {
 });
 
 describe('OAR worker session lifecycle wiring', () => {
+  test('same-epoch re-entry seeds the pump from persisted nextOarSeq', async () => {
+    let cursor = 3;
+    let lastGlobalSeq = 10;
+    const harness = createHarness(async (input) => {
+      for (const record of input.records) {
+        if (record.oarSeq <= cursor) {
+          throw new MachineApiError(409, 'stream_sequence_conflict');
+        }
+        if (record.oarSeq !== cursor + 1) {
+          throw new MachineApiError(409, 'stream_sequence_gap');
+        }
+        cursor = record.oarSeq;
+        lastGlobalSeq += 1;
+      }
+      return {
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq,
+      };
+    });
+    const persistedState: WorkerPersistedState = {
+      sessionId: 'session-1',
+      nativeSessionId: 'agy-native-1',
+      runEpoch: 2,
+      lastAckedGlobalSeq: 10,
+      nextOarSeq: 4,
+      phase: 'active',
+    };
+
+    const result = await runOarWorkerSession(DISPATCH, {
+      ...adapterOptions(harness),
+      lifecycle: {
+        clock: createFakeClock().clock,
+        persistedState,
+      },
+    });
+
+    expect(result.status).toBe('completed');
+    const records = appendedRecords(harness);
+    expect(records[0]?.oarSeq).toBe(4);
+    expect(records.map((record) => record.oarSeq)).toEqual(records.map((_, index) => index + 4));
+    for (const append of harness.appends) expect(append.runEpoch).toBe(2);
+  });
+
   test('runs the production session through active -> warm_idle -> disposed and persists acked snapshots', async () => {
     const fake = createFakeClock();
     const harness = createHarness();
