@@ -470,6 +470,54 @@ export const chiefProseTable: FixtureSet = {
   },
 };
 
+export const CHIEF_MACHINE_TABLE_REPLY = [
+  '两台都完成了（各自 `cat` + `pwd` 验证过）。',
+  '',
+  '| 机器 | 文件内容 | 所在目录 |',
+  '| --- | --- | --- |',
+  '| Alex-Mac-mini | 测试 12-11 第七次 Alex-Mac-mini | `/Users/alex/.cairn/workspaces/nAvyCNGvVhHVS8i9PeLzX` |',
+  '| dev-box | 测试 12-11 第七次 dev-box | `/home/alex/.cairn/workspaces/MSzkm6J6BiCbGizMwD8P4` |',
+].join('\n');
+
+const CHIEF_MACHINE_CODE_TABLE_REPLY = [
+  '| 机器 | hello.txt 内容 | 所在目录 |',
+  '| --- | --- | --- |',
+  '| Alex-Mac-mini | `测试 12-11 第七次 Alex-Mac-mini` | `/Users/alex/.cairn/workspaces/kX-QeG9rGJKWUiaq3S` |',
+  '| dev-box | `测试 12-11 第七次 dev-box` | `/home/alex/.cairn/workspaces/km6J6BiCbGizMwD8P4` |',
+].join('\n');
+
+export const chiefMachineTable: FixtureSet = {
+  todos: [],
+  now: r7(14, 52),
+  chief: {
+    bound: true,
+    modelSlot: 'claude-sonnet-5 · 默认',
+    threadTitle: '两台机器的 hello.txt',
+    stream: [
+      {
+        kind: 'user',
+        id: 'machine-table-ask',
+        text: '两台机器各建一个 hello.txt',
+        createdAt: r7(14, 50),
+      },
+      {
+        kind: 'robot',
+        id: 'machine-table-reply',
+        markdown: CHIEF_MACHINE_TABLE_REPLY,
+        seconds: '9s',
+        createdAt: r7(14, 51),
+      },
+      {
+        kind: 'robot',
+        id: 'machine-code-table-reply',
+        markdown: CHIEF_MACHINE_CODE_TABLE_REPLY,
+        seconds: '4s',
+        createdAt: r7(14, 52),
+      },
+    ],
+  },
+};
+
 const CHIEF_CJK_MID_WIDE_REPLY = [
   '多列运行状态：',
   '',

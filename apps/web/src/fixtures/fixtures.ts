@@ -26,6 +26,7 @@ export {
   chiefCode,
   chiefDefault,
   chiefGated,
+  chiefMachineTable,
   chiefMarkdown,
   chiefMarkdownRef,
   chiefMediumTable,

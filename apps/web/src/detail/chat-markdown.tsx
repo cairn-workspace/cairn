@@ -1,11 +1,12 @@
 import { cn } from 'cn';
 import { Check } from 'lucide-react';
 import {
+  type CSSProperties,
   createContext,
   Fragment,
   type ReactNode,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -168,7 +169,57 @@ function cellAlignClass(align: TableAlign | undefined): string {
   return align != null ? TABLE_ALIGN_CLS[align] : 'text-left';
 }
 
-const TABLE_CELL_INNER_CLS = 'max-w-64 whitespace-normal wrap-break-word';
+const TABLE_CELL_INNER_CLS = 'whitespace-normal wrap-break-word';
+
+const WIDE_CHAR =
+  /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|[\u{1f000}-\u{3ffff}]/u;
+
+/** A cell's one-line width in em, rounded up: a wide (CJK, fullwidth, emoji) character is 1em, any other 0.6em. */
+function cellTextEm(cell: DocSegment[]): number {
+  let em = 0;
+  for (const seg of cell) {
+    for (const char of seg.text) em += WIDE_CHAR.test(char) ? 1 : 0.6;
+    if (seg.style === 'code') em += 0.6;
+  }
+  return Math.ceil(em * 10) / 10;
+}
+
+/**
+ * A cell keeps its text on one line up to the column floor, so a short label stays whole; a longer cell wraps but never
+ * narrows below the floor (`--md-table-floor`, set by `fitTable`).
+ */
+function cellFloor(cell: DocSegment[]): CSSProperties {
+  return { minWidth: `min(${cellTextEm(cell)}em, var(--md-table-floor, 7rem))` };
+}
+
+/** Below 28rem of room a table's cells tighten from `px-3` to `px-2`. */
+const COMPACT_ROOM = 448;
+
+/** The scroller's width once its table asks for more room than the reply has. */
+function roomOf(scroller: HTMLElement): number {
+  const { width } = scroller.style;
+  scroller.style.width = '100vw';
+  const room = scroller.clientWidth;
+  scroller.style.width = width;
+  return room;
+}
+
+/**
+ * The columns share the room the reply gives the table: each column's floor is its share of that room, between 4rem
+ * and 7rem, and longer text wraps above it. When even 4rem columns overflow, the table scrolls sideways inside its own
+ * surface instead, its floor widened to 10rem so its labels stay on one line.
+ */
+function fitTable(scroller: HTMLElement, table: HTMLTableElement, columns: number): void {
+  const room = roomOf(scroller);
+  const compact = room < COMPACT_ROOM;
+  table.toggleAttribute('data-compact', compact);
+  const share = Math.floor((room - 1) / Math.max(1, columns)) - (compact ? 16 : 24);
+  table.style.setProperty('--md-table-floor', `clamp(4rem, ${share}px, 7rem)`);
+  if (scroller.scrollWidth > scroller.clientWidth)
+    table.style.setProperty('--md-table-floor', '10rem');
+}
+
+const TABLE_CELL_CLS = 'px-3 py-1.5 align-top group-data-compact/md-table:px-2';
 
 function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }> }) {
   const { t } = useI18n();
@@ -177,11 +228,12 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
   const tableRef = useRef<HTMLTableElement>(null);
   useScrollFade(scrollerRef, { orientation: 'horizontal' });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const table = tableRef.current;
     if (scroller === null || table === null) return;
-    const syncFocusable = () => {
+    const sync = () => {
+      fitTable(scroller, table, block.header.length);
       if (scroller.scrollWidth > scroller.clientWidth) {
         scroller.setAttribute('tabindex', '0');
         scroller.setAttribute('role', 'region');
@@ -192,12 +244,19 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
         scroller.removeAttribute('aria-label');
       }
     };
-    syncFocusable();
+    sync();
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(syncFocusable);
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(sync);
+    });
     observer.observe(scroller);
     observer.observe(table);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [block, scrollLabel]);
 
   return (
@@ -209,19 +268,16 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
       )}
       data-testid="md-table"
     >
-      <table ref={tableRef} className="w-max border-collapse text-ui text-(--foreground)">
+      <table ref={tableRef} className="group/md-table border-collapse text-ui text-(--foreground)">
         <thead className="bg-secondary">
           <tr className="border-b border-border">
             {block.header.map((cell, ci) => (
               <th
                 key={ci}
-                className={cn(
-                  'px-3 py-1.5 align-top font-semibold',
-                  cellAlignClass(block.align[ci]),
-                )}
+                className={cn(TABLE_CELL_CLS, 'font-semibold', cellAlignClass(block.align[ci]))}
               >
-                <div className={TABLE_CELL_INNER_CLS}>
-                  <Segments segments={cell} codeClassName="chat-code" breakSlash />
+                <div className={TABLE_CELL_INNER_CLS} style={cellFloor(cell)}>
+                  <Segments segments={cell} codeClassName="chat-code" breakTokens />
                 </div>
               </th>
             ))}
@@ -231,12 +287,9 @@ function MarkdownTable({ block }: { block: Extract<ChatBlock, { kind: 'table' }>
           {block.rows.map((row, ri) => (
             <tr key={ri} className="border-b border-border last:border-b-0">
               {row.map((cell, ci) => (
-                <td
-                  key={ci}
-                  className={cn('px-3 py-1.5 align-top', cellAlignClass(block.align[ci]))}
-                >
-                  <div className={TABLE_CELL_INNER_CLS}>
-                    <Segments segments={cell} codeClassName="chat-code" />
+                <td key={ci} className={cn(TABLE_CELL_CLS, cellAlignClass(block.align[ci]))}>
+                  <div className={TABLE_CELL_INNER_CLS} style={cellFloor(cell)}>
+                    <Segments segments={cell} codeClassName="chat-code" breakTokens />
                   </div>
                 </td>
               ))}

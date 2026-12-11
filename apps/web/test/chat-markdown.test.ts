@@ -555,28 +555,27 @@ function renderMarkdown(text: string): string {
   return renderToStaticMarkup(tree);
 }
 
-describe('MarkdownTable Option A layout (C46)', () => {
-  test('wraps cells inside a w-max table with 16rem cell wrap limit and bubble-local horizontal scroll', () => {
+describe('MarkdownTable layout (C46)', () => {
+  test('cells share the reply width above a per-cell floor, and a path in a body cell breaks after each slash', () => {
     const html = renderMarkdown(
       [
-        '| 作者 | 合计 | 说明 |',
+        '| 作者 | 合计 | 所在目录 |',
         '| --- | ---: | --- |',
-        '| xiechimon | 30 | 压测显示跨区链路超时最多，正在重跑对照 |',
+        '| xiechimon | 30 | `/Users/alex/.cairn/workspaces/nAvyCNGvVhHVS8i9PeLzX` |',
       ].join('\n'),
     );
 
     expect(html).toContain('data-testid="md-table"');
     expect(html).not.toContain('role="region"');
     expect(html).not.toContain('aria-label=');
-    expect(html).toContain('focus-visible:outline-2');
     expect(html).toContain('overflow-x-auto overscroll-x-contain');
-    expect(html).toContain('<table class="w-max border-collapse');
-    expect(html).not.toContain('whitespace-nowrap');
+    expect(html).not.toContain('w-max');
+    expect(html).not.toContain('max-w-64');
     expect(html).toContain(
-      '<div class="max-w-64 whitespace-normal wrap-break-word"><span>xiechimon</span></div>',
+      '<div class="whitespace-normal wrap-break-word" style="min-width:min(5.4em, var(--md-table-floor, 7rem))"><span>xiechimon</span></div>',
     );
-    expect(html).toContain('<th class="px-3 py-1.5 align-top font-semibold text-right">');
-    expect(html).toContain('<td class="px-3 py-1.5 align-top text-right">');
+    expect(html).toContain('/Users/<wbr/>alex/<wbr/>.cairn/<wbr/>workspaces/<wbr/>nAvyCNGvVhHVS8i9PeLzX');
+    expect(html).toMatch(/<td class="[^"]*text-right">/);
   });
 });
 

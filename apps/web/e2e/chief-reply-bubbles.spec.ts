@@ -1,5 +1,6 @@
-import { expect, type Page, test } from '@playwright/test';
-import { mockLive, THREAD } from './chief-home-mock.js';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import { CHIEF_MACHINE_TABLE_REPLY } from '../src/fixtures/chief.js';
+import { mockLive, TASK, THREAD } from './chief-home-mock.js';
 import { evidenceShot } from './evidence';
 
 const ROUTE = '/app?scenario=chief-md-ref';
@@ -165,249 +166,200 @@ test('C31: a Coordinator reply sits in the grey reply bubble and the owner keeps
   await expect(stream.getByTestId('chief-turn-error')).toHaveCount(1);
 });
 
-async function measureTable(table: ReturnType<Page['locator']>) {
-  return table.evaluate((wrapper) => {
-    const bubble = wrapper.closest('[data-slot="message-bubble"]') ?? wrapper;
-    const inside = wrapper.getBoundingClientRect();
-    const outside = bubble.getBoundingClientRect();
-    const beforeScroll = wrapper.scrollLeft;
-    wrapper.scrollLeft = wrapper.scrollWidth;
-    const reached = wrapper.scrollLeft;
-    const lastHead = wrapper.querySelector('thead th:last-child')?.getBoundingClientRect();
-    const cells = [...wrapper.querySelectorAll('th, td')].map((cell) => {
-      const box = cell.getBoundingClientRect();
+/**
+ * What a reader sees of a reply table: how far it scrolls sideways, which cell text lies past the visible edge of its
+ * surface, how many lines each cell takes, and every line break that splits a word that is not a long token.
+ */
+async function readTable(table: Locator) {
+  return table.evaluate((scroller) => {
+    const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/u;
+    const view = scroller.getBoundingClientRect();
+    const edge = view.right - (scroller.offsetWidth - scroller.clientWidth);
+    const hidden: string[] = [];
+    const midWord: string[] = [];
+    const cells = [...scroller.querySelectorAll('th, td')].map((cell) => {
+      const chars: { char: string; top: number; right: number }[] = [];
       const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-      const rects: DOMRect[] = [];
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        rects.push(...range.getClientRects());
+        const text = node.textContent ?? '';
+        for (let i = 0; i < text.length; i++) {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const rect = range.getBoundingClientRect();
+          chars.push({ char: text[i] ?? '', top: rect.width > 0 ? rect.top : Number.NaN, right: rect.right });
+        }
       }
-      rects.sort((a, b) => a.top - b.top);
-      let lines = 0;
-      let floor = Number.NEGATIVE_INFINITY;
-      for (const rect of rects) {
-        if ((rect.top + rect.bottom) / 2 <= floor) continue;
-        lines += 1;
-        floor = rect.bottom;
-      }
-      let textSpill = 0;
-      for (const rect of rects) {
-        if (rect.width === 0 || rect.height === 0) continue;
-        textSpill = Math.max(
-          textSpill,
-          Math.ceil(rect.right - box.right),
-          Math.ceil(box.left - rect.left),
-        );
-      }
-      return {
-        text: (cell.textContent ?? '').trim(),
-        width: Math.round(box.width),
-        lines,
-        textSpill,
-      };
+      const text = chars.map((c) => c.char).join('');
+      const breaks: { prev: string; next: string }[] = [];
+      let line = Number.NaN;
+      chars.forEach((c, i) => {
+        if (Number.isNaN(c.top)) return;
+        if (c.right > edge + 1) hidden.push(`${text} @ ${c.char}`);
+        if (!Number.isNaN(line) && c.top > line + 4) {
+          const prev = text[i - 1] ?? '';
+          breaks.push({ prev, next: c.char });
+          const start = text.slice(0, i).search(/\S*$/);
+          const token = text.slice(start).match(/^\S*/)?.[0] ?? '';
+          const atBreak = /[\s/-]/.test(prev) || /\s/.test(c.char) || WIDE.test(prev) || WIDE.test(c.char);
+          if (!atBreak && token.length < 20) midWord.push(`${text.slice(0, i)}|${text.slice(i)}`);
+        }
+        line = Number.isNaN(line) || c.top > line + 4 ? c.top : line;
+      });
+      return { text: text.trim(), lines: breaks.length + 1, breaks };
     });
-    wrapper.scrollLeft = beforeScroll;
     return {
-      spill: Math.max(0, Math.round(inside.right - outside.right)),
-      overflows: wrapper.scrollWidth > wrapper.clientWidth,
-      reached,
-      lastShown: lastHead !== undefined && lastHead.right <= inside.right + 2,
-      pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      overflow: scroller.scrollWidth - scroller.clientWidth,
+      hidden,
+      midWord,
       cells,
+      pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
     };
   });
 }
 
+async function expectFits(table: Locator, name: string) {
+  const seen = await readTable(table);
+  expect(seen.overflow, `C46: ${name} needs no sideways scroll`).toBeLessThanOrEqual(0);
+  expect(seen.hidden, `C46: no text of ${name} lies past its right edge`).toEqual([]);
+  expect(seen.midWord, `C46: ${name} breaks no short word mid-word`).toEqual([]);
+  expect(seen.pageOverflow, 'the page does not scroll sideways').toBeLessThanOrEqual(0);
+  await expect(table, `C46: ${name} is not a scroll region`).not.toHaveAttribute('tabindex');
+  await expect(table).not.toHaveAttribute('role');
+  return seen;
+}
+
 for (const width of [1440, 390]) {
-  test(`C46: wide, medium, prose, and multi-column reply tables at ${width}px size cells up to 16rem, keep short words whole, and scroll inside the bubble`, async ({
+  test(`C46: at ${width}px a 机器 | 文件内容 | 所在目录 reply table shows every column in full, its paths wrapping after a slash`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
+    await page.goto('/app?scenario=chief-machine-table');
+    const tables = page.getByTestId('home-c').getByTestId('md-table');
+    await expect(tables).toHaveCount(2);
+    for (const n of [0, 1]) {
+      const seen = await expectFits(tables.nth(n), `the machine table ${n + 1}`);
+      const path = seen.cells.find((c) => c.text.startsWith('/Users/alex/'));
+      expect(path?.breaks[0]?.prev, 'C46: a path first breaks right after a slash').toBe('/');
+      if (width === 1440)
+        expect(
+          seen.cells.find((c) => c.text === 'Alex-Mac-mini')?.lines,
+          'C46: with room to spare a short label stays on one line',
+        ).toBe(1);
+    }
+  });
 
-    await page.goto('/app?scenario=chief-wide-table');
-    const wideLoc = page.getByTestId('home-c').getByTestId('md-table');
-    const wide = await measureTable(wideLoc);
-    expect(wide.spill, 'wide table stays inside bubble').toBe(0);
-    expect(wide.overflows, 'wide table scrolls horizontally inside bubble').toBe(true);
-    expect(wide.reached, 'wide table horizontal scroll advances').toBeGreaterThan(0);
-    expect(wide.lastShown, 'wide table last column can scroll into view').toBe(true);
-    expect(wide.pageOverflow, 'page does not scroll sideways').toBeLessThanOrEqual(0);
-    await expect(wideLoc).toHaveAttribute('tabindex', '0');
-    await expect(wideLoc).toHaveAttribute('role', 'region');
-    await expect(wideLoc).toHaveAttribute('aria-label', '可横向滚动的表格');
-    await expect(wideLoc).toHaveClass(/scroll-fade-h/);
-    const fadeRight = await wideLoc.evaluate((node) =>
-      Number.parseFloat(node.style.getPropertyValue('--scroll-fade-right').trim() || '0'),
-    );
-    expect(fadeRight, 'overflowing table sets a right horizontal scroll fade').toBeGreaterThan(0);
-    await wideLoc.focus();
-    await expect(wideLoc).toBeFocused();
+  test(`C46: at ${width}px a table whose columns cannot fit even wrapped scrolls inside its own surface, its labels on one line`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/app?scenario=chief-table-matrix');
+    const wide = page.getByTestId('home-c').getByTestId('md-table').first();
+    const seen = await readTable(wide);
+    expect(seen.overflow, 'C46: the eight-column table scrolls sideways').toBeGreaterThan(0);
+    expect(seen.pageOverflow, 'the page does not scroll sideways').toBeLessThanOrEqual(0);
+    expect(seen.midWord).toEqual([]);
+    for (const label of ['macmini-runner', 'fix/reply-table', 'claude-sonnet-5', '11-26 23:58:16']) {
+      expect(seen.cells.find((c) => c.text === label)?.lines, `C46: "${label}" stays on one line`).toBe(1);
+    }
+    await expect(wide).toHaveAttribute('tabindex', '0');
+    await expect(wide).toHaveAttribute('role', 'region');
+    await expect(wide).toHaveAttribute('aria-label', '可横向滚动的表格');
+    await expect(wide).toHaveClass(/scroll-fade-h/);
+    await expect
+      .poll(() => wide.evaluate((node) => Number.parseFloat(node.style.getPropertyValue('--scroll-fade-right') || '0')))
+      .toBeGreaterThan(0);
+    await wide.focus();
     await expect
       .poll(
         async () => {
           await page.keyboard.press('ArrowRight');
-          return wideLoc.evaluate((node) => {
+          return wide.evaluate((node) => {
             const last = node.querySelector('thead th:last-child')?.getBoundingClientRect();
-            return {
-              scrollLeft: node.scrollLeft,
-              lastVisible: last !== undefined && last.right <= node.getBoundingClientRect().right + 2,
-            };
+            return last !== undefined && last.right <= node.getBoundingClientRect().right + 2;
           });
         },
         { timeout: 5_000, intervals: [50] },
       )
-      .toMatchObject({ lastVisible: true });
-    const scrolledAfterKey = await wideLoc.evaluate((node) => node.scrollLeft);
-    expect(scrolledAfterKey, 'keyboard ArrowRight scrolls table').toBeGreaterThan(0);
-    for (const label of ['xiechimon', '欧阳小明', 'releasebot']) {
-      const cell = wide.cells.find((c) => c.text === label);
-      expect(cell?.lines, `short cell "${label}" stays on one line`).toBe(1);
-    }
-    const wideHeader = wide.cells.find((c) => c.text.startsWith('其他（'));
-    expect(wideHeader, 'wide header exists').toBeDefined();
-    if (!wideHeader) throw new Error('missing wide header');
-    expect(wideHeader.width, 'wide header caps around 16rem + padding').toBeLessThanOrEqual(286);
-    expect(wideHeader.lines, 'wide header wraps inside 16rem cell').toBeGreaterThanOrEqual(2);
-    expect(wideHeader.textSpill, 'wide header text stays inside cell bounds').toBeLessThanOrEqual(1);
-
-    await page.goto('/app?scenario=chief-medium-table');
-    const mediumTables = page.getByTestId('home-c').getByTestId('md-table');
-    await expect(mediumTables).toHaveCount(2);
-    const medium = await measureTable(mediumTables.nth(0));
-    expect(medium.spill).toBe(0);
-    expect(medium.pageOverflow).toBeLessThanOrEqual(0);
-    for (const label of [
-      '发送修复',
-      '11-26 23:58:16',
-      'macmini-runner',
-      'fix/reply-table',
-      'passed on retry',
-      'claude-sonnet-5',
-    ]) {
-      const cell = medium.cells.find((c) => c.text === label);
-      expect(cell?.lines, `medium table cell "${label}" stays on one line`).toBe(1);
-    }
-    const shortLoc = mediumTables.nth(1);
-    const shortTable = await measureTable(shortLoc);
-    expect(shortTable.spill).toBe(0);
-    expect(shortTable.pageOverflow).toBeLessThanOrEqual(0);
-    if (width === 1440) {
-      expect(shortTable.overflows, 'short table fits at 1440px without scrolling').toBe(false);
-      await expect(shortLoc).not.toHaveAttribute('tabindex');
-      await expect(shortLoc).not.toHaveAttribute('role');
-      await expect(shortLoc).not.toHaveAttribute('aria-label');
-
-      await shortLoc.evaluate((node) => {
-        const border = node.offsetWidth - node.clientWidth;
-        node.style.maxWidth = `${node.scrollWidth - 1 + border}px`;
-      });
-      await expect(shortLoc).toHaveAttribute('tabindex', '0');
-      await expect(shortLoc).toHaveAttribute('role', 'region');
-      await expect(shortLoc).toHaveAttribute('aria-label', '可横向滚动的表格');
-      const onePxOverflow = await shortLoc.evaluate((node) => node.scrollWidth - node.clientWidth);
-      expect(onePxOverflow, 'short table overflow is exactly 1 CSS px').toBe(1);
-
-      await shortLoc.evaluate((node) => {
-        node.style.maxWidth = '';
-      });
-      await expect(shortLoc).not.toHaveAttribute('tabindex');
-      await expect(shortLoc).not.toHaveAttribute('role');
-      await expect(shortLoc).not.toHaveAttribute('aria-label');
-
-      await page.setViewportSize({ width: 240, height: 900 });
-      await expect(shortLoc).toHaveAttribute('tabindex', '0');
-      await expect(shortLoc).toHaveAttribute('role', 'region');
-      await expect(shortLoc).toHaveAttribute('aria-label', '可横向滚动的表格');
-      await shortLoc.focus();
-      await expect(shortLoc).toBeFocused();
-      await expect
-        .poll(
-          async () => {
-            await page.keyboard.press('ArrowRight');
-            return shortLoc.evaluate((node) => {
-              const last = node.querySelector('thead th:last-child')?.getBoundingClientRect();
-              return {
-                scrolled: node.scrollLeft > 0,
-                lastVisible: last !== undefined && last.right <= node.getBoundingClientRect().right + 2,
-              };
-            });
-          },
-          { timeout: 5_000, intervals: [50] },
-        )
-        .toEqual({ scrolled: true, lastVisible: true });
-
-      await page.setViewportSize({ width, height: 900 });
-      await expect(shortLoc).not.toHaveAttribute('tabindex');
-      await expect(shortLoc).not.toHaveAttribute('role');
-      await expect(shortLoc).not.toHaveAttribute('aria-label');
-    }
-
-    await page.goto('/app?scenario=chief-prose-table');
-    const proseTables = page.getByTestId('home-c').getByTestId('md-table');
-    await expect(proseTables).toHaveCount(2);
-    const prose = await measureTable(proseTables.nth(0));
-    expect(prose.spill).toBe(0);
-    expect(prose.pageOverflow).toBeLessThanOrEqual(0);
-    for (const label of ['重试预算', '发送修复', '进行中', '已完成', 'mini']) {
-      const cell = prose.cells.find((c) => c.text === label);
-      expect(cell?.lines, `prose sibling short cell "${label}" stays on one line`).toBe(1);
-    }
-    const longPaths = await measureTable(proseTables.nth(1));
-    expect(longPaths.spill).toBe(0);
-    expect(longPaths.pageOverflow).toBeLessThanOrEqual(0);
-    for (const cell of longPaths.cells) {
-      expect(cell.width, `long path/url cell "${cell.text}" caps around 16rem`).toBeLessThanOrEqual(286);
-      expect(cell.textSpill, `long path/url cell "${cell.text}" stays inside cell bounds`).toBeLessThanOrEqual(1);
-    }
-    const urlCell = longPaths.cells.find((c) => c.text.startsWith('example.com/'));
-    expect(urlCell?.text.length, 'C55: a bare link cell shows a short host/…/last label').toBeLessThanOrEqual(40);
-    for (const prefix of ['pnpm ', 'apps/web/src/']) {
-      const wrappedCell = longPaths.cells.find((c) => c.text.startsWith(prefix));
-      expect(wrappedCell, `long token cell "${prefix}" exists`).toBeDefined();
-      if (!wrappedCell) throw new Error(`missing long token cell ${prefix}`);
-      expect(wrappedCell.lines, `long token "${prefix}" wraps onto >=2 lines`).toBeGreaterThanOrEqual(2);
-      expect(wrappedCell.textSpill, `long token "${prefix}" stays inside cell bounds`).toBeLessThanOrEqual(1);
-    }
-
-    await page.goto('/app?scenario=chief-table-matrix');
-    const matrix = page.getByTestId('home-c').getByTestId('md-table');
-    await expect(matrix).toHaveCount(3);
-
-    const cjkMidWide = await measureTable(matrix.nth(0));
-    expect(cjkMidWide.spill).toBe(0);
-    expect(cjkMidWide.overflows).toBe(true);
-    expect(cjkMidWide.pageOverflow).toBeLessThanOrEqual(0);
-    for (const label of ['macmini-runner', 'fix/reply-table', 'claude-sonnet-5', '11-26 23:58:16']) {
-      const cell = cjkMidWide.cells.find((c) => c.text === label);
-      expect(cell?.lines, `cjkMidWide short cell "${label}" stays on one line`).toBe(1);
-    }
-    const cjkNote = cjkMidWide.cells.find((c) => c.text.includes('压测显示跨区链路超时最多'));
-    expect(cjkNote, 'cjkMidWide prose cell exists').toBeDefined();
-    if (!cjkNote) throw new Error('missing cjkNote cell');
-    expect(cjkNote.width, 'cjkMidWide prose cell is not crushed vertically').toBeGreaterThanOrEqual(160);
-    expect(cjkNote.width).toBeLessThanOrEqual(286);
-    expect(cjkNote.textSpill).toBeLessThanOrEqual(1);
-
-    const manyProseCjk = await measureTable(matrix.nth(1));
-    expect(manyProseCjk.spill).toBe(0);
-    expect(manyProseCjk.overflows).toBe(true);
-    expect(manyProseCjk.pageOverflow).toBeLessThanOrEqual(0);
-    for (const cell of manyProseCjk.cells.filter((c) => c.text.length >= 12)) {
-      expect(cell.width, `manyProseCjk cell "${cell.text}" stays readable >= 140px`).toBeGreaterThanOrEqual(140);
-      expect(cell.width).toBeLessThanOrEqual(286);
-    }
-
-    const manyProseEn = await measureTable(matrix.nth(2));
-    expect(manyProseEn.spill).toBe(0);
-    expect(manyProseEn.overflows).toBe(true);
-    expect(manyProseEn.pageOverflow).toBeLessThanOrEqual(0);
-    for (const cell of manyProseEn.cells.filter((c) => c.text.length >= 18)) {
-      expect(cell.width, `manyProseEn cell "${cell.text}" stays readable >= 140px`).toBeGreaterThanOrEqual(140);
-      expect(cell.width).toBeLessThanOrEqual(286);
-    }
+      .toBe(true);
   });
 }
+
+test('C46: at 1440px a six-column table of short labels wraps them at spaces and hyphens instead of scrolling, and a table that stops fitting turns into a scroll region and back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/app?scenario=chief-medium-table');
+  const tables = page.getByTestId('home-c').getByTestId('md-table');
+  await expect(tables).toHaveCount(2);
+  await expectFits(tables.nth(0), 'the six-column table');
+  const build = tables.nth(1);
+  await expectFits(build, 'the build table');
+  await page.setViewportSize({ width: 240, height: 900 });
+  await expect(build).toHaveAttribute('tabindex', '0');
+  await expect(build).toHaveAttribute('role', 'region');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(build).not.toHaveAttribute('tabindex');
+  await expect(build).not.toHaveAttribute('role');
+
+  await page.goto('/app?scenario=chief-table-matrix');
+  const matrix = page.getByTestId('home-c').getByTestId('md-table');
+  await expectFits(matrix.nth(1), 'the four-column CJK prose table');
+  await expectFits(matrix.nth(2), 'the four-column English prose table');
+});
+
+for (const width of [1440, 390]) {
+  test(`C46: at ${width}px a prose table and a table of long paths, commands and links fit the reply`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/app?scenario=chief-prose-table');
+    const tables = page.getByTestId('home-c').getByTestId('md-table');
+    await expect(tables).toHaveCount(2);
+    const prose = await expectFits(tables.nth(0), 'the prose table');
+    for (const label of ['重试预算', '发送修复', '进行中', '已完成', 'mini']) {
+      expect(prose.cells.find((c) => c.text === label)?.lines, `C46: "${label}" stays on one line`).toBe(1);
+    }
+    const paths = await expectFits(tables.nth(1), 'the path table');
+    const url = paths.cells.find((c) => c.text.startsWith('example.com/'));
+    expect(url?.text.length, 'C55: a bare link cell shows a short host/…/last label').toBeLessThanOrEqual(40);
+  });
+}
+
+test('C46: in the task drawer a 机器 | 文件内容 | 所在目录 reply table fits the reply column', async ({
+  page,
+}) => {
+  const at = Date.now() - 60_000;
+  const record = (globalSeq: number, kind: string, payload: unknown) => ({
+    sessionId: TASK.latestBuildId,
+    runEpoch: 1,
+    oarSeq: globalSeq,
+    globalSeq,
+    at: at + globalSeq,
+    kind,
+    payload,
+  });
+  const records = [
+    record(1, 'user', { event: 'user_message', input: '两台机器各建一个 hello.txt' }),
+    record(2, 'assistant', { text: CHIEF_MACHINE_TABLE_REPLY, messageId: 'm-2' }),
+  ];
+  await mockLive(page, { threads: [THREAD], messages: [], todos: [TASK] }, (path, _route, json) =>
+    path === `/api/oar/sessions/${TASK.latestBuildId}/records`
+      ? json({ sessionId: TASK.latestBuildId, records, checkpoint: null, latestGlobalSeq: 2, nextBeforeSeq: null })
+      : undefined,
+  );
+  await page.goto(`/app?pane=tasks&task=${TASK.id}`);
+  const drawer = page.locator('aside.side-panel');
+  const table = drawer.getByTestId('md-table');
+  await expect(table).toHaveCount(1);
+  await table.scrollIntoViewIfNeeded();
+  for (const scheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const frame = await drawer.boundingBox();
+    if (frame !== null) await evidenceShot(page, `c46-task-drawer-table-${scheme}.png`, frame);
+  }
+  await expectFits(table, 'the drawer table');
+});
 
 test('consecutive assistant replies separated by thinking or tool calls cluster at 2px like user bubbles, while user-to-assistant stays 24px', async ({
   page,
