@@ -16,9 +16,9 @@ describe('remote-access-page clarity', () => {
       createElement(I18nProvider, {
         initialLocale: 'zh',
         children: createElement(RemoteRoutesSection, {
-          routes: [
-            { kind: 'lan', url: 'http://10.140.0.3:8787' },
-            { kind: 'tailnet', url: 'http://100.106.216.59:8787' },
+          addresses: [
+            { source: 'lan', origin: 'http://10.140.0.3:8787' },
+            { source: 'tailnet', origin: 'http://100.106.216.59:8787' },
           ],
         }),
       }),

@@ -37,7 +37,7 @@ export function MachineAuthorizePage() {
   const [code, setCode] = useState<string | null>(null);
   const [polled, setPolled] = useState(false);
   const [pollFailed, setPollFailed] = useState(false);
-  const { access, failed: accessFailed } = useRunnerServerAccess(phase === 'idle');
+  const { access, failed: accessFailed, hostAddress } = useRunnerServerAccess(phase === 'idle');
   const stopped = useRef(false);
   useEffect(() => {
     stopped.current = false;
@@ -91,7 +91,11 @@ export function MachineAuthorizePage() {
     }
   };
 
-  const { serverUrl, usingFallbackOrigin } = resolveRunnerServerUrl(access, accessFailed);
+  const { serverUrl, usingFallbackOrigin } = resolveRunnerServerUrl(
+    access,
+    accessFailed,
+    hostAddress,
+  );
   const backSearch = new URLSearchParams(search);
   backSearch.delete('enroll');
   const waiting = phase === 'pending' || phase === 'authorizing';
@@ -114,7 +118,7 @@ export function MachineAuthorizePage() {
                 <CopyCommand command={INSTALL_COMMAND} />
                 <CopyCommand command={startCommand(serverUrl)} />
                 <ApproveByCode teamId={teamId} />
-                {usingFallbackOrigin && (
+                {usingFallbackOrigin && serverUrl === window.location.origin && (
                   <p className="m-0 text-ui text-content-secondary">
                     {t('正使用当前页面地址注册；如需跨网络访问，可在设置中配置 Tailscale。')}
                   </p>

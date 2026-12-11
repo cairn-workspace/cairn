@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router';
 import {
   useApproveMachineEnrollment,
   useEnableTailscaleAccess,
+  useRemoteRoutes,
   useTailnetDiscovery,
   useTailscaleAccess,
 } from '../api/hooks.js';
@@ -17,6 +18,7 @@ import { Separator } from '../components/ui/separator.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
+import { hostAddresses } from '../lib/pairing-origin.js';
 import { useTailnetRunnerWizardView } from './tailnet-runner-wizard.js';
 
 const CMD_CLS =
@@ -43,22 +45,25 @@ export function startCommand(serverOrigin: string): string {
   return `${PUBLISHED_PACKAGES.cli.command} start --server ${serverOrigin}`;
 }
 
+// `hostAddress` is undefined while the host's addresses are still loading.
 export function resolveRunnerServerUrl(
   access: TailscaleAccess | undefined,
   failed: boolean,
+  hostAddress: string | null | undefined,
 ): { serverUrl: string | null; usingFallbackOrigin: boolean } {
   if (access?.state === 'ready') {
     return { serverUrl: access.url, usingFallbackOrigin: false };
   }
   if (failed || access !== undefined) {
-    const origin =
-      typeof window !== 'undefined' && /^https?:\/\//.test(window.location?.origin ?? '')
-        ? window.location.origin
-        : null;
-    return { serverUrl: origin, usingFallbackOrigin: true };
+    return { serverUrl: hostAddress ?? null, usingFallbackOrigin: true };
   }
   return { serverUrl: null, usingFallbackOrigin: false };
 }
+
+const pageOrigin = () =>
+  typeof window !== 'undefined' && /^https?:\/\//.test(window.location?.origin ?? '')
+    ? window.location.origin
+    : null;
 
 export function CopyCommand({ command }: { command: string }) {
   const { t } = useI18n();
@@ -109,19 +114,30 @@ function fixtureAccess(search: string): TailscaleAccess {
   };
 }
 
+// The host address another computer's Runner connects to: the first of hostAddresses, as the pairing QR code picks
+// it, so an https address wins whenever one is known. Only when none is known does the page's own origin stand in.
 export function useRunnerServerAccess(enabled: boolean): {
   access: TailscaleAccess | undefined;
   failed: boolean;
   recheck: () => void;
+  hostAddress: string | null | undefined;
 } {
   const { search } = useLocation();
   const { live } = useLiveData();
   const query = useTailscaleAccess(live && enabled);
-  if (!live) return { access: fixtureAccess(search), failed: false, recheck: () => {} };
+  const routesQ = useRemoteRoutes(live && enabled);
+  const origin = pageOrigin();
+  const hostAddress =
+    live && routesQ.isPending
+      ? undefined
+      : (hostAddresses(routesQ.data?.routes ?? [], origin ?? '')[0]?.origin ?? origin);
+  if (!live)
+    return { access: fixtureAccess(search), failed: false, recheck: () => {}, hostAddress };
   return {
     access: query.data,
     failed: query.isError,
     recheck: () => void query.refetch(),
+    hostAddress,
   };
 }
 
@@ -301,7 +317,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
   const { search } = useLocation();
   const [mode, setMode] = useState<'desktop' | 'cli'>('desktop');
   const [manualMode, setManualMode] = useState(false);
-  const { access, failed, recheck } = useRunnerServerAccess(open !== false);
+  const { access, failed, recheck, hostAddress } = useRunnerServerAccess(open !== false);
   const { live } = useLiveData();
   const discovery = useTailnetDiscovery(
     live &&
@@ -311,7 +327,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
       access.state !== 'not-installed',
   );
   const enable = useEnableTailscaleAccess();
-  const { serverUrl, usingFallbackOrigin } = resolveRunnerServerUrl(access, failed);
+  const { serverUrl, usingFallbackOrigin } = resolveRunnerServerUrl(access, failed, hostAddress);
   const startCmd = serverUrl === null ? null : startCommand(serverUrl);
   const wizard = useTailnetRunnerWizardView({
     discovery: discovery.data,

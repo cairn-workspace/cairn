@@ -44,10 +44,10 @@ import type { TFunc } from '../i18n/translate.js';
 import { loadClerkScript } from '../lib/clerk-loader.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 import {
+  type HostAddress,
+  hostAddresses,
+  hostAddressLabel,
   isLoopbackOrigin,
-  type PairingCandidate,
-  pairingCandidateLabel,
-  pairingCandidates,
 } from '../lib/pairing-origin.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
@@ -69,11 +69,12 @@ export function formatDeviceActivity(device: PairedDevice, now: number, t: TFunc
   return t('添加于 {time}', { time: relativeTime(device.createdAt, now, t) || t('刚刚') });
 }
 
+// The host's addresses for another device, from hostAddresses: the same list the pairing QR code picks from.
 export function RemoteRoutesSection({
-  routes,
+  addresses,
   action,
 }: {
-  routes: readonly RemoteRoute[];
+  addresses: readonly HostAddress[];
   action?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -85,17 +86,17 @@ export function RemoteRoutesSection({
       className="mt-4"
     >
       <ResourceList className="mt-0">
-        {routes.map((route) => (
-          <ResourceRow key={route.url}>
+        {addresses.map((address) => (
+          <ResourceRow key={address.origin}>
             <RowText>
-              <RowTitle className="font-mono">{route.url}</RowTitle>
-              <RowDesc>{route.kind === 'tailnet' ? t('Tailscale') : t('局域网')}</RowDesc>
+              <RowTitle className="font-mono">{address.origin}</RowTitle>
+              <RowDesc>{hostAddressLabel(addresses, address, t)}</RowDesc>
             </RowText>
             <CopyIconButton
-              text={route.url}
+              text={address.origin}
               label={t('复制地址')}
               copiedLabel={t('已复制')}
-              testId={`copy-route-${route.kind}`}
+              testId={`copy-route-${address.source}`}
             />
           </ResourceRow>
         ))}
@@ -151,12 +152,12 @@ export function PairedDevicesSection({
 }
 
 function selectedCandidateLabel(
-  candidates: PairingCandidate[],
+  candidates: HostAddress[],
   origin: string,
   t: (key: string) => string,
 ): string {
   const found = candidates.find((candidate) => candidate.origin === origin);
-  return found === undefined ? origin : pairingCandidateLabel(candidates, found, t);
+  return found === undefined ? origin : hostAddressLabel(candidates, found, t);
 }
 
 export function buildRemotePairingLink(input: {
@@ -187,7 +188,7 @@ export function PairingDialog({
   onClose,
 }: {
   pairing: PairingCodeResponse;
-  candidates: PairingCandidate[];
+  candidates: HostAddress[];
   environmentId: string;
   signalUrl?: string | null;
   signalToken?: string | null;
@@ -248,7 +249,7 @@ export function PairingDialog({
             <SelectContent>
               {candidates.map((candidate) => (
                 <SelectItem key={candidate.origin} value={candidate.origin}>
-                  {pairingCandidateLabel(candidates, candidate, t)}
+                  {hostAddressLabel(candidates, candidate, t)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -321,7 +322,7 @@ export function resolveRemoteAccessState(input: {
   origin: string;
 }) {
   const routes = input.routesData?.routes ?? [];
-  const candidates = input.routesData === undefined ? [] : pairingCandidates(routes, input.origin);
+  const candidates = input.routesData === undefined ? [] : hostAddresses(routes, input.origin);
   const pairingBlocked = input.live && input.routesData !== undefined && candidates.length === 0;
   return {
     routes,
@@ -347,7 +348,7 @@ export function RemoteAccessPage() {
   const routesSnapshotRef = useRef(routesQ.data?.routes ?? []);
   routesSnapshotRef.current = routesQ.data?.routes ?? [];
   const routesFailed = live && routesQ.isError && routesQ.data === undefined;
-  const { routes, candidates, pairingBlocked } = resolveRemoteAccessState({
+  const { candidates, pairingBlocked } = resolveRemoteAccessState({
     live,
     routesData: routesQ.data,
     origin: window.location.origin,
@@ -401,7 +402,7 @@ export function RemoteAccessPage() {
     </Button>
   ) : null;
   const routesLoaded = !live || routesQ.data !== undefined;
-  const pairInRoutes = routesLoaded && !pairingBlocked && routes.length > 0;
+  const pairInRoutes = routesLoaded && !pairingBlocked && candidates.length > 0;
 
   return (
     <PageShell route={REMOTE_ACCESS_ROUTE} fixture={fixture} selected="none" title={t('远程访问')}>
@@ -476,7 +477,7 @@ export function RemoteAccessPage() {
             {t('暂无已配对的设备')}
           </Empty>
         )
-      ) : routes.length === 0 ? (
+      ) : candidates.length === 0 ? (
         <EmptyState
           testId="remote-routes-empty"
           className="mt-6"
@@ -484,7 +485,10 @@ export function RemoteAccessPage() {
           title={t('手机尚无法连接这台电脑')}
         />
       ) : (
-        <RemoteRoutesSection routes={routes} action={pairInRoutes ? pairButton : undefined} />
+        <RemoteRoutesSection
+          addresses={candidates}
+          action={pairInRoutes ? pairButton : undefined}
+        />
       )}
       {grants.length > 0 && (
         <ResourceList>
