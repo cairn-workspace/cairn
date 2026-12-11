@@ -187,7 +187,7 @@ export function MachineRowView({
       data-machine-id={machine.id}
       data-kind={machine.kind ?? 'remote'}
       className={cn(
-        'flex min-w-0 flex-col border-b border-border last:border-b-0',
+        'flex min-w-0 flex-col',
         highlighted && 'bg-(--menu-hover)/60 ring-2 ring-inset ring-(--focus-ring)',
       )}
     >

@@ -111,11 +111,11 @@ export function ProviderModelChips({
           }
         />
         <PopoverContent align="start" className="w-88 gap-0 p-0">
-          <div className="border-b border-border p-1.5">
+          <div className="p-1 pb-0">
             <Input
               autoFocus
               aria-label={t('搜索模型或输入 ID')}
-              className="h-8 border-0 bg-transparent text-ui shadow-none outline-hidden focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+              className="h-7.5 rounded-(--radius-button) border-0 bg-search-field px-3 text-ui shadow-none outline-hidden focus-visible:border-transparent focus-visible:ring-0 dark:bg-search-field"
               value={query}
               placeholder={t('搜索模型或输入 ID')}
               onChange={(event) => setQuery(event.target.value)}

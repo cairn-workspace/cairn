@@ -45,6 +45,7 @@
   --color-menu-hover: var(--menu-hover);
   --color-tonal: var(--tonal);
   --color-search-field: var(--search-field);
+  --color-group: var(--group);
   --color-tooltip: var(--tooltip);
   --color-pebble-waiting: var(--pebble-waiting);
   --color-danger-line: var(--danger-line);
@@ -371,6 +372,9 @@
   /* Rex's search and filter field: a tinted capsule with no edge (palette field #484b53, S8 N1 dE00 2.48); ink-2 at 12%
      keeps the ink-2 placeholder at 4.57:1 on it (N4). */
   --search-field: rgb(183 187 192 / 0.12);
+  /* Rex's grouped settings box: the sheet one small step lighter, no edge and no rule between its rows (Settings window
+     35: group #10141a on #090d13, a 3% white step). */
+  --group: rgb(255 255 255 / 0.03);
   /* Rex's tooltip is its popover material in dark (#353940 measured, dE00 1.83 to --popover). */
   --tooltip: var(--popover);
   --tonal-hover: rgb(255 255 255 / 0.02);
@@ -512,7 +516,8 @@
   --tint-fail: #fee9e7;
   --tint-fail-soft: #fff3f2;
   --tint-fail-ink: var(--destructive);
-  --switch-on: var(--primary);
+  /* Rex Settings 35 switch track, measured #005eee: a step deeper than the accent fill. */
+  --switch-on: #005eee;
   --avatar-tint: 15%;
   --avatar-ink: 70%;
   --bubble-fill: #eeeeee;
@@ -536,6 +541,9 @@
   /* Rex's search and filter field: #e9e9ec on the palette, a tinted capsule with no edge; a blue-cast ink at 10% lands on
      it exactly over the white popover (S8 N1). */
   --search-field: rgb(31 35 60 / 0.1);
+  /* Rex's grouped settings box: the sheet one small step darker, no edge and no rule between its rows (Settings window
+     35: group #f2f2f2 on #f9f9f9, a 3% ink step). */
+  --group: rgb(0 0 0 / 0.03);
   /* Rex's light tooltip is a grey material a step below the window (#f2f2f3 measured), not the white popover. */
   --tooltip: #f2f2f3;
   --tonal-hover: rgb(0 0 0 / 0.04);

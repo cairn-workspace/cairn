@@ -1,6 +1,6 @@
 import type { ProviderRecord, RoutingRuleRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { Check } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
 import { type CSSProperties, useEffect, useState } from 'react';
 import {
   useApiMutations,
@@ -211,7 +211,7 @@ function ModelsBody({
   return (
     <>
       {onContinue !== undefined && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <span className="text-ui text-content-secondary">
             {t('已接入模型来源，可继续添加或返回确认')}
           </span>
@@ -227,7 +227,7 @@ function ModelsBody({
         </div>
       )}
       {hasProvider && setup.providers.length > 0 && (
-        <SettingsCard className="mb-4 divide-y divide-border-subtle">
+        <SettingsCard className="mb-4">
           {setup.providers.map((record) => (
             <div key={record.id} className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
@@ -396,7 +396,7 @@ function ConfirmBody({
   return (
     <>
       <h3 className="mx-0 mt-2 mb-1.5 text-ui font-normal text-content-secondary">{t('模型')}</h3>
-      <ul className="m-0 list-none divide-y divide-border-subtle border-y border-border p-0">
+      <ul className="m-0 list-none rounded-(--radius-card) bg-group px-4 py-0">
         <li
           data-testid="first-run-pick-coordinator"
           className="flex min-h-13 flex-wrap items-center gap-x-4 py-2"
@@ -449,6 +449,7 @@ function ConfirmBody({
         >
           {(checking || patchRule.isPending) && <RingSpinner data-icon="inline-start" />}
           {checking ? t('正在试模型…') : patchRule.isPending ? t('保存中…') : t('确认并开始对话')}
+          {!checking && !patchRule.isPending && <ArrowRight aria-hidden data-icon="inline-end" />}
         </Button>
         <Button
           data-testid="first-run-back-models"
@@ -518,6 +519,7 @@ function MacBody({ mac }: { mac: MacPermissionsStep }) {
             onClick={mac.finish}
           >
             {t('继续')}
+            <ArrowRight aria-hidden data-icon="inline-end" />
           </Button>
         ) : (
           <Button
@@ -725,13 +727,13 @@ export function FirstRunSetup({
   return (
     <main
       data-testid="first-run-setup"
-      className="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-y-auto bg-background text-foreground lg:flex-row lg:overflow-hidden"
+      className="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-y-auto bg-background text-foreground lg:flex-row lg:overflow-hidden lg:bg-canvas"
     >
       <div aria-hidden="true" className="first-run-drag absolute inset-x-0 top-0 h-10" />
       <div className="absolute top-12 right-8 z-1 max-lg:hidden">
         <LanguageSwitch />
       </div>
-      <aside className="relative flex flex-none flex-col px-5 pt-[calc(env(safe-area-inset-top)+3rem)] lg:max-w-150 lg:basis-2/5 lg:overflow-hidden lg:border-r lg:border-border lg:bg-(--surface-1) lg:px-18 lg:pt-12 lg:pb-10">
+      <aside className="relative flex flex-none flex-col px-5 pt-[calc(env(safe-area-inset-top)+3rem)] lg:max-w-150 lg:basis-2/5 lg:overflow-hidden lg:px-18 lg:pt-12 lg:pb-10">
         <div className="relative flex h-8 items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <BrandGlyph className="size-5" />
@@ -795,7 +797,10 @@ export function FirstRunSetup({
           </div>
         )}
       </aside>
-      <div className="flex flex-1 flex-col px-5 pt-8 pb-[calc(env(safe-area-inset-bottom)+2rem)] lg:items-center lg:overflow-y-auto lg:px-16 lg:pt-28 lg:pb-15">
+      <div
+        data-testid="first-run-sheet"
+        className="flex flex-1 flex-col px-5 pt-8 pb-[calc(env(safe-area-inset-bottom)+2rem)] lg:my-(--sheet-inset) lg:mr-(--sheet-inset) lg:items-center lg:overflow-y-auto lg:rounded-(--radius-sheet) lg:bg-background lg:px-16 lg:pt-28 lg:pb-15 lg:shadow-(--sheet-edge)"
+      >
         <section
           key={open}
           aria-label={stepTitle(open, t)}

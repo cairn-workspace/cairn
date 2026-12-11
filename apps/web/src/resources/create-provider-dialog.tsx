@@ -13,6 +13,7 @@ import {
   type ProviderFailure,
   type ProviderModel,
 } from '@cairn/shared';
+import { cn } from 'cn';
 import { ArrowLeft, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { AntigravityMark, ClaudeMark, DevinMark } from '../components/brand-marks.js';
@@ -25,7 +26,12 @@ import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_TITLE_CLS, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field, FieldError, FieldTitle } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.js';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  SEARCH_CAPSULE_CLS,
+} from '../components/ui/input-group.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import {
   Select,
@@ -478,7 +484,7 @@ export function CreateProviderDialog({
     view === 'picker' ? (
       <div className="flex flex-col gap-3">
         {lead}
-        <InputGroup className="h-8.5 rounded-md border-border bg-card shadow-xs">
+        <InputGroup className={cn(SEARCH_CAPSULE_CLS, 'h-8 pointer-coarse:h-11')}>
           <InputGroupAddon>
             <Search />
           </InputGroupAddon>

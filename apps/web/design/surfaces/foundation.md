@@ -42,7 +42,7 @@ Shared visual, copy and accessibility rows; they load for every path under `apps
 | V22 | Sentence case and normal tracking: no uppercase labels; `letter-spacing` normal on every text node. | H |
 | V23 | No weight of 800 or more and no italic in chrome; emphasis is weight or ink step; bold (`strong`, `b`) is 600. | M `test/design-vocabulary-rules.test.ts` |
 | V27 | Every count, time and figure renders in tabular figures; the body sets `tabular-nums` so text inherits them. | M `test/design-vocabulary-rules.test.ts` |
-| V28 | Layers separate by surface lightness, not stroke: window `canvas` < sheet `background` < `popover` in light, and in dark the window chrome is lighter than the sheets with `popover` lightest; a sheet's edge is `--sheet-edge`, a menu's `--popover-edge`, the selection capsule's `--select-edge`; an outlined group fills with `card` in dark. | H |
+| V28 | Layers separate by surface lightness, not stroke: window `canvas` < sheet `background` < `popover` in light, and in dark the window chrome is lighter than the sheets with `popover` lightest; a sheet's edge is `--sheet-edge`, a menu's `--popover-edge`, the selection capsule's `--select-edge`; a grouped box (settings group, routing node) is the `group` tint, a 3% ink step, never a stroke. | H |
 | V29 | A status glyph sits on the optical centre of its box. | H |
 | V30 | A row of controls or fields fills its card: no blank region of 40% of a row's width at one side while a sibling spans full width; one-line sentences exempt. | H |
 | T1 | One language per screen: UI strings go through `t()`, no English inside Chinese labels; use the `CONTEXT.md` glossary term for thread, task and agent. | M `test/i18n-coverage.test.ts` |

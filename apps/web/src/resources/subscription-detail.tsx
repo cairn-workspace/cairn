@@ -901,7 +901,7 @@ export function SubscriptionDetail({
               : t('尚未勾选模型。从上游获取模型清单后勾选。')}
           </p>
         ) : (
-          <div className="divide-y divide-border-subtle border-t border-border">
+          <div>
             {models.map((model) => (
               <ModelChip
                 key={model.id}

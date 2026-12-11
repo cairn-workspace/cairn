@@ -143,11 +143,8 @@ export function ConnectAppsView({
         </button>
       </div>
 
-      <div className="relative flex h-9 items-center rounded-full bg-secondary px-3.5">
-        <Search
-          aria-hidden
-          className="pointer-events-none mr-2 size-4 flex-none text-content-secondary"
-        />
+      <div className="relative flex h-8 items-center rounded-(--radius-button) bg-search-field px-3 pointer-coarse:h-11">
+        <Search aria-hidden className="pointer-events-none mr-2 size-4 flex-none text-foreground" />
         <Input
           type="search"
           value={query}

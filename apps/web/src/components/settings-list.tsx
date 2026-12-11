@@ -7,12 +7,12 @@ import { Button } from './ui/button.js';
 import { Card } from './ui/card.js';
 import { DIALOG_BUTTON } from './ui/dialog-shell.js';
 import { SelectTrigger } from './ui/select.js';
-import { Separator } from './ui/separator.js';
 
 export const CARD_RADIUS_CLS = 'rounded-(--radius-card)';
 
+// Rex's grouped settings box: the sheet tinted one small step (--group), no edge, no rule between rows (V4, plan D3).
 const SETTINGS_CARD_CLS = cn(
-  'settings-card gap-0 overflow-visible py-0 ring-border',
+  'settings-card gap-0 overflow-visible bg-group py-0 ring-0',
   CARD_RADIUS_CLS,
 );
 
@@ -91,7 +91,7 @@ export function SettingsRows({ children }: { children: ReactNode }) {
 export const SETTINGS_VALUE_COL_CLS = '@xl:w-56 @xl:flex-none justify-end';
 
 const SETTINGS_FLAT_CLS =
-  'rounded-none bg-transparent shadow-none ring-0 [&>[data-slot=separator]]:border-b-0 [&>[data-slot=separator]+*]:border-t-0 [&_.settings-row]:px-0 [&_.settings-flat-block]:px-0';
+  'rounded-none bg-transparent shadow-none ring-0 [&_.settings-row]:px-0 [&_.settings-flat-block]:px-0';
 
 export function SettingsFlat({ children }: { children: ReactNode }) {
   return <SettingsFlatContext.Provider value>{children}</SettingsFlatContext.Provider>;
@@ -102,10 +102,7 @@ export function SettingsCard({ className, children }: { className?: string; chil
   const rows = useContext(SettingsRowsContext);
   if (rows) return <div className={cn(SETTINGS_ROWS_CLS, className)}>{children}</div>;
   return (
-    <Card className={cn(SETTINGS_CARD_CLS, flat && SETTINGS_FLAT_CLS, className)}>
-      {flat && <Separator className="col-span-full" />}
-      {children}
-    </Card>
+    <Card className={cn(SETTINGS_CARD_CLS, flat && SETTINGS_FLAT_CLS, className)}>{children}</Card>
   );
 }
 
@@ -123,12 +120,12 @@ export function SettingsPanel({
       <div
         data-testid="settings-panel"
         className={cn(
-          '@container flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card ring-1 ring-border',
+          '@container flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-group',
           className,
         )}
       >
         {header != null && (
-          <div className="flex min-h-11 flex-none items-center justify-between gap-3 border-b border-border px-4">
+          <div className="flex min-h-11 flex-none items-center justify-between gap-3 px-4">
             {header}
           </div>
         )}

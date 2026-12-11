@@ -350,10 +350,7 @@ export function BackupSettingsSection() {
 
       {historyOpen && snapshots.length > 0 && (
         <SettingsCard>
-          <div
-            className="flex flex-col divide-y divide-border-subtle px-4 py-1"
-            data-testid="backup-history-list"
-          >
+          <div className="flex flex-col px-4 py-1" data-testid="backup-history-list">
             {snapshots.map((snapshot) => (
               <div
                 key={snapshot.id}

@@ -63,10 +63,7 @@ function ProviderRow({
   const verdict = verdictOf(record, checks.checks);
   const total = record.models.length;
   return (
-    <li
-      data-testid={`provider-check-${record.providerId}`}
-      className="flex flex-col gap-1 border-b border-border py-3"
-    >
+    <li data-testid={`provider-check-${record.providerId}`} className="flex flex-col gap-1 py-3">
       <div className="flex min-h-6 items-center gap-2">
         <span className="font-title text-foreground">{record.label}</span>
         <span className="text-ui text-content-secondary">{t('{n} 个模型', { n: total })}</span>

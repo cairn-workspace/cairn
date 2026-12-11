@@ -241,7 +241,7 @@ export function FrequentModelsCard({
                 });
                 onChange(reordered, 'reorder');
               }}
-              className="flex flex-col divide-y divide-border-subtle"
+              className="flex flex-col"
               renderItem={(model, bind) => {
                 const key = frequentKey(model);
                 return (

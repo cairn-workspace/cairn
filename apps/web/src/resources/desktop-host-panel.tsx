@@ -146,7 +146,7 @@ export function DesktopHostPanel() {
     >
       <div data-testid="desktop-host-panel" className="flex min-w-0 flex-col">
         {live && !serverVersion.isPending && (
-          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
             <span className="text-ui font-medium text-foreground">{t('当前主机版本')}</span>
             <span
               className="text-ui text-content-secondary tabular-nums"
@@ -161,7 +161,7 @@ export function DesktopHostPanel() {
           </div>
         )}
         {status.residentSupported && (
-          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-ui font-medium text-foreground">{t('本机常驻主机')}</span>
               <span className="text-ui text-content-secondary">
@@ -184,7 +184,7 @@ export function DesktopHostPanel() {
             <div
               key={conn.id}
               data-testid="desktop-host-row"
-              className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5 last:border-b-0"
+              className="flex items-center justify-between gap-3 px-4 py-2.5"
             >
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <div className="flex items-center gap-1.5 text-ui font-medium text-foreground">

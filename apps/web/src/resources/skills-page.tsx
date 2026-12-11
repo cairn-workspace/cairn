@@ -24,7 +24,12 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
 import { Empty } from '../components/ui/empty.js';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.js';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  SEARCH_CAPSULE_CLS,
+} from '../components/ui/input-group.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -184,7 +189,7 @@ export function SkillsPage() {
   const archivedSection =
     archivedRows.length === 0 ? null : (
       <div className="mt-4" data-testid="archived-skills-section">
-        <SettingsCard className="divide-y-0">
+        <SettingsCard>
           <Button
             variant="ghost"
             data-testid="archived-skills-toggle"
@@ -207,7 +212,7 @@ export function SkillsPage() {
             />
           </Button>
           <Disclosure open={archivedOpen}>
-            <div className="divide-y divide-border-subtle border-t border-border">
+            <div>
               {archivedRows.map((skill) => (
                 <ResourceRow key={skill.id} data-testid="archived-skill-row">
                   <RowText>
@@ -234,7 +239,7 @@ export function SkillsPage() {
   const computerSkillsSection =
     computerSkills.length === 0 ? null : (
       <div className="mt-4" data-testid="computer-skills-section">
-        <SettingsCard className="divide-y-0">
+        <SettingsCard>
           <Button
             variant="ghost"
             data-testid="computer-skills-toggle"
@@ -257,7 +262,7 @@ export function SkillsPage() {
             />
           </Button>
           <Disclosure open={hostOpen}>
-            <div className="divide-y divide-border-subtle border-t border-border">
+            <div>
               {computerSkills.map((skill) => (
                 <ResourceRow key={skill.name} onOpen={() => openSkill(skill.name)}>
                   <RowText>
@@ -321,7 +326,7 @@ export function SkillsPage() {
             data-testid="skills-toolbar"
             className={cn(RES_SEARCH_ROW_CLS, 'mt-2 flex-wrap items-center')}
           >
-            <InputGroup className="min-w-44 flex-1 pointer-coarse:h-11">
+            <InputGroup className={cn(SEARCH_CAPSULE_CLS, 'min-w-44 flex-1 pointer-coarse:h-11')}>
               <InputGroupAddon>
                 <Search className="size-5" />
               </InputGroupAddon>

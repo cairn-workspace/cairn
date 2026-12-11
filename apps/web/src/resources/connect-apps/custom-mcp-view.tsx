@@ -75,7 +75,7 @@ export function CustomMcpView({
 
       {customConnectors.length > 0 ? (
         <SettingsCard>
-          <div className="divide-y divide-border-subtle">
+          <div>
             {customConnectors.map((connector) => {
               const host = hostOf(connector.url ?? '');
               const meta =

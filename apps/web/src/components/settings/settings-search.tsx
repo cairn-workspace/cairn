@@ -131,9 +131,9 @@ export function SettingsSearch({
       <div
         ref={anchorRef}
         data-testid="settings-search"
-        className="flex h-7 items-center gap-2 pointer-coarse:h-11 rounded-(--radius-control) border border-border px-2.5 text-content-secondary transition-colors duration-(--dur-fast) focus-within:border-(--focus-field-border) hover:bg-sidebar-hover"
+        className="flex h-7 items-center gap-2 rounded-(--radius-button) bg-search-field pr-3 pl-2.5 text-content-secondary pointer-coarse:h-11 has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50"
       >
-        <Search aria-hidden className="size-5 flex-none" strokeWidth={1.75} />
+        <Search aria-hidden className="size-4 flex-none text-foreground" strokeWidth={1.75} />
         <Input
           ref={inputRef}
           role="combobox"
@@ -146,7 +146,7 @@ export function SettingsSearch({
           }
           autoComplete="off"
           className="h-full flex-auto -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui outline-hidden text-foreground shadow-none placeholder:text-content-secondary focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent"
-          placeholder={t('搜索')}
+          placeholder={t('搜索设置')}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -217,6 +217,8 @@ export function SettingsSearch({
                 role="option"
                 tabIndex={-1}
                 aria-selected={current?.key === line.result.key}
+                data-slot="search-row"
+                data-selected={current?.key === line.result.key ? '' : undefined}
                 data-settings-result={
                   line.result.Icon !== null ? line.result.section : line.result.key
                 }
@@ -226,7 +228,6 @@ export function SettingsSearch({
                 className={cn(
                   'h-auto w-full cursor-pointer items-start justify-start gap-3 rounded-(--radius-control) px-2.5 py-1.5 text-left text-ui font-normal',
                   line.result.Icon === null && 'pl-9',
-                  current?.key === line.result.key && 'bg-(--sidebar-active)',
                 )}
               >
                 {line.result.Icon !== null && (

@@ -169,6 +169,8 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     expect(designDoc.colors?.divider).toBe(borderSubtle);
     expect(designDoc.colors?.field).toBe(borderStrong);
     expect(designDoc.colors?.rule).toBeUndefined();
+    expect(cssVar(lightBlock, 'group')).toBe('rgb(0 0 0 / 0.03)');
+    expect(designDoc.colors?.group).toBe(cssVar(lightBlock, 'group'));
   });
 
   test('uses lifted carrying surfaces on form controls and markdown code blocks', () => {

@@ -17,7 +17,12 @@ import { AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '../components/ui/input-group.js';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  SEARCH_CAPSULE_CLS,
+} from '../components/ui/input-group.js';
 import { toastError } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -157,7 +162,9 @@ export function SecretsPage() {
         }
       >
         <div data-testid="secrets-toolbar" className="mt-2 flex flex-wrap items-center gap-2">
-          <InputGroup className="min-w-44 flex-1 pointer-coarse:h-11 sm:max-w-80">
+          <InputGroup
+            className={cn(SEARCH_CAPSULE_CLS, 'min-w-44 flex-1 pointer-coarse:h-11 sm:max-w-80')}
+          >
             <InputGroupAddon>
               <Search className="size-5" />
             </InputGroupAddon>

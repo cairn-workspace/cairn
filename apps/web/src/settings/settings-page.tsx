@@ -572,7 +572,7 @@ export function SettingsDialog({
         {tabs && (
           <header
             data-testid="settings-title"
-            className="desktop-titlebar-head flex h-11 flex-none items-center justify-between gap-2 border-b border-border pr-3 pl-4"
+            className="desktop-titlebar-head flex h-11 flex-none items-center justify-between gap-2 pr-3 pl-4"
           >
             <h1 className="m-0 text-title font-title text-foreground">{t('设置')}</h1>
             {closeButton}
@@ -733,10 +733,7 @@ export function SettingsDialog({
             {panelsBody}
           </div>
           {tabs && shown?.id === 'account' && (
-            <div
-              data-testid="settings-version-footer"
-              className="flex-none border-t border-border px-4 py-3 empty:hidden"
-            >
+            <div data-testid="settings-version-footer" className="flex-none px-4 py-3 empty:hidden">
               <SettingsVersionFooter />
             </div>
           )}

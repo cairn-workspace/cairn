@@ -795,13 +795,14 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   background-image: linear-gradient(var(--raised-press), var(--raised-press));
 }
 
-/* Rows (sidebar rows, drawer tabs, the drawer's task, list and runner rows): hover 8 %, pressed 13 %. The current row is
+/* Rows (sidebar rows, settings nav rows, drawer tabs, the drawer's task, list and runner rows): hover 8 %, pressed 13 %. The current row is
    the selection capsule; pressed, it takes the raised veil inside its own shape. A press inside the row (its menu button
    or checkbox) belongs to that button. A row whose hover face is drawn on its frame opts out with hover:bg-transparent. */
 @media (hover: hover) {
   :is(
     [data-slot="sidebar-project-row"],
     [data-slot="sidebar-nav-row"],
+    [data-slot="settings-nav-row"],
     [data-slot="task-row"],
     [data-slot="drawer-row"],
     [data-slot="memory-row"],
@@ -822,6 +823,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 :is(
   [data-slot="sidebar-project-row"],
   [data-slot="sidebar-nav-row"],
+  [data-slot="settings-nav-row"],
   [data-slot="task-row"],
   [data-slot="drawer-row"],
   [data-slot="memory-row"],
@@ -840,6 +842,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 :is(
   [data-slot="sidebar-project-row"],
   [data-slot="sidebar-nav-row"],
+  [data-slot="settings-nav-row"],
   [data-slot="task-row"],
   [data-slot="drawer-row"],
   [data-slot="memory-row"],

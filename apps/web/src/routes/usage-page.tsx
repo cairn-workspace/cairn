@@ -564,7 +564,7 @@ function Conversations({ rows }: { rows: ConversationUsageEntry[] }) {
         <div
           key={row.id}
           data-testid="usage-conversation"
-          className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 border-t border-border py-2.5"
+          className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 py-2.5"
         >
           <span className="min-w-0 truncate text-ui text-foreground">
             {row.title}

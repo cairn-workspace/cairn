@@ -604,7 +604,8 @@ describe('providers UI redesign invariants', () => {
     expect(graphHtml).toContain(
       'min-w-0 max-w-44 shrink-0 truncate max-sm:max-w-none max-sm:shrink',
     );
-    expect(graphHtml).toContain('h-8 items-center gap-2 rounded-lg');
+    expect(graphHtml).toContain('h-8 items-center gap-2 rounded-(--radius-control)');
+    expect(graphHtml).not.toMatch(/\bborder-border\b|data-slot="separator"/);
 
     const longProjectHtml = renderToStaticMarkup(
       createElement(I18nProvider, {

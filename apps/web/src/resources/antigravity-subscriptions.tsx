@@ -8,7 +8,6 @@ import {
   extractAntigravityAuthCode,
   validateAntigravityAuthUrl,
 } from '@cairn/shared';
-import { cn } from 'cn';
 import { useEffect, useRef, useState } from 'react';
 import type { CreateAntigravitySubscription } from '../api/antigravity-subscriptions.js';
 import {
@@ -986,16 +985,16 @@ export function AntigravityRemoteLogin({
               {t('查看并登录 ({n})', { n: targets.length })}
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80 gap-0 overflow-hidden p-0">
-              <div className="border-b border-border p-2.5">
+              <div className="p-1 pb-0">
                 <Input
                   aria-label={t('搜索执行机…')}
                   placeholder={t('搜索执行机…')}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  className={cn(FORM_CONTROL_CLS, 'w-full')}
+                  className="h-7.5 w-full rounded-(--radius-button) border-0 bg-search-field px-3 text-ui shadow-none focus-visible:border-transparent dark:bg-search-field"
                 />
               </div>
-              <div className="max-h-60 divide-y divide-border-subtle overflow-y-auto">
+              <div className="max-h-60 overflow-y-auto">
                 {filtered.length === 0 ? (
                   <p className="m-0 px-3 py-4 text-center text-ui text-content-secondary">
                     {t('没有匹配的执行机')}

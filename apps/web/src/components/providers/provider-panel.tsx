@@ -134,13 +134,13 @@ export function ProviderInstanceRow({
       data-dragging={dragging ? 'true' : undefined}
       aria-current={selected ? 'true' : undefined}
       className={cn(
-        'group/row relative flex min-h-16.5 items-center gap-3 px-3.5 py-1.5',
-        grip !== undefined && 'pl-1.5',
+        'group/row relative flex min-h-16 items-center gap-3 rounded-(--radius-control) px-2.5 py-1.5',
+        grip !== undefined && 'pl-0.5',
         dragging
           ? 'z-10 cursor-grabbing bg-popover shadow-(--e2)'
           : selected
-            ? 'bg-(--sidebar-active)'
-            : 'bg-card hover:bg-menu-hover',
+            ? 'bg-(--select-fill) shadow-(--select-edge)'
+            : 'hover:bg-sidebar-hover',
       )}
     >
       {grip}
@@ -516,7 +516,7 @@ function SortableRows({
       getName={(item) => item.name}
       onReorder={onReorder}
       onDragStartId={onSelect}
-      className="flex flex-col divide-y divide-border-subtle"
+      className="flex flex-col gap-0.5"
       renderItem={(item, bind) => (
         <ProviderInstanceRow
           item={item}
@@ -563,10 +563,7 @@ export function ProviderPanel({
   return (
     <SettingsPanel header={header}>
       <div className="flex min-w-0 flex-col @3xl:grid @3xl:grid-cols-[22rem_minmax(0,1fr)]">
-        <div
-          data-testid="provider-list"
-          className="flex flex-col divide-y divide-border-subtle border-b border-border @3xl:border-r @3xl:border-b-0"
-        >
+        <div data-testid="provider-list" className="flex flex-col p-1">
           {onReorder === undefined ? (
             items.map((item) => (
               <ProviderInstanceRow

@@ -59,7 +59,7 @@ const FROZEN_HEX: Record<'dark' | 'light', Record<string, string>> = {
     'text-secondary': '#5f6165',
     'text-faint': '#848589',
     'chat-link': '#0667d8',
-    'switch-on': '#0062f6',
+    'switch-on': '#005eee',
     'count-badge': '#0062f6',
     'card-button': '#9a6500',
     'accent-text': '#855700',

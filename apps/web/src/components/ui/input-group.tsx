@@ -6,6 +6,12 @@ import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Textarea } from '@/components/ui/textarea.js';
 
+// Rex's search and filter field (plan D4): a tinted capsule with no edge and the glyph in ink. Keyboard focus keeps the
+// accent ring around the capsule, as Rex's Settings search does (S0b 35-settings-focus-search-field). The height stays
+// with the caller (28px in a nav column, the toolbar's 32px beside buttons).
+export const SEARCH_CAPSULE_CLS =
+  'rounded-(--radius-button) border-0 bg-search-field pr-2 dark:bg-search-field [&_[data-slot=input-group-addon]]:text-foreground';
+
 function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div

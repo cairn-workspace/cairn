@@ -1,13 +1,13 @@
 ---
 colors:
-  canvas: '#f4f4f4'; sheet: '#fbfbfb'; card: '#ffffff'; popover: '#ffffff'; select: '#f5f6f7'; tile: '#f9f9f9'; hover: 'rgb(105 109 113 / 0.08)'; divider: 'rgb(0 0 0 / 0.07)'; line: 'rgb(0 0 0 / 0.12)'; field: '#8a8b8f'
+  canvas: '#f4f4f4'; sheet: '#fbfbfb'; card: '#ffffff'; popover: '#ffffff'; select: '#f5f6f7'; tile: '#f9f9f9'; group: 'rgb(0 0 0 / 0.03)'; hover: 'rgb(105 109 113 / 0.08)'; divider: 'rgb(0 0 0 / 0.07)'; line: 'rgb(0 0 0 / 0.12)'; field: '#8a8b8f'
   ink: '#1f2328'; ink-2: '#5f6165'; ink-3: '#848589'; icon: '#5f6165'; primary: '#0062f6'; on-primary: '#ffffff'; focus: '#0062f6'; link: '#0667d8'; danger: '#c41e2a'
   attention: '#9a6500'; attention-text: '#855700'; on-attention: '#ffffff'; attention-hover: '#f7ecd2'; count-badge: '#0062f6'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(0 0 0 / 0.08)'; menu-press: 'rgb(0 0 0 / 0.15)'; search-field: 'rgb(31 35 60 / 0.1)'; tooltip: '#f2f2f3'; backdrop: 'rgb(0 0 0 / 0.4)'
   running: '#116329'; running-text: '#116329'; running-bar: '#116329'; running-track: '#e5e5e5'; danger-line: '#d98c7d'; pebble-waiting: '#d49a1c'; pebble-review: '#5379a0'
   pebble-working: '#116329'; pebble-idle: '#848589'; pebble-resolved: '#c7c8cb'; tint-working: '#e6effc'; tint-working-soft: '#f2f7fd'; tint-working-ink: '#0667d8'
   tint-wait: '#f3e6c8'; tint-wait-soft: '#f8efdc'; tint-wait-ink: '#6e4900'; tint-quiet: '#ebebec'; tint-quiet-soft: '#ededed'; tint-quiet-ink: '#5f6165'; tint-fail: '#fee9e7'; tint-fail-soft: '#fff3f2'; tint-fail-ink: '#c41e2a'
 colors-dark:
-  canvas: '#292c2f'; sheet: '#12161c'; card: '#1e2023'; popover: '#373c41'; select: '#45494d'; tile: '#33363a'; hover: 'rgb(255 255 255 / 0.05)'; divider: 'rgb(255 255 255 / 0.06)'; line: 'rgb(255 255 255 / 0.1)'; field: '#84888d'
+  canvas: '#292c2f'; sheet: '#12161c'; card: '#1e2023'; popover: '#373c41'; select: '#45494d'; tile: '#33363a'; group: 'rgb(255 255 255 / 0.03)'; hover: 'rgb(255 255 255 / 0.05)'; divider: 'rgb(255 255 255 / 0.06)'; line: 'rgb(255 255 255 / 0.1)'; field: '#84888d'
   ink: '#e6edf3'; ink-2: '#b7bbc0'; ink-3: '#84888d'; icon: '#b7bbc0'; primary: '#1c63c7'; on-primary: '#ffffff'; focus: '#4cabff'; link: '#4cabff'; danger: '#ffa39c'
   attention: '#ebb550'; attention-text: '#ebb550'; on-attention: '#1a1404'; attention-hover: '#33290f'; count-badge: '#1c63c7'; count-badge-ink: '#ffffff'; menu-hover: 'rgb(255 255 255 / 0.08)'; menu-press: 'rgb(255 255 255 / 0.15)'; search-field: 'rgb(183 187 192 / 0.12)'; tooltip: '#373c41'; backdrop: 'rgb(0 0 0 / 0.5)'
   running: '#3fb950'; running-text: '#3fb950'; running-bar: '#3fb950'; running-track: '#2e3135'; danger-line: '#8c4a3e'; pebble-waiting: '#e0a838'; pebble-review: '#7fa3cc'
@@ -69,7 +69,7 @@ A row stays only while it changes output. Its check names the test that carries 
 | Anchored floating surface (dropdown / menu / popover) | `dropdown-menu.tsx` (menu family) / `popover.tsx` (panel family, cross-component anchoring via the Content's `anchor`) / `dialog.tsx` (centered modal family) | Do not build a homemade positioning shell |
 | Single-select dropdown (pick one value) | `components/ui/select.tsx` (registry compound family) | Do not use the native `<select>`, do not hand-write trigger-button + popup per surface |
 | Checkbox | `components/ui/checkbox.tsx` | Do not place a bare `<input type="checkbox">` |
-| Resting box (card / settings block) | `components/settings-list.tsx` (`SettingsCard` + `SettingsRow`; `CARD_RADIUS_CLS` for other card-like surfaces) | Do not start a new hand-written `.xxx-card` class — card skin is `bg-card` + `--radius-card` + `--e1` |
+| Resting box (card / settings block) | `components/settings-list.tsx` (`SettingsCard` + `SettingsRow`; `CARD_RADIUS_CLS` for other card-like surfaces) | Do not start a new hand-written `.xxx-card` class — a resting box is the `group` tint (`bg-group`, a 3% ink step on the sheet, as Rex Settings groups) + `--radius-card`, with no ring, no shadow and no lines between its rows |
 | Layout block (container wanting its own skin) | `components/ui/card.tsx` (layout shell; consumers override `ring-0` / `py-0` / radius) | Do not use it as a visual primitive; a real card is a per-face class family |
 | Avatar | `components/ui/seeded-avatar.tsx` (picture, else tinted initial, else fallback; sizes via `className="size-N"`) | Do not use `avatar.tsx` directly |
 | Form row composition | `components/ui/field.tsx` (`FieldGroup` + `Field` + `FieldLabel`) | Do not hand-arrange forms with `div` + `space-y-*` / `grid gap-*` |

@@ -11,7 +11,6 @@ import {
 } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { IconTooltip } from '../icon-tooltip.js';
-import { Separator } from '../ui/separator.js';
 
 export interface RoutingSource {
   id: string;
@@ -157,12 +156,11 @@ export function RoutingGraph({
             <div className="relative px-0.5 text-caption font-medium text-balance text-content-secondary max-sm:whitespace-nowrap">
               {group.label}
             </div>
-            <div className="overflow-hidden rounded-lg border border-border bg-card">
-              {group.nodes.map((node, index) => {
+            <div className="overflow-hidden rounded-(--radius-control) bg-group">
+              {group.nodes.map((node) => {
                 const key = sourceKey(group.label, node.id);
                 return (
                   <Fragment key={node.id}>
-                    {index > 0 && <Separator />}
                     <div
                       data-slot="routing-node"
                       data-routing-source={node.id}
@@ -213,8 +211,10 @@ export function RoutingGraph({
             data-wire-in={target.id}
             onPointerEnter={() => setHot(target.id)}
             className={cn(
-              'flex h-8 items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-ui whitespace-nowrap max-sm:h-8 max-sm:gap-1.5 max-sm:px-2 max-sm:text-caption',
-              target.unavailable === true && 'border-dashed text-content-secondary',
+              'flex h-8 items-center gap-2 rounded-(--radius-control) px-2.5 text-ui whitespace-nowrap max-sm:h-8 max-sm:gap-1.5 max-sm:px-2 max-sm:text-caption',
+              target.unavailable === true
+                ? 'border border-dashed border-border text-content-secondary'
+                : 'bg-group',
               hotNodes.has(target.id) && 'bg-sidebar-hover',
             )}
           >

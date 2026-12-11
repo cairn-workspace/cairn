@@ -95,7 +95,7 @@ test('home login banner and artifact head button corners are neither skewed nor 
 
 test('common cards on home panels and settings have unclipped circular corners', async ({ page }) => {
   await page.goto('/app?scenario=home-c-machines&pane=machines');
-  await expectCleanCorners(page.locator('[data-slot="list-card"]').first(), 'machines ListCard');
+  await expectCleanCorners(page.getByTestId('computer-screen-frame').first(), 'Computers screen frame');
   await page.goto('/app/settings/account?scenario=01');
   await expectCleanCorners(page.locator('.settings-card').first(), 'SettingsCard');
 });

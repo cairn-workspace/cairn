@@ -115,7 +115,7 @@ describe('settings-account-layout Direction 1', () => {
     );
   });
 
-  it('aligns sidebar top/footer dividers, drops mismatched 设置 prefix, and groups nav cleanly', () => {
+  it('keeps the nav search row line-free at title height, drops mismatched 设置 prefix, and groups nav cleanly', () => {
     const navHtml = renderToStaticMarkup(
       createElement(
         MemoryRouter,
@@ -140,7 +140,8 @@ describe('settings-account-layout Direction 1', () => {
         ),
       ),
     );
-    expect(navHtml).toMatch(/<div class="flex h-12 flex-none items-center border-b border-border/);
+    expect(navHtml).toMatch(/<div class="flex h-12 flex-none items-center px-2"/);
+    expect(navHtml).not.toMatch(/\bborder-(b|r|t)\b/);
     expect(navHtml).toContain('data-testid="settings-version-footer"');
     expect(navHtml).not.toMatch(/nav[^>]*class="[^"]*\bpx-4\b/);
 

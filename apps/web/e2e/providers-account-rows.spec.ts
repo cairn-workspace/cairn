@@ -594,6 +594,15 @@ for (const width of [1440, 390]) {
       await expect(
         page.locator('[data-instance-id="provider:metered"]').getByTestId('provider-secondary'),
       ).toHaveText('按量计费');
+      // The settings dialog scales in; rows measured mid-scale differ in the fifth decimal.
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
+            .map((a) => a.finished.catch(() => undefined)),
+        ),
+      );
       const heights = await rows.evaluateAll((list) =>
         list.map((item) => item.getBoundingClientRect().height),
       );

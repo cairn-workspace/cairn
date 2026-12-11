@@ -120,29 +120,32 @@ test('typing while a menu is open in settings does not move focus to the search'
 const ringOf = (locator: Locator) =>
   locator.evaluate((el) => {
     const css = getComputedStyle(el);
-    const shadow = css.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px 0px 0px(, )?/g, '').trim();
+    const shadow = css.boxShadow
+      .replace(/rgba\(0, 0, 0, 0\) 0px 0px 0px 0px(, )?/g, '')
+      .replace(/,\s*$/, '')
+      .trim();
     const probe = document.createElement('div');
-    probe.style.color = 'var(--focus-ring)';
+    probe.style.color = 'color-mix(in oklab, var(--focus-ring) 50%, transparent)';
     document.body.append(probe);
     const focusRing = getComputedStyle(probe).color;
     probe.remove();
     return {
       outline: css.outlineStyle,
       shadow: shadow === '' ? 'none' : shadow,
-      focusBorder: css.borderTopColor === focusRing,
+      focusRing: shadow === `${focusRing} 0px 0px 0px 3px`,
     };
   });
 
-test('search turns the pill border to the focus ring while focused, and Esc clears and blurs it', async ({
+test('search rings its capsule in the focus colour while focused, and Esc clears and blurs it', async ({
   page,
 }) => {
   await page.goto(MACHINES);
   const search = settings(page).getByLabel('搜索设置');
   const pill = settings(page).getByTestId('settings-search');
-  expect(await ringOf(pill)).toMatchObject({ shadow: 'none', focusBorder: false });
+  expect(await ringOf(pill)).toMatchObject({ shadow: 'none', focusRing: false });
   await search.focus();
   await expect(search).toBeFocused();
-  await expect.poll(() => ringOf(pill)).toMatchObject({ shadow: 'none', focusBorder: true });
+  await expect.poll(() => ringOf(pill)).toMatchObject({ focusRing: true });
   const focusedInput = await ringOf(search);
   expect(focusedInput.outline).toBe('none');
   expect(focusedInput.shadow).toBe('none');
@@ -151,7 +154,7 @@ test('search turns the pill border to the focus ring while focused, and Esc clea
   await expect(search).not.toBeFocused();
   await expect(search).toHaveValue('');
   await expect(settings(page)).toBeVisible();
-  await expect.poll(() => ringOf(pill)).toMatchObject({ shadow: 'none', focusBorder: false });
+  await expect.poll(() => ringOf(pill)).toMatchObject({ shadow: 'none', focusRing: false });
   const idleInput = await ringOf(search);
   expect(idleInput.outline).toBe('none');
   expect(idleInput.shadow).toBe('none');

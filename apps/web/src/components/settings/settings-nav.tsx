@@ -12,6 +12,7 @@ import {
 import { Link, type To } from 'react-router';
 import { useI18n } from '../../i18n/provider.js';
 import { IconTooltip } from '../icon-tooltip.js';
+import { SIDEBAR_ROW_CURRENT, SIDEBAR_TILE } from '../shell/sidebar-project.js';
 import { Button } from '../ui/button.js';
 
 export interface SettingsNavItem {
@@ -25,6 +26,12 @@ export interface SettingsNavGroup {
   heading: string | null;
   items: SettingsNavItem[];
 }
+
+// A settings nav row is the sidebar's row (Rex 03/04): a 32px capsule on a 34px pitch inside an 8px gutter, its icon in
+// a 20px neutral tile at x 20 and its label at x 48. Labels rest in ink, as in Rex's Settings window; hover is the flat
+// 8% fill, the current section the selection capsule, and the press comes from the shared row rules in styles/app.css.
+const SETTINGS_NAV_ROW =
+  'flex h-(--row-h) flex-none items-center gap-2 rounded-(--radius-button) pr-2 pl-3 text-ui no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11';
 
 export function SettingsNav({
   groups,
@@ -45,19 +52,20 @@ export function SettingsNav({
   return (
     <nav aria-label={t('设置分区')} className="flex h-full min-h-0 flex-col">
       {search != null && (
-        <div className="flex h-12 flex-none items-center border-b border-border px-3">
+        <div className="flex h-12 flex-none items-center px-2">
           <div className="w-full">{search}</div>
         </div>
       )}
-      <div className="flex min-h-0 flex-auto flex-col overflow-y-auto px-3 py-3">
+      <div className="flex min-h-0 flex-auto flex-col overflow-y-auto px-2 pt-1 pb-3">
         {groups.map((group, index) => (
           <Fragment key={group.heading ?? group.items[0]?.id}>
             <div className="flex flex-col gap-0.5">
               {group.heading !== null && (
                 <span
+                  data-slot="settings-nav-heading"
                   className={cn(
-                    'px-2.5 pb-1 text-caption font-medium text-content-secondary',
-                    index > 0 ? 'pt-3.5' : 'pt-0.5',
+                    'px-3 pb-1 text-caption font-medium text-content-secondary',
+                    index > 0 ? 'pt-4' : 'pt-0.5',
                   )}
                 >
                   {group.heading}
@@ -74,14 +82,18 @@ export function SettingsNav({
                   aria-current={current === item.id ? 'page' : undefined}
                   onPointerEnter={() => onPrefetch?.(item.id)}
                   onFocus={() => onPrefetch?.(item.id)}
+                  data-slot="settings-nav-row"
                   className={cn(
-                    'flex h-7.75 flex-none items-center gap-3 rounded-(--radius-control) px-2.5 text-ui no-underline transition-colors duration-(--dur-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    current === item.id
-                      ? 'bg-(--sidebar-active) text-foreground'
-                      : 'text-foreground hover:bg-sidebar-hover',
+                    SETTINGS_NAV_ROW,
+                    current === item.id ? SIDEBAR_ROW_CURRENT : 'text-foreground',
                   )}
                 >
-                  <item.Icon aria-hidden className="size-5 flex-none" strokeWidth={1.75} />
+                  <span
+                    data-slot="settings-nav-tile"
+                    className={cn(SIDEBAR_TILE, "size-5 [&_svg:not([class*='size-'])]:size-4")}
+                  >
+                    <item.Icon aria-hidden strokeWidth={1.75} />
+                  </span>
                   <span className="min-w-0 flex-auto truncate">{item.label}</span>
                 </Link>
               ))}
@@ -90,10 +102,7 @@ export function SettingsNav({
         ))}
       </div>
       {footer != null && (
-        <div
-          data-testid="settings-version-footer"
-          className="flex-none border-t border-border px-4 py-3 empty:hidden"
-        >
+        <div data-testid="settings-version-footer" className="flex-none px-5 py-3 empty:hidden">
           {footer}
         </div>
       )}
@@ -190,9 +199,10 @@ export function SettingsTabStrip({
             aria-current={current === item.id ? 'page' : undefined}
             onPointerEnter={() => onPrefetch?.(item.id)}
             onFocus={() => onPrefetch?.(item.id)}
+            data-slot="settings-nav-row"
             className={cn(
-              'flex min-h-11 flex-none items-center gap-1.5 rounded-(--radius-control) px-3 text-ui whitespace-nowrap text-foreground no-underline outline-none transition-colors duration-(--dur-fast) ease-(--ease-standard) motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring',
-              current === item.id ? 'bg-(--sidebar-active)' : 'hover:bg-sidebar-hover',
+              'flex min-h-11 flex-none items-center gap-1.5 rounded-(--radius-button) px-3.5 text-ui whitespace-nowrap no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              current === item.id ? SIDEBAR_ROW_CURRENT : 'text-foreground',
             )}
           >
             {item.label}
