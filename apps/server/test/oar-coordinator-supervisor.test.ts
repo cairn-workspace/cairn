@@ -786,9 +786,9 @@ describe('OAR Coordinator Supervisor', () => {
       .where(eq(sessionTable.id, warm.id))
       .run();
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 1);
-    expect(
-      s.db.select().from(sessionTable).where(eq(sessionTable.id, warm.id)).get()?.status,
-    ).toBe('disposed');
+    expect(s.db.select().from(sessionTable).where(eq(sessionTable.id, warm.id)).get()?.status).toBe(
+      'disposed',
+    );
   });
 
   test('dispose -> resume across epochs keeps monotonic globalSeq with 0 duplicate or lost frames', async () => {
