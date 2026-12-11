@@ -638,15 +638,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const runner = resolveOarWorkerRunner(dispatchDeps, row.machineId ?? undefined);
         const nextEpoch = row.runEpoch + 1;
         const meta = deps.store.readSessionMetadata(targetSessionId);
-        const linkedTodo =
-          meta?.projectId == null
-            ? deps.db
-                .select({ projectId: todo.projectId })
-                .from(todo)
-                .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, deps.teamId)))
-                .get()
-            : undefined;
-        const projectId = meta?.projectId ?? linkedTodo?.projectId ?? null;
+        const linkedTodoRow = deps.db
+          .select({ id: todo.id, projectId: todo.projectId, phase: todo.phase, v: todo.v })
+          .from(todo)
+          .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, deps.teamId)))
+          .get();
+        const projectId = meta?.projectId ?? linkedTodoRow?.projectId ?? null;
         const event = buildOarWorkerEvent(dispatchDeps, {
           sessionId: row.id,
           runtime: row.runtime,
@@ -658,6 +655,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         if (!deps.machineHub.sendToMachine(runner.id, event)) {
           throw new HttpError(409, 'Runner is offline.');
         }
+        const now = nowMs();
         deps.db
           .update(session)
           .set({
@@ -665,10 +663,60 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             runEpoch: nextEpoch,
             machineId: runner.id,
             closedAt: null,
-            updatedAt: nowMs(),
+            updatedAt: now,
           })
           .where(eq(session.id, row.id))
           .run();
+        if (linkedTodoRow !== undefined && linkedTodoRow.phase !== 'building') {
+          deps.db
+            .update(todo)
+            .set({
+              phase: 'building',
+              phaseAt: now,
+              lastRunAt: now,
+              v: linkedTodoRow.v + 1,
+            })
+            .where(eq(todo.id, linkedTodoRow.id))
+            .run();
+          const resolvedUser = resolveCoordinatorUser(deps);
+          const reopened = getTodo({ db: deps.db, user: resolvedUser }, linkedTodoRow.id);
+          if (reopened !== null) {
+            deps.hub?.publishTodoDoc(deps.teamId, reopened);
+            const watchThreadId = deps.threadId ?? row.parentChiefThreadId ?? undefined;
+            if (watchThreadId && deps.hub) {
+              const threadRow = deps.db
+                .select({ id: chiefThread.id })
+                .from(chiefThread)
+                .where(
+                  and(
+                    eq(chiefThread.id, watchThreadId),
+                    eq(chiefThread.teamId, deps.teamId),
+                    isNull(chiefThread.archivedAt),
+                  ),
+                )
+                .get();
+              if (threadRow) {
+                const projName =
+                  (reopened.projectId !== null
+                    ? deps.db
+                        .select({ name: project.name })
+                        .from(project)
+                        .where(eq(project.id, reopened.projectId))
+                        .get()?.name
+                    : undefined) ?? 'Research';
+                addChiefWatch(
+                  { db: deps.db, hub: deps.hub, user: resolvedUser, convHub: deps.convHub },
+                  {
+                    teamId: deps.teamId,
+                    todo: reopened,
+                    projectName: projName,
+                    threadId: watchThreadId,
+                  },
+                );
+              }
+            }
+          }
+        }
         return {
           ok: true,
           mode: 'followup_resume',

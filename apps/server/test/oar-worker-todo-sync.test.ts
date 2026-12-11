@@ -441,4 +441,180 @@ describe('OAR worker lifecycle sync', () => {
     expect(wake2).toContain('TAIL_CONCLUSION_END');
     expect(wake2).toContain(`inspect_task sessionId=${task2.workerSessionId}`);
   });
+
+  test('surfaces PPTX, XLSX, and PNG preview attachments directly into chat and passes steer_task proof guidance', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-office-proof' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-office-proof' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Quarterly deck and budget');
+    const pptx = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: task.workerSessionId,
+        todoId: task.id,
+        fileName: 'quarterly.pptx',
+        contentBase64: Buffer.from('PK-fake-pptx', 'utf8').toString('base64'),
+      },
+    );
+    const xlsx = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: task.workerSessionId,
+        todoId: task.id,
+        fileName: 'budget.xlsx',
+        contentBase64: Buffer.from('PK-fake-xlsx', 'utf8').toString('base64'),
+      },
+    );
+    const preview = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: task.workerSessionId,
+        todoId: task.id,
+        fileName: 'slide-1-preview.png',
+        contentBase64: Buffer.from('PNG-fake-preview', 'utf8').toString('base64'),
+      },
+    );
+
+    await appendRecords(s, token, task.workerSessionId, [
+      {
+        oarSeq: 0,
+        at: 1,
+        kind: 'assistant',
+        payload: { text: 'Generated 3-slide deck and checked slide-1-preview.png layout.' },
+      },
+    ]);
+    const doneRes = await setStatus(s, token, task.workerSessionId, 'completed');
+    expect(doneRes.status).toBe(200);
+
+    const messages = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, THREAD_ID))
+      .all()
+      .map((m) => m.content);
+    expect(messages).toContain(`![quarterly.pptx](attachment:${pptx.key})`);
+    expect(messages).toContain(`![budget.xlsx](attachment:${xlsx.key})`);
+    expect(messages).toContain(`![slide-1-preview.png](attachment:${preview.key})`);
+
+    const wake = wakePromptFor(s, task.id);
+    expect(wake).toContain(`sessionId=${task.workerSessionId}`);
+    expect(wake).toContain('steer_task');
+    expect(wake).toContain('quarterly.pptx');
+    expect(wake).toContain('budget.xlsx');
+    expect(wake).toContain('slide-1-preview.png');
+  });
+
+  test('steer_task followup_resume reopens done todo to building so epoch-2 proof surfaces and wakes Coordinator again', async () => {
+    const { buildCoordinatorMcpTools } = await import('../src/services/oar-coordinator-mcp.js');
+    const { oarStreamStoreOf } = await import('../src/routes-oar-streams.js');
+    const s = bootServer({ authToken: 'owner-token-worker-steer-proof' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-steer-proof' });
+    const token = machineToken(s, machineId);
+    const sentEvents: Array<Record<string, unknown>> = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
+      sentEvents.push(ev as unknown as Record<string, unknown>);
+    });
+    disposables.push(release);
+
+    const store = oarStreamStoreOf(s.ctx);
+    const mcpTools = buildCoordinatorMcpTools({
+      db: s.db,
+      teamId: s.team.id,
+      threadId: THREAD_ID,
+      user: s.user,
+      secretBox: s.secretBox,
+      store,
+      machineHub: s.machineHub,
+      hub: s.hub,
+      convHub: s.convHub,
+      dataDir: s.ctx.dataDir,
+    });
+    const dispatchTool = mcpTools.find((t) => t.name === 'dispatch_task');
+    const steerTool = mcpTools.find((t) => t.name === 'steer_task');
+    expect(dispatchTool).toBeDefined();
+    expect(steerTool).toBeDefined();
+
+    const dispatched = (await dispatchTool!.invoke({
+      title: 'Render landing hero',
+      prompt: 'Update hero button and verify visually.',
+      machineId,
+    })) as { todoId: string; workerSessionId: string };
+
+    // Epoch 1: Worker lazily finishes with a bare claim and zero proof attachments.
+    await appendRecords(s, token, dispatched.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'STALE_EPOCH1_BARE_CLAIM' } },
+    ]);
+    await setStatus(s, token, dispatched.workerSessionId, 'completed');
+    expect(
+      s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
+    ).toBe('done');
+    expect(wakePrompts(s)).toHaveLength(1);
+
+    // Coordinator pushes back via steer_task instead of spamming the owner.
+    const steered = (await steerTool!.invoke({
+      sessionId: dispatched.workerSessionId,
+      text: 'Attach the rendered screenshot proof before finishing.',
+    })) as { ok: boolean; mode: string; runEpoch: number };
+    expect(steered).toMatchObject({ ok: true, mode: 'followup_resume', runEpoch: 2 });
+    expect(
+      s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
+    ).toBe('building');
+
+    // Epoch 2: Worker attaches proof.png and completes again.
+    const proof = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: dispatched.workerSessionId,
+        todoId: dispatched.todoId,
+        fileName: 'hero-proof.png',
+        contentBase64: Buffer.from('PNG-hero-proof', 'utf8').toString('base64'),
+      },
+    );
+    const epoch2Append = await s.app.request(
+      `/api/machine/oar/sessions/${dispatched.workerSessionId}/append`,
+      {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({
+          sessionId: dispatched.workerSessionId,
+          runEpoch: 2,
+          records: [
+            {
+              oarSeq: 0,
+              at: 2,
+              kind: 'assistant',
+              payload: { text: 'EPOCH2_VERIFIED_WITH_SCREENSHOT' },
+            },
+          ],
+        }),
+      },
+    );
+    expect(epoch2Append.status).toBe(200);
+    const epoch2Done = await setStatus(s, token, dispatched.workerSessionId, 'completed');
+    expect(epoch2Done.status).toBe(200);
+
+    expect(
+      s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
+    ).toBe('done');
+    const messages = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, THREAD_ID))
+      .all()
+      .map((m) => m.content);
+    expect(messages).toContain(`![hero-proof.png](attachment:${proof.key})`);
+
+    const allWakes = wakePrompts(s);
+    expect(allWakes).toHaveLength(2);
+    expect(allWakes[1]).toContain('EPOCH2_VERIFIED_WITH_SCREENSHOT');
+    expect(allWakes[1]).not.toContain('STALE_EPOCH1_BARE_CLAIM');
+    expect(allWakes[1]).toContain('hero-proof.png');
+  });
 });

@@ -325,7 +325,7 @@ export function createOarHostTools(
     {
       name: 'attach_file',
       description:
-        'Attach a file from the worktree; artifact names enter the Artifacts version loop.',
+        'Attach a generated deliverable (PPTX, XLSX, DOCX, PDF, HTML, etc.) or visual verification proof (screenshot, slide/page preview image) from the worktree so Cairn surfaces it directly in the owner chat; artifact names also enter the Artifacts version loop.',
       inputSchema: {
         type: 'object',
         properties: {

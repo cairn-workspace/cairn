@@ -56,5 +56,9 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('cairn.sendPrompt');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('zero preamble');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('好的，我来帮你');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('steer_task');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('memory_write');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('templates/skills');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('linters');
   });
 });

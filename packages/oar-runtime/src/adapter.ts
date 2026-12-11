@@ -49,7 +49,13 @@ import {
   UnsupportedOptionError,
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
+import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/genui/index.js';
 import { mapOarRawEvent, type OarStreamRecordPart } from './stream-mapper.js';
+
+export const CAIRN_WORKER_DELIVERY_INSTRUCTIONS = [
+  'Before finishing, lightly verify what you produced using whatever check is already handy in this environment (run a focused check/test, open or render the page, or export key slides/pages as preview images to check layout); if no check exists or unrelated errors predate your work, do not get stuck—state honestly what you verified.',
+  'Hand back natural proof alongside your work: call `attach_file` on generated deliverables (PPTX, XLSX, DOCX, PDF, HTML, etc.) and visual verification images (screenshots or slide/page previews) so Cairn surfaces them directly in chat; include brief actual command/data output in your final reply for code or data tasks; attach nothing extra for plain text answers.',
+].join(' ');
 
 export interface OarWorkerInput {
   readonly text: string;
@@ -320,6 +326,7 @@ export interface OarWorkerHostToolsBridgeOptions {
   /** Arguments before the fixed `--socket <path>` pair; defaults to `["mcp-bridge"]`. */
   readonly runnerArgs?: readonly string[];
   readonly serverName?: string;
+  readonly instructions?: string;
 }
 
 /** The live runtime context a durable `reopenSession` needs to reopen a persisted native id. */
@@ -668,6 +675,9 @@ export async function runOarWorkerSession(
         directory: bridgeOptions.directory,
         sessionId: input.sessionId,
         tools: hostTools,
+        instructions:
+          bridgeOptions.instructions ??
+          `${CAIRN_BUILTIN_SKILL_INSTRUCTIONS}\n\n${CAIRN_WORKER_DELIVERY_INSTRUCTIONS}`,
         ...(input.secretNames !== undefined
           ? { acl: { allowedSecretNames: new Set(input.secretNames) } }
           : {}),
