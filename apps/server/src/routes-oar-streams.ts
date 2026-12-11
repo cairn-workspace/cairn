@@ -41,11 +41,7 @@ import {
   executeConnectorToolCall,
 } from './services/connector-broker.js';
 import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
-import {
-  connectorSlugs,
-  mcpConnectorDepsOf,
-  stdioMcpServerSpecs,
-} from './services/mcp-servers.js';
+import { connectorSlugs, mcpConnectorDepsOf, stdioMcpServerSpecs } from './services/mcp-servers.js';
 import {
   closeOarWorkerCardsForSession,
   forwardOarApproval,
