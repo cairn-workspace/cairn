@@ -4,18 +4,18 @@ import { fileURLToPath } from 'node:url';
 import {
   type AvailableInstallation,
   antigravityRuntime,
-  type ControlOutcome,
   claudeRuntime,
   codexRuntime,
   createOarSessionLifecycle,
   createPiRuntime,
   type DeliverOptions,
-  type DeliverResult,
   devinRuntime,
   type InstallationSnapshot,
   type McpServer,
   mapOarRawEvent,
   type OarAppendRecords,
+  type OarControlOutcome,
+  type OarDeliverResult,
   type OarReportSessionStatus,
   type OarRuntimeClient,
   type OarRuntimeSession,
@@ -376,8 +376,8 @@ export interface LiveCoordinatorSession {
   readonly lifecycle: OarWorkerLifecycle;
   readonly pump: OarStreamRecordPump;
   readonly recoveredFreshNative?: boolean;
-  prompt(input: string): Promise<ControlOutcome>;
-  deliver(input: string, options?: DeliverOptions): Promise<DeliverResult>;
+  prompt(input: string): Promise<OarControlOutcome>;
+  deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
   dispose(): Promise<void>;
   waitForIdle(): Promise<void>;
 }
