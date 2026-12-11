@@ -202,7 +202,7 @@ export function HostChangeDialog({
       <div data-testid="host-change-dialog" className="flex min-w-0 flex-col gap-3">
         <p className="m-0 text-ui text-content-secondary">{copy.note}</p>
         {options.length > 1 ? (
-          <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
+          <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
             <legend className="sr-only">{copy.title}</legend>
             {saved.map((conn) =>
               row(

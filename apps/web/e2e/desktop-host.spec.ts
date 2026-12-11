@@ -171,3 +171,17 @@ test('a host saved over plain http is refused with the same line, and nothing re
   await page.getByTestId('host-change-confirm').click();
   await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
 });
+
+test('at 390px the 更换主机 list fits the dialog: a long address truncates and nothing scrolls sideways', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fakeShell(page, { activeId: 'local' });
+  await page.goto('/app/settings/machines?scenario=06');
+  await page.getByTestId('desktop-host-change').click();
+  const dialog = page.getByTestId('host-change-dialog');
+  await dialog.getByText('Mac mini', { exact: true }).click();
+  const body = page.getByTestId('dialog-body').filter({ has: dialog });
+  expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await body.evaluate((node) => node.scrollLeft)).toBe(0);
+});
