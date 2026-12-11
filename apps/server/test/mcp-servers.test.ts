@@ -6,7 +6,6 @@ import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import { agentMemory, mcpConnector } from '../src/db/schema.js';
-import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import { listMcpServers, readClaudeMcpServers } from '../src/services/mcp-servers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
@@ -268,41 +267,12 @@ describe('work policies carry no MCP grant', () => {
   });
 });
 
-describe('chief mcp_servers read tool: data source = local config (spec 13 re-source)', () => {
+describe('mcp server list service: data source = local config (spec 13 re-source)', () => {
   test('returns config projection rows {id,label,slug,transport,url}; secret values stay out of the tool surface', async () => {
     const p = configPath(MIXED);
     const s = bootServer({ mcpConfigPath: p });
-    const ctx: ChiefToolCtx = {
-      teamId: s.team.id,
-      userId: s.user.id,
-      chiefId: 'chief-1',
-      threadId: 'thread-1',
-      chiefAgentId: null,
-      conversationId: 'chief-thread-1',
-    };
-    const text = await executeChiefTool(
-      {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-        mcpConfigPath: p,
-      },
-      ctx,
-      'mcp_servers',
-      {},
-    );
-    const rows = JSON.parse(text) as {
-      id: string;
-      label: string;
-      slug: string;
-      transport: string;
-      url: string;
-    }[];
+    const rows = listMcpServers({ db: s.db, mcpConfigPath: p }, s.team.id);
+    const text = JSON.stringify(rows);
     expect(rows.map((r) => r.slug)).toEqual(['demo', 'local']);
     expect(rows[0]).toMatchObject({ transport: 'http', url: 'https://example.invalid/mcp' });
     expect(rows[1]).toMatchObject({ transport: 'stdio', url: 'npx' });
@@ -318,31 +288,8 @@ describe('chief mcp_servers read tool: data source = local config (spec 13 re-so
       },
     });
     const s = bootServer({ mcpConfigPath: p });
-    const ctx: ChiefToolCtx = {
-      teamId: s.team.id,
-      userId: s.user.id,
-      chiefId: 'chief-1',
-      threadId: 'thread-1',
-      chiefAgentId: null,
-      conversationId: 'chief-thread-1',
-    };
-    const text = await executeChiefTool(
-      {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-        mcpConfigPath: p,
-      },
-      ctx,
-      'mcp_servers',
-      {},
-    );
-    const rows = JSON.parse(text) as { url: string }[];
+    const rows = listMcpServers({ db: s.db, mcpConfigPath: p }, s.team.id);
+    const text = JSON.stringify(rows);
     expect(rows.map((r) => r.url)).toEqual(['https://example.invalid/mcp']);
     for (const secret of ['u5er', 'p4ss', 'url-s3cret', 'frag']) expect(text).not.toContain(secret);
     s.dispose();

@@ -20,11 +20,9 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { ensureChief } from '../src/services/chief-store.js';
-import type { ChiefToolCtx, ChiefToolDeps } from '../src/services/chief-tools.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { bootServer, insertMachine, issueApiKey, type TestServer } from './helpers.js';
+import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 // Opt-in only: the live probe runs the real agy CLI (consumes quota, needs local
 // auth). The default suite collects it but never invokes the runtime.
@@ -35,46 +33,20 @@ const PROBE_TIMEOUT_MS = 180_000;
 
 interface DispatchedTask {
   id: string;
-  phase: string;
-  latestBuildId: string;
-  oarSessionId: string;
+  todoId: string;
   workerSessionId: string;
   machineId: string;
-  link: string;
-}
-
-function toolDeps(s: TestServer): ChiefToolDeps {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-    convHub: s.convHub,
-    oarWorkers: () => oarWorkerDispatchOf(s.ctx),
-  };
-}
-
-function toolCtx(s: TestServer): ChiefToolCtx {
-  return {
-    teamId: s.team.id,
-    userId: s.user.id,
-    chiefId: 'chief-dispatch-e2e',
-    threadId: THREAD_ID,
-    chiefAgentId: null,
-    conversationId: THREAD_ID,
-  };
+  status: string;
 }
 
 async function dispatchTask(
   s: TestServer,
   params: Record<string, unknown>,
 ): Promise<DispatchedTask> {
-  const text = await executeChiefTool(toolDeps(s), toolCtx(s), 'dispatch_task', params);
-  return JSON.parse(text) as DispatchedTask;
+  return (await testCoordinatorMcpTool(s, 'dispatch_task', {
+    threadId: THREAD_ID,
+    sessionId: 'coord-session-dispatch-e2e',
+  }).invoke(params)) as DispatchedTask;
 }
 
 /** The watching Coordinator thread the settle wake and the thread report land on. */
@@ -215,16 +187,12 @@ describe('dispatch_task end-to-end probe', () => {
     });
 
     expect(dispatched).toMatchObject({
-      phase: 'running',
+      status: 'opening',
       machineId,
-      latestBuildId: expect.any(String),
-      oarSessionId: expect.any(String),
       workerSessionId: expect.any(String),
     });
     expect(dispatched.id).toEqual(expect.any(String));
-    expect(dispatched.link).toContain(`todo:${dispatched.id}`);
-    expect(dispatched.oarSessionId).toBe(dispatched.workerSessionId);
-    expect(dispatched.latestBuildId).toBe(dispatched.oarSessionId);
+    expect(dispatched.todoId).toBe(dispatched.id);
 
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
@@ -239,8 +207,8 @@ describe('dispatch_task end-to-end probe', () => {
     expect(building).toMatchObject({
       id: dispatched.id,
       phase: 'building',
-      oarSessionId: dispatched.oarSessionId,
-      latestBuildId: dispatched.oarSessionId,
+      oarSessionId: dispatched.workerSessionId,
+      latestBuildId: dispatched.workerSessionId,
     });
     expect(
       s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.id)).all()[0]?.phase,
@@ -303,8 +271,8 @@ describe('dispatch_task end-to-end probe', () => {
     expect(done).toMatchObject({
       id: dispatched.id,
       phase: 'done',
-      oarSessionId: dispatched.oarSessionId,
-      latestBuildId: dispatched.oarSessionId,
+      oarSessionId: dispatched.workerSessionId,
+      latestBuildId: dispatched.workerSessionId,
     });
 
     const wake = wakePrompts(s);
@@ -401,9 +369,8 @@ describe('dispatch_task end-to-end probe', () => {
           machineId: enrolled.machineId,
         });
         expect(dispatched).toMatchObject({
-          phase: 'running',
+          status: 'opening',
           machineId: enrolled.machineId,
-          oarSessionId: dispatched.workerSessionId,
         });
 
         const fetchTodo = async (): Promise<Record<string, unknown>> => {
@@ -418,8 +385,8 @@ describe('dispatch_task end-to-end probe', () => {
 
         expect(await fetchTodo()).toMatchObject({
           phase: 'building',
-          oarSessionId: dispatched.oarSessionId,
-          latestBuildId: dispatched.oarSessionId,
+          oarSessionId: dispatched.workerSessionId,
+          latestBuildId: dispatched.workerSessionId,
         });
 
         await waitForCondition(
@@ -430,11 +397,11 @@ describe('dispatch_task end-to-end probe', () => {
         );
         expect(await fetchTodo()).toMatchObject({
           phase: 'done',
-          oarSessionId: dispatched.oarSessionId,
+          oarSessionId: dispatched.workerSessionId,
         });
 
         const recordsRes = await fetch(
-          `${baseUrl}/api/oar/sessions/${dispatched.oarSessionId}/records?viewKind=worker&limit=1000`,
+          `${baseUrl}/api/oar/sessions/${dispatched.workerSessionId}/records?viewKind=worker&limit=1000`,
           { headers: { authorization: `Bearer ${OWNER_TOKEN}` } },
         );
         expect(recordsRes.status, `records -> ${recordsRes.status}`).toBe(200);

@@ -17,6 +17,7 @@ import {
   localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
   type SecretBox,
+  SLICE1_ACTIONS,
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
@@ -27,12 +28,16 @@ import type { Db } from '../db/client.js';
 import { chiefThread, project, session, todo, user } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { proposalCardId } from './action-proposals.js';
+import { executeAction } from './action-registry.js';
 import { attachOarCoordinatorFile } from './agent-attachments.js';
 import { pinAgentBrowserComputer } from './agent-browser-computer.js';
 import { executeAutomationsTool } from './automations-tool.js';
 import { stopOarWorker } from './build-stop.js';
 import { addChiefWatch } from './chief.js';
+import { announceQuestion } from './chief-questions.js';
 import { upsertChiefMessage } from './chief-store.js';
+import type { MachineWakePort } from './chief-turns.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import {
   callMachineTool,
@@ -124,6 +129,7 @@ export interface CoordinatorMcpDeps {
   readonly threadId?: string | null;
   readonly projectId?: string | null;
   readonly attachmentsDir: string;
+  readonly reposDir?: string;
   readonly logger?: Pick<Logger, 'warn'>;
   /** Injectable adapter ports (W28-A / W28-B wire into these on merge). */
   readonly memorySearch?: MemorySearchHandler;
@@ -429,6 +435,104 @@ function objectSchemaWithMachine(
     },
     required: [...new Set(['machine', ...required])],
   } as HostToolDefinition['inputSchema'];
+}
+
+const COORDINATOR_ACTION_COPY: Record<string, string> = {
+  archive_project: 'Archive a project. It stays readable and can be unarchived.',
+  unarchive_project: 'Unarchive a project so it can be changed again.',
+  delete_project:
+    'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
+  delete_todos:
+    'Ask the owner to approve deleting todos permanently. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
+};
+
+function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSchema'] {
+  if (name === 'delete_todos') {
+    return {
+      type: 'object',
+      properties: {
+        todoIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 50,
+        },
+      },
+      required: ['todoIds'],
+      additionalProperties: false,
+    };
+  }
+  return {
+    type: 'object',
+    properties: {
+      projectId: { type: 'string', description: 'Project id' },
+    },
+    required: ['projectId'],
+    additionalProperties: false,
+  };
+}
+
+function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
+  return SLICE1_ACTIONS.flatMap((entry) => {
+    const name = entry.toolName;
+    if (name === undefined || !entry.surfaces.includes('coordinator')) return [];
+    const description = COORDINATOR_ACTION_COPY[name];
+    if (description === undefined) throw new Error(`no Coordinator MCP copy for ${name}`);
+    return [
+      {
+        name,
+        description,
+        inputSchema: coordinatorActionInputSchema(name),
+        invoke: async (args) => {
+          if (deps.reposDir === undefined) {
+            throw new Error('Coordinator action tools require reposDir');
+          }
+          const machineHub =
+            'wake' in deps.machineHub && typeof deps.machineHub.wake === 'function'
+              ? (deps.machineHub as MachineWakePort)
+              : undefined;
+          const result = executeAction(
+            {
+              db: deps.db,
+              reposDir: deps.reposDir,
+              ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+              ...(machineHub !== undefined ? { machineHub } : {}),
+              ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+            },
+            {
+              id: entry.id,
+              input: args,
+              actor: 'coordinator',
+              surface: 'coordinator',
+              teamId: deps.teamId,
+              ...(deps.threadId !== null && deps.threadId !== undefined
+                ? { threadId: deps.threadId }
+                : {}),
+              scopeProjectId: deps.projectId ?? null,
+            },
+          );
+          if (result.status === 'pending' && result.created && deps.threadId != null) {
+            announceQuestion(
+              {
+                db: deps.db,
+                ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+                ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+                ...(deps.user !== undefined ? { user: deps.user } : {}),
+              },
+              deps.threadId,
+              proposalCardId(result.proposalId),
+            );
+          }
+          return result.status === 'pending'
+            ? {
+                ...result,
+                note: 'No change was executed. The approval card is parked for the owner; the server executes it only after the owner approves there. Tell the owner you are waiting for approval and end the turn.',
+              }
+            : result;
+        },
+      },
+    ];
+  });
 }
 
 function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
@@ -1035,7 +1139,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
   });
 
-  return [...coreTools, ...machineToolHostTools(deps)].map(guardTool);
+  return [...coreTools, ...coordinatorActionTools(deps), ...machineToolHostTools(deps)].map(
+    guardTool,
+  );
 }
 
 export interface CoordinatorMcpMount {

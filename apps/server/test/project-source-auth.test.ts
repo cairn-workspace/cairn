@@ -6,9 +6,7 @@ import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { project as projectTable } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import {
   markGithubConnectionDisconnected,
   upsertGithubConnection,
@@ -536,7 +534,7 @@ describe('project repository source authorization', () => {
     }
   });
 
-  test('P-SEC10: a github retarget and chief connect_repo are refused when the connection is disconnected in flight', async () => {
+  test('P-SEC10: a github retarget is refused when the connection is disconnected in flight', async () => {
     let probeHook: () => void = () => undefined;
     const probeFetch: FetchLike = (input, init) => {
       probeHook();
@@ -567,41 +565,6 @@ describe('project repository source authorization', () => {
       expect(
         s.db.select().from(projectTable).where(eq(projectTable.id, id)).get()?.githubRepo,
       ).toBe('octo/demo');
-
-      upsertGithubConnection(deps, {
-        teamId: s.team.id,
-        login: 'octo',
-        accessToken: 'ghp_pin_race',
-        scope: 'repo',
-      });
-      const chiefCtx = {
-        teamId: s.team.id,
-        userId: s.user.id,
-        chiefId: 'chief-pin',
-        threadId: 'thread-pin',
-        chiefAgentId: null,
-        conversationId: 'conv-pin',
-      };
-      const toolDeps = {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-        githubFetch: probeFetch,
-      };
-      const err = await executeChiefTool(toolDeps, chiefCtx, 'connect_repo', {
-        projectId: id,
-        githubRepo: 'octo/demo',
-      }).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(err).toBeInstanceOf(HttpError);
-      expect((err as HttpError).status).toBe(409);
     } finally {
       s.dispose();
     }

@@ -4,7 +4,9 @@ import { afterAll, beforeEach } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { chief as chiefTable, chiefThread, machine as machineTable } from '../src/db/schema.js';
+import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
+import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
 import {
   bootServer,
   insertMachine,
@@ -28,6 +30,111 @@ export interface ChiefHarnessState {
   projectId: string;
 }
 export const H = {} as ChiefHarnessState;
+
+export interface ChiefTestCtx {
+  teamId: string;
+  userId: string;
+  chiefId: string;
+  threadId: string;
+  chiefAgentId: string | null;
+  conversationId: string;
+  stepId?: string;
+  turnPrompt?: string | null;
+  turnScopeProjectId?: string | null;
+}
+
+export function ctx(over: Partial<ChiefTestCtx> = {}): ChiefTestCtx {
+  return {
+    teamId: H.teamId,
+    userId: H.userId,
+    chiefId: H.chiefId,
+    threadId: H.threadId,
+    chiefAgentId: AGENT_ID,
+    conversationId: H.threadId,
+    ...over,
+  };
+}
+
+export function toolDeps() {
+  return {
+    db: H.s.db,
+    hub: H.s.hub,
+    machineHub: H.s.machineHub,
+    convHub: H.s.convHub,
+    box: H.s.secretBox,
+    user: H.s.user,
+    reposDir: H.s.reposDir,
+    attachmentsDir: H.s.attachmentsDir,
+    skillsDir: H.s.skillsDir,
+    homeDir: H.s.homeDir,
+    dataDir: H.s.dataDir,
+    workspacesDir: H.s.workspacesDir,
+    githubFetch: H.s.svc.githubFetch,
+    oarWorkers: H.s.svc.oarWorkers,
+  };
+}
+
+export interface WorkerMemoryToolCtx {
+  teamId: string;
+  agentId: string;
+  sourceName: string | null;
+  todoId: string;
+  projectId: string | null;
+  buildId: string;
+  attachmentsDir?: string;
+  teamScoped?: boolean;
+  stepId?: string;
+}
+
+export async function executeWorkerMemoryTool(
+  db: ChiefHarnessState['s']['db'],
+  input: WorkerMemoryToolCtx,
+  name: string,
+  params: Record<string, unknown>,
+): Promise<string> {
+  return JSON.stringify(
+    executeMemoryToolForStep(
+      db,
+      {
+        agentId: input.agentId,
+        teamId: input.teamId,
+        projectId: input.projectId,
+        teamScoped: input.teamScoped,
+        workerScope: true,
+        source: input.sourceName,
+        sourceTodoId: input.todoId,
+        sourceBuildId: input.buildId,
+      },
+      input.stepId,
+      name,
+      params,
+    ),
+  );
+}
+
+export function memoryRelay(
+  name: string,
+  params: Record<string, unknown>,
+  over: Partial<ChiefTestCtx> = {},
+): unknown {
+  const c = ctx(over);
+  if (c.chiefAgentId === null) {
+    throw new HttpError(409, 'no coordinator routing rule — memory has no store');
+  }
+  return executeMemoryToolForStep(
+    H.s.db,
+    {
+      agentId: c.chiefAgentId,
+      teamId: c.teamId,
+      projectId: c.turnScopeProjectId ?? null,
+      source: 'Coordinator',
+      sourceBuildId: c.conversationId,
+    },
+    c.stepId,
+    name,
+    params,
+  );
+}
 
 export function ownerTodo(words: string, projectId: string = H.projectId) {
   return ownerTodoParams(H.s.db, H.threadId, projectId, words);

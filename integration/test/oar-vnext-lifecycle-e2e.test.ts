@@ -49,13 +49,12 @@ import {
   restoreBackupArchiveToDir,
 } from '../../apps/server/src/services/backup-service.js';
 import { askQuestionContentOf } from '../../apps/server/src/services/chief-question-store.js';
-import {
-  type ChiefToolCtx,
-  type ChiefToolDeps,
-  executeChiefTool,
-} from '../../apps/server/src/services/chief-tools.js';
 import { OarStreamStore } from '../../apps/server/src/services/oar-stream-store.js';
-import type { OarWorkerDispatchDeps } from '../../apps/server/src/services/oar-worker-dispatch.js';
+import {
+  dispatchOarWorker,
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+} from '../../apps/server/src/services/oar-worker-dispatch.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
@@ -342,32 +341,6 @@ function workerDispatchDeps(server: RealServer, homeDir: string): OarWorkerDispa
   } as unknown as AppContext);
 }
 
-function chiefToolDeps(server: RealServer, oar: OarWorkerDispatchDeps): ChiefToolDeps {
-  return {
-    db: server.db,
-    hub: server.svc.hub,
-    machineHub: server.svc.machineHub,
-    convHub: server.svc.convHub,
-    box: createEphemeralSecretBox(),
-    user: server.svc.user,
-    reposDir: server.reposDir,
-    attachmentsDir: server.attachmentsDir,
-    skillsDir: server.skillsDir,
-    oarWorkers: () => oar,
-  };
-}
-
-function chiefToolCtx(server: RealServer): ChiefToolCtx {
-  return {
-    teamId: server.teamId,
-    userId: server.svc.user.id,
-    chiefId: 'chief-oar-vnext-lifecycle',
-    threadId: 'thread-oar-vnext-lifecycle',
-    chiefAgentId: null,
-    conversationId: 'thread-oar-vnext-lifecycle',
-  };
-}
-
 async function readOwnerRecords(serverUrl: string, sessionId: string): Promise<StreamReadResponse> {
   const response = await fetch(
     `${serverUrl}/api/oar/sessions/${sessionId}/records?viewKind=worker&limit=1000`,
@@ -485,7 +458,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       throw new Error(`runtime unavailable: ${installation.kind}`);
     }
     const opened = (await client.openSession(installation, {
-      cwd: event.cwd,
+      cwd: event.cwd ?? '/tmp/project',
     })) as MockOarSession;
 
     const reopen = (persistedNativeId: string): MockOarSession => {
@@ -795,17 +768,14 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     await waitFor(() => first.svc.machineHub?.isConnected(enrolled.machineId) === true, 10_000, 5);
 
     const oar = workerDispatchDeps(first, homeDir);
-    const deps = chiefToolDeps(first, oar);
-    const ctx = chiefToolCtx(first);
 
     const dispatch = oarWorkerDispatchResponseSchema.parse(
-      JSON.parse(
-        await executeChiefTool(deps, ctx, 'dispatch_oar_worker', {
-          machineId: enrolled.machineId,
-          prompt: ROOT_PROMPT,
-          clientMessageId: DISPATCH_ID,
-        }),
-      ),
+      await dispatchOarWorker(oar, {
+        machineId: enrolled.machineId,
+        prompt: ROOT_PROMPT,
+        clientMessageId: DISPATCH_ID,
+        parentChiefThreadId: 'thread-oar-vnext-lifecycle',
+      }),
     );
     workerSessionId = dispatch.workerSessionId;
     expect(dispatch).toMatchObject({
@@ -900,12 +870,11 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
       first.db.select().from(notification).where(eq(notification.entityId, threadId)).all(),
     ).toHaveLength(1);
 
-    const reply = await executeChiefTool(deps, ctx, 'send_oar_worker_input', {
-      sessionId: workerSessionId,
+    const reply = await relayOarWorkerInput(oar, workerSessionId, {
       text: QUESTION_ANSWER,
       clientMessageId: ANSWER_ID,
     });
-    expect(JSON.parse(reply)).toEqual({ ok: true });
+    expect(reply).toEqual({ ok: true });
     await waitFor(
       () =>
         epoch1.deliverCalls.some(

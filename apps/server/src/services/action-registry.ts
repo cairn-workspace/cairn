@@ -25,7 +25,7 @@ import { actionJournal, actionProposal, project, todo } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposeAction, settlePendingProposal } from './action-proposals.js';
-import { stopProjectChiefTurns } from './chief-turns.js';
+import { type MachineWakePort, stopProjectChiefTurns } from './chief-turns.js';
 import type { ConversationStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
@@ -42,7 +42,7 @@ export interface ExecuteActionDeps {
   db: Db;
   reposDir: string;
   hub?: { publish(teamId: string, frame: () => object): void };
-  machineHub?: MachineWakeHub;
+  machineHub?: MachineWakePort;
   convHub?: ConversationStreamHub;
   locale?: Locale;
 }
@@ -572,7 +572,7 @@ export function undoJournalEntry(
   deps: {
     db: Db;
     hub?: { publish(teamId: string, frame: () => object): void };
-    machineHub?: MachineWakeHub;
+    machineHub?: MachineWakePort;
     convHub?: ConversationStreamHub;
   },
   input: UndoJournalInput,

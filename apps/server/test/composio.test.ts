@@ -2,7 +2,6 @@ import { COMPOSIO_API_KEY_SECRET, isComposioSecretName, mcpCatalogEntry } from '
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { secret } from '../src/db/schema.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { openGrantedSecretValue } from '../src/services/secrets.js';
 import { bootServer, req } from './helpers.js';
 
@@ -252,7 +251,7 @@ describe('composio adapter and connector directory', () => {
     expect(revokedAccountId).toBe('conn_acc_1');
   });
 
-  test('isComposioSecretName blocks composio.api-key from chief-tools and worker get_secret', async () => {
+  test('isComposioSecretName blocks composio.api-key from worker secret access', async () => {
     expect(isComposioSecretName(COMPOSIO_API_KEY_SECRET)).toBe(true);
     expect(isComposioSecretName('COMPOSIO.API-KEY')).toBe(true);
     expect(isComposioSecretName('STRIPE_KEY')).toBe(false);
@@ -277,28 +276,5 @@ describe('composio adapter and connector directory', () => {
       COMPOSIO_API_KEY_SECRET,
     );
     expect(opened).toBeNull();
-
-    // Blocked from chief-tools set_secret and delete_secrets
-    const toolDeps = { ...s.ctx, box: s.ctx.secretBox };
-    const toolCtx = {
-      teamId: s.team.id,
-      userId: s.user.id,
-      chiefId: 'chief-1',
-      threadId: 'thread-1',
-      chiefAgentId: 'chief',
-      conversationId: 'conv-1',
-    };
-    await expect(
-      executeChiefTool(toolDeps, toolCtx, 'set_secret', {
-        name: COMPOSIO_API_KEY_SECRET,
-        value: 'stolen',
-      }),
-    ).rejects.toThrow();
-
-    await expect(
-      executeChiefTool(toolDeps, toolCtx, 'delete_secrets', {
-        names: [COMPOSIO_API_KEY_SECRET],
-      }),
-    ).rejects.toThrow('connector keys can only be deleted in settings');
   });
 });

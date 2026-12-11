@@ -75,11 +75,6 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     symbols: ['runGit', 'runGitOk', 'landGitSquash'],
   },
   {
-    rel: 'local-merge.ts',
-    load: () => import('../src/local-merge.js'),
-    symbols: ['landLocalMerge'],
-  },
-  {
     rel: 'machine-oar-runner.ts',
     load: () => import('../src/machine-oar-runner.js'),
     symbols: ['connectOarMachineRunner'],

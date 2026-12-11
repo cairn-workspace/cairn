@@ -119,6 +119,12 @@
     "apps/daemon/src/backend/repo-cache-backfill.ts": [
       "files"
     ],
+    "apps/daemon/src/local-merge.ts": [
+      "files"
+    ],
+    "apps/daemon/src/merge-decision.ts": [
+      "files"
+    ],
     "apps/daemon/src/github-probe.ts": [
       "files"
     ],
@@ -283,6 +289,9 @@
     ],
     "apps/server/src/services/compaction-state.ts": [
       "exports"
+    ],
+    "apps/server/src/services/connector-broker.ts": [
+      "files"
     ],
     "apps/server/src/services/coordinator-context.ts": [
       "exports"

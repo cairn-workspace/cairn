@@ -4,7 +4,6 @@ import { MAX_SKILL_FILE_BYTES, MAX_SKILL_TOTAL_BYTES, skillRecordSchema } from '
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { skillAudit } from '../src/db/schema.js';
-import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import { bootServer, req } from './helpers.js';
 
 const roots: string[] = [];
@@ -392,106 +391,6 @@ describe('the REST write surface (POST /api/skills + PUT teams/{id}/skills/{sid}
       }
       expect(createRow.action).toBe('create');
       expect(updateRow.action).toBe('update');
-    } finally {
-      s.dispose();
-    }
-  });
-});
-
-describe('the chief relay skill-write verbs (no toggle, actor = the bound agent)', () => {
-  const CHIEF_AGENT_ID = 'agent-chief-bound';
-
-  function setup() {
-    const skillsDir = makeRoot();
-    const s = bootServer({ skillsDir });
-    const ctx: ChiefToolCtx = {
-      teamId: s.team.id,
-      userId: s.user.id,
-      chiefId: 'chief-x',
-      threadId: 'chief-thread-x',
-      chiefAgentId: CHIEF_AGENT_ID,
-      conversationId: 'chief-thread-x',
-    };
-    const deps = {
-      db: s.db,
-      hub: s.hub,
-      machineHub: s.machineHub,
-      box: s.secretBox,
-      user: s.user,
-      reposDir: s.reposDir,
-      attachmentsDir: s.attachmentsDir,
-      skillsDir,
-    };
-    return { s, skillsDir, ctx, deps };
-  }
-
-  test('K1: create_skill works without the toggle + an audit row (actor = the bound agent)', async () => {
-    const { s, skillsDir, deps, ctx } = setup();
-    try {
-      const text = await executeChiefTool(
-        deps,
-        ctx,
-        'create_skill',
-        createBody('chief-made', '总管建'),
-      );
-      expect(skillRecordSchema.parse(JSON.parse(text))).toMatchObject({ id: 'chief-made' });
-      expect(readFileSync(join(skillsDir, 'chief-made', 'SKILL.md'), 'utf8')).toContain(
-        'chief-made',
-      );
-      const rows = s.db.select().from(skillAudit).all();
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({
-        skillId: 'chief-made',
-        actorType: 'agent',
-        actorId: CHIEF_AGENT_ID,
-        action: 'create',
-      });
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('K2: update_skill works without the toggle + an audit row', async () => {
-    const { s, skillsDir, deps, ctx } = setup();
-    try {
-      mkdirSync(join(skillsDir, 'chief-skill'));
-      writeFileSync(join(skillsDir, 'chief-skill', 'SKILL.md'), skillMd('chief-skill', '旧'));
-      const text = await executeChiefTool(deps, ctx, 'update_skill', {
-        skillId: 'chief-skill',
-        ...createBody('chief-skill', '新'),
-      });
-      expect(skillRecordSchema.parse(JSON.parse(text))).toMatchObject({
-        id: 'chief-skill',
-        description: '新',
-      });
-      expect(readFileSync(join(skillsDir, 'chief-skill', 'SKILL.md'), 'utf8')).toContain('新');
-      expect(s.db.select().from(skillAudit).all()).toHaveLength(1);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('K3: update_skill with an unknown skillId -> 404', async () => {
-    const { s, deps, ctx } = setup();
-    try {
-      await expect(
-        executeChiefTool(deps, ctx, 'update_skill', {
-          skillId: 'ghost',
-          ...createBody('ghost', 'd'),
-        }),
-      ).rejects.toThrowError(/skill ghost/);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('K1 addendum: without a bound agent the actor = the member (userId)', async () => {
-    const { s, deps, ctx } = setup();
-    ctx.chiefAgentId = null;
-    try {
-      await executeChiefTool(deps, ctx, 'create_skill', createBody('user-made', '人建'));
-      const rows = s.db.select().from(skillAudit).all();
-      expect(rows[0]).toMatchObject({ actorType: 'member', actorId: s.user.id });
     } finally {
       s.dispose();
     }

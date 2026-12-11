@@ -10,7 +10,7 @@ import {
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { H, registerChiefHarness, relay } from './chief-harness.js';
+import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 
 registerChiefHarness();
@@ -241,22 +241,5 @@ describe('moving an unstarted todo to another project (#2009)', () => {
     const created = await postTodo(H.projectId);
     const res = await req(H.s.app, 'PATCH', `/api/todos/${created.id}`, { projectId: foreign });
     expect(res.status).toBe(404);
-  });
-
-  test('the chief update_todo tool moves an unstarted todo and refuses a started one', async () => {
-    const site = await postProject(H.s.app, 'cairn-site');
-    const created = await postTodo(H.projectId);
-    const moved = (await relay('update_todo', { todoId: created.id, projectId: site })) as {
-      projectId: string;
-    };
-    expect(moved.projectId).toBe(site);
-    H.s.db
-      .update(todoTable)
-      .set({ phase: 'building', latestBuildId: 'build-x' })
-      .where(eq(todoTable.id, created.id))
-      .run();
-    await expect(
-      relay('update_todo', { todoId: created.id, projectId: H.projectId }),
-    ).rejects.toThrow(/已经开始/);
   });
 });

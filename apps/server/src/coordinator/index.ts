@@ -121,6 +121,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       store,
       streamsDir: options.storageDir,
       attachmentsDir: machine.attachmentsDir ?? join(options.storageDir, 'attachments'),
+      reposDir: machine.reposDir,
       machineHub: machine.machineHub ?? {
         isConnected: () => false,
         sendToMachine: () => false,

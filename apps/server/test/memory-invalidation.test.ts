@@ -3,9 +3,14 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
-import { executeWorkerMemoryTool } from '../src/services/chief-tools.js';
 import { memoryDocumentVersion } from '../src/services/memory-documents.js';
-import { AGENT_ID, H, registerChiefHarness, relay } from './chief-harness.js';
+import {
+  AGENT_ID,
+  executeWorkerMemoryTool,
+  H,
+  memoryRelay,
+  registerChiefHarness,
+} from './chief-harness.js';
 import { req } from './helpers.js';
 
 registerChiefHarness();
@@ -65,7 +70,7 @@ async function invokeDocument(
         : { scope: 'team', file: params.title, content: params.content };
   const raw =
     mode === 'chief'
-      ? await relay(name, input)
+      ? await memoryRelay(name, input)
       : (JSON.parse(
           await executeWorkerMemoryTool(
             H.s.db,
@@ -225,7 +230,7 @@ test('tombstone revisions include scope even when timestamps tie', async () => {
     updatedAt: 2,
     invalidAt: 2,
   });
-  const observed = (await relay('memories', { scope: 'team', file: 'reused.md' })) as {
+  const observed = (await memoryRelay('memories', { scope: 'team', file: 'reused.md' })) as {
     id: string;
     baseVersion: string;
   };
@@ -235,7 +240,9 @@ test('tombstone revisions include scope even when timestamps tie', async () => {
     .set({ projectId: H.projectId })
     .where(eq(agentMemory.title, 'reused.md'))
     .run();
-  expect(await relay('memories', { scope: H.projectId, file: 'reused.md' })).not.toMatchObject({
+  expect(
+    await memoryRelay('memories', { scope: H.projectId, file: 'reused.md' }),
+  ).not.toMatchObject({
     baseVersion: observed.baseVersion,
   });
 });

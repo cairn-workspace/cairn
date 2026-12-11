@@ -14,13 +14,12 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { getChiefEnvelope } from '../src/services/chief.js';
-import { executeWorkerMemoryTool } from '../src/services/chief-tools.js';
 import {
   DEFAULT_CONTEXT_WINDOW,
   setCoordinatorInServer,
 } from '../src/services/coordinator-context.js';
 import { projectRepoRef, toProjectRecord } from '../src/services/git.js';
-import { AGENT_ID, H, registerChiefHarness, relay } from './chief-harness.js';
+import { AGENT_ID, executeWorkerMemoryTool, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
 
@@ -29,7 +28,6 @@ const PROJ_B = 'proj-b-1470';
 const TASK_B = 'todo-b-1470';
 const BUILD_B = 'build-b-1470';
 const THREAD_B = 'chief-b-1470';
-const MISSING = 'missing-1470';
 const CROSS = 'todo-cross-1470';
 const OWN_TASK = 'todo-own-1470';
 const OWN_BUILD = 'build-own-1470';
@@ -133,29 +131,6 @@ async function rejection(p: Promise<unknown>): Promise<HttpError> {
   return err as HttpError;
 }
 
-function memoryCount(): number {
-  return H.s.db.select().from(agentMemory).all().length;
-}
-
-describe('#1470 chief usage: only own-team builds and own-team chief turns are returned', () => {
-  test('U4 full listing: no other-team builds / other-team chief turns', async () => {
-    const body = (await relay('usage', {})) as { usage: { buildId: string }[]; routes: unknown[] };
-    expect(body.usage.map((r) => r.buildId).sort()).toEqual([OWN_BUILD, H.threadId].sort());
-    expect(Array.isArray(body.routes)).toBe(true);
-  });
-
-  test('U4 by buildId: another team build returns [], an own-team build returns as usual', async () => {
-    expect(await relay('usage', { buildId: BUILD_B })).toEqual({ usage: [], routes: [] });
-    expect(await relay('usage', { buildId: THREAD_B })).toEqual({ usage: [], routes: [] });
-    const own = (await relay('usage', { buildId: OWN_BUILD })) as {
-      usage: { input: number }[];
-      routes: unknown[];
-    };
-    expect(own.usage.map((r) => r.input)).toEqual([1]);
-    expect(own.routes).toEqual([]);
-  });
-});
-
 describe('#1470 the chief envelope context.tokens: only this chief own threads are counted', () => {
   test('U9 another team chief turns do not enter the reading', () => {
     setCoordinatorInServer(true);
@@ -197,15 +172,6 @@ describe('#1470 the chief envelope context.tokens: only this chief own threads a
 });
 
 describe('memory document scopes are team checked and provenance cannot be overridden', () => {
-  test.each([PROJ_B, MISSING])(
-    'foreign or missing scope %s returns 404 with no write',
-    async (scope) => {
-      const before = memoryCount();
-      const err = await rejection(relay('save_memory', { scope, file: 't', content: 'c' }));
-      expect(err.status).toBe(404);
-      expect(memoryCount()).toBe(before);
-    },
-  );
   test('worker cannot inject arbitrary provenance', async () => {
     const err = await rejection(
       executeWorkerMemoryTool(

@@ -35,7 +35,6 @@ const ALLOWED: Record<string, string> = {
     'in-flight single-use secret dispatch grants keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/browser-vault.ts:callRedactionValues':
     'in-flight call-scoped secret redaction buffers keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
-  'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
   'apps/server/src/services/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
@@ -53,9 +52,6 @@ const ALLOWED: Record<string, string> = {
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_UNSUPPORTED_CLIENT_METHODS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_ASK_USER_METHODS': 'constant lookup table',
   'apps/server/src/services/thread-pr.ts:_PASSING_CONCLUSIONS': 'constant lookup table',
-  'apps/server/src/services/inspect-run.ts:OAR_PROVIDER_FAILURES': 'constant lookup table',
-  'apps/server/src/services/inspect-run.ts:OAR_GAVE_UP_FAILURES': 'constant lookup table',
-  'apps/server/src/services/inspect-run.ts:OAR_KNOWN_FAILURES': 'constant lookup table',
   'apps/server/src/services/machine-workspaces.ts:ACTIVE_OAR_SESSION_STATUSES':
     'constant lookup table',
   'apps/server/src/services/machine-workspaces.ts:TERMINAL_OAR_SESSION_STATUSES':

@@ -25,6 +25,7 @@ import { seed } from '../../apps/server/src/db/seed.js';
 import { newUuidv7 } from '../../apps/server/src/lib/ids.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { createStreamTicketBook } from '../../apps/server/src/services/browser-session.js';
+import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
 import type { BuildDeps } from '../../apps/server/src/services/builds.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
 import { MachineWakeHub } from '../../apps/server/src/services/machine-wake-hub.js';
@@ -181,6 +182,7 @@ export async function bootRealServer(opts: {
       authToken: null,
       mcpConfigPath,
       providerTestFetch: opts.providerTestFetch ?? defaultProviderTestFetch,
+      providerCredentialStateMachine: new ProviderCredentialStateMachine(db),
     };
     const app = createApp(ctx);
     const scheduler = opts.scheduler

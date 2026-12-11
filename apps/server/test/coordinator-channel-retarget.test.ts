@@ -3,7 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { actionJournal, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { H, registerChiefHarness, relay } from './chief-harness.js';
+import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
 
 registerChiefHarness();
@@ -234,22 +234,6 @@ describe('project archive changes reach the open page', () => {
       { type: 'project.updated', projectId: H.projectId },
       { type: 'project.updated', projectId: H.projectId },
     ]);
-  });
-
-  test('the Coordinator archive tool publishes the same event', async () => {
-    const events: object[] = [];
-    const unsubscribe = H.s.hub.subscribe(H.teamId, {
-      nextSeq: () => 1,
-      send: async (event) => {
-        events.push(event);
-      },
-    });
-    try {
-      await relay('archive_project', { projectId: H.projectId });
-    } finally {
-      unsubscribe();
-    }
-    expect(events).toEqual([{ type: 'project.updated', projectId: H.projectId }]);
   });
 
   test('undoing an archive publishes the same event', async () => {

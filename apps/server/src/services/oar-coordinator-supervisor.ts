@@ -103,6 +103,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly store: OarStreamStore;
   readonly streamsDir: string;
   readonly attachmentsDir: string;
+  readonly reposDir?: string;
   readonly machineHub: CoordinatorMcpDeps['machineHub'];
   readonly convHub?: CoordinatorMcpDeps['convHub'];
   readonly hub?: TeamStreamHub;
@@ -483,6 +484,7 @@ export class OarCoordinatorSupervisor {
       threadId: input.threadId,
       projectId: input.projectId ?? null,
       attachmentsDir: this.deps.attachmentsDir,
+      ...(this.deps.reposDir !== undefined ? { reposDir: this.deps.reposDir } : {}),
       socketDirectory,
       turnPrompt: () => turnPromptRef.current,
       ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),

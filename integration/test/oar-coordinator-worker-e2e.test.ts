@@ -18,14 +18,12 @@ import {
   startOarWorkerMachineStream,
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import type { AppContext } from '../../apps/server/src/context.js';
-import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes-oar-streams.js';
 import {
-  type ChiefToolCtx,
-  type ChiefToolDeps,
-  executeChiefTool,
-} from '../../apps/server/src/services/chief-tools.js';
-import type { OarWorkerDispatchDeps } from '../../apps/server/src/services/oar-worker-dispatch.js';
+  dispatchOarWorker,
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+} from '../../apps/server/src/services/oar-worker-dispatch.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
@@ -275,32 +273,6 @@ function workerDispatchDeps(server: RealServer, homeDir: string): OarWorkerDispa
   } as unknown as AppContext);
 }
 
-function chiefToolDeps(server: RealServer, oar: OarWorkerDispatchDeps): ChiefToolDeps {
-  return {
-    db: server.db,
-    hub: server.svc.hub,
-    machineHub: server.svc.machineHub,
-    convHub: server.svc.convHub,
-    box: createEphemeralSecretBox(),
-    user: server.svc.user,
-    reposDir: server.reposDir,
-    attachmentsDir: server.attachmentsDir,
-    skillsDir: server.skillsDir,
-    oarWorkers: () => oar,
-  };
-}
-
-function chiefToolCtx(server: RealServer): ChiefToolCtx {
-  return {
-    teamId: server.teamId,
-    userId: server.svc.user.id,
-    chiefId: 'chief-oar-coordinator-e2e',
-    threadId: 'thread-oar-coordinator-e2e',
-    chiefAgentId: null,
-    conversationId: 'thread-oar-coordinator-e2e',
-  };
-}
-
 async function readOwnerRecords(serverUrl: string, sessionId: string): Promise<StreamReadResponse> {
   const response = await fetch(
     `${serverUrl}/api/oar/sessions/${sessionId}/records?viewKind=worker&limit=1000`,
@@ -479,16 +451,15 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     await waitFor(() => first.svc.machineHub?.isConnected(enrolled.machineId) === true, 10_000, 5);
 
     const oar = workerDispatchDeps(first, homeDir);
-    const deps = chiefToolDeps(first, oar);
-    const ctx = chiefToolCtx(first);
 
     const dispatchParams = {
       machineId: enrolled.machineId,
       prompt: ROOT_PROMPT,
       clientMessageId: DISPATCH_ID,
+      parentChiefThreadId: 'thread-oar-coordinator-e2e',
     };
     const dispatch = oarWorkerDispatchResponseSchema.parse(
-      JSON.parse(await executeChiefTool(deps, ctx, 'dispatch_oar_worker', dispatchParams)),
+      await dispatchOarWorker(oar, dispatchParams),
     );
     workerSessionId = dispatch.workerSessionId;
     expect(dispatch).toMatchObject({
@@ -498,7 +469,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     });
 
     const retried = oarWorkerDispatchResponseSchema.parse(
-      JSON.parse(await executeChiefTool(deps, ctx, 'dispatch_oar_worker', dispatchParams)),
+      await dispatchOarWorker(oar, dispatchParams),
     );
     expect(retried.workerSessionId).toBe(dispatch.workerSessionId);
     expect(retried.requestId).toBe(DISPATCH_ID);
@@ -547,12 +518,11 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
         1, 2, 3, 4, 5, 6, 7, 8,
       ]);
 
-      const inputRaw = await executeChiefTool(deps, ctx, 'send_oar_worker_input', {
-        sessionId: workerSessionId,
+      const inputResult = await relayOarWorkerInput(oar, workerSessionId, {
         text: FOLLOW_UP,
         clientMessageId: FOLLOW_UP_ID,
       });
-      expect(JSON.parse(inputRaw)).toEqual({ ok: true });
+      expect(inputResult).toEqual({ ok: true });
       await waitFor(
         () =>
           fakeSession.deliverCalls.some(

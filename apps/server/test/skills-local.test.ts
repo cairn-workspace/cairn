@@ -5,7 +5,6 @@ import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
-import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import { scanLocalSkills } from '../src/services/skills.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
@@ -453,54 +452,15 @@ describe('work policy skillsAllowlist / defaultSkill validation against the live
   });
 });
 
-describe('the chief tool surface (rescanned source + delete_skills struck from the vocabulary)', () => {
+describe('skills stay out of the Coordinator system prompt', () => {
   function setup() {
     const skillsDir = makeRoot();
     addSkill(skillsDir, 'deploy', { name: 'deploy', description: '部署流程' });
     const s = bootServer({ skillsDir });
-    const ctx: ChiefToolCtx = {
-      teamId: s.team.id,
-      userId: s.user.id,
-      chiefId: 'chief-x',
-      threadId: 'chief-thread-x',
-      chiefAgentId: null,
-      conversationId: 'chief-thread-x',
-    };
-    const deps = {
-      db: s.db,
-      hub: s.hub,
-      machineHub: s.machineHub,
-      box: s.secretBox,
-      user: s.user,
-      reposDir: s.reposDir,
-      attachmentsDir: s.attachmentsDir,
-      skillsDir,
-    };
-    return { s, skillsDir, ctx, deps };
+    return { s, skillsDir };
   }
 
-  test('C1: relay skills = the rescan projection (id/name/description)', async () => {
-    const { s, deps, ctx } = setup();
-    try {
-      const text = await executeChiefTool(deps, ctx, 'skills', {});
-      expect(JSON.parse(text)).toEqual([{ id: 'deploy', name: 'deploy', description: '部署流程' }]);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('C2: relay delete_skills = 400 unknown chief tool (struck from the vocabulary)', async () => {
-    const { s, deps, ctx } = setup();
-    try {
-      await expect(
-        executeChiefTool(deps, ctx, 'delete_skills', { skillIds: ['deploy'] }),
-      ).rejects.toThrowError(/unknown chief tool/);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('C3: skills stay out of composeChiefSystemPrompt, so adding one keeps the prompt byte-identical', () => {
+  test('adding one keeps the prompt byte-identical', () => {
     const { s, skillsDir } = setup();
     try {
       const deps = { db: s.db, hub: s.hub, machineHub: s.machineHub, user: s.user, skillsDir };

@@ -6,9 +6,8 @@ import { gitPrim } from '../../daemon/src/git.js';
 import { project } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { readFile, readFiles } from '../src/services/git.js';
-import { ctx, H, registerChiefHarness, toolDeps } from './chief-harness.js';
+import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
 beforeEach(() => {
@@ -134,22 +133,6 @@ function apiStub(
   return { impl, calls };
 }
 
-type Docs = { files: { path: string; commit?: string; content?: string; error?: string }[] };
-
-async function docsRead(
-  paths: string[],
-  ref?: string,
-  over: Record<string, unknown> = {},
-): Promise<Docs> {
-  return JSON.parse(
-    await executeChiefTool({ ...toolDeps(), ...over }, ctx(), 'docs', {
-      projectId: H.projectId,
-      paths,
-      ...(ref === undefined ? {} : { ref }),
-    }),
-  ) as Docs;
-}
-
 describe('verified GitHub localPath reads', () => {
   test('a checkout fetched from the bound origin serves readers without the GitHub API', async () => {
     const b = await makeSource('b-origin', B_SOURCE);
@@ -172,8 +155,6 @@ describe('verified GitHub localPath reads', () => {
     });
     expect(await readFile(repo, H.projectId, DOC, 'main')).toMatchObject({ commit: tip });
     expect(await readFiles(repo, H.projectId)).toMatchObject({ commit: tip });
-    const res = await docsRead([DOC], undefined, { githubFetch: api.impl });
-    expect(res.files[0]).toMatchObject({ content: B_SOURCE, commit: tip });
     expect(api.calls).toEqual([]);
   });
 
@@ -211,10 +192,6 @@ describe('verified GitHub localPath reads', () => {
       await expect(readFile(repo, H.projectId, DOC, ref)).rejects.toMatchObject({ status: 404 });
       await expect(readFiles(repo, H.projectId, ref)).rejects.toMatchObject({ status: 404 });
     }
-    const res = await docsRead([DOC], 'v1', { githubFetch: api.impl });
-    expect(res.files[0]?.content).toBeUndefined();
-    expect(res.files[0]?.error).toBeDefined();
-    expect(JSON.stringify(res)).not.toContain('repository-a');
     expect(api.calls.length).toBeGreaterThan(0);
   });
 

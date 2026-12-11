@@ -5,7 +5,7 @@ import { nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
 import { steeredMessageScopes } from '../src/services/chief-turns.js';
 import { saveMemoryEntry } from '../src/services/memory.js';
-import { AGENT_ID, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
+import { AGENT_ID, H, memoryRelay, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { postProject } from './helpers.js';
 
 registerChiefHarness();
@@ -37,7 +37,7 @@ describe('Coordinator memory is scoped by project (D74 P2)', () => {
   });
 
   test('an explicitly project-scoped file stays in that project', async () => {
-    const saved = (await relay(
+    const saved = (await memoryRelay(
       'save_memory',
       { scope: H.projectId, file: 'scoped', content: 'only here' },
       { turnScopeProjectId: H.projectId },
@@ -48,7 +48,7 @@ describe('Coordinator memory is scoped by project (D74 P2)', () => {
   test('writing an archived project scope is refused', async () => {
     H.s.db.update(project).set({ archivedAt: nowMs() }).where(eq(project.id, H.projectId)).run();
     await expect(
-      relay(
+      memoryRelay(
         'save_memory',
         { scope: H.projectId, file: 'late', content: 'after archive' },
         { turnScopeProjectId: H.projectId },
@@ -57,7 +57,7 @@ describe('Coordinator memory is scoped by project (D74 P2)', () => {
   });
 
   test('a memory saved in an unscoped turn stays team-wide', async () => {
-    const saved = (await relay('save_memory', {
+    const saved = (await memoryRelay('save_memory', {
       scope: 'team',
       file: 'team',
       content: 'everywhere',
@@ -69,7 +69,7 @@ describe('Coordinator memory is scoped by project (D74 P2)', () => {
 
   test('an explicit scope wins over the turn scope', async () => {
     const other = await postProject(H.s.app, 'other');
-    const saved = (await relay(
+    const saved = (await memoryRelay(
       'save_memory',
       { file: 'other', content: 'for other', scope: other },
       { turnScopeProjectId: H.projectId },
@@ -81,14 +81,14 @@ describe('Coordinator memory is scoped by project (D74 P2)', () => {
 describe('save_memory scope (D74 P2)', () => {
   test('save_memory requires an explicit scope', async () => {
     await expect(
-      relay(
+      memoryRelay(
         'save_memory',
         { file: 'ambiguous', content: 'which project?' },
         { turnScopeProjectId: H.projectId },
       ),
     ).rejects.toThrow(/scope/);
     const other = await postProject(H.s.app, 'other');
-    const saved = (await relay(
+    const saved = (await memoryRelay(
       'save_memory',
       { file: 'explicit', content: 'for other', scope: other },
       { turnScopeProjectId: H.projectId },

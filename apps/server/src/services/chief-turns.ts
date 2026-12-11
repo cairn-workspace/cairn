@@ -58,10 +58,12 @@ export { CHIEF_ABANDONED_STEP_MS } from './turn-provenance.js';
 export const CHIEF_TURN_MAX_MS = 30 * 60_000;
 export const CHIEF_TURN_STOP_GRACE_MS = 120_000;
 
+export type MachineWakePort = Pick<MachineWakeHub, 'wake'>;
+
 export interface ChiefTurnDeps extends CommitEffects {
   db: Db;
   hub?: TeamStreamHub;
-  machineHub?: MachineWakeHub;
+  machineHub?: MachineWakePort;
   convHub?: ConversationStreamHub;
 }
 

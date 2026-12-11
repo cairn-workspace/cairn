@@ -1,155 +1,19 @@
-import { CHIEF_NOTICE_KIND, orchestrationSourceRef } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   build as buildTable,
-  chiefMessage,
   project as projectTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import type { FetchLike } from '../src/lib/github.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import type { BuildDeps } from '../src/services/builds.js';
-import { createRequestTodo } from '../src/services/coordinator-request.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { sweepFailedRetries } from '../src/services/needs-you.js';
 import { ownershipOf } from '../src/services/owner.js';
-import { ctx, H, registerChiefHarness, toolDeps } from './chief-harness.js';
-import { req } from './helpers.js';
-import { seedOwnerMessage } from './owner-message.js';
+import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
 
-const LONG_WORDS = '当我进入设置页后然后退出，它应该记住我上次的状态';
-const message = (text: string) => seedOwnerMessage(H.s.db, H.threadId, text);
 const row = (id: string) => H.s.db.select().from(todoTable).where(eq(todoTable.id, id)).get()!;
-
-function unstarted(params: Parameters<typeof createRequestTodo>[2]) {
-  return createRequestTodo(toolDeps(), ctx(), params, {
-    createdBy: H.userId,
-    ownerId: H.userId,
-  });
-}
-
-const TOKEN = 'ghp_twins_token';
-const REPO = 'octo/alpha';
-
-interface GhCall {
-  method: string;
-  url: string;
-  headers: Record<string, string>;
-}
-
-function ghMock(initial: Record<string, { status?: number; body: unknown }> = {}) {
-  const routes = new Map(Object.entries(initial));
-  const calls: GhCall[] = [];
-  const impl: FetchLike = async (input, init) => {
-    const url = String(input);
-    const method = init?.method ?? 'GET';
-    calls.push({ method, url, headers: { ...(init?.headers ?? {}) } });
-    const route = routes.get(`${method} ${new URL(url).pathname}`) as
-      | { status?: number; body: unknown }
-      | undefined;
-    const res = route ?? { status: 404, body: { message: `no mock for ${method} ${url}` } };
-    return {
-      ok: (res.status ?? 200) >= 200 && (res.status ?? 200) < 300,
-      status: res.status ?? 200,
-      headers: { get: () => null },
-      json: async () => res.body,
-      text: async () => JSON.stringify(res.body),
-    };
-  };
-  return {
-    impl,
-    calls,
-  };
-}
-
-async function githubProject(): Promise<string> {
-  upsertGithubConnection(
-    { db: H.s.db, box: H.s.secretBox },
-    { teamId: H.teamId, login: 'octo', accessToken: TOKEN, scope: 'repo' },
-  );
-  const res = await req(H.s.app, 'POST', '/api/projects', {
-    name: 'alpha',
-    kind: 'github',
-    githubRepo: REPO,
-  });
-  if (res.status !== 201) throw new Error(`github project: ${res.status}`);
-  return ((await res.json()) as { id: string }).id;
-}
-
-function notices(): {
-  message: string;
-  copy?: { key: string; vars: Record<string, string> };
-}[] {
-  return H.s.db
-    .select()
-    .from(chiefMessage)
-    .where(eq(chiefMessage.threadId, H.threadId))
-    .all()
-    .flatMap((r) => {
-      if (typeof r.content !== 'string') return [];
-      try {
-        const c = JSON.parse(r.content) as {
-          kind?: unknown;
-          message?: unknown;
-          copy?: { key?: unknown; vars?: unknown };
-        };
-        if (c.kind !== CHIEF_NOTICE_KIND) return [];
-        const copy =
-          c.copy !== undefined &&
-          typeof c.copy.key === 'string' &&
-          c.copy.vars !== null &&
-          typeof c.copy.vars === 'object'
-            ? { key: c.copy.key, vars: c.copy.vars as Record<string, string> }
-            : undefined;
-        return typeof c.message === 'string'
-          ? [{ message: c.message, ...(copy ? { copy } : {}) }]
-          : [];
-      } catch {
-        return [];
-      }
-    });
-}
-
-function twinNoticeOf(
-  earlier: string,
-  newer: string,
-): (notice: { copy?: { key: string; vars: Record<string, string> } }) => boolean {
-  return (notice) =>
-    notice.copy?.key === 'request_twin_notice' &&
-    (notice.copy.vars.earlier?.includes(earlier) ?? false) &&
-    (notice.copy.vars.new?.includes(newer) ?? false);
-}
-
-describe('one live card per covered request (#5386)', () => {
-  test('a second verbatim derive of a request the first copy still covers is refused', () => {
-    const a = unstarted({ projectId: H.projectId, messageIds: [message(LONG_WORDS)] });
-    unstarted({ projectId: H.projectId, sourceTodoId: a.id });
-    expect(() => unstarted({ projectId: H.projectId, sourceTodoId: a.id })).toThrow(
-      expect.objectContaining({ status: 409 }),
-    );
-    expect(H.s.db.select().from(todoTable).all()).toHaveLength(2);
-  });
-
-  test('a message bound to a failed task can start a second task', () => {
-    const id = message(LONG_WORDS);
-    const first = unstarted({ projectId: H.projectId, messageIds: [id] });
-    H.s.db.update(todoTable).set({ phase: 'failed' }).where(eq(todoTable.id, first.id)).run();
-    const second = unstarted({ projectId: H.projectId, messageIds: [id] });
-    expect(second.id).not.toBe(first.id);
-    expect(row(second.id).request?.segments.map((segment) => segment.text)).toEqual([LONG_WORDS]);
-  });
-
-  test('a verbatim re-issue of a failed card links old to new the same way', () => {
-    const first = unstarted({ projectId: H.projectId, messageIds: [message(LONG_WORDS)] });
-    H.s.db.update(todoTable).set({ phase: 'failed' }).where(eq(todoTable.id, first.id)).run();
-    const continued = unstarted({ projectId: H.projectId, sourceTodoId: first.id });
-    expect(row(first.id).supersededBy).toBe(continued.id);
-    expect(notices().some(twinNoticeOf(first.id, continued.id))).toBe(true);
-  });
-});
 
 describe('a superseded failed card leaves the retry and needs-you paths', () => {
   function seedFailedTodo(supersededBy: string | null): { todoId: string } {
@@ -215,37 +79,5 @@ describe('a superseded failed card leaves the retry and needs-you paths', () => 
   test('a superseded failed task claims no coordinator ownership', () => {
     const { todoId } = seedFailedTodo('todo-successor');
     expect(ownershipOf(H.s.db, row(todoId))).toBeNull();
-  });
-});
-
-describe('a Coordinator task never reaches GitHub through its card', () => {
-  test('a one-off install request never reaches GitHub', async () => {
-    const mock = ghMock();
-    const projectId = await githubProject();
-    const deps = { ...toolDeps(), githubFetch: mock.impl };
-    const created = createRequestTodo(
-      deps,
-      ctx(),
-      { projectId, messageIds: [message('帮我安装 ripgrep')] },
-      { createdBy: H.userId, ownerId: H.userId },
-    );
-    expect(row(created.id).sourceKind).toBe('orchestration');
-    expect(row(created.id).sourceRef).toBe(orchestrationSourceRef(H.threadId));
-    expect(mock.calls).toEqual([]);
-  });
-
-  test('a research request carries no self-issue mark', async () => {
-    const mock = ghMock();
-    const projectId = await githubProject();
-    const deps = { ...toolDeps(), githubFetch: mock.impl };
-    const created = createRequestTodo(
-      deps,
-      ctx(),
-      { projectId, output: 'report', messageIds: [message('调研一下 ampcode')] },
-      { createdBy: H.userId, ownerId: H.userId },
-    );
-    expect(row(created.id).sourceKind).toBe('orchestration');
-    expect(row(created.id).sourceRef).toBe(orchestrationSourceRef(H.threadId));
-    expect(mock.calls).toEqual([]);
   });
 });

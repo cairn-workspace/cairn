@@ -3,8 +3,9 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory, team as teamTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { executeChiefTool, executeWorkerMemoryTool } from '../src/services/chief-tools.js';
+import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
 import { memoryDocumentVersion } from '../src/services/memory-documents.js';
+import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const TEAM_B = 'team-b-1497';
@@ -51,16 +52,16 @@ describe('#1497 delete_memory: deletes only own-team entries', () => {
   }
 
   async function chiefDelete(s: TestServer, memoryId: string): Promise<unknown> {
-    return executeChiefTool(
-      { ...s.svc, box: s.secretBox, reposDir: s.reposDir, attachmentsDir: s.attachmentsDir },
+    return executeMemoryToolForStep(
+      s.db,
       {
         teamId: s.team.id,
-        userId: s.user.id,
-        chiefId: `chief-${s.user.id}-${s.team.id}`,
-        threadId: 'chief-1497',
-        chiefAgentId: OWNER_ID,
-        conversationId: 'chief-1497',
+        agentId: OWNER_ID,
+        projectId: null,
+        source: 'Coordinator',
+        sourceBuildId: 'chief-1497',
       },
+      undefined,
       'delete_memory',
       {
         scope: 'team',

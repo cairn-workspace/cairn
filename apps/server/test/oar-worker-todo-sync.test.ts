@@ -9,17 +9,15 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import { ensureChief } from '../src/services/chief-store.js';
-import type { ChiefToolCtx, ChiefToolDeps } from '../src/services/chief-tools.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { reconcileOpeningWorkerSessions } from '../src/services/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
 import { ensureResearchProject } from '../src/services/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -27,32 +25,6 @@ afterEach(() => {
 });
 
 const THREAD_ID = 'chief-thread-worker-todo-sync';
-
-function toolDeps(s: TestServer): ChiefToolDeps {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-    convHub: s.convHub,
-    oarWorkers: () => oarWorkerDispatchOf(s.ctx),
-  };
-}
-
-function toolCtx(s: TestServer): ChiefToolCtx {
-  return {
-    teamId: s.team.id,
-    userId: s.user.id,
-    chiefId: 'chief-worker-todo-sync',
-    threadId: THREAD_ID,
-    chiefAgentId: null,
-    conversationId: THREAD_ID,
-  };
-}
 
 function seedCoordinatorThread(s: TestServer): void {
   const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
@@ -115,12 +87,14 @@ async function setStatus(
 }
 
 async function dispatchTask(s: TestServer, machineId: string, title: string) {
-  const text = await executeChiefTool(toolDeps(s), toolCtx(s), 'dispatch_task', {
+  return (await testCoordinatorMcpTool(s, 'dispatch_task', {
+    threadId: THREAD_ID,
+    sessionId: 'coord-session-worker-todo-sync',
+  }).invoke({
     title,
     prompt: `Do ${title} and report the result.`,
     machineId,
-  });
-  return JSON.parse(text) as { id: string; workerSessionId: string };
+  })) as { id: string; workerSessionId: string };
 }
 
 function wakePrompts(s: TestServer): string[] {
