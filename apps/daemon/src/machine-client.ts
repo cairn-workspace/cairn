@@ -1,11 +1,15 @@
 import {
   ATTACHMENT_MAX_BYTES,
   COMPUTER_ACK_HEADER,
+  type MachineAntigravityLoginEventBody,
+  type MachineAntigravityUsageProbeResult,
+  type MachineAntigravityVerifyBody,
   type MachineBrowserSecretsResponse,
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
   type MachineEnrollBody,
   type MachineEnrollResponse,
+  type MachineModelTurnBody,
   type MachineOarSessionStatusBody,
   type MachineOfflineBody,
   type MachineOfflineResponse,
@@ -14,6 +18,7 @@ import {
   type MachineRecord,
   type MachineStreamEvent,
   type MachineToolResultBody,
+  type MachineWorkspaceFileReply,
   type MachineWorkspaceReclaimResponse,
   machineBrowserSecretsResponseSchema,
   machineComputerFramesResponseSchema,
@@ -367,6 +372,82 @@ export class MachineClient implements MachineApi {
       body,
       ...(signal ? { signal } : {}),
     });
+  }
+
+  async workspaceFileReply(
+    requestId: string,
+    body: MachineWorkspaceFileReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/workspace-file/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async claimAntigravityUsageProbe(
+    requestId: string,
+    body: { connectionId: string },
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/antigravity/usage/${encodeURIComponent(requestId)}/claim`,
+      {
+        body,
+        ...(signal ? { signal } : {}),
+      },
+    );
+  }
+
+  async reportAntigravityUsageProbe(
+    requestId: string,
+    body: { connectionId: string; result: MachineAntigravityUsageProbeResult },
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/antigravity/usage/${encodeURIComponent(requestId)}/result`,
+      {
+        body,
+        ...(signal ? { signal } : {}),
+      },
+    );
+  }
+
+  async reportAntigravityVerify(
+    body: MachineAntigravityVerifyBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', '/api/machine/antigravity/verify', {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async reportAntigravityLoginEvent(
+    body: MachineAntigravityLoginEventBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', '/api/machine/antigravity/login/event', {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async postModelTest(
+    requestId: string,
+    body: MachineModelTurnBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/provider/model-test/${encodeURIComponent(requestId)}`,
+      {
+        body,
+        ...(signal ? { signal } : {}),
+      },
+    );
   }
 
   async appendOarSessionRecords(

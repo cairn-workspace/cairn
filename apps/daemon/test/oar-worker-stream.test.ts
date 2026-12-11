@@ -9,6 +9,7 @@ import type {
   MachineStreamEvent,
   StreamAppendRequest,
 } from '@cairn/shared';
+import { machineStreamEventSchema } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { MachineClient } from '../src/machine-client.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
@@ -22,6 +23,7 @@ import {
 } from '../src/runtime/oar/worker-stream.js';
 import { statePaths } from '../src/state.js';
 import { DAEMON_VERSION } from '../src/version.js';
+import { createWorkspaceFileService } from '../src/workspace-file-read.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const DISPATCH: MachineOarWorkerEvent = {
@@ -995,5 +997,310 @@ describe('foreground OAR machine presence heartbeat', () => {
         body: { connectionId: 'connection-live' },
       },
     ]);
+  });
+
+  test('s33: every literal in machineStreamEventSchema is handled by createOarWorkerStreamEventHandler and legacy steer/stop/task.stop are removed', () => {
+    const literals = machineStreamEventSchema.options.map(
+      (opt) => (opt.shape.type as { value: string }).value,
+    );
+    expect(literals).not.toContain('steer');
+    expect(literals).not.toContain('stop');
+    expect(literals).not.toContain('task.stop');
+
+    const handled: string[] = [];
+    const handler = createOarWorkerStreamEventHandler({
+      dispatcher: {
+        enqueue: () => handled.push('oar.worker'),
+        input: () => handled.push('oar.worker.input'),
+        abort: () => handled.push('oar.worker.abort'),
+        dispose: () => handled.push('oar.worker.dispose'),
+        stopTask: () => handled.push('oar.worker.stopTask'),
+      },
+      onHello: () => handled.push('hello'),
+      onWake: () => handled.push('wake'),
+      onShutdown: () => handled.push('shutdown'),
+      computer: {
+        dispatch: () => {
+          handled.push('computer');
+        },
+      },
+      onComputerScreen: () => {
+        handled.push('computer.screen');
+      },
+      onBrowserAction: () => {
+        handled.push('browser.action');
+      },
+      onMachineTool: () => {
+        handled.push('machine.tool');
+      },
+      onWorkspaceFileRead: () => {
+        handled.push('workspace.file.read');
+      },
+      onAntigravityUsage: () => {
+        handled.push('antigravity.usage');
+      },
+      onAntigravityVerify: () => {
+        handled.push('antigravity.verify');
+      },
+      onAntigravityLoginStart: () => {
+        handled.push('antigravity.login.start');
+      },
+      onAntigravityLoginCode: () => {
+        handled.push('antigravity.login.code');
+      },
+      onAntigravityLoginCancel: () => {
+        handled.push('antigravity.login.cancel');
+      },
+      onProviderModelTest: () => {
+        handled.push('provider.model-test');
+      },
+      onRuntimeUpdate: () => {
+        handled.push('runtime.update');
+      },
+      onRuntimeCheckUpdates: () => {
+        handled.push('runtime.check-updates');
+      },
+    } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
+
+    const samples: Record<string, MachineStreamEvent> = {
+      wake: { type: 'wake' },
+      'oar.worker': DISPATCH,
+      'oar.worker.input': { type: 'oar.worker.input', sessionId: 's1', runEpoch: 1, text: 'hi' },
+      'oar.worker.abort': { type: 'oar.worker.abort', sessionId: 's1', runEpoch: 1 },
+      'oar.worker.dispose': { type: 'oar.worker.dispose', sessionId: 's1', runEpoch: 1 },
+      'oar.worker.stopTask': {
+        type: 'oar.worker.stopTask',
+        sessionId: 's1',
+        runEpoch: 1,
+        taskId: 't1',
+      },
+      hello: { type: 'hello', connectionId: 'c1' },
+      shutdown: { type: 'shutdown' },
+      'provider.model-test': {
+        type: 'provider.model-test',
+        requestId: '00000000-0000-4000-8000-000000000001',
+      },
+      'antigravity.usage': {
+        type: 'antigravity.usage',
+        requestId: '00000000-0000-4000-8000-000000000002',
+      },
+      'workspace.file.read': {
+        type: 'workspace.file.read',
+        requestId: '00000000-0000-4000-8000-000000000003',
+        instance: 'inst-1',
+        path: 'a.txt',
+      },
+      'machine.tool': {
+        type: 'machine.tool',
+        requestId: '00000000-0000-4000-8000-000000000004',
+        tool: 'computer_action',
+        args: {},
+        scopeKey: 'scope-1',
+      },
+      'antigravity.verify': { type: 'antigravity.verify', checkId: 'chk-1' },
+      'antigravity.login.start': { type: 'antigravity.login.start', loginId: 'log-1' },
+      'antigravity.login.code': {
+        type: 'antigravity.login.code',
+        loginId: 'log-1',
+        code: '12345678',
+      },
+      'antigravity.login.cancel': { type: 'antigravity.login.cancel', loginId: 'log-1' },
+      computer: {
+        type: 'computer',
+        call: {
+          callId: 'c'.repeat(64),
+          stepId: 'step-1',
+          tool: 'shell',
+          params: { command: 'ls' },
+          deadlineAt: 9_000_000_000_000,
+        },
+      },
+      'computer.screen': {
+        type: 'computer.screen',
+        channel: {
+          id: 'ch-1',
+          surface: 'browser',
+          kind: 'view',
+          scopeKey: 'scope-1',
+        } as unknown as Parameters<
+          NonNullable<Parameters<typeof createOarWorkerStreamEventHandler>[0]['onComputerScreen']>
+        >[0],
+      },
+      'browser.action': {
+        type: 'browser.action',
+        requestId: '00000000-0000-4000-8000-000000000005',
+        scopeKey: 'scope-1',
+        action: { kind: 'reload' } as unknown as Extract<
+          MachineStreamEvent,
+          { type: 'browser.action' }
+        >['action'],
+      },
+      'runtime.update': { type: 'runtime.update', runtime: 'antigravity' },
+      'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'antigravity' },
+    };
+
+    for (const literal of literals) {
+      const sample = samples[literal];
+      expect(sample, `missing sample for literal ${literal}`).toBeDefined();
+      handler(sample!);
+    }
+
+    for (const literal of literals) {
+      expect(handled, `unhandled machineStreamEventSchema literal: ${literal}`).toContain(literal);
+    }
+  });
+
+  test('s33: workspace.file.read posts file text and antigravity.usage posts usage claim', async () => {
+    const home = testTempDir('s33-runner-frames');
+    const paths = statePaths(home, join(home, 'workspaces'));
+    const workRoot = testTempDir('s33-work-root');
+    writeFileSync(join(workRoot, 'a.txt'), 'hello from s33\n', 'utf8');
+    const wsFiles = createWorkspaceFileService({ keyPath: join(home, 'workspace-file.key') });
+    const instance = wsFiles.bind(workRoot);
+    expect(instance).not.toBeNull();
+
+    writeFileSync(
+      join(home, 'machine.json'),
+      JSON.stringify({
+        serverUrl: 'http://server',
+        machineId: 'm-s33',
+        token: 'b'.repeat(64),
+        teamId: 'team-1',
+      }),
+      'utf8',
+    );
+
+    const posts: Array<{ path: string; body: unknown }> = [];
+    const reqWs = '00000000-0000-4000-8000-000000000101';
+    const reqUsage = '00000000-0000-4000-8000-000000000102';
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/machine/credential/bind') {
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/credential/challenge') {
+        return Response.json({ challenge: 'ch-s33' });
+      }
+      if (url.pathname === '/api/machine/credential/token') {
+        return Response.json({ token: 'cmt1.m-s33.1.sig', expiresInMs: 600_000 });
+      }
+      if (url.pathname === '/api/machine/presence') {
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/offline') {
+        return Response.json({ applied: true });
+      }
+      if (url.pathname === '/api/machine/stream') {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                sseBody([
+                  { type: 'hello', connectionId: 'conn-s33' },
+                  {
+                    type: 'workspace.file.read',
+                    requestId: reqWs,
+                    workspace: instance,
+                    path: 'a.txt',
+                  },
+                  { type: 'antigravity.usage', requestId: reqUsage },
+                ]),
+              ),
+            );
+            if (init?.signal?.aborted) {
+              controller.close();
+              return;
+            }
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      posts.push({
+        path: url.pathname,
+        body: init?.body ? JSON.parse(String(init.body)) : null,
+      });
+      return Response.json({ ok: true, mode: 'host' });
+    };
+
+    const logger = {
+      machine: () => {},
+      wake: () => {},
+      step: () => {},
+      skills: () => {},
+      gate: () => {},
+      trust: () => {},
+    };
+
+    const controller = new AbortController();
+    const runner = await connectOarMachineRunner({
+      config: {
+        serverUrl: 'http://server',
+        name: 'runner-s33',
+        home,
+        workspacesDir: paths.workspacesDir,
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 1_000,
+      },
+      paths,
+      logger,
+      signal: controller.signal,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
+      machineTools: createMachineToolService({
+        serverUrl: 'http://server',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
+      fetchImpl,
+      agyOps: {
+        accountUsage: async () => ({
+          kind: 'unavailable',
+          operation: 'accountUsage',
+          reason: 'test stub',
+        }),
+      } as unknown as Parameters<typeof connectOarMachineRunner>[0]['agyOps'],
+      presenceIntervalMs: 60_000,
+      worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },
+    });
+
+    try {
+      await vi.waitFor(
+        () => {
+          expect(posts.some((p) => p.path === `/api/machine/workspace-file/${reqWs}`)).toBe(true);
+          expect(
+            posts.some((p) => p.path === `/api/machine/antigravity/usage/${reqUsage}/claim`),
+          ).toBe(true);
+        },
+        { timeout: 3_000, interval: 20 },
+      );
+
+      const wsPost = posts.find((p) => p.path === `/api/machine/workspace-file/${reqWs}`);
+      expect(wsPost?.body).toEqual({
+        connectionId: 'conn-s33',
+        result: { status: 'ok', text: 'hello from s33\n' },
+      });
+
+      const usageClaim = posts.find(
+        (p) => p.path === `/api/machine/antigravity/usage/${reqUsage}/claim`,
+      );
+      expect(usageClaim?.body).toEqual({ connectionId: 'conn-s33' });
+    } finally {
+      controller.abort();
+      await runner.dispose();
+    }
   });
 });

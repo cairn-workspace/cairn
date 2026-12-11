@@ -113,7 +113,7 @@ export interface MachineDeps extends CommitEffects {
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 
-const DEFERRED_SIGNALS = new Set(['wake', 'steerSignal', 'stopSignal']);
+const DEFERRED_SIGNALS = new Set(['wake']);
 
 function deferMethods<T extends object>(
   hub: T,

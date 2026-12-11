@@ -36,6 +36,7 @@ import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from './runtime/oar/presence-capabilities.js';
+import { createAgySessionlessOperations } from './runtime/oar/sessionless.js';
 import {
   type OarWorkerAdapterOptions,
   type OarWorkerRunInput,
@@ -51,6 +52,7 @@ import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { DAEMON_VERSION } from './version.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
+import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
 
 const ENROLL_BACKOFF_CAP_MS = 60_000;
 const ENROLL_BACKOFF_BASE_MS = 1_000;
@@ -95,6 +97,7 @@ export interface OarMachineRunnerOptions {
   readonly presenceIntervalMs?: number;
   readonly diskFloorMb?: number;
   readonly freeDiskMb?: () => number | null;
+  readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
   readonly worker?: Pick<
     OarWorkerMachineStreamOptions,
     'runSession' | 'adapter' | 'sleep' | 'initialBackoffMs' | 'maxBackoffMs'
@@ -592,6 +595,11 @@ export async function connectOarMachineRunner(
   let activeControlRelays = 0;
   let activeBrowserActions = 0;
   let activeMachineTools = 0;
+  const workspaceFiles: WorkspaceFileService = createWorkspaceFileService({
+    keyPath: join(options.paths.home, 'workspace-file.key'),
+    log: (line) => options.logger.machine(line),
+  });
+  const agyOps = options.agyOps ?? createAgySessionlessOperations();
   options.machineTools.setOwnerControlProbe(() => activeControlRelays > 0);
   const stream = startOarWorkerMachineStream({
     client: authenticated.client,
@@ -716,6 +724,142 @@ export async function connectOarMachineRunner(
       } finally {
         activeMachineTools -= 1;
       }
+    },
+    onWorkspaceFileRead: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      const result = await workspaceFiles.read(event.workspace, event.path, options.signal);
+      await authenticated.client.workspaceFileReply(
+        event.requestId,
+        { connectionId, result },
+        options.signal,
+      );
+    },
+    onAntigravityUsage: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      await authenticated.client.claimAntigravityUsageProbe(
+        event.requestId,
+        { connectionId },
+        options.signal,
+      );
+      const usage = await agyOps.accountUsage({ signal: options.signal });
+      if (usage.kind === 'ok' && usage.value.kind === 'snapshot') {
+        await authenticated.client.reportAntigravityUsageProbe(
+          event.requestId,
+          {
+            connectionId,
+            result: {
+              status: 'ok',
+              windows: usage.value.windows.map((w) => ({
+                label: w.label,
+                remainingPercent: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
+                ...(w.reset?.at !== undefined ? { resetAt: w.reset.at } : {}),
+              })),
+            },
+          },
+          options.signal,
+        );
+        return;
+      }
+      await authenticated.client.reportAntigravityUsageProbe(
+        event.requestId,
+        {
+          connectionId,
+          result: {
+            status: 'failed',
+            failure: {
+              kind: 'unknown',
+              message:
+                usage.kind === 'ok' ? 'Antigravity usage is currently unavailable' : usage.reason,
+            },
+          },
+        },
+        options.signal,
+      );
+    },
+    onAntigravityVerify: async (event) => {
+      const started = Date.now();
+      const [install, auth] = await Promise.all([
+        agyOps.installation(),
+        agyOps.authStatus({ signal: options.signal }),
+      ]);
+      const installed = install.kind === 'ok' && install.value.kind === 'available';
+      const authenticatedOk = auth.kind === 'ok' && auth.value.kind === 'logged_in';
+      await authenticated.client.reportAntigravityVerify(
+        {
+          checkId: event.checkId,
+          installed,
+          authenticated: authenticatedOk,
+          ...(install.kind === 'ok' && install.value.version !== undefined
+            ? { version: install.value.version }
+            : {}),
+          durationMs: Math.max(0, Date.now() - started),
+        },
+        options.signal,
+      );
+    },
+    onAntigravityLoginStart: async (event) => {
+      const auth = await agyOps.authStatus({ signal: options.signal });
+      if (auth.kind === 'ok' && auth.value.kind === 'logged_in') {
+        await authenticated.client.reportAntigravityLoginEvent(
+          { loginId: event.loginId, status: 'completed' },
+          options.signal,
+        );
+        return;
+      }
+      await authenticated.client.reportAntigravityLoginEvent(
+        { loginId: event.loginId, status: 'failed', reason: 'not-installed' },
+        options.signal,
+      );
+    },
+    onAntigravityLoginCode: async (event) => {
+      await authenticated.client.reportAntigravityLoginEvent(
+        { loginId: event.loginId, status: 'failed', reason: 'not-installed' },
+        options.signal,
+      );
+    },
+    onAntigravityLoginCancel: async (event) => {
+      await authenticated.client.reportAntigravityLoginEvent(
+        { loginId: event.loginId, status: 'cancelled' },
+        options.signal,
+      );
+    },
+    onProviderModelTest: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      await authenticated.client.postModelTest(
+        event.requestId,
+        { phase: 'claim', connectionId },
+        options.signal,
+      );
+      await authenticated.client.postModelTest(
+        event.requestId,
+        {
+          phase: 'result',
+          connectionId,
+          result: {
+            status: 'failed',
+            failure: {
+              kind: 'unknown',
+              message: 'Subscription model test is not supported by this runner configuration',
+            },
+          },
+        },
+        options.signal,
+      );
+    },
+    onRuntimeUpdate: async (event) => {
+      if (event.runtime === 'antigravity') {
+        await agyOps.upgrade({ signal: options.signal });
+      }
+      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
+    onRuntimeCheckUpdates: async (event) => {
+      if (event.runtime === undefined || event.runtime === 'antigravity') {
+        await agyOps.checkUpdate({ signal: options.signal });
+      }
+      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),

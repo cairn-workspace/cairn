@@ -551,13 +551,6 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineOarWorkerStopTaskEventSchema,
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
-  z.object({ type: z.literal('steer'), stepId: recordId }),
-  z.object({ type: z.literal('stop'), stepId: recordId }),
-  z.object({
-    type: z.literal('task.stop'),
-    stepId: recordId,
-    taskId: backgroundTaskSchema.shape.taskId,
-  }),
   z.object({ type: z.literal('provider.model-test'), requestId: z.string().uuid() }),
   z.object({ type: z.literal('antigravity.usage'), requestId: z.string().uuid() }),
   workspaceFileReadEventSchema,

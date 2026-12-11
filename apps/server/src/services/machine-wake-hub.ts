@@ -360,17 +360,6 @@ export class MachineWakeHub {
     }
   }
 
-  pushTaskStop(machineId: string, stepId: string, taskId: string): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    if (!entry) return false;
-    try {
-      entry.send({ type: 'task.stop', stepId, taskId });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   pushRuntimeUpdate(machineId: string, runtime: ManagedUpdateRuntime): boolean {
     const entry = this.streamsByMachine.get(machineId);
     if (!entry) return false;
@@ -404,22 +393,5 @@ export class MachineWakeHub {
 
   streamCount(teamId: string): number {
     return this.streams.get(teamId)?.size ?? 0;
-  }
-
-  steerSignal(teamId: string, stepId: string): void {
-    for (const send of this.streams.get(teamId) ?? []) {
-      try {
-        send({ type: 'steer', stepId });
-      } catch {}
-    }
-  }
-
-  stopSignal(teamId: string, stepId: string): void {
-    for (const send of this.streams.get(teamId) ?? []) {
-      try {
-        send({ type: 'stop', stepId });
-      } catch {}
-    }
-    for (const listener of [...(this.stopListeners.get(stepId) ?? [])]) listener();
   }
 }

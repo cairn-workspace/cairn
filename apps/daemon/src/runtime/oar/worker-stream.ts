@@ -287,6 +287,33 @@ export interface OarWorkerStreamEventHandlerOptions {
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
   readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
+  readonly onWorkspaceFileRead?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityUsage?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.usage' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityVerify?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.verify' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityLoginStart?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.login.start' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityLoginCode?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.login.code' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityLoginCancel?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.login.cancel' }>,
+  ) => void | Promise<void>;
+  readonly onProviderModelTest?: (
+    event: Extract<MachineStreamEvent, { type: 'provider.model-test' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeUpdate?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.update' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeCheckUpdates?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
+  ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   /** Receives normalized computer calls; malformed calls are reported through `onError`. */
@@ -297,57 +324,90 @@ export interface OarWorkerStreamEventHandlerOptions {
 export function createOarWorkerStreamEventHandler(
   options: OarWorkerStreamEventHandlerOptions,
 ): (event: MachineStreamEvent) => void {
+  const runAsync = (fn: (() => void | Promise<void>) | undefined): void => {
+    if (fn === undefined) return;
+    try {
+      void Promise.resolve(fn()).catch((error: unknown) => options.onError?.(error));
+    } catch (error) {
+      options.onError?.(error);
+    }
+  };
   return (event) => {
-    if (event.type === 'hello') {
-      options.onHello?.(event.connectionId);
-      return;
-    }
-    if (event.type === 'wake') {
-      options.onWake?.();
-      return;
-    }
-    if (event.type === 'shutdown') {
-      options.onShutdown?.();
-      return;
-    }
-    if (event.type === 'computer') {
-      const call = normalizeOarComputerCall(event.call);
-      if (call === null) {
-        options.onError?.(new Error('malformed OAR computer event'));
+    switch (event.type) {
+      case 'hello':
+        options.onHello?.(event.connectionId);
+        return;
+      case 'wake':
+        options.onWake?.();
+        return;
+      case 'shutdown':
+        options.onShutdown?.();
+        return;
+      case 'computer': {
+        const call = normalizeOarComputerCall(event.call);
+        if (call === null) {
+          options.onError?.(new Error('malformed OAR computer event'));
+          return;
+        }
+        runAsync(() => options.computer?.dispatch(call));
         return;
       }
-      try {
-        void Promise.resolve(options.computer?.dispatch(call)).catch((error: unknown) =>
-          options.onError?.(error),
-        );
-      } catch (error) {
-        options.onError?.(error);
+      case 'computer.screen':
+        runAsync(() => options.onComputerScreen?.(event.channel));
+        return;
+      case 'browser.action':
+        runAsync(() => options.onBrowserAction?.(event));
+        return;
+      case 'machine.tool':
+        runAsync(() => options.onMachineTool?.(event));
+        return;
+      case 'workspace.file.read':
+        runAsync(() => options.onWorkspaceFileRead?.(event));
+        return;
+      case 'antigravity.usage':
+        runAsync(() => options.onAntigravityUsage?.(event));
+        return;
+      case 'antigravity.verify':
+        runAsync(() => options.onAntigravityVerify?.(event));
+        return;
+      case 'antigravity.login.start':
+        runAsync(() => options.onAntigravityLoginStart?.(event));
+        return;
+      case 'antigravity.login.code':
+        runAsync(() => options.onAntigravityLoginCode?.(event));
+        return;
+      case 'antigravity.login.cancel':
+        runAsync(() => options.onAntigravityLoginCancel?.(event));
+        return;
+      case 'provider.model-test':
+        runAsync(() => options.onProviderModelTest?.(event));
+        return;
+      case 'runtime.update':
+        runAsync(() => options.onRuntimeUpdate?.(event));
+        return;
+      case 'runtime.check-updates':
+        runAsync(() => options.onRuntimeCheckUpdates?.(event));
+        return;
+      case 'oar.worker':
+        options.dispatcher.enqueue(event);
+        return;
+      case 'oar.worker.input':
+        options.dispatcher.input(event);
+        return;
+      case 'oar.worker.abort':
+        options.dispatcher.abort(event);
+        return;
+      case 'oar.worker.dispose':
+        options.dispatcher.dispose(event);
+        return;
+      case 'oar.worker.stopTask':
+        options.dispatcher.stopTask(event);
+        return;
+      default: {
+        const _exhaustive: never = event;
+        void _exhaustive;
       }
-      return;
     }
-    if (event.type === 'computer.screen') {
-      void Promise.resolve(options.onComputerScreen?.(event.channel)).catch((error: unknown) =>
-        options.onError?.(error),
-      );
-      return;
-    }
-    if (event.type === 'browser.action') {
-      void Promise.resolve(options.onBrowserAction?.(event)).catch((error: unknown) =>
-        options.onError?.(error),
-      );
-      return;
-    }
-    if (event.type === 'machine.tool') {
-      void Promise.resolve(options.onMachineTool?.(event)).catch((error: unknown) =>
-        options.onError?.(error),
-      );
-      return;
-    }
-    if (event.type === 'oar.worker') options.dispatcher.enqueue(event);
-    if (event.type === 'oar.worker.input') options.dispatcher.input(event);
-    if (event.type === 'oar.worker.abort') options.dispatcher.abort(event);
-    if (event.type === 'oar.worker.dispose') options.dispatcher.dispose(event);
-    if (event.type === 'oar.worker.stopTask') options.dispatcher.stopTask(event);
   };
 }
 
@@ -382,6 +442,33 @@ export interface OarWorkerMachineStreamOptions {
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
   readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
+  readonly onWorkspaceFileRead?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityUsage?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.usage' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityVerify?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.verify' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityLoginStart?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.login.start' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityLoginCode?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.login.code' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityLoginCancel?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.login.cancel' }>,
+  ) => void | Promise<void>;
+  readonly onProviderModelTest?: (
+    event: Extract<MachineStreamEvent, { type: 'provider.model-test' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeUpdate?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.update' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeCheckUpdates?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
+  ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   readonly onConnected?: () => void;
@@ -489,6 +576,31 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onBrowserAction !== undefined ? { onBrowserAction: options.onBrowserAction } : {}),
     ...(options.onMachineTool !== undefined ? { onMachineTool: options.onMachineTool } : {}),
+    ...(options.onWorkspaceFileRead !== undefined
+      ? { onWorkspaceFileRead: options.onWorkspaceFileRead }
+      : {}),
+    ...(options.onAntigravityUsage !== undefined
+      ? { onAntigravityUsage: options.onAntigravityUsage }
+      : {}),
+    ...(options.onAntigravityVerify !== undefined
+      ? { onAntigravityVerify: options.onAntigravityVerify }
+      : {}),
+    ...(options.onAntigravityLoginStart !== undefined
+      ? { onAntigravityLoginStart: options.onAntigravityLoginStart }
+      : {}),
+    ...(options.onAntigravityLoginCode !== undefined
+      ? { onAntigravityLoginCode: options.onAntigravityLoginCode }
+      : {}),
+    ...(options.onAntigravityLoginCancel !== undefined
+      ? { onAntigravityLoginCancel: options.onAntigravityLoginCancel }
+      : {}),
+    ...(options.onProviderModelTest !== undefined
+      ? { onProviderModelTest: options.onProviderModelTest }
+      : {}),
+    ...(options.onRuntimeUpdate !== undefined ? { onRuntimeUpdate: options.onRuntimeUpdate } : {}),
+    ...(options.onRuntimeCheckUpdates !== undefined
+      ? { onRuntimeCheckUpdates: options.onRuntimeCheckUpdates }
+      : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
     onShutdown: () => {
       shutdown.abort(new Error('the server told this Runner to stop'));

@@ -431,7 +431,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
  * Bump both together whenever the machine wire changes: the server then refuses new work
  * for older runners instead of letting them drop frames they do not understand.
  */
-export const RUNNER_PROTOCOL_VERSION = 5;
+export const RUNNER_PROTOCOL_VERSION = 6;
 /**
  * Protocol 5 runners follow the server-owned run epoch and send `runEpoch` and `requestId` on
  * every session report; a protocol 4 runner bumps epochs itself and omits both, so the server
