@@ -71,7 +71,6 @@ import { liveImEnv } from './services/im/env.js';
 import { setImRuntime } from './services/im/runtime.js';
 import { createSlackAdapter } from './services/im/slack.js';
 import { createWechatAdapter } from './services/im/wechat.js';
-import { backfillImTranscriptRows } from './services/im-transcript-backfill.js';
 import { backfillInfoReportVersions } from './services/info-handoff.js';
 import { createLocalApiService } from './services/local-api.js';
 import { MachineWakeHub } from './services/machine-wake-hub.js';
@@ -239,10 +238,6 @@ const originsStamped = runDataMigrationOnce(db, 'transcript-origin-backfill', ()
 );
 if (originsStamped !== undefined)
   logger.info(originsStamped, 'transcript user-row provenance backfilled');
-const imRowsWritten = runDataMigrationOnce(db, 'im-transcript-backfill', () =>
-  backfillImTranscriptRows(db),
-);
-if ((imRowsWritten ?? 0) > 0) logger.info({ rows: imRowsWritten }, 'IM turn user rows backfilled');
 const ownersSeeded = runDataMigrationOnce(db, 'owner-checkpoints-seed', () =>
   seedOwnerCheckpoints(db),
 );

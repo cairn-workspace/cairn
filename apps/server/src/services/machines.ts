@@ -63,7 +63,6 @@ export {
   upsertChiefRow,
   upsertMessage,
 } from './machine-deps.js';
-export { heartbeatStep } from './step-lease.js';
 
 export function fetchStop(
   deps: { db: Db },

@@ -14,6 +14,7 @@ import {
   codexProviderKeyed,
   machineRuntimeAvailable,
   machineRuntimeClaimable,
+  missingCapabilityItems,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
 import {
@@ -23,11 +24,19 @@ import {
   keylessEndpoint,
   resolveRuleProvider,
 } from './routing-rules.js';
-import { machineSatisfies } from './step-route.js';
 
 type RoutingRuleRow = typeof routingRule.$inferSelect;
 type MachineRow = typeof machine.$inferSelect;
 type RuleProblem = Omit<RuleIssue, 'use' | 'suggested'>;
+
+function machineSatisfies(
+  row: MachineRow,
+  constraints: { machineId: string | null; required: Parameters<typeof missingCapabilityItems>[1] },
+): boolean {
+  if (constraints.machineId !== null && constraints.machineId !== row.id) return false;
+  const missing = missingCapabilityItems(row, constraints.required);
+  return missing.os === undefined && missing.mcpServers.length === 0 && missing.models.length === 0;
+}
 
 const COORDINATOR_REFUSAL_REASON: Record<CoordinatorRouteRefusal, RuleIssueReason> = {
   'no-api-key-provider': 'provider-missing',

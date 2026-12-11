@@ -27,7 +27,6 @@ import {
   markAutomationRunWakeFailed,
   recordAutomationSkippedRunning,
 } from './automation-pipeline.js';
-import { releaseBlockedSteps } from './blockers.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
@@ -611,7 +610,6 @@ export function createScheduler(
     for (const row of dueSchedules(deps, now)) pending.push(runSchedule(row, now));
     sweepIdleChiefUnread(deps, now);
     fireDueChiefWakes(deps, now);
-    releaseBlockedSteps(deps);
     if (!hostSettling) sweepStaleMachines(deps);
     sweepOverlongChiefTurns(deps, now, sleptSince);
     if (!hostSettling) {

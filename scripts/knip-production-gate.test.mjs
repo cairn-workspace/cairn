@@ -85,6 +85,17 @@ test('retired idle-memory and memory-flush files are absent from disk and knip r
   for (const retired of [
     'apps/server/src/coordinator/idle-memory.ts',
     'apps/server/src/coordinator/memory-flush.ts',
+    'apps/server/src/services/step-queue.ts',
+    'apps/server/src/services/step-lease.ts',
+    'apps/server/src/services/step-route.ts',
+    'apps/server/src/services/step-permission-wait.ts',
+    'apps/server/src/services/step-groups/blocker-handoff.ts',
+    'apps/server/src/services/step-groups/memory-trace.ts',
+    'apps/server/src/services/step-groups/subscription.ts',
+    'apps/server/src/services/build-step-complete.ts',
+    'apps/server/src/services/build-step-failure.ts',
+    'apps/server/src/services/build-step-park.ts',
+    'apps/server/src/services/im-transcript-backfill.ts',
   ]) {
     assert.equal(existsSync(join(root, retired)), false, `${retired} should be deleted`);
     assert.equal(

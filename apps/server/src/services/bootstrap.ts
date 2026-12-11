@@ -31,7 +31,6 @@ import { listRoutingSettings } from './routing-rules.js';
 import { skillSourceStatus } from './skill-import.js';
 import { skillLifecycles } from './skill-lifecycle.js';
 import { scanTeamSkills } from './skills.js';
-import { queuedThreadsByMachine } from './step-queue.js';
 import { listTasks } from './tasks.js';
 import { listThreadPrs } from './thread-pr.js';
 import { listTodos } from './todos.js';
@@ -113,7 +112,6 @@ export function listTeamMachines(ctx: AppContext, teamId: string) {
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .all();
   const running = runningThreadsByMachine(ctx.db, teamId);
-  const queued = queuedThreadsByMachine(ctx.db, teamId);
   const now = nowMs();
   return rows.map((r) => {
     const record = toMachineRecord(r, machineRunningCount(ctx.db, r.id));
@@ -121,7 +119,7 @@ export function listTeamMachines(ctx: AppContext, teamId: string) {
       ...record,
       starting: !r.online && ctx.machineHub.isStarting(r.id, now),
       running: running.get(r.id) ?? [],
-      queued: queued.get(r.id) ?? [],
+      queued: [],
       strain: machineStrain(record.capabilities?.hardware),
     };
   });

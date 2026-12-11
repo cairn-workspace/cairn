@@ -69,7 +69,6 @@ import { convertProviderSchedules } from './provider-schedule-conversion.js';
 import { reportAnsweredIn, reportRefCurrent, reportRefOfPrompt } from './report-turn.js';
 import { coordinatorProfile } from './routing-rules.js';
 import { finishScheduledStep } from './schedules.js';
-import { acquireChiefStepLease, nextClaimGeneration } from './step-lease.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { costFromRates, ratesForModel } from './token-usage-cost.js';
 import { insertGateAnnouncement } from './transcript.js';
@@ -119,7 +118,7 @@ export function claimPendingChiefStep(
       : (options.bind ?? null);
   if (options.model?.provider === 'antigravity' && bind?.runtime !== 'antigravity') return null;
   const claimed = db.transaction((tx) => {
-    const claimedAt = nextClaimGeneration(stepRow, nowMs());
+    const claimedAt = Math.max(nowMs(), (stepRow.claimedAt ?? 0) + 1);
     if (options.stillAuthorized !== undefined && !options.stillAuthorized()) return null;
     const antigravitySubscriptionId =
       bind?.runtime === 'antigravity'
@@ -170,21 +169,9 @@ export function claimPendingChiefStep(
         mcpGrant: options.mcpGrant ?? null,
       };
     }
-    const lease = acquireChiefStepLease(tx, stepRow, {
-      machineId: options.machineId,
-      claimedAt,
-      bind,
-      antigravitySubscriptionId,
-      model: options.model ?? null,
-      ...(options.fallback !== undefined ? { fallback: options.fallback } : {}),
-      mcpGrant: options.mcpGrant ?? null,
-      ...(options.routedFromMachineId !== undefined
-        ? { routedFromMachineId: options.routedFromMachineId }
-        : {}),
-      ...(options.routedReason !== undefined ? { routedReason: options.routedReason } : {}),
-    });
-    if (lease === null) return null;
-    return { ...stepRow, status: 'claimed' as const, machineId: options.machineId, claimedAt };
+    // In-server Chief Coordinator runs only (`options.machineId === null`);
+    // machine-hosted step leases were retired with the `step` table.
+    return null;
   });
   if (claimed !== null) {
     openTurnCapture(stepRow.id);

@@ -251,12 +251,6 @@
     "apps/server/src/services/build-lookups.ts": [
       "exports"
     ],
-    "apps/server/src/services/build-step-complete.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/build-step-failure.ts": [
-      "exports"
-    ],
     "apps/server/src/services/build-stop.ts": [
       "exports"
     ],
@@ -386,31 +380,10 @@
     "apps/server/src/services/skill-lifecycle.ts": [
       "exports"
     ],
-    "apps/server/src/services/step-groups/blocker-handoff.ts": [
-      "files"
-    ],
-    "apps/server/src/services/step-groups/memory-trace.ts": [
-      "files"
-    ],
     "apps/server/src/services/step-groups/quota.ts": [
       "exports"
     ],
     "apps/server/src/services/step-groups/skill-injection.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-groups/subscription.ts": [
-      "files"
-    ],
-    "apps/server/src/services/step-lease.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-permission-wait.ts": [
-      "files"
-    ],
-    "apps/server/src/services/step-queue.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-route.ts": [
       "exports"
     ],
     "apps/server/src/services/task-message-queue.ts": [

@@ -24,7 +24,6 @@ export {
   activeOrchestrationTodoIds,
   COORDINATOR_TURN_DEADLINE_MS,
   type CoordinatorReason,
-  heldByBlockers,
   OWNED_CANDIDATE,
   OWNERSHIP_HANDOFF_KIND,
   type Ownership,

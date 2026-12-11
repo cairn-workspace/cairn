@@ -24,7 +24,6 @@ export {
 } from './build-lookups.js';
 export { finishTodoDone, hasFailureRow, roundStart } from './build-rows.js';
 export { applyBuildStepAction } from './build-step-action.js';
-export { type CompleteStepOutcome, completeStep } from './build-step-complete.js';
 export {
   assertParkedBuildIdle,
   hasActiveStep,
@@ -102,10 +101,4 @@ export function listSteps(_deps: BuildDeps, _buildId: string): StepJournalRow[] 
   return [];
 }
 
-export {
-  applyStepFailure,
-  failStepWithEvents,
-  noteDeliveredPlanResidual,
-  settleParkedStep,
-} from './build-step-failure.js';
 export { NotFoundError };

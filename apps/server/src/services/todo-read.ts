@@ -43,12 +43,7 @@ import { nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import {
-  activeOrchestrationTodoIds,
-  heldByBlockers,
-  ownershipOf,
-  sectionOf,
-} from './owner-state.js';
+import { activeOrchestrationTodoIds, ownershipOf, sectionOf } from './owner-state.js';
 import type { VapidKeys } from './push.js';
 import {
   isQuotaOrRateLimitError,
@@ -561,14 +556,7 @@ function todoRecordOf(
     sourceRef: row.sourceRef,
     output: row.output,
     owner: ownership?.owner ?? null,
-    section: sectionOf(
-      row,
-      ownership,
-      now,
-      heldByBlockers(deps.db, row),
-      orchestrating,
-      waitingOn !== undefined,
-    ),
+    section: sectionOf(row, ownership, now, false, orchestrating, waitingOn !== undefined),
     ...(waitingOn !== undefined ? { waitingOn } : {}),
     quotaWait,
     ...(retry !== null ? { retry } : {}),
