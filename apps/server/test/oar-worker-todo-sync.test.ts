@@ -451,6 +451,12 @@ describe('OAR worker lifecycle sync', () => {
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
     disposables.push(release);
 
+    const zipBase64 = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]).toString(
+      'base64',
+    );
+    const png1x1Base64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
     const task = await dispatchTask(s, machineId, 'Quarterly deck and budget');
     const pptx = attachOarWorkerFile(
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
@@ -458,7 +464,7 @@ describe('OAR worker lifecycle sync', () => {
         sessionId: task.workerSessionId,
         todoId: task.id,
         fileName: 'quarterly.pptx',
-        contentBase64: Buffer.from('PK-fake-pptx', 'utf8').toString('base64'),
+        contentBase64: zipBase64,
       },
     );
     const xlsx = attachOarWorkerFile(
@@ -467,7 +473,7 @@ describe('OAR worker lifecycle sync', () => {
         sessionId: task.workerSessionId,
         todoId: task.id,
         fileName: 'budget.xlsx',
-        contentBase64: Buffer.from('PK-fake-xlsx', 'utf8').toString('base64'),
+        contentBase64: zipBase64,
       },
     );
     const preview = attachOarWorkerFile(
@@ -476,7 +482,7 @@ describe('OAR worker lifecycle sync', () => {
         sessionId: task.workerSessionId,
         todoId: task.id,
         fileName: 'slide-1-preview.png',
-        contentBase64: Buffer.from('PNG-fake-preview', 'utf8').toString('base64'),
+        contentBase64: png1x1Base64,
       },
     );
 
@@ -527,10 +533,12 @@ describe('OAR worker lifecycle sync', () => {
     const mcpTools = buildCoordinatorMcpTools({
       db: s.db,
       teamId: s.team.id,
+      sessionId: 'coord-session-steer-proof',
       threadId: THREAD_ID,
       user: s.user,
       secretBox: s.secretBox,
       store,
+      attachmentsDir: s.attachmentsDir,
       machineHub: s.machineHub,
       hub: s.hub,
       convHub: s.convHub,
@@ -568,13 +576,15 @@ describe('OAR worker lifecycle sync', () => {
     ).toBe('building');
 
     // Epoch 2: Worker attaches proof.png and completes again.
+    const png1x1Base64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     const proof = attachOarWorkerFile(
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: dispatched.workerSessionId,
         todoId: dispatched.todoId,
         fileName: 'hero-proof.png',
-        contentBase64: Buffer.from('PNG-hero-proof', 'utf8').toString('base64'),
+        contentBase64: png1x1Base64,
       },
     );
     const epoch2Append = await s.app.request(
