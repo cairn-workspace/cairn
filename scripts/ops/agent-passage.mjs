@@ -8,6 +8,7 @@ import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { requireStack } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
+import { compareSemver, isValidSemver } from './hot-update-runner.mjs';
 import { redactError, redactReport, redactSecrets } from './secret-redaction.mjs';
 
 export { redactReport } from './secret-redaction.mjs';
@@ -349,22 +350,9 @@ export function isGitAncestor(
   }
 }
 
-function parseXyzVersion(version) {
-  if (typeof version !== 'string') return null;
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-function compareXyzVersions(left, right) {
-  const leftParts = parseXyzVersion(left);
-  const rightParts = parseXyzVersion(right);
-  if (leftParts === null || rightParts === null) return null;
-  for (let index = 0; index < 3; index += 1) {
-    if (leftParts[index] < rightParts[index]) return -1;
-    if (leftParts[index] > rightParts[index]) return 1;
-  }
-  return 0;
+function compareRunnerVersions(left, right) {
+  if (!isValidSemver(left) || !isValidSemver(right)) return null;
+  return compareSemver(left, right);
 }
 
 export function evaluateDeployAlignment({
@@ -408,7 +396,7 @@ export function evaluateDeployAlignment({
     const releaseRunner =
       !runnerSha && typeof runnerRelease === 'string' && runnerRelease.length > 0;
     const releaseComparison = releaseRunner
-      ? compareXyzVersions(runnerRelease, runnerLatestRelease)
+      ? compareRunnerVersions(runnerRelease, runnerLatestRelease)
       : null;
     const runnerMatches = Boolean(
       releaseRunner
@@ -421,7 +409,7 @@ export function evaluateDeployAlignment({
       runnerLatestRelease === null
         ? `runner=release ${runnerRelease} (published release could not be read)`
         : releaseComparison === null
-          ? `runner=release ${runnerRelease} latest=${runnerLatestRelease} (x.y.z comparison unavailable)`
+          ? `runner=release ${runnerRelease} latest=${runnerLatestRelease} (semver comparison unavailable)`
           : `runner=release ${runnerRelease} latest=${runnerLatestRelease}`;
     checks.push({
       id: 'runner-sha-match',
@@ -436,7 +424,7 @@ export function evaluateDeployAlignment({
           ? runnerLatestRelease === null
             ? `cairn-runner release (${runnerRelease}) cannot be verified because the published release could not be read`
             : releaseComparison === null
-              ? `cairn-runner release (${runnerRelease}) cannot be compared with published release (${runnerLatestRelease}) as x.y.z`
+              ? `cairn-runner release (${runnerRelease}) cannot be compared with published release (${runnerLatestRelease}) as semver`
               : `cairn-runner release (${runnerRelease}) is older than published release (${runnerLatestRelease})`
           : `cairn-runner HEAD (${runnerSha ?? 'missing'}) does not contain deployed SHA (${deploySha ?? 'missing'})`,
       );
@@ -530,7 +518,7 @@ export function evaluateHealth({
     const releaseComparison =
       runnerFloor.latestRelease === null
         ? null
-        : compareXyzVersions(release, runnerFloor.latestRelease);
+        : compareRunnerVersions(release, runnerFloor.latestRelease);
     const stale =
       protocol < runnerFloor.protocol ||
       (runnerFloor.latestRelease !== null &&
@@ -1240,9 +1228,14 @@ async function readRunnerLatestVersion(env, fetchImpl) {
     env.CAIRN_UPDATE_FEED_URL || 'https://github.com/xiechimon/cairn/releases'
   ).replace(/\/+$/, '');
   try {
-    const res = await fetchImpl(`${feedBase}/download/runner-artifacts/runner-latest.json`, {
+    let res = await fetchImpl(`${feedBase}/download/runner-artifacts/runner-latest.json`, {
       signal: AbortSignal.timeout(10_000),
     });
+    if (res.status === 404) {
+      res = await fetchImpl(`${feedBase}/latest/download/runner-latest.json`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+    }
     if (!res.ok) return null;
     const data = await res.json();
     return typeof data?.version === 'string' && data.version.length > 0 ? data.version : null;
@@ -1524,6 +1517,22 @@ export async function runHealth(client, opts) {
       latestRelease: runnerLatestRelease,
     },
   });
+
+  if (
+    client.target === 'prod' &&
+    typeof client.readRunnerLatest === 'function' &&
+    runnerLatestRelease === null
+  ) {
+    health.ok = false;
+    health.checks.push({
+      id: 'runner-latest-readable',
+      ok: false,
+      detail: 'published runner release could not be read',
+    });
+    health.errors.push(
+      'published runner release could not be read; cannot verify enrolled runners are current',
+    );
+  }
 
   return {
     command: 'health',

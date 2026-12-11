@@ -281,6 +281,30 @@ test('evaluateDeployAlignment accepts a runner ahead of the server and rejects a
   assert.match(badAncestor.errors.join('\n'), /not an ancestor/);
 });
 
+test('evaluateDeployAlignment compares hot-update and prerelease runner versions as semver', () => {
+  const input = (runnerRelease) => ({
+    target: 'prod',
+    deploySha: '222222222222',
+    deployRecordSha: '222222222222',
+    versionCommit: '2222222',
+    runnerRelease,
+    runnerLatestRelease: '0.1.1300',
+    isAncestor: () => false,
+  });
+
+  const hotRunner = evaluateDeployAlignment(input('0.2.0-hot.20261210234536.gabcdef1'));
+  assert.equal(hotRunner.ok, true);
+  assert.equal(hotRunner.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+
+  const prereleaseRunner = evaluateDeployAlignment(input('0.1.1300-rc.1'));
+  assert.equal(prereleaseRunner.ok, false);
+  assert.equal(prereleaseRunner.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+  assert.match(
+    prereleaseRunner.errors.join('\n'),
+    /cairn-runner release \(0\.1\.1300-rc\.1\) is older than published release \(0\.1\.1300\)/,
+  );
+});
+
 test('evaluateHealth detects Coordinator core tool drop and post-restart local Mac tool drop', () => {
   const baseDiag = {
     status: 200,
@@ -582,6 +606,31 @@ test('evaluateHealth flags enrolled runners below the protocol or release floor,
     runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
   });
   assert.equal(runnerCheck(offlineStale)?.ok, false);
+
+  const hotUpdated = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: {
+          runnerProtocolVersion: 1,
+          runnerReleaseVersion: '0.2.0-hot.20261210234536.gabcdef1',
+        },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(hotUpdated)?.ok, true);
+
+  const prerelease = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: { runnerProtocolVersion: 1, runnerReleaseVersion: '0.1.1300-rc.1' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(prerelease)?.ok, false);
 });
 
 test('runHealth fails when the published runner release is newer than an enrolled runner', async () => {
@@ -615,6 +664,62 @@ test('runHealth fails when the published runner release is newer than an enrolle
   assert.equal(report.ok, false);
   assert.equal(report.checks.find((c) => c.id === 'runner-current:Mac mini')?.ok, false);
   assert.match(report.errors.join('\n'), /Mac mini/);
+});
+
+test('runHealth prod fails closed when the published runner release cannot be read', async () => {
+  const unreadable = createMockClient({
+    target: 'prod',
+    deploySha: 'aaaabbbbccccdddd',
+    runnerSha: 'aaaabbbbccccdddd',
+  });
+  unreadable.readRunnerLatest = async () => null;
+
+  const report = await runHealth(unreadable, { target: 'prod' });
+  assert.equal(report.ok, false);
+  const check = report.checks.find((c) => c.id === 'runner-latest-readable');
+  assert.equal(check?.ok, false);
+  assert.match(
+    report.errors.join('\n'),
+    /published runner release could not be read; cannot verify enrolled runners are current/,
+  );
+
+  const withoutReader = createMockClient({
+    target: 'prod',
+    deploySha: 'aaaabbbbccccdddd',
+    runnerSha: 'aaaabbbbccccdddd',
+  });
+  const legacyReport = await runHealth(withoutReader, { target: 'prod' });
+  assert.equal(legacyReport.ok, true);
+  assert.equal(
+    legacyReport.checks.some((c) => c.id === 'runner-latest-readable'),
+    false,
+  );
+});
+
+test('prod client runner-latest reader falls back to the desktop latest URL after a 404', async () => {
+  const requested = [];
+  const client = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: { CAIRN_UPDATE_FEED_URL: 'https://feed.example.test' },
+      fetchImpl: async (input) => {
+        requested.push(String(input));
+        if (requested.length === 1) {
+          return { ok: false, status: 404, json: async () => ({}) };
+        }
+        return { ok: true, status: 200, json: async () => ({ version: '0.1.1300' }) };
+      },
+      spawnFn: () => {
+        throw new Error('ssh must not run while reading the public release feed');
+      },
+    },
+  );
+
+  assert.equal(await client.readRunnerLatest(), '0.1.1300');
+  assert.deepEqual(requested, [
+    'https://feed.example.test/download/runner-artifacts/runner-latest.json',
+    'https://feed.example.test/latest/download/runner-latest.json',
+  ]);
 });
 
 test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3 scripts and zero token leakage', async () => {
