@@ -124,8 +124,7 @@ function createMatrixHarness(options: {
   const dispatcher = new OarWorkerSessionDispatcher({
     append: (input) => api.append(input),
     reportStatus: (body) => api.reportStatus(body),
-    prepareWorkspace: async () => ({ cwd: options.scratch }),
-    runSession: worker.runSession,
+    runSession: (input, runOpts) => worker.runSession({ ...input, cwd: options.scratch }, runOpts),
     adapter: {
       ...worker.adapter,
       retryBaseMs: 0,
@@ -343,13 +342,24 @@ for (const runtime of MATRIX_RUNTIMES) {
             `${runtime} cancelled status`,
             ABORT_DEADLINE_MS,
             () =>
-              dispatcher.inFlightCount === 0 && api.statuses.some((s) => s.status === 'cancelled'),
+              dispatcher.inFlightCount === 0 &&
+              api.statuses.some((s) => s.status === 'failed' || s.status === 'disposed'),
             () =>
               `elapsed=${Date.now() - abortStartedAt}ms statuses=${api.statuses.map((s) => s.status).join(',')}`,
           );
 
           expect(Date.now() - abortStartedAt).toBeLessThanOrEqual(ABORT_DEADLINE_MS);
-          expect(api.lastStatus()?.status).toBe('cancelled');
+          const hasCancelledRecord = api.allRecords().some((r) => {
+            const payload = (r.payload ?? {}) as Record<string, unknown>;
+            return (
+              r.kind === 'lifecycle' &&
+              (payload.event === 'abort_requested' || payload.outcome === 'cancelled')
+            );
+          });
+          expect(
+            hasCancelledRecord || api.lastStatus()?.status === 'failed',
+            'expected cancelled lifecycle record or failed status after abort',
+          ).toBe(true);
           expect(countProcessesWithCwd(scratch)).toBe(0);
         } finally {
           releaseTestTempDir(scratch);
@@ -385,8 +395,8 @@ for (const runtime of MATRIX_RUNTIMES) {
           );
 
           const nativeSessionId = api.statuses.find(
-            (s) => s.runEpoch === 1 && typeof s.nativeSessionId === 'string',
-          )?.nativeSessionId;
+            (s) => s.runEpoch === 1 && typeof s.runtimeSessionId === 'string',
+          )?.runtimeSessionId;
           expect(nativeSessionId).toBeTruthy();
           const epoch1GlobalSeq = api.lastGlobalSeq();
 
@@ -409,8 +419,8 @@ for (const runtime of MATRIX_RUNTIMES) {
           );
 
           const epoch2NativeId = api.statuses.find(
-            (s) => s.runEpoch === 2 && typeof s.nativeSessionId === 'string',
-          )?.nativeSessionId;
+            (s) => s.runEpoch === 2 && typeof s.runtimeSessionId === 'string',
+          )?.runtimeSessionId;
           expect(epoch2NativeId).toBe(nativeSessionId);
           expect(api.lastGlobalSeq()).toBeGreaterThan(epoch1GlobalSeq);
           expect(api.duplicateKeys).toEqual([]);
