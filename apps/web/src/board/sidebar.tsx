@@ -27,7 +27,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Link, type NavigateFunction, type To, useLocation, useNavigate } from 'react-router';
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -40,13 +40,15 @@ import { ICON_BTN, ICON_BTN_ICON } from '../components/icon-tooltip.js';
 import { DelayedGate } from '../components/loading-frames.js';
 import { SidebarNavRow } from '../components/shell/sidebar-nav-row.js';
 import {
-  ProjectIconSlot,
-  SIDEBAR_ICON,
+  SIDEBAR_ROW,
   SIDEBAR_ROW_ACTION,
+  SIDEBAR_ROW_RAIL,
+  SIDEBAR_ROW_REST,
   SidebarProjectGroupHeader,
   SidebarProjectRow,
   SidebarProjectRowSkeleton,
   type SidebarRename,
+  SidebarRowTip,
 } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
 import {
@@ -71,12 +73,13 @@ import {
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { SETTINGS_HREF, settingsHref } from '../settings/settings-href.js';
 import { DesktopUpdateButton } from './desktop-update.js';
-import { ROW_STACK } from './drawer-rows.js';
+import { DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { coordinatorSearch } from './open-composer.js';
 import { isArchivedProject } from './project-archive.js';
 import { SidebarAccount } from './sidebar-account.js';
 import { SidebarGroupMenu, SidebarProjectMenu } from './sidebar-project-menu.js';
 import { type ProjectStatus, sidebarProjects } from './sidebar-projects.js';
+import { useSheetToolbarSlot } from './sidebar-state.js';
 import { WebDeployRefreshButton } from './web-deploy-refresh-button.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from './work-panel.js';
 
@@ -120,7 +123,7 @@ interface BoardSidebarProps {
   projects?: SidebarProject[];
   waiting?: ReadonlySet<string>;
   statuses?: ReadonlyMap<string, ProjectStatus>;
-  coordinatorPreview?: string | null;
+  needsYou?: number;
   actions?: SidebarProjectActions;
   projectsState?: 'loading' | 'error';
   onRetryProjects?: () => void;
@@ -490,13 +493,6 @@ const SEARCH_OPEN_DIM_CURRENT =
 // Toolbar and footer icons are Rex's plate-less ink-2 glyphs; the shared press rules paint the 28px square plate.
 const SIDEBAR_ICON_BTN = `${ICON_BTN} ${FOCUS}`;
 
-// The folded rail's entries: a 44px target (A8) holding the same tile as the full row; the current one is the selection
-// capsule material in the Coordinator card's 12px corner.
-const RAIL_ENTRY =
-  'grid size-11 flex-none cursor-pointer place-items-center rounded-(--radius-card) border-0 bg-transparent p-0';
-const RAIL_ENTRY_CURRENT =
-  'bg-(--select-fill) shadow-(--select-edge) hover:bg-(--select-fill) dark:bg-(--select-fill) dark:hover:bg-(--select-fill)';
-
 function SidebarTip({
   label,
   hint,
@@ -573,6 +569,7 @@ function GroupHeaderItem({
   count,
   waiting,
   spaced,
+  rail,
   onToggle,
   actions,
 }: {
@@ -581,6 +578,7 @@ function GroupHeaderItem({
   count: number;
   waiting: string | null;
   spaced: boolean;
+  rail: boolean;
   onToggle: () => void;
   actions: SidebarProjectActions | undefined;
 }) {
@@ -595,6 +593,7 @@ function GroupHeaderItem({
       count={count}
       waiting={waiting}
       spaced={spaced}
+      rail={rail}
       onToggle={onToggle}
       rename={rename}
       menu={
@@ -609,6 +608,8 @@ function GroupHeaderItem({
 const ProjectRowItem = memo(function ProjectRowItem({
   row,
   waiting,
+  working,
+  rail,
   status,
   archived,
   active,
@@ -624,6 +625,8 @@ const ProjectRowItem = memo(function ProjectRowItem({
   grow: boolean;
   row: SidebarProject;
   waiting: string | null;
+  working: boolean;
+  rail: boolean;
   status: string | null;
   archived: string | null;
   active: boolean;
@@ -689,6 +692,8 @@ const ProjectRowItem = memo(function ProjectRowItem({
       name={name}
       icon={row.icon}
       waiting={waiting}
+      working={working}
+      rail={rail}
       status={status}
       archived={archived}
       active={active}
@@ -713,7 +718,7 @@ export function BoardSidebar({
   projects,
   waiting = NOTHING_WAITING,
   statuses = NO_STATUSES,
-  coordinatorPreview = null,
+  needsYou = 0,
   actions,
   projectsState,
   onRetryProjects,
@@ -725,11 +730,6 @@ export function BoardSidebar({
   const { search, pathname } = useLocation();
   const baseParams = new URLSearchParams(search);
   const projectParam = pathname === '/app' ? baseParams.get('project') : null;
-  const schedulesActive =
-    pathname === '/app' &&
-    projectParam === null &&
-    baseParams.get(PANE_PARAM) === 'tasks' &&
-    baseParams.get(TASKS_TAB_PARAM) === 'scheduled';
   baseParams.delete('project');
   baseParams.delete('chat');
   baseParams.delete(TASKS_TAB_PARAM);
@@ -738,7 +738,6 @@ export function BoardSidebar({
   const coordinatorTarget = { pathname: '/app', search: coordinatorSearch(search) };
   const allProjects = projects ?? CANON_PROJECTS;
   const layout = useMemo(() => sidebarProjects(allProjects, 'active'), [allProjects]);
-  const activeLayout = layout;
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [archivedSectionOpen, setArchivedSectionOpen] = useState(() =>
     readArchivedSectionOpen(safeLocalStorage()),
@@ -797,7 +796,9 @@ export function BoardSidebar({
         <ProjectRowItem
           key={row.id}
           row={row}
+          rail={collapsed}
           waiting={!archivedRow && waiting.has(row.id) ? waitingLabel : null}
+          working={!archivedRow && statuses.get(row.id)?.kind === 'working'}
           status={archivedRow ? null : statusText(row.id)}
           archived={archivedRow ? archivedLabel : null}
           active={activeProject === row.id}
@@ -842,8 +843,10 @@ export function BoardSidebar({
   }, []);
   const navRef = useRef<HTMLElement | null>(null);
   useScrollFade(navRef);
-  const coordinatorActive = selected === 'board' && activeProject === null && !schedulesActive;
-  useSidebarActiveFlip(navRef, `${pathname}:${activeProject ?? ''}:${schedulesActive ? '1' : '0'}`);
+  // One row is current: the one whose content the sheet shows. A project the list does not know (the sheet says it was
+  // not found) or one still loading leaves every row unselected; the Coordinator is current only on its own home.
+  const coordinatorActive = selected === 'board' && projectParam === null;
+  useSidebarActiveFlip(navRef, `${pathname}:${activeProject ?? ''}`);
 
   const settingsTarget = { pathname: SETTINGS_HREF, search: plain };
   const machinesQ = useMachines(teamId, live);
@@ -1009,20 +1012,20 @@ export function BoardSidebar({
   };
 
   const ungroupedSpaced = layout.ungrouped.length > 0 || projectsState !== undefined;
-  const railProjects = useMemo(
-    () => [...activeLayout.ungrouped, ...activeLayout.groups.flatMap((g) => g.projects)],
-    [activeLayout],
-  );
+  const hasProjectList =
+    layout.ungrouped.length > 0 || layout.groups.length > 0 || projectsState !== undefined;
+  const sheetToolbarSlot = useSheetToolbarSlot();
 
   const toggleLabel = collapsed ? t('展开侧边栏') : t('收起侧边栏');
   const sidebarToggle = (
-    <SidebarTip label={toggleLabel} side={collapsed ? 'right' : 'bottom'}>
+    <SidebarTip label={toggleLabel} hint={<Kbd>⌘\</Kbd>} side="bottom">
       <Button
         type="button"
         variant="ghost"
         size="icon"
         data-testid="sidebar-toggle"
         aria-label={toggleLabel}
+        aria-keyshortcuts="Meta+Backslash Control+Backslash"
         onClick={() => {
           if (collapsed) {
             triggerRailExpand();
@@ -1035,6 +1038,34 @@ export function BoardSidebar({
       >
         <PanelLeft {...TOOLBAR_GLYPH_FRAMED} />
       </Button>
+    </SidebarTip>
+  );
+  const searchButton = (
+    <SidebarTip label={<Kbd>⌘K</Kbd>} side="bottom">
+      <Button
+        variant="ghost"
+        size="icon"
+        data-testid="sidebar-search-btn"
+        className={cn('sidebar-search', SIDEBAR_ICON_BTN)}
+        aria-label={t('搜索')}
+        onClick={onSearch}
+      >
+        <Search {...TOOLBAR_GLYPH_FRAMED} />
+      </Button>
+    </SidebarTip>
+  );
+  const newProjectButton = (
+    <SidebarTip label={t('新建项目')} side="bottom">
+      <Link
+        to={newProjectTarget}
+        data-testid="sidebar-new-top"
+        aria-label={t('新建项目')}
+        onPointerEnter={prefetchNewProjectRoute}
+        onFocus={prefetchNewProjectRoute}
+        className={cn(SIDEBAR_ICON_BTN, 'no-underline')}
+      >
+        <Plus {...TOOLBAR_GLYPH_OPEN} />
+      </Link>
     </SidebarTip>
   );
   const settingsIntent = () => {
@@ -1064,21 +1095,19 @@ export function BoardSidebar({
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* Rex's toolbar row: 50px (twice --corner-line), so its icons centre on the 25px line the mac traffic lights
-            sit on; the sidebar toggle leads on the icon column, the rest sit right on a 30px pitch. */}
+            sit on; the sidebar toggle leads on the icon column, the rest sit right on a 30px pitch. Folded, the row
+            stays 50px and empty (the traffic lights' place) and its toggle, search and new move to the start of the
+            sheet's title row (direction A). */}
         <div
           data-testid="team-row"
-          className={cn(
-            'sidebar-team-row flex h-[calc(var(--corner-line)*2)] flex-none items-center text-foreground',
-            collapsed ? 'justify-center px-0' : 'gap-0.5 px-2.5',
-          )}
+          className="sidebar-team-row flex h-[calc(var(--corner-line)*2)] flex-none items-center gap-0.5 px-2.5 text-foreground"
         >
           <span className="sr-only sidebar-team-name voice-title text-title leading-none">
             {BRAND.manifestName}
           </span>
-          {sidebarToggle}
-
           {!collapsed && (
             <>
+              {sidebarToggle}
               <span aria-hidden="true" className="h-full min-w-0 flex-1" />
               <DropdownMenu>
                 <SidebarTip
@@ -1149,113 +1178,77 @@ export function BoardSidebar({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-
-              <SidebarTip label={<Kbd>⌘K</Kbd>} side="bottom">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  data-testid="sidebar-search-btn"
-                  className={cn('sidebar-search', SIDEBAR_ICON_BTN)}
-                  aria-label={t('搜索')}
-                  onClick={onSearch}
-                >
-                  <Search {...TOOLBAR_GLYPH_FRAMED} />
-                </Button>
-              </SidebarTip>
-
-              <SidebarTip label={t('新建项目')} side="bottom">
-                <Link
-                  to={newProjectTarget}
-                  data-testid="sidebar-new-top"
-                  aria-label={t('新建项目')}
-                  onPointerEnter={prefetchNewProjectRoute}
-                  onFocus={prefetchNewProjectRoute}
-                  className={cn(SIDEBAR_ICON_BTN, 'no-underline')}
-                >
-                  <Plus {...TOOLBAR_GLYPH_OPEN} />
-                </Link>
-              </SidebarTip>
+              {searchButton}
+              {newProjectButton}
             </>
           )}
         </div>
+        {collapsed &&
+          sheetToolbarSlot !== null &&
+          createPortal(
+            <>
+              {sidebarToggle}
+              {searchButton}
+              {newProjectButton}
+            </>,
+            sheetToolbarSlot,
+          )}
 
-        {collapsed ? (
-          <nav
-            ref={navRef}
-            className={`flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto px-2 pt-1 pb-2 ${scrollFadeClassName()}`}
-          >
-            <SidebarTip label={t('Coordinator')} side="right">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-slot="sidebar-nav-row"
-                aria-label={t('Coordinator')}
-                aria-current={coordinatorActive ? 'page' : undefined}
-                onClick={() => navigate(coordinatorTarget)}
-                className={cn(RAIL_ENTRY, 'mb-2', coordinatorActive && RAIL_ENTRY_CURRENT)}
-              >
-                <span data-slot="sidebar-icon" className={SIDEBAR_ICON}>
-                  <CoordinatorGlyph className="size-4" />
-                </span>
-              </Button>
-            </SidebarTip>
-            {railProjects.map((row) => {
-              const active = activeProject === row.id;
-              const nextSearch = new URLSearchParams(plain);
-              nextSearch.delete(PANE_PARAM);
-              nextSearch.delete('artifact');
-              nextSearch.delete('artifactName');
-              nextSearch.delete('artifactFrom');
-              nextSearch.set('project', row.id);
-              nextSearch.set('chat', '1');
-              return (
-                <SidebarTip key={row.id} label={row.name} side="right">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    data-slot="sidebar-project-row"
-                    aria-label={row.name}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => navigate({ pathname: '/app', search: `?${nextSearch}` })}
-                    className={cn(RAIL_ENTRY, active && RAIL_ENTRY_CURRENT)}
-                  >
-                    <ProjectIconSlot icon={row.icon} name={row.name} />
-                  </Button>
-                </SidebarTip>
-              );
-            })}
-          </nav>
-        ) : (
-          <nav
-            ref={navRef}
-            className={`flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1 pb-2 ${scrollFadeClassName()}`}
-          >
-            <div className="mb-3 flex flex-none flex-col">
-              <SidebarNavRow
-                icon={<CoordinatorGlyph className="size-4" />}
-                label={t('Coordinator')}
-                subtitle={coordinatorPreview}
-                active={coordinatorActive}
-                onClick={() => navigate(coordinatorTarget)}
-              />
+        {/* One list for both widths (direction A): the rail is the same rows narrowed to 44px capsules, so every icon
+            keeps the height it has unfolded. Coordinator first, then the `项目列表` section label, then the projects. */}
+        <nav
+          ref={navRef}
+          data-rail={collapsed ? '' : undefined}
+          className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-2 pt-1 pb-2 ${scrollFadeClassName()}`}
+        >
+          <SidebarNavRow
+            icon={<CoordinatorGlyph className="size-4" />}
+            label={t('Coordinator')}
+            active={coordinatorActive}
+            rail={collapsed}
+            count={needsYou}
+            status={needsYou > 0 ? t('{n} 件等你', { n: needsYou }) : null}
+            onClick={() => navigate(coordinatorTarget)}
+          />
+          {hasProjectList && (
+            <h2
+              data-testid="sidebar-projects-label"
+              className={cn(DRAWER_SECTION_LABEL, 'mt-2.5 flex-none', collapsed && 'invisible')}
+            >
+              {t('项目列表')}
+            </h2>
+          )}
+          {projectsState === 'loading' && (
+            <div
+              data-testid="sidebar-projects-loading"
+              aria-busy="true"
+              className="flex min-h-26 flex-col gap-0.5"
+            >
+              <span className="sr-only">{t('正在加载项目')}</span>
+              <DelayedGate active>
+                <SidebarProjectRowSkeleton rail={collapsed} />
+                <SidebarProjectRowSkeleton rail={collapsed} />
+                <SidebarProjectRowSkeleton rail={collapsed} />
+              </DelayedGate>
             </div>
-            {projectsState === 'loading' && (
-              <div
-                data-testid="sidebar-projects-loading"
-                aria-busy="true"
-                className="flex min-h-26 flex-col gap-0.5"
-              >
-                <span className="sr-only">{t('正在加载项目')}</span>
-                <DelayedGate active>
-                  <SidebarProjectRowSkeleton />
-                  <SidebarProjectRowSkeleton />
-                  <SidebarProjectRowSkeleton />
-                </DelayedGate>
+          )}
+          {projectsState === 'error' &&
+            (collapsed ? (
+              <div className="flex flex-none justify-center">
+                <SidebarRowTip content={`${t('项目未能加载')} · ${t('重试')}`}>
+                  <Button
+                    variant="ghost"
+                    data-testid="sidebar-projects-error"
+                    aria-label={t('重试')}
+                    aria-description={t('项目未能加载')}
+                    onClick={onRetryProjects}
+                    className={cn(SIDEBAR_ROW, SIDEBAR_ROW_RAIL, SIDEBAR_ROW_REST)}
+                  >
+                    <RotateCcw className="size-4" strokeWidth={STROKE} />
+                  </Button>
+                </SidebarRowTip>
               </div>
-            )}
-            {projectsState === 'error' && (
+            ) : (
               <div
                 data-testid="sidebar-projects-error"
                 className="flex h-(--row-h) items-center gap-2 pr-1 pl-3 text-ui text-content-secondary"
@@ -1270,68 +1263,68 @@ export function BoardSidebar({
                   {t('重试')}
                 </Button>
               </div>
-            )}
-            {layout.ungrouped.length > 0 && (
-              <div data-testid="sidebar-projects-list" className={ROW_STACK}>
-                {projectRows(layout.ungrouped)}
-              </div>
-            )}
-            {layout.groups.map((group, index) => {
-              const expanded = !groupsCollapsed.has(group.name);
-              const previous = layout.groups[index - 1];
-              const spaced =
-                previous === undefined
-                  ? ungroupedSpaced
-                  : !groupsCollapsed.has(previous.name) && previous.projects.length > 0;
-              return (
-                <div key={group.name} className="flex flex-col">
-                  <GroupHeaderItem
-                    name={group.name}
-                    expanded={expanded}
-                    count={group.projects.length}
-                    waiting={null}
-                    spaced={spaced}
-                    onToggle={() => toggleGroup(group.name)}
-                    actions={actions}
-                  />
-                  <Disclosure open={expanded} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
-                    {projectRows(group.projects)}
-                  </Disclosure>
-                </div>
-              );
-            })}
-            {archivedRows.length > 0 && projectsState === undefined && (
-              <div data-testid="sidebar-archived-section" className="mt-1 flex flex-none flex-col">
-                <button
-                  type="button"
-                  data-testid="sidebar-archived-toggle"
-                  aria-expanded={archivedSectionOpen}
-                  onClick={toggleArchivedSection}
-                  className={cn(
-                    'flex h-7 w-full cursor-pointer items-center gap-1 rounded-(--radius-button) border-0 bg-transparent pr-2 pl-3 text-left text-caption text-content-secondary hover:bg-sidebar-hover hover:text-foreground',
-                    FOCUS,
-                  )}
-                >
-                  <span>{t('已归档')}</span>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className={cn(
-                      'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
-                      archivedSectionOpen && 'rotate-90',
-                    )}
-                    strokeWidth={STROKE}
-                  />
-                  {!archivedSectionOpen && (
-                    <span className="tabular-nums">{archivedRows.length}</span>
-                  )}
-                </button>
-                <Disclosure open={archivedSectionOpen} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
-                  {projectRows(archivedRows)}
+            ))}
+          {layout.ungrouped.length > 0 && (
+            <div data-testid="sidebar-projects-list" className={ROW_STACK}>
+              {projectRows(layout.ungrouped)}
+            </div>
+          )}
+          {layout.groups.map((group, index) => {
+            const expanded = !groupsCollapsed.has(group.name);
+            const previous = layout.groups[index - 1];
+            const spaced =
+              previous === undefined
+                ? ungroupedSpaced
+                : !groupsCollapsed.has(previous.name) && previous.projects.length > 0;
+            return (
+              <div key={group.name} className="flex flex-col">
+                <GroupHeaderItem
+                  name={group.name}
+                  expanded={expanded}
+                  count={group.projects.length}
+                  waiting={null}
+                  spaced={spaced}
+                  rail={collapsed}
+                  onToggle={() => toggleGroup(group.name)}
+                  actions={actions}
+                />
+                <Disclosure open={expanded} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
+                  {projectRows(group.projects)}
                 </Disclosure>
               </div>
-            )}
-          </nav>
-        )}
+            );
+          })}
+          {!collapsed && archivedRows.length > 0 && projectsState === undefined && (
+            <div data-testid="sidebar-archived-section" className="mt-1 flex flex-none flex-col">
+              <button
+                type="button"
+                data-testid="sidebar-archived-toggle"
+                aria-expanded={archivedSectionOpen}
+                onClick={toggleArchivedSection}
+                className={cn(
+                  'flex h-7 w-full cursor-pointer items-center gap-1 rounded-(--radius-button) border-0 bg-transparent pr-2 pl-3 text-left text-caption text-content-secondary hover:bg-sidebar-hover hover:text-foreground',
+                  FOCUS,
+                )}
+              >
+                <span>{t('已归档')}</span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn(
+                    'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
+                    archivedSectionOpen && 'rotate-90',
+                  )}
+                  strokeWidth={STROKE}
+                />
+                {!archivedSectionOpen && (
+                  <span className="tabular-nums">{archivedRows.length}</span>
+                )}
+              </button>
+              <Disclosure open={archivedSectionOpen} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
+                {projectRows(archivedRows)}
+              </Disclosure>
+            </div>
+          )}
+        </nav>
 
         {/* Rex's footer: plate-less ink-2 icons centred 25px from the left and the bottom (the corner line). */}
         {collapsed ? (
@@ -1339,31 +1332,6 @@ export function BoardSidebar({
             data-testid="sidebar-footer"
             className="flex flex-none flex-col items-center gap-2 px-2 pt-1 pb-3"
           >
-            <SidebarTip label={t('新建项目')} side="right">
-              <Link
-                to={newProjectTarget}
-                data-testid="sidebar-rail-new"
-                aria-label={t('新建项目')}
-                onPointerEnter={prefetchNewProjectRoute}
-                onFocus={prefetchNewProjectRoute}
-                className={cn(SIDEBAR_ICON_BTN, 'no-underline')}
-              >
-                <Plus {...TOOLBAR_GLYPH_OPEN} />
-              </Link>
-            </SidebarTip>
-            <SidebarTip label={<Kbd>⌘K</Kbd>} side="right">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-testid="sidebar-rail-search"
-                aria-label={t('搜索')}
-                onClick={onSearch}
-                className={cn('sidebar-search', SIDEBAR_ICON_BTN)}
-              >
-                <Search {...TOOLBAR_GLYPH_FRAMED} />
-              </Button>
-            </SidebarTip>
             <SidebarTip label={t('设置')} side="right">
               <Link
                 to={settingsTarget}

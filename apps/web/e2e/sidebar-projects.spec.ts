@@ -78,7 +78,7 @@ async function openProjectAdvanced(page: Page, name: string) {
   await drawer(page).getByTestId('drawer-tab-advanced').click();
 }
 
-test('the sidebar lists the Coordinator row and projects only, with no count on the Coordinator', async ({
+test('the sidebar lists the Coordinator row and projects only, the needs-you count at the Coordinator row end', async ({
   page,
 }) => {
   await open(
@@ -88,9 +88,12 @@ test('the sidebar lists the Coordinator row and projects only, with no count on 
   );
   const coordinator = sidebar(page).getByRole('button', { name: 'Coordinator', exact: true });
   await expect(coordinator).toBeVisible();
-  await expect(coordinator).toHaveText('Coordinator');
+  await expect(coordinator.getByTestId('coordinator-count')).toHaveText('1');
   await expect(names(page)).toHaveText(['cairn']);
-  await expect(sidebar(page).locator('nav').getByRole('button')).toHaveText(['Coordinator', /^cairn/]);
+  const rows = sidebar(page).locator('nav').getByRole('button');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toHaveAccessibleName('Coordinator');
+  await expect(rows.nth(1)).toHaveAccessibleName(/^cairn/);
   await expect(sidebar(page).getByText('项目', { exact: true })).toHaveCount(0);
   await expect(sidebar(page).locator('[data-slot="thread-row"], [data-slot="task-row"]')).toHaveCount(0);
 });

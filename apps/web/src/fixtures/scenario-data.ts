@@ -2,7 +2,7 @@ import type { TeamRoutingSettings } from '@cairn/shared';
 import { accountsDefault, accountsEmpty, accountsNoRunner } from './accounts.js';
 import { activityFixture } from './activity.js';
 import { chiefBubbleRuns } from './chief-bubble-runs.js';
-import { chiefDraft, sidebarRef } from './chief-draft.js';
+import { chiefDraft, sidebarA, sidebarRef } from './chief-draft.js';
 import { CHIEF_FILES_SCENARIOS } from './chief-files.js';
 import { CHIEF_MARK_SCENARIOS } from './chief-mark.js';
 import { chiefQuickReplies } from './chief-quick-replies.js';
@@ -468,6 +468,7 @@ const scenarios = {
   'chief-bubble-runs': chiefBubbleRuns,
   'chief-draft': chiefDraft,
   'sidebar-ref': sidebarRef,
+  'sidebar-a': sidebarA,
   'sidebar-archived': sidebarArchived,
   'archived-project-view': sidebarArchived,
   'secrets-list': secretsList,

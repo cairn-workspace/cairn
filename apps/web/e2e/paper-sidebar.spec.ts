@@ -48,7 +48,7 @@ test('L9: top row, Coordinator, projects and footer stack top to bottom in a --s
   expect(asideBottom - userBottom).toBeLessThanOrEqual(16);
 });
 
-test('L9: Rex geometry: 44px Coordinator entry, 32px rows on a 34px pitch, icon at x 20, label at x 48, 50px footer', async ({ page }) => {
+test('L9: Rex geometry: the Coordinator and the projects are 32px rows on a 34px pitch, icon at x 20, label at x 48, 50px footer', async ({ page }) => {
   await page.goto('/app?scenario=sidebar-ref');
   const aside = sidebar(page);
   const listRows = '[data-testid="sidebar-projects-list"] [data-slot="sidebar-project-row"]';
@@ -70,16 +70,17 @@ test('L9: Rex geometry: 44px Coordinator entry, 32px rows on a 34px pitch, icon 
       footer: rect(el.querySelector('[data-testid="sidebar-footer"]')).height,
     };
   }, listRows);
-  expect(m).toEqual({ coordinator: 44, rowHeight: 32, pitch: 34, iconX: 20, labelX: 48, footer: 50 });
+  expect(m).toEqual({ coordinator: 32, rowHeight: 32, pitch: 34, iconX: 20, labelX: 48, footer: 50 });
 });
 
-test('the top row folds the sidebar to the rail and the rail unfolds it', async ({ page }) => {
+test('the top row folds the sidebar to the rail and the sheet title row unfolds it', async ({ page }) => {
   await page.goto('/app?scenario=01');
   const aside = sidebar(page);
   await aside.getByRole('button', { name: '收起侧边栏' }).click();
   await expect(aside).toHaveAttribute('data-collapsed', 'true');
   await expect.poll(() => aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(84);
-  await aside.getByRole('button', { name: '展开侧边栏' }).click();
+  await expect(aside.getByRole('button', { name: '展开侧边栏' })).toHaveCount(0);
+  await page.getByTestId('home-c-pane-buttons').getByRole('button', { name: '展开侧边栏' }).click();
   await expect(aside).not.toHaveAttribute('data-collapsed', 'true');
   await expect.poll(() => aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(240);
 });

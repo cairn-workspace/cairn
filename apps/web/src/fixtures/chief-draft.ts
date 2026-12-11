@@ -101,3 +101,63 @@ export const sidebarRef: FixtureSet = {
   projectGroups: { [ACME_WEB]: '客户', [ACME_API]: '客户' },
   resources: RESOURCES,
 };
+
+// Fixture for the sidebar's direction A (owner pick 2026-12-11): the prototype's list, one project running, two tasks
+// waiting on the owner (the Coordinator's count), a long name that truncates, and a glyph per project.
+const A_PIPELINE = 'sidebar-a-pipeline';
+const A_LEDGER = 'sidebar-a-ledger';
+const A_DOTFILES = 'sidebar-a-dotfiles';
+const A_PAPERS = 'sidebar-a-papers';
+const A_OPS = 'sidebar-a-ops';
+
+const aRunning: TodoRecord = {
+  ...readRepo,
+  id: 'sidebar-a-r3-run',
+  seqNum: 21,
+  title: '跑一遍 r3 生命周期探针',
+  spec: '跑一遍 r3 生命周期探针',
+  projectId: PROJECT_ID,
+  latestBuildId: 'build-sidebar-a-r3-run',
+};
+
+const aLedgerAsk: TodoRecord = {
+  ...acmeReview,
+  id: 'sidebar-a-ledger-ask',
+  seqNum: 3,
+  title: '确认十二月的记账分类',
+  spec: '确认十二月的记账分类',
+  projectId: A_LEDGER,
+};
+
+const aPapersAsk: TodoRecord = {
+  ...acmeReview,
+  id: 'sidebar-a-papers-ask',
+  seqNum: 7,
+  title: '选下周要读的两篇论文',
+  spec: '选下周要读的两篇论文',
+  projectId: A_PAPERS,
+};
+
+export const sidebarA: FixtureSet = {
+  ...chiefDraft,
+  todos: [aRunning, aLedgerAsk, aPapersAsk],
+  projectNames: {
+    [PROJECT_ID]: 'r3-lifecycle',
+    [CAIRN_PROJECT]: 'cairn',
+    [A_PIPELINE]: '后端开发与端到端验收流水线整理',
+    [A_LEDGER]: '家庭账本',
+    [A_DOTFILES]: 'dotfiles',
+    [A_PAPERS]: '论文阅读笔记',
+    [A_OPS]: 'gcloud-tw ops',
+  },
+  projectAvatars: {
+    [PROJECT_ID]: { icon: 'activity' },
+    [CAIRN_PROJECT]: { icon: 'mountain' },
+    [A_PIPELINE]: { icon: 'server' },
+    [A_LEDGER]: { icon: 'book-open' },
+    [A_DOTFILES]: { icon: 'terminal' },
+    [A_PAPERS]: { icon: 'graduation-cap' },
+    [A_OPS]: { icon: 'cloud' },
+  },
+  resources: RESOURCES,
+};

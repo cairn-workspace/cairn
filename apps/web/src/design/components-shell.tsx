@@ -1,5 +1,7 @@
+import { cn } from 'cn';
 import { Archive, CalendarClock, FolderGit2, Inbox, LayoutGrid } from 'lucide-react';
 import { useState } from 'react';
+import { DRAWER_SECTION_LABEL } from '../board/drawer-rows.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { ListCard, ListRow } from '../components/list-card.js';
 import { NoticeBanner } from '../components/notice-banner.js';
@@ -28,25 +30,25 @@ export function SidebarSection() {
     <Section
       id="sidebar"
       title="Sidebar parts"
-      lede="The sidebar sits on the window: the pinned Coordinator entry, Rex capsule rows with a bare glyph (no tile), owner-made groups under a caption label that fold to a count, and an ochre dot when a task waits on the owner."
+      lede="The sidebar sits on the window: the pinned Coordinator entry with the needs-you count, the Projects section label, Rex capsule rows of one height with a bare glyph (no tile), owner-made groups under a caption label that fold to a count, an ochre dot when a task waits on the owner and a spinner while one runs."
     >
       <Specimen
         id="sidebar"
         title="Sidebar"
         note="Click a project"
         stage="canvas"
-        code={`<SidebarNavRow icon={<BrandGlyph />} label="Coordinator" subtitle={latestLine} active />\n<SidebarProjectRow name="cairn" waiting="A task is waiting on you" />\n<SidebarProjectGroupHeader name="Side projects" count={1} expanded onToggle={toggle} spaced />\n<SidebarProjectRow name="site" />`}
+        code={`<SidebarNavRow icon={<BrandGlyph />} label="Coordinator" count={2} status="2 items waiting on you" active />\n<h2 className={DRAWER_SECTION_LABEL}>Projects</h2>\n<SidebarProjectRow name="cairn" waiting="A task is waiting on you" />\n<SidebarProjectRow name="api-latency" working />\n<SidebarProjectGroupHeader name="Side projects" count={1} expanded onToggle={toggle} spaced />\n<SidebarProjectRow name="site" />`}
       >
         <div className="flex w-60 flex-col gap-0.5 px-2 py-1">
-          <div className="mb-3 flex flex-col">
-            <SidebarNavRow
-              icon={<BrandGlyph />}
-              label="Coordinator"
-              subtitle="Approved the plan for cairn"
-              active={active === 'coordinator'}
-              onClick={() => setActive('coordinator')}
-            />
-          </div>
+          <SidebarNavRow
+            icon={<BrandGlyph />}
+            label="Coordinator"
+            count={2}
+            status="2 items waiting on you"
+            active={active === 'coordinator'}
+            onClick={() => setActive('coordinator')}
+          />
+          <h2 className={cn(DRAWER_SECTION_LABEL, 'mt-2.5')}>Projects</h2>
           <SidebarProjectRow
             name="cairn"
             icon="mountain"
@@ -57,6 +59,8 @@ export function SidebarSection() {
           />
           <SidebarProjectRow
             name="api-latency"
+            working
+            status="1 in progress"
             active={active === 'api'}
             onClick={() => setActive('api')}
           />

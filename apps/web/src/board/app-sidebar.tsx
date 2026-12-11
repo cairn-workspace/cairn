@@ -217,6 +217,19 @@ export function AppSidebar({
     setSidebarRailed(!narrow && effectiveCollapsed);
     return () => setSidebarRailed(false);
   }, [narrow, effectiveCollapsed]);
+  // ⌘\ (Ctrl+\ off the Mac) folds and unfolds the sidebar, as in Rex; below 640px it opens and closes the drawer.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.altKey || event.shiftKey) return;
+      if (!(event.metaKey || event.ctrlKey)) return;
+      if (event.code !== 'Backslash' && event.key !== '\\') return;
+      event.preventDefault();
+      if (narrow) setDrawerOpen(!drawerOpen);
+      else toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [narrow, drawerOpen, toggle]);
   const paramsProjectId = new URLSearchParams(location.search).get('project');
   const projectSettingsMatch = /^\/app\/project\/([^/]+)\/settings$/.exec(location.pathname);
   const titledProjectId =
@@ -228,8 +241,9 @@ export function AppSidebar({
     titledProjectId === null
       ? null
       : (projects?.find((project) => project.id === titledProjectId)?.name ?? null);
+  const needsYou = needsYouBadge(tasks.entries, tasks.questions);
   useAttentionTitle(
-    needsYouBadge(tasks.entries, tasks.questions),
+    needsYou,
     routeTitleLabel(location.pathname, location.search, titledProjectName, t),
   );
   const { search: locationSearch } = location;
@@ -355,35 +369,13 @@ export function AppSidebar({
       });
     },
   };
-  const coordinatorPreview = useMemo(() => {
-    const items = fixture.chief?.stream;
-    if (!items) return null;
-    const strip = (raw: string) =>
-      raw
-        .replace(/`([^`]+)`/g, '$1')
-        .replace(/\*\*([^*]+)\*\*/g, '$1')
-        .replace(/\s+/g, ' ')
-        .trim();
-    for (let i = items.length - 1; i >= 0; i -= 1) {
-      const item = items[i];
-      if (!item) continue;
-      if (item.kind === 'robot' && (item.markdown ?? '').trim() !== '') {
-        return strip(item.markdown ?? '');
-      }
-      if (item.kind === 'streaming' && (item.text ?? '').trim() !== '') {
-        return strip(item.text ?? '');
-      }
-      if (item.kind === 'user' && item.text.trim() !== '') return strip(item.text);
-    }
-    return null;
-  }, [fixture.chief?.stream]);
   const sidebarProps = {
     waiting,
     onSearch: onSearch ?? (() => search.setOpen(true)),
     selected,
     projects,
     statuses,
-    coordinatorPreview,
+    needsYou,
     actions: live ? liveActions : projects === undefined ? undefined : fixtureActions,
     projectsState:
       projectsPhase === 'loading' || projectsPhase === 'error' ? projectsPhase : undefined,

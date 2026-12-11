@@ -2,7 +2,7 @@ import { cn } from 'cn';
 import { ListChecks, MessageCircle, PackageCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
-import { BadgeCount } from '../components/growth.js';
+import { NeedsYouCount } from '../components/shell/needs-you-count.js';
 import { useI18n } from '../i18n/provider.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 import { PANE_PARAM, TASKS_TAB_PARAM, type WorkPane } from './work-panel.js';
@@ -10,21 +10,6 @@ import { PANE_PARAM, TASKS_TAB_PARAM, type WorkPane } from './work-panel.js';
 export const NARROW_FLOAT_CLS = 'pointer-events-auto bg-popover shadow-(--e2)';
 
 export const NARROW_ICON_CLS = 'size-5.5';
-
-export function NeedsYouCount({ count, className }: { count: number; className?: string }) {
-  if (count <= 0) return null;
-  return (
-    <span
-      data-testid="tasks-badge"
-      className={cn(
-        'absolute grid h-4.5 min-w-4.5 place-items-center overflow-hidden rounded-full bg-(--count-badge) px-1 text-caption leading-none font-semibold tabular-nums text-(--count-badge-ink) ring-2 ring-popover',
-        className,
-      )}
-    >
-      <BadgeCount value={count} />
-    </span>
-  );
-}
 
 function TabLink({
   search,
@@ -101,7 +86,7 @@ export function PhoneTabs({
         <TabLink search={withPane('tasks')} current={pane === 'tasks'}>
           <span className="relative">
             <ListChecks aria-hidden className={NARROW_ICON_CLS} strokeWidth={1.75} />
-            <NeedsYouCount count={badge} className="-top-2 left-3" />
+            <NeedsYouCount count={badge} className="absolute -top-2 left-3 ring-2 ring-popover" />
           </span>
           {t('任务')}
         </TabLink>

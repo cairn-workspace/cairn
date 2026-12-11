@@ -94,7 +94,8 @@ describe('fluid motion system: icon cross-fade, gliding indicators, and direct-m
 
     expect(phoneTabs).toContain('data-slot="phone-tabs-indicator"');
     expect(phoneTabs).toContain('ease-(--ease-out-strong)');
-    expect(phoneTabs).toContain('<BadgeCount');
+    expect(phoneTabs).toContain('<NeedsYouCount');
+    expect(read('components/shell/needs-you-count.tsx')).toContain('<BadgeCount');
     expect(read('components/growth.tsx')).toMatch(/function BadgeCount[\s\S]*?<RollNumber value=\{value\} \/>/);
   });
 });

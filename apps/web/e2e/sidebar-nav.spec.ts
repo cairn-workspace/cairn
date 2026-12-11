@@ -139,15 +139,15 @@ for (const locale of ['zh', 'en']) {
       await reveal();
       const sidebar = page.locator('.board-sidebar');
       await expect(sidebar.locator('[aria-current="page"]')).toHaveAccessibleName(new RegExp(home));
-      await expect(sidebar.getByRole('link', {
+      // The folded rail lends its toolbar to the sheet's title row (direction A).
+      const toolbar = layout === 'rail' ? page.getByTestId('home-c-pane-buttons') : sidebar;
+      await expect(toolbar.getByRole('link', {
         name: locale === 'zh' ? '新建项目' : 'New project',
         exact: true,
       })).toBeVisible();
       await expect(sidebar.getByRole('button', { name: locale === 'zh' ? '项目' : 'Project', exact: true })).toHaveCount(0);
       const project = sidebar.locator('[data-slot="sidebar-project-row"]').first();
-      const projectName = layout === 'rail'
-        ? await project.getAttribute('aria-label')
-        : await project.locator('span.truncate').first().innerText();
+      const projectName = await project.locator('span.truncate').first().textContent();
       if (projectName === null) throw new Error('project row has no name');
       await project.click();
       await expect(page).toHaveURL(/\/app\?scenario=home-c&project=/);

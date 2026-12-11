@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('a project filter keeps home and marks the project; an unknown project shows the not-found page', async ({
+test('a project filter keeps home and marks the project; an unknown project shows the not-found page and no row is current', async ({
   page,
 }) => {
   const workbench = page
@@ -16,7 +16,7 @@ test('a project filter keeps home and marks the project; an unknown project show
   await page.goto('/app?scenario=home-c&project=no-such-project');
   await expect(page.getByTestId('project-not-found')).toBeVisible();
   await expect(page.getByTestId('home-c')).toHaveCount(0);
-  await expect(workbench).toHaveAttribute('aria-current', 'page');
+  await expect(workbench).not.toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-slot="sidebar-project-row"][aria-current="page"]')).toHaveCount(0);
 });
 

@@ -17,6 +17,7 @@ export function SidePanelTabBar({
   maximized,
   narrow,
   hideHead = false,
+  toolbarSlot,
   focusSwitcher,
   onSelectFile,
   onCloseFile,
@@ -31,6 +32,7 @@ export function SidePanelTabBar({
   maximized: boolean;
   narrow: boolean;
   hideHead?: boolean;
+  toolbarSlot?: ReactNode;
   focusSwitcher?: ReactNode;
   onSelectFile: (target: FileTarget) => void;
   onCloseFile: (key: string) => void;
@@ -79,6 +81,7 @@ export function SidePanelTabBar({
           data-testid={isArtifactActive ? 'artifact-panel-head' : 'side-panel-head'}
           className="flex h-12 flex-none items-center gap-1 border-b border-border pr-2 pl-3"
         >
+          {toolbarSlot}
           {focusSwitcher}
           <div
             ref={setSlot}

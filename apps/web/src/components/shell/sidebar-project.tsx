@@ -2,6 +2,7 @@ import { type ProjectIcon, projectIconOrAuto } from '@cairn/shared';
 import { cn } from 'cn';
 import { Archive, Box, ChevronRight } from 'lucide-react';
 import {
+  type ReactElement,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
@@ -12,6 +13,7 @@ import { PROJECT_ICON_COMPONENTS } from '../../board/project-icon-map.js';
 import { GrowText } from '../growth.js';
 import { Button } from '../ui/button.js';
 import { Input } from '../ui/input.js';
+import { RingSpinner } from '../ui/ring-spinner.js';
 import { Skeleton } from '../ui/skeleton.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 
@@ -31,8 +33,10 @@ export interface SidebarProjectRowProps {
   icon?: ProjectIcon | null | undefined;
   active?: boolean;
   waiting?: string | null;
+  working?: boolean;
   status?: string | null;
   archived?: string | null;
+  rail?: boolean;
   onClick?: () => void;
   onPointerEnter?: () => void;
   onFocus?: () => void;
@@ -41,11 +45,19 @@ export interface SidebarProjectRowProps {
 }
 
 // A sidebar row is Rex's capsule: 32px tall on a 34px pitch (the list's 2px gap), fully round, inside the sidebar's 8px
-// gutter, so the tile column starts at x 20 and the label column at x 48. Labels rest in ink-2 and turn ink on hover and
-// when current. Hover is a flat 8% fill; the current row is the selection capsule (--select-fill, --select-edge); the
-// press step comes from the shared rules in styles/app.css.
+// gutter, so the tile column starts at x 20 and the label column at x 48. The Coordinator and every project share it
+// (one height, one pitch); position and the section label set the Coordinator apart, never size. Labels rest in ink-2
+// and turn ink on hover and when current. Hover is a flat 8% fill; the current row is the selection capsule
+// (--select-fill, --select-edge); the press step comes from the shared rules in styles/app.css.
 export const SIDEBAR_ROW =
   'h-(--row-h) w-full justify-start gap-2 rounded-(--radius-button) border-none pr-2 pl-3 text-ui font-normal pointer-coarse:h-11';
+
+// The same row folded into the 84px rail: a 44px-wide capsule centred in the rail, the label kept for screen readers
+// only. It keeps the row's height and its place in the list, so every icon stays at the height it had unfolded.
+export const SIDEBAR_ROW_RAIL = 'w-11 justify-center gap-0 px-0';
+
+// A rail row's wrapper centres the 44px capsule in the rail.
+export const SIDEBAR_RAIL_WRAP = 'justify-center';
 
 export const SIDEBAR_ROW_REST = 'text-content-secondary hover:text-foreground';
 
@@ -56,6 +68,38 @@ export const SIDEBAR_ROW_CURRENT =
 // plate inside a row reads as a shell inside a shell). The 20px slot keeps the icon column at x 20 and the label at x 48.
 // Projects carry no colour (V11, L3).
 export const SIDEBAR_ICON = 'relative grid size-5 flex-none place-items-center text-current';
+
+// A rail row's status mark at its glyph's lower right (direction A): ochre when the project needs you, ink-2 while it
+// runs; ringed in the rail's own ground, or the capsule's when current, so it reads as cut out of the glyph.
+export function railMarkClass(current: boolean): string {
+  return cn(
+    'absolute -right-1 -bottom-0.75 size-1.75 rounded-full ring-2',
+    current ? 'ring-(--select-fill)' : 'ring-(--sidebar-surface)',
+  );
+}
+
+// A row's tooltip: the status beside an unfolded row (only when it has one), the name and status beside a rail row.
+// Hover and keyboard focus both open it (C4).
+export function SidebarRowTip({
+  content,
+  children,
+}: {
+  content: string | null;
+  children: ReactElement;
+}) {
+  return (
+    <Tooltip disabled={content === null}>
+      <TooltipTrigger render={children} />
+      <TooltipContent side="right" sideOffset={8}>
+        {content}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+export function railTip(name: string, status: string | null): string {
+  return status === null ? name : `${name} · ${status}`;
+}
 
 // The trailing control on a row (Rex's `•••`): plate-less ink-2 at rest, centred 17px from the capsule's end.
 export const SIDEBAR_ROW_ACTION =
@@ -201,8 +245,10 @@ export function SidebarProjectRow({
   icon,
   active = false,
   waiting = null,
+  working = false,
   status = null,
   archived = null,
+  rail = false,
   onClick,
   onPointerEnter,
   onFocus,
@@ -210,7 +256,7 @@ export function SidebarProjectRow({
   rename = null,
   grow = false,
 }: SidebarProjectRowProps) {
-  if (rename !== null) {
+  if (rename !== null && !rail) {
     return (
       <div className="group/row relative flex flex-none">
         <SidebarNameField name={name} rename={rename}>
@@ -219,6 +265,8 @@ export function SidebarProjectRow({
       </div>
     );
   }
+  const actions = rail ? undefined : menu;
+  const description = status ?? archived;
   const button = (
     <Button
       variant="ghost"
@@ -228,41 +276,62 @@ export function SidebarProjectRow({
       onPointerEnter={onPointerEnter}
       onFocus={onFocus}
       aria-current={active ? 'page' : undefined}
-      aria-description={status ?? archived ?? undefined}
+      aria-description={description ?? undefined}
       data-slot="sidebar-project-row"
       data-archived={archived != null ? '' : undefined}
       className={cn(
         SIDEBAR_ROW,
+        rail && SIDEBAR_ROW_RAIL,
         active ? SIDEBAR_ROW_CURRENT : cn(SIDEBAR_ROW_REST, ROW_FILL),
-        menu != null && REVEAL_PAD,
+        actions != null && REVEAL_PAD,
       )}
     >
-      <ProjectIconSlot icon={icon} name={name} grow={grow} />
-      <span className="min-w-0 flex-1 truncate text-left" title={name}>
+      <ProjectIconSlot icon={icon} name={name} grow={grow}>
+        {rail && (waiting != null || working) && (
+          <span
+            aria-hidden
+            data-slot={waiting != null ? 'needs-you-dot' : 'running-dot'}
+            className={cn(
+              railMarkClass(active),
+              waiting != null ? 'bg-(--card-button)' : 'bg-content-secondary',
+            )}
+          />
+        )}
+      </ProjectIconSlot>
+      <span className={cn('min-w-0 flex-1 truncate text-left', rail && 'sr-only')} title={name}>
         {grow ? <GrowText text={name} /> : name}
       </span>
-      {archived != null && (
+      {!rail && archived != null && (
         <Archive
           aria-hidden
           data-slot="archived-tag"
           strokeWidth={1.75}
           className={cn(
             'size-4 flex-none text-content-secondary',
-            menu != null && TAG_HIDE_ON_REVEAL,
-            menu != null && '[@media(hover:none)]:hidden',
+            actions != null && TAG_HIDE_ON_REVEAL,
+            actions != null && '[@media(hover:none)]:hidden',
           )}
         />
       )}
-      {waiting != null && (
+      {!rail && waiting != null && (
         <span
           role="img"
           aria-label={waiting}
           data-slot="needs-you-dot"
           className={cn(
             'mr-1 size-1.5 flex-none rounded-full bg-(--card-button)',
-            menu != null && HIDE_ON_REVEAL,
+            actions != null && HIDE_ON_REVEAL,
           )}
         />
+      )}
+      {!rail && waiting == null && working && (
+        <span
+          aria-hidden
+          data-slot="running-spinner"
+          className={cn('mr-0.5 flex flex-none', actions != null && HIDE_ON_REVEAL)}
+        >
+          <RingSpinner className="size-3.5 text-content-secondary" />
+        </span>
       )}
     </Button>
   );
@@ -273,30 +342,26 @@ export function SidebarProjectRow({
       data-grow={grow ? '' : undefined}
       className={cn(
         'group/row relative flex flex-none',
+        rail && SIDEBAR_RAIL_WRAP,
         dragging &&
           'z-20 rounded-(--radius-button) bg-(--select-fill) shadow-(--shadow-popover) [&>button]:text-foreground',
       )}
     >
-      {(status ?? archived) === null ? (
-        button
-      ) : (
-        <Tooltip>
-          <TooltipTrigger render={button} />
-          <TooltipContent side="right" sideOffset={8}>
-            {status ?? archived}
-          </TooltipContent>
-        </Tooltip>
-      )}
-      {menu != null && <SidebarRowActions>{menu}</SidebarRowActions>}
+      <SidebarRowTip content={rail ? railTip(name, description) : description}>
+        {button}
+      </SidebarRowTip>
+      {actions != null && <SidebarRowActions>{actions}</SidebarRowActions>}
     </div>
   );
 }
 
-export function SidebarProjectRowSkeleton() {
+export function SidebarProjectRowSkeleton({ rail = false }: { rail?: boolean }) {
   return (
-    <div className={cn(SIDEBAR_ROW, 'flex items-center')}>
-      <Skeleton className="size-5 flex-none rounded-(--radius-tile)" />
-      <Skeleton className="h-3.5 w-28" />
+    <div className={cn('flex flex-none', rail && SIDEBAR_RAIL_WRAP)}>
+      <div className={cn(SIDEBAR_ROW, rail && SIDEBAR_ROW_RAIL, 'flex items-center')}>
+        <Skeleton className="size-5 flex-none rounded-(--radius-tile)" />
+        {!rail && <Skeleton className="h-3.5 w-28" />}
+      </div>
     </div>
   );
 }
@@ -315,6 +380,7 @@ export function SidebarProjectGroupHeader({
   count,
   waiting = null,
   spaced = false,
+  rail = false,
   onToggle,
   menu,
   rename = null,
@@ -324,11 +390,12 @@ export function SidebarProjectGroupHeader({
   count: number;
   waiting?: string | null;
   spaced?: boolean;
+  rail?: boolean;
   onToggle: () => void;
   menu?: ReactNode;
   rename?: SidebarRename | null;
 }) {
-  if (rename !== null) {
+  if (rename !== null && !rail) {
     return (
       <div className={cn('group/row relative flex flex-none', spaced && 'mt-1')}>
         <SidebarNameField
@@ -340,8 +407,14 @@ export function SidebarProjectGroupHeader({
       </div>
     );
   }
+  // On the rail the header keeps its height but shows nothing and takes no focus, so the rows under it stay at the
+  // height they had unfolded.
   return (
-    <div className={cn('group/row relative flex flex-none', spaced && 'mt-1')}>
+    <div
+      aria-hidden={rail || undefined}
+      inert={rail}
+      className={cn('group/row relative flex flex-none', spaced && 'mt-1', rail && 'invisible')}
+    >
       <Button
         variant="ghost"
         data-testid="project-group-header"
@@ -375,7 +448,7 @@ export function SidebarProjectGroupHeader({
           />
         )}
       </Button>
-      {menu != null && <SidebarRowActions>{menu}</SidebarRowActions>}
+      {menu != null && !rail && <SidebarRowActions>{menu}</SidebarRowActions>}
     </div>
   );
 }

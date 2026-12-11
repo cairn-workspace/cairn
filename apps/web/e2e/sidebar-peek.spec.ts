@@ -31,9 +31,12 @@ test.describe('wide screens', () => {
     await expect.poll(() => sheetLeft(page)).toBe(84);
     const rail = dockedSidebar(page);
     await expect(rail.getByRole('button', { name: 'Coordinator', exact: true })).toBeVisible();
-    await expect(rail.getByTestId('sidebar-rail-new')).toBeVisible();
-    await expect(rail.getByTestId('sidebar-rail-search')).toBeVisible();
     await expect(rail.getByTestId('sidebar-settings')).toBeVisible();
+    // New and search ride in the sheet's title row with the toggle (direction A), not in the rail.
+    const head = page.getByTestId('home-c-pane-buttons');
+    await expect(head.getByTestId('sidebar-new-top')).toBeVisible();
+    await expect(head.getByTestId('sidebar-search-btn')).toBeVisible();
+    await expect(rail.getByTestId('sidebar-search-btn')).toHaveCount(0);
   });
 
   test('a project in the rail opens its conversation and the sidebar stays collapsed', async ({

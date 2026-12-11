@@ -114,15 +114,15 @@ test('Space on a focused button activates it natively; ⌘J fires past button fo
   await expect(page.getByTestId('chief-composer-input')).toBeFocused();
 });
 
-test('the collapsed sidebar rail search icon hovers the ⌘K hint', async ({ page }) => {
+test('folded, the search icon in the sheet title row hovers the ⌘K hint', async ({ page }) => {
   await page.goto('/app?scenario=01');
   await foldSidebar(page);
-  await expect(page.getByTestId('sidebar-search-btn')).toHaveCount(0);
+  await expect(page.locator('aside.board-sidebar').getByTestId('sidebar-search-btn')).toHaveCount(0);
 
   const hint = page.locator('[data-slot="tooltip-content"]');
   await page.mouse.move(700, 400);
   await expect(hint).toHaveCount(0);
-  await page.getByTestId('sidebar-rail-search').hover();
+  await page.getByTestId('home-c-pane-buttons').getByTestId('sidebar-search-btn').hover();
   await expect(hint.filter({ has: page.locator('[data-slot="kbd"]') })).toBeVisible();
   await expect(hint.locator('[data-slot="kbd"]')).toHaveText('⌘K');
 });

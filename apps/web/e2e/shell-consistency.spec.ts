@@ -117,7 +117,8 @@ test.describe('sidebar form is route-invariant', () => {
     for (const route of ['/app?scenario=03', '/app?scenario=03&project=ZAQczKCu0MOAzC1ZqcFlX&chat=1']) {
       await page.goto(route);
       await expect(dockedSidebar(page)).toHaveAttribute('data-collapsed', 'true');
-      await expect(page.getByTestId('sidebar-search-btn')).toHaveCount(0);
+      await expect(dockedSidebar(page).getByTestId('sidebar-search-btn')).toHaveCount(0);
+      await expect(page.getByTestId('home-c-pane-buttons').getByTestId('sidebar-search-btn')).toBeVisible();
     }
   });
 

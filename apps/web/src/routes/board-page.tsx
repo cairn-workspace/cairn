@@ -39,6 +39,7 @@ import { NotificationBanner, useNotificationBanner } from '../board/notify-banne
 import { ProjectNotFound, ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
 import { type SuggestableProject, suggestProjects } from '../board/project-suggestions.js';
 import { QuotaNotice, quotaNoticeInfo } from '../board/quota-notice.js';
+import { SheetTitleRow } from '../board/sheet-toolbar-slot.js';
 import { useTasksView } from '../board/use-tasks-view.js';
 import { useChiefRoot } from '../chief/chief-root.js';
 import { SHEET, SHEET_ROW } from '../components/sheet.js';
@@ -289,10 +290,12 @@ export function BoardPage() {
           <div className="relative flex min-h-0 min-w-0 flex-1">
             {projectLookup === 'loading' ? (
               <div data-slot="sheet" className={`${SHEET} flex-col`}>
+                <SheetTitleRow />
                 <ProjectsLoading />
               </div>
             ) : projectLookup === 'failed' ? (
               <div data-slot="sheet" className={`${SHEET} flex-col`}>
+                <SheetTitleRow />
                 <ProjectsFailed
                   retrying={teamsQ.isFetching || projectsQ.isFetching}
                   onRetry={() => {
@@ -306,6 +309,7 @@ export function BoardPage() {
               </div>
             ) : projectLookup === 'unknown' && homeProjectId !== null ? (
               <div data-slot="sheet" className={`${SHEET} flex-col`}>
+                <SheetTitleRow />
                 <ProjectNotFound
                   unknownId={homeProjectId}
                   suggestions={suggestProjects(homeProjectId, knownProjects)}

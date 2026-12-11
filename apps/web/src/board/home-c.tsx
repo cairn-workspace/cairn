@@ -123,6 +123,7 @@ import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
 import { ProjectIconPicker } from './project-icon-picker.js';
 import { SetupPrompt, useSetupStep } from './setup-prompt.js';
+import { SheetToolbarSlot } from './sheet-toolbar-slot.js';
 import {
   SIDE_PANEL_PANES,
   type SidePanelLifecycleContext,
@@ -996,6 +997,7 @@ export function HomeC({
       data-testid="home-c-pane-buttons"
       className="relative z-20 flex h-8.5 flex-none items-center gap-1.5 pr-1 pl-3"
     >
+      <SheetToolbarSlot active={!layout.chatInert} />
       <span aria-hidden className="grid size-3.5 flex-none place-items-center text-foreground">
         {projectId === null ? (
           <CoordinatorGlyph className="size-3.5 text-foreground" />
@@ -1807,6 +1809,7 @@ export function HomeC({
             maximized={panelMaximized}
             narrow={narrow}
             hideHead={false}
+            toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
             focusSwitcher={layout.panelHidden ? null : focusSwitcher}
             onSelectFile={selectSideFile}
             onCloseFile={closeSideFile}
@@ -1829,6 +1832,7 @@ export function HomeC({
               data-testid="side-panel-head"
               className="flex h-8.5 flex-none items-center gap-2 pr-1 pl-2"
             >
+              <SheetToolbarSlot active={layout.fullWidth} />
               {openedTaskId === null && (
                 <div
                   role="tablist"

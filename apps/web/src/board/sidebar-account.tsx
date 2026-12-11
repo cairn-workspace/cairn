@@ -321,6 +321,10 @@ export function SidebarAccount({
                 <span>{t('聚焦当前对话输入框')}</span>
                 <Kbd>⌘J</Kbd>
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>{t('收起或展开侧边栏')}</span>
+                <Kbd>⌘\</Kbd>
+              </div>
             </div>
           </div>
         </DialogShell>
