@@ -49,7 +49,7 @@ import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_FRAMED } from '../components/icon-tooltip.js';
 import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
-import type { QueryLike } from '../components/query-state.js';
+import { type QueryLike, queryPhase, withInstanceFailure } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SHEET } from '../components/sheet.js';
 import { ProjectGlyph } from '../components/shell/sidebar-project.js';
@@ -71,6 +71,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
+import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import {
   fixtureProjects as listFixtureProjects,
@@ -81,6 +82,7 @@ import {
 } from '../fixtures/project-archive-edits.js';
 import type { ChiefStreamItem, MachineRow, TodoRecord } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
+import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
 import {
   prefetchProjectSettingsRoute,
@@ -1260,6 +1262,12 @@ export function HomeC({
     () => scoped.filter((todo) => todo.hasChanges || todo.phase === 'done').length,
     [scoped],
   );
+  // The 成果 count is a conclusion: none while the tasks load (a skeleton after the A4 delay) or failed to load.
+  const madeCountPhase = queryPhase(
+    withInstanceFailure(todosQuery, instanceQuery),
+    scoped.length === 0,
+  );
+  const madeCountSkeleton = useDelayedLoading(madeCountPhase === 'loading');
 
   const scopedMemoryCount = useMemo(() => {
     const rawList = memoriesQuery.data ?? [];
@@ -1523,6 +1531,7 @@ export function HomeC({
               type="button"
               data-slot="drawer-row"
               data-testid="advanced-row-made"
+              aria-busy={madeCountPhase === 'loading' || undefined}
               onClick={() => {
                 setAdvancedNavMotion('push');
                 setAdvancedExtraPage(null);
@@ -1532,7 +1541,13 @@ export function HomeC({
             >
               <span>{t('成果')}</span>
               <span className="flex items-center gap-1 text-content-secondary tabular-nums">
-                <span>{doneScopedCount}</span>
+                {madeCountPhase === 'loading' ? (
+                  madeCountSkeleton && (
+                    <Skeleton data-testid="advanced-made-loading" className="h-3.5 w-4" />
+                  )
+                ) : madeCountPhase === 'error' ? null : (
+                  <span>{doneScopedCount}</span>
+                )}
                 <ChevronRight
                   aria-hidden="true"
                   className="size-4 text-content-faint"

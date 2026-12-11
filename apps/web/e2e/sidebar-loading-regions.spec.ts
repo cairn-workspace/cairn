@@ -54,7 +54,11 @@ test('home: the drawer\'s details, computers and results panels show a skeleton 
     await expectNoConclusion(page);
   }
   await drawer.getByTestId('drawer-tab-advanced').click();
-  await drawer.getByTestId('advanced-row-made').click();
+  // The 成果 row counts nothing until the tasks arrive: a skeleton in the count's place, never a 0.
+  const madeRow = drawer.getByTestId('advanced-row-made');
+  await expect(madeRow.getByTestId('advanced-made-loading')).toBeVisible();
+  await expect(madeRow).not.toContainText(/\d/);
+  await madeRow.click();
   await expect(drawer.getByTestId('query-loading').first()).toBeVisible();
   await expectNoConclusion(page);
 });
