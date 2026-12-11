@@ -151,7 +151,11 @@ export function McpServersPage() {
   const mcpQ = useMcpServers(teamId, live);
   const connectorsQ = useMcpConnectors(teamId, live);
   const composioQ = useComposioApps(teamId, live);
-  const { toolkits } = useComposioSnapshot();
+  const {
+    toolkits,
+    error: composioSnapshotError,
+    retry: retryComposioSnapshot,
+  } = useComposioSnapshot();
   const directoryItems = useMemo(() => mergeDirectoryApps(toolkits), [toolkits]);
 
   const local = live
@@ -425,6 +429,8 @@ export function McpServersPage() {
             onConnectComposio={connectComposio}
             onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
             onOpenPlugins={() => setLayer('custom-mcp')}
+            catalogError={composioSnapshotError}
+            onRetryCatalog={retryComposioSnapshot}
           />
         )}
 
