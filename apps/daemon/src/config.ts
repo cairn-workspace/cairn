@@ -50,11 +50,9 @@ export function loadDaemonConfig(
   input: DaemonConfigInput = {},
   env: NodeJS.ProcessEnv = process.env,
 ): DaemonConfig {
-  const home = resolve(input.home ?? env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName));
-  const workspacesDir = resolve(
-    input.workspacesDir ?? env[ENV_VARS.workspacesDir] ?? join(home, 'workspaces'),
-  );
-  const explicit = input.workspacesDir !== undefined || env[ENV_VARS.workspacesDir] !== undefined;
+  const home = resolve(input.home ?? join(homedir(), BRAND.homeDirName));
+  const workspacesDir = resolve(input.workspacesDir ?? join(home, 'workspaces'));
+  const explicit = input.workspacesDir !== undefined;
   if (explicit && !existsSync(dirname(workspacesDir))) {
     throw new WorkspacesDirError(workspacesDir);
   }
@@ -65,9 +63,7 @@ export function loadDaemonConfig(
     env[ENV_VARS.server] ??
     loadMachineJson(statePaths(home))?.serverUrl ??
     DEFAULT_SERVER_URL;
-  const skillsDir = resolve(
-    input.skillsDir ?? env[ENV_VARS.skillsDir] ?? join(homedir(), '.agents', 'skills'),
-  );
+  const skillsDir = resolve(input.skillsDir ?? join(homedir(), '.agents', 'skills'));
   const hookTimeoutRaw = input.hookTimeoutMs ?? env[ENV_VARS.hookTimeoutMs];
   const hookTimeoutParsed = Number(hookTimeoutRaw);
   const hookTimeoutMs =
@@ -84,9 +80,7 @@ export function loadDaemonConfig(
     workspacesDir,
     foreground: input.foreground ?? false,
     skillsDir,
-    mcpConfigPath: resolve(
-      input.mcpConfigPath ?? env[ENV_VARS.mcpConfig] ?? join(home, 'mcp.json'),
-    ),
+    mcpConfigPath: resolve(input.mcpConfigPath ?? join(home, 'mcp.json')),
     hookTimeoutMs,
   });
 }
