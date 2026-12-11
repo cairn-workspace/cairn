@@ -15,6 +15,18 @@ const runner = (id: string, name: string, osPlatform: string, desktop: Desktop) 
   capabilities: { mcpServers: [], skills: [], osPlatform, desktop },
 });
 
+// The Coordinator's agent browser, open on one runner. `inUse` is the agent using it right now.
+const agentBrowser = (machineId: string, name: string, inUse: boolean) => ({
+  id: 'comp-b',
+  kind: 'browser',
+  scopeKey: 'chief:u1',
+  state: 'running',
+  controlHolder: 'none',
+  handoffReason: null,
+  machine: { id: machineId, name, online: true },
+  activity: inUse ? { inUse: true, title: null, todoId: null, threadId: null, at: 0 } : null,
+});
+
 const panel = (page: Page) => page.getByRole('complementary', { name: '执行机' });
 const screen = (page: Page) => panel(page).getByTestId('computer-screen');
 const setup = (page: Page) => screen(page).getByTestId('computer-desktop-setup');
@@ -120,7 +132,9 @@ test('a Linux runner without a desktop installs one from one click, shows the in
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
 });
 
-test('a failed install shows what the runner said and retries from the same frame', async ({ page }) => {
+test('a failed install says so in one plain line, keeps what the runner said behind 详情, and retries from the same frame', async ({
+  page,
+}) => {
   const reason = 'Only Debian and Ubuntu are supported; this runner runs Fedora 41.';
   const state = {
     threads: [THREAD],
@@ -147,8 +161,10 @@ test('a failed install shows what the runner said and retries from the same fram
   });
   await page.goto('/app?pane=machines');
   await expect(screen(page)).toHaveAttribute('data-state', 'install-failed');
-  await expect(setup(page).locator('h2')).toHaveText('桌面未能安装');
-  await expect(setup(page).getByTestId('desktop-install-detail')).toHaveText(reason);
+  await expect(setup(page).locator('h2, p')).toHaveText(['桌面未能安装']);
+  await expect(setup(page)).not.toContainText(reason);
+  await setup(page).getByRole('button', { name: '详情' }).click();
+  await expect(setup(page).getByTestId('desktop-install-detail')).toContainText(reason);
   const retry = setup(page).getByTestId('desktop-install');
   await expect(retry).toHaveText('重试');
   await retry.click();
@@ -242,4 +258,98 @@ test('in the ready state the runner this page is on shows the same desktop frame
   await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(description).toHaveText('这台执行机的桌面接通后，会显示在这里');
+});
+
+// Every runner alike (ian 12-11): wherever the Coordinator's browser is open, that runner offers 桌面 and 浏览器.
+test('a remote runner with the Coordinator’s browser open switches between 桌面 and 浏览器, opening on 浏览器 while the agent uses it', async ({
+  page,
+}) => {
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [
+        runner('m-tw', 'tw-dev', 'linux', { ready: true }),
+        runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true }),
+      ],
+      hereMachineId: 'm-tw',
+    },
+    (path, route, json) =>
+      path === '/api/computers' && route.request().method() === 'GET'
+        ? json({ computers: [agentBrowser('m-mini', 'Ians-Mac-mini', true)] })
+        : undefined,
+  );
+  await page.goto('/app?pane=machines');
+  const rows = panel(page).getByTestId('runner-row');
+  await expect(rows.filter({ hasText: 'tw-dev' })).toHaveAttribute('aria-current', 'true');
+  await expect(panel(page).getByTestId('computer-view')).toHaveCount(0);
+
+  await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).getByTestId('browser-pane-frame')).toBeVisible();
+
+  await panel(page).getByTestId('computer-view-desktop').click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
+
+  // An entry that opens the browser (a login card, the browser row) lands on the runner the browser runs on.
+  await page.goto('/app?pane=browser');
+  const browserPanel = page.getByRole('complementary', { name: 'Coordinator 的浏览器' });
+  await expect(
+    browserPanel.getByTestId('runner-row').filter({ hasText: 'Ians-Mac-mini' }),
+  ).toHaveAttribute('aria-current', 'true');
+  await expect(browserPanel.getByTestId('computer-screen')).toHaveAttribute('data-state', 'browser');
+});
+
+test('this runner missing a grant while its browser is open shows the grant on 桌面 first, never behind the browser', async ({
+  page,
+}) => {
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [
+        runner('m-mac', 'xmonsMac', 'darwin', {
+          ready: false,
+          reason: 'needs-permission',
+          permissions: { accessibility: false, screenRecording: true },
+        }),
+      ],
+      hereMachineId: 'm-mac',
+    },
+    (path, route, json) =>
+      path === '/api/computers' && route.request().method() === 'GET'
+        ? json({ computers: [agentBrowser('m-mac', 'xmonsMac', true)] })
+        : undefined,
+  );
+  await page.goto('/app?pane=machines');
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'needs-permission');
+  await expect(setup(page).locator('h2')).toHaveText('需要允许辅助功能');
+
+  await panel(page).getByTestId('computer-view-browser').click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  await panel(page).getByTestId('computer-view-desktop').click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'needs-permission');
+});
+
+test('a runner whose browser sits idle opens on 桌面', async ({ page }) => {
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true })],
+    },
+    (path, route, json) =>
+      path === '/api/computers' && route.request().method() === 'GET'
+        ? json({ computers: [agentBrowser('m-mini', 'Ians-Mac-mini', false)] })
+        : undefined,
+  );
+  await page.goto('/app?pane=machines');
+  await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
 });

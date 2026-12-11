@@ -9,7 +9,8 @@ const BROWSER_COMPUTER = {
   controlHolder: 'none',
   handoffReason: null,
   machine: { id: 'm1', name: 'Mac', online: true },
-  activity: { summary: 'Viewing example.com', url: 'https://example.com' },
+  // The agent is using it, so the 电脑 tab opens this runner on 浏览器.
+  activity: { inUse: true, title: 'example.com', todoId: null, threadId: null, at: 0 },
 };
 
 const SECOND_PROJECT = {
@@ -48,7 +49,7 @@ function setupMock(page: Page) {
           projects: [PROJECT, SECOND_PROJECT],
           todos: [TASK],
           machines: [{ id: 'm1', name: 'Mac', kind: 'local', online: true }],
-          // The page is open on m1, where the Coordinator's browser runs; the 电脑 tab shows that browser only there.
+          // The page is open on m1, where the Coordinator's browser runs.
           hereMachineId: 'm1',
           channels: {
             'proj-1': [

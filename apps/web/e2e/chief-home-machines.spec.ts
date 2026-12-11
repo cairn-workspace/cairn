@@ -72,15 +72,15 @@ test('the frame shows each remote screen state: live with 接管, asleep with �
   await expect(panel(page)).not.toContainText('不可用');
 });
 
-test('this computer shows the Coordinator browser slot, and the … menu carries rename, settings, the manual terminal and Add Runner', async ({
+test('this computer’s runner draws the same frame as any runner, and the … menu carries rename, settings, the manual terminal and Add Runner', async ({
   page,
 }) => {
   await page.goto(COMPUTERS);
-  await expect(screen(page)).toHaveAttribute('data-state', 'no-browser');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('studioMac');
   await expect(empty(page)).toHaveText([
     '本机，Coordinator 在这台执行机上运行',
-    'Coordinator 在本机打开浏览器后，会显示在这里',
+    '这台执行机的桌面接通后，会显示在这里',
   ]);
 
   await panel(page).getByTestId('machine-menu').click();
@@ -205,24 +205,26 @@ async function ownerRunners(page: Page, hereMachineId: string | null) {
   );
 }
 
-test('this computer’s runner opens first, every runner’s detail is about that runner, and another runner never shows the browser', async ({
+test('this computer’s runner opens first, every runner’s detail is about that runner, and the browser shows on the runner it runs on', async ({
   page,
 }) => {
   await ownerRunners(page, 'm-mac');
   await page.goto('/app?pane=machines');
   await expect(rows(page).filter({ hasText: 'xmonsMac' })).toHaveAttribute('aria-current', 'true');
-  await expect(screen(page)).toHaveAttribute('data-state', 'no-browser');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('xmonsMac');
-  await expect(empty(page)).toHaveText(['本机', 'Coordinator 在本机打开浏览器后，会显示在这里']);
+  await expect(empty(page)).toHaveText(['本机', '这台执行机的桌面接通后，会显示在这里']);
   await expect(screen(page)).not.toContainText('Ians-Mac-mini');
+  await expect(panel(page).getByTestId('computer-view')).toHaveCount(0);
 
+  // The agent holds the mini's browser, so the mini opens on 浏览器; 桌面 is its own desktop.
   await rows(page).filter({ hasText: 'Ians-Mac-mini' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
+  await expect(panel(page).getByTestId('browser-pane-frame')).toBeVisible();
+  await panel(page).getByTestId('computer-view-desktop').click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('Ians-Mac-mini');
-  await expect(empty(page)).toHaveText([
-    'Coordinator 的浏览器开在这台执行机上',
-    '这台执行机的桌面接通后，会显示在这里',
-  ]);
+  await expect(empty(page)).toHaveText(['执行机在线', '这台执行机的桌面接通后，会显示在这里']);
   await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
 
   await rows(page).filter({ hasText: 'tw-dev' }).click();
@@ -247,7 +249,7 @@ test('a page on no runner of its own (a phone) opens on the Coordinator’s runn
   ]);
 });
 
-test('a page open on the computer where the browser runs shows that browser', async ({ page }) => {
+test('a page open on the computer where the browser runs shows that browser, as on any runner', async ({ page }) => {
   await ownerRunners(page, 'm-mini');
   await page.goto('/app?pane=machines');
   await expect(rows(page).filter({ hasText: 'Ians-Mac-mini' })).toHaveAttribute(
@@ -273,7 +275,8 @@ test('the runner list holds still while the page learns which computer it is on'
   const switcher = panel(page).getByTestId('runner-switcher');
   await expect(switcher).toBeVisible();
   const first = await switcher.boundingBox();
-  await expect(screen(page)).toHaveAttribute('data-state', 'no-browser');
+  await expect(rows(page).filter({ hasText: 'xmonsMac' })).toHaveAttribute('aria-current', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   expect((await switcher.boundingBox())?.y).toBe(first?.y);
 });
 

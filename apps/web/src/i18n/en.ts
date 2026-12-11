@@ -420,9 +420,6 @@ export const EN: Record<string, string> = {
   在网页里输入: 'Type into the page',
   对话或浏览器: 'Chat or browser',
   'Coordinator 在这台执行机上运行': 'The Coordinator runs on this Runner',
-  'Coordinator 的浏览器开在这台执行机上': 'The Coordinator’s browser is open on this Runner',
-  'Coordinator 在本机打开浏览器后，会显示在这里':
-    'The Coordinator’s browser shows here once it opens one on this computer',
   '这台执行机的桌面接通后，会显示在这里': 'This Runner’s desktop shows here once it connects',
   执行机在线: 'The Runner is online',
   需要允许辅助功能和屏幕录制: 'Allow Accessibility and Screen Recording',
@@ -435,6 +432,7 @@ export const EN: Record<string, string> = {
   安装桌面: 'Install desktop',
   '在 {name} 的终端里运行这条命令': 'Run this command in a terminal on {name}',
   正在安装桌面: 'Installing the desktop',
+  桌面或浏览器: 'Desktop or browser',
   桌面未能安装: 'Could not install the desktop',
   这台执行机的系统不支持显示桌面: 'This Runner’s system cannot show a desktop',
   这台执行机没有图形界面: 'This Runner has no graphical session',

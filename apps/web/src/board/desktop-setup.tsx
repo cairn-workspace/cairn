@@ -1,6 +1,9 @@
+import { useId, useState } from 'react';
 import { useDesktopSetup } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { CommandLine } from '../components/chat/composer-notice.js';
+import { NoticeDetailToggle, RawError } from '../components/chat/notice-line.js';
+import { Disclosure } from '../components/disclosure.js';
 import { EmptyState } from '../components/empty-state.js';
 import { MachineIcon } from '../components/machine-label.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -58,6 +61,8 @@ export function DesktopSetup({
   const { t } = useI18n();
   const { teamId } = useLiveData();
   const setup = useDesktopSetup(teamId);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const detailId = useId();
   const machineId = machine.id;
   const media = <MachineIcon machine={machine} className="size-8" />;
   const install = () => {
@@ -122,6 +127,7 @@ export function DesktopSetup({
             action={installAction}
           />
         );
+      // One plain line from the reason code (C5); what the runner said stays behind 详情.
       case 'install-failed':
         return (
           <EmptyState
@@ -129,15 +135,7 @@ export function DesktopSetup({
             media={media}
             title={t('桌面未能安装')}
             description={
-              desktop.detail === undefined ? undefined : (
-                <span
-                  data-testid="desktop-install-detail"
-                  title={desktop.detail}
-                  className="line-clamp-3 [overflow-wrap:anywhere]"
-                >
-                  {desktop.detail}
-                </span>
-              )
+              command === undefined ? undefined : t('在 {name} 的终端里运行这条命令', { name })
             }
             action={installAction}
           />
@@ -154,6 +152,18 @@ export function DesktopSetup({
   return (
     <div data-testid="computer-desktop-setup" className="flex w-full flex-col items-center gap-4">
       {body}
+      {state === 'install-failed' && desktop.detail !== undefined && (
+        <div className="flex w-full max-w-sm flex-col items-center">
+          <NoticeDetailToggle
+            open={detailOpen}
+            controls={detailId}
+            onToggle={() => setDetailOpen((open) => !open)}
+          />
+          <Disclosure open={detailOpen} className="w-full">
+            <RawError id={detailId} text={desktop.detail} testId="desktop-install-detail" />
+          </Disclosure>
+        </div>
+      )}
       {command !== undefined && (state === 'not-installed' || state === 'install-failed') && (
         <CommandLine
           command={command}

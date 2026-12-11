@@ -11,6 +11,7 @@ import { EmptyState } from '../components/empty-state.js';
 import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
+import { SegmentedTabs } from '../components/segmented.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
@@ -35,6 +36,7 @@ import { machineScreenComputer } from './machine-screen-target.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import { screenControlStatus, useScreenControl } from './screen-control.js';
 import { ThreadLink } from './thread-link.js';
+import { PANE_PARAM } from './work-panel.js';
 
 export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow | null {
   const online = machines.filter((machine) => machine.online === true);
@@ -199,14 +201,13 @@ function RunnerLine({
 }
 
 // What the tab shows for the selected runner (DuskBot's computer tab). Every state is about the selected runner, and
-// every runner is treated alike (ian 12-11, equal devices): a desktop that is not ready says why and offers its fix
-// (`DesktopSetupState`); a ready one shows the desktop. The Coordinator's browser takes the frame of this computer's
-// runner while it runs there. A runner that reports no desktop at all (a runner from before s112) keeps the older
-// frame: `no-browser` on this computer, `not-streamed` elsewhere. The desktop stream is a backend lane, so live data
-// yields offline, connecting or not-streamed; live and asleep come from fixtures until the stream ships.
+// every runner is treated alike, the one this page is open on included (ian 12-11, equal devices). `browser` is the
+// Coordinator's browser on the 浏览器 side of a runner where it is open (`ComputerView`); every other state is the 桌面
+// side: a desktop that is not ready says why and offers its fix (`DesktopSetupState`), a ready one shows the desktop,
+// and so does a runner that reports no desktop at all (one from before s112). The desktop stream is a backend lane, so
+// live data yields offline, connecting or not-streamed; live and asleep come from fixtures until the stream ships.
 export type ScreenState =
   | 'browser'
-  | 'no-browser'
   | 'live'
   | 'asleep'
   | 'connecting'
@@ -214,28 +215,36 @@ export type ScreenState =
   | 'not-streamed'
   | DesktopSetupState;
 
+export type DesktopScreenState = Exclude<ScreenState, 'browser'>;
+
 export function screenStateOf({
   machine,
-  here,
-  browserHere,
   computer,
   fixture,
 }: {
   machine: MachineRow;
-  here: boolean;
-  browserHere: boolean;
   computer: ComputerRecord | null;
   fixture: FixtureScreen | undefined;
-}): ScreenState {
+}): DesktopScreenState {
   if (machine.online !== true) return 'offline';
-  if (here && browserHere) return 'browser';
-  const desktop = machine.capabilities?.desktop;
-  const setup = desktopSetupState(desktop);
+  const setup = desktopSetupState(machine.capabilities?.desktop);
   if (setup !== null) return setup;
-  if (here && desktop === undefined) return 'no-browser';
   if (fixture !== undefined) return fixture.state;
   if (computer?.state === 'starting') return 'connecting';
   return 'not-streamed';
+}
+
+// Which side of a runner whose Coordinator browser is open the frame shows. The owner's pick wins; else a desktop that
+// needs fixing (never hidden behind the browser), else 浏览器 while the agent or the owner is using it, else 桌面.
+export type ComputerView = 'desktop' | 'browser';
+
+export function defaultComputerView(
+  desktopState: DesktopScreenState,
+  browser: ComputerRecord,
+): ComputerView {
+  if (isDesktopSetupState(desktopState)) return 'desktop';
+  const inUse = browser.activity?.inUse === true || browser.controlHolder !== 'none';
+  return inUse ? 'browser' : 'desktop';
 }
 
 const MACHINE_PARAM = 'machine';
@@ -263,18 +272,12 @@ const SCREEN_FRAME = cn(SCREEN_FRAME_BASE, 'overflow-hidden');
 // A desktop fix holds 16:10 too, but a long install command may need more: the frame clips nothing and grows instead.
 const SETUP_FRAME = cn(SCREEN_FRAME_BASE, 'py-4');
 
-// What a runner is, for its empty frame: this computer, the Coordinator's runner, where its browser is open, else an
-// online runner (an offline one draws its own frame).
-function runnerRole(
-  machine: MachineRow,
-  here: boolean,
-  browserHere: boolean,
-  t: (key: string) => string,
-): string {
+// What a runner is, for its empty frame: this computer, the Coordinator's runner, else an online runner (an offline
+// one draws its own frame; a runner with the Coordinator's browser says so with its 桌面/浏览器 switch).
+function runnerRole(machine: MachineRow, here: boolean, t: (key: string) => string): string {
   const facts = [
     here ? t('本机') : null,
     machine.chiefHost === true ? t('Coordinator 在这台执行机上运行') : null,
-    browserHere && !here ? t('Coordinator 的浏览器开在这台执行机上') : null,
   ].filter((fact) => fact !== null);
   return facts.length === 0 ? t('执行机在线') : facts.join(t('，'));
 }
@@ -284,17 +287,14 @@ function ScreenFrame({
   machine,
   name,
   here,
-  browserHere,
   fixture,
   onWake,
 }: {
-  state: Exclude<ScreenState, 'browser'>;
+  state: DesktopScreenState;
   machine: MachineRow;
   name: string;
-  // The runner is on the computer this page is open on.
+  // The runner is on the computer this page is open on: its empty frame names it 本机.
   here: boolean;
-  // The Coordinator's browser is open on this runner.
-  browserHere: boolean;
   fixture: FixtureScreen | undefined;
   onWake: () => void;
 }) {
@@ -308,19 +308,15 @@ function ScreenFrame({
       </div>
     );
   }
-  if (state === 'no-browser' || state === 'not-streamed') {
+  if (state === 'not-streamed') {
     return (
       <div data-testid="computer-screen-frame" className={SCREEN_FRAME}>
         <EmptyState
           testId="computer-screen-empty"
           className="p-0"
           media={<MachineIcon machine={machine} className="size-8" />}
-          title={runnerRole(machine, here, browserHere, t)}
-          description={
-            state === 'no-browser'
-              ? t('Coordinator 在本机打开浏览器后，会显示在这里')
-              : t('这台执行机的桌面接通后，会显示在这里')
-          }
+          title={runnerRole(machine, here, t)}
+          description={t('这台执行机的桌面接通后，会显示在这里')}
         />
       </div>
     );
@@ -442,12 +438,18 @@ export function ComputersTab({
   const [waking, setWaking] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [terminalFor, setTerminalFor] = useState<string | null>(null);
+  const [viewPicks, setViewPicks] = useState<Readonly<Record<string, ComputerView>>>({});
 
   const host = coordinatorMachine(machines);
   const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
   const asked = searchParams.get(MACHINE_PARAM);
+  // An entry that opens the browser (`pane=browser`: a login card, the browser row) lands on the runner it runs on.
+  const browserAsked = searchParams.get(PANE_PARAM) === 'browser';
   const selected =
     machines.find((machine) => keyOf(machine) === asked) ??
+    (browserAsked && agentBrowser !== null
+      ? machines.find((machine) => machine.id === agentBrowser.machine.id)
+      : undefined) ??
     machines.find((machine) => keyOf(machine) === hereKey) ??
     host;
   const select = (machine: MachineRow) => {
@@ -476,16 +478,24 @@ export function ComputersTab({
     const key = keyOf(selected);
     const name = machineDisplayName(selected);
     const fixture = screens?.[key];
-    const browserHere = agentBrowser !== null && agentBrowser.machine.id === selected.id;
     const isHere = hereKey === key;
-    const derived = screenStateOf({
-      machine: selected,
-      here: isHere,
-      browserHere,
-      computer,
-      fixture,
-    });
-    const state = derived === 'asleep' && waking === key ? 'connecting' : derived;
+    // The Coordinator's browser, when it is open on this runner and the runner is online: the frame can show it.
+    const browser =
+      agentBrowser !== null && agentBrowser.machine.id === selected.id && selected.online === true
+        ? agentBrowser
+        : null;
+    const derived = screenStateOf({ machine: selected, computer, fixture });
+    const desktopState = derived === 'asleep' && waking === key ? 'connecting' : derived;
+    const view: ComputerView =
+      browser === null
+        ? 'desktop'
+        : (viewPicks[key] ??
+          (browserAsked ? 'browser' : defaultComputerView(desktopState, browser)));
+    const state: ScreenState = view === 'browser' ? 'browser' : desktopState;
+    const pickView = (next: ComputerView) => {
+      setViewPicks((picks) => ({ ...picks, [key]: next }));
+      if (next === 'desktop' && wide) onToggleWide();
+    };
     const machineSettings =
       selected.id === undefined
         ? null
@@ -493,7 +503,7 @@ export function ComputersTab({
     const caption =
       state === 'browser'
         ? t('Coordinator 的浏览器')
-        : state === 'no-browser' || state === 'not-streamed' || isDesktopSetupState(state)
+        : state === 'not-streamed' || isDesktopSetupState(state)
           ? name
           : t('{name} 的屏幕', { name });
     const terminalOpen = terminalFor === key;
@@ -518,6 +528,19 @@ export function ComputersTab({
             >
               {caption}
             </span>
+            {browser !== null && (
+              <span data-testid="computer-view" className="flex flex-none">
+                <SegmentedTabs
+                  value={view}
+                  label={t('桌面或浏览器')}
+                  onChange={pickView}
+                  options={[
+                    { value: 'desktop', label: t('桌面'), testId: 'computer-view-desktop' },
+                    { value: 'browser', label: t('浏览器'), testId: 'computer-view-browser' },
+                  ]}
+                />
+              </span>
+            )}
             {state === 'browser' && (
               <IconTooltip
                 label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
@@ -557,7 +580,6 @@ export function ComputersTab({
               machine={selected}
               name={name}
               here={isHere}
-              browserHere={browserHere}
               fixture={fixture}
               onWake={() => setWaking(key)}
             />
