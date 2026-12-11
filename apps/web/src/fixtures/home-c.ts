@@ -353,6 +353,36 @@ export const homeCMachines: FixtureSet = {
   },
 };
 
+// One runner per screen state for the 电脑 tab (plan S7, A17): this computer's browser, a live desktop, an asleep one with
+// 唤醒, one connecting, one offline and one whose desktop is unavailable. The desktop states are fixture data (P3).
+export const homeCComputers: FixtureSet = {
+  ...homeC,
+  resources: {
+    skills: [],
+    mcpServers: [],
+    providerSources: [],
+    machines: [
+      ...(homeC.resources?.machines ?? []).filter((machine) => machine.kind === 'local'),
+      { id: 'cc-live', kind: 'remote', name: 'studio-linux', online: true, runningSteps: 1 },
+      { id: 'cc-asleep', kind: 'remote', name: 'Office iMac', online: true },
+      { id: 'cc-connecting', kind: 'remote', name: 'build-box', online: true },
+      {
+        id: 'cc-offline',
+        kind: 'remote',
+        name: 'omarchy',
+        online: false,
+        lastSeenAt: Date.now() - 2 * HOUR_MS,
+      },
+      { id: 'cc-unavailable', kind: 'remote', name: 'tw-dev', online: true },
+    ],
+  },
+  screens: {
+    'cc-live': { state: 'live', image: '/screenshots/wide.png' },
+    'cc-asleep': { state: 'asleep' },
+    'cc-connecting': { state: 'connecting' },
+  },
+};
+
 const MADE_MANY_TITLES = [
   'Contributing guide',
   'Repository overview',

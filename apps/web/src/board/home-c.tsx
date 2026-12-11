@@ -5,7 +5,6 @@ import {
   ChevronRight,
   MessageSquareWarning,
   PanelRight,
-  Pencil,
   Plus,
   ScrollText,
   X,
@@ -50,7 +49,6 @@ import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
 import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
-import { ListCard } from '../components/list-card.js';
 import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -110,15 +108,11 @@ import {
   artifactTargetOf,
   withArtifact,
 } from './artifact/artifact-route.js';
-import {
-  BrowserGlobeButton,
-  InlineBrowserSection,
-  useAgentBrowser,
-  useBrowserDot,
-} from './browser-pane.js';
+import { BrowserGlobeButton, useAgentBrowser, useBrowserDot } from './browser-pane.js';
+import { DRAWER_ROW, DRAWER_TAB } from './drawer-rows.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
-import { MachineChip, MachinesPanel } from './machines-panel.js';
+import { ComputersTab, MachineChip } from './machines-panel.js';
 import {
   MAX_MESSAGE_JUMP_PAGES,
   MESSAGE_PARAM,
@@ -309,8 +303,12 @@ function DockedPanelSlideSlot({
     const el = slotRef.current;
     if (!el || el.dataset.resizing !== undefined) return;
     if (instantRef.current) {
+      // A drawer that is open when the page loads appears in place: the width transition is held off for this write.
       instantRef.current = false;
+      el.style.transition = 'none';
       el.style.width = `${targetWidth}px`;
+      void el.offsetWidth;
+      el.style.transition = '';
       shownWidthRef.current = targetWidth;
       return;
     }
@@ -407,6 +405,7 @@ export function HomeC({
   const location = useLocation();
   const composeAt = composeRequest(location.state);
   const [searchParams, setSearchParams] = useSearchParams();
+  const activeScenarioFixture = resolveScenario(searchParams);
   const dockedBaseWidth = useSidePanelWidth();
   const urlPane = paneOf(searchParams.get(PANE_PARAM));
   const urlArtifact = artifactTargetOf(searchParams);
@@ -949,8 +948,6 @@ export function HomeC({
       ? null
       : resolveScenario(searchParams).projectAvatars?.[projectId]?.icon;
   const activeIdentityName = projectName ?? t('Coordinator');
-  const [renamingHero, setRenamingHero] = useState<string | null>(null);
-  const renamingProjectRef = useRef<{ id: string; originalName: string } | null>(null);
   const [isBrowserWide, setIsBrowserWide] = useState(false);
   const [customRestWidth, setCustomRestWidth] = useState<number>(360);
   const [customWideWidth, setCustomWideWidth] = useState<number | null>(null);
@@ -1023,7 +1020,7 @@ export function HomeC({
         {desktopChannelIdentity ?? activeIdentityName}
       </h1>
       <div className="ml-auto flex flex-none items-center">
-        {!sidePanelVisible && traceProblems > 0 && (
+        {traceProblems > 0 && (
           <IconTooltip
             label={t('运行记录，{n} 条异常', { n: traceProblems })}
             side="bottom"
@@ -1174,8 +1171,6 @@ export function HomeC({
     prevProjectIdRef.current = projectId;
     setTabSwapped(false);
     setAdvancedNavMotion(null);
-    setRenamingHero(null);
-    renamingProjectRef.current = null;
     if (searchParams.get('tab') !== 'scheduled') {
       setAdvancedExtraPage((prev) => (prev === 'schedules' ? null : prev));
     }
@@ -1202,30 +1197,27 @@ export function HomeC({
     openSidePane(nextPane);
   };
 
-  const modelRoutingCard = (
-    <ListCard outlined className="mb-2.5 flex-none">
-      {modelUnset ? (
-        <Link
-          to={settingsHref('routing')}
-          data-testid="panel-model-row"
-          className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-ui text-foreground no-underline hover:bg-(--menu-hover)"
-        >
-          <span>{t('模型')}</span>
-          <span className="flex items-center gap-1 text-content-secondary">
-            <span>{t('未设置')}</span>
-            <ChevronRight className="size-3.5 text-content-secondary" />
-          </span>
-        </Link>
-      ) : (
-        <div
-          data-testid="panel-model-row"
-          className="flex min-h-10 items-center justify-between gap-2 px-3 py-1.5"
-        >
-          <span className="text-ui text-foreground">{t('模型')}</span>
-          <div className="flex min-w-0 items-center">{drawerModelParts.chip}</div>
-        </div>
-      )}
-    </ListCard>
+  const modelRow = modelUnset ? (
+    <Link
+      to={settingsHref('routing')}
+      data-slot="drawer-row"
+      data-testid="panel-model-row"
+      className={DRAWER_ROW}
+    >
+      <span>{t('模型')}</span>
+      <span className="flex items-center gap-1 text-content-secondary">
+        <span>{t('未设置')}</span>
+        <ChevronRight aria-hidden="true" className="size-4 text-content-faint" strokeWidth={1.75} />
+      </span>
+    </Link>
+  ) : (
+    <div
+      data-testid="panel-model-row"
+      className="flex h-(--row-h) items-center justify-between gap-2 pr-1 pl-3 pointer-coarse:h-11"
+    >
+      <span className="text-ui text-foreground">{t('模型')}</span>
+      <div className="flex min-w-0 items-center">{drawerModelParts.chip}</div>
+    </div>
   );
 
   const tasksBodyNode = (
@@ -1274,25 +1266,14 @@ export function HomeC({
     </div>
   );
 
-  const agentDisplayName = projectName ?? 'Coordinator';
-
   const computerBodyNode = (
-    <div className="flex flex-col">
-      <InlineBrowserSection
-        wide={isBrowserWide}
-        onToggleWide={toggleBrowserWide}
-        agentName={agentDisplayName}
-        scopeKey={projectId ?? 'coordinator'}
-        after={
-          <MachinesPanel
-            machines={machines}
-            onClose={() => undefined}
-            query={machinesQuery}
-            hosted
-          />
-        }
-      />
-    </div>
+    <ComputersTab
+      machines={computers}
+      query={machinesQuery}
+      screens={live ? undefined : activeScenarioFixture.screens}
+      wide={isBrowserWide}
+      onToggleWide={toggleBrowserWide}
+    />
   );
 
   const advancedSubPane: 'overview' | 'memory-detail' | 'made' | 'trace' | 'schedules' =
@@ -1317,7 +1298,6 @@ export function HomeC({
     return injected.length + lookup.length;
   }, [memoriesQuery.data, projectId]);
 
-  const activeScenarioFixture = resolveScenario(searchParams);
   const currentProjectGroup = useMemo(() => {
     if (projectId === null) return null;
     if (live) return activeLiveProject?.group ?? null;
@@ -1440,7 +1420,7 @@ export function HomeC({
   };
 
   const advancedBodyNode = (
-    <div className="flex flex-col">
+    <div className="flex flex-auto flex-col">
       {advancedSubPane !== 'overview' ? (
         <div
           key={advancedSubPane}
@@ -1449,16 +1429,18 @@ export function HomeC({
             advancedNavMotion === 'push' ? 'panel-subpage-push' : 'panel-tab-swap',
           )}
         >
-          <div className="flex flex-none items-center gap-2 border-b border-border px-3 py-2">
-            <button
+          <div className="flex h-8 flex-none items-center gap-2 px-2">
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               data-testid="advanced-back"
               onClick={popToAdvancedOverview}
-              className="flex h-7 cursor-pointer items-center gap-1 rounded-full border-0 bg-(--hover-1) px-2.5 text-ui text-foreground hover:bg-(--menu-hover)"
+              className="gap-1 pr-3 pl-2 text-content-secondary hover:text-foreground"
             >
-              <ChevronLeft className="size-3.5" />
+              <ChevronLeft aria-hidden="true" className="size-4" strokeWidth={1.75} />
               <span>{t('高级')}</span>
-            </button>
+            </Button>
             <span className="truncate text-ui font-medium text-foreground">
               {advancedSubPane === 'memory-detail'
                 ? t('记忆')
@@ -1472,7 +1454,7 @@ export function HomeC({
           {advancedSubPane === 'memory-detail' ? (
             <div
               data-testid="memory-side-panel"
-              className="flex flex-col px-4 pt-1 pb-6 [--dialog-surface:var(--background)]"
+              className="flex flex-auto flex-col px-4 pt-1 [--dialog-surface:var(--background)]"
             >
               <MemoryPanel
                 live={live}
@@ -1520,60 +1502,76 @@ export function HomeC({
         </div>
       ) : (
         <div
+          data-testid="advanced-list"
           className={cn(
-            'flex flex-col px-3 pt-1 pb-6',
+            'flex flex-col gap-3 px-2 pt-1 pb-6',
             advancedNavMotion === 'pop' && 'panel-subpage-pop',
           )}
         >
-          {modelRoutingCard}
-          <ListCard outlined className="flex-none">
+          {/* One grouped list (plan S7): rows on the sheet, groups told apart by space, no card and no rule. */}
+          <div className="flex flex-col gap-0.5">
+            {modelRow}
             <button
               type="button"
+              data-slot="drawer-row"
               data-testid="advanced-row-memory"
               onClick={() => {
                 setAdvancedNavMotion('push');
                 setAdvancedExtraPage('memory-detail');
               }}
-              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className={DRAWER_ROW}
             >
               <span>{t('记忆')}</span>
               <span className="flex items-center gap-1 text-content-secondary tabular-nums">
                 {scopedMemoryCount > 0 && <span>{scopedMemoryCount}</span>}
-                <ChevronRight className="size-3.5 text-content-secondary" />
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 text-content-faint"
+                  strokeWidth={1.75}
+                />
               </span>
             </button>
             <button
               type="button"
+              data-slot="drawer-row"
               data-testid="advanced-row-schedules"
               onClick={() => {
                 setAdvancedNavMotion('push');
                 setAdvancedExtraPage('schedules');
               }}
-              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className={DRAWER_ROW}
             >
               <span>{t('定时')}</span>
-              <span className="flex items-center gap-1 text-content-secondary">
-                <ChevronRight className="size-3.5 text-content-secondary" />
-              </span>
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 text-content-faint"
+                strokeWidth={1.75}
+              />
             </button>
             <button
               type="button"
+              data-slot="drawer-row"
               data-testid="advanced-row-made"
               onClick={() => {
                 setAdvancedNavMotion('push');
                 setAdvancedExtraPage(null);
                 openSidePane('made');
               }}
-              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className={DRAWER_ROW}
             >
               <span>{t('成果')}</span>
               <span className="flex items-center gap-1 text-content-secondary tabular-nums">
                 <span>{doneScopedCount}</span>
-                <ChevronRight className="size-3.5 text-content-secondary" />
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 text-content-faint"
+                  strokeWidth={1.75}
+                />
               </span>
             </button>
             <button
               type="button"
+              data-slot="drawer-row"
               data-testid="advanced-row-trace"
               onPointerEnter={prefetchRunTraceRoute}
               onFocus={prefetchRunTraceRoute}
@@ -1582,19 +1580,52 @@ export function HomeC({
                 setAdvancedExtraPage(null);
                 openSidePane('trace');
               }}
-              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className={DRAWER_ROW}
             >
               <span>{t('运行记录')}</span>
               <span className="flex items-center gap-1 text-content-secondary">
                 <span>{traceProblems > 0 ? t('{n} 条异常', { n: traceProblems }) : t('查看')}</span>
-                <ChevronRight className="size-3.5 text-content-secondary" />
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 text-content-faint"
+                  strokeWidth={1.75}
+                />
               </span>
             </button>
-          </ListCard>
+          </div>
 
-          <ListCard outlined className="mt-2.5 flex-none">
+          <div className="flex flex-col gap-0.5">
+            <ProjectIconPicker
+              icon={projectId === null ? coordinatorIcon : activeProjectIcon}
+              color={projectId === null ? null : (activeLiveProject?.color ?? null)}
+              onChange={({ icon }) => {
+                if (projectId === null) {
+                  setCoordinatorIcon(icon ?? null);
+                } else if (live) {
+                  patchProject.mutate({ id: projectId, body: { icon } });
+                }
+              }}
+              triggerClassName={cn(DRAWER_ROW, 'size-auto h-(--row-h)')}
+              trigger={
+                <span data-slot="drawer-row-face" className="contents">
+                  <span>{t('图标')}</span>
+                  <span className="grid size-5 place-items-center text-content-secondary">
+                    {projectId === null ? (
+                      <CoordinatorGlyph className="size-4" />
+                    ) : (
+                      <ProjectGlyph
+                        icon={activeProjectIcon}
+                        name={activeIdentityName}
+                        className="size-4 text-content-secondary"
+                      />
+                    )}
+                  </span>
+                </span>
+              }
+            />
             <button
               type="button"
+              data-slot="drawer-row"
               data-testid="advanced-row-settings"
               onPointerEnter={() => {
                 if (projectId !== null) prefetchProjectSettingsRoute();
@@ -1605,10 +1636,14 @@ export function HomeC({
                 else prefetchSettingsShell();
               }}
               onClick={openSupervisorSettings}
-              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+              className={DRAWER_ROW}
             >
               <span>{projectId !== null ? t('项目设置') : t('设置')}</span>
-              <ChevronRight className="size-3.5 text-content-secondary" />
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 text-content-faint"
+                strokeWidth={1.75}
+              />
             </button>
             {projectId !== null && (
               <>
@@ -1617,8 +1652,9 @@ export function HomeC({
                     render={
                       <button
                         type="button"
+                        data-slot="drawer-row"
                         data-testid="advanced-row-group"
-                        className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-foreground hover:bg-(--menu-hover)"
+                        className={DRAWER_ROW}
                       />
                     }
                   >
@@ -1627,25 +1663,29 @@ export function HomeC({
                       {currentProjectGroup !== null && (
                         <span className="max-w-32 truncate">{currentProjectGroup}</span>
                       )}
-                      <ChevronRight className="size-3.5 flex-none text-content-secondary" />
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="size-4 flex-none text-content-faint"
+                        strokeWidth={1.75}
+                      />
                     </span>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
                     align="end"
                     sideOffset={6}
                     data-testid="advanced-group-menu"
-                    className="w-48 rounded-xl p-1"
+                    className="w-48"
                   >
                     {availableGroups.map((groupName) => (
                       <DropdownMenuItem
                         key={groupName}
                         data-testid={`advanced-group-option-${groupName}`}
                         onClick={() => moveCurrentProjectToGroup(groupName)}
-                        className="cursor-pointer justify-between gap-2 rounded-lg px-2.5 py-1.5 text-ui"
+                        className="justify-between gap-2"
                       >
                         <span className="min-w-0 flex-1 truncate">{groupName}</span>
                         {currentProjectGroup === groupName && (
-                          <Check className="size-3.5 flex-none text-foreground" />
+                          <Check className="size-4 flex-none text-foreground" />
                         )}
                       </DropdownMenuItem>
                     ))}
@@ -1653,13 +1693,12 @@ export function HomeC({
                       <DropdownMenuItem
                         data-testid="advanced-group-remove"
                         onClick={() => moveCurrentProjectToGroup(null)}
-                        className="cursor-pointer rounded-lg px-2.5 py-1.5 text-ui"
                       >
                         {t('移出分组')}
                       </DropdownMenuItem>
                     )}
                     {(availableGroups.length > 0 || currentProjectGroup !== null) && (
-                      <DropdownMenuSeparator className="my-1" />
+                      <DropdownMenuSeparator />
                     )}
                     <DropdownMenuItem
                       data-testid="advanced-group-new"
@@ -1667,7 +1706,6 @@ export function HomeC({
                         setNewGroupName('');
                         setNewGroupDialogOpen(true);
                       }}
-                      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-ui"
                     >
                       {t('新建分组')}
                     </DropdownMenuItem>
@@ -1675,15 +1713,16 @@ export function HomeC({
                 </DropdownMenu>
                 <button
                   type="button"
+                  data-slot="drawer-row"
                   data-testid="advanced-row-archive"
                   onClick={toggleArchiveCurrentProject}
-                  className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 border-t border-border bg-transparent px-3 py-1.5 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+                  className={cn(DRAWER_ROW, 'text-content-secondary hover:text-foreground')}
                 >
                   <span>{archived !== null ? t('取消归档') : t('归档')}</span>
                 </button>
               </>
             )}
-          </ListCard>
+          </div>
         </div>
       )}
       {newGroupDialogOpen && projectId !== null && (
@@ -1807,172 +1846,18 @@ export function HomeC({
           </SidePanelTabBar>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {/* Rex's pane header on the drawer sheet: the section tabs on the corner line at the top left (the
+                selected one is the selection capsule; no track, no underline), close at the top right. */}
             <div
               data-panel-head=""
               data-testid="side-panel-head"
-              className="flex h-15 flex-none items-center gap-2 px-3.5 pt-2.5 pb-2.5"
+              className="flex h-8.5 flex-none items-center gap-2 pr-1 pl-2"
             >
-              <div className="ml-auto flex items-center gap-2">
-                <IconTooltip
-                  label={
-                    traceProblems > 0
-                      ? t('运行记录，{n} 条异常', { n: traceProblems })
-                      : t('运行记录')
-                  }
-                  side="bottom"
-                  trigger={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      data-testid="trace-toggle"
-                      aria-label={t('运行记录')}
-                      aria-pressed={tracing}
-                      onPointerEnter={prefetchRunTraceRoute}
-                      onFocus={prefetchRunTraceRoute}
-                      onClick={() => (tracing ? trace.close() : openTrace())}
-                      className={PANE_ICON_BTN}
-                    />
-                  }
-                >
-                  <ScrollText aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
-                  {traceProblems > 0 && (
-                    <span data-testid="trace-badge" className="sr-only">
-                      {traceProblems}
-                    </span>
-                  )}
-                </IconTooltip>
-                <IconTooltip
-                  label={t('关闭')}
-                  side="bottom"
-                  trigger={
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      data-panel-close=""
-                      data-testid="side-panel-close"
-                      aria-label={t('关闭')}
-                      onClick={collapsePanel}
-                      className={PANE_ICON_BTN}
-                    />
-                  }
-                >
-                  <X aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
-                </IconTooltip>
-              </div>
-            </div>
-
-            <div
-              data-testid="side-panel-scroll"
-              className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pb-8"
-            >
-              {openedTaskId === null && (
-                <div className="flex flex-none flex-col items-center px-4 pt-1 pb-2 text-center">
-                  <div className="size-14">
-                    <ProjectIconPicker
-                      icon={projectId === null ? coordinatorIcon : activeProjectIcon}
-                      color={projectId === null ? null : (activeLiveProject?.color ?? null)}
-                      onChange={({ icon }) => {
-                        if (projectId === null) {
-                          setCoordinatorIcon(icon ?? null);
-                        } else if (live) {
-                          patchProject.mutate({ id: projectId, body: { icon } });
-                        }
-                      }}
-                      triggerClassName="group/hero-icon relative grid size-14 place-items-center rounded-2xl bg-(--hover-1) inset-ring-1 inset-ring-border text-foreground"
-                      trigger={
-                        <>
-                          <span className="transition-opacity duration-140 group-hover/hero-icon:opacity-25 group-aria-expanded/hero-icon:opacity-25">
-                            {projectId === null ? (
-                              <CoordinatorGlyph className="size-7 text-foreground" />
-                            ) : (
-                              <ProjectGlyph
-                                icon={activeProjectIcon}
-                                name={activeIdentityName}
-                                className="size-7 text-foreground"
-                              />
-                            )}
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 grid place-items-center text-foreground opacity-0 transition-opacity duration-140 group-hover/hero-icon:opacity-100 group-aria-expanded/hero-icon:opacity-100"
-                          >
-                            <Pencil className="size-3.5" />
-                          </span>
-                        </>
-                      }
-                    />
-                  </div>
-
-                  <h2 className="m-0 mt-2.5 flex max-w-full justify-center text-body font-medium text-foreground">
-                    {projectId !== null && renamingHero !== null ? (
-                      <input
-                        ref={(node) => {
-                          if (node !== null && document.activeElement !== node) node.focus();
-                        }}
-                        data-testid="hero-rename-input"
-                        aria-label={t('项目名称')}
-                        maxLength={48}
-                        value={renamingHero}
-                        onChange={(event) => setRenamingHero(event.target.value)}
-                        onBlur={() => {
-                          const target = renamingProjectRef.current;
-                          renamingProjectRef.current = null;
-                          const trimmed = renamingHero.trim();
-                          if (
-                            target !== null &&
-                            target.id === projectId &&
-                            trimmed !== '' &&
-                            trimmed !== target.originalName
-                          ) {
-                            if (live)
-                              patchProject.mutate({ id: target.id, body: { name: trimmed } });
-                          }
-                          setRenamingHero(null);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            event.currentTarget.blur();
-                          } else if (event.key === 'Escape') {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            renamingProjectRef.current = null;
-                            setRenamingHero(null);
-                          }
-                        }}
-                        className="max-w-56 rounded-lg border border-ring bg-transparent px-2.5 py-0.5 text-center text-body font-medium text-foreground outline-none"
-                      />
-                    ) : projectId !== null ? (
-                      <button
-                        type="button"
-                        data-testid="hero-rename-btn"
-                        onClick={() => {
-                          renamingProjectRef.current = {
-                            id: projectId,
-                            originalName: activeIdentityName,
-                          };
-                          setRenamingHero(activeIdentityName);
-                        }}
-                        className="max-w-full cursor-text truncate rounded-lg border border-transparent bg-transparent px-2.5 py-0.5 text-body font-medium text-foreground transition-colors duration-120 hover:bg-(--hover-1) focus-visible:border-ring focus-visible:outline-none"
-                      >
-                        {activeIdentityName}
-                      </button>
-                    ) : (
-                      <span className="truncate px-2.5 py-0.5">{activeIdentityName}</span>
-                    )}
-                  </h2>
-
-                  <div className="hidden" />
-                </div>
-              )}
-
               {openedTaskId === null && (
                 <div
                   role="tablist"
                   aria-label={t('面板分区')}
-                  className="sticky top-0 z-10 flex flex-none justify-center gap-1 bg-background px-4 pt-1 pb-2.5"
+                  className="flex min-w-0 items-center gap-0.5"
                 >
                   {(
                     [
@@ -1991,10 +1876,10 @@ export function HomeC({
                         data-testid={item.testId}
                         onClick={() => selectDrawerSection(item.value)}
                         className={cn(
-                          'h-7 cursor-pointer rounded-full border-0 px-3 text-ui transition-colors duration-100 focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:outline-none',
+                          DRAWER_TAB,
                           selected
-                            ? 'bg-(--hover-1) font-medium text-foreground'
-                            : 'bg-transparent text-content-secondary hover:bg-(--hover-1)/70 hover:text-foreground',
+                            ? 'bg-(--select-fill) text-foreground shadow-(--select-edge)'
+                            : 'bg-transparent text-content-secondary hover:text-foreground',
                         )}
                       >
                         {item.label}
@@ -2003,11 +1888,34 @@ export function HomeC({
                   })}
                 </div>
               )}
+              <IconTooltip
+                label={t('关闭')}
+                side="bottom"
+                trigger={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    data-panel-close=""
+                    data-testid="side-panel-close"
+                    aria-label={t('关闭')}
+                    onClick={collapsePanel}
+                    className={cn(PANE_ICON_BTN, 'ml-auto')}
+                  />
+                }
+              >
+                <X aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
+              </IconTooltip>
+            </div>
 
+            <div
+              data-testid="side-panel-scroll"
+              className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain pt-2 pb-8"
+            >
               <div
                 key={drawerSection}
                 data-testid={`drawer-body-${drawerSection}`}
-                className={cn('flex flex-none flex-col', tabSwapped && 'panel-tab-swap')}
+                className={cn('flex shrink-0 grow flex-col', tabSwapped && 'panel-tab-swap')}
               >
                 {drawerSection === 'computer'
                   ? computerBodyNode

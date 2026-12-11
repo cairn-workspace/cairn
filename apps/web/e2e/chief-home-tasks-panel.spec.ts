@@ -72,7 +72,7 @@ test('rows are one quiet line; a row waiting on the owner adds what waits, and e
   await expect(page.locator('[data-slot="task-row-tooltip"]')).toContainText('进行中 · ');
 });
 
-test('every row leads with the same 28px box and no tile: a checkbox when it can be marked done, else one quiet glyph that says why', async ({
+test('every row leads with one 14px square mark on the label grid: the checkbox when it can be marked done, else a mark that says why', async ({
   page,
 }) => {
   await page.goto(`${HOME}&pane=tasks`);
@@ -81,47 +81,44 @@ test('every row leads with the same 28px box and no tile: a checkbox when it can
   const leads = await frames.evaluateAll((rows) =>
     rows.map((row) => {
       const frame = row.getBoundingClientRect();
-      const lead = row.querySelector('[data-slot="task-row-lead"]')!;
-      const box = lead.getBoundingClientRect();
       const mark = (row.querySelector('[data-slot="checkbox"]') ??
-        row.querySelector('[data-slot="task-row-why"] svg'))!;
+        row.querySelector('[data-slot="task-row-why"] [data-mark]'))!;
       const markBox = mark.getBoundingClientRect();
       const why = row.querySelector('[data-slot="task-row-why"]');
       return {
-        kind: mark.getAttribute('data-slot') === 'checkbox' ? 'check' : 'glyph',
-        lead: [box.left - frame.left, box.top - frame.top, box.width, box.height],
-        leadFill: getComputedStyle(lead).backgroundColor,
+        kind: mark.getAttribute('data-slot') === 'checkbox' ? 'check' : 'mark',
+        state: mark.getAttribute('data-mark'),
         whyFill: why === null ? null : getComputedStyle(why).backgroundColor,
         mark: [
           markBox.left + markBox.width / 2 - frame.left,
-          markBox.top + markBox.height / 2 - frame.top,
+          Math.round(markBox.top + markBox.height / 2 - frame.top),
           markBox.width,
           markBox.height,
         ],
-        ink: mark.tagName === 'svg' ? getComputedStyle(mark).color : null,
+        radius: getComputedStyle(mark).borderTopLeftRadius,
+        height: Math.round(frame.height),
+        twoLine: row.querySelector('[data-slot="task-row-what"], [data-slot="task-row-place"]') !== null,
       };
     }),
   );
-  expect(leads.map((lead) => lead.kind)).toEqual([
-    'glyph', 'check', 'check', 'glyph', 'check', 'check', 'check',
+  expect(leads.map((lead) => [lead.kind, lead.state])).toEqual([
+    ['mark', 'waiting'],
+    ['check', 'waiting'],
+    ['check', 'waiting'],
+    ['mark', 'failed'],
+    ['check', 'running'],
+    ['check', 'running'],
+    ['check', 'running'],
   ]);
-  const secondaryInk = await page.evaluate(() => {
-    const probe = document.createElement('span');
-    probe.style.color = 'var(--text-secondary)';
-    document.body.append(probe);
-    const ink = getComputedStyle(probe).color;
-    probe.remove();
-    return ink;
-  });
   for (const lead of leads) {
-    expect(lead.lead).toEqual([11, 9, 28, 28]);
-    expect(lead.leadFill).toBe('rgba(0, 0, 0, 0)');
-    expect(lead.mark).toEqual([24, 22, 16, 16]);
-    if (lead.kind === 'glyph') {
-      expect(lead.whyFill).toBe('rgba(0, 0, 0, 0)');
-      expect(lead.ink).toBe(secondaryInk);
-    }
+    expect(lead.mark).toEqual([19, 16, 14, 14]);
+    expect(lead.radius).toBe('4px');
+    if (!lead.twoLine) expect(lead.height).toBe(32);
+    if (lead.kind === 'mark') expect(lead.whyFill).toBe('rgba(0, 0, 0, 0)');
   }
+  await expect(
+    frames.locator('[data-slot="task-row-lead"] svg, [data-slot="task-row-why"] svg'),
+  ).toHaveCount(0);
   const question = frames.filter({ hasText: 'Relay model' });
   await expect(question.locator('[data-slot="checkbox"]')).toHaveCount(0);
   await question.locator('[data-slot="task-row-why"]').hover();
@@ -130,24 +127,17 @@ test('every row leads with the same 28px box and no tile: a checkbox when it can
   );
   await page.mouse.move(1, 1);
   const failed = frames.filter({ hasText: 'Rerun the relay probe' });
-  await expect(failed.locator('svg[data-glyph="failed"]')).toHaveCount(1);
-  const mark = failed.locator('svg[data-glyph="failed"]');
-  expect(await mark.evaluate((svg) => (svg as SVGElement).getBoundingClientRect().width)).toBe(16);
-  expect(
-    await mark.evaluate((svg) =>
-      [...svg.querySelectorAll('circle, path')].map((el) => getComputedStyle(el).fill),
-    ),
-  ).toEqual(['none', 'none']);
-  expect(await mark.evaluate((svg) => getComputedStyle(svg).color)).toBe(
-    await failed.locator('[data-slot="task-row-title"]').evaluate((el) => {
-      const probe = document.createElement('span');
-      probe.className = 'text-content-secondary';
-      document.body.appendChild(probe);
-      const ink = getComputedStyle(probe).color;
-      probe.remove();
-      return ink;
-    }),
-  );
+  const mark = failed.locator('[data-mark="failed"]');
+  await expect(mark).toHaveCount(1);
+  const danger = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--destructive)';
+    document.body.append(probe);
+    const ink = getComputedStyle(probe).color;
+    probe.remove();
+    return ink;
+  });
+  await expect(mark).toHaveCSS('border-top-color', danger);
   await expect(failed.locator('[data-slot="task-row-why"]')).toHaveAccessibleName(
     '运行失败，重新运行后才能完成',
   );
@@ -782,7 +772,7 @@ test('at phone width the panel overlays without horizontal overflow', async ({ p
   );
 });
 
-test('one mark holds the left edge: the checkbox when the row has one, its ring in the accent when it waits on the owner, else the status glyph', async ({
+test('one mark holds the left edge: the checkbox when the row has one, its edge in the accent when it waits on the owner, else the status mark', async ({
   page,
 }) => {
   await page.goto(`${HOME}&pane=tasks`);
@@ -790,7 +780,7 @@ test('one mark holds the left edge: the checkbox when the row has one, its ring 
     panel(page).locator('[data-slot="task-row-frame"]').filter({ hasText: title });
   const review = frame('Fold finished turns');
   await expect(review.getByRole('checkbox')).toHaveCount(1);
-  await expect(review.locator('[data-glyph]')).toHaveCount(0);
+  await expect(review.locator('[data-slot="task-mark"]')).toHaveCount(0);
   const accent = await page.evaluate(() => {
     const probe = document.createElement('span');
     probe.style.color = 'var(--card-button)';
@@ -802,11 +792,11 @@ test('one mark holds the left edge: the checkbox when the row has one, its ring 
   await expect(review.getByRole('checkbox')).toHaveCSS('border-top-color', accent);
   const running = frame('Push for finished threads');
   await expect(running.getByRole('checkbox')).not.toHaveCSS('border-top-color', accent);
-  await expect(running.locator('[data-glyph]')).toHaveCount(0);
+  await expect(running.locator('[data-slot="task-mark"]')).toHaveCount(0);
   await expect(running).toContainText('进行中');
   const failed = frame('Rerun the relay probe');
   await expect(failed.getByRole('checkbox')).toHaveCount(0);
-  await expect(failed.locator('[data-glyph]')).toHaveCount(1);
+  await expect(failed.locator('[data-slot="task-mark"][data-mark="failed"]')).toHaveCount(1);
   const title = review.locator('[data-slot="task-row-title"]');
   expect(await title.evaluate((el) => el.getBoundingClientRect().height)).toBe(20);
   await expect(review.locator('[data-slot="task-row-what"]')).toHaveText('在问你一个问题');
@@ -1171,3 +1161,15 @@ test('related DAG tasks cluster below their parent and clicking a relation link 
   expect(overflow).toBe(true);
 });
 
+
+test('Details says the tasks did not load instead of claiming there are none', async ({
+  page,
+}) => {
+  await mockLive(page, { threads: [THREAD], messages: [] }, (path, _route, json) =>
+    path === '/api/tasks' ? json({ error: 'boom' }, 500) : undefined,
+  );
+  await page.goto('/app?pane=tasks');
+  const drawer = page.locator('aside.side-panel');
+  await expect(drawer.getByText('任务未能加载')).toBeVisible();
+  await expect(drawer.getByText('现在没有进行中的任务')).toHaveCount(0);
+});

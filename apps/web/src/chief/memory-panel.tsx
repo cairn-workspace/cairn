@@ -30,7 +30,6 @@ import {
 } from '../components/ui/collapsible.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
-import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
@@ -87,7 +86,7 @@ function MemoryImportCard({
           {t('以后再说')}
         </Button>
       </div>
-      <ul className="mt-2 divide-y divide-border-subtle">
+      <ul className="mt-2 flex flex-col">
         {pending.map((c) => (
           <li key={`${c.projectId}:${c.file}`} className="flex items-center gap-3 py-2 text-ui">
             <span className="min-w-0 flex-1 truncate text-foreground">
@@ -134,7 +133,7 @@ function MoreSection({
   children: ReactNode;
 }) {
   return (
-    <Collapsible data-testid={testId} className="border-b border-border">
+    <Collapsible data-testid={testId}>
       <CollapsibleTrigger className="group flex min-h-11 w-full cursor-pointer items-center gap-3 px-0 py-2.5 text-left text-ui text-content-secondary outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring)">
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {meta !== null && <span className="flex-none text-content-secondary">{meta}</span>}
@@ -307,20 +306,19 @@ export function MemoryPanel({
     list.length === 0 ? null : (
       <div className="mt-5">
         <h3 className={HEAD_CLS}>{heading}</h3>
-        <Separator className="-mx-3 mt-2 w-auto" />
-        <ul className="-mx-3">
+        <ul className="-mx-3 mt-1 flex flex-col gap-0.5">
           {list.map((memory) => (
             <li
               key={memory.id}
               data-memory-id={memory.id}
               data-revealed={revealed[memory.id] !== undefined ? '' : undefined}
-              className="border-b border-border data-revealed:bg-(--menu-hover)"
+              className="rounded-(--radius-control) data-revealed:bg-(--sidebar-hover)"
             >
               <Button
                 variant="ghost"
                 data-slot="memory-row"
                 aria-label={t('打开记忆：{title}', { title: memory.title })}
-                className="h-auto min-h-11 w-full justify-start rounded-none border-0 px-3 py-3 text-left text-ui font-normal whitespace-normal"
+                className="h-auto min-h-11 w-full justify-start rounded-(--radius-control) border-0 px-3 py-3 text-left text-ui font-normal whitespace-normal"
                 onClick={() => setOpenId(memory.id)}
               >
                 <span className={ROW_GRID_CLS}>
@@ -361,7 +359,7 @@ export function MemoryPanel({
   const autoMemory = (() => {
     if (live && memoriesQ.data === undefined && memoriesQ.isError) {
       return (
-        <div role="alert" className="mt-4 flex items-center gap-3 border-y border-border py-3">
+        <div role="alert" className="mt-4 flex items-center gap-3 py-3">
           <p className="min-w-0 flex-1 text-ui text-foreground">{t('记忆未能加载，请重试。')}</p>
           <Button
             variant="secondary"
@@ -378,10 +376,9 @@ export function MemoryPanel({
         <div role="status" aria-label={t('正在加载记忆')} className="mt-5 min-h-40">
           <DelayedGate active>
             <Skeleton className="h-4 w-24" />
-            <Separator className="-mx-3 mt-2 w-auto" />
-            <div className="-mx-3">
+            <div className="-mx-3 mt-1">
               {[0, 1, 2].map((key) => (
-                <div key={key} className={cn(ROW_GRID_CLS, 'border-b border-border px-3 py-3')}>
+                <div key={key} className={cn(ROW_GRID_CLS, 'px-3 py-3')}>
                   <Skeleton className="h-4 w-28" />
                   <Skeleton className="h-4 w-full max-sm:hidden" />
                   <Skeleton className="h-4 w-16" />
@@ -424,12 +421,11 @@ export function MemoryPanel({
           <p className="mt-2 text-ui text-content-secondary">{t('这一轮没有注入记忆。')}</p>
         ) : (
           <>
-            <Separator className="-mx-3 mt-2 w-auto" />
-            <ul className="-mx-3">
+            <ul className="-mx-3 mt-1 flex flex-col gap-0.5">
               {ids.map(({ id, tag }) => {
                 const memory = byId.get(id);
                 return (
-                  <li key={`${tag ?? 'team'}-${id}`} className="border-b border-border">
+                  <li key={`${tag ?? 'team'}-${id}`}>
                     {memory === undefined ? (
                       <div className="px-3 py-3 text-ui text-content-secondary">
                         {t('已失效的记忆')}
@@ -440,7 +436,7 @@ export function MemoryPanel({
                         variant="ghost"
                         data-slot="memory-row"
                         aria-label={t('打开记忆：{title}', { title: memory.title })}
-                        className="h-auto min-h-11 w-full justify-start rounded-none border-0 px-3 py-3 text-left text-ui font-normal whitespace-normal"
+                        className="h-auto min-h-11 w-full justify-start rounded-(--radius-control) border-0 px-3 py-3 text-left text-ui font-normal whitespace-normal"
                         onClick={() => setOpenId(memory.id)}
                       >
                         <span className={ROW_GRID_CLS}>
@@ -548,7 +544,7 @@ export function MemoryPanel({
         )}
       </div>
       {autoMemory}
-      <div className="mt-6 [&>[data-slot=collapsible]:first-child]:border-t">
+      <div className="mt-6 flex flex-col">
         {corrections.length > 0 && (
           <MoreSection
             testId="memory-corrections"
@@ -558,12 +554,11 @@ export function MemoryPanel({
             <p className="m-0 text-ui text-content-secondary">
               {t('Coordinator 记录到的重复纠正，可以直接转成检查任务长期守住。')}
             </p>
-            <Separator className="-mx-3 mt-2 w-auto" />
-            <ul className="-mx-3">
+            <ul className="-mx-3 mt-1 flex flex-col gap-0.5">
               {corrections.map((correction) => (
                 <li
                   key={correction.id}
-                  className="flex items-center gap-3 border-b border-border px-3 py-3 text-ui"
+                  className="flex items-center gap-3 px-3 py-3 text-ui"
                   data-slot="correction-row"
                 >
                   <div className="min-w-0 flex-1">

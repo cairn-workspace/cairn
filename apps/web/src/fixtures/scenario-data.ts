@@ -114,6 +114,7 @@ import {
 } from './fixtures.js';
 import {
   homeC,
+  homeCComputers,
   homeCEmpty,
   homeCMachines,
   homeCMade,
@@ -263,6 +264,7 @@ const scenarios = {
   'home-c-made': homeCMade,
   'home-c-made-many': homeCMadeMany,
   'home-c-machines': homeCMachines,
+  'home-c-computers': homeCComputers,
   'home-c-retry': homeCRetry,
   'home-c-models': homeCModels,
   'home-c-models-out': {

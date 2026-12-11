@@ -234,28 +234,32 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('C53: renaming edits the name in place in the drawer: Enter saves, Escape and an unchanged name do not', async ({
+async function startRename(page: Page, name: string) {
+  await rows(page).filter({ hasText: name }).hover();
+  await page.getByRole('button', { name: `${name} 的菜单` }).click();
+  await page.getByRole('menuitem', { name: '重命名' }).click();
+}
+
+test('C53: renaming a project edits its name in place in the sidebar: Enter saves, Escape and an unchanged name do not', async ({
   page,
 }) => {
   const projects = [PROJECT, project('proj-2', 'dogfood-sandbox')];
   const patches: { id: string; body: unknown }[] = [];
   await open(page, projects, [], patches);
-  await openProjectDrawer(page, 'dogfood-sandbox');
-  const rename = drawer(page).getByTestId('hero-rename-btn');
-  await rename.click();
+  await startRename(page, 'dogfood-sandbox');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const field = drawer(page).getByRole('textbox', { name: '项目名称' });
+  const field = sidebar(page).getByRole('textbox', { name: '项目名称' });
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('dogfood-sandbox');
   await field.fill('scratch');
   await field.press('Escape');
   await expect(field).toHaveCount(0);
   await expect(names(page)).toHaveText(['cairn', 'dogfood-sandbox']);
-  await rename.click();
+  await startRename(page, 'dogfood-sandbox');
   await field.press('Enter');
   await expect(field).toHaveCount(0);
   expect(patches).toEqual([]);
-  await rename.click();
+  await startRename(page, 'dogfood-sandbox');
   await field.fill('  sandbox ');
   await field.press('Enter');
   await expect(names(page)).toHaveText(['cairn', 'sandbox']);
@@ -266,14 +270,12 @@ test('a failed in-place rename keeps the old name and says so', async ({ page })
   const projects = [PROJECT, project('proj-2', 'dogfood-sandbox')];
   const patches: { id: string; body: unknown }[] = [];
   await open(page, projects, [], patches, { patch: true });
-  await openProjectDrawer(page, 'dogfood-sandbox');
-  await drawer(page).getByTestId('hero-rename-btn').click();
-  const field = drawer(page).getByRole('textbox', { name: '项目名称' });
+  await startRename(page, 'dogfood-sandbox');
+  const field = sidebar(page).getByRole('textbox', { name: '项目名称' });
   await field.fill('sandbox');
-  await field.blur();
-  await expect(page.getByText('保存项目失败')).toBeVisible();
+  await field.press('Enter');
+  await expect(page.getByText('无法重命名项目。')).toBeVisible();
   await expect(names(page)).toHaveText(['cairn', 'dogfood-sandbox']);
-  await expect(drawer(page).getByTestId('hero-rename-btn')).toHaveText('dogfood-sandbox');
   expect(patches).toEqual([{ id: 'proj-2', body: { name: 'sandbox' } }]);
 });
 

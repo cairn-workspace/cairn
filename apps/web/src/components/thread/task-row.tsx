@@ -1,8 +1,7 @@
 import { cn } from 'cn';
 import { type ReactNode, useId } from 'react';
-import { BrandGlyph } from '../brand-glyph.js';
 import { IconTooltip } from '../icon-tooltip.js';
-import { type GlyphKind, StatusGlyph } from '../status-glyph.js';
+import type { GlyphKind } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
@@ -32,12 +31,30 @@ export interface TaskRowProps {
   grow?: boolean;
 }
 
-const LEAD_BOX = 'flex size-7 flex-none items-center justify-center';
+// The lead column holds one status mark, centred on the title's line (plan S7): 14px wide, at x 20 inside the drawer's
+// 8px list inset, so titles start at x 50 (Rex's label column).
+const LEAD_BOX = 'flex h-5 w-(--mark-size) flex-none items-center justify-center';
 
-function Glyph({ glyph }: { glyph: TaskRowGlyph }) {
-  if (glyph === 'question')
-    return <BrandGlyph className="size-4 flex-none text-content-secondary" />;
-  return <StatusGlyph kind={glyph} outlined className="text-content-secondary" />;
+// A one-line row is Rex's 32px row and takes the row capsule; a row with a second line grows by that line and takes
+// the tall-row shape (D4: Rex's session card, r12). Lead mark, checkbox and menu sit on the title's line in both, at
+// the row's top padding; on touch the padding grows to a 44px row (A8).
+const ROW_PAD = 'py-1.5 pointer-coarse:py-3';
+const LEAD_AT = 'top-1.5 pointer-coarse:top-3';
+
+export type TaskMark = 'waiting' | 'running' | 'failed' | 'done' | 'idle';
+
+// One square per row, its state told by edge and fill (round 2 item 4): needs you = ochre edge, running = neutral
+// fill, failed = danger tint, done = filled ink-3, not started = outline.
+export function taskMarkOf(glyph: TaskRowGlyph, waiting: boolean): TaskMark {
+  if (waiting || glyph === 'question') return 'waiting';
+  if (glyph === 'failed') return 'failed';
+  if (glyph === 'done' || glyph === 'closed') return 'done';
+  if (glyph === 'todo') return 'idle';
+  return 'running';
+}
+
+function Mark({ mark }: { mark: TaskMark }) {
+  return <span aria-hidden="true" data-slot="task-mark" data-mark={mark} />;
 }
 
 export function TaskRow({
@@ -68,6 +85,9 @@ export function TaskRow({
   const placeLine = place?.shown === true ? place.name : undefined;
   const dated = date !== undefined && date !== '';
   const stamped = !dated && stamp !== undefined && stamp !== '';
+  const mark = taskMarkOf(glyph, waiting);
+  const twoLine = waiting || showWhat || placeLine !== undefined;
+  const shape = twoLine ? 'rounded-(--radius-card)' : 'rounded-(--radius-button)';
   const row = (
     <Tooltip>
       <TooltipTrigger
@@ -83,7 +103,10 @@ export function TaskRow({
             onPointerEnter={onIntent}
             onFocus={onIntent}
             className={cn(
-              'h-auto w-full items-start justify-start gap-4 rounded-(--radius-tile) px-2.5 py-2 text-left font-normal whitespace-normal hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)',
+              'flex w-full items-start justify-start gap-4 border-0 pr-2.5 pl-3 text-left font-normal whitespace-normal',
+              ROW_PAD,
+              twoLine ? 'h-auto' : 'h-(--row-h) pointer-coarse:h-11',
+              shape,
               menu != null && 'pointer-coarse:pr-12',
               below != null && 'hover:bg-transparent dark:hover:bg-transparent',
             )}
@@ -91,9 +114,9 @@ export function TaskRow({
         }
       >
         <span data-slot="task-row-lead" className={LEAD_BOX}>
-          {!checkable && why === undefined && <Glyph glyph={glyph} />}
+          {!checkable && why === undefined && <Mark mark={mark} />}
         </span>
-        <span className="flex min-h-7 min-w-0 flex-1 flex-col justify-center">
+        <span className="flex min-h-5 min-w-0 flex-1 flex-col justify-center">
           <span className="flex min-w-0 items-center gap-3">
             <span
               data-slot="task-row-title"
@@ -128,7 +151,7 @@ export function TaskRow({
               </span>
             )}
           </span>
-          {(waiting || showWhat || placeLine !== undefined) && (
+          {twoLine && (
             <span className="min-w-0 truncate text-ui leading-4.5 tabular-nums text-content-secondary">
               {placeLine !== undefined && <span data-slot="task-row-place">{placeLine}</span>}
               {placeLine !== undefined && (waiting || showWhat) && (
@@ -151,9 +174,10 @@ export function TaskRow({
       className={cn(
         'group/task relative',
         grow && 'grow-enter',
-        below != null && 'rounded-(--radius-tile) hover:bg-(--menu-hover)',
-        checkable && check.checked === true && 'rounded-(--radius-tile) bg-(--menu-hover)',
-        open === true && 'rounded-(--radius-tile) bg-(--sidebar-active)',
+        (below != null || (checkable && check.checked === true) || open === true) && shape,
+        below != null && 'hover:bg-(--sidebar-hover)',
+        checkable && check.checked === true && 'bg-(--sidebar-hover)',
+        open === true && 'bg-(--select-fill) shadow-(--select-edge)',
       )}
     >
       {row}
@@ -164,13 +188,16 @@ export function TaskRow({
         {age !== '' && ` · ${age}`}
       </span>
       {checkable && (
-        <Checkbox
-          aria-label={check.label}
-          checked={check.checked ?? false}
-          onCheckedChange={check.onCheck}
-          data-waiting={waiting ? '' : undefined}
-          className="absolute top-3.5 left-4 data-waiting:border-(--card-button)"
-        />
+        <span className={cn(LEAD_BOX, LEAD_AT, 'pointer-events-none absolute left-3')}>
+          <Checkbox
+            aria-label={check.label}
+            checked={check.checked ?? false}
+            onCheckedChange={check.onCheck}
+            data-waiting={waiting ? '' : undefined}
+            data-mark={mark}
+            className="pointer-events-auto"
+          />
+        </span>
       )}
       {!checkable && why !== undefined && (
         <IconTooltip
@@ -183,18 +210,19 @@ export function TaskRow({
               onClick={onOpen}
               className={cn(
                 LEAD_BOX,
-                'absolute top-2 left-2.5 rounded-(--radius-control) p-0 hover:bg-transparent dark:hover:bg-transparent',
+                LEAD_AT,
+                'absolute left-3 rounded-(--radius-mark) p-0 hover:bg-transparent dark:hover:bg-transparent',
               )}
             />
           }
         >
-          <Glyph glyph={glyph} />
+          <Mark mark={mark} />
         </IconTooltip>
       )}
       {menu != null && (
         <div
           data-slot="task-row-menu"
-          className="absolute top-3 right-2 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 motion-reduce:transition-none pointer-coarse:top-0.5 pointer-coarse:right-0 pointer-coarse:opacity-100"
+          className="absolute top-1 right-2 opacity-0 transition-opacity duration-(--dur-fast) ease-(--ease-standard) group-focus-within/task:opacity-100 group-hover/task:opacity-100 has-aria-expanded:opacity-100 motion-reduce:transition-none pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:opacity-100"
         >
           {menu}
         </div>

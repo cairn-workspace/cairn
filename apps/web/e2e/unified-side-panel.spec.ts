@@ -44,6 +44,7 @@ function setupMock(page: Page) {
           messages: HISTORY,
           projects: [PROJECT, SECOND_PROJECT],
           todos: [TASK],
+          machines: [{ id: 'm1', name: 'Mac', kind: 'local', online: true }],
           channels: {
             'proj-1': [
               { id: 'c1', role: 'user', content: '检查仓库构建', createdAt: 50 },

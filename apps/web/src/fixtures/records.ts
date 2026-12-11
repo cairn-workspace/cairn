@@ -260,6 +260,14 @@ export interface FixtureSet {
   attachments?: Record<string, { text?: string; src?: string; document?: DocumentPreview }>;
   runs?: RunListRow[];
   runTraces?: Record<string, RunTrace>;
+  // A runner's screen in the 电脑 tab, keyed by machine id: the states only the desktop stream (a backend lane) can
+  // report today. Labelled fixture in the frame (P3).
+  screens?: Record<string, FixtureScreen>;
+}
+
+export interface FixtureScreen {
+  state: 'live' | 'asleep' | 'connecting' | 'unavailable';
+  image?: string;
 }
 
 export interface GithubFixture {

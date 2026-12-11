@@ -34,18 +34,17 @@ describe('machine-scoped manual terminal surface', () => {
     expect(html).toContain('data-testid="oar-shell-terminal-host"');
   });
 
-  test('machines-panel wires the three views and the xterm adapter without the duplicate AGY card', () => {
+  test('the 电脑 tab wires the screen frame, the browser and the xterm adapter without the duplicate AGY card', () => {
     const source = readFileSync(
       resolve(import.meta.dirname, '../src/board/machines-panel.tsx'),
       'utf8',
     );
     for (const needle of [
-      "labelKey: '实况桌面'",
-      "labelKey: '浏览器视口'",
-      "labelKey: '手动终端'",
+      "t('手动终端')",
       '<OarInspectorShellPanel',
       'createMachineShellAdapter(',
-      '<BrowserPane hosted',
+      '<BrowserPane />',
+      '<ScreenFrame',
     ]) {
       expect(source).toContain(needle);
     }

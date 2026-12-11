@@ -22,6 +22,7 @@ import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
+import { DRAWER_ROW, DRAWER_SECTION_LABEL } from './drawer-rows.js';
 import { newTaskRequest } from './open-composer.js';
 import { compactAge, relativeTime, shortDate } from './rel-time.js';
 import { StopAndDoneConfirm } from './stop-and-done-confirm.js';
@@ -68,14 +69,12 @@ const SKELETON_BAR = 'animate-none rounded-sm bg-border';
 function TasksSkeleton() {
   return (
     <div data-testid="tasks-skeleton" aria-hidden="true" className="flex flex-col gap-0.5">
-      <div className="flex h-8 items-center px-2.5">
+      <div className="flex h-8 items-center px-3">
         <Skeleton className={`h-3 w-14 ${SKELETON_BAR}`} />
       </div>
       {[0.6, 0.45, 0.7].map((width) => (
-        <div key={width} className="flex h-11.5 items-center gap-4 px-2.5">
-          <span className="flex size-7 flex-none items-center justify-center">
-            <Skeleton className={`size-4 rounded-full ${SKELETON_BAR}`} />
-          </span>
+        <div key={width} className="flex h-(--row-h) items-center gap-4 pr-2.5 pl-3">
+          <Skeleton className={cn(SKELETON_BAR, 'size-(--mark-size) rounded-(--radius-mark)')} />
           <Skeleton className={`h-3 ${SKELETON_BAR}`} style={{ width: `${width * 100}%` }} />
         </div>
       ))}
@@ -148,20 +147,54 @@ function SectionHeader({
   const { t } = useI18n();
   const accent = isWaiting(section);
   return (
-    <h3 className="m-0 flex h-8 items-center gap-2 px-2.5 text-ui font-normal text-foreground">
+    <h3 className={DRAWER_SECTION_LABEL}>
       {t(SECTION_LABEL[section])}
       <span
         key={flash ? count : undefined}
         data-flash={flash ? '' : undefined}
-        className={cn(
-          'tabular-nums',
-          accent ? 'text-(--waiting-ink)' : 'text-content-secondary',
-          flash && 'grow-flash',
-        )}
+        className={cn('tabular-nums', accent && 'text-(--waiting-ink)', flash && 'grow-flash')}
       >
         {count}
       </span>
     </h3>
+  );
+}
+
+function FoldSection({
+  testId,
+  label,
+  count,
+  open,
+  onToggle,
+  children,
+}: {
+  testId: string;
+  label: string;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section data-testid={testId} className="flex flex-col gap-0.5">
+      <button
+        type="button"
+        data-slot="drawer-row"
+        data-testid={`${testId}-toggle`}
+        aria-expanded={open}
+        onClick={onToggle}
+        className={cn(DRAWER_ROW, DRAWER_SECTION_LABEL, 'justify-start hover:text-foreground')}
+      >
+        <span>{label}</span>
+        <span className="tabular-nums">{count}</span>
+        <ChevronRight
+          aria-hidden="true"
+          strokeWidth={1.75}
+          className={cn('size-3.5 text-content-faint', open && 'rotate-90')}
+        />
+      </button>
+      {open && children}
+    </section>
   );
 }
 
@@ -622,10 +655,11 @@ export function TasksPanel({
 
   if (hosted && cleanDetails) {
     return (
-      <div ref={listRef} className="flex flex-col gap-2 px-3 pt-1 pb-4">
+      <div ref={listRef} className="flex flex-col gap-3 px-2 pt-1 pb-4">
         <QueryBoundary
           query={query}
           isEmpty={false}
+          errorWins={nothingAtAll}
           loadingLabel={t('正在加载任务')}
           skeleton={<TasksSkeleton />}
           errorTitle={t('任务未能加载')}
@@ -634,80 +668,42 @@ export function TasksPanel({
           {activeCount > 0 ? (
             active
           ) : (
-            <p className="m-0 px-2 py-2 text-center text-ui text-content-secondary">
+            <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">
               {t('现在没有进行中的任务')}
             </p>
           )}
-
-          <section
-            data-testid="details-fold-next"
-            className="mt-1 flex flex-col rounded-xl border border-border bg-card/50"
-          >
-            <button
-              type="button"
-              data-testid="details-fold-next-toggle"
-              aria-expanded={foldNextOpen}
-              onClick={() => setFoldNextOpen((prev) => !prev)}
-              className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+          <div className="flex flex-col gap-0.5">
+            <FoldSection
+              testId="details-fold-next"
+              label={t('接下来')}
+              count={groups.up_next.length}
+              open={foldNextOpen}
+              onToggle={() => setFoldNextOpen((prev) => !prev)}
             >
-              <span className="flex items-center gap-1.5">
-                <ChevronRight
-                  className={cn(
-                    'size-3.5 transition-transform duration-150',
-                    foldNextOpen && 'rotate-90',
-                  )}
-                />
-                <span>{t('接下来')}</span>
-              </span>
-              <span className="tabular-nums text-content-secondary">{groups.up_next.length}</span>
-            </button>
-            {foldNextOpen && (
-              <div className="flex flex-col gap-0.5 border-t border-border px-1 py-1.5">
-                {groups.up_next.length > 0 ? (
-                  groups.up_next.map(row)
-                ) : (
-                  <p className="m-0 px-2 py-1.5 text-ui text-content-secondary">
-                    {t('接下来没有安排')}
-                  </p>
-                )}
-              </div>
-            )}
-          </section>
-
-          <section
-            data-testid="details-fold-done"
-            className="mt-0.5 flex flex-col rounded-xl border border-border bg-card/50"
-          >
-            <button
-              type="button"
-              data-testid="details-fold-done-toggle"
-              aria-expanded={foldDoneOpen}
-              onClick={() => setFoldDoneOpen((prev) => !prev)}
-              className="flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border-0 bg-transparent px-3 text-left text-ui text-content-secondary hover:bg-(--menu-hover) hover:text-foreground"
+              {groups.up_next.length > 0 ? (
+                groups.up_next.map(row)
+              ) : (
+                <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">
+                  {t('接下来没有安排')}
+                </p>
+              )}
+            </FoldSection>
+            <FoldSection
+              testId="details-fold-done"
+              label={t('已完成')}
+              count={groups.resolved.length}
+              open={foldDoneOpen}
+              onToggle={() => setFoldDoneOpen((prev) => !prev)}
             >
-              <span className="flex items-center gap-1.5">
-                <ChevronRight
-                  className={cn(
-                    'size-3.5 transition-transform duration-150',
-                    foldDoneOpen && 'rotate-90',
-                  )}
-                />
-                <span>{t('已完成')}</span>
-              </span>
-              <span className="tabular-nums text-content-secondary">{groups.resolved.length}</span>
-            </button>
-            {foldDoneOpen && (
-              <div className="flex flex-col gap-0.5 border-t border-border px-1 py-1.5">
-                {groups.resolved.length > 0 ? (
-                  groups.resolved.map(row)
-                ) : (
-                  <p className="m-0 px-2 py-1.5 text-ui text-content-secondary">
-                    {t('暂无已完成的任务')}
-                  </p>
-                )}
-              </div>
-            )}
-          </section>
+              {groups.resolved.length > 0 ? (
+                groups.resolved.map(row)
+              ) : (
+                <p className="m-0 flex h-8 items-center px-3 text-ui text-content-secondary">
+                  {t('暂无已完成的任务')}
+                </p>
+              )}
+            </FoldSection>
+          </div>
         </QueryBoundary>
         {selectedTodos.length > 0 && (
           <SelectionBar

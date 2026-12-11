@@ -178,6 +178,15 @@
   --radius-control: 8px;
   --radius-button: 9999px;
   --radius-plate: 8px;
+  /* A status mark (Details rows, the runner switcher): a 14px rounded square with a 1.5px edge. */
+  --radius-mark: 4px;
+  --mark-size: 14px;
+  --mark-stroke: 1.5px;
+  /* A runner's mark in the switcher is one step smaller (owner-picked round-2 prototype B): 12px, r3.5. */
+  --mark-size-s: 12px;
+  --radius-mark-s: 3.5px;
+  --mark-running-fill: color-mix(in srgb, var(--text-faint) 32%, transparent);
+  --mark-failed-fill: color-mix(in srgb, var(--destructive) 20%, transparent);
   --e1: var(--top), 0 1px 2px var(--e1-drop), 0 0 0 1px var(--border);
   --e1-lift: var(--top), 0 2px 6px var(--e1-drop), 0 0 0 1px var(--border);
   --e2: var(--top), var(--shadow-floating), 0 0 0 1px var(--elevated-ring);

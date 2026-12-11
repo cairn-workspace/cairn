@@ -790,18 +790,23 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   background-image: linear-gradient(var(--raised-press), var(--raised-press));
 }
 
-/* Rows (sidebar rows, drawer tabs): hover 8 %, pressed 13 %. The current row is the selection capsule; pressed, it
-   takes the raised veil inside its own shape. A press inside the row (its menu button) belongs to that button. */
+/* Rows (sidebar rows, drawer tabs, the drawer's task, list and runner rows): hover 8 %, pressed 13 %. The current row is
+   the selection capsule; pressed, it takes the raised veil inside its own shape. A press inside the row (its menu button
+   or checkbox) belongs to that button. A row whose hover face is drawn on its frame opts out with hover:bg-transparent. */
 @media (hover: hover) {
   :is(
     [data-slot="sidebar-project-row"],
     [data-slot="sidebar-nav-row"],
+    [data-slot="task-row"],
+    [data-slot="drawer-row"],
+    [data-slot="memory-row"],
     [role="tab"]:not([data-segmented])
   ):not(
     [aria-current="page"],
     [aria-current="true"],
     [aria-selected="true"],
     [data-active],
+    [class*="hover:bg-transparent"],
     :disabled,
     [aria-disabled="true"]
   ):hover {
@@ -812,6 +817,9 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 :is(
   [data-slot="sidebar-project-row"],
   [data-slot="sidebar-nav-row"],
+  [data-slot="task-row"],
+  [data-slot="drawer-row"],
+  [data-slot="memory-row"],
   [role="tab"]:not([data-segmented])
 ):not(
   [aria-current="page"],
@@ -827,6 +835,9 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 :is(
   [data-slot="sidebar-project-row"],
   [data-slot="sidebar-nav-row"],
+  [data-slot="task-row"],
+  [data-slot="drawer-row"],
+  [data-slot="memory-row"],
   [role="tab"]:not([data-segmented])
 ):is(
   [aria-current="page"],
@@ -835,6 +846,58 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   [data-active]
 ):active:not(:has(:is(button, a, [role="button"]):active)) {
   background-image: linear-gradient(var(--raised-press), var(--raised-press));
+}
+
+/* Status marks (plan S7, round 2 items 4 and 5): every Details row and every runner leads with the same rounded square,
+   its status told by edge and fill alone (no spiral, no crossed circle). A task's mark is also its selection checkbox:
+   checked, it takes the accent. Ink-3 and the status inks keep 3:1 against the sheet and the row fills (N4). */
+[data-mark] {
+  box-sizing: border-box;
+  width: var(--mark-size);
+  height: var(--mark-size);
+  flex: none;
+  border: var(--mark-stroke) solid var(--text-faint);
+  border-radius: var(--radius-mark);
+  background-color: transparent;
+}
+
+/* A task's mark is its checkbox: checking it is a press, so it changes in one frame (click feel). A runner's mark keeps
+   grow-light, so a runner coming online lights up instead of switching. */
+[data-mark][data-slot="checkbox"] {
+  transition: none;
+}
+
+[data-mark][data-mark-size="s"] {
+  width: var(--mark-size-s);
+  height: var(--mark-size-s);
+  border-radius: var(--radius-mark-s);
+}
+
+[data-mark="running"] {
+  background-color: var(--mark-running-fill);
+}
+
+[data-mark="waiting"] {
+  border-color: var(--card-button);
+}
+
+[data-mark="failed"] {
+  border-color: var(--destructive);
+  background-color: var(--mark-failed-fill);
+}
+
+[data-mark="done"] {
+  background-color: var(--text-faint);
+}
+
+[data-mark="online"] {
+  border-color: var(--running);
+  background-color: var(--running);
+}
+
+[data-mark][data-checked] {
+  border-color: var(--primary);
+  background-color: var(--primary);
 }
 
 /* Segments: an unselected one tints inside its own shape; the selected one darkens its capsule. */

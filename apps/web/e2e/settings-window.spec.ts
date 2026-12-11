@@ -20,7 +20,7 @@ test('sidebar footer: account and settings, no user chip and no computers link; 
   await page.getByTestId('drawer-toggle').click();
   const drawer = page.locator('aside.side-panel');
   await drawer.getByTestId('drawer-tab-computer').click();
-  await expect(drawer.getByTestId('machine-list-row').filter({ hasText: 'old-laptop' })).toContainText('离线');
+  await expect(drawer.getByTestId('runner-row').filter({ hasText: 'old-laptop' })).toContainText('离线');
 });
 
 test('the settings icon opens the window on Account; Escape returns to the page it came from', async ({

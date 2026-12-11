@@ -1,52 +1,34 @@
 import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { Laptop, Monitor, Plus } from 'lucide-react';
-import {
-  type FormEvent,
-  type ReactElement,
-  type ReactNode,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { Link, useLocation } from 'react-router';
+import { Laptop, Maximize2, Minimize2 } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../api/auth.js';
 import { useApiMutations, useComputers } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
-import { IconTooltip } from '../components/icon-tooltip.js';
-import { ListCard } from '../components/list-card.js';
-import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
+import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
+import { machineDisplayName } from '../components/machine-label.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
-import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.js';
+import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
-import type { MachineRow } from '../fixtures/records.js';
+import { ownComputerBridge } from '../desktop-shell.js';
+import type { FixtureScreen, MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
 import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { BrowserPane, useAgentBrowser } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
+import { DRAWER_ROW, DRAWER_ROW_CURRENT, DRAWER_SECTION_LABEL } from './drawer-rows.js';
 import { fleetStatus, fleetStatusLine } from './fleet-status.js';
-import { desktopControlOnline } from './machine-capabilities.js';
 import { machineScreenComputer } from './machine-screen-target.js';
-import { hasScreenTile, MachineScreenTile } from './machine-screen-tile.js';
 import { joinMeta, relativeTime } from './rel-time.js';
-import { useScreenControl } from './screen-control.js';
+import { screenControlStatus, useScreenControl } from './screen-control.js';
 import { ThreadLink } from './thread-link.js';
-
-type MachineView = 'desktop' | 'browser' | 'terminal';
-
-const MACHINE_VIEW_TABS: readonly { value: MachineView; labelKey: string; testId: string }[] = [
-  { value: 'desktop', labelKey: '实况桌面', testId: 'machine-view-desktop' },
-  { value: 'browser', labelKey: '浏览器视口', testId: 'machine-view-browser' },
-  { value: 'terminal', labelKey: '手动终端', testId: 'machine-view-terminal' },
-];
 
 export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow | null {
   const online = machines.filter((machine) => machine.online === true);
@@ -59,37 +41,6 @@ export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow 
         pool.find((machine) => machine.chiefHost === true));
   return preferred ?? pool.find((machine) => machine.kind === 'local') ?? pool[0] ?? null;
 }
-
-function StatusDot({ online, className }: { online: boolean; className?: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      data-testid="machine-status-dot"
-      data-online={online}
-      className={cn(
-        'grow-light block size-1.5 flex-none rounded-full',
-        online ? 'bg-running' : 'rounded-full border border-content-secondary bg-background',
-        className,
-      )}
-    />
-  );
-}
-
-function MachineGlyph({ machine, clean = false }: { machine: MachineRow; clean?: boolean }) {
-  return (
-    <span className="relative flex flex-none text-content-secondary">
-      <MachineIcon machine={machine} className="size-5" />
-      {!clean && (
-        <StatusDot
-          online={machine.online === true}
-          className="absolute -right-0.5 -bottom-0.5 ring-2 ring-background"
-        />
-      )}
-    </span>
-  );
-}
-
-const COMPUTERS_PANEL_REFRESH_MS = 5_000;
 
 export function MachineChip({
   machines,
@@ -150,28 +101,6 @@ export function MachineChip({
         />
       )}
     </IconTooltip>
-  );
-}
-
-const ROW_CLS =
-  'h-auto w-full justify-start gap-5 rounded-none py-2 pr-4 pl-5 text-left font-normal whitespace-normal hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)';
-
-const LINE_ROW_CLS = 'h-9 py-0 pointer-coarse:h-11';
-
-function LineRow({
-  icon,
-  label,
-  render,
-}: {
-  icon: ReactNode;
-  label: string;
-  render: ReactElement;
-}) {
-  return (
-    <Button variant="ghost" render={render} className={cn(ROW_CLS, LINE_ROW_CLS)}>
-      <span className="flex flex-none text-content-secondary">{icon}</span>
-      <span className="min-w-0 flex-1 truncate text-ui text-foreground">{label}</span>
-    </Button>
   );
 }
 
@@ -295,337 +224,441 @@ const LINE_INK: Record<CardLine['kind'], string> = {
   quiet: 'text-content-secondary',
 };
 
-/**
- * One machine's interactive surface. Each tab owns its own component tree;
- * leaving the terminal tab (or closing the surface) disposes that machine's
- * xterm instance through the shell panel lifecycle. No CUA decorations are
- * layered over the existing screen or browser components.
- */
-function MachineSurface({
+// The selected runner's one-line status under its frame: who is using it, a login it waits on, or a failure.
+function RunnerLine({
   machine,
-  name,
   computer,
-  control: _control,
-  screen: _screen,
-  teamId,
-  view,
-  onViewChange,
-  onClose,
+  controlFailed,
 }: {
   machine: MachineRow;
-  name: string;
   computer: ComputerRecord | null;
-  control: ReturnType<typeof useComputerControl>;
-  screen: ReturnType<typeof useScreenControl>;
-  teamId: string | undefined;
-  view: MachineView;
-  onViewChange: (view: MachineView) => void;
-  onClose: () => void;
+  controlFailed: boolean;
+}) {
+  const line = useCardLine({ machine, computer, controlFailed });
+  if (line === null) return null;
+  return (
+    <span
+      data-testid="machine-line"
+      data-line={line.kind}
+      title={line.title}
+      className={cn(
+        'flex h-8 min-w-0 items-center truncate px-3 text-ui tabular-nums',
+        LINE_INK[line.kind],
+      )}
+    >
+      {line.node}
+    </span>
+  );
+}
+
+// What the screen frame shows for the selected runner (plan S7, DuskBot's computer tab): Coordinator's browser where it
+// runs, this computer's empty browser, or a remote runner's desktop. The desktop stream is a backend lane, so live data
+// yields offline, connecting or unavailable; live and asleep come from fixtures until the stream ships.
+export type ScreenState =
+  | 'browser'
+  | 'no-browser'
+  | 'live'
+  | 'asleep'
+  | 'connecting'
+  | 'offline'
+  | 'unavailable';
+
+export function screenStateOf({
+  machine,
+  here,
+  browserHere,
+  computer,
+  fixture,
+}: {
+  machine: MachineRow;
+  here: boolean;
+  browserHere: boolean;
+  computer: ComputerRecord | null;
+  fixture: FixtureScreen | undefined;
+}): ScreenState {
+  if (machine.online !== true) return 'offline';
+  if (browserHere) return 'browser';
+  if (fixture !== undefined) return fixture.state;
+  if (here) return 'no-browser';
+  if (computer?.state === 'starting') return 'connecting';
+  return 'unavailable';
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const MACHINE_PARAM = 'machine';
+
+const keyOf = (machine: MachineRow) => machine.id ?? machine.name;
+
+// The runner on the computer this page runs on: the desktop app names its own runner; a page served from loopback sits
+// on the server's own (local) runner; anywhere else there is none.
+function useHereKey(machines: readonly MachineRow[]): string | null {
+  const [bridgeId, setBridgeId] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void ownComputerBridge()
+      ?.machineId?.()
+      .then((id) => {
+        if (alive) setBridgeId(id);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (bridgeId !== null) return bridgeId;
+  if (typeof window === 'undefined' || !LOOPBACK_HOSTS.has(window.location.hostname)) return null;
+  const local = machines.find((machine) => machine.kind === 'local');
+  return local === undefined ? null : keyOf(local);
+}
+
+// The frame: a 16:10 sheet inside the drawer sheet (V37, Rex's window material), r10 with the sheet edge.
+const SCREEN_FRAME =
+  'relative flex aspect-[16/10] w-full flex-none flex-col items-center justify-center gap-2 overflow-hidden rounded-(--radius-sheet) bg-background px-6 text-center shadow-(--sheet-edge)';
+
+function ScreenFrame({
+  state,
+  machine,
+  name,
+  fixture,
+  onWake,
+}: {
+  state: Exclude<ScreenState, 'browser'>;
+  machine: MachineRow;
+  name: string;
+  fixture: FixtureScreen | undefined;
+  onWake: () => void;
 }) {
   const { t } = useI18n();
+  const seen = machine.lastSeenAt ?? 0;
+  return (
+    <div
+      data-testid="computer-screen-frame"
+      data-fixture={fixture !== undefined ? '' : undefined}
+      className={SCREEN_FRAME}
+    >
+      {state === 'live' && fixture?.image !== undefined ? (
+        <img
+          src={fixture.image}
+          alt={t('{name} 的屏幕', { name })}
+          draggable={false}
+          className="absolute inset-0 size-full object-cover"
+        />
+      ) : state === 'asleep' ? (
+        <>
+          <span className="text-ui text-content-secondary">{t('已休眠')}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="computer-screen-wake"
+            className="px-3 pointer-coarse:h-11"
+            onClick={onWake}
+          >
+            {t('唤醒')}
+          </Button>
+        </>
+      ) : state === 'connecting' ? (
+        <span className="flex items-center gap-2 text-ui text-content-secondary">
+          <RingSpinner aria-hidden="true" className="size-4" />
+          {t('正在连接')}
+        </span>
+      ) : state === 'offline' ? (
+        <>
+          <span className="text-ui text-foreground">
+            {seen > 0 ? joinMeta([t('离线'), relativeTime(seen, Date.now(), t)]) : t('离线')}
+          </span>
+          <span className="max-w-64 text-caption text-content-secondary">
+            {t('在这台执行机上打开 Cairn，它就会上线')}
+          </span>
+        </>
+      ) : state === 'no-browser' ? (
+        <span data-testid="browser-pane-empty" className="text-ui text-content-secondary">
+          {t('Coordinator 尚未打开浏览器')}
+        </span>
+      ) : (
+        <span data-testid="machine-desktop-unavailable" className="text-ui text-content-secondary">
+          {t('这台执行机的桌面不可用')}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function RunnerRow({
+  machine,
+  current,
+  onSelect,
+}: {
+  machine: MachineRow;
+  current: boolean;
+  onSelect: () => void;
+}) {
+  const { t } = useI18n();
+  const online = machine.online === true;
+  const seen = machine.lastSeenAt ?? 0;
+  const name = machineDisplayName(machine);
+  return (
+    <button
+      type="button"
+      data-slot="drawer-row"
+      data-testid="runner-row"
+      aria-current={current ? 'true' : undefined}
+      onClick={onSelect}
+      className={cn(DRAWER_ROW, 'justify-start gap-3', current && DRAWER_ROW_CURRENT)}
+    >
+      <span
+        aria-hidden="true"
+        data-testid="runner-mark"
+        data-online={online}
+        data-mark={online ? 'online' : 'idle'}
+        data-mark-size="s"
+        className="grow-light"
+      />
+      <span className="min-w-0 flex-1 truncate" title={name}>
+        {name}
+      </span>
+      {!online && (
+        <span className="flex-none text-content-secondary tabular-nums">
+          {seen > 0 ? joinMeta([t('离线'), relativeTime(seen, Date.now(), t)]) : t('离线')}
+        </span>
+      )}
+    </button>
+  );
+}
+
+const COMPUTERS_TAB_REFRESH_MS = 5_000;
+
+/**
+ * The drawer's 电脑 tab (plan S7): one 16:10 screen frame for the selected runner, its caption and actions above, its
+ * status strip below, then the runner switcher. Watching is the default; 接管 is explicit.
+ */
+export function ComputersTab({
+  machines,
+  query,
+  screens,
+  wide,
+  onToggleWide,
+}: {
+  machines: readonly MachineRow[];
+  query?: QueryLike;
+  screens?: Readonly<Record<string, FixtureScreen>>;
+  wide: boolean;
+  onToggleWide: () => void;
+}) {
+  const { t } = useI18n();
+  const { live, teamId } = useLiveData();
+  const auth = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const computersQ = useComputers(teamId, live && !auth.gateOpen, COMPUTERS_TAB_REFRESH_MS);
   const agentBrowser = useAgentBrowser();
+  const hereKey = useHereKey(machines);
+  const [waking, setWaking] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [terminalFor, setTerminalFor] = useState<string | null>(null);
+
+  const host = coordinatorMachine(machines);
+  const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
+  const asked = searchParams.get(MACHINE_PARAM);
+  const selected =
+    machines.find((machine) => keyOf(machine) === asked) ??
+    machines.find((machine) => agentBrowser !== null && machine.id === agentBrowser.machine.id) ??
+    host;
+  const select = (machine: MachineRow) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set(MACHINE_PARAM, keyOf(machine));
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  const computers = (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser');
+  const computer = selected === null ? null : machineScreenComputer(computers, selected.id);
+  const control = useComputerControl({ teamId, computer });
+  const screen = useScreenControl(control);
   const loadShellAdapter = useMemo(
     () =>
       createMachineShellAdapter(t('手动终端已就绪；当前未连接执行机终端，按键不会发送到执行机。')),
     [t],
   );
-  const _screenLive =
-    computer !== null && teamId !== undefined && desktopControlOnline(machine, computer);
-  const browserHere = agentBrowser !== null && agentBrowser.machine.id === machine.id;
 
-  return (
-    <Tabs
-      value={view}
-      onValueChange={(next) => onViewChange(next as MachineView)}
-      data-testid="machine-surface"
-      className="flex min-w-0 flex-col gap-2 border-t border-border px-3 py-3"
-    >
-      <TabsList
-        variant="line"
-        aria-label={t('执行机交互面板')}
-        data-testid="machine-surface-tabs"
-        className="flex w-full justify-start gap-1 overflow-x-auto border-b border-border"
-      >
-        {MACHINE_VIEW_TABS.map((tab) => (
-          <TabsTrigger
-            key={tab.value}
-            value={tab.value}
-            data-testid={tab.testId}
-            className="h-8 flex-none px-2.5 text-caption text-content-secondary data-active:text-foreground pointer-coarse:h-11"
-          >
-            {t(tab.labelKey)}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-      <TabsContent value="desktop" data-testid="machine-surface-desktop" className="min-h-0">
-        <p
-          data-testid="machine-desktop-unavailable"
-          className="m-0 px-1 py-6 text-ui text-content-secondary"
+  const body = (() => {
+    if (selected === null) return null;
+    const key = keyOf(selected);
+    const name = machineDisplayName(selected);
+    const fixture = screens?.[key];
+    const browserHere = agentBrowser !== null && agentBrowser.machine.id === selected.id;
+    const derived = screenStateOf({
+      machine: selected,
+      here: hereKey === key,
+      browserHere,
+      computer,
+      fixture,
+    });
+    const state = derived === 'asleep' && waking === key ? 'connecting' : derived;
+    const machineSettings =
+      selected.id === undefined
+        ? null
+        : `${settingsHref('machines')}?${new URLSearchParams({ machine: selected.id })}`;
+    const caption =
+      state === 'browser' || state === 'no-browser'
+        ? t('Coordinator 的浏览器')
+        : t('{name} 的屏幕', { name });
+    const terminalOpen = terminalFor === key;
+    return (
+      <>
+        <figure
+          data-testid="computer-screen"
+          data-state={state}
+          className="m-0 flex min-w-0 flex-col gap-1"
         >
-          {t('这台执行机的桌面不可用')}
-        </p>
-      </TabsContent>
-      <TabsContent value="browser" data-testid="machine-surface-browser" className="min-h-0">
-        {agentBrowser === null ? (
-          <p
-            data-testid="machine-browser-empty"
-            className="m-0 px-1 py-6 text-ui text-content-secondary"
-          >
-            {t('Coordinator 尚未打开浏览器')}
-          </p>
-        ) : browserHere ? (
-          <BrowserPane hosted onClose={onClose} onShowChat={onClose} />
-        ) : (
-          <p
-            data-testid="machine-browser-empty"
-            className="m-0 px-1 py-6 text-ui text-content-secondary"
-          >
-            {t('这台执行机没有浏览器会话')}
-          </p>
-        )}
-      </TabsContent>
-      <TabsContent value="terminal" data-testid="machine-surface-terminal" className="min-h-0">
-        <OarInspectorShellPanel
-          className="min-h-72"
-          runners={[{ id: machine.id ?? machine.name, label: name }]}
-          loadAdapter={loadShellAdapter}
-          labels={{
-            title: t('手动终端'),
-            runnerLabel: t('执行机'),
-            terminalTitle: t('手动终端'),
-            emptyRunners: t('暂无可用的终端'),
-            connecting: t('正在连接'),
-            connected: t('已连接'),
-            closed: t('已关闭'),
-            error: t('无法连接手动终端'),
-          }}
-        />
-      </TabsContent>
-    </Tabs>
-  );
-}
-
-function MachineCard({
-  machine,
-  computer,
-  teamId,
-  openScreen,
-}: {
-  machine: MachineRow;
-  computer: ComputerRecord | null;
-  teamId: string | undefined;
-  openScreen: boolean;
-}) {
-  const { t } = useI18n();
-  const [surfaceOpen, setSurfaceOpen] = useState(false);
-  const [view, setView] = useState<MachineView>('desktop');
-  const [renaming, setRenaming] = useState(false);
-  const [screenRequested, setScreenRequested] = useState(openScreen);
-  const control = useComputerControl({ teamId, computer });
-  const screen = useScreenControl(control);
-  const screenLive =
-    computer !== null && teamId !== undefined && desktopControlOnline(machine, computer);
-  const name = machineDisplayName(machine);
-  const machineSettings =
-    machine.id === undefined
-      ? null
-      : `${settingsHref('machines')}?${new URLSearchParams({ machine: machine.id })}`;
-  const line = useCardLine({
-    machine,
-    computer,
-    controlFailed: control.failed,
-  });
-  const openView = (next: MachineView) => {
-    setView(next);
-    setSurfaceOpen(true);
-  };
-  const watch = screenLive ? () => openView('desktop') : null;
-  const takeOver = () => {
-    screen.want(true);
-    openView('desktop');
-  };
-
-  const wasScreenLive = useRef(screenLive);
-  useEffect(() => {
-    if (wasScreenLive.current && !screenLive && view === 'desktop') setSurfaceOpen(false);
-    wasScreenLive.current = screenLive;
-  }, [screenLive, view]);
-
-  useEffect(() => {
-    if (!screenRequested || !screenLive) return;
-    setView('desktop');
-    setSurfaceOpen(true);
-    setScreenRequested(false);
-  }, [screenRequested, screenLive]);
-
-  return (
-    <div data-testid="machine-card" className="flex flex-col">
-      <div className="flex min-h-14 items-center gap-3 py-2 pr-3 pl-4">
-        {hasScreenTile(machine) ? (
-          <MachineScreenTile
-            machine={machine}
-            name={name}
-            onWatch={watch}
-            dot={
-              <StatusDot
-                online={machine.online === true}
-                className="absolute -right-0.5 -bottom-0.5 ring-2 ring-background"
-              />
-            }
-          />
-        ) : (
-          <MachineGlyph machine={machine} clean />
-        )}
-        <span data-testid="machine-list-row" className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-ui text-foreground" title={name}>
-            {name}
-          </span>
-          {line !== null && (
+          <figcaption className="flex h-8 items-center gap-1">
             <span
-              data-testid="machine-line"
-              data-line={line.kind}
-              title={line.title}
-              className={cn('flex min-w-0 truncate text-ui tabular-nums', LINE_INK[line.kind])}
+              data-testid="computer-screen-caption"
+              className={cn(DRAWER_SECTION_LABEL, 'min-w-0 flex-1 truncate')}
             >
-              {line.node}
+              {caption}
             </span>
-          )}
-        </span>
-        {screenLive && !surfaceOpen && computer?.handoffReason != null && (
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="machine-take-over"
-            className="flex-none px-3 pointer-coarse:h-11"
-            onClick={takeOver}
-          >
-            {t('接管')}
-          </Button>
-        )}
-        <IconTooltip
-          label={t('交互面板')}
-          trigger={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-pressed={surfaceOpen}
-              data-testid="machine-interact"
-              className="flex-none text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground pointer-coarse:size-11"
-              onClick={() => setSurfaceOpen((open) => !open)}
+            {state === 'browser' && (
+              <IconTooltip
+                label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
+                side="bottom"
+                trigger={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    data-testid="browser-expand-wide"
+                    aria-pressed={wide}
+                    aria-label={wide ? t('收起浏览器宽度') : t('展开浏览器')}
+                    onClick={onToggleWide}
+                    className={PANE_ICON_BTN}
+                  />
+                }
+              >
+                {wide ? (
+                  <Minimize2 aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
+                ) : (
+                  <Maximize2 aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
+                )}
+              </IconTooltip>
+            )}
+            <MachineMenu
+              name={name}
+              machineSettings={machineSettings}
+              onRename={selected.id === undefined ? null : () => setRenaming(true)}
+              terminalOpen={terminalOpen}
+              onTerminal={() => setTerminalFor(terminalOpen ? null : key)}
             />
-          }
-        >
-          <Monitor aria-hidden="true" className="size-5" strokeWidth={1.75} />
-        </IconTooltip>
-        <MachineMenu
-          machineName={name}
-          settingsHref={machineSettings}
-          onRename={machine.id === undefined ? null : () => setRenaming(true)}
-          onWatch={watch}
-        />
-      </div>
-      {surfaceOpen && (
-        <MachineSurface
-          machine={machine}
-          name={name}
-          computer={computer}
-          control={control}
-          screen={screen}
-          teamId={teamId}
-          view={view}
-          onViewChange={setView}
-          onClose={() => setSurfaceOpen(false)}
-        />
-      )}
-      {renaming && machine.id !== undefined && (
-        <RenameMachineDialog
-          machineId={machine.id}
-          name={name}
-          onClose={() => setRenaming(false)}
-        />
-      )}
-    </div>
-  );
-}
+          </figcaption>
+          {state === 'browser' ? (
+            <BrowserPane />
+          ) : (
+            <ScreenFrame
+              state={state}
+              machine={selected}
+              name={name}
+              fixture={fixture}
+              onWake={() => setWaking(key)}
+            />
+          )}
+          {state === 'live' && (
+            <div
+              data-testid="computer-screen-strip"
+              className="flex min-h-11 items-center gap-3 pl-3"
+            >
+              <span className="min-w-0 flex-1 truncate text-ui text-content-secondary">
+                {screenControlStatus(control, screen.held, t)}
+              </span>
+              <Button
+                variant={screen.held ? 'primary' : 'secondary'}
+                size="sm"
+                data-testid="machine-take-over"
+                disabled={control.busy}
+                className="flex-none px-3 pointer-coarse:h-11"
+                onClick={() => screen.want(!screen.held)}
+              >
+                {screen.held ? t('交还') : t('接管')}
+              </Button>
+            </div>
+          )}
+          {state !== 'browser' && state !== 'live' && state !== 'offline' && (
+            <RunnerLine machine={selected} computer={computer} controlFailed={control.failed} />
+          )}
+        </figure>
+        {terminalOpen && (
+          <OarInspectorShellPanel
+            defaultOpen
+            className="min-h-72"
+            runners={[{ id: key, label: name }]}
+            loadAdapter={loadShellAdapter}
+            labels={{
+              title: t('手动终端'),
+              runnerLabel: t('执行机'),
+              terminalTitle: t('手动终端'),
+              emptyRunners: t('暂无可用的终端'),
+              connecting: t('正在连接'),
+              connected: t('已连接'),
+              closed: t('已关闭'),
+              error: t('无法连接手动终端'),
+            }}
+          />
+        )}
+        {renaming && selected.id !== undefined && (
+          <RenameMachineDialog
+            machineId={selected.id}
+            name={name}
+            onClose={() => setRenaming(false)}
+          />
+        )}
+      </>
+    );
+  })();
 
-export function MachinesPanel({
-  machines,
-  onClose,
-  query,
-  hosted = false,
-  embedded = false,
-}: {
-  machines: readonly MachineRow[];
-  onClose: () => void;
-  query?: QueryLike;
-  hosted?: boolean;
-  embedded?: boolean;
-}) {
-  const { t } = useI18n();
-  const { live, teamId } = useLiveData();
-  const auth = useAuth();
-  const { search } = useLocation();
-  const computersQ = useComputers(teamId, live && !auth.gateOpen, COMPUTERS_PANEL_REFRESH_MS);
-  const params = new URLSearchParams(search);
-  const linkedMachine = params.get('screen') === '1' ? params.get('machine') : null;
-  const computers = (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser');
-  const host = coordinatorMachine(machines);
-  const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
-  const computerFor = (machine: MachineRow): ComputerRecord | null =>
-    machineScreenComputer(computers, machine.id);
-  const keyOf = (machine: MachineRow) => machine.id ?? machine.name;
-  const addRow = (
-    <div data-testid="machines-add">
-      <LineRow
-        icon={<Plus aria-hidden="true" className="size-5.5" />}
-        label={t('添加执行机')}
-        render={<Link to={settingsHref('machines')} />}
-      />
-    </div>
-  );
-
-  const listBody = (
-    <div
-      className={cn(
-        embedded
-          ? 'flex flex-col gap-3'
-          : 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-6',
-        !embedded && (hosted ? 'pt-3' : 'pt-1'),
-      )}
-    >
+  return (
+    <div data-testid="computers-tab" className="flex flex-col gap-3 px-2 pt-1 pb-6">
       <QueryBoundary
         query={query}
         isEmpty={machines.length === 0}
         loadingLabel={t('正在加载执行机')}
         errorTitle={t('执行机未能加载')}
         empty={
-          <ListCard outlined className="flex-none">
-            {addRow}
-          </ListCard>
+          <div className="flex flex-col items-start gap-3 px-3 py-2">
+            <p className="m-0 text-ui text-content-secondary">{t('暂无执行机')}</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="machines-add"
+              className="px-3 pointer-coarse:h-11"
+              render={<Link to={settingsHref('machines')} />}
+            >
+              {t('添加执行机')}
+            </Button>
+          </div>
         }
       >
-        <ListCard outlined className="flex-none">
-          {ordered.map((machine) => (
-            <MachineCard
-              key={keyOf(machine)}
-              machine={machine}
-              computer={computerFor(machine)}
-              teamId={teamId}
-              openScreen={linkedMachine !== null && keyOf(machine) === linkedMachine}
-            />
-          ))}
-          {addRow}
-        </ListCard>
+        {body}
+        {!wide && (
+          <section
+            data-testid="runner-switcher"
+            aria-label={t('执行机')}
+            className="flex flex-col gap-0.5"
+          >
+            <h3 className={DRAWER_SECTION_LABEL}>
+              {t('执行机')}
+              <span className="tabular-nums">{machines.length}</span>
+            </h3>
+            {ordered.map((machine) => (
+              <RunnerRow
+                key={keyOf(machine)}
+                machine={machine}
+                current={selected !== null && keyOf(machine) === keyOf(selected)}
+                onSelect={() => select(machine)}
+              />
+            ))}
+          </section>
+        )}
       </QueryBoundary>
     </div>
-  );
-  if (hosted) return listBody;
-  return (
-    <SidePanel label={t('执行机')} onDismiss={onClose}>
-      <SidePanelHead closeLabel={t('关闭')} onClose={onClose}>
-        <SidePanelTitle>{t('执行机')}</SidePanelTitle>
-      </SidePanelHead>
-      {listBody}
-    </SidePanel>
   );
 }
