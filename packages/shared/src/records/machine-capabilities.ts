@@ -1,8 +1,8 @@
 import semver from 'semver';
 import { z } from 'zod';
-import { harnessCapabilityMatrixSchema } from './stream.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
+import { harnessCapabilityMatrixSchema } from './stream.js';
 
 export const machineHardwareSchema = z.object({
   cpuCores: z.number().int().positive(),

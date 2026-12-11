@@ -362,8 +362,13 @@ function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntim
   if (runtime === 'antigravity' && runner.capabilities?.antigravity?.installed === false) {
     return `Runner "${runner.name}" does not have antigravity installed.`;
   }
-  if (runtime === 'acp' && runner.capabilities?.acp?.installed === false) {
-    return `Runner "${runner.name}" does not have acp installed.`;
+  if (
+    runtime === 'acp' &&
+    runner.capabilities?.acp !== undefined &&
+    runner.capabilities.acp.agents.length > 0 &&
+    runner.capabilities.acp.agents.every((a) => a.status === 'unavailable')
+  ) {
+    return `Runner "${runner.name}" has no available acp agent.`;
   }
   return null;
 }
@@ -382,8 +387,10 @@ function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): 
   if (runtime === 'claude') return runner.claudeCodeReport?.installed === true;
   if (runtime === 'devin') return runner.capabilities?.devin?.installed === true;
   if (runtime === 'antigravity') return runner.capabilities?.antigravity?.installed === true;
-  if (runtime === 'codex') return runner.capabilities?.codexLogin?.loggedIn === true;
-  if (runtime === 'acp') return runner.capabilities?.acp?.installed === true;
+  if (runtime === 'codex') return runner.capabilities?.codexLogin?.state === 'ok';
+  if (runtime === 'acp') {
+    return runner.capabilities?.acp?.agents.some((a) => a.status === 'available') === true;
+  }
   return false;
 }
 
