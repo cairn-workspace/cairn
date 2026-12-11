@@ -225,7 +225,7 @@ describe('daemon CLI OAR worker wiring', () => {
     expect(start?.options.map((o) => o.long)).toContain('--managed-by-desktop');
   });
 
-  test('foreground runner options hand a live worker adapter and spawnable bridge to connectOarMachineRunner', async () => {
+  test('foreground runner options hand a live worker adapter and spawnable bridge to connectOarMachineRunner', () => {
     const home = testTempDir('oar-cli-runner-');
     const paths = statePaths(home, join(home, 'workspaces'));
     const config = testConfig(home);
@@ -254,7 +254,7 @@ describe('daemon CLI OAR worker wiring', () => {
     onTestFinished(() => {
       vi.unstubAllEnvs();
     });
-    const sessionTools = await bridge?.createTools?.(
+    const sessionTools = bridge?.createTools?.(
       {
         sessionId: 'session-cwd-binding',
         runEpoch: 1,
@@ -293,7 +293,7 @@ describe('daemon CLI OAR worker wiring', () => {
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
-    const sessionTools = await options.worker?.adapter?.hostToolsBridge?.createTools?.(
+    const sessionTools = options.worker?.adapter?.hostToolsBridge?.createTools?.(
       { sessionId: 'session-closed', runEpoch: 2, prompt: 'Ask the owner', cwd: '/tmp/project' },
       { runEpoch: () => 2, isClosed: () => true, onSessionClosed: () => {} },
     );

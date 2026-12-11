@@ -11,7 +11,6 @@ import {
 import { join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { startStdioMcpProxy } from '@cairn/oar-runtime';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   askUserQuestionSchema,
@@ -172,69 +171,29 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
         })
       : undefined);
   const acpClient = createAcpOarClient(options.acpRuntime ?? createHomeAcpRuntime(options.home));
-  const baseCreateTools = options.createTools;
-  const runSession: typeof runOarWorkerSession = async (input, runOptions) => {
-    const proxies: Array<{ tools: readonly HostToolDefinition[]; close(): Promise<void> }> = [];
-    try {
-      let credentialEnv: Readonly<Record<string, string>> | undefined;
-      if (options.fetchCredential !== undefined) {
-        const cred = await options.fetchCredential({
-          sessionId: input.sessionId,
-          runEpoch: input.runEpoch,
-          requestId: randomUUID(),
-        });
-        credentialEnv = cred.env;
-        const specs = cred.stdioMcpServers ?? [];
-        for (const spec of specs) {
-          proxies.push(await startStdioMcpProxy(spec));
+  const fetchCredential = options.fetchCredential;
+  const resolveStdioMcpServers: OarWorkerAdapterOptions['resolveStdioMcpServers'] =
+    fetchCredential !== undefined
+      ? async ({ sessionId, runEpoch }) => {
+          try {
+            const cred = await fetchCredential({
+              sessionId,
+              runEpoch,
+              requestId: randomUUID(),
+            });
+            return cred.stdioMcpServers ?? [];
+          } catch {
+            return [];
+          }
         }
-      }
-      const extraTools = proxies.flatMap((p) => p.tools);
-      const mergedCreateTools: OarWorkerHostToolsBridgeOptions['createTools'] = async (
-        worker,
-        live,
-      ) => {
-        const base = baseCreateTools
-          ? await Promise.resolve(baseCreateTools(worker, live))
-          : (options.tools ?? []);
-        return extraTools.length > 0 ? [...base, ...extraTools] : base;
-      };
-      const baseResolve = runOptions.resolveRuntimeEnv;
-      const hasCredentialEnv = credentialEnv !== undefined && Object.keys(credentialEnv).length > 0;
-      const mergedResolveRuntimeEnv: OarWorkerAdapterOptions['resolveRuntimeEnv'] =
-        baseResolve !== undefined && hasCredentialEnv
-          ? async (envInput) => ({
-              ...(await baseResolve(envInput)),
-              ...credentialEnv,
-            })
-          : hasCredentialEnv
-            ? async () => credentialEnv ?? {}
-            : baseResolve;
-      const nextOptions: OarWorkerAdapterOptions = {
-        ...runOptions,
-        ...(mergedResolveRuntimeEnv !== undefined
-          ? { resolveRuntimeEnv: mergedResolveRuntimeEnv }
-          : {}),
-        ...(runOptions.hostToolsBridge
-          ? {
-              hostToolsBridge: {
-                ...runOptions.hostToolsBridge,
-                createTools: mergedCreateTools,
-              },
-            }
-          : {}),
-      };
-      return await runOarWorkerSession(input, nextOptions);
-    } finally {
-      await Promise.allSettled(proxies.map((p) => p.close()));
-    }
-  };
+      : undefined;
   return {
-    runSession,
+    runSession: runOarWorkerSession,
     adapter: {
       createClient: (runtime) => createOarRuntimeClientFor(runtime, { acpClient }),
       lifecycle: productionOarLifecycleOptions(options.home),
       ...(resolveRuntimeEnv !== undefined ? { resolveRuntimeEnv } : {}),
+      ...(resolveStdioMcpServers !== undefined ? { resolveStdioMcpServers } : {}),
       hostToolsBridge: {
         directory: join(options.home, 'oar', 'host-tools'),
         tools: options.tools ?? [],

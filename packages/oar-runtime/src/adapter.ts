@@ -49,6 +49,11 @@ import {
 } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/genui/index.js';
+import {
+  type StdioMcpProxy,
+  type StdioMcpServerSpec,
+  startStdioMcpProxy,
+} from './stdio-mcp-proxy.js';
 import { mapOarRawEvent, type OarStreamRecordPart } from './stream-mapper.js';
 
 export const CAIRN_WORKER_DELIVERY_INSTRUCTIONS = [
@@ -448,7 +453,7 @@ export interface OarWorkerHostToolsBridgeOptions {
   readonly createTools?: (
     input: OarWorkerRunInput & { readonly cwd: string },
     live: OarWorkerHostToolsLive,
-  ) => readonly HostToolDefinition[] | Promise<readonly HostToolDefinition[]>;
+  ) => readonly HostToolDefinition[];
   /** Runner executable the runtime spawns, e.g. `cairn`. */
   readonly runnerCommand: string;
   /** Arguments before the fixed `--socket <path>` pair; defaults to `["mcp-bridge"]`. */
@@ -533,6 +538,10 @@ export interface OarWorkerAdapterOptions {
     runEpoch: number;
     dispatchedEnv?: Readonly<Record<string, string>>;
   }) => Promise<Readonly<Record<string, string>>>;
+  readonly resolveStdioMcpServers?: (input: {
+    sessionId: string;
+    runEpoch: number;
+  }) => Promise<readonly StdioMcpServerSpec[]>;
   /** Optional durable lifecycle state; without it the run still drives the lifecycle in memory. */
   readonly lifecycle?: OarWorkerLifecycleAdapterOptions;
 }
@@ -745,6 +754,7 @@ export async function runOarWorkerSession(
   let runtimeSessionId: string | null = null;
   let unsubscribe: (() => void) | undefined;
   let hostToolsBridge: HostToolsBridge | undefined;
+  const stdioMcpProxies: StdioMcpProxy[] = [];
   // An unsupported `appendSystemPrompt` is recorded before the lifecycle exists, then
   // replayed into the epoch the lifecycle actually runs (a resumed epoch may differ).
   const openDropParts: OarStreamRecordPart[] = [];
@@ -963,10 +973,20 @@ export async function runOarWorkerSession(
           void options.control?.stopClosed();
         },
       };
-      const hostTools =
-        (await Promise.resolve(bridgeOptions.createTools?.(resolvedInput, live))) ??
-        bridgeOptions.tools ??
-        [];
+      const baseTools =
+        bridgeOptions.createTools?.(resolvedInput, live) ?? bridgeOptions.tools ?? [];
+      const stdioSpecs =
+        options.resolveStdioMcpServers !== undefined
+          ? await options.resolveStdioMcpServers({
+              sessionId: resolvedInput.sessionId,
+              runEpoch: resolvedInput.runEpoch,
+            })
+          : [];
+      for (const spec of stdioSpecs) {
+        stdioMcpProxies.push(await startStdioMcpProxy(spec));
+      }
+      const extraTools = stdioMcpProxies.flatMap((proxy) => proxy.tools);
+      const hostTools = extraTools.length > 0 ? [...baseTools, ...extraTools] : baseTools;
       hostToolsBridge = await startHostToolsBridge({
         directory: bridgeOptions.directory,
         sessionId: input.sessionId,
@@ -1345,6 +1365,7 @@ export async function runOarWorkerSession(
     };
   } finally {
     await hostToolsBridge?.close();
+    await Promise.allSettled(stdioMcpProxies.map((proxy) => proxy.close()));
   }
 }
 
