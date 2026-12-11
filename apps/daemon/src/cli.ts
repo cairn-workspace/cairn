@@ -190,8 +190,13 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
         }
       }
       const extraTools = proxies.flatMap((p) => p.tools);
-      const mergedCreateTools: OarWorkerHostToolsBridgeOptions['createTools'] = (worker, live) => {
-        const base = baseCreateTools ? baseCreateTools(worker, live) : (options.tools ?? []);
+      const mergedCreateTools: OarWorkerHostToolsBridgeOptions['createTools'] = async (
+        worker,
+        live,
+      ) => {
+        const base = baseCreateTools
+          ? await Promise.resolve(baseCreateTools(worker, live))
+          : (options.tools ?? []);
         return extraTools.length > 0 ? [...base, ...extraTools] : base;
       };
       const baseResolve = runOptions.resolveRuntimeEnv;
