@@ -394,32 +394,3 @@ export function releaseParkedSteps(
   }
   return released;
 }
-
-export function releaseQuotaWaitsForModelSwitch(
-  deps: QuotaWaitDeps,
-  teamId: string,
-  replaced: { provider: string; modelId: string },
-): number {
-  let count = 0;
-  for (const row of deps.db
-    .select()
-    .from(chiefMessage)
-    .where(like(chiefMessage.id, `${CONTROL_PREFIX}%`))
-    .all()) {
-    const control = controlOf(row);
-    if (
-      control !== null &&
-      control.teamId === teamId &&
-      control.state === 'waiting' &&
-      control.quota.providerId === replaced.provider &&
-      releaseOne(
-        deps,
-        control,
-        `The owner replaced ${replaced.provider}/${replaced.modelId}; resume with the replacement configured for this team.`,
-        'switched',
-      )
-    )
-      count += 1;
-  }
-  return count;
-}

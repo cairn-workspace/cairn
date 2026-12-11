@@ -5,6 +5,7 @@ import type {
   GithubRepoRef,
   GitIdentity,
   Phase,
+  QuotaWait,
   SecretBox,
   TodoDeliverables,
   TodoRecord,
@@ -54,6 +55,7 @@ import {
   quotaResetsAtOf,
   readWaitingQuotaProbeAt,
 } from './quota-classifier.js';
+import { quotaWaitForSession } from './quota-wait.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 
 export type TodoRow = typeof todo.$inferSelect;
@@ -419,6 +421,11 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
           .all()
           .map((row) => row.id),
   );
+  const quotaWaits = new Map<string, QuotaWait>();
+  for (const sid of oarSessionIds) {
+    const wait = quotaWaitForSession({ db }, sid);
+    if (wait !== null) quotaWaits.set(sid, wait);
+  }
   const teamIds = new Set(rows.map((row) => row.teamId));
   const orchestratingIds = rows.some((row) => row.phase === 'todo')
     ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
@@ -431,7 +438,10 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
       row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
         ? row.latestBuildId
         : undefined,
-    quotaWait: null,
+    quotaWait:
+      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
+        ? (quotaWaits.get(row.latestBuildId) ?? null)
+        : null,
     latestBuild: row.latestBuildId === null ? undefined : latestBuilds.get(row.latestBuildId),
     missingCommand: row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
     usage: usage.get(row.id),

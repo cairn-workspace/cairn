@@ -7,7 +7,9 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   chiefMessage,
   machine as machineTable,
+  project as projectTable,
   session as sessionTable,
+  todo as todoTable,
   workPolicy,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -19,6 +21,7 @@ import {
   type HandoffFacts,
 } from '../src/services/oar-session-handoff.js';
 import { readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
+import * as quotaWaitService from '../src/services/quota-wait.js';
 import { quotaWaitForSession } from '../src/services/quota-wait.js';
 import { createSecret } from '../src/services/secrets.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -675,5 +678,171 @@ describe('Gate 3: deterministic fallback section balance', () => {
     expect(brief).toContain('notes.md');
     expect(brief).toContain('rate limited: usage limit reached');
     expect(brief).toContain('Continue the task from here');
+  });
+});
+
+describe('s46: todoRelations.quotaWait, handoff env+prompt, and removal of releaseQuotaWaitsForModelSwitch', () => {
+  test('GET /api/todos/:id returns quotaWait for a linked rate_limited worker and clears it on handoff', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 's46-quota-runner' });
+    const token = machineToken(s, machineId);
+    machineEvents(s, machineId);
+    const dispatched = await dispatchWorker(s, machineId, '/tmp/s46-quota');
+    const sessionId = dispatched.workerSessionId;
+
+    const projectId = 'proj-s46-quota';
+    const todoId = 'todo-s46-quota';
+    const now = Date.now();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'S46 Quota Project',
+        slug: 's46-quota-project',
+        kind: 'local',
+        localPath: '/tmp/s46-quota',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        projectId,
+        title: 'Rate-limited task',
+        spec: 'Do the work',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 1,
+        orderIndex: 1,
+        latestBuildId: sessionId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    await parkRateLimited(s, token, sessionId);
+
+    const res = await s.app.request(`/api/todos/${todoId}`, {
+      headers: ownerHeaders(),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      quotaWait: { kind: string; providerId: string; probeAt: number } | null;
+      waitingOn?: { kind: string; retryAt?: number | null };
+    };
+    expect(body.quotaWait).toMatchObject({
+      kind: 'quota',
+      providerId: 'antigravity',
+      probeAt: expect.any(Number),
+    });
+
+    const handoffRes = await s.app.request(`/api/oar/sessions/${sessionId}/handoff`, {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(handoffRes.status).toBe(200);
+
+    const afterRes = await s.app.request(`/api/todos/${todoId}`, {
+      headers: ownerHeaders(),
+    });
+    expect(afterRes.status).toBe(200);
+    const afterBody = (await afterRes.json()) as { quotaWait: unknown };
+    expect(afterBody.quotaWait).toBeNull();
+  });
+
+  test('handoff oar.worker event carries the project env grant and appendSystemPrompt', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 's46-handoff-env-runner' });
+    const token = machineToken(s, machineId);
+    const events = machineEvents(s, machineId);
+    const workspace = makeGitWorkspace();
+
+    const projectId = 'proj-s46-handoff';
+    const now = Date.now();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'S46 Handoff Project',
+        slug: 's46-handoff-project',
+        instructions: 'Always run strict typecheck before committing.',
+        kind: 'local',
+        localPath: workspace,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const secret = createSecret(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        name: 'S46_HANDOFF_TOKEN',
+        value: 's46-secret-value-xyz',
+        kind: 'env',
+      },
+    );
+    s.db
+      .insert(workPolicy)
+      .values({
+        id: 'wp-s46-handoff-env',
+        teamId: s.team.id,
+        use: 'session',
+        tools: [],
+        mcpServers: [],
+        skillsAllowlist: null,
+        defaultSkill: null,
+        secrets: [secret.id],
+        seededFromAgentId: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const dispatchRes = await s.app.request('/api/oar/worker-sessions', {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({
+        machineId,
+        projectId,
+        prompt: 'Ship the export fix',
+        cwd: workspace,
+        clientMessageId: 'dispatch-s46-handoff',
+      }),
+    });
+    expect(dispatchRes.status).toBe(200);
+    const { workerSessionId: sessionId } = (await dispatchRes.json()) as {
+      workerSessionId: string;
+    };
+
+    await parkRateLimited(s, token, sessionId);
+
+    const handoffRes = await s.app.request(`/api/oar/sessions/${sessionId}/handoff`, {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(handoffRes.status).toBe(200);
+
+    const dispatches = handoffDispatches(events, sessionId);
+    expect(dispatches).toHaveLength(1);
+    const handoffEvent = dispatches[0] as Record<string, unknown>;
+    expect(handoffEvent.env).toMatchObject({ S46_HANDOFF_TOKEN: 's46-secret-value-xyz' });
+    expect(typeof handoffEvent.appendSystemPrompt).toBe('string');
+    expect(String(handoffEvent.appendSystemPrompt)).toContain(
+      'Always run strict typecheck before committing.',
+    );
+  });
+
+  test('releaseQuotaWaitsForModelSwitch is removed from quota-wait service', () => {
+    expect('releaseQuotaWaitsForModelSwitch' in quotaWaitService).toBe(false);
   });
 });

@@ -76,10 +76,8 @@ import {
 } from './services/notifications.js';
 import { createPasswordAttempts } from './services/owner-password.js';
 import { pairedDeviceExists, pairedDeviceIdOfToken } from './services/paired-devices.js';
-import { releaseQuotaWaitsForModelSwitch } from './services/quota-wait.js';
 import {
   coordinatorProfile,
-  sessionRouteModel,
   upsertRoutingRule,
   upsertWorkPolicy,
 } from './services/routing-rules.js';
@@ -574,7 +572,6 @@ export function createCoreRoutes(ctx: AppContext) {
       const use = parseWith(routeUseSchema, c.req.param('use'), 'use');
       const body = c.req.valid('json');
       const beforeCoordinator = use === 'coordinator' ? coordinatorProfile(ctx.db, id) : null;
-      const beforeSession = sessionRouteModel(ctx.db, id);
       const saved = upsertRoutingRule(ctx.db, id, use, body);
       if (use === 'coordinator') {
         const afterCoordinator = coordinatorProfile(ctx.db, id);
@@ -594,25 +591,6 @@ export function createCoreRoutes(ctx: AppContext) {
             id,
           );
         }
-      }
-      const afterSession = sessionRouteModel(ctx.db, id);
-      if (
-        beforeSession !== null &&
-        (afterSession === null ||
-          afterSession.provider !== beforeSession.provider ||
-          afterSession.modelId !== beforeSession.modelId)
-      ) {
-        releaseQuotaWaitsForModelSwitch(
-          {
-            db: ctx.db,
-            hub: ctx.hub,
-            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-            machineHub: ctx.machineHub,
-            user: ctx.user,
-          },
-          id,
-          beforeSession,
-        );
       }
       return c.json(saved);
     })
