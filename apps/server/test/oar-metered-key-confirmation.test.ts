@@ -113,12 +113,7 @@ async function ownerDispatch(s: TestServer, machineId: string) {
   });
 }
 
-async function appendQuotaError(
-  s: TestServer,
-  token: string,
-  sessionId: string,
-  runEpoch: number,
-) {
+async function appendQuotaError(s: TestServer, token: string, sessionId: string, runEpoch: number) {
   return s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
     method: 'POST',
     headers: machineHeaders(token),
@@ -219,8 +214,11 @@ describe('metered API key confirmation', () => {
       );
       expect(answered.status).toBe(200);
       expect(
-        s.db.select().from(actionProposal).where(eq(actionProposal.id, proposal?.id ?? '')).get()
-          ?.status,
+        s.db
+          .select()
+          .from(actionProposal)
+          .where(eq(actionProposal.id, proposal?.id ?? ''))
+          .get()?.status,
       ).toBe('executed');
 
       const workers = workerEvents(events);

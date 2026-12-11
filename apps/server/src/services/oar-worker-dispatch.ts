@@ -78,6 +78,19 @@ export const meteredDispatchPlanSchema = z
   .strict();
 export type MeteredDispatchPlan = z.infer<typeof meteredDispatchPlanSchema>;
 
+/** Proposal rows carry `cardDigest` beside the plan; strip the wrapper before parsing. */
+export function parseMeteredDispatchPlan(value: unknown): MeteredDispatchPlan {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const {
+      cardDigest: _cardDigest,
+      untrustedTurn: _untrustedTurn,
+      ...plan
+    } = value as Record<string, unknown>;
+    return meteredDispatchPlanSchema.parse(plan);
+  }
+  return meteredDispatchPlanSchema.parse(value);
+}
+
 type ProviderCredentialKind = 'subscription' | 'api_key';
 
 /**
@@ -165,9 +178,7 @@ export function resolveMeteredFallback(
   const metered = serving.find(
     (row) => providerCredentialKind(row.providerId) === 'api_key' && row.keyed === 1,
   );
-  return metered === undefined
-    ? null
-    : { runtime: 'pi', provider: metered.providerId, modelId };
+  return metered === undefined ? null : { runtime: 'pi', provider: metered.providerId, modelId };
 }
 
 export function resolveWorkerRoute(

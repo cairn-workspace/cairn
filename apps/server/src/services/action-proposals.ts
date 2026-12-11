@@ -51,9 +51,9 @@ import {
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import {
-  meteredDispatchPlanSchema,
   OAR_METERED_DISPATCH_ACTION,
   type OarWorkerDispatchDeps,
+  parseMeteredDispatchPlan,
   redispatchMeteredWorker,
 } from './oar-worker-dispatch.js';
 import { isPersonDecider } from './person-decider.js';
@@ -538,7 +538,7 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
 
 function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
   if (row.actionId === OAR_METERED_DISPATCH_ACTION) {
-    const plan = meteredDispatchPlanSchema.parse(JSON.parse(row.inputJson));
+    const plan = parseMeteredDispatchPlan(JSON.parse(row.inputJson));
     const current = tx
       .select({ status: session.status })
       .from(session)
@@ -664,10 +664,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
     const dispatch = deps.oarWorkers;
     if (row !== undefined && dispatch !== undefined) {
       try {
-        redispatchMeteredWorker(
-          dispatch(),
-          meteredDispatchPlanSchema.parse(JSON.parse(row.inputJson)),
-        );
+        redispatchMeteredWorker(dispatch(), parseMeteredDispatchPlan(JSON.parse(row.inputJson)));
       } catch (error) {
         // The approval is already durable; a failed runner send must not undo it.
         deps.logger?.warn(
