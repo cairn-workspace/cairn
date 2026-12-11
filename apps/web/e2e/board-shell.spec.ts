@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('a project filter keeps home and marks the project; an unknown project shows the not-found page and no row is current', async ({
+test('L10: a project filter keeps home and marks the project; an unknown project shows the not-found page and no row is current', async ({
   page,
 }) => {
   const workbench = page

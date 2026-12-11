@@ -1,6 +1,6 @@
 import { type ProjectIcon, projectIconOrAuto } from '@cairn/shared';
 import { cn } from 'cn';
-import { Archive, Box, ChevronRight } from 'lucide-react';
+import { Archive, Box, ChevronRight, Folder } from 'lucide-react';
 import {
   type ReactElement,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -367,7 +367,8 @@ export function SidebarProjectRowSkeleton({ rail = false }: { rail?: boolean }) 
 }
 
 // A group header is Rex's section label: caption size in ink-2 (plan D5), on the tile column, folding its group. Its
-// own aria-expanded is the fold, so only an open menu (aria-haspopup) holds its hover face.
+// own aria-expanded is the fold, so only an open menu (aria-haspopup) holds its hover face. It takes the rows' hover and
+// press (styles/app.css), never a ghost plate, so its rail tooltip opening does not paint it pressed.
 const GROUP_HEAD =
   'h-7 w-full cursor-pointer justify-start gap-1 rounded-(--radius-button) border-none pr-2 pl-3 text-caption text-content-secondary hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-content-secondary aria-expanded:hover:text-foreground pointer-coarse:h-11';
 
@@ -407,47 +408,80 @@ export function SidebarProjectGroupHeader({
       </div>
     );
   }
-  // On the rail the header keeps its height but shows nothing and takes no focus, so the rows under it stay at the
-  // height they had unfolded.
+  // On the rail an open group's header keeps its height but shows nothing and takes no focus, so the rows under it stay
+  // at the height they had unfolded. A folded group's header stays reachable there (its projects are not on the rail): a
+  // 44px capsule at the header's own height holding a folder glyph, the ochre dot at its lower right while a project in
+  // it waits on you, named "name · count" in its tooltip, opening the group on click.
+  const railBlank = rail && expanded;
+  const railFolder = rail && !expanded;
   return (
     <div
-      aria-hidden={rail || undefined}
-      inert={rail}
-      className={cn('group/row relative flex flex-none', spaced && 'mt-1', rail && 'invisible')}
+      aria-hidden={railBlank || undefined}
+      inert={railBlank}
+      className={cn(
+        'group/row relative flex flex-none',
+        spaced && 'mt-1',
+        rail && SIDEBAR_RAIL_WRAP,
+        railBlank && 'invisible',
+      )}
     >
-      <Button
-        variant="ghost"
-        data-testid="project-group-header"
-        aria-expanded={expanded}
-        onClick={onToggle}
-        className={cn(GROUP_HEAD, GROUP_HEAD_FILL, menu != null && REVEAL_PAD)}
+      <SidebarRowTip
+        content={railFolder ? [name, String(count), waiting].filter(Boolean).join(' · ') : null}
       >
-        <span className="min-w-0 truncate">{name}</span>
-        <ChevronRight
-          aria-hidden
+        <Button
+          variant="ghost"
+          data-slot="sidebar-group-row"
+          data-testid="project-group-header"
+          aria-expanded={expanded}
+          aria-description={railFolder ? (waiting ?? undefined) : undefined}
+          onClick={onToggle}
           className={cn(
-            'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
-            expanded && 'rotate-90',
+            GROUP_HEAD,
+            GROUP_HEAD_FILL,
+            rail ? SIDEBAR_ROW_RAIL : menu != null && REVEAL_PAD,
           )}
-          strokeWidth={1.75}
-        />
-        {!expanded && (
-          <span data-slot="group-count" className="tabular-nums">
-            {count}
-          </span>
-        )}
-        {!expanded && waiting != null && (
-          <span
-            role="img"
-            aria-label={waiting}
-            data-slot="needs-you-dot"
-            className={cn(
-              'mr-1 ml-auto size-1.5 flex-none rounded-full bg-(--card-button)',
-              menu != null && HIDE_ON_REVEAL,
-            )}
-          />
-        )}
-      </Button>
+        >
+          {railFolder && (
+            <span data-slot="group-glyph" className={SIDEBAR_ICON}>
+              <Folder aria-hidden className="size-4" strokeWidth={1.75} />
+              {waiting != null && (
+                <span
+                  aria-hidden
+                  data-slot="needs-you-dot"
+                  className={cn(railMarkClass(false), 'bg-(--card-button)')}
+                />
+              )}
+            </span>
+          )}
+          <span className={cn('min-w-0 truncate', rail && 'sr-only')}>{name}</span>
+          {!rail && (
+            <ChevronRight
+              aria-hidden
+              className={cn(
+                'size-4 flex-none transition-transform duration-(--dur-fast) ease-(--ease-out-strong)',
+                expanded && 'rotate-90',
+              )}
+              strokeWidth={1.75}
+            />
+          )}
+          {!expanded && (
+            <span data-slot="group-count" className={cn('tabular-nums', rail && 'sr-only')}>
+              {count}
+            </span>
+          )}
+          {!rail && !expanded && waiting != null && (
+            <span
+              role="img"
+              aria-label={waiting}
+              data-slot="needs-you-dot"
+              className={cn(
+                'mr-1 ml-auto size-1.5 flex-none rounded-full bg-(--card-button)',
+                menu != null && HIDE_ON_REVEAL,
+              )}
+            />
+          )}
+        </Button>
+      </SidebarRowTip>
       {menu != null && !rail && <SidebarRowActions>{menu}</SidebarRowActions>}
     </div>
   );

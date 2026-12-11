@@ -123,7 +123,7 @@ import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
 import { ProjectIconPicker } from './project-icon-picker.js';
 import { SetupPrompt, useSetupStep } from './setup-prompt.js';
-import { SheetToolbarSlot } from './sheet-toolbar-slot.js';
+import { RULED_TITLE_ROW, SheetToolbarSlot } from './sheet-toolbar-slot.js';
 import {
   SIDE_PANEL_PANES,
   type SidePanelLifecycleContext,
@@ -988,6 +988,9 @@ export function HomeC({
   };
 
   const drawerOpen = sidePanelVisible && activePane !== 'artifact';
+  // Below the docked width an artifact takes the sheet in turns with the chat; on the chat's turn its Chat/Files bar is
+  // the sheet's top row, so the folded sidebar's toolbar goes there and not to the title row under it.
+  const artifactChatBarShown = !wide && activePane === 'artifact' && artifactFocus === 'chat';
   // Rex's pane header: the thread's glyph and title on the corner line at the top left, icon buttons at the right, on
   // the sheet itself (no band, no rule under it).
   const paneButtons = narrow ? (
@@ -997,7 +1000,7 @@ export function HomeC({
       data-testid="home-c-pane-buttons"
       className="relative z-20 flex h-8.5 flex-none items-center gap-1.5 pr-1 pl-3"
     >
-      <SheetToolbarSlot active={!layout.chatInert} />
+      <SheetToolbarSlot active={!layout.chatInert && !artifactChatBarShown} />
       <span aria-hidden className="grid size-3.5 flex-none place-items-center text-foreground">
         {projectId === null ? (
           <CoordinatorGlyph className="size-3.5 text-foreground" />
@@ -1124,18 +1127,21 @@ export function HomeC({
         ]}
       />
     ) : null;
-  const artifactChatBar =
-    !wide && activePane === 'artifact' && artifactFocus === 'chat' ? (
-      <div
-        data-testid="artifact-chat-bar"
-        className="flex h-12 flex-none items-center border-b border-border px-3"
-      >
-        <ArtifactFocusSwitch
-          value="chat"
-          onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
-        />
-      </div>
-    ) : null;
+  const artifactChatBar = artifactChatBarShown ? (
+    <div
+      data-testid="artifact-chat-bar"
+      className={cn(
+        'flex flex-none items-center px-3',
+        narrow ? 'h-12 border-b border-border' : RULED_TITLE_ROW,
+      )}
+    >
+      {!narrow && <SheetToolbarSlot active={!layout.chatInert} />}
+      <ArtifactFocusSwitch
+        value="chat"
+        onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
+      />
+    </div>
+  ) : null;
   const load =
     live && teamId === undefined
       ? teamsQuery?.isError === true

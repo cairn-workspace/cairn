@@ -196,16 +196,11 @@ export function AppSidebar({
     },
     [autoRetreat],
   );
-  const toggle = useCallback(() => {
-    if (autoRetreat && !collapsed) {
-      setExpandedInMedium((prev) => !prev);
-      return;
-    }
-    const next = !collapsed;
-    setCollapsed(next);
-    setCollapsedByHand(next);
-    safeSetItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
-  }, [autoRetreat, collapsed]);
+  // One path for every fold and unfold (the toggle, ⌘\, the rail): flip what is shown, and store it.
+  const toggle = useCallback(
+    () => setCollapsedExplicit(!effectiveCollapsed),
+    [setCollapsedExplicit, effectiveCollapsed],
+  );
   const resolvedTodos = useMemo(
     () => todos ?? (live ? (todosQ.data ?? []).map(toDisplayTodo) : fixture.todos),
     [todos, live, todosQ.data, fixture.todos],
@@ -218,8 +213,11 @@ export function AppSidebar({
     return () => setSidebarRailed(false);
   }, [narrow, effectiveCollapsed]);
   // ⌘\ (Ctrl+\ off the Mac) folds and unfolds the sidebar, as in Rex; below 640px it opens and closes the drawer.
+  // C44: it fires in editable targets too, on purpose: a modifier chord types nothing, so the composer keeps its focus
+  // and text. A held chord's auto-repeat and a chord another handler already took do nothing.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.defaultPrevented) return;
       if (event.isComposing || event.altKey || event.shiftKey) return;
       if (!(event.metaKey || event.ctrlKey)) return;
       if (event.code !== 'Backslash' && event.key !== '\\') return;

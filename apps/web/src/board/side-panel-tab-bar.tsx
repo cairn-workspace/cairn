@@ -1,9 +1,11 @@
+import { cn } from 'cn';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 import type { FileTarget } from './file-pane.js';
+import { RULED_TITLE_ROW } from './sheet-toolbar-slot.js';
 import { FileSwitcher, HeadRule, SidePanelHeadContext } from './side-panel-head.js';
 import { SIDE_PANEL_PANES, type SidePanelPane } from './side-panel-panes.js';
 
@@ -79,7 +81,10 @@ export function SidePanelTabBar({
         <div
           data-panel-head=""
           data-testid={isArtifactActive ? 'artifact-panel-head' : 'side-panel-head'}
-          className="flex h-12 flex-none items-center gap-1 border-b border-border pr-2 pl-3"
+          className={cn(
+            'flex flex-none items-center gap-1 pr-2 pl-3',
+            narrow ? 'h-12 border-b border-border' : RULED_TITLE_ROW,
+          )}
         >
           {toolbarSlot}
           {focusSwitcher}

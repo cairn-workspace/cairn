@@ -843,6 +843,17 @@ export function BoardSidebar({
   }, []);
   const navRef = useRef<HTMLElement | null>(null);
   useScrollFade(navRef);
+  const railOpenedGroupRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const opened = railOpenedGroupRef.current;
+    railOpenedGroupRef.current = null;
+    if (opened === null || groupsCollapsed.has(opened)) return;
+    navRef.current
+      ?.querySelector<HTMLElement>(
+        `[data-group="${CSS.escape(opened)}"] [data-slot="sidebar-project-row"]`,
+      )
+      ?.focus();
+  }, [groupsCollapsed]);
   // One row is current: the one whose content the sheet shows. A project the list does not know (the sheet says it was
   // not found) or one still loading leaves every row unselected; the Coordinator is current only on its own home.
   const coordinatorActive = selected === 'board' && projectParam === null;
@@ -1016,16 +1027,37 @@ export function BoardSidebar({
     layout.ungrouped.length > 0 || layout.groups.length > 0 || projectsState !== undefined;
   const sheetToolbarSlot = useSheetToolbarSlot();
 
+  // The toggle lives in the team row unfolded and in the sheet's title row folded, so folding or unfolding unmounts the
+  // button. When it had focus (clicked, Enter, Space or ⌘\ on it), focus follows it to its new place instead of falling
+  // to the page; focus that already went elsewhere stays there.
+  const toggleRef = useRef<HTMLButtonElement | null>(null);
+  const toggleFocusedRef = useRef(false);
+  const toggleHost = collapsed ? sheetToolbarSlot : null;
+  const shownToggleHostRef = useRef(toggleHost);
+  useLayoutEffect(() => {
+    if (shownToggleHostRef.current === toggleHost) return;
+    shownToggleHostRef.current = toggleHost;
+    const active = document.activeElement;
+    const dropped = active === null || active === document.body;
+    if (toggleFocusedRef.current && dropped) toggleRef.current?.focus();
+  }, [toggleHost]);
   const toggleLabel = collapsed ? t('展开侧边栏') : t('收起侧边栏');
   const sidebarToggle = (
     <SidebarTip label={toggleLabel} hint={<Kbd>⌘\</Kbd>} side="bottom">
       <Button
+        ref={toggleRef}
         type="button"
         variant="ghost"
         size="icon"
         data-testid="sidebar-toggle"
         aria-label={toggleLabel}
         aria-keyshortcuts="Meta+Backslash Control+Backslash"
+        onFocus={() => {
+          toggleFocusedRef.current = true;
+        }}
+        onBlur={() => {
+          toggleFocusedRef.current = false;
+        }}
         onClick={() => {
           if (collapsed) {
             triggerRailExpand();
@@ -1277,15 +1309,23 @@ export function BoardSidebar({
                 ? ungroupedSpaced
                 : !groupsCollapsed.has(previous.name) && previous.projects.length > 0;
             return (
-              <div key={group.name} className="flex flex-col">
+              <div key={group.name} data-group={group.name} className="flex flex-col">
                 <GroupHeaderItem
                   name={group.name}
                   expanded={expanded}
                   count={group.projects.length}
-                  waiting={null}
+                  waiting={group.projects.some((row) => waiting.has(row.id)) ? waitingLabel : null}
                   spaced={spaced}
                   rail={collapsed}
-                  onToggle={() => toggleGroup(group.name)}
+                  onToggle={() => {
+                    // Opened from the rail, the folder leaves the rail: keyboard focus moves on to the group's first
+                    // project instead of falling to the page.
+                    railOpenedGroupRef.current =
+                      collapsed && !expanded && navRef.current?.contains(document.activeElement)
+                        ? group.name
+                        : null;
+                    toggleGroup(group.name);
+                  }}
                   actions={actions}
                 />
                 <Disclosure open={expanded} contentClassName={cn(ROW_STACK, 'pt-0.5')}>
