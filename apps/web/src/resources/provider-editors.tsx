@@ -520,6 +520,12 @@ export function ProviderMoreActionsMenu({
       .finally(() => setSaving(false));
   };
 
+  const closeReplace = () => {
+    if (saving) return;
+    setReplacing(false);
+    setDraft('');
+  };
+
   return (
     <>
       <DropdownMenu>
@@ -566,20 +572,10 @@ export function ProviderMoreActionsMenu({
           title={t('更换凭据')}
           size="s"
           open={replacing}
-          onClose={() => {
-            setReplacing(false);
-            setDraft('');
-          }}
+          onClose={closeReplace}
           footer={
             <DialogFootRow>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setReplacing(false);
-                  setDraft('');
-                }}
-              >
+              <Button variant="ghost" size="sm" disabled={saving} onClick={closeReplace}>
                 {t('取消')}
               </Button>
               <Button
@@ -588,7 +584,7 @@ export function ProviderMoreActionsMenu({
                 disabled={draft.trim() === '' || saving}
                 onClick={submit}
               >
-                {t('保存')}
+                {saving ? t('保存中…') : t('保存')}
               </Button>
             </DialogFootRow>
           }
@@ -600,6 +596,7 @@ export function ProviderMoreActionsMenu({
             autoComplete="off"
             spellCheck={false}
             autoFocus
+            disabled={saving}
             className={cn(FORM_CONTROL_CLS, 'w-full')}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
