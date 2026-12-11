@@ -330,7 +330,7 @@ test.describe('fluid motion system', () => {
       }));
       expect(before.timing).toBe(MOTION_OUT_STRONG);
 
-      await page.getByRole('link', { name: /任务/ }).click();
+      await page.getByRole('link', { name: /详情/ }).click();
       await expect
         .poll(() => indicator.evaluate((el) => getComputedStyle(el).transform))
         .not.toBe(before.transform);

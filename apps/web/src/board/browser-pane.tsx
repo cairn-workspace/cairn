@@ -16,10 +16,8 @@ import { useLiveData } from '../api/provider.js';
 import { ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { isDesktopShell } from '../desktop-shell.js';
-import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
-import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import {
   type BrowserLiveStatus,
   BrowserLiveView,
@@ -36,8 +34,6 @@ const COMPUTERS_REFRESH_MS = 3_000;
 const TAKE_OVER_QUERY = '(min-width: 768px)';
 const BROWSER_PANE = 'browser';
 const TAKE_OVER_STATE = 'browserTakeOver';
-
-const SEEN_KEY = 'cairn.browser-entry-seen';
 
 const heldLeases = new Map<string, { leaseId: string; expiresAt: number }>();
 const leaseListeners = new Set<() => void>();
@@ -88,24 +84,6 @@ export function releaseBrowserPaneResources(
     }
   }
   if (changed) notifyLeaseListeners();
-}
-
-export function useBrowserDot(
-  stream: readonly ChiefStreamItem[],
-  browser: ComputerRecord | null,
-  open: boolean,
-): 'none' | 'new' | 'needs-you' {
-  const latest = stream.findLast((item) => item.kind === 'browser-entry');
-  const latestKey = latest?.kind === 'browser-entry' ? `${latest.id}:${latest.url}` : null;
-  const [seen, setSeen] = useState(() => safeLocalStorage()?.getItem(SEEN_KEY) ?? null);
-  useEffect(() => {
-    if (!open || latestKey === null || latestKey === seen) return;
-    safeSetItem(SEEN_KEY, latestKey);
-    setSeen(latestKey);
-  }, [open, latestKey, seen]);
-  if (browser === null) return 'none';
-  if (browser.handoffReason !== null && browser.controlHolder !== 'user') return 'needs-you';
-  return !open && latestKey !== null && latestKey !== seen ? 'new' : 'none';
 }
 
 export function useAgentBrowser(): ComputerRecord | null {
@@ -558,54 +536,5 @@ export function BrowserPane() {
         )}
       </div>
     </>
-  );
-}
-
-export function BrowserGlobeButton({
-  open,
-  onToggle,
-  round = false,
-  dot,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  round?: boolean;
-  dot: 'none' | 'new' | 'needs-you';
-}) {
-  const { t } = useI18n();
-  const label = dot === 'needs-you' ? t('浏览器，需要你登录') : t('Coordinator 的浏览器');
-  return (
-    <IconTooltip
-      label={label}
-      side="bottom"
-      trigger={
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-pressed={open}
-          data-testid="browser-toggle"
-          data-dot={dot}
-          onClick={onToggle}
-          className={cn(
-            'relative text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
-            round &&
-              'size-11.5 rounded-full bg-popover text-foreground shadow-(--e2) hover:bg-popover dark:hover:bg-popover aria-pressed:bg-(--hover-1) dark:aria-pressed:bg-(--hover-1)',
-          )}
-        />
-      }
-    >
-      <Globe aria-hidden="true" className={round ? 'size-5.5' : undefined} />
-      {dot !== 'none' && (
-        <span
-          aria-hidden="true"
-          data-slot={dot === 'needs-you' ? 'needs-you-dot' : 'browser-new-dot'}
-          className={cn(
-            'absolute size-1.75 rounded-full',
-            round ? 'top-2.5 right-2.5' : 'top-1 right-1',
-            dot === 'needs-you' ? 'bg-(--card-button)' : 'bg-running',
-          )}
-        />
-      )}
-    </IconTooltip>
   );
 }

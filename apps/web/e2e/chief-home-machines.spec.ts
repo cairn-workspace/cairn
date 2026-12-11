@@ -328,7 +328,9 @@ test('a runner coming online lights its mark up instead of switching it', async 
   expect(new Set(colors).size).toBeGreaterThan(2);
 });
 
-test('the narrow chip names the Coordinator runner and any offline runner', async ({ page }) => {
+test('on the phone the 电脑 tab names every runner and its state, opening on the Coordinator’s runner', async ({
+  page,
+}) => {
   await mockLive(
     page,
     {
@@ -349,7 +351,10 @@ test('the narrow chip names the Coordinator runner and any offline runner', asyn
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/app');
-  const chip = page.getByTestId('machines-button');
-  await expect(chip).toHaveAccessibleName('执行机 · tw-dev · 2 台离线（Ian’s Mac mini、mbp）');
-  await expect(chip.locator('[data-slot="fleet-badge"]')).toHaveAttribute('data-fleet', 'offline');
+  await page.getByRole('navigation', { name: '对话和面板分区' }).getByRole('link', { name: '电脑' }).click();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page).filter({ hasText: 'tw-dev' })).toHaveAttribute('aria-current', 'true');
+  await expect(rows(page).filter({ hasText: 'Ian’s Mac mini' })).toContainText('离线');
+  await expect(rows(page).filter({ hasText: 'mbp' })).toContainText('离线');
+  await expect(rows(page).filter({ hasText: 'tw-dev' })).not.toContainText('离线');
 });

@@ -1,10 +1,6 @@
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { coordinatorMachine, MachineChip } from '../src/board/machines-panel.js';
-import { TooltipProvider } from '../src/components/ui/tooltip.js';
+import { coordinatorMachine } from '../src/board/machines-panel.js';
 import type { MachineRow } from '../src/fixtures/records.js';
-import { I18nProvider } from '../src/i18n/provider.js';
 
 const machine = (overrides: Partial<MachineRow> & { id: string; name: string }): MachineRow => ({
   kind: 'remote',
@@ -32,20 +28,6 @@ describe('coordinatorMachine', () => {
 
     expect(coordinatorMachine([mini, otherOffline, linux])?.id).toBe('m-linux');
 
-    const html = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(TooltipProvider, {
-          children: createElement(MachineChip, {
-            machines: [mini, otherOffline, linux],
-            open: false,
-            onToggle: () => {},
-          }),
-        }),
-      }),
-    );
-    expect(html).toContain('执行机 · tw-dev · 2 台离线');
-    expect(html).not.toContain("Ian's Mac mini");
   });
 
   test('prefers an online default runner over another online local machine when chiefHost is unset', () => {

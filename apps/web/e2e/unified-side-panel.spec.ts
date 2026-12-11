@@ -264,7 +264,7 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await page.goto('/app');
     await expect(page.getByTestId('home-c')).toBeVisible();
     await page
-      .getByRole('navigation', { name: '对话、任务和成果' })
+      .getByRole('navigation', { name: '对话和面板分区' })
       .locator('a[href*="pane=tasks"]')
       .click();
     await expect(page.locator('aside.side-panel')).toBeVisible();

@@ -4,7 +4,7 @@ The computers panel (`board/machines-panel.tsx`) and the menu-bar tray page (`/t
 
 ## Entry
 
-The computers live in the drawer's `电脑` tab (`board/machines-panel.tsx` `ComputersTab`); the sidebar footer carries no computers link. On the phone the round laptop button in the narrow chrome opens the same tab and carries the fleet state as an 8px badge on its icon's corner (`board/fleet-status.ts`): `running` green when all listed runners are online, `destructive` when some are offline, a hollow ring when none are online — never a colour alone (L2): the tooltip and accessible name name any offline runner.
+The computers live in the drawer's `电脑` tab (`board/machines-panel.tsx` `ComputersTab`); the sidebar footer carries no computers link. On the phone `电脑` is a tab of the bottom bar (C13) and opens the same tab; each runner's row tells its state, as on the desktop.
 
 ## Panel
 

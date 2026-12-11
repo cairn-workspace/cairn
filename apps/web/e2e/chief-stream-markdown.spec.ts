@@ -522,9 +522,11 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
     const coordinator = page.getByTestId('home-c');
     await expect(coordinator.getByTestId('chief-msg').last().getByTestId('typing-dots')).toBeVisible();
     await expect(coordinator.getByText('ls -la')).toHaveCount(0);
-    // The status mark lives in the phone header since the 3-column port (bdbb65f0f).
+    // The channel glyph in the header carries the running state, the same at every width.
+    const glyph = page.getByTestId('channel-glyph').locator('[data-chief-mark]');
+    await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'run');
+    await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
     await expect(coordinator.getByText('ls -la')).toHaveCount(0);
   });
 

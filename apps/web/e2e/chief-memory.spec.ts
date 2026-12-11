@@ -227,21 +227,19 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
 
 const memoryPanel = (page: Page) => page.getByTestId('memory-side-panel');
 
-/** Team memory lives in the drawer: 高级 → 记忆 (the phone opens the drawer from the 任务 tab). */
+/** Team memory lives in the drawer: 高级 → 记忆 (on the phone 高级 is a tab of the bottom bar). */
 async function openMemoryPanel(page: Page) {
   const drawer = page.locator('aside.side-panel');
-  if ((await drawer.count()) === 0) {
-    const narrow = (page.viewportSize()?.width ?? 1440) < 640;
-    if (narrow) {
-      await page
-        .getByRole('navigation', { name: '对话、任务和成果' })
-        .getByRole('link', { name: /任务/ })
-        .click();
-    } else {
-      await page.getByTestId('drawer-toggle').click();
-    }
+  const narrow = (page.viewportSize()?.width ?? 1440) < 640;
+  if (narrow) {
+    await page
+      .getByRole('navigation', { name: '对话和面板分区' })
+      .getByRole('link', { name: '高级' })
+      .click();
+  } else {
+    if ((await drawer.count()) === 0) await page.getByTestId('drawer-toggle').click();
+    await drawer.getByTestId('drawer-tab-advanced').click();
   }
-  await drawer.getByTestId('drawer-tab-advanced').click();
   await drawer.getByTestId('advanced-row-memory').click();
   await expect(memoryPanel(page)).toBeVisible();
 }

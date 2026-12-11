@@ -107,7 +107,7 @@ function makeMockWindow({ persistAfterMs, onEvent = () => {} }) {
         if (testId === 'run-trace-link') {
           onEvent('trace-opened');
           href = 'http://127.0.0.1:4321/app?trace=1&run=turn-1';
-        } else if (testId === 'chief-status-mark-button') {
+        } else if (testId === 'trace-toggle') {
           onEvent('trace-opened');
           href = 'http://127.0.0.1:4321/app?trace=1';
         }

@@ -182,7 +182,7 @@ export function RoutingGraph({
                         {node.name}
                       </span>
                       {node.broken === true ? (
-                        <span className="ml-auto flex-none text-caption max-sm:hidden">
+                        <span className="ml-auto flex-none text-caption max-sm:sr-only">
                           {t('不可用')}
                         </span>
                       ) : (
@@ -229,7 +229,7 @@ export function RoutingGraph({
             )}
             <span className="min-w-0 truncate">{target.name}</span>
             {target.unavailable === true && (
-              <span className="ml-auto flex-none text-caption max-sm:hidden">{t('不可用')}</span>
+              <span className="ml-auto flex-none text-caption max-sm:sr-only">{t('不可用')}</span>
             )}
             {target.RuntimeMark != null && (
               <IconTooltip

@@ -9,7 +9,8 @@ import { NARROW_FLOAT_CLS, NARROW_ICON_CLS } from './phone-tabs.js';
 
 const KEYBOARD_MIN_PX = 150;
 
-const FLOAT_BUTTON_CLS = `${NARROW_FLOAT_CLS} absolute top-3 size-11.5 rounded-full text-foreground hover:bg-popover dark:hover:bg-popover`;
+// A round control floating over the phone page, 46px (C13).
+export const NARROW_ROUND_BTN = `${NARROW_FLOAT_CLS} size-11.5 rounded-full text-foreground hover:bg-popover dark:hover:bg-popover`;
 
 function editableFocused(): boolean {
   const node = document.activeElement;
@@ -56,12 +57,15 @@ export function useNarrowChrome(): boolean {
   return keyboardOpen;
 }
 
+// The phone's top row (C13): the menu that opens the sidebar drawer, the channel's glyph and name as in the desktop
+// header, and at the right whatever the desktop header shows besides its drawer toggle (the trace button while the run log
+// has problems).
 export function NarrowTopControls({
-  mark,
-  channelLabel = null,
+  identity,
+  trailing,
 }: {
-  mark: ReactNode;
-  channelLabel?: string | null;
+  identity: ReactNode;
+  trailing: ReactNode;
 }) {
   const { t } = useI18n();
   const drawerOpen = useDrawerOpen();
@@ -81,21 +85,21 @@ export function NarrowTopControls({
               data-testid="narrow-menu"
               aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
-              className={cn(FLOAT_BUTTON_CLS, 'left-4')}
+              className={cn(NARROW_ROUND_BTN, 'absolute top-3 left-4')}
             />
           }
         >
           <TextAlignStart aria-hidden className={NARROW_ICON_CLS} strokeWidth={1.75} />
         </IconTooltip>
-        {channelLabel !== null && channelLabel !== '' && (
-          <span
-            data-testid="channel-identity"
-            className="pointer-events-none absolute top-4.5 left-18 max-w-28 truncate rounded-full bg-popover/90 px-2.5 py-0.5 text-caption font-medium text-content-secondary shadow-(--e1)"
+        <div className="absolute top-3 right-18.5 left-18.5 flex h-11.5 items-center">
+          <div
+            data-slot="narrow-identity"
+            className="flex h-8 min-w-0 items-center gap-1.5 rounded-full bg-popover/90 px-3 shadow-(--e1)"
           >
-            {channelLabel}
-          </span>
-        )}
-        <div className="absolute inset-x-0 top-1">{mark}</div>
+            {identity}
+          </div>
+        </div>
+        <div className="absolute top-3 right-4 flex">{trailing}</div>
       </div>
     </div>
   );

@@ -2,13 +2,13 @@ import { expect, type Page, test } from '@playwright/test';
 
 const HOME = '/app?scenario=home-c';
 
-const tabs = (page: Page) => page.getByRole('navigation', { name: '对话、任务和成果' });
+const tabs = (page: Page) => page.getByRole('navigation', { name: '对话和面板分区' });
 const panel = (page: Page) => page.getByRole('complementary', { name: '任务' });
 
 test.describe('at phone width', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('Chat and Tasks are bottom tabs, and the top bar drops the duplicate Tasks toggle', async ({
+  test('Chat and Details are bottom tabs, and the top bar drops the duplicate drawer toggle', async ({
     page,
   }) => {
     await page.goto(HOME);
@@ -16,7 +16,7 @@ test.describe('at phone width', () => {
     await expect(page.getByTestId('home-c-pane-buttons')).toHaveCount(0);
     await expect(page.getByTestId('drawer-toggle')).toHaveCount(0);
     const chat = tabs(page).getByRole('link', { name: '对话' });
-    const tasks = tabs(page).getByRole('link', { name: /任务/ });
+    const tasks = tabs(page).getByRole('link', { name: /详情/ });
     await expect(chat).toHaveAttribute('aria-current', 'page');
     await expect(tabs(page).getByTestId('tasks-badge')).toHaveText('3');
     await tasks.click();

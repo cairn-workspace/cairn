@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { attentionTitle, routeTitleLabel } from '../src/board/attention-title.js';
-import { channelIdentityLabel, setSidebarRailed, useSidebarRailed } from '../src/board/sidebar-state.js';
 
 const IDENTITY_DICT: Record<string, string> = {
   设置: 'Settings',
@@ -13,54 +12,7 @@ const IDENTITY_DICT: Record<string, string> = {
 
 const enT = (key: string) => IDENTITY_DICT[key] ?? key;
 
-describe('UI-11 collapsed/mobile channel identity and route titles', () => {
-  test('shows channel identity only when desktop sidebar is collapsed or mobile project channel is open', () => {
-    expect(typeof useSidebarRailed).toBe('function');
-    setSidebarRailed(true);
-
-    expect(
-      channelIdentityLabel({
-        narrow: false,
-        sidebarRailed: true,
-        projectName: 'cairn',
-        coordinatorLabel: 'Coordinator',
-      }),
-    ).toBe('cairn');
-    expect(
-      channelIdentityLabel({
-        narrow: false,
-        sidebarRailed: true,
-        projectName: null,
-        coordinatorLabel: 'Coordinator',
-      }),
-    ).toBe('Coordinator');
-    expect(
-      channelIdentityLabel({
-        narrow: false,
-        sidebarRailed: false,
-        projectName: 'cairn',
-        coordinatorLabel: 'Coordinator',
-      }),
-    ).toBeNull();
-    expect(
-      channelIdentityLabel({
-        narrow: true,
-        sidebarRailed: false,
-        projectName: 'cairn',
-        coordinatorLabel: 'Coordinator',
-      }),
-    ).toBe('cairn');
-    expect(
-      channelIdentityLabel({
-        narrow: true,
-        sidebarRailed: false,
-        projectName: null,
-        coordinatorLabel: 'Coordinator',
-      }),
-    ).toBeNull();
-    setSidebarRailed(false);
-  });
-
+describe('UI-11 channel identity and route titles', () => {
   test('formats per-route document titles while preserving Coordinator home attention count', () => {
     expect(attentionTitle(0, null)).toBe('Cairn');
     expect(attentionTitle(3, null)).toBe('(3) Cairn');
@@ -76,7 +28,6 @@ describe('UI-11 collapsed/mobile channel identity and route titles', () => {
     expect(routeTitleLabel('/app/project/p1/settings', '', null, enT)).toBe('Project settings');
 
     const homeSrc = readFileSync(resolve(import.meta.dirname, '../src/board/home-c.tsx'), 'utf8');
-    expect(homeSrc).toContain('useSidebarRailed');
     expect(homeSrc).toContain('channel-identity');
     expect(homeSrc).toContain('CoordinatorGlyph');
   });

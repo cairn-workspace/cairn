@@ -5,7 +5,6 @@ import {
   ChevronRight,
   MessageSquareWarning,
   PanelRight,
-  Plus,
   ScrollText,
 } from 'lucide-react';
 import {
@@ -30,7 +29,6 @@ import {
   useMentionGroups,
 } from '../chief/chief-conversation.js';
 import {
-  ChiefStatusMark,
   CoordinatorGlyph,
   setCoordinatorIcon,
   useCoordinatorIcon,
@@ -105,23 +103,28 @@ import {
   artifactTargetOf,
   withArtifact,
 } from './artifact/artifact-route.js';
-import { BrowserGlobeButton, useAgentBrowser, useBrowserDot } from './browser-pane.js';
+import { useAgentBrowser } from './browser-pane.js';
 import { DrawerHead } from './drawer-head.js';
 import { DRAWER_ROW, DRAWER_TAB, ROW_STACK } from './drawer-rows.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
-import { ComputersTab, MachineChip } from './machines-panel.js';
+import { ComputersTab } from './machines-panel.js';
 import {
   MAX_MESSAGE_JUMP_PAGES,
   MESSAGE_PARAM,
   messageJumpStep,
   questionHitHref,
 } from './message-jump.js';
-import { mobileNewProjectHref, shouldShowMobileEmptyNewProject } from './mobile-shell-model.js';
-import { NarrowTopControls, useNarrowChrome } from './narrow-chrome.js';
+import { NARROW_ROUND_BTN, NarrowTopControls, useNarrowChrome } from './narrow-chrome.js';
 import { composeRequest } from './open-composer.js';
 import { OpenTaskContext } from './open-task-context.js';
-import { PhoneTabs } from './phone-tabs.js';
+import {
+  DRAWER_SECTION_PANE,
+  type DrawerSection,
+  drawerSectionOf,
+  NARROW_ICON_CLS,
+  PhoneTabs,
+} from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
 import { ProjectIconPicker } from './project-icon-picker.js';
 import { SetupPrompt, useSetupStep } from './setup-prompt.js';
@@ -133,7 +136,6 @@ import {
 } from './side-panel-panes.js';
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import { SidePanelTabBar } from './side-panel-tab-bar.js';
-import { channelIdentityLabel, useSidebarRailed } from './sidebar-state.js';
 import { OpenedTaskDrawer } from './task-stream-view.js';
 import { TasksPanel } from './tasks-panel.js';
 import { TasksScheduleList } from './tasks-schedule-list.js';
@@ -679,16 +681,6 @@ export function HomeC({
     },
     [convKey, lifecycleCtx, location.state, navigateToPanelState],
   );
-  const showPane = useCallback(
-    (next: WorkPane | null, state: unknown = location.state) => {
-      if (next === null) collapsePanel();
-      else openSidePane(next, state);
-    },
-    [collapsePanel, openSidePane, location.state],
-  );
-  const togglePane = (next: WorkPane) => {
-    showPane(activePane === next && sidePanelVisible && paneShown ? null : next);
-  };
   const openTaskView = useCallback(
     (id: string | null) => {
       if (id !== null && (activePane !== 'tasks' || !sidePanelVisible)) {
@@ -789,7 +781,6 @@ export function HomeC({
           ),
     [chiefData.stream, archived, channelGreeting, surface.chiefFresh, surface.onRetryGreeting],
   );
-  const browserDot = useBrowserDot(stream, agentBrowser, pane === 'browser');
   const [only, ...rest] = stream;
   const fallbackOnly =
     only !== undefined && rest.length === 0 && !(chiefData.stream ?? []).includes(only);
@@ -918,24 +909,6 @@ export function HomeC({
     next.set('trace', '1');
     navigate({ pathname: '/app', search: `?${next.toString()}` });
   };
-  const heading = <h1 className="sr-only">{projectName ?? t('Coordinator')}</h1>;
-  const sidebarRailed = useSidebarRailed();
-  const desktopChannelIdentity = channelIdentityLabel({
-    narrow: false,
-    sidebarRailed,
-    projectName,
-    coordinatorLabel: t('Coordinator'),
-  });
-  const browserOpen = pane === 'browser' && paneShown;
-  const browserGlobe = (round: boolean) =>
-    agentBrowser !== null && (
-      <BrowserGlobeButton
-        round={round}
-        open={browserOpen}
-        dot={browserDot}
-        onToggle={() => togglePane('browser')}
-      />
-    );
   const coordinatorIcon = useCoordinatorIcon();
   const activeLiveProject =
     projectId === null
@@ -994,19 +967,17 @@ export function HomeC({
   // Below the docked width an artifact takes the sheet in turns with the chat; on the chat's turn its Chat/Files bar is
   // the sheet's top row, so the folded sidebar's toolbar goes there and not to the title row under it.
   const artifactChatBarShown = !wide && activePane === 'artifact' && artifactFocus === 'chat';
-  // Rex's pane header: the thread's glyph and title on the corner line at the top left, icon buttons at the right, on
-  // the sheet itself (no band, no rule under it).
-  const paneButtons = narrow ? (
-    heading
-  ) : (
-    <header
-      data-testid="home-c-pane-buttons"
-      className="relative z-20 flex h-8.5 flex-none items-center gap-1.5 pr-1 pl-3"
-    >
-      <SheetToolbarSlot active={!layout.chatInert && !artifactChatBarShown} />
-      <span aria-hidden className="grid size-3.5 flex-none place-items-center text-foreground">
+  // The channel's glyph and name, one node for the desktop header and the phone's top row (C13). The glyph carries the
+  // Coordinator's state; in the conversation a failed turn reads idle, its marker in the chat being the one notice.
+  const channelIdentity = (
+    <>
+      <span
+        aria-hidden
+        data-testid="channel-glyph"
+        className="grid size-3.5 flex-none place-items-center text-foreground"
+      >
         {projectId === null ? (
-          <CoordinatorGlyph className="size-3.5 text-foreground" />
+          <CoordinatorGlyph inChat className="size-3.5 text-foreground" />
         ) : (
           <ProjectGlyph
             icon={activeProjectIcon}
@@ -1019,34 +990,53 @@ export function HomeC({
         data-testid="channel-identity"
         className="m-0 min-w-0 truncate text-ui leading-5 font-medium text-foreground"
       >
-        {desktopChannelIdentity ?? activeIdentityName}
+        {activeIdentityName}
       </h1>
-      <div className="ml-auto flex flex-none items-center">
-        {traceProblems > 0 && (
-          <IconTooltip
-            label={t('运行记录，{n} 条异常', { n: traceProblems })}
-            side="bottom"
-            trigger={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-testid="trace-toggle"
-                aria-label={t('运行记录')}
-                aria-pressed={tracing}
-                onPointerEnter={prefetchRunTraceRoute}
-                onFocus={prefetchRunTraceRoute}
-                onClick={() => (tracing ? trace.close() : openTrace())}
-                className={PANE_ICON_BTN}
-              />
-            }
-          >
-            <ScrollText aria-hidden="true" {...TOOLBAR_GLYPH_FRAMED} />
-            <span data-testid="trace-badge" className="sr-only">
-              {traceProblems}
-            </span>
-          </IconTooltip>
+    </>
+  );
+  // The trace button shows only while the run log has problems, the same on every screen; it carries the count for
+  // screen readers.
+  const traceButton = (round: boolean) =>
+    traceProblems > 0 && (
+      <IconTooltip
+        label={t('运行记录，{n} 条异常', { n: traceProblems })}
+        side="bottom"
+        trigger={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            data-testid="trace-toggle"
+            aria-label={t('运行记录')}
+            aria-pressed={tracing}
+            onPointerEnter={prefetchRunTraceRoute}
+            onFocus={prefetchRunTraceRoute}
+            onClick={() => (tracing ? trace.close() : openTrace())}
+            className={round ? NARROW_ROUND_BTN : PANE_ICON_BTN}
+          />
+        }
+      >
+        {round ? (
+          <ScrollText aria-hidden="true" className={NARROW_ICON_CLS} strokeWidth={1.75} />
+        ) : (
+          <ScrollText aria-hidden="true" {...TOOLBAR_GLYPH_FRAMED} />
         )}
+        <span data-testid="trace-badge" className="sr-only">
+          {traceProblems}
+        </span>
+      </IconTooltip>
+    );
+  // Rex's pane header: the thread's glyph and title on the corner line at the top left, icon buttons at the right, on
+  // the sheet itself (no band, no rule under it). Below 640px the phone's top row carries the same pieces.
+  const paneButtons = narrow ? null : (
+    <header
+      data-testid="home-c-pane-buttons"
+      className="relative z-20 flex h-8.5 flex-none items-center gap-1.5 pr-1 pl-3"
+    >
+      <SheetToolbarSlot active={!layout.chatInert && !artifactChatBarShown} />
+      {channelIdentity}
+      <div className="ml-auto flex flex-none items-center">
+        {traceButton(false)}
         <IconTooltip
           label={drawerOpen ? t('收起面板') : t('展开面板')}
           side="bottom"
@@ -1070,35 +1060,13 @@ export function HomeC({
 
   const phoneChrome = narrow && (
     <NarrowChrome
-      mark={
-        loaded ? (
-          <ChiefStatusMark
-            chief={{ ...chiefData, stream }}
-            large
-            className=""
-            onTrace={openTrace}
-          />
-        ) : null
-      }
-      channelLabel={channelIdentityLabel({
-        narrow: true,
-        sidebarRailed,
-        projectName,
-        coordinatorLabel: t('Coordinator'),
-      })}
+      identity={channelIdentity}
+      trailing={traceButton(true)}
       pane={pane}
       badge={badge}
-      computers={
-        <div className="flex items-center gap-3">
-          {browserGlobe(true)}
-          <MachineChip
-            round
-            machines={computers}
-            open={pane === 'machines'}
-            onToggle={() => togglePane('machines')}
-          />
-        </div>
-      }
+      onSection={(section) => {
+        if (section !== null) resetDrawerSection(section);
+      }}
     />
   );
 
@@ -1159,12 +1127,8 @@ export function HomeC({
     drawerModelControl === null ||
     needsModelSource(drawerModelControl, modelCatalog.options, modelCatalog.ready);
 
-  const drawerSection: 'tasks' | 'computer' | 'advanced' =
-    activePane === 'machines' || activePane === 'browser'
-      ? 'computer'
-      : activePane === 'memory' || activePane === 'made' || activePane === 'trace'
-        ? 'advanced'
-        : 'tasks';
+  const drawerSection: DrawerSection =
+    (activePane === null ? null : drawerSectionOf(activePane)) ?? 'tasks';
 
   const [tabSwapped, setTabSwapped] = useState(false);
   useEffect(() => {
@@ -1181,11 +1145,15 @@ export function HomeC({
     }
   }, [projectId, searchParams]);
 
-  const selectDrawerSection = (section: 'tasks' | 'computer' | 'advanced') => {
-    if (section !== drawerSection) setTabSwapped(true);
+  // Choosing a section shows its first page (高级 its overview), from the drawer's tabs or the phone's bottom bar.
+  const resetDrawerSection = (section: DrawerSection) => {
+    if (sidePanelVisible && section !== drawerSection) setTabSwapped(true);
     setAdvancedNavMotion(null);
     setAdvancedExtraPage(null);
-    const nextPane = section === 'tasks' ? 'tasks' : section === 'computer' ? 'machines' : 'memory';
+  };
+  const selectDrawerSection = (section: DrawerSection) => {
+    resetDrawerSection(section);
+    const nextPane = DRAWER_SECTION_PANE[section];
     if (
       searchParams.has('memories') ||
       searchParams.has('memoryId') ||
@@ -1848,45 +1816,48 @@ export function HomeC({
           >
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               {/* Rex's pane header on the drawer sheet: the section tabs on the corner line at the top left (the
-                  selected one is the selection capsule; no track, no underline), close at the top right. */}
-              <DrawerHead
-                toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
-                onClose={collapsePanel}
-              >
-                <div
-                  role="tablist"
-                  aria-label={t('面板分区')}
-                  className="flex min-w-0 items-center gap-0.5"
+                  selected one is the selection capsule; no track, no underline), close at the top right. Below 640px
+                  the bottom bar is this row (C13), so the panel draws none. */}
+              {!narrow && (
+                <DrawerHead
+                  toolbarSlot={<SheetToolbarSlot active={layout.fullWidth} />}
+                  onClose={collapsePanel}
                 >
-                  {(
-                    [
-                      { value: 'tasks', label: t('详情'), testId: 'drawer-tab-tasks' },
-                      { value: 'computer', label: t('电脑'), testId: 'drawer-tab-computer' },
-                      { value: 'advanced', label: t('高级'), testId: 'drawer-tab-advanced' },
-                    ] as const
-                  ).map((item) => {
-                    const selected = drawerSection === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        data-testid={item.testId}
-                        onClick={() => selectDrawerSection(item.value)}
-                        className={cn(
-                          DRAWER_TAB,
-                          selected
-                            ? 'bg-(--select-fill) text-foreground shadow-(--select-edge)'
-                            : 'bg-transparent text-content-secondary hover:text-foreground',
-                        )}
-                      >
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </DrawerHead>
+                  <div
+                    role="tablist"
+                    aria-label={t('面板分区')}
+                    className="flex min-w-0 items-center gap-0.5"
+                  >
+                    {(
+                      [
+                        { value: 'tasks', label: t('详情'), testId: 'drawer-tab-tasks' },
+                        { value: 'computer', label: t('电脑'), testId: 'drawer-tab-computer' },
+                        { value: 'advanced', label: t('高级'), testId: 'drawer-tab-advanced' },
+                      ] as const
+                    ).map((item) => {
+                      const selected = drawerSection === item.value;
+                      return (
+                        <button
+                          key={item.value}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          data-testid={item.testId}
+                          onClick={() => selectDrawerSection(item.value)}
+                          className={cn(
+                            DRAWER_TAB,
+                            selected
+                              ? 'bg-(--select-fill) text-foreground shadow-(--select-edge)'
+                              : 'bg-transparent text-content-secondary hover:text-foreground',
+                          )}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </DrawerHead>
+              )}
 
               <div
                 data-testid="side-panel-scroll"
@@ -2016,29 +1987,6 @@ export function HomeC({
         >
           {artifactChatBar}
           {paneButtons}
-          {shouldShowMobileEmptyNewProject({
-            narrow,
-            fallbackOnly,
-            setupEmpty,
-            projectId,
-            archived: archived !== null,
-            shownProjectsCount: shownProjects.length,
-          }) && (
-            <div
-              data-testid="mobile-empty-new-project"
-              className="pointer-events-none absolute inset-x-0 top-22 z-10 flex justify-center px-5"
-            >
-              <Button
-                type="button"
-                variant="secondary"
-                className="pointer-events-auto min-h-11 gap-2 rounded-full bg-popover px-4 text-ui text-foreground shadow-(--e1)"
-                onClick={() => navigate(mobileNewProjectHref(location.search))}
-              >
-                <Plus aria-hidden className="size-4" strokeWidth={1.75} />
-                {t('新建项目')}
-              </Button>
-            </div>
-          )}
           {banner != null && (
             <div
               data-home-banner=""
@@ -2119,23 +2067,23 @@ export function HomeC({
 }
 
 function NarrowChrome({
-  mark,
-  channelLabel,
+  identity,
+  trailing,
   pane,
   badge,
-  computers,
+  onSection,
 }: {
-  mark: ReactNode;
-  channelLabel?: string | null;
+  identity: ReactNode;
+  trailing: ReactNode;
   pane: WorkPane | null;
   badge: number;
-  computers: ReactNode;
+  onSection: (section: DrawerSection | null) => void;
 }) {
   const keyboardOpen = useNarrowChrome();
   return (
     <>
-      <NarrowTopControls mark={mark} channelLabel={channelLabel} />
-      {!keyboardOpen && <PhoneTabs pane={pane} badge={badge} computers={computers} />}
+      <NarrowTopControls identity={identity} trailing={trailing} />
+      {!keyboardOpen && <PhoneTabs pane={pane} badge={badge} onSection={onSection} />}
     </>
   );
 }

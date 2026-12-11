@@ -1,6 +1,6 @@
 import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { Laptop, Maximize2, Minimize2 } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../api/auth.js';
@@ -24,7 +24,6 @@ import { settingsHref } from '../settings/settings-href.js';
 import { BrowserPane, useAgentBrowser } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
 import { DRAWER_ROW, DRAWER_ROW_CURRENT, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
-import { fleetStatus, fleetStatusLine } from './fleet-status.js';
 import { desktopControlOnline } from './machine-capabilities.js';
 import { machineScreenComputer } from './machine-screen-target.js';
 import { joinMeta, relativeTime } from './rel-time.js';
@@ -41,68 +40,6 @@ export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow 
       : (pool.find((machine) => machine.isDefault === true) ??
         pool.find((machine) => machine.chiefHost === true));
   return preferred ?? pool.find((machine) => machine.kind === 'local') ?? pool[0] ?? null;
-}
-
-export function MachineChip({
-  machines,
-  open,
-  onToggle,
-  round = false,
-}: {
-  machines: readonly MachineRow[];
-  open: boolean;
-  onToggle: () => void;
-  round?: boolean;
-}) {
-  const { t } = useI18n();
-  const host = coordinatorMachine(machines);
-  const fleet = fleetStatus(machines);
-  const label = joinMeta([
-    t('执行机'),
-    host === null ? null : machineDisplayName(host),
-    fleetStatusLine(fleet, t),
-  ]);
-  return (
-    <IconTooltip
-      label={label}
-      side="bottom"
-      trigger={
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-pressed={open}
-          onClick={onToggle}
-          data-testid="machines-button"
-          className={cn(
-            'relative text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
-            round &&
-              'size-11.5 rounded-full bg-popover text-foreground shadow-(--e2) hover:bg-popover dark:hover:bg-popover aria-pressed:bg-(--hover-1) dark:aria-pressed:bg-(--hover-1)',
-          )}
-        />
-      }
-    >
-      <Laptop aria-hidden="true" className={round ? 'size-5.5' : undefined} />
-      {fleet.online + fleet.offline > 0 && (
-        <span
-          aria-hidden="true"
-          data-slot="fleet-badge"
-          data-fleet={fleet.offline > 0 ? 'offline' : 'online'}
-          className={cn(
-            'absolute size-2 rounded-full ring-2',
-            round ? 'right-2.5 bottom-3 ring-popover' : 'right-1 bottom-1.5 ring-background',
-            fleet.online === 0
-              ? cn(
-                  'rounded-full border bg-background',
-                  fleet.offline > 0 ? 'border-destructive' : 'border-content-secondary',
-                )
-              : fleet.offline > 0
-                ? 'bg-destructive'
-                : 'bg-running',
-          )}
-        />
-      )}
-    </IconTooltip>
-  );
 }
 
 const RENAME_FORM = 'machine-rename-form';

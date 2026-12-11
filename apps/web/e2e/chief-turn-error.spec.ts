@@ -347,9 +347,11 @@ test('a turn that failed shows only its marker: no thinking and no second failur
   await expect(stream).not.toContainText('先查 #5393');
   await expect(stream).not.toContainText('逐条核对');
   await expect(page.getByText('出错了', { exact: true })).toHaveCount(0);
-  // The status mark lives in the phone header since the 3-column port (bdbb65f0f); it must read idle there.
+  // The channel glyph in the header reads idle at every width: the failed turn's marker is the only failure notice.
+  const glyph = page.getByTestId('channel-glyph').locator('[data-chief-mark]');
+  await expect(glyph).toHaveAttribute('data-chief-mark', 'idle');
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'idle');
+  await expect(glyph).toHaveAttribute('data-chief-mark', 'idle');
 });
 
 test('expanding a row in the history keeps it where it was and opens below it', async ({ page }) => {

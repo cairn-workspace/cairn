@@ -18,9 +18,11 @@ test('the working row is just the typing dots, named for screen readers, and off
   await expect(stream.getByRole('button', { name: 'View steps' })).toHaveCount(0);
   await expect(stream.getByTestId('chief-live-notice')).toHaveCount(0);
   await expect(stream.getByTestId('chief-turn-tools')).toHaveCount(0);
-  // The status mark lives in the phone header since the 3-column port (bdbb65f0f).
+  // The channel glyph in the header carries the running state, the same at every width.
+  const glyph = page.getByTestId('channel-glyph').locator('[data-chief-mark]');
+  await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByTestId('chief-status-mark')).toHaveAttribute('data-state', 'run');
+  await expect(glyph).toHaveAttribute('data-chief-mark', 'run');
 });
 
 test('a running task word carries the spinner ring, with the state in the accessible name only', async ({

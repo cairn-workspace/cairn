@@ -1,8 +1,6 @@
 import { pairingLink } from '@cairn/shared';
 import { ArrowDown, Copy, Download, Settings, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import { StatusMarkFloat } from '../chief/chief-status-mark.js';
-import { STATUS_MARK_IDS, STATUS_MARK_LABELS } from '../chief/status-mark.js';
 import { ClaudeMark, GeminiMark, PiMark } from '../components/brand-marks.js';
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
 import { JumpToLatestButton } from '../components/chat/jump-to-latest.js';
@@ -270,20 +268,6 @@ export function StreamSection() {
             <TraceGroup steps={FINISHED_STEPS} />
           </div>
         </Cell>
-      </Specimen>
-      <Specimen
-        id="status-mark"
-        title="Status mark"
-        note="One brush line written straight on the page at the top of the Coordinator conversation, no disc; the old line erases along its path, the new one draws in; the label under it stays while it is not idle"
-        code={`<ChiefStatusMark chief={chiefData} />`}
-      >
-        {STATUS_MARK_IDS.map((id) => (
-          <Cell key={id} label={id}>
-            <div className="w-36 pb-1">
-              <StatusMarkFloat view={{ id, label: STATUS_MARK_LABELS[id], announce: false }} />
-            </div>
-          </Cell>
-        ))}
       </Specimen>
       <Specimen
         id="agent-transcript"

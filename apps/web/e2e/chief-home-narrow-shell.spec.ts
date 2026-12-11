@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 const HOME = '/app?scenario=home-c';
 
-const tabs = (page: Page) => page.getByRole('navigation', { name: '对话、任务和成果' });
+const tabs = (page: Page) => page.getByRole('navigation', { name: '对话和面板分区' });
 const tab = (page: Page, name: RegExp) => tabs(page).getByRole('link', { name });
 // Rex's dark accent (`--primary` #1c63c7): the badge follows the accent token.
 const BADGE_BLUE = 'rgb(28, 99, 199)';
@@ -22,25 +22,26 @@ for (const viewport of [
   test.describe(`narrow shell at ${viewport.width}`, () => {
     test.use({ viewport });
 
-    test('C13: floating top controls replace the header bar', async ({ page }) => {
+    test('C13: the top floats the menu and the channel name as on desktop, with no status mark of its own', async ({
+      page,
+    }) => {
       await page.goto(HOME);
       await expect(page.getByTestId('home-c-pane-buttons')).toHaveCount(0);
       const menu = await box(page, 'narrow-menu');
       expect(menu.width).toBe(46);
       expect(menu.height).toBe(46);
       expect(menu.x).toBe(16);
-      const mark = page.locator('[data-slot="narrow-top"] [data-slot="status-mark-glyph"]');
-      const markBox = await mark.boundingBox();
-      expect(markBox!.width).toBe(62);
-      expect(Math.abs(markBox!.x + markBox!.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
       expect(menu.y).toBe(12);
+      await expect(top(page).getByRole('heading', { level: 1 })).toHaveText('Coordinator');
+      await expect(top(page).getByTestId('channel-glyph').locator('[data-chief-mark]')).toHaveCount(1);
+      await expect(page.getByTestId('chief-status-mark')).toHaveCount(0);
+      const name = await box(page, 'channel-identity');
+      expect(name.x).toBeGreaterThan(menu.x + menu.width);
+      expect(Math.abs(name.y + name.height / 2 - (menu.y + menu.height / 2))).toBeLessThanOrEqual(1);
       await expect(page.getByTestId('drawer-toggle')).toHaveCount(0);
-      const shadow = (testId: string) =>
-        page.getByTestId(testId).first().evaluate((node) => getComputedStyle(node).boxShadow);
-      expect(await shadow('machines-button')).toBe(await shadow('narrow-menu'));
-      expect(
-        await tabs(page).evaluate((node) => getComputedStyle(node).boxShadow),
-      ).toBe(await shadow('narrow-menu'));
+      expect(await tabs(page).evaluate((node) => getComputedStyle(node).boxShadow)).toBe(
+        await page.getByTestId('narrow-menu').evaluate((node) => getComputedStyle(node).boxShadow),
+      );
       await expect(tabs(page).getByTestId('tasks-badge')).toHaveText('3');
       expect(await overflow(page)).toBe(0);
     });
@@ -56,55 +57,37 @@ for (const viewport of [
       expect(size!.height).toBe(18);
     });
 
-    test('the top bar omits duplicate tasks button, avatar, and account button', async ({
+    test('the top bar holds only the menu while nothing went wrong: no tasks, computer, browser or account button', async ({
       page,
     }) => {
       await page.goto(HOME);
       await expect(page.getByTestId('drawer-toggle')).toHaveCount(0);
-      await expect(top(page).getByRole('button')).toHaveCount(2);
-      await expect(top(page).getByRole('button', { name: 'Coordinator 运行记录' })).toHaveCount(1);
-      await expect(top(page).getByRole('button', { name: '账号' })).toHaveCount(0);
+      await expect(top(page).getByRole('button')).toHaveCount(1);
+      await expect(top(page).getByRole('button', { name: '展开侧边栏' })).toHaveCount(1);
       await expect(top(page).locator('img')).toHaveCount(0);
+      await expect(page.locator('[data-slot="phone-bar"]').getByRole('button')).toHaveCount(0);
     });
 
-    test('the status mark is bare ink with no disc, carrying its state in its name, with no label chip', async ({
+    test('the tab bar is the desktop drawer’s sections and keeps the URL of the desktop pane', async ({
       page,
     }) => {
       await page.goto(HOME);
-      const mark = top(page).getByTestId('chief-status-mark');
-      await expect(mark).toHaveAttribute('data-state', 'ask');
-      await expect(page.getByTestId('chief-status-pill')).toHaveCount(0);
-      await expect(mark.getByRole('button', { name: 'Coordinator 运行记录' })).toHaveAccessibleDescription(
-        '等你确认',
-      );
-      const glyph = mark.locator('[data-slot="status-mark-glyph"]');
-      await expect(glyph).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      await expect(glyph).toHaveCSS('box-shadow', 'none');
-      const area = await glyph.boundingBox();
-      const menu = await box(page, 'narrow-menu');
-      expect(area!.y + area!.height).toBeLessThanOrEqual(menu.y + menu.height + 10);
-    });
-
-    test('the tab bar switches panes instantly and keeps the URL of the desktop pane', async ({
-      page,
-    }) => {
-      await page.goto(HOME);
+      await expect(tabs(page).getByRole('link')).toHaveText(['对话', /详情/, '电脑', '高级']);
       await expect(tab(page, /对话/)).toHaveAttribute('aria-current', 'page');
       await expect(tabs(page).getByTestId('tasks-badge')).toHaveText('3');
-      await tab(page, /任务/).click();
-      await expect(page).toHaveURL(/[?&]pane=tasks/);
-      await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
-      await expect(tab(page, /任务/)).toHaveAttribute('aria-current', 'page');
-      await tab(page, /成果/).click();
-      await expect(page).toHaveURL(/[?&]pane=made/);
-      await expect(page.getByRole('complementary', { name: '成果' })).toBeVisible();
-      await expect(tab(page, /成果/)).toHaveAttribute('aria-current', 'page');
-      await expect(tab(page, /任务/)).not.toHaveAttribute('aria-current', 'page');
-      await page.getByTestId('machines-button').click();
-      await expect(page).toHaveURL(/[?&]pane=machines/);
-      await expect(page.getByRole('complementary', { name: '执行机' })).toBeVisible();
-      await expect(page.getByTestId('machines-button')).toHaveAttribute('aria-pressed', 'true');
-      await expect(tabs(page).locator('[aria-current="page"]')).toHaveCount(0);
+      for (const [name, pane, label] of [
+        [/详情/, 'tasks', '任务'],
+        [/电脑/, 'machines', '执行机'],
+        [/高级/, 'memory', '高级'],
+      ] as const) {
+        await tab(page, name).click();
+        await expect(page).toHaveURL(new RegExp(`[?&]pane=${pane}`));
+        await expect(page.getByRole('complementary', { name: label })).toBeVisible();
+        await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
+        await expect(tabs(page).locator('[aria-current="page"]')).toHaveCount(1);
+        // The bar is the section row: the panel draws no second one.
+        await expect(page.getByRole('tablist', { name: '面板分区' })).toHaveCount(0);
+      }
       await tab(page, /对话/).click();
       await expect(page).not.toHaveURL(/pane=/);
       await expect(page.getByTestId('chief-composer-input')).toBeVisible();
@@ -114,17 +97,18 @@ for (const viewport of [
     test('each panel fills the space between the top controls and the tab bar', async ({
       page,
     }) => {
-      for (const [pane, name, closable] of [
-        ['tasks', '任务', false],
-        ['made', '成果', false],
-        ['machines', '执行机', true],
+      for (const [pane, name] of [
+        ['tasks', '任务'],
+        ['made', '成果'],
+        ['machines', '执行机'],
+        ['memory', '高级'],
       ] as const) {
         await page.goto(`${HOME}&pane=${pane}`);
         const panel = page.getByRole('complementary', { name });
         await expect(panel).toBeVisible();
-        const head = await panel.locator('[data-panel-head]').boundingBox();
+        const body = await panel.getByTestId('side-panel-scroll').boundingBox();
         const menu = await box(page, 'narrow-menu');
-        expect(head!.y, pane).toBeGreaterThanOrEqual(menu.y + menu.height);
+        expect(body!.y, pane).toBeGreaterThanOrEqual(menu.y + menu.height);
         const bar = await tabs(page).boundingBox();
         const contentBottom = await panel.evaluate(
           (node) =>
@@ -132,15 +116,15 @@ for (const viewport of [
             Number.parseFloat(getComputedStyle(node).paddingBottom),
         );
         expect(contentBottom, pane).toBeLessThanOrEqual(bar!.y);
-        await expect(panel.locator('[data-panel-close]')).toBeVisible({ visible: closable });
+        await expect(panel.locator('[data-panel-close]')).toBeHidden();
         expect(await overflow(page), pane).toBe(0);
       }
     });
 
-    test('a deep link to a pane opens it as a tab', async ({ page }) => {
+    test('a deep link to a pane opens it under its section', async ({ page }) => {
       await page.goto(`${HOME}&pane=made`);
       await expect(page.getByRole('complementary', { name: '成果' })).toBeVisible();
-      await expect(tab(page, /成果/)).toHaveAttribute('aria-current', 'page');
+      await expect(tab(page, /高级/)).toHaveAttribute('aria-current', 'page');
     });
 
     test('the drawer pushes the conversation back as a card and closes on a tap or a swipe', async ({
@@ -236,6 +220,20 @@ test('wide screens keep the header controls and draw no narrow chrome', async ({
   await expect(page.getByTestId('narrow-menu')).toHaveCount(0);
   await expect(page.locator('[data-slot="phone-bar"]')).toHaveCount(0);
   await expect(page.locator('html')).not.toHaveAttribute('data-narrow-chrome', '');
+});
+
+test('the channel name and its glyph read the same at 1440 and 390, the glyph carrying the Coordinator’s state', async ({
+  page,
+}) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(HOME);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Coordinator');
+    await expect(page.getByTestId('channel-glyph').locator('[data-chief-mark]')).toHaveAttribute(
+      'data-chief-mark',
+      'ask',
+    );
+  }
 });
 
 test.describe('dark theme', () => {

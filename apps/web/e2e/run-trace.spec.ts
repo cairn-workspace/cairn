@@ -6,8 +6,6 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cairn.locale', 'zh'));
 });
 
-// The phone header keeps the Coordinator status mark, which opens the run log there.
-const markButton = (page: Page) => page.getByRole('button', { name: 'Coordinator 运行记录' });
 const traceToggle = (page: Page) => page.getByTestId('trace-toggle');
 const traceDialog = (page: Page) => page.getByRole('dialog', { name: '运行记录' });
 
@@ -239,10 +237,14 @@ test('Escape closes the run log dialog', async ({ page }) => {
   await expect(page).not.toHaveURL(/trace=1/);
 });
 
-test('390px opens the run log as a full-height sheet with one pane at a time', async ({ page }) => {
+test('390px opens the run log from the same top-right trace button as a full-height sheet with one pane at a time', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(SCENARIO);
-  await markButton(page).click();
+  await expect(traceToggle(page)).toHaveAccessibleName('运行记录');
+  await expect(traceToggle(page).getByTestId('trace-badge')).toHaveText(/^[1-9]\d*$/);
+  await traceToggle(page).click();
   const view = traceDialog(page).getByTestId('run-trace-view');
   await expect(view).toHaveCount(1);
   await expect.poll(async () => (await traceDialog(page).boundingBox())?.width).toBe(390);

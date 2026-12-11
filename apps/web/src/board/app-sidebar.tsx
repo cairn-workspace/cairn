@@ -36,7 +36,6 @@ import {
 } from './sidebar.js';
 import { SidebarPeek } from './sidebar-peek.js';
 import { projectStatuses, waitingProjectIds } from './sidebar-projects.js';
-import { setSidebarRailed } from './sidebar-state.js';
 import { needsYouBadge } from './tasks-sections.js';
 import { THREAD_PARAM } from './thread-copy.js';
 import { useMediaQuery, useNarrow } from './use-narrow.js';
@@ -208,10 +207,6 @@ export function AppSidebar({
   const tasks = useTasksView(fixture);
   const waiting = useMemo(() => waitingProjectIds(tasks), [tasks]);
   const statuses = useMemo(() => projectStatuses(tasks), [tasks]);
-  useEffect(() => {
-    setSidebarRailed(!narrow && effectiveCollapsed);
-    return () => setSidebarRailed(false);
-  }, [narrow, effectiveCollapsed]);
   // ⌘\ (Ctrl+\ off the Mac) folds and unfolds the sidebar, as in Rex; below 640px it opens and closes the drawer.
   // C44: it fires in editable targets too, on purpose: a modifier chord types nothing, so the composer keeps its focus
   // and text. A held chord's auto-repeat and a chord another handler already took do nothing.

@@ -83,7 +83,12 @@ async function expandEnded(page: Page) {
 }
 async function visit(page: Page, ended = false) {
   await page.goto(SCHEDULES);
-  await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  // The desktop drawer marks its 高级 tab; a phone marks the same section in its bottom bar (C13).
+  if ((page.viewportSize()?.width ?? 1440) < 640) {
+    await expect(page.getByTestId('phone-tab-advanced')).toHaveAttribute('aria-current', 'page');
+  } else {
+    await expect(page.getByTestId('drawer-tab-advanced')).toHaveAttribute('aria-selected', 'true');
+  }
   await expect(panel(page)).toBeVisible();
   if (ended) await expandEnded(page);
   await expect(scheduleRow(page)).toBeVisible();

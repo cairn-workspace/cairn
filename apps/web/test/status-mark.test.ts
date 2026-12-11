@@ -1,18 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   chatMarkView,
-  FULL_PEN,
-  finishedTurn,
   isActiveMark,
-  lastTurnOf,
-  MARK_DRAW_MS,
-  MARK_ERASE_MS,
-  markPath,
-  STATUS_MARK_IDS,
   type StatusMarkInput,
   statusMarkView,
   toolMarkState,
-  transitionFrame,
 } from '../src/chief/status-mark.js';
 import type { ChiefStreamItem } from '../src/fixtures/records.js';
 
@@ -146,84 +138,11 @@ describe('toolMarkState', () => {
   });
 });
 
-describe('done after a finished turn', () => {
-  it('reads the last turn from the stream', () => {
-    expect(lastTurnOf([USER, REPLY])).toBe('reply');
-    expect(lastTurnOf([USER])).toBe(null);
-    expect(lastTurnOf([USER, { kind: 'error', text: 'x' }])).toBe('error');
-  });
-
-  it('shows done only when an active turn ends in a reply', () => {
-    expect(finishedTurn(true, 'idle', 'reply')).toBe(true);
-    expect(finishedTurn(false, 'idle', 'reply')).toBe(false);
-    expect(finishedTurn(true, 'idle', null)).toBe(false);
-    expect(finishedTurn(true, 'error', 'error')).toBe(false);
-  });
-
+describe('isActiveMark', () => {
   it('counts working states as active and waiting states as not', () => {
     expect(['think', 'write', 'look', 'run', 'task'].every((id) => isActiveMark(id as never))).toBe(
       true,
     );
-    expect(['idle', 'ask', 'done', 'error', 'offline'].some((id) => isActiveMark(id as never))).toBe(
-      false,
-    );
-  });
-});
-
-describe('transitionFrame', () => {
-  it('erases the old line along its path first', () => {
-    const frame = transitionFrame('idle', 'run', MARK_ERASE_MS / 2, false);
-    expect(frame.shown).toBe('idle');
-    expect(frame.pen[0]).toBeGreaterThan(0);
-    expect(frame.pen[1]).toBe(1);
-  });
-
-  it('then draws the new line from its start', () => {
-    const frame = transitionFrame('idle', 'run', MARK_ERASE_MS + MARK_DRAW_MS / 2, false);
-    expect(frame.shown).toBe('run');
-    expect(frame.pen[0]).toBe(0);
-    expect(frame.pen[1]).toBeLessThan(1);
-  });
-
-  it('rests on the full line after both phases', () => {
-    expect(transitionFrame('idle', 'run', MARK_ERASE_MS + MARK_DRAW_MS, false)).toEqual({
-      shown: 'run',
-      pen: FULL_PEN,
-    });
-  });
-
-  it('swaps at once under reduced motion', () => {
-    expect(transitionFrame('idle', 'run', 0, true)).toEqual({ shown: 'run', pen: FULL_PEN });
-  });
-});
-
-describe('markPath', () => {
-  it.each(STATUS_MARK_IDS)('draws %s inside the viewbox', (id) => {
-    const d = markPath(id, 1500, FULL_PEN, false);
-    const numbers = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-    expect(d.startsWith('M')).toBe(true);
-    expect(numbers.length).toBeGreaterThan(10);
-    expect(numbers.every((n) => Math.abs(n) < 44)).toBe(true);
-  });
-
-  it('gives every state its own still form', () => {
-    const forms = new Set(STATUS_MARK_IDS.map((id) => markPath(id, 0, FULL_PEN, true)));
-    expect(forms.size).toBe(STATUS_MARK_IDS.length);
-  });
-
-  it('holds still under reduced motion', () => {
-    expect(markPath('run', 0, FULL_PEN, true)).toBe(markPath('run', 900, FULL_PEN, true));
-  });
-
-  it.each(['idle', 'done', 'error'] as const)('%s rests without re-inking', (id) => {
-    expect(markPath(id, 0, FULL_PEN, false)).toBe(markPath(id, 2000, FULL_PEN, false));
-  });
-
-  it('keeps moving while a command runs', () => {
-    expect(markPath('run', 0, FULL_PEN, false)).not.toBe(markPath('run', 400, FULL_PEN, false));
-  });
-
-  it('draws nothing with an empty pen', () => {
-    expect(markPath('idle', 0, [0.5, 0.5], true)).toBe('');
+    expect(['idle', 'ask', 'error', 'offline'].some((id) => isActiveMark(id as never))).toBe(false);
   });
 });
