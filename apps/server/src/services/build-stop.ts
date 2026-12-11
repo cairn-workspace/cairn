@@ -107,12 +107,11 @@ function cancelScheduledRetry(deps: BuildDeps, buildRow: BuildRow, by: StopAttri
 }
 
 export function requestBackgroundTaskStop(deps: BuildDeps, buildId: string, taskId: string): void {
-  void taskId;
   const sessionRow = liveWorkerSessionForBuild(deps.db, { id: buildId });
   if (sessionRow === undefined) {
     throw new HttpError(409, 'no live OAR execution on this build', NOTHING_TO_STOP);
   }
-  sendOarWorkerControl(deps, sessionRow, 'stopTask');
+  sendOarWorkerControl(deps, sessionRow, 'stopTask', { taskId });
 }
 
 export function applyStoppedStep(_deps: BuildDeps, stepId: string): void {

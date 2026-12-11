@@ -1,7 +1,10 @@
 import {
   type MachineStreamEvent,
+  machineOarWorkerAbortEventSchema,
+  machineOarWorkerDisposeEventSchema,
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
+  machineOarWorkerStopTaskEventSchema,
   type SecretBox,
   type ThreadMessageDelivery,
 } from '@cairn/shared';
@@ -374,8 +377,11 @@ export function sendOarWorkerControl(
   deps: OarSessionControlDeps,
   row: { id: string; machineId: string | null; status: string; runEpoch: number },
   control: OarWorkerControlKind,
-  options: { reason?: string; offlineTolerant?: boolean } = {},
+  options: { reason?: string; offlineTolerant?: boolean; taskId?: string } = {},
 ): boolean {
+  if (control === 'stopTask' && options.taskId === undefined) {
+    throw new HttpError(400, 'stopTask requires taskId');
+  }
   if (!isLiveOarSessionStatus(row.status)) return false;
   if (
     row.machineId == null ||
@@ -386,18 +392,29 @@ export function sendOarWorkerControl(
     throw new HttpError(409, 'OAR runner is offline');
   }
   const target = { machineId: row.machineId, machineHub: deps.machineHub };
-  const wireType =
-    control === 'stopTask'
-      ? 'oar.worker.stopTask'
-      : control === 'dispose'
-        ? 'oar.worker.dispose'
-        : 'oar.worker.abort';
-  const event = {
-    type: wireType,
-    sessionId: row.id,
-    runEpoch: row.runEpoch,
-    ...(options.reason !== undefined ? { reason: options.reason } : {}),
-  } as unknown as MachineStreamEvent;
+  let event: MachineStreamEvent;
+  if (control === 'stopTask') {
+    event = machineOarWorkerStopTaskEventSchema.parse({
+      type: 'oar.worker.stopTask',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      taskId: options.taskId,
+    });
+  } else if (control === 'dispose') {
+    event = machineOarWorkerDisposeEventSchema.parse({
+      type: 'oar.worker.dispose',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      ...(options.reason !== undefined ? { reason: options.reason } : {}),
+    });
+  } else {
+    event = machineOarWorkerAbortEventSchema.parse({
+      type: 'oar.worker.abort',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      ...(options.reason !== undefined ? { reason: options.reason } : {}),
+    });
+  }
   if (!target.machineHub.sendToMachine(target.machineId, event)) {
     if (options.offlineTolerant === true) return false;
     throw new HttpError(409, 'OAR runner is offline');

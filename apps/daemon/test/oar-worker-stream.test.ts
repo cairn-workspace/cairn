@@ -49,6 +49,28 @@ function sseBody(events: readonly unknown[]): string {
   return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
 }
 
+function oarSessionStatusResponse(status: 'active' | 'failed') {
+  return {
+    session: {
+      id: 's1',
+      teamId: 'team-1',
+      kind: 'worker',
+      runtime: 'antigravity',
+      runtimeSessionId: 'agy-native-1',
+      machineId: 'machine-1',
+      status,
+      runEpoch: 1,
+      nextGlobalSeq: 1,
+      epochCursors: {},
+      checkpointEveryRecords: 100,
+      disposeAfterIdleMs: null,
+      createdAt: 1,
+      updatedAt: 2,
+      closedAt: null,
+    },
+  };
+}
+
 describe('machine client OAR stream contracts', () => {
   test('decodes an oar.worker dispatch frame from the machine SSE stream', async () => {
     const seen: MachineStreamEvent[] = [];
@@ -82,6 +104,65 @@ describe('machine client OAR stream contracts', () => {
       },
     ]);
     expect(seen).toEqual([{ type: 'hello', connectionId: 'connection-1' }, DISPATCH]);
+  });
+
+  test('reports an unknown frame with a sessionId as failed and continues the stream', async () => {
+    const seen: MachineStreamEvent[] = [];
+    const posts: { path: string; body: unknown }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/machine/stream') {
+        return new Response(
+          sseBody([
+            { type: 'oar.worker.nonsense', sessionId: 's1' },
+            { type: 'hello', connectionId: 'connection-2' },
+          ]),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        );
+      }
+      posts.push({
+        path: url.pathname,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return Response.json(oarSessionStatusResponse('failed'));
+    };
+    const client = new MachineClient({ serverUrl: 'http://server', fetchImpl });
+
+    await client.stream(new AbortController().signal, (event) => seen.push(event));
+
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toEqual({
+      path: '/api/machine/oar/sessions/s1/status',
+      body: { sessionId: 's1', status: 'failed' },
+    });
+    expect(seen).toEqual([{ type: 'hello', connectionId: 'connection-2' }]);
+  });
+
+  test('logs an unknown frame without a sessionId once per type and continues the stream', async () => {
+    const seen: MachineStreamEvent[] = [];
+    const warnings: unknown[][] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
+      warnings.push(args);
+    });
+    const fetchImpl: typeof fetch = async () =>
+      new Response(
+        sseBody([
+          { type: 'oar.worker.nonsense' },
+          { type: 'oar.worker.nonsense' },
+          { type: 'hello', connectionId: 'connection-3' },
+        ]),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      );
+    const client = new MachineClient({ serverUrl: 'http://server', fetchImpl });
+
+    try {
+      await client.stream(new AbortController().signal, (event) => seen.push(event));
+    } finally {
+      warn.mockRestore();
+    }
+
+    expect(warnings).toHaveLength(1);
+    expect(seen).toEqual([{ type: 'hello', connectionId: 'connection-3' }]);
   });
 
   test('posts worker appends and status updates to the owning session endpoints with machine auth', async () => {
@@ -179,6 +260,9 @@ describe('OAR worker computer events', () => {
     const dispatcher = {
       enqueue: vi.fn(),
       input: vi.fn(),
+      abort: vi.fn(),
+      dispose: vi.fn(),
+      stopTask: vi.fn(),
     };
     const handler = createOarWorkerStreamEventHandler({
       dispatcher,
@@ -200,7 +284,13 @@ describe('OAR worker computer events', () => {
     const seen: ComputerCall[] = [];
     const errors: unknown[] = [];
     const handler = createOarWorkerStreamEventHandler({
-      dispatcher: { enqueue: vi.fn(), input: vi.fn() },
+      dispatcher: {
+        enqueue: vi.fn(),
+        input: vi.fn(),
+        abort: vi.fn(),
+        dispose: vi.fn(),
+        stopTask: vi.fn(),
+      },
       computer: {
         dispatch: (call) => {
           seen.push(call);

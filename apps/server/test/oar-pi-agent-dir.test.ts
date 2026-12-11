@@ -163,6 +163,9 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
+      async abort() {
+        return { kind: 'accepted' } as never;
+      },
       async dispose() {},
     };
 

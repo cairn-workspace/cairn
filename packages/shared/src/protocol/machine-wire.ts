@@ -48,11 +48,7 @@ import {
   machineClaimBodySchema,
   machineClaimResponseSchema,
 } from './claim-payload.js';
-import {
-  computerCallSchema,
-  machineComputerFramesBodySchema,
-  machineComputerFramesResponseSchema,
-} from './computer.js';
+import { computerCallSchema } from './computer.js';
 import { computerPresenceListSchema } from './computer-presence.js';
 import { computerScreenRequestSchema } from './computer-screen.js';
 import { machineJsonSchema } from './executor.js';
@@ -457,6 +453,30 @@ export const machineOarWorkerInputEventSchema = z.object({
 });
 export type MachineOarWorkerInputEvent = z.infer<typeof machineOarWorkerInputEventSchema>;
 
+export const machineOarWorkerAbortEventSchema = z.object({
+  type: z.literal('oar.worker.abort'),
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  reason: z.string().optional(),
+});
+export type MachineOarWorkerAbortEvent = z.infer<typeof machineOarWorkerAbortEventSchema>;
+
+export const machineOarWorkerDisposeEventSchema = z.object({
+  type: z.literal('oar.worker.dispose'),
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  reason: z.string().optional(),
+});
+export type MachineOarWorkerDisposeEvent = z.infer<typeof machineOarWorkerDisposeEventSchema>;
+
+export const machineOarWorkerStopTaskEventSchema = z.object({
+  type: z.literal('oar.worker.stopTask'),
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  taskId: backgroundTaskSchema.shape.taskId,
+});
+export type MachineOarWorkerStopTaskEvent = z.infer<typeof machineOarWorkerStopTaskEventSchema>;
+
 export const machineOarSessionStatusBodySchema = z.object({
   sessionId: recordId,
   status: oarSessionStatusSchema,
@@ -475,6 +495,9 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wake') }),
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
+  machineOarWorkerAbortEventSchema,
+  machineOarWorkerDisposeEventSchema,
+  machineOarWorkerStopTaskEventSchema,
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
   z.object({ type: z.literal('steer'), stepId: recordId }),

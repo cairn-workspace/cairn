@@ -1,4 +1,4 @@
-import { BUILD_FAILURE_ROW_KIND, systemRowOf } from '@cairn/shared';
+import { BUILD_FAILURE_ROW_KIND, machineStreamEventSchema, systemRowOf } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -12,7 +12,13 @@ import { nowMs } from '../src/lib/ids.js';
 import { restartFailedBuild } from '../src/services/build-restart.js';
 import { sendBuildSteer } from '../src/services/build-steer.js';
 import { applyBuildStepAction } from '../src/services/build-step-action.js';
-import { cancelBuild, requestStop, stopActiveStepsForArchive } from '../src/services/build-stop.js';
+import {
+  cancelBuild,
+  requestBackgroundTaskStop,
+  requestStop,
+  stopActiveStepsForArchive,
+} from '../src/services/build-stop.js';
+import { sendOarWorkerControl } from '../src/services/queued-send.js';
 import { automaticRetryOwed } from '../src/services/retry-policy.js';
 import { queueTaskMessage } from '../src/services/task-message-queue.js';
 import { getTodo } from '../src/services/todos.js';
@@ -137,6 +143,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           reason: 'stop this task',
         },
       ]);
+      expect(machineStreamEventSchema.parse(task.events[0])).toEqual(task.events[0]);
       expect(sessionRow(s, buildId)).toMatchObject({
         status: 'failed',
         closedAt: expect.any(Number),
@@ -146,6 +153,58 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         errorMessage: expect.any(String),
         stop: expect.objectContaining({ actor: 'person', reason: 'stop this task' }),
       });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('background task stop sends a schema-valid stopTask frame carrying taskId', () => {
+    const s = bootServer();
+    const buildId = 'build-stop-background-task';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    try {
+      requestBackgroundTaskStop(s.svc, buildId, 'task-1');
+
+      expect(task.events).toEqual([
+        {
+          type: 'oar.worker.stopTask',
+          sessionId: buildId,
+          runEpoch: 1,
+          taskId: 'task-1',
+        },
+      ]);
+      expect(machineStreamEventSchema.parse(task.events[0])).toEqual(task.events[0]);
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('stopTask control rejects a missing taskId as a client error before sending', () => {
+    const s = bootServer();
+    const buildId = 'build-stop-task-missing-id';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      let thrown: unknown;
+      try {
+        sendOarWorkerControl(s.svc, row, 'stopTask');
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toMatchObject({ status: 400 });
+      expect(task.events).toEqual([]);
     } finally {
       task.release();
       s.dispose();

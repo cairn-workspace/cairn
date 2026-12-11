@@ -195,6 +195,12 @@ class MockOarSession implements OarRuntimeSession {
     this.frame([{ kind: 'turn_ended', outcome: { kind: 'completed' } }]);
   }
 
+  async abort(): Promise<ControlOutcome> {
+    const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
+    const response = this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+  }
+
   async dispose(): Promise<void> {
     this.disposeCalls += 1;
     this.disposed = true;

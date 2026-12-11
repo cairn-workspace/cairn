@@ -4,8 +4,11 @@ import type {
   MachineComputerFramesBody,
   MachineComputerFramesResponse,
   MachineOarSessionStatusBody,
+  MachineOarWorkerAbortEvent,
+  MachineOarWorkerDisposeEvent,
   MachineOarWorkerEvent,
   MachineOarWorkerInputEvent,
+  MachineOarWorkerStopTaskEvent,
   MachineStreamEvent,
   StreamAppendRequest,
   StreamAppendResponse,
@@ -35,6 +38,7 @@ async function rejectComputerCall(
 
 import {
   type OarWorkerAdapterOptions,
+  OarWorkerControl,
   type OarWorkerRunResult,
   runOarWorkerSession,
 } from './worker-adapter.js';
@@ -105,6 +109,7 @@ export class OarWorkerInputQueue {
 export class OarWorkerSessionDispatcher {
   private readonly tails = new Map<string, Promise<void>>();
   private readonly inputQueues = new Map<string, Map<number, OarWorkerInputQueue>>();
+  private readonly controls = new Map<string, Map<number, OarWorkerControl>>();
   private accepting = true;
 
   constructor(private readonly options: OarWorkerDispatcherOptions) {}
@@ -116,14 +121,21 @@ export class OarWorkerSessionDispatcher {
   enqueue(event: MachineOarWorkerEvent): void {
     if (!this.accepting) throw new Error('the OAR worker dispatcher is disposed');
     const queue = new OarWorkerInputQueue();
+    const control = new OarWorkerControl();
     let epochQueues = this.inputQueues.get(event.sessionId);
     if (!epochQueues) {
       epochQueues = new Map();
       this.inputQueues.set(event.sessionId, epochQueues);
     }
     epochQueues.set(event.runEpoch, queue);
+    let epochControls = this.controls.get(event.sessionId);
+    if (!epochControls) {
+      epochControls = new Map();
+      this.controls.set(event.sessionId, epochControls);
+    }
+    epochControls.set(event.runEpoch, control);
     const prior = this.tails.get(event.sessionId) ?? Promise.resolve();
-    const next = prior.then(() => this.execute(event, queue));
+    const next = prior.then(() => this.execute(event, queue, control));
     this.tails.set(event.sessionId, next);
     void next.finally(() => {
       if (this.tails.get(event.sessionId) === next) this.tails.delete(event.sessionId);
@@ -131,6 +143,11 @@ export class OarWorkerSessionDispatcher {
       if (liveEpochs?.get(event.runEpoch) === queue) {
         liveEpochs.delete(event.runEpoch);
         if (liveEpochs.size === 0) this.inputQueues.delete(event.sessionId);
+      }
+      const liveControls = this.controls.get(event.sessionId);
+      if (liveControls?.get(event.runEpoch) === control) {
+        liveControls.delete(event.runEpoch);
+        if (liveControls.size === 0) this.controls.delete(event.sessionId);
       }
       queue.close();
     });
@@ -145,13 +162,31 @@ export class OarWorkerSessionDispatcher {
     });
   }
 
+  abort(event: MachineOarWorkerAbortEvent): void {
+    const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
+    if (!control) return;
+    void control.abort().catch((error: unknown) => this.emitError(error, event.sessionId));
+  }
+
+  stopTask(event: MachineOarWorkerStopTaskEvent): void {
+    const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
+    if (!control) return;
+    void control
+      .stopTask(event.taskId)
+      .catch((error: unknown) => this.emitError(error, event.sessionId));
+  }
+
   private emitError(error: unknown, sessionId: string): void {
     try {
       this.options.onError?.(error, sessionId);
     } catch {}
   }
 
-  private async execute(event: MachineOarWorkerEvent, inputs: OarWorkerInputQueue): Promise<void> {
+  private async execute(
+    event: MachineOarWorkerEvent,
+    inputs: OarWorkerInputQueue,
+    control: OarWorkerControl,
+  ): Promise<void> {
     let terminalAttempted: MachineOarSessionStatusBody | undefined;
     let terminalReported = false;
     const reportStatus = async (input: MachineOarSessionStatusBody): Promise<unknown> => {
@@ -169,6 +204,7 @@ export class OarWorkerSessionDispatcher {
         append: (input) => this.options.append(input),
         reportStatus,
         inputs,
+        control,
       });
     } catch (error) {
       failure = error;
@@ -191,9 +227,17 @@ export class OarWorkerSessionDispatcher {
     }
   }
 
-  async dispose(): Promise<void> {
+  dispose(event: MachineOarWorkerDisposeEvent): void;
+  dispose(): Promise<void>;
+  dispose(event?: MachineOarWorkerDisposeEvent): void | Promise<void> {
+    if (event !== undefined) {
+      const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
+      if (!control) return;
+      void control.dispose().catch((error: unknown) => this.emitError(error, event.sessionId));
+      return;
+    }
     this.accepting = false;
-    await Promise.allSettled([...new Set(this.tails.values())]);
+    return Promise.allSettled([...new Set(this.tails.values())]).then(() => {});
   }
 }
 
@@ -202,7 +246,10 @@ export interface OarWorkerComputerReceiver {
 }
 
 export interface OarWorkerStreamEventHandlerOptions {
-  readonly dispatcher: Pick<OarWorkerSessionDispatcher, 'enqueue' | 'input'>;
+  readonly dispatcher: Pick<
+    OarWorkerSessionDispatcher,
+    'enqueue' | 'input' | 'abort' | 'dispose' | 'stopTask'
+  >;
   readonly onHello?: (connectionId: string) => void;
   readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
   readonly onBrowserAction?: (
@@ -260,6 +307,9 @@ export function createOarWorkerStreamEventHandler(
     }
     if (event.type === 'oar.worker') options.dispatcher.enqueue(event);
     if (event.type === 'oar.worker.input') options.dispatcher.input(event);
+    if (event.type === 'oar.worker.abort') options.dispatcher.abort(event);
+    if (event.type === 'oar.worker.dispose') options.dispatcher.dispose(event);
+    if (event.type === 'oar.worker.stopTask') options.dispatcher.stopTask(event);
   };
 }
 

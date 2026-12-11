@@ -58,7 +58,104 @@ export interface OarRuntimeSession {
   prompt(input: string): Promise<ControlOutcome>;
   /** The OAR delivery face: prompt when idle, steer or queue the running turn (contract: prompt rejects busy while running). */
   deliver(input: string, options?: DeliverOptions): Promise<DeliverResult>;
+  stopTask?(taskId: string): Promise<ControlOutcome>;
+  abort(): Promise<ControlOutcome>;
   dispose(): Promise<void>;
+}
+
+export type OarWorkerControlTerminal = {
+  readonly status: 'failed';
+  readonly error: string;
+};
+
+function controlDeferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (error: unknown) => void;
+} {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+export class OarWorkerControl {
+  private session: OarRuntimeSession | undefined;
+  private abortRequested = false;
+  private abortStarted = false;
+  private disposeRequested = false;
+  private disposeStarted = false;
+  private terminalSettled = false;
+  private terminalStateValue: OarWorkerControlTerminal | undefined;
+  private readonly abortDeferred = controlDeferred<ControlOutcome>();
+  private readonly disposeDeferred = controlDeferred<void>();
+  private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
+  readonly terminal = this.terminalDeferred.promise;
+
+  get terminalState(): OarWorkerControlTerminal | undefined {
+    return this.terminalStateValue;
+  }
+
+  attach(session: OarRuntimeSession): void {
+    this.session = session;
+    if (this.abortRequested) this.startAbort();
+    if (this.disposeRequested) this.startDispose();
+  }
+
+  abort(): Promise<ControlOutcome> {
+    this.abortRequested = true;
+    this.settleTerminal();
+    this.startAbort();
+    return this.abortDeferred.promise;
+  }
+
+  dispose(): Promise<void> {
+    this.disposeRequested = true;
+    this.settleTerminal();
+    this.startDispose();
+    return this.disposeDeferred.promise;
+  }
+
+  async stopTask(taskId: string): Promise<ControlOutcome> {
+    const session = this.session;
+    if (session?.stopTask === undefined) {
+      throw new Error('the live worker session does not support stopping an individual task');
+    }
+    return session.stopTask(taskId);
+  }
+
+  private settleTerminal(): void {
+    if (this.terminalSettled) return;
+    this.terminalSettled = true;
+    this.terminalStateValue = {
+      status: 'failed',
+      error: 'the worker session was aborted by the server',
+    };
+    this.terminalDeferred.resolve(this.terminalStateValue);
+  }
+
+  private startAbort(): void {
+    if (!this.abortRequested || this.abortStarted || this.session === undefined) return;
+    this.abortStarted = true;
+    try {
+      void this.session.abort().then(this.abortDeferred.resolve, this.abortDeferred.reject);
+    } catch (error) {
+      this.abortDeferred.reject(error);
+    }
+  }
+
+  private startDispose(): void {
+    if (!this.disposeRequested || this.disposeStarted || this.session === undefined) return;
+    this.disposeStarted = true;
+    try {
+      void this.session.dispose().then(this.disposeDeferred.resolve, this.disposeDeferred.reject);
+    } catch (error) {
+      this.disposeDeferred.reject(error);
+    }
+  }
 }
 
 export interface OarRuntimeClient {
@@ -211,6 +308,7 @@ export interface OarWorkerAdapterOptions {
   readonly retryMaxMs?: number;
   readonly sleep?: OarPumpSleep;
   readonly inputs?: OarWorkerInputQueue;
+  readonly control?: OarWorkerControl;
   /** Optional durable lifecycle state; without it the run still drives the lifecycle in memory. */
   readonly lifecycle?: OarWorkerLifecycleAdapterOptions;
 }
@@ -384,6 +482,8 @@ export async function runOarWorkerSession(
     resolveTerminalSeen(state);
   }
 
+  void options.control?.terminal.then((state) => signalRuntimeTerminal(state));
+
   function failRun(error: unknown): void {
     const message = messageOf(error);
     failureOverride ??= message;
@@ -391,6 +491,11 @@ export async function runOarWorkerSession(
   }
 
   function observeTerminal(record: RawEvent): void {
+    const controlTerminal = options.control?.terminalState;
+    if (controlTerminal !== undefined) {
+      signalRuntimeTerminal(controlTerminal);
+      return;
+    }
     if (record.kind === 'frame') {
       for (const event of record.body.events) {
         if (event.kind === 'turn_ended' && record.agentPath.length === 0) {
@@ -519,6 +624,7 @@ export async function runOarWorkerSession(
     }
 
     const session = currentSession;
+    options.control?.attach(session);
     runtimeSessionId = session.id;
     pump = new OarStreamRecordPump({
       sessionId: input.sessionId,
@@ -558,21 +664,25 @@ export async function runOarWorkerSession(
     // The open control records are the head of this epoch. They must be durable
     // before work starts; a sequence conflict here means the epoch is unusable.
     await pump.waitForIdle();
-    await options.reportStatus({
-      sessionId: input.sessionId,
-      status: 'active',
-      runtimeSessionId: session.id,
-    });
-
-    const promptOutcome = await session.prompt(input.prompt);
-    if (promptOutcome.kind === 'rejected') {
-      signalRuntimeTerminal({
-        status: 'failed',
-        error: `${promptOutcome.code}: ${promptOutcome.reason}`,
+    if (runtimeTerminal === undefined) {
+      await options.reportStatus({
+        sessionId: input.sessionId,
+        status: 'active',
+        runtimeSessionId: session.id,
       });
     }
+
+    if (runtimeTerminal === undefined) {
+      const promptOutcome = await raceTerminal(session.prompt(input.prompt), terminalSeen);
+      if (!promptOutcome.terminal && promptOutcome.value.kind === 'rejected') {
+        signalRuntimeTerminal({
+          status: 'failed',
+          error: `${promptOutcome.value.code}: ${promptOutcome.value.reason}`,
+        });
+      }
+    }
     const inputForwarder =
-      options.inputs === undefined
+      options.inputs === undefined || runtimeTerminal !== undefined
         ? undefined
         : forwardOarWorkerInputs({
             session,

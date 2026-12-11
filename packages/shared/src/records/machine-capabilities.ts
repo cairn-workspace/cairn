@@ -370,8 +370,8 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
  * Bump both together whenever the machine wire changes: the server then refuses new work
  * for older runners instead of letting them drop frames they do not understand.
  */
-export const RUNNER_PROTOCOL_VERSION = 2;
-export const MIN_SUPPORTED_RUNNER_PROTOCOL = 2;
+export const RUNNER_PROTOCOL_VERSION = 3;
+export const MIN_SUPPORTED_RUNNER_PROTOCOL = 3;
 /** `reason` of the 409 the server returns when dispatch targets a runner below the window. */
 export const RUNNER_OUT_OF_WINDOW = 'runner_out_of_window';
 

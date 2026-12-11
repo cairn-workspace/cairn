@@ -135,6 +135,7 @@ export interface MachineApi {
 
 export class MachineClient implements MachineApi {
   private readonly fetchImpl: typeof fetch;
+  private readonly unknownStreamEventWarnings = new Set<string>();
 
   constructor(private readonly opts: MachineClientOpts) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
@@ -375,6 +376,19 @@ export class MachineClient implements MachineApi {
     );
   }
 
+  private reportUnknownStreamEvent(raw: unknown): void {
+    const record = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    if (typeof record.sessionId === 'string') {
+      const sessionId = record.sessionId;
+      void this.reportOarSessionStatus(sessionId, { sessionId, status: 'failed' }).catch(() => {});
+      return;
+    }
+    const key = typeof record.type === 'string' ? record.type : '<missing>';
+    if (this.unknownStreamEventWarnings.has(key)) return;
+    this.unknownStreamEventWarnings.add(key);
+    console.warn(`dropping unknown machine stream event type ${key}`);
+  }
+
   async stream(
     signal: AbortSignal,
     onEvent: (ev: MachineStreamEvent) => void,
@@ -418,6 +432,7 @@ export class MachineClient implements MachineApi {
             const parsed = machineStreamEventSchema.safeParse(raw);
             if (parsed.success) onEvent(parsed.data);
             else if (hasKnownStreamEventType(raw)) throw parsed.error;
+            else this.reportUnknownStreamEvent(raw);
           }
           index = buffered.indexOf('\n\n');
         }

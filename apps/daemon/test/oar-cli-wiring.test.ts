@@ -116,6 +116,31 @@ class InstantOarSession implements OarRuntimeSession {
       : { landed: 'prompted', inputId, result: outcome };
   }
 
+  async abort(): Promise<ControlOutcome> {
+    const request: RequestRecord = {
+      sessionId: this.id,
+      agentPath: [],
+      seq: this.nextSeq++,
+      receivedAt: 1,
+      kind: 'request',
+      id: 'abort-1',
+      direction: 'toRuntime',
+      body: { kind: 'abort' },
+    };
+    this.observer?.(request);
+    const response: ResponseRecord = {
+      sessionId: this.id,
+      agentPath: [],
+      seq: this.nextSeq++,
+      receivedAt: 1,
+      kind: 'response',
+      requestId: request.id,
+      body: { kind: 'accepted' },
+    };
+    this.observer?.(response);
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true;
   }
