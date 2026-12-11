@@ -25,7 +25,9 @@ afterEach(() => {
   }
 });
 
-type ToolCallHandler = (event: { toolName: string }) => { block?: boolean; reason?: string } | undefined;
+type ToolCallHandler = (event: {
+  toolName: string;
+}) => { block?: boolean; reason?: string } | undefined;
 
 async function loadExtension(extPath: string) {
   const mod = (await import(`${pathToFileURL(extPath).href}?t=${Date.now()}-${Math.random()}`)) as {
