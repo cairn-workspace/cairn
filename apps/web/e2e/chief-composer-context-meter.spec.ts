@@ -1,16 +1,20 @@
 import { expect, test } from '@playwright/test';
 
-test('the context meter sits left of the model chip and opens its reading', async ({ page }) => {
+// Since the 3-column port (bdbb65f0f) the desktop model chip sits on the drawer's 高级 → 模型 row; the meter stays in the
+// composer, just before send.
+test('the context meter sits before send in the composer and opens its reading', async ({ page }) => {
   await page.goto('/app?scenario=chief-draft');
   const home = page.getByTestId('home-c');
-  const meter = home.getByTestId('composer-context-meter');
+  const composer = home.locator('.chief-composer');
+  const meter = composer.getByTestId('composer-context-meter');
   await expect(meter).toBeVisible();
   await expect(meter).toHaveAttribute('data-percent', '12');
+  await expect(composer.getByTestId('composer-model-chip')).toHaveCount(0);
   const meterBox = await meter.boundingBox();
-  const chipBox = await home.getByTestId('composer-model-chip').boundingBox();
+  const sendBox = await composer.getByTestId('chief-composer-send').boundingBox();
   expect(meterBox).not.toBeNull();
-  expect(chipBox).not.toBeNull();
-  expect((meterBox?.x ?? 0) + (meterBox?.width ?? 0)).toBeLessThanOrEqual((chipBox?.x ?? 0) + 1);
+  expect(sendBox).not.toBeNull();
+  expect((meterBox?.x ?? 0) + (meterBox?.width ?? 0)).toBeLessThanOrEqual((sendBox?.x ?? 0) + 1);
 
   await meter.click();
   const panel = page.getByTestId('context-panel');
