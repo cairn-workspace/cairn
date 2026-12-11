@@ -361,10 +361,6 @@
     "apps/server/src/services/machine-deps.ts": [
       "exports"
     ],
-    "apps/server/src/services/machine-relay.ts": [
-      "exports",
-      "files"
-    ],
     "apps/server/src/services/machine-routing.ts": [
       "exports"
     ],
@@ -412,9 +408,6 @@
     ],
     "apps/server/src/services/quota-wait.ts": [
       "exports"
-    ],
-    "apps/server/src/services/relay-tool-registry.ts": [
-      "files"
     ],
     "apps/server/src/services/retry-parking.ts": [
       "exports"
@@ -464,9 +457,6 @@
     "apps/server/src/services/task-message-queue.ts": [
       "exports"
     ],
-    "apps/server/src/services/task-naming.ts": [
-      "files"
-    ],
     "apps/server/src/services/task-reply-context.ts": [
       "files"
     ],
@@ -474,9 +464,6 @@
       "exports"
     ],
     "apps/server/src/services/tool-images.ts": [
-      "files"
-    ],
-    "apps/server/src/services/tool-result-preview.ts": [
       "files"
     ],
     "apps/server/src/services/turn-provenance.ts": [

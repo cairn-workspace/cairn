@@ -1,9 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, coordinatorInput, project } from '../src/db/schema.js';
+import { project } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
-import { steeredFromAnotherScope } from '../src/services/machine-relay.js';
 import { saveMemoryEntry } from '../src/services/memory.js';
 import { AGENT_ID, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
 import { postProject } from './helpers.js';
@@ -75,75 +74,5 @@ describe('Coordinator memory is scoped by project (D74 P2)', () => {
       { turnScopeProjectId: H.projectId },
     )) as { scope: string };
     expect(saved.scope).toBe(other);
-  });
-});
-
-describe('a turn that was steered into another project (D74 P2)', () => {
-  test('save_memory requires an explicit scope even in a mixed turn', async () => {
-    await expect(
-      relay(
-        'save_memory',
-        { file: 'ambiguous', content: 'which project?' },
-        { turnScopeProjectId: H.projectId, turnScopeMixed: true },
-      ),
-    ).rejects.toThrow(/scope/);
-    const other = await postProject(H.s.app, 'other');
-    const saved = (await relay(
-      'save_memory',
-      { file: 'explicit', content: 'for other', scope: other },
-      { turnScopeProjectId: H.projectId, turnScopeMixed: true },
-    )) as { scope: string };
-    expect(saved.scope).toBe(other);
-  });
-
-  test('only a message steered into the turn from another project marks it mixed, not a queued one', async () => {
-    const other = await postProject(H.s.app, 'other');
-    const claimedAt = nowMs() - 1000;
-    const turn = {
-      id: 'turn-a',
-      buildId: H.threadId,
-      prompt: 'plan it',
-      scopeProjectId: H.projectId,
-      ownerMessageIds: [],
-    } as never;
-    const message = (id: string, projectId: string | null, createdAt: number) =>
-      H.s.db
-        .insert(chiefMessage)
-        .values({ id, threadId: H.threadId, role: 'user', content: id, projectId, createdAt })
-        .run();
-    message('own', H.projectId, claimedAt - 5);
-    message('same-project', H.projectId, claimedAt + 5);
-    expect(steeredFromAnotherScope(toolDeps() as never, turn)).toBe(false);
-    message('queued-other', other, claimedAt + 8);
-    H.s.db
-      .insert(coordinatorInput)
-      .values({
-        id: 'queued-other-input',
-        threadId: H.threadId,
-        stepId: 'turn-a',
-        kind: 'steer',
-        state: 'pending',
-        ownerMessageIds: ['queued-other'],
-        content: 'queued-other',
-        createdAt: claimedAt + 8,
-      })
-      .run();
-    expect(steeredFromAnotherScope(toolDeps() as never, turn)).toBe(false);
-    message('other-project', other, claimedAt + 10);
-    H.s.db
-      .insert(coordinatorInput)
-      .values({
-        id: 'other-project-input',
-        threadId: H.threadId,
-        stepId: 'turn-a',
-        kind: 'steer',
-        state: 'consumed',
-        entryId: 'other-project-entry',
-        ownerMessageIds: ['other-project'],
-        content: 'other-project',
-        createdAt: claimedAt + 10,
-      })
-      .run();
-    expect(steeredFromAnotherScope(toolDeps() as never, turn)).toBe(true);
   });
 });

@@ -19,7 +19,6 @@ import {
   COORDINATOR_COMPUTER_TOOL_OFFERS,
   coordinatorToolDefs,
 } from '../src/services/coordinator-tool-defs.js';
-import { isCoordinatorComputerTool } from '../src/services/machine-relay.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PDF_BYTES = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
@@ -137,8 +136,6 @@ describe('Coordinator attach_file and upload staging contract', () => {
     expect(coordinatorToolDefs({ ownComputer: false }).map((d) => d.name)).not.toContain(
       'attach_file',
     );
-    expect(isCoordinatorComputerTool('attach_file')).toBe(true);
-    expect(isCoordinatorComputerTool('stage_attachment')).toBe(false);
   });
 
   test('skills tool is core-loaded and lets the Coordinator read SKILL.md and reference files safely', async () => {
