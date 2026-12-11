@@ -1,7 +1,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { EmptyState } from '../components/empty-state.js';
 import { Button } from '../components/ui/button.js';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '../components/ui/empty.js';
 import { StatusChip } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
@@ -141,12 +141,12 @@ export function TaskStreamView({
           />
         </div>
       ) : (
-        <Empty data-testid="task-stream-waiting" className="py-8">
-          <EmptyHeader>
-            <EmptyTitle>{todo.title}</EmptyTitle>
-            <EmptyDescription>{t(PHASE_UI[todo.phase].chip)}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <EmptyState
+          testId="task-stream-waiting"
+          className="py-8"
+          title={todo.title}
+          description={t(PHASE_UI[todo.phase].chip)}
+        />
       )}
     </div>
   );

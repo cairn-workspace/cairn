@@ -130,7 +130,7 @@ export function TaskRow({
             {dated && (
               <span
                 className={cn(
-                  'flex-none text-caption leading-5 text-content-secondary tabular-nums',
+                  'flex-none text-caption text-content-secondary tabular-nums',
                   menu != null &&
                     'pointer-fine:group-hover/task:invisible pointer-fine:group-focus-within/task:invisible pointer-fine:group-has-aria-expanded/task:invisible',
                 )}
@@ -142,7 +142,7 @@ export function TaskRow({
               <span
                 data-slot="task-row-stamp"
                 className={cn(
-                  'flex-none text-caption leading-5 text-content-secondary tabular-nums',
+                  'flex-none text-caption text-content-secondary tabular-nums',
                   menu != null &&
                     'pointer-fine:group-hover/task:mr-7 pointer-fine:group-focus-within/task:mr-7 pointer-fine:group-has-aria-expanded/task:mr-7',
                 )}
@@ -152,7 +152,7 @@ export function TaskRow({
             )}
           </span>
           {twoLine && (
-            <span className="min-w-0 truncate text-ui leading-4.5 tabular-nums text-content-secondary">
+            <span className="min-w-0 truncate text-ui tabular-nums text-content-secondary">
               {placeLine !== undefined && <span data-slot="task-row-place">{placeLine}</span>}
               {placeLine !== undefined && (waiting || showWhat) && (
                 <span aria-hidden="true">{' · '}</span>

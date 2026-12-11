@@ -56,6 +56,27 @@ describe('V11 identity carries no colour', () => {
   test('no project tile or ink token remains', () => {
     expect(offenders(/project-(tile|ink)/)).toEqual([]);
   });
+
+  // OWN-2: an icon on a plate inside a card, row or menu reads as a shell inside a shell.
+  test('a project avatar is the bare glyph, with no plate behind it', () => {
+    for (const icon of [undefined, 'rocket'] as const) {
+      const html = renderToStaticMarkup(createElement(ProjectAvatar, { name: 'cairn', icon }));
+      expect(html).not.toMatch(/\bbg-|\bshadow-|\bring-|rounded-/);
+    }
+  });
+});
+
+// OWN-4: a field whose mono face is still loading, or fails to load, falls back to a monospace face at the same size.
+// A metric fallback that scales a proportional face up (Arial at 131%) drew a textarea 31% larger than its dialog.
+describe('font fallbacks keep the text size', () => {
+  const fonts = readFileSync(join(SRC, 'styles/fonts.css'), 'utf8');
+  test('no @font-face scales its face by more than 10%', () => {
+    const adjusts = [...fonts.matchAll(/size-adjust:\s*([\d.]+)%/g)].map((m) => Number(m[1]));
+    expect(adjusts.filter((pct) => pct < 90 || pct > 110)).toEqual([]);
+  });
+  test('the mono stack names no proportional fallback face', () => {
+    expect(fonts).not.toMatch(/jetbrainsMono Fallback/);
+  });
 });
 
 describe('V16 no texture or gradient surfaces', () => {

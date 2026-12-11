@@ -28,6 +28,7 @@ import { useMediaQuery } from '../board/use-narrow.js';
 import { MemoryPanel } from '../chief/memory-panel.js';
 import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
+import { ICON_BTN } from '../components/icon-tooltip.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import {
   SettingsNav,
@@ -289,8 +290,8 @@ export function ProjectSettingsPage() {
                 color={project?.color}
                 disabled={id === undefined}
                 onChange={patch}
-                triggerClassName="grid size-8 flex-none place-items-center rounded-(--radius-control) bg-popover text-content-secondary ring-1 ring-border hover:bg-(--menu-hover)"
-                trigger={<ProjectAvatar bare name={project?.name} icon={project?.icon} />}
+                triggerClassName={ICON_BTN}
+                trigger={<ProjectAvatar name={project?.name} icon={project?.icon} />}
               />
               <Input
                 aria-label={t('项目名称')}

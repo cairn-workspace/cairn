@@ -28,7 +28,7 @@ export function SidebarSection() {
     <Section
       id="sidebar"
       title="Sidebar parts"
-      lede="The sidebar sits on the window: the pinned Coordinator entry, Rex capsule rows with a neutral tile, owner-made groups under a caption label that fold to a count, and an ochre dot when a task waits on the owner."
+      lede="The sidebar sits on the window: the pinned Coordinator entry, Rex capsule rows with a bare glyph (no tile), owner-made groups under a caption label that fold to a count, and an ochre dot when a task waits on the owner."
     >
       <Specimen
         id="sidebar"

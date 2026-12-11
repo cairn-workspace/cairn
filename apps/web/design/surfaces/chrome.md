@@ -31,10 +31,11 @@ Three tiers by progressive disclosure (V38), from `components/ui/button.tsx`; ev
 Piece: `EmptyState` in `src/components/empty-state.tsx` (the base is the registry `Empty`).
 
 - **Icon**: a line icon, 32px, stroke 1.75, `icon` (`text-icon`), no background tile.
-- **Title**: `h2`, display `text-title` 500 `ink`; the description below is `text-ui` `ink-2`.
+- **Title**: `h2`, `text-ui` 500 `ink`, the size of the settings and list text around it (OWN-4: an 18/600 heading read heavier than its page); the description below is `text-ui` `ink-2`.
 - **Description**: `text-ui` `ink-2`, at most 320px wide (about 44ch), centered, `text-balance`.
-- **Primary action** (optional): `variant="primary"`, 32px, 8px corner (`DIALOG_BUTTON`). An empty state has at most one primary action.
-- **Hint line** (optional): one `text-ui` `ink-2` line below the primary action, optionally preceded by a 12px icon (`ink-3`), explaining read-only or permission reasons.
+- **Actions** (optional): one `variant="primary"` capsule (`DIALOG_BUTTON`) and at most one `secondary` capsule beside it on its left (the dialog order, e.g. 批量添加 · 添加). An empty state has at most one primary action.
+- **Hint line** (optional): one centred `text-ui` `ink-2` line below the actions, optionally preceded by a 12px icon (`ink-3`) or followed by an `InfoTip`, for read-only or permission reasons and the page's footnote; a page's footnote moves into the hint while the page is empty, so nothing under an empty state is left-aligned.
+- **Every page-level empty state is `EmptyState`**; the registry `Empty` is only its base and the one-line "no match" row inside a list or menu.
 - **Used on**: list pages with no data (API keys, schedules, skills, MCP, keys…). The copy is translated by the caller before being passed in.
 - Do: a bare icon + title + one sentence. Do not: an icon tile with a colored background (neither orange nor beige), a `size="sm"` small button, two side-by-side primary buttons, or a "View docs" external link.
 

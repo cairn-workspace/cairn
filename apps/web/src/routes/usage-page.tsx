@@ -78,9 +78,7 @@ function Stat({ label, value, note }: { label: string; value: string; note: stri
   return (
     <div className="flex min-w-0 flex-col items-center gap-1 bg-card px-5 py-4 text-center max-sm:px-4 max-sm:py-3">
       <span className="text-ui text-content-secondary">{label}</span>
-      <span className="voice-title text-title leading-none text-foreground tabular-nums">
-        {value}
-      </span>
+      <span className="voice-title text-title text-foreground tabular-nums">{value}</span>
       <span className="max-w-full truncate text-ui text-content-secondary tabular-nums">
         {note}
       </span>

@@ -125,6 +125,19 @@ export function SecretsPage() {
     });
   };
 
+  // The page's footnote: under the list, or centred in the empty state's hint line while there is no list (OWN-4).
+  const precedenceNote = (
+    <span data-testid="secrets-precedence-note">
+      {t('项目里的同名条目优先于团队条目')}
+      <InfoTip
+        className="ml-1"
+        info={t(
+          '任务在执行机上运行时按需取用被授予的条目——取用走 get_secret 工具，每次都有记录，值不预置进 shell 环境。遥测导出这类进程级设置不走这里，放在执行机或服务器的环境变量。',
+        )}
+      />
+    </span>
+  );
+
   return (
     <PageShell
       route={SECRETS_HREF}
@@ -139,26 +152,19 @@ export function SecretsPage() {
         errorTitle={t('密钥未能加载')}
         className="mt-2"
         empty={
-          <>
-            <EmptyState
-              testId="resource-empty"
-              className="mt-6"
-              icon={ShieldEllipsis}
-              title={t('暂无密钥或环境变量')}
-              action={{ label: t('添加'), onClick: () => openDialog(null) }}
-            />
-            <div className="mt-2 flex justify-center">
-              <Button
-                variant="ghost"
-                size="sm"
-                className={TOPBAR_TEXT_BUTTON}
-                onClick={() => setBulkOpen(true)}
-                data-testid="secret-bulk"
-              >
-                {t('批量添加')}
-              </Button>
-            </div>
-          </>
+          <EmptyState
+            testId="resource-empty"
+            className="mt-6"
+            icon={ShieldEllipsis}
+            title={t('暂无密钥或环境变量')}
+            action={{ label: t('添加'), onClick: () => openDialog(null) }}
+            secondaryAction={{
+              label: t('批量添加'),
+              onClick: () => setBulkOpen(true),
+              testId: 'secret-bulk',
+            }}
+            hint={{ text: precedenceNote }}
+          />
         }
       >
         <div data-testid="secrets-toolbar" className="mt-2 flex flex-wrap items-center gap-2">
@@ -330,17 +336,9 @@ export function SecretsPage() {
           })}
         </ResourceList>
       </QueryBoundary>
-      <p
-        data-testid="secrets-precedence-note"
-        className="m-0 mt-3 flex items-center gap-1.5 text-ui text-content-secondary"
-      >
-        <span>{t('项目里的同名条目优先于团队条目')}</span>
-        <InfoTip
-          info={t(
-            '任务在执行机上运行时按需取用被授予的条目——取用走 get_secret 工具，每次都有记录，值不预置进 shell 环境。遥测导出这类进程级设置不走这里，放在执行机或服务器的环境变量。',
-          )}
-        />
-      </p>
+      {secrets.length > 0 && (
+        <p className="m-0 mt-3 text-ui text-content-secondary">{precedenceNote}</p>
+      )}
       <SecretDialog
         key={`${dialog?.opened ?? 0}:${searchParams.get('project') ?? ''}`}
         open={dialog !== null}

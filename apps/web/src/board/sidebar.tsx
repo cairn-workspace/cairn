@@ -40,9 +40,9 @@ import { ICON_BTN, ICON_BTN_ICON } from '../components/icon-tooltip.js';
 import { DelayedGate } from '../components/loading-frames.js';
 import { SidebarNavRow } from '../components/shell/sidebar-nav-row.js';
 import {
-  ProjectTile,
+  ProjectIconSlot,
+  SIDEBAR_ICON,
   SIDEBAR_ROW_ACTION,
-  SIDEBAR_TILE,
   SidebarProjectGroupHeader,
   SidebarProjectRow,
   SidebarProjectRowSkeleton,
@@ -472,6 +472,14 @@ function readGroupsCollapsed(storage: Storage | null): ReadonlySet<string> {
 }
 
 const STROKE = 1.75;
+
+// Toolbar glyphs (the top row and the rail's): Rex draws them 11–12pt tall in ink-2 with a 1.25pt stroke (OWN-1). Lucide
+// glyphs fill different shares of their 24-unit box, so each takes the box that draws it 11–12px tall: framed glyphs
+// (panel, search) 14px, the stacked server 13px, the open laptop and the + 16px. `.toolbar-glyph` (styles/app.css) turns
+// --glyph-box into the one 1.25px stroke.
+const TOOLBAR_GLYPH_FRAMED = { className: 'toolbar-glyph size-3.5 flex-none [--glyph-box:14]' };
+const TOOLBAR_GLYPH_STACKED = { className: 'toolbar-glyph size-3.25 flex-none [--glyph-box:13]' };
+const TOOLBAR_GLYPH_OPEN = { className: 'toolbar-glyph size-4 flex-none [--glyph-box:16]' };
 
 const FOCUS =
   'outline-none focus-visible:[outline:var(--focus-width)_solid_var(--focus-ring)] focus-visible:outline-offset-0';
@@ -1025,7 +1033,7 @@ export function BoardSidebar({
         }}
         className={SIDEBAR_ICON_BTN}
       >
-        <PanelLeft className={ICON_BTN_ICON} strokeWidth={STROKE} />
+        <PanelLeft {...TOOLBAR_GLYPH_FRAMED} />
       </Button>
     </SidebarTip>
   );
@@ -1090,9 +1098,9 @@ export function BoardSidebar({
                     }
                   >
                     {activePlace?.kind === 'local' ? (
-                      <Laptop className={ICON_BTN_ICON} strokeWidth={STROKE} />
+                      <Laptop {...TOOLBAR_GLYPH_OPEN} />
                     ) : (
-                      <Server className={ICON_BTN_ICON} strokeWidth={STROKE} />
+                      <Server {...TOOLBAR_GLYPH_STACKED} />
                     )}
                   </DropdownMenuTrigger>
                 </SidebarTip>
@@ -1112,13 +1120,11 @@ export function BoardSidebar({
                       className="h-auto min-h-11 cursor-pointer items-center justify-between gap-3 py-1.5"
                     >
                       <span className="flex min-w-0 items-center gap-3">
-                        <span className="grid size-8 flex-none place-items-center rounded-lg bg-(--hover-1) text-content-secondary">
-                          {machine.kind === 'local' ? (
-                            <Laptop className="size-4 flex-none text-content-secondary" />
-                          ) : (
-                            <Server className="size-4 flex-none text-content-secondary" />
-                          )}
-                        </span>
+                        {machine.kind === 'local' ? (
+                          <Laptop className="size-4 flex-none text-content-secondary" />
+                        ) : (
+                          <Server className="size-4 flex-none text-content-secondary" />
+                        )}
                         <span className="flex min-w-0 flex-col gap-0.5">
                           <span className="truncate text-ui leading-4.5 font-medium text-foreground">
                             {machine.name}
@@ -1138,9 +1144,7 @@ export function BoardSidebar({
                     onClick={() => navigate({ pathname: settingsHref('machines'), search: plain })}
                     className="h-auto min-h-11 cursor-pointer items-center gap-3 py-1.5 whitespace-nowrap"
                   >
-                    <span className="grid size-8 flex-none place-items-center rounded-lg bg-(--hover-1) text-content-secondary">
-                      <Plus className="size-4 flex-none text-content-secondary" />
-                    </span>
+                    <Plus className="size-4 flex-none text-content-secondary" />
                     <span className="whitespace-nowrap text-ui">{t('连接电脑或服务器…')}</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -1155,7 +1159,7 @@ export function BoardSidebar({
                   aria-label={t('搜索')}
                   onClick={onSearch}
                 >
-                  <Search className={ICON_BTN_ICON} strokeWidth={STROKE} />
+                  <Search {...TOOLBAR_GLYPH_FRAMED} />
                 </Button>
               </SidebarTip>
 
@@ -1168,7 +1172,7 @@ export function BoardSidebar({
                   onFocus={prefetchNewProjectRoute}
                   className={cn(SIDEBAR_ICON_BTN, 'no-underline')}
                 >
-                  <Plus className={ICON_BTN_ICON} strokeWidth={STROKE} />
+                  <Plus {...TOOLBAR_GLYPH_OPEN} />
                 </Link>
               </SidebarTip>
             </>
@@ -1191,11 +1195,8 @@ export function BoardSidebar({
                 onClick={() => navigate(coordinatorTarget)}
                 className={cn(RAIL_ENTRY, 'mb-2', coordinatorActive && RAIL_ENTRY_CURRENT)}
               >
-                <span
-                  data-slot="sidebar-tile"
-                  className={cn(SIDEBAR_TILE, 'size-7 text-foreground')}
-                >
-                  <CoordinatorGlyph className="size-5" />
+                <span data-slot="sidebar-icon" className={SIDEBAR_ICON}>
+                  <CoordinatorGlyph className="size-4" />
                 </span>
               </Button>
             </SidebarTip>
@@ -1220,7 +1221,7 @@ export function BoardSidebar({
                     onClick={() => navigate({ pathname: '/app', search: `?${nextSearch}` })}
                     className={cn(RAIL_ENTRY, active && RAIL_ENTRY_CURRENT)}
                   >
-                    <ProjectTile icon={row.icon} name={row.name} />
+                    <ProjectIconSlot icon={row.icon} name={row.name} />
                   </Button>
                 </SidebarTip>
               );
@@ -1347,7 +1348,7 @@ export function BoardSidebar({
                 onFocus={prefetchNewProjectRoute}
                 className={cn(SIDEBAR_ICON_BTN, 'no-underline')}
               >
-                <Plus className={ICON_BTN_ICON} strokeWidth={STROKE} />
+                <Plus {...TOOLBAR_GLYPH_OPEN} />
               </Link>
             </SidebarTip>
             <SidebarTip label={<Kbd>⌘K</Kbd>} side="right">
@@ -1360,7 +1361,7 @@ export function BoardSidebar({
                 onClick={onSearch}
                 className={cn('sidebar-search', SIDEBAR_ICON_BTN)}
               >
-                <Search className={ICON_BTN_ICON} strokeWidth={STROKE} />
+                <Search {...TOOLBAR_GLYPH_FRAMED} />
               </Button>
             </SidebarTip>
             <SidebarTip label={t('设置')} side="right">

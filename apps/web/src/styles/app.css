@@ -1533,6 +1533,12 @@ svg.lucide {
   stroke-width: 1.75;
 }
 
+/* Toolbar glyphs (sidebar top row and rail, OWN-1) keep Rex's 1.25pt stroke whatever their box: lucide strokes live in its
+   24-unit space, so the box size (--glyph-box, in px without the unit) converts it. */
+svg.lucide.toolbar-glyph {
+  stroke-width: calc(1.25 * 24 / var(--glyph-box));
+}
+
 html:not(.light)
   :is(
     [data-slot="dropdown-menu-item"],
@@ -1903,7 +1909,9 @@ html:not(.light)
 
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) {
   --titlebar-inset-top: 40px;
-  --titlebar-inset-left: 82px;
+  /* The traffic lights end at x 72 (close centred at 25, Rex's position); the sidebar toggle's glyph then centres at
+     x 107 like Rex's (OWN-1, measured on the real Rex window). */
+  --titlebar-inset-left: 93px;
 }
 
 .desktop-titlebar-overlay {

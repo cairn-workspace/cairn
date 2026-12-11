@@ -81,7 +81,6 @@ export function ProjectNotFound({
                         tone={index}
                         icon={project.icon}
                         color={project.color}
-                        bare
                       />
                     </span>
                   }

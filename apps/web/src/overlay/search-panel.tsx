@@ -144,7 +144,7 @@ function TodoRow({
       <span className={ROW_END}>
         {projectName !== undefined && (
           <>
-            <ProjectAvatar name={projectName} {...projectMark(projectName)} bare />
+            <ProjectAvatar name={projectName} {...projectMark(projectName)} />
             <span className="max-w-32 truncate">{projectName}</span>
           </>
         )}
@@ -185,7 +185,6 @@ function MessageRow({
             <ProjectAvatar
               name={message.projectName}
               {...projectMark(message.projectId ?? message.projectName)}
-              bare
             />
             <span className="max-w-32 truncate">{message.projectName}</span>
           </>
@@ -663,7 +662,7 @@ export function SearchPanel({
                           className={ROW_BASE}
                           onClick={() => go(`/app/project/${project.id}`)}
                         >
-                          <ProjectAvatar name={project.name} {...projectMark(project.id)} bare />
+                          <ProjectAvatar name={project.name} {...projectMark(project.id)} />
                           <span className="truncate">{project.name}</span>
                         </Button>
                       );

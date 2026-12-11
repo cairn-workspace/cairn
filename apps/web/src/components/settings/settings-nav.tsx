@@ -12,7 +12,7 @@ import {
 import { Link, type To } from 'react-router';
 import { useI18n } from '../../i18n/provider.js';
 import { IconTooltip } from '../icon-tooltip.js';
-import { SIDEBAR_ROW_CURRENT, SIDEBAR_TILE } from '../shell/sidebar-project.js';
+import { SIDEBAR_ICON, SIDEBAR_ROW_CURRENT } from '../shell/sidebar-project.js';
 import { Button } from '../ui/button.js';
 
 export interface SettingsNavItem {
@@ -89,8 +89,8 @@ export function SettingsNav({
                   )}
                 >
                   <span
-                    data-slot="settings-nav-tile"
-                    className={cn(SIDEBAR_TILE, "size-5 [&_svg:not([class*='size-'])]:size-4")}
+                    data-slot="settings-nav-icon"
+                    className={cn(SIDEBAR_ICON, "[&_svg:not([class*='size-'])]:size-4")}
                   >
                     <item.Icon aria-hidden strokeWidth={1.75} />
                   </span>

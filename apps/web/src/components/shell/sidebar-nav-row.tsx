@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { Button } from '../ui/button.js';
-import { SIDEBAR_ROW_CURRENT, SIDEBAR_ROW_REST, SIDEBAR_TILE } from './sidebar-project.js';
+import { SIDEBAR_ICON, SIDEBAR_ROW_CURRENT, SIDEBAR_ROW_REST } from './sidebar-project.js';
 
 export interface SidebarNavRowProps {
   icon: ReactNode;
@@ -11,9 +11,9 @@ export interface SidebarNavRowProps {
   onClick?: () => void;
 }
 
-// The Coordinator entry, pinned above the projects: 44px tall, a 28px tile in the tile material with the spiral, its
-// label on the projects' label column (x 48). Current, it is Rex's tall session card: a 12px rounded rect in the
-// selection-capsule material, concentric with the tile (12 = 6 + 6).
+// The Coordinator entry, pinned above the projects: 44px tall, the bare spiral in the row's ink on the projects' icon
+// column (x 20) and its label on their label column (x 48), with no tile around the glyph (OWN-2). Current, it is Rex's
+// tall session card: a 12px rounded rect in the selection-capsule material.
 export function SidebarNavRow({
   icon,
   label,
@@ -29,16 +29,13 @@ export function SidebarNavRow({
         aria-current={active ? 'page' : undefined}
         data-slot="sidebar-nav-row"
         className={cn(
-          'h-11 w-full justify-start gap-1.5 rounded-(--radius-card) border-none py-0 pr-2 pl-1.5 text-ui font-normal',
+          'h-11 w-full justify-start gap-2 rounded-(--radius-card) border-none py-0 pr-2 pl-3 text-ui font-normal',
           active ? SIDEBAR_ROW_CURRENT : SIDEBAR_ROW_REST,
         )}
       >
         <span
-          data-slot="sidebar-tile"
-          className={cn(
-            SIDEBAR_TILE,
-            "size-7 text-foreground [&_svg:not([class*='size-'])]:size-5",
-          )}
+          data-slot="sidebar-icon"
+          className={cn(SIDEBAR_ICON, "[&_svg:not([class*='size-'])]:size-4")}
         >
           {icon}
         </span>
@@ -47,7 +44,7 @@ export function SidebarNavRow({
             {label}
           </span>
           {subtitle != null && subtitle !== '' && (
-            <span className="truncate text-caption leading-4 font-normal text-content-secondary">
+            <span className="truncate text-caption font-normal text-content-secondary">
               {subtitle}
             </span>
           )}

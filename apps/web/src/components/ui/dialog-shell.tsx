@@ -44,8 +44,7 @@ export const DIALOG_PANEL_CLS = `grid max-h-[calc(100vh-64px)] max-w-none gap-0 
 
 export const DIALOG_HEAD_CLS = 'flex items-start gap-3 pt-6 pr-14 pb-1 pl-6';
 
-export const DIALOG_TITLE_CLS =
-  'font-heading text-title leading-[1.4] font-semibold text-foreground';
+export const DIALOG_TITLE_CLS = 'font-heading text-title font-semibold text-foreground';
 
 export const DIALOG_SUBTITLE_CLS = 'mt-1 text-ui text-content-secondary';
 

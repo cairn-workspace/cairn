@@ -55,7 +55,7 @@ test('the project avatar picker sets an icon that reaches the sidebar, then rese
   await expect(sidebarRow.locator('[data-project-icon="rocket"]')).toBeVisible();
   await expect(sidebarRow.locator('[data-project-icon-auto]')).toHaveCount(0);
   await expect(sidebarRow.locator('[data-project-icon]')).toHaveCSS('width', '16px');
-  await expect(sidebarRow.locator('[data-slot="sidebar-tile"]')).toHaveCSS('width', '20px');
+  await expect(sidebarRow.locator('[data-slot="sidebar-icon"]')).toHaveCSS('width', '20px');
 
   await picker.getByRole('button', { name: '重置图标' }).click();
   await expect(sidebarRow.locator('[data-project-icon-auto]')).toBeVisible();

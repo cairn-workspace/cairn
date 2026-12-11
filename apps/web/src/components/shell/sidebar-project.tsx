@@ -52,9 +52,10 @@ export const SIDEBAR_ROW_REST = 'text-content-secondary hover:text-foreground';
 export const SIDEBAR_ROW_CURRENT =
   'bg-(--select-fill) text-foreground shadow-(--select-edge) hover:bg-(--select-fill) dark:bg-(--select-fill) dark:hover:bg-(--select-fill)';
 
-// A neutral tile in Rex's tile material (a hairline outside, a bright rim inside). Projects carry no colour (V11, L3).
-export const SIDEBAR_TILE =
-  'relative grid flex-none place-items-center rounded-(--radius-tile) bg-(--tile-fill) text-sidebar-ink shadow-(--tile-edge)';
+// A row's icon slot: the bare vector glyph in the row's own ink, no tile, edge or shadow around it (OWN-2: an icon in a
+// plate inside a row reads as a shell inside a shell). The 20px slot keeps the icon column at x 20 and the label at x 48.
+// Projects carry no colour (V11, L3).
+export const SIDEBAR_ICON = 'relative grid size-5 flex-none place-items-center text-current';
 
 // The trailing control on a row (Rex's `•••`): plate-less ink-2 at rest, centred 17px from the capsule's end.
 export const SIDEBAR_ROW_ACTION =
@@ -93,14 +94,14 @@ export function ProjectGlyph({
       data-slot="project-glyph"
       data-project-icon={auto || icon != null ? resolved : undefined}
       data-project-icon-auto={auto || undefined}
-      className={cn('flex-none text-sidebar-ink', className)}
+      className={cn('flex-none', className)}
       strokeWidth={1.75}
     />
   );
 }
 
-// The project tile: 20px, r6, the glyph at 16px (V14).
-export function ProjectTile({
+// The project icon: the 16px glyph in a 20px slot (V14).
+export function ProjectIconSlot({
   icon,
   name,
   grow = false,
@@ -112,7 +113,7 @@ export function ProjectTile({
   children?: ReactNode;
 }) {
   return (
-    <span data-slot="sidebar-tile" className={cn(SIDEBAR_TILE, 'size-5', grow && 'grow-pop')}>
+    <span data-slot="sidebar-icon" className={cn(SIDEBAR_ICON, grow && 'grow-pop')}>
       <ProjectGlyph icon={icon} name={name} />
       {children}
     </span>
@@ -213,7 +214,7 @@ export function SidebarProjectRow({
     return (
       <div className="group/row relative flex flex-none">
         <SidebarNameField name={name} rename={rename}>
-          <ProjectTile icon={icon} name={name} />
+          <ProjectIconSlot icon={icon} name={name} />
         </SidebarNameField>
       </div>
     );
@@ -236,7 +237,7 @@ export function SidebarProjectRow({
         menu != null && REVEAL_PAD,
       )}
     >
-      <ProjectTile icon={icon} name={name} grow={grow} />
+      <ProjectIconSlot icon={icon} name={name} grow={grow} />
       <span className="min-w-0 flex-1 truncate text-left" title={name}>
         {grow ? <GrowText text={name} /> : name}
       </span>

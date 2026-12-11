@@ -225,6 +225,11 @@
   --sheet-inset: 8px;
   --sheet-gap: 8px;
   --corner-line: 25px;
+  /* A selected tab in a sheet's header (the drawer's 详情 / 电脑 / 高级, OWN-3): centred on the corner line, at least
+     --tab-inset from the sheet's top and left edge, and concentric with the sheet's corner (inner = outer - inset). */
+  --tab-inset: 8px;
+  --tab-h: calc((var(--corner-line) - var(--sheet-inset) - var(--tab-inset)) * 2);
+  --radius-tab: calc(var(--radius-sheet) - var(--tab-inset));
   --row-h: 32px;
   --row-pitch: 34px;
   --sidebar-surface: var(--canvas);
@@ -394,8 +399,6 @@
   --field-hover: #25282b;
   --select-edge: inset 0 1px 0 #74797d, inset 0 -1px 0 #74797d;
   /* Rex's sidebar tile: a dark hairline outside, a lighter rim along the top (16m material). */
-  --tile-fill: #33363a;
-  --tile-edge: 0 0 0 1px #1b1c1e, inset 0 1px 0 #55585c;
   /* The drop paints over the outline so the outline darkens under the shadow, as Rex's does; the rim is the bright
      line top and bottom with a short glow under it, and a faint line down the sides (tuned on Rex captures, N3). */
   --sheet-drop: 0 4px 4px rgb(0 0 0 / 0.3), 0 0 0 1px #1a1d20;
@@ -564,8 +567,6 @@
     0 0 0 1px rgb(0 0 0 / 0.1), 0 1px 3.5px rgb(105 109 113 / 0.15), inset 0 1px 0 #ffffff,
     inset 0 -1px 0 #ffffff;
   /* Rex's sidebar tile: a grey hairline outside, a white rim inside (owner screenshot S1, the white Antigravity tile). */
-  --tile-fill: #f9f9f9;
-  --tile-edge: 0 0 0 1px rgb(0 0 0 / 0.13), inset 0 0 0 1px #ffffff;
   --sheet-drop: 0 4px 12px rgb(0 0 0 / 0.1), 0 0 0 1px rgb(0 0 0 / 0.05);
   --sheet-rim:
     inset 0 1px 0 #ffffff, inset 0 -1px 0 #ffffff, inset 0 6px 3px -4px #ffffff,

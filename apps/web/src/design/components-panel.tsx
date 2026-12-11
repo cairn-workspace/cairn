@@ -60,11 +60,11 @@ export function PanelSection() {
         id="title-menu"
         title="Title menu"
         note={picked == null ? 'Open a title' : `Picked: ${picked}`}
-        code={`<DropdownMenu>\n  <TitleMenuTrigger media={<ProjectAvatar name="cairn" tone={0} bare />}>cairn</TitleMenuTrigger>\n  <KeyedMenuContent align="start">…</KeyedMenuContent>\n</DropdownMenu>\n<TitleMenuTrigger size="pane">Plan</TitleMenuTrigger>`}
+        code={`<DropdownMenu>\n  <TitleMenuTrigger media={<ProjectAvatar name="cairn" tone={0} />}>cairn</TitleMenuTrigger>\n  <KeyedMenuContent align="start">…</KeyedMenuContent>\n</DropdownMenu>\n<TitleMenuTrigger size="pane">Plan</TitleMenuTrigger>`}
       >
         <Cell label="page: project header">
           <DropdownMenu>
-            <TitleMenuTrigger media={<ProjectAvatar name="cairn" tone={0} bare />}>
+            <TitleMenuTrigger media={<ProjectAvatar name="cairn" tone={0} />}>
               cairn
             </TitleMenuTrigger>
             <KeyedMenuContent align="start" className="w-52">

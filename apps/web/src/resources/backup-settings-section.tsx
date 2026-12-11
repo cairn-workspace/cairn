@@ -4,10 +4,10 @@ import { useState } from 'react';
 import { fetchWithSession } from '../api/auth.js';
 import { useBackupMutations, useServerBackup } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { EmptyState } from '../components/empty-state.js';
 import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '../components/ui/empty.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 
@@ -117,14 +117,7 @@ export function BackupSettingsSection() {
     return (
       <div data-testid="account-backup" className="flex flex-col gap-4">
         <SettingsCard className="py-10">
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Database />
-              </EmptyMedia>
-              <EmptyDescription>{t('连接服务端后可管理自动备份与数据导入导出')}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <EmptyState icon={Database} title={t('连接服务端后可管理自动备份与数据导入导出')} />
         </SettingsCard>
       </div>
     );

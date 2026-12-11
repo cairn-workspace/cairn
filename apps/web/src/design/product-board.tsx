@@ -85,14 +85,9 @@ export function ProductBoardSection() {
           <ProjectAvatar name="cairn" />
           <span className="text-ui">cairn</span>
         </Cell>
-        <Cell label="icon tiles">
+        <Cell label="icons">
           {AVATAR_ICONS.map((icon) => (
             <ProjectAvatar key={icon} icon={icon} />
-          ))}
-        </Cell>
-        <Cell label="icon bare">
-          {AVATAR_ICONS.map((icon) => (
-            <ProjectAvatar key={icon} icon={icon} bare />
           ))}
         </Cell>
       </Specimen>

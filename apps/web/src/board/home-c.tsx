@@ -48,7 +48,7 @@ import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
-import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
+import { HEADER_ICON, HEADER_ICON_BTN, IconTooltip } from '../components/icon-tooltip.js';
 import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -1028,11 +1028,11 @@ export function HomeC({
                 onPointerEnter={prefetchRunTraceRoute}
                 onFocus={prefetchRunTraceRoute}
                 onClick={() => (tracing ? trace.close() : openTrace())}
-                className={PANE_ICON_BTN}
+                className={HEADER_ICON_BTN}
               />
             }
           >
-            <ScrollText aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
+            <ScrollText aria-hidden="true" className={HEADER_ICON} strokeWidth={1.75} />
             <span data-testid="trace-badge" className="sr-only">
               {traceProblems}
             </span>
@@ -1049,11 +1049,11 @@ export function HomeC({
               data-testid="drawer-toggle"
               aria-expanded={drawerOpen}
               onClick={toggleRightDrawer}
-              className={PANE_ICON_BTN}
+              className={HEADER_ICON_BTN}
             />
           }
         >
-          <PanelRight aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
+          <PanelRight aria-hidden="true" className={HEADER_ICON} strokeWidth={1.75} />
         </IconTooltip>
       </div>
     </header>
@@ -1877,11 +1877,11 @@ export function HomeC({
                     data-testid="side-panel-close"
                     aria-label={t('关闭')}
                     onClick={collapsePanel}
-                    className={cn(PANE_ICON_BTN, 'ml-auto')}
+                    className={cn(HEADER_ICON_BTN, 'ml-auto')}
                   />
                 }
               >
-                <X aria-hidden="true" className={ICON_BTN_ICON} strokeWidth={1.75} />
+                <X aria-hidden="true" className={HEADER_ICON} strokeWidth={1.75} />
               </IconTooltip>
             </div>
 

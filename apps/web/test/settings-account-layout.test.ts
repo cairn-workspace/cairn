@@ -189,7 +189,7 @@ describe('settings-account-layout Direction 1', () => {
     expect(secretsPage).toContain('data-testid="secrets-toolbar"');
     expect(secretsPage).toContain('data-testid="secrets-precedence-note"');
     expect(secretsPage).toMatch(
-      /data-testid="secrets-toolbar"[\s\S]*?<ResourceList>[\s\S]*?<\/QueryBoundary>[\s\S]*?data-testid="secrets-precedence-note"/,
+      /data-testid="secrets-toolbar"[\s\S]*?<ResourceList>[\s\S]*?<\/QueryBoundary>[\s\S]*?\{precedenceNote\}/,
     );
 
     const skillsPage = readSrc('resources/skills-page.tsx');

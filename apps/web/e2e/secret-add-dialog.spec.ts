@@ -116,6 +116,29 @@ test('the empty page offers one add action, in the empty state', async ({ page }
   await expect(page.getByTestId('secret-bulk')).toBeVisible();
 });
 
+// OWN-4: the empty state is one centred block at the page's own type size: a text-ui 500 title, both actions in it, and
+// the page's footnote centred under them instead of left-aligned below.
+test('V32 OWN-4: the empty secrets page centres its title, actions and footnote on one axis at the text-ui size', async ({
+  page,
+}) => {
+  await page.goto('/app/resources/secrets?scenario=01');
+  const empty = page.getByTestId('resource-empty');
+  const title = empty.getByRole('heading');
+  await expect(title).toHaveCSS('font-size', '14px');
+  await expect(title).toHaveCSS('font-weight', '500');
+  await expect(empty.getByTestId('secret-bulk')).toBeVisible();
+  const note = empty.getByTestId('secrets-precedence-note');
+  await expect(note).toBeVisible();
+  const centre = async (el: typeof note) => {
+    const box = await el.boundingBox();
+    return box === null ? Number.NaN : box.x + box.width / 2;
+  };
+  const axis = await centre(title);
+  for (const part of [note, empty.getByTestId('secret-bulk').locator('..')]) {
+    expect(Math.abs((await centre(part)) - axis)).toBeLessThanOrEqual(2);
+  }
+});
+
 test('converting an empty env var opens with its name prefilled and `机密` ticked, and waits for the value field before the empty-value error', async ({
   page,
 }) => {

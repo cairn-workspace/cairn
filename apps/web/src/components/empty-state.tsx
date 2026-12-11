@@ -6,12 +6,23 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia } from './ui/empty.js';
 
 type EmptyStateIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
+interface EmptyStateAction {
+  label: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  testId?: string;
+}
+
+// The one page-level empty state: a bare 32px glyph, a `text-ui` 500 title the size of the text around it, an optional
+// `text-ui` description, one primary capsule with at most one secondary capsule on its left, and an optional centred
+// hint line (a page's footnote goes here while the page is empty). Everything centres on one axis (OWN-4).
 export interface EmptyStateProps {
-  icon: EmptyStateIcon;
+  icon?: EmptyStateIcon;
   media?: ReactNode;
-  title: string;
-  description?: string;
-  action?: { label: string; onClick?: () => void; disabled?: boolean; testId?: string };
+  title: ReactNode;
+  description?: ReactNode;
+  action?: EmptyStateAction;
+  secondaryAction?: EmptyStateAction;
   hint?: { icon?: EmptyStateIcon; text: ReactNode };
   className?: string;
   testId?: string;
@@ -23,34 +34,40 @@ export function EmptyState({
   title,
   description,
   action,
+  secondaryAction,
   hint,
   className,
   testId,
 }: EmptyStateProps) {
   const HintIcon = hint?.icon;
+  const glyph = media ?? (Icon != null ? <Icon className="size-8" /> : null);
+  const actions = [secondaryAction, action].filter((a) => a != null);
   return (
     <Empty data-testid={testId} className={className}>
       <EmptyHeader className="gap-1">
-        <EmptyMedia className="mb-3 text-icon">{media ?? <Icon className="size-8" />}</EmptyMedia>
-        <h2 className="m-0 font-heading text-title font-title text-balance text-foreground">
-          {title}
-        </h2>
+        {glyph != null && <EmptyMedia className="mb-3 text-icon">{glyph}</EmptyMedia>}
+        <h2 className="m-0 text-ui font-medium text-balance text-foreground">{title}</h2>
         {description != null && (
           <p className="m-0 max-w-80 text-ui text-balance text-content-secondary">{description}</p>
         )}
       </EmptyHeader>
-      {(action != null || hint != null) && (
+      {(actions.length > 0 || hint != null) && (
         <EmptyContent className="gap-2">
-          {action != null && (
-            <Button
-              variant="primary"
-              className={cn(DIALOG_BUTTON, 'pointer-coarse:h-11')}
-              data-testid={action.testId}
-              disabled={action.disabled}
-              onClick={action.onClick}
-            >
-              {action.label}
-            </Button>
+          {actions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {actions.map((a) => (
+                <Button
+                  key={a.label}
+                  variant={a === action ? 'primary' : 'secondary'}
+                  className={cn(DIALOG_BUTTON, 'pointer-coarse:h-11')}
+                  data-testid={a.testId}
+                  disabled={a.disabled}
+                  onClick={a.onClick}
+                >
+                  {a.label}
+                </Button>
+              ))}
+            </div>
           )}
           {hint != null && (
             <p className="m-0 max-w-80 text-center text-ui text-balance text-content-secondary">

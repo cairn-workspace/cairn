@@ -48,7 +48,7 @@ test('L9: top row, Coordinator, projects and footer stack top to bottom in a --s
   expect(asideBottom - userBottom).toBeLessThanOrEqual(16);
 });
 
-test('L9: Rex geometry: 44px Coordinator entry, 32px rows on a 34px pitch, tile at x 20, label at x 48, 50px footer', async ({ page }) => {
+test('L9: Rex geometry: 44px Coordinator entry, 32px rows on a 34px pitch, icon at x 20, label at x 48, 50px footer', async ({ page }) => {
   await page.goto('/app?scenario=sidebar-ref');
   const aside = sidebar(page);
   const listRows = '[data-testid="sidebar-projects-list"] [data-slot="sidebar-project-row"]';
@@ -65,12 +65,12 @@ test('L9: Rex geometry: 44px Coordinator entry, 32px rows on a 34px pitch, tile 
       coordinator: rect(el.querySelector('[data-slot="sidebar-nav-row"]')).height,
       rowHeight: rect(first).height,
       pitch: rect(rows[1]).top - rect(first).top,
-      tileX: rect(first?.querySelector('[data-slot="sidebar-tile"]')).left - left,
+      iconX: rect(first?.querySelector('[data-slot="sidebar-icon"]')).left - left,
       labelX: rect(first?.querySelector('span.truncate')).left - left,
       footer: rect(el.querySelector('[data-testid="sidebar-footer"]')).height,
     };
   }, listRows);
-  expect(m).toEqual({ coordinator: 44, rowHeight: 32, pitch: 34, tileX: 20, labelX: 48, footer: 50 });
+  expect(m).toEqual({ coordinator: 44, rowHeight: 32, pitch: 34, iconX: 20, labelX: 48, footer: 50 });
 });
 
 test('the top row folds the sidebar to the rail and the rail unfolds it', async ({ page }) => {
@@ -158,6 +158,135 @@ test('L2 L3: project rows carry a neutral glyph, no colored tile and no count', 
   );
   expect(new Set(probe.map((r) => r.glyphColor)).size).toBe(1);
   expect(probe.some((r) => r.tile || r.count)).toBe(false);
+});
+
+// OWN-1: the toolbar glyphs match Rex's: each draws 10.5–12.5px tall (Rex 11–12pt) with one stroke width, all centred on
+// the 25px corner line the traffic lights sit on.
+test('V14 OWN-1: top-row glyphs draw 11–12px tall with one stroke, centred on the corner line', async ({ page }) => {
+  await page.goto('/app?scenario=sidebar-ref');
+  const glyphs = await page.getByTestId('team-row').locator('svg').evaluateAll((svgs) =>
+    svgs.map((svg) => {
+      const scale = svg.getBoundingClientRect().height / 24;
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const part of svg.querySelectorAll<SVGGraphicsElement>('path, rect, circle, line, polyline')) {
+        const box = part.getBBox();
+        top = Math.min(top, box.y);
+        bottom = Math.max(bottom, box.y + box.height);
+      }
+      const stroke = Number.parseFloat(getComputedStyle(svg).strokeWidth) * scale;
+      const rect = svg.getBoundingClientRect();
+      return {
+        name: svg.getAttribute('class')?.match(/lucide-([a-z-]+)/)?.[1] ?? '',
+        height: Math.round(((bottom - top) * scale + stroke) * 100) / 100,
+        stroke: Math.round(stroke * 100) / 100,
+        centre: rect.top + rect.height / 2,
+      };
+    }),
+  );
+  expect(glyphs.length).toBeGreaterThanOrEqual(4);
+  for (const glyph of glyphs) {
+    expect(glyph.height, glyph.name).toBeGreaterThanOrEqual(10.5);
+    expect(glyph.height, glyph.name).toBeLessThanOrEqual(12.5);
+    expect(glyph.centre, glyph.name).toBe(25);
+  }
+  expect(new Set(glyphs.map((glyph) => glyph.stroke)).size).toBe(1);
+});
+
+test.describe('in the mac desktop window', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/136.0.0.0 Safari/537.36 CairnDesktop/mac',
+  });
+
+  // OWN-1: past the traffic lights (close centred at x 25), the toolbar glyphs sit where Rex's do: the sidebar toggle at
+  // x 107, then the runner, search and + glyphs at x 156, 186 and 216 (Rex 106.75, 156, 186, 215.75).
+  test('V14 OWN-1: top-row glyphs sit on Rex\'s x positions past the traffic lights', async ({ page }) => {
+    await page.goto('/app?scenario=sidebar-ref');
+    const centres = await page
+      .getByTestId('team-row')
+      .locator('svg')
+      .evaluateAll((svgs) => svgs.map((svg) => svg.getBoundingClientRect().left + svg.getBoundingClientRect().width / 2));
+    expect(centres).toHaveLength(4);
+    for (const [index, x] of [107, 156, 186, 216].entries()) expect(Math.abs((centres[index] ?? 0) - x)).toBeLessThanOrEqual(1);
+  });
+});
+
+// OWN-3: the drawer's tab row sits on the same corner line as the main pane title, each tab kept --tab-inset (8px) clear
+// of the sheet's top and left edge and concentric with the sheet's 10px corner; the selected tab wears the selected
+// sidebar row's material.
+test('OWN-3: drawer tabs centre on the corner line, 8px inside the sheet, concentric, in the selection material', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=sidebar-ref&pane=tasks');
+  const panel = page.locator('aside.side-panel');
+  await expect(panel.getByRole('tab')).toHaveCount(3);
+  const geometry = await panel.evaluate((aside) => {
+    const tabs = [...aside.querySelectorAll<HTMLElement>('[role="tab"]')];
+    let sheet: HTMLElement | null = tabs[0] ?? null;
+    while (sheet !== null && getComputedStyle(sheet).borderTopLeftRadius !== '10px') sheet = sheet.parentElement;
+    const sheetBox = sheet?.getBoundingClientRect();
+    const first = tabs[0]?.getBoundingClientRect();
+    const selected = tabs.find((tab) => tab.getAttribute('aria-selected') === 'true');
+    const row = document.querySelector<HTMLElement>('.board-sidebar [aria-current="page"]');
+    const title = document.querySelector<HTMLElement>('[data-testid="home-c"] h1');
+    return {
+      top: (first?.top ?? 0) - (sheetBox?.top ?? 0),
+      left: (first?.left ?? 0) - (sheetBox?.left ?? 0),
+      centres: tabs.map((tab) => tab.getBoundingClientRect().top + tab.getBoundingClientRect().height / 2),
+      title: title === null ? null : title.getBoundingClientRect().top + title.getBoundingClientRect().height / 2,
+      radius: selected === undefined ? '' : getComputedStyle(selected).borderTopLeftRadius,
+      material: selected === undefined ? [] : [getComputedStyle(selected).backgroundColor, getComputedStyle(selected).boxShadow],
+      rowMaterial: row === null ? [] : [getComputedStyle(row).backgroundColor, getComputedStyle(row).boxShadow],
+    };
+  });
+  expect(geometry.top).toBeGreaterThanOrEqual(8);
+  expect(geometry.left).toBeGreaterThanOrEqual(8);
+  expect(geometry.centres).toEqual([25, 25, 25]);
+  if (geometry.title !== null) expect(geometry.title).toBe(25);
+  expect(geometry.radius).toBe('2px');
+  expect(geometry.material).toEqual(geometry.rowMaterial);
+});
+
+// OWN-2: a row draws its icon as the bare glyph in the row's ink. Every box between the glyph and the row it sits in
+// paints nothing: no fill, no edge, no shadow (a tile there reads as a shell inside a shell).
+const platesAroundGlyphs = (page: Page, rowSelector: string) =>
+  page.locator(rowSelector).evaluateAll((rows) =>
+    rows.flatMap((row) =>
+      [...row.querySelectorAll('svg')].flatMap((svg) => {
+        const plates: string[] = [];
+        for (let box = svg.parentElement; box !== null && box !== row; box = box.parentElement) {
+          const style = getComputedStyle(box);
+          const filled = style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.backgroundColor !== 'transparent';
+          if (filled || style.boxShadow !== 'none' || Number.parseFloat(style.borderTopWidth) > 0)
+            plates.push(`${row.textContent?.trim().slice(0, 24)}: ${style.backgroundColor} / ${style.boxShadow}`);
+        }
+        return plates;
+      }),
+    ),
+  );
+
+test('V14 OWN-2: row icons are bare glyphs, with no tile around them in the sidebar, the rail, the runner menu or the settings nav', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=sidebar-ref');
+  const aside = sidebar(page);
+  await expect(aside.locator('[data-slot="sidebar-project-row"]').first()).toBeVisible();
+  expect(await platesAroundGlyphs(page, '.board-sidebar [data-slot="sidebar-nav-row"]')).toEqual([]);
+  expect(await platesAroundGlyphs(page, '.board-sidebar [data-slot="sidebar-project-row"]')).toEqual([]);
+
+  await aside.getByTestId('sidebar-place-switcher').click();
+  await expect(page.getByTestId('sidebar-place-menu')).toBeVisible();
+  expect(await platesAroundGlyphs(page, '[data-testid="sidebar-place-menu"] [role="menuitem"]')).toEqual([]);
+  await page.keyboard.press('Escape');
+
+  await aside.getByRole('button', { name: '收起侧边栏' }).click();
+  await expect(aside).toHaveAttribute('data-collapsed', 'true');
+  expect(await platesAroundGlyphs(page, '.board-sidebar nav [data-slot="sidebar-nav-row"], .board-sidebar nav [data-slot="sidebar-project-row"]')).toEqual([]);
+
+  await page.goto('/app/settings/account?scenario=sidebar-ref');
+  await expect(page.locator('[data-slot="settings-nav-row"]').first()).toBeVisible();
+  expect(await platesAroundGlyphs(page, '[data-slot="settings-nav-row"]')).toEqual([]);
 });
 
 test('long project names truncate to one line without growing the row', async ({ page }) => {
