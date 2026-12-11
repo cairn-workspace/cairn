@@ -10,6 +10,7 @@ import type {
 import { afterEach, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { deleteMemoryDocument, writeMemoryDocumentAtomic } from '../src/services/memory-files.js';
 import { executeMemoryWriteTool } from '../src/services/memory-tools-vnext.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
@@ -147,4 +148,64 @@ test('a mid-session MEMORY.md change reaches the next turn prompt as a tail whil
   expect(prompts[1]).toContain('Line X: deploy hosts live behind the tail delta.');
   expect(opened).toHaveLength(1);
   expect(opened[0]?.appendSystemPrompt).toBe(frozenAppendSystemPrompt);
+});
+
+async function openSession(prompt0: string) {
+  const s = bootServer();
+  disposables.push(() => s.dispose());
+  const streamsDir = join(s.dataDir, 'streams');
+  const store = new OarStreamStore({ db: s.db, streamsDir });
+  const prompts: string[] = [];
+  const opened: SessionOptions[] = [];
+  const registry = createCoordinatorRuntimeRegistry({
+    overrides: { pi: createFakeOarRuntime(prompts, opened) },
+  });
+  const deps = { dataDir: s.dataDir, db: s.db };
+  const scope = { teamId: s.team.id, projectId: null };
+  const write = (content: string) =>
+    writeMemoryDocumentAtomic(deps, { scope, relPath: 'MEMORY.md', content, actor: 'owner' });
+  write('rule v1');
+  const threadId = seedChiefThread(s);
+  const supervisor = new OarCoordinatorSupervisor({
+    box: s.secretBox,
+    db: s.db,
+    store,
+    streamsDir,
+    attachmentsDir: s.attachmentsDir,
+    dataDir: s.dataDir,
+    machineHub: s.machineHub,
+    registry,
+  });
+  disposables.push(() => supervisor.disposeAll());
+  const turn = (prompt: string) =>
+    supervisor.runTurn({ teamId: s.team.id, threadId, kind: 'user', prompt });
+  await turn(prompt0);
+  return { s, deps, scope, write, turn, prompts };
+}
+
+test('an unchanged MEMORY.md is not re-sent after its update was delivered', async () => {
+  const { write, turn, prompts } = await openSession('first');
+  write('rule v2 changed');
+  await turn('second');
+  await turn('third');
+  expect(prompts[1]).toContain('rule v2 changed');
+  expect(prompts[2]).not.toContain('rule v2 changed');
+});
+
+test('restoring MEMORY.md to its session-start text is delivered as a change', async () => {
+  const { write, turn, prompts } = await openSession('first');
+  write('rule v2 changed');
+  await turn('second');
+  write('rule v1');
+  await turn('third');
+  expect(prompts[2]).toContain('rule v1');
+  expect(prompts[2]).toContain('Memory update');
+});
+
+test('deleting MEMORY.md mid-session tells the Coordinator the entry is gone', async () => {
+  const { deps, scope, turn, prompts } = await openSession('first');
+  deleteMemoryDocument(deps, { scope, relPath: 'MEMORY.md', actor: 'owner' });
+  await turn('second');
+  expect(prompts[1]).toContain('Team Memory (MEMORY.md)');
+  expect(prompts[1]).toContain('now empty or deleted');
 });

@@ -27,6 +27,7 @@ import { readMemoryDocument } from './memory-files.js';
 import {
   clearSessionMemoryPrefix,
   freezeSessionMemoryPrefix,
+  markSessionMemoryDelivered,
   type MemoryPromptEntry,
   resolveSessionMemoryPrompt,
 } from './memory-prefix-cache.js';
@@ -300,7 +301,11 @@ function formatMemoryTail(tailEntries: readonly MemoryPromptEntry[]): string | n
   if (tailEntries.length === 0) return null;
   return [
     '[Memory update — these entries changed after this session opened; the session-start copy in memory is stale, so use this version]',
-    ...tailEntries.map((entry) => `## ${entry.title}\n${entry.content}`),
+    ...tailEntries.map((entry) =>
+      entry.content === ''
+        ? `## ${entry.title}\n(now empty or deleted — drop the session-start copy of this entry)`
+        : `## ${entry.title}\n${entry.content}`,
+    ),
     '[End memory update]',
   ].join('\n');
 }
@@ -463,6 +468,9 @@ export class OarCoordinatorSupervisor {
     const threadRawListeners = new Set<(record: RawEvent) => void>();
     const threadFailureListeners = new Set<(evidence: ExtractedProviderFailure) => void>();
     try {
+      // Snapshot before the prompt is built: a write in between then shows up as a tail, never gets lost.
+      clearSessionMemoryPrefix(input.threadId, this.deps.db);
+      this.freezeMemoryPrefix(input.threadId, input.teamId, input.projectId ?? null);
       const appendSystemPrompt = await this.loadAppendSystemPrompt({
         teamId: input.teamId,
         threadId: input.threadId,
@@ -510,7 +518,6 @@ export class OarCoordinatorSupervisor {
         processingQueue: false,
         steerDeliveries: Promise.resolve(),
       };
-      this.freezeMemoryPrefix(input.threadId, input.teamId, input.projectId ?? null);
       this.threads.set(input.threadId, activeManaged);
       this.deps.logger?.info?.(
         {
@@ -527,6 +534,7 @@ export class OarCoordinatorSupervisor {
       );
       return activeManaged;
     } catch (error) {
+      clearSessionMemoryPrefix(input.threadId, this.deps.db);
       await mcpMount.close();
       throw error;
     }
@@ -589,7 +597,9 @@ export class OarCoordinatorSupervisor {
     );
   }
 
-  private memoryTailForTurn(managed: ManagedThreadSession): string | null {
+  private memoryTailForTurn(
+    managed: ManagedThreadSession,
+  ): { text: string; current: MemoryPromptEntry[] } | null {
     if (this.deps.dataDir === undefined) return null;
     const current = readMemoryPromptEntries(this.deps.dataDir, {
       teamId: managed.teamId,
@@ -601,7 +611,8 @@ export class OarCoordinatorSupervisor {
       nowMs(),
       this.deps.db,
     );
-    return formatMemoryTail(tailEntries);
+    const text = formatMemoryTail(tailEntries);
+    return text === null ? null : { text, current };
   }
 
   private async executeTurn(
@@ -709,11 +720,14 @@ export class OarCoordinatorSupervisor {
         promptParts.push(turnContextPrefix);
       }
       const memoryTail = this.memoryTailForTurn(managed);
-      if (memoryTail !== null) promptParts.push(memoryTail);
+      if (memoryTail !== null) promptParts.push(memoryTail.text);
       promptParts.push(nextPrompt);
       nextPrompt = promptParts.join('\n\n');
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const outcome = await managed.live.prompt(nextPrompt);
+        if (attempt === 0 && memoryTail !== null && outcome.kind !== 'rejected') {
+          markSessionMemoryDelivered(managed.threadId, memoryTail.current, this.deps.db);
+        }
         if (outcome.kind === 'rejected') {
           terminalStatus = 'failed';
           terminalError = `${outcome.code}: ${outcome.reason}`;
@@ -760,6 +774,8 @@ export class OarCoordinatorSupervisor {
             });
           }
           await managed.live.dispose().catch(() => {});
+          clearSessionMemoryPrefix(managed.threadId, this.deps.db);
+          this.freezeMemoryPrefix(managed.threadId, managed.teamId, managed.projectId);
           const appendSystemPrompt = await this.loadAppendSystemPrompt({
             teamId: managed.teamId,
             threadId: managed.threadId,
@@ -787,8 +803,6 @@ export class OarCoordinatorSupervisor {
               for (const fn of managed.providerFailureListeners) fn(evidence);
             },
           });
-          clearSessionMemoryPrefix(managed.threadId, this.deps.db);
-          this.freezeMemoryPrefix(managed.threadId, managed.teamId, managed.projectId);
           assistantText = '';
           terminalStatus = undefined;
           terminalError = undefined;
