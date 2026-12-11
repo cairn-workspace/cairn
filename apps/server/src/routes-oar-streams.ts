@@ -838,6 +838,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id);
     }
     let automationQuiet = false;
+    let scheduledFailureRecorded = false;
     const watchedByCoordinator =
       updated.kind === 'worker' &&
       isCoordinatorWatchedWorker(ctx.db, {
@@ -858,7 +859,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       });
       automationQuiet = settlement.suppress;
       if (updated.status === 'failed') {
-        recordScheduledSessionFailure(
+        scheduledFailureRecorded = recordScheduledSessionFailure(
           {
             db: ctx.db,
             hub: ctx.hub,
@@ -878,6 +879,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       (updated.status === 'completed' || updated.status === 'failed');
     if (
       !automationQuiet &&
+      !scheduledFailureRecorded &&
       !suppressWatchedTerminalNotification &&
       row.status !== updated.status &&
       isOarLifecycleOutcome(updated.status)

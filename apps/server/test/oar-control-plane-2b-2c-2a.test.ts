@@ -25,6 +25,7 @@ import {
   OAR_COALESCED_WAKE_MAX_CHARS,
 } from '../src/services/oar-worker-wake-coalesce.js';
 import { createScheduler } from '../src/services/scheduler.js';
+import { recordClientPresence } from '../src/services/thread-presence.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-t31-2b-2c-2a';
@@ -394,6 +395,23 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
     expect(settledSched?.lastRunError).toBeNull();
 
     // Consecutive OAR worker failures increment consecutiveFailures, apply exponential backoff, and circuit-break at 3
+    // The owner is reading this task, so presence routing resolves every schedule notice as read.
+    // The pause notice must survive instead of being overwritten by a blank todo_failed.
+    expect(
+      recordClientPresence(server.db, {
+        userId: server.user.id,
+        teamId: server.team.id,
+        clientId: 'owner-desktop',
+        kind: 'desktop',
+        focused: true,
+        activeThreadId: 'todo-busy',
+        screenLocked: false,
+        systemIdleSec: 0,
+        canNotify: true,
+        seq: 1,
+        automation: false,
+      }),
+    ).toMatchObject({ accepted: true });
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const failSess = await store.createSession({
         teamId: server.team.id,
@@ -402,6 +420,11 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
         machineId,
       });
       await store.updateSessionStatus({ sessionId: failSess.id, status: 'active' });
+      server.db
+        .update(todo)
+        .set({ latestBuildId: failSess.id })
+        .where(eq(todo.id, 'todo-busy'))
+        .run();
       server.db
         .update(schedule)
         .set({ lastRunStatus: 'started', lastRunStepId: failSess.id })
@@ -438,6 +461,15 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
       .all()
       .filter((row) => JSON.stringify(row).includes('paused after 3 consecutive failures'));
     expect(pauseNotices).toHaveLength(1);
+    expect(pauseNotices[0]?.type).toBe('schedule_run');
+    expect(pauseNotices[0]?.notice?.parts[0]?.reason).toBe('schedule_failed_paused');
+    expect(
+      server.db
+        .select()
+        .from(notification)
+        .all()
+        .filter((row) => row.type === 'todo_failed'),
+    ).toHaveLength(0);
   });
 
   test('a schedule with a routeOverride machine dispatches its worker to that machine', async () => {

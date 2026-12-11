@@ -524,6 +524,7 @@ export function updateSchedule(
         skipIfRunning:
           input.skipIfRunning !== undefined ? input.skipIfRunning : existing.skipIfRunning,
         retryNotBefore: timingChanged && enabled ? null : existing.retryNotBefore,
+        ...(enabled && !existing.enabled ? { consecutiveFailures: 0, retryCount: 0 } : {}),
         ...webhookPatch,
       })
       .where(eq(schedule.id, id))
@@ -573,6 +574,8 @@ export function reenableSchedule(
         pausedReason: null,
         retryNotBefore: null,
         nextRunAt,
+        consecutiveFailures: 0,
+        retryCount: 0,
       })
       .where(eq(schedule.id, id))
       .run();
@@ -882,7 +885,7 @@ export function recordScheduleFailure(
             pausedReason: 'retry_cap',
           }
         : {}),
-      ...(paused || existing.chiefThreadId === null || existing.kind === 'event'
+      ...(paused || isTriggerKind(existing.kind)
         ? {}
         : {
             nextRunAt:
@@ -1104,16 +1107,19 @@ function settleScheduledStepOutcome(
  * Record a failed OAR worker session against the schedule that dispatched it.
  * Resolves the schedule by the live `lastRunStepId` marker so sessions without
  * an `automation_run` row take the same circuit breaker as every other failure.
+ * Returns true when this session's failure was recorded and the owner was
+ * notified, so the caller can skip a second, blank lifecycle notification.
  */
 export function recordScheduledSessionFailure(
   deps: ScheduleDeps & { user?: UserRecord },
   sessionId: string,
   reason: string,
   at = nowMs(),
-): void {
+): boolean {
   const row = deps.db.select().from(schedule).where(eq(schedule.lastRunStepId, sessionId)).get();
-  if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return;
+  if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return false;
   recordScheduleFailure(deps, row.id, reason, at, sessionId);
+  return true;
 }
 
 /**

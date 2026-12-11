@@ -13,8 +13,16 @@ import {
 } from '../src/db/schema.js';
 import { admitAutomationTrigger } from '../src/services/automation-pipeline.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { createScheduler, DISPATCH_CIRCUIT_BREAK_FAILURES } from '../src/services/scheduler.js';
-import { finishScheduledStep, recordScheduleFailure } from '../src/services/schedules.js';
+import {
+  createScheduler,
+  DISPATCH_CIRCUIT_BREAK_FAILURES,
+  reenableSchedule,
+} from '../src/services/scheduler.js';
+import {
+  finishScheduledStep,
+  recordScheduleFailure,
+  updateSchedule,
+} from '../src/services/schedules.js';
 import {
   bootServer,
   insertMachine,
@@ -636,6 +644,101 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     ).json()) as { id: string; precheckTimeoutMs: number };
 
     expect(created.precheckTimeoutMs).toBe(60_000);
+  });
+
+  test('a once worker schedule retries after the 5 minute backoff instead of stalling with nextRunAt=null', async () => {
+    const s = boot();
+    const projectId = await postProject(s.app, 'once-retry', { localPath: s.homeDir });
+    const todo = (await (
+      await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+        title: 'Once retry target',
+        spec: 'Retry after a failed run',
+      })
+    ).json()) as { id: string };
+
+    const created = (await (
+      await req(s.app, 'POST', '/api/schedules', {
+        todoId: todo.id,
+        kind: 'once',
+        at: Date.now() + 60_000,
+      })
+    ).json()) as { id: string };
+
+    // Dispatching a once worker schedule clears nextRunAt, so the failure is
+    // the only thing that can arm the retry.
+    s.db
+      .update(schedule)
+      .set({ nextRunAt: null, lastRunStatus: 'started', lastRunStepId: 'worker-sess-1' })
+      .where(eq(schedule.id, created.id))
+      .run();
+
+    const deps = s.svc;
+    recordScheduleFailure(deps, created.id, 'OAR worker session failed', 1_000);
+    let row = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    expect(row.enabled).toBe(true);
+    expect(row.consecutiveFailures).toBe(1);
+    expect(row.retryNotBefore).toBe(1_000 + 5 * 60_000);
+    expect(row.nextRunAt).toBe(row.retryNotBefore);
+
+    recordScheduleFailure(deps, created.id, 'OAR worker session failed', 2_000);
+    row = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    expect(row.enabled).toBe(true);
+    expect(row.consecutiveFailures).toBe(2);
+    expect(row.nextRunAt).not.toBeNull();
+    expect(row.nextRunAt!).toBeLessThanOrEqual(row.retryNotBefore!);
+
+    recordScheduleFailure(deps, created.id, 'OAR worker session failed', 3_000);
+    row = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    expect(row.enabled).toBe(false);
+    expect(row.pausedReason).toBe('retry_cap');
+    expect(row.consecutiveFailures).toBe(3);
+  });
+
+  test('resuming a paused schedule clears the failure streak on every resume path', async () => {
+    const s = boot();
+    const chiefRow = ensureChief(s.svc, s.team.id);
+    const thread = coordinatorThreadRow(s.svc, chiefRow);
+    const res = await req(s.app, 'POST', '/api/schedules', {
+      chiefThreadId: thread.id,
+      kind: 'cron',
+      cron: '*/5 * * * *',
+      prompt: 'Run check',
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { id: string };
+    const deps = s.svc;
+    const rowOf = () => s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    const failToPause = (at: number): void => {
+      s.db
+        .update(schedule)
+        .set({ consecutiveFailures: DISPATCH_CIRCUIT_BREAK_FAILURES - 1 })
+        .where(eq(schedule.id, created.id))
+        .run();
+      recordScheduleFailure(deps, created.id, 'ECONNRESET: timeout', at);
+      expect(rowOf().pausedReason).toBe('retry_cap');
+    };
+
+    failToPause(1_000);
+    const patched = await req(s.app, 'PATCH', `/api/schedules/${created.id}`, { enabled: true });
+    expect(patched.status).toBe(200);
+    expect(rowOf()).toMatchObject({ enabled: true, consecutiveFailures: 0, retryCount: 0 });
+
+    recordScheduleFailure(deps, created.id, 'ECONNRESET: timeout', 2_000);
+    expect(rowOf()).toMatchObject({ enabled: true, consecutiveFailures: 1 });
+
+    failToPause(3_000);
+    reenableSchedule(deps, created.id, 4_000);
+    expect(rowOf()).toMatchObject({ enabled: true, consecutiveFailures: 0, retryCount: 0 });
+
+    failToPause(5_000);
+    const updated = updateSchedule(deps, created.id, {
+      kind: 'cron',
+      cron: '*/5 * * * *',
+      prompt: 'Run check',
+      enabled: true,
+      teamId: s.team.id,
+    });
+    expect(updated?.record).toMatchObject({ enabled: true, consecutiveFailures: 0, retryCount: 0 });
   });
 
   test('two due prechecks run concurrently so one tick finishes them in about 2 s, not 4 s', async () => {
