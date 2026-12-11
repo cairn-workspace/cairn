@@ -181,6 +181,48 @@ function machineToken(s: TestServer, machineId: string): string {
   return token;
 }
 
+async function dispatchWorker(
+  s: TestServer,
+  machineId: string,
+  token: string,
+  clientMessageId: string,
+): Promise<{ sessionId: string; headers: Record<string, string> }> {
+  s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+  const dispatched = await s.app.request('/api/oar/worker-sessions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      machineId,
+      prompt: 'Ship the export fix',
+      cwd: '/tmp/credential-worker',
+      clientMessageId,
+    }),
+  });
+  expect(dispatched.status).toBe(200);
+  const worker = (await dispatched.json()) as { workerSessionId: string };
+  return {
+    sessionId: worker.workerSessionId,
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+  };
+}
+
+async function appendWorkerRecords(
+  s: TestServer,
+  sessionId: string,
+  headers: Record<string, string>,
+  records: Array<{ oarSeq: number; at: number; kind: string; payload: Record<string, unknown> }>,
+): Promise<void> {
+  const appended = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ sessionId, runEpoch: 1, records }),
+  });
+  expect(appended.status).toBe(200);
+}
+
 describe('provider credential state machine', () => {
   test('latches a terminal credential across secondary model_not_found failures and restart reads', () => {
     const db = openMemoryDb();
@@ -466,6 +508,144 @@ describe('provider credential state machine', () => {
       .where(eq(sessionTable.id, sessionId))
       .get()?.runtime;
     expect(runtime).toBeDefined();
+    const row = await waitForRow(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({ state: 'usage_limit' });
+    expect(row?.detail).toMatchObject({ failure: 'quota', reason: 'usage limit reached' });
+  });
+
+  test('a trailing teardown exited error does not overwrite a failed auth turn', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-exited' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(
+      s,
+      machineId,
+      token,
+      'dispatch-exited-tail',
+    );
+
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'auth',
+          credential: 'rejected',
+          status: 403,
+          reason: 'TOS_VIOLATION: credential revoked',
+          appealUrl: 'https://provider.example/appeal',
+        },
+      },
+      {
+        oarSeq: 2,
+        at: 3,
+        kind: 'error',
+        payload: { event: 'exited', code: null, reason: 'terminated by signal' },
+      },
+    ]);
+
+    const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, status: 'failed' }),
+    });
+    expect(reported.status).toBe(200);
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
+    const row = await waitForRow(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({
+      state: 'credential_terminal',
+      appealUrl: 'https://provider.example/appeal',
+    });
+    expect(row?.detail).toMatchObject({ failure: 'auth', credential: 'rejected', status: 403 });
+  });
+
+  test('a later successful turn clears an earlier error in the same millisecond', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-same-ms' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-same-ms');
+
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 10, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 10,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'auth',
+          credential: 'rejected',
+          status: 403,
+          reason: 'TOS_VIOLATION: credential revoked',
+          appealUrl: 'https://provider.example/appeal',
+        },
+      },
+      {
+        oarSeq: 2,
+        at: 10,
+        kind: 'lifecycle',
+        payload: { event: 'turn_ended', outcome: 'completed' },
+      },
+    ]);
+
+    const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, status: 'failed' }),
+    });
+    expect(reported.status).toBe(200);
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
+    expect(rowOf(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`)).toBeUndefined();
+  });
+
+  test('an appended quota failure latches usage_limit while the worker parks', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-park' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-park');
+
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'quota',
+          reason: 'usage limit reached',
+          retryAfterMs: 1_000,
+        },
+      },
+    ]);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('rate_limited');
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
     const row = await waitForRow(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`);
     expect(row).toMatchObject({ state: 'usage_limit' });
     expect(row?.detail).toMatchObject({ failure: 'quota', reason: 'usage limit reached' });

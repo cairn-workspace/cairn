@@ -168,29 +168,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Read the provider failure a worker already wrote to its stream. Terminal `/status`
- * transitions carry no failure fields, so the stream is the only source of truth and
- * the newest decisive record wins (a later successful turn clears an earlier quota error).
- */
-function workerProviderFailureOf(
-  records: readonly StreamRecord[],
-): Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'> | null {
-  const lastError = records.findLast((record) => record.kind === 'error');
-  const lastTurnEnd = records.findLast(
-    (record) =>
-      record.kind === 'lifecycle' &&
-      isPlainObject(record.payload) &&
-      record.payload.event === 'turn_ended',
-  );
-  const decisive =
-    lastError !== undefined && (lastTurnEnd === undefined || lastError.at >= lastTurnEnd.at)
-      ? lastError
-      : lastTurnEnd;
-  if (decisive === undefined || !isPlainObject(decisive.payload)) return null;
-  const payload = decisive.payload;
-  const outcome = typeof payload.outcome === 'string' ? payload.outcome : payload.state;
-  if (decisive.kind === 'lifecycle' && outcome !== 'failed') return null;
+const TEARDOWN_ERROR_EVENTS = new Set(['exited', 'cleanup']);
+
+function providerFailureEvidenceOf(
+  payload: Record<string, unknown>,
+): Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'> {
   const credential = payload.credential;
   return {
     failure:
@@ -217,16 +199,76 @@ function workerProviderFailureOf(
   };
 }
 
-function recordWorkerProviderFailure(ctx: AppContext, row: typeof session.$inferSelect): void {
+/**
+ * A turn boundary, a rejected control, or an explicit failure carries the provider's own
+ * verdict. Teardown records (`exited`, `cleanup`) are collateral: they describe how the
+ * subprocess ended, not why the turn failed.
+ */
+function isStructuredProviderRecord(record: StreamRecord): boolean {
+  if (!isPlainObject(record.payload)) return false;
+  const payload = record.payload;
+  const event = typeof payload.event === 'string' ? payload.event : undefined;
+  if (event !== undefined && TEARDOWN_ERROR_EVENTS.has(event)) return false;
+  if (record.kind === 'lifecycle') return event === 'turn_ended';
+  if (record.kind !== 'error') return false;
+  if (event === 'turn_ended' || event === 'control_rejected') return true;
+  return typeof payload.failure === 'string' || typeof payload.code === 'string';
+}
+
+function isFallbackErrorRecord(record: StreamRecord): boolean {
+  if (record.kind !== 'error' || !isPlainObject(record.payload)) return false;
+  const event = record.payload.event;
+  return typeof event !== 'string' || !TEARDOWN_ERROR_EVENTS.has(event);
+}
+
+/**
+ * Read the provider failure a worker already wrote to its stream. Terminal `/status`
+ * transitions carry no failure fields, so the stream is the only source of truth. Stream
+ * order (array position) decides the winner, never wall-clock `at`. The newest structured
+ * record wins; a later successful turn clears an earlier failure even within one millisecond.
+ * Teardown errors are skipped so a quota/auth verdict is not overwritten by the exit code.
+ */
+function workerProviderFailureOf(
+  records: readonly StreamRecord[],
+): Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'> | null {
+  let decisive: StreamRecord | undefined;
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record !== undefined && isStructuredProviderRecord(record)) {
+      decisive = record;
+      break;
+    }
+  }
+  if (decisive === undefined) {
+    for (let index = records.length - 1; index >= 0; index -= 1) {
+      const record = records[index];
+      if (record !== undefined && isFallbackErrorRecord(record)) {
+        decisive = record;
+        break;
+      }
+    }
+  }
+  if (decisive === undefined || !isPlainObject(decisive.payload)) return null;
+  const payload = decisive.payload;
+  const outcome = typeof payload.outcome === 'string' ? payload.outcome : payload.state;
+  if (decisive.kind === 'lifecycle' && outcome !== 'failed') return null;
+  return providerFailureEvidenceOf(payload);
+}
+
+function workerProviderKey(ctx: AppContext, row: typeof session.$inferSelect): string {
+  const model = oarStreamStoreOf(ctx).readSessionMetadata(row.id)?.model;
+  return typeof model === 'string' && model.includes('/')
+    ? model.slice(0, model.indexOf('/'))
+    : row.runtime;
+}
+
+function recordWorkerFailure(
+  ctx: AppContext,
+  row: typeof session.$inferSelect,
+  evidence: Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'>,
+): void {
   try {
-    const store = oarStreamStoreOf(ctx);
-    const evidence = workerProviderFailureOf(store.readAll(row.id));
-    if (evidence === null) return;
-    const model = store.readSessionMetadata(row.id)?.model;
-    const provider =
-      typeof model === 'string' && model.includes('/')
-        ? model.slice(0, model.indexOf('/'))
-        : row.runtime;
+    const provider = workerProviderKey(ctx, row);
     ctx.providerCredentialStateMachine.recordFailure({
       provider,
       credentialFingerprint: `${row.teamId}:${provider}`,
@@ -243,6 +285,25 @@ function recordWorkerProviderFailure(ctx: AppContext, row: typeof session.$infer
       'OAR worker provider state update failed',
     );
   }
+}
+
+function recordWorkerProviderFailure(ctx: AppContext, row: typeof session.$inferSelect): void {
+  let evidence: ReturnType<typeof workerProviderFailureOf>;
+  try {
+    evidence = workerProviderFailureOf(oarStreamStoreOf(ctx).readAll(row.id));
+  } catch (error) {
+    ctx.logger?.warn(
+      {
+        component: 'oar-credential',
+        event: 'worker_provider_state_failed',
+        err: error,
+        sessionId: row.id,
+      },
+      'OAR worker provider state update failed',
+    );
+    return;
+  }
+  if (evidence !== null) recordWorkerFailure(ctx, row, evidence);
 }
 
 /**
@@ -493,7 +554,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           const reason = `${String(payload.failure ?? '')} ${String(payload.reason ?? '')}`;
           if (/quota|rate.?limit|usage limit/i.test(reason)) {
             try {
-              applyOarQuotaWait(oarControlPlaneDepsOf(ctx), {
+              const applied = applyOarQuotaWait(oarControlPlaneDepsOf(ctx), {
                 sessionId,
                 teamId: row.teamId,
                 block: {
@@ -507,6 +568,18 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
                     : {}),
                 },
               });
+              // Park on quota immediately. A parked worker may be handed off, stopped, or
+              // resumed without ever reporting a terminal `/status` failed, so recording here
+              // is the only point that reliably latches usage_limit. recordFailure is idempotent.
+              if (applied !== null) {
+                recordWorkerFailure(ctx, row, {
+                  ...providerFailureEvidenceOf(payload),
+                  failure:
+                    payload.failure === 'quota' || payload.failure === 'rate_limited'
+                      ? payload.failure
+                      : 'quota',
+                });
+              }
             } catch (error) {
               ctx.logger?.warn(
                 {
@@ -714,7 +787,11 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       status: body.status,
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
     });
-    if (updated.kind === 'worker' && row.status !== updated.status && updated.status === 'failed') {
+    if (
+      updated.kind === 'worker' &&
+      row.status !== updated.status &&
+      (updated.status === 'failed' || updated.status === 'rate_limited')
+    ) {
       recordWorkerProviderFailure(ctx, updated);
     }
     if (
