@@ -131,7 +131,11 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
               receivedAt: Date.now(),
               sessionId,
               agentPath: [],
-              body: { type: 'response', events: [], native: { command: 'get_session', success: true } },
+              body: {
+                type: 'response',
+                events: [],
+                native: { command: 'get_session', success: true },
+              },
             } as unknown as RawEvent);
           }
           return () => {
@@ -705,7 +709,11 @@ describe('OAR Coordinator Supervisor', () => {
       replayOnSubscribe: true,
     });
     const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
-    const created = await store.createSession({ teamId: s.team.id, kind: 'coordinator', runtime: 'pi' });
+    const created = await store.createSession({
+      teamId: s.team.id,
+      kind: 'coordinator',
+      runtime: 'pi',
+    });
     const open = (forceFreshNativeSession: boolean) =>
       openCoordinatorOarSession({
         sessionId: created.id,
@@ -720,9 +728,9 @@ describe('OAR Coordinator Supervisor', () => {
     const first = await open(false);
     await first.prompt('Turn 1');
     await first.dispose();
-    expect(s.db.select().from(sessionTable).where(eq(sessionTable.id, created.id)).get()?.status).toBe(
-      'disposed',
-    );
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, created.id)).get()?.status,
+    ).toBe('disposed');
 
     // The thinking-signature handoff disposes the old native session and opens a fresh one.
     const fresh = await open(true);
