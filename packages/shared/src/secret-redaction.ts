@@ -6,6 +6,8 @@ const API_KEY_START = 'sk-[A-Za-z0-9_-]{20}';
 const ENVELOPE_START = `${SECRET_BOX_ENVELOPE_VERSION}:[A-Za-z0-9+/]{38}`;
 const GOOGLE_ACCESS_START = 'ya29\\.[A-Za-z0-9._~-]{12}';
 const GOOGLE_REFRESH_START = '1\\/\\/[A-Za-z0-9._~+/-]{16}';
+// A task branch `cairn/task-<21-char record id>` ends in `sk-` plus 21 id characters; it is a name, not a key.
+const TASK_BRANCH = '(?!(?<=cairn\\/ta)sk-[A-Za-z0-9_-]{21}(?![A-Za-z0-9_-]))';
 const NEXT_SECRET = `(?!${BEARER_START}|${GITHUB_START}|${API_KEY_START}|${ENVELOPE_START}|${GOOGLE_ACCESS_START}|${GOOGLE_REFRESH_START})`;
 
 const REDACTION_PATTERN = new RegExp(
@@ -15,12 +17,12 @@ const REDACTION_PATTERN = new RegExp(
     '(?<=Authorization:[\\t ]*)Basic[\\t ]+[A-Za-z0-9+/]+=*',
     `Bearer\\s+[A-Za-z0-9._~+/-](?:${NEXT_SECRET}[A-Za-z0-9._~+/-])*=*`,
     `(?:gh[pousr]_|github_pat_)(?:${NEXT_SECRET}[A-Za-z0-9_]){20,}`,
-    `sk-(?:${NEXT_SECRET}[A-Za-z0-9_-]){20,}`,
+    `${TASK_BRANCH}sk-(?:${NEXT_SECRET}[A-Za-z0-9_-]){20,}`,
     `${SECRET_BOX_ENVELOPE_VERSION}:(?:${NEXT_SECRET}[A-Za-z0-9+/]){38,}={0,2}`,
     `ya29\\.(?:${NEXT_SECRET}[A-Za-z0-9._~-]){12,}`,
     `1\\/\\/(?:${NEXT_SECRET}[A-Za-z0-9._~+/-]){16,}`,
     '(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}',
-    'sk-[A-Za-z0-9_-]{20,}',
+    `${TASK_BRANCH}sk-[A-Za-z0-9_-]{20,}`,
     'ya29\\.[A-Za-z0-9._~-]{12,}',
     '1\\/\\/[A-Za-z0-9._~+/-]{16,}',
     '(?<![A-Za-z0-9_-])(?:sk_|xai-|xox[abeoprs]-|xapp-|glpat-|rk_(?:live|test)_)[A-Za-z0-9._-]{8,}',
