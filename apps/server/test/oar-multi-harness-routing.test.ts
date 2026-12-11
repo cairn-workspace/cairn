@@ -1,3 +1,4 @@
+import { MIN_SUPPORTED_RUNNER_PROTOCOL } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -265,6 +266,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
       .set({
         online: true,
         capabilities: {
+          runnerProtocolVersion: MIN_SUPPORTED_RUNNER_PROTOCOL,
           osPlatform: 'linux',
           mcpServers: [],
           skills: [],
@@ -279,6 +281,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
       .set({
         online: true,
         capabilities: {
+          runnerProtocolVersion: MIN_SUPPORTED_RUNNER_PROTOCOL,
           osPlatform: 'darwin',
           mcpServers: ['linear'],
           skills: [],
@@ -309,6 +312,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
       .update(machineTable)
       .set({
         capabilities: {
+          runnerProtocolVersion: MIN_SUPPORTED_RUNNER_PROTOCOL,
           osPlatform: 'darwin',
           mcpServers: ['linear'],
           skills: [],
@@ -347,6 +351,6 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
         clientMessageId: 's50-abort-unsupported-1',
         runtime: 'antigravity',
       }),
-    ).rejects.toMatchObject({ status: 409, code: 'runtime_unsupported' });
+    ).rejects.toMatchObject({ status: 409, reason: 'runtime_unsupported' });
   });
 });
