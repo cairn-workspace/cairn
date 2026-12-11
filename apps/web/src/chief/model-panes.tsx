@@ -62,7 +62,9 @@ function ModelRow({
       }}
     >
       <Mark aria-hidden className="size-4 flex-none" />
-      <span className="min-w-0 flex-1 truncate text-left">{row.label}</span>
+      <span title={row.label} className="min-w-0 flex-1 truncate text-left">
+        {row.label}
+      </span>
       {note !== null && (
         <span className="max-w-40 flex-none truncate text-ui text-content-secondary">{note}</span>
       )}
@@ -307,9 +309,12 @@ export function ModelPanes({
         if (!locked) onChoose(null);
       }}
     >
-      <span className="min-w-0 flex-1 truncate text-left">{t('跟随项目默认')}</span>
+      <span className="flex-none text-left">{t('跟随项目默认')}</span>
       {defaultName !== null && (
-        <span className="max-w-48 flex-none truncate text-ui text-content-secondary">
+        <span
+          title={defaultName}
+          className="ml-auto min-w-0 truncate text-right text-ui text-content-secondary"
+        >
           {defaultName}
         </span>
       )}

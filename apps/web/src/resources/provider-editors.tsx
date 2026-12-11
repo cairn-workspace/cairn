@@ -15,7 +15,7 @@ import { type ReactNode, useRef, useState } from 'react';
 import { keepNewerProvider } from '../api/provider-freshness.js';
 import { relativeTime } from '../board/rel-time.js';
 import { AnthropicMark } from '../components/brand-marks.js';
-import { FORM_CONTROL_CLS } from '../components/form-layout.js';
+import { FORM_CONTROL_CLS, FormActions, FormField } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { ModelMark } from '../components/model-identity.js';
@@ -27,9 +27,10 @@ import {
   SignInAgainButton,
   TONE_DOT,
 } from '../components/providers/provider-panel.js';
+import { SETTINGS_SECTION_TITLE_CLS } from '../components/settings-list.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
-import { DialogFootRow, DialogShell } from '../components/ui/dialog-shell.js';
+import { DialogShell } from '../components/ui/dialog-shell.js';
 import {
   DropdownMenu,
   DropdownMenuSeparator,
@@ -571,43 +572,41 @@ export function ProviderMoreActionsMenu({
             setDraft('');
           }}
           footer={
-            <DialogFootRow>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
+            <FormActions
+              className="pt-0"
+              secondary={{
+                label: t('取消'),
+                onClick: () => {
                   setReplacing(false);
                   setDraft('');
-                }}
-              >
-                {t('取消')}
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                data-testid="key-replace-save"
-                disabled={draft.trim() === '' || saving}
-                onClick={submit}
-              >
-                {t('保存')}
-              </Button>
-            </DialogFootRow>
+                },
+              }}
+              primary={{
+                label: t('保存'),
+                testId: 'key-replace-save',
+                disabled: draft.trim() === '' || saving,
+                onClick: submit,
+              }}
+            />
           }
         >
-          <Input
-            aria-label={credentialAriaLabel ?? t('新的 API key')}
-            data-testid="key-replace-input"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-            className={cn(FORM_CONTROL_CLS, 'w-full')}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && draft.trim() !== '') submit();
-            }}
-          />
+          <FormField label={credentialAriaLabel ?? t('新的 API key')} htmlFor="key-replace-input">
+            <Input
+              id="key-replace-input"
+              data-testid="key-replace-input"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              placeholder={t('粘贴服务商后台生成的 key')}
+              className={cn(FORM_CONTROL_CLS, 'w-full')}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && draft.trim() !== '') submit();
+              }}
+            />
+          </FormField>
         </DialogShell>
       )}
     </>
@@ -900,7 +899,7 @@ export function TeamProviderEditor({
           <Field label={t('协议')}>
             <span
               data-testid="provider-protocol"
-              className="flex h-8 min-w-0 items-center truncate rounded-(--radius-control) border border-border bg-secondary px-2.5 text-ui text-content-secondary"
+              className="flex h-8 min-w-0 items-center truncate text-ui text-foreground"
             >
               {PROTOCOL_LABELS[record.api]}
             </span>
@@ -918,7 +917,7 @@ export function TeamProviderEditor({
       </div>
       <section data-testid="provider-models" className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-          <h3 className="m-0 text-title font-title text-foreground">{t('模型')}</h3>
+          <h3 className={SETTINGS_SECTION_TITLE_CLS}>{t('模型')}</h3>
           {summary !== null && (
             <span data-testid="provider-models-summary" className="text-ui text-content-secondary">
               {summary}

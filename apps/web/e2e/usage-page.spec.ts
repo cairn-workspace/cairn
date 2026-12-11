@@ -207,3 +207,21 @@ test('a new team sees an empty state instead of a blank chart', async ({ page })
   await expect(page.getByTestId('usage-empty')).toContainText('No usage');
   await expect(page.getByTestId('usage-heatmap')).toHaveCount(0);
 });
+
+test('the year and its totals share one card, and the rankings separate rows by space, not lines', async ({
+  page,
+}) => {
+  await page.goto('/app/usage?scenario=home-c');
+  const year = page.getByTestId('usage-year');
+  const stats = page.getByTestId('usage-stats');
+  await expect(year).toBeVisible();
+  await expect(stats).toBeVisible();
+  const sameCard = await stats.evaluate((node) => {
+    const card = document.querySelector('[data-testid="usage-year"]')?.closest('[data-slot="usage-card"]');
+    return card != null && card.contains(node);
+  });
+  expect(sameCard).toBe(true);
+  for (const list of ['usage-models', 'usage-projects']) {
+    await expect(page.getByTestId(list).locator('[data-slot="separator"]')).toHaveCount(0);
+  }
+});

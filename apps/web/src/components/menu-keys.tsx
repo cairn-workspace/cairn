@@ -134,7 +134,11 @@ export function KeyedMenuRadioItem({
   ...props
 }: ComponentProps<typeof DropdownMenuRadioItem> & MenuKeyProps) {
   return (
-    <DropdownMenuRadioItem {...keyAttributes(shortcut)} {...props}>
+    <DropdownMenuRadioItem
+      {...keyAttributes(shortcut)}
+      {...props}
+      className={cn(shortcut !== undefined && 'pr-10', props.className)}
+    >
       {children}
       <MenuKeyHint shortcut={shortcut} />
     </DropdownMenuRadioItem>
@@ -147,7 +151,11 @@ export function KeyedMenuCheckboxItem({
   ...props
 }: ComponentProps<typeof DropdownMenuCheckboxItem> & MenuKeyProps) {
   return (
-    <DropdownMenuCheckboxItem {...keyAttributes(shortcut)} {...props}>
+    <DropdownMenuCheckboxItem
+      {...keyAttributes(shortcut)}
+      {...props}
+      className={cn(shortcut !== undefined && 'pr-10', props.className)}
+    >
       {children}
       <MenuKeyHint shortcut={shortcut} />
     </DropdownMenuCheckboxItem>

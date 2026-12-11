@@ -102,7 +102,7 @@ export function MachineAuthorizePage() {
 
   return (
     <div className="authorize-backdrop desktop-titlebar-drag fixed inset-0 flex items-center justify-center overflow-y-auto bg-background px-6 pt-[calc(1.5rem+var(--titlebar-safe-top))] pb-6">
-      <div className="flex w-[400px] max-w-full flex-col items-center gap-4">
+      <div className="flex w-(--dialog-w-m) max-w-full flex-col items-center gap-4">
         <Card role="region" aria-label={t('授权执行机')} className="w-full gap-3 p-6">
           <h1 className={DIALOG_TITLE_CLS}>{t('授权执行机')}</h1>
           {phase === 'idle' &&

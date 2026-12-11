@@ -1,4 +1,5 @@
 import { PUBLISHED_PACKAGES, type TailscaleAccess } from '@cairn/shared';
+import { cn } from 'cn';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import {
@@ -21,10 +22,13 @@ import { copyTextWithFeedback } from '../lib/clipboard.js';
 import { hostAddresses } from '../lib/pairing-origin.js';
 import { useTailnetRunnerWizardView } from './tailnet-runner-wizard.js';
 
-const CMD_CLS =
-  'flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2';
+const CMD_CLS = 'flex items-center gap-2';
 
-const CMD_CODE_CLS = 'font-mono text-ui text-foreground [overflow-wrap:anywhere]';
+// One line per command: the field scrolls sideways rather than break mid-URL.
+const CMD_FIELD_CLS =
+  'flex h-8 min-w-0 flex-1 items-center overflow-x-auto rounded-(--radius-control) border border-border bg-card px-3 [scrollbar-width:none] pointer-coarse:h-11';
+
+const CMD_CODE_CLS = 'font-mono text-ui whitespace-nowrap text-foreground';
 
 export const INSTALL_COMMAND =
   'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh';
@@ -69,11 +73,12 @@ export function CopyCommand({ command }: { command: string }) {
   const { t } = useI18n();
   return (
     <div className={CMD_CLS}>
-      <code className={CMD_CODE_CLS}>{command}</code>
+      <div className={CMD_FIELD_CLS}>
+        <code className={CMD_CODE_CLS}>{command}</code>
+      </div>
       <Button
         variant="secondary"
-        size="xs"
-        className="shrink-0 px-2.5 pointer-coarse:h-11 pointer-coarse:px-3.5"
+        className={cn('shrink-0', DIALOG_BUTTON)}
         onClick={() =>
           copyTextWithFeedback(
             command,
@@ -296,8 +301,7 @@ export function ApproveByCode({ teamId }: { teamId: string | undefined }) {
       <Button
         variant="primary"
         type="submit"
-        size="sm"
-        className="shrink-0"
+        className={cn('shrink-0', DIALOG_BUTTON)}
         disabled={!ready || approve.isPending}
       >
         {t('批准')}
@@ -351,8 +355,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
       return (
         <Button
           variant="secondary"
-          size="sm"
-          className="self-start"
+          className={cn('self-start', DIALOG_BUTTON)}
           disabled={enable.isPending}
           onClick={() =>
             enable.mutate(undefined, {
@@ -371,7 +374,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
       state === 'failed'
     ) {
       return (
-        <Button variant="secondary" size="sm" className="self-start" onClick={recheck}>
+        <Button variant="secondary" className={cn('self-start', DIALOG_BUTTON)} onClick={recheck}>
           {t('重新检查')}
         </Button>
       );

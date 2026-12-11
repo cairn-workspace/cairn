@@ -127,23 +127,23 @@ test('Made groups pages and decks, previews a script-free page and never a scrip
   const { made, tracker, fetched, thumbs } = await openMade(page);
   await expect(made.getByTestId('made-group').locator('h3')).toHaveText(['文档1', '网页7', 'PPT1']);
 
-  const pageCard = made.getByTestId('made-card').filter({ hasText: 'Export benchmark page' });
-  await expect(pageCard.getByTestId('made-card-thumb').locator('img')).toHaveAttribute(
+  const pageCard = made.getByTestId('made-row').filter({ hasText: 'Export benchmark page' });
+  await expect(pageCard.getByTestId('made-row-thumb').locator('img')).toHaveAttribute(
     'src',
     '/api/attachments/att-page/thumbnail',
   );
 
-  const scriptedCard = made.getByTestId('made-card').filter({ hasText: 'Live export board' });
-  await expect(scriptedCard.getByTestId('made-card-thumb')).toHaveCount(0);
+  const scriptedCard = made.getByTestId('made-row').filter({ hasText: 'Live export board' });
+  await expect(scriptedCard.getByTestId('made-row-thumb')).toHaveCount(0);
 
-  const largeCard = made.getByTestId('made-card').filter({ hasText: 'Large export table' });
+  const largeCard = made.getByTestId('made-row').filter({ hasText: 'Large export table' });
   await largeCard.scrollIntoViewIfNeeded();
-  await expect(largeCard.getByTestId('made-card-thumb')).toHaveCount(0);
+  await expect(largeCard.getByTestId('made-row-thumb')).toHaveCount(0);
   expect(fetched).not.toContain('att-large');
 
-  const deckCard = made.getByTestId('made-card').filter({ hasText: 'Export review deck' });
-  await expect(deckCard.getByTestId('made-card-meta')).toHaveText(/^3\.1 MB · /);
-  await expect(deckCard.getByTestId('made-card-thumb')).toHaveCount(0);
+  const deckCard = made.getByTestId('made-row').filter({ hasText: 'Export review deck' });
+  await expect(deckCard.getByTestId('made-row-meta')).toHaveText(/^3\.1 MB · /);
+  await expect(deckCard.getByTestId('made-row-thumb')).toHaveCount(0);
   await expect(made.locator('iframe')).toHaveCount(0);
   expect(thumbs).not.toContain('att-scripted');
   expect(tracker).toEqual([]);
@@ -153,9 +153,9 @@ test('a page that is costly to render shows its captured image on the card, neve
   page,
 }) => {
   const { made } = await openMade(page);
-  const card = made.getByTestId('made-card').filter({ hasText: 'Costly benchmark page' });
+  const card = made.getByTestId('made-row').filter({ hasText: 'Costly benchmark page' });
   await card.scrollIntoViewIfNeeded();
-  const image = card.getByTestId('made-card-thumb').locator('img');
+  const image = card.getByTestId('made-row-thumb').locator('img');
   await expect(image).toHaveAttribute('src', '/api/attachments/att-costly/thumbnail');
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   await expect(made.locator('iframe')).toHaveCount(0);
@@ -163,9 +163,9 @@ test('a page that is costly to render shows its captured image on the card, neve
 
 test('a page with no captured image shows a file-type icon instead of a thumb on its card', async ({ page }) => {
   const { made, thumbs } = await openMade(page, []);
-  const card = made.getByTestId('made-card').filter({ hasText: 'Export benchmark page' });
-  await expect(card.getByTestId('made-card-empty-icon')).toHaveAttribute('data-kind', 'page');
-  await expect(card.getByTestId('made-card-thumb')).toHaveCount(0);
+  const card = made.getByTestId('made-row').filter({ hasText: 'Export benchmark page' });
+  await expect(card.getByTestId('made-row-icon')).toHaveAttribute('data-kind', 'page');
+  await expect(card.getByTestId('made-row-thumb')).toHaveCount(0);
   await expect.poll(() => thumbs.includes('att-page')).toBe(true);
   expect(thumbs).toContain('att-page');
   await expect(made.locator('iframe')).toHaveCount(0);
@@ -206,8 +206,8 @@ test('a page with a script tag, handler, script URL or noscript gets no preview 
   const { made } = await openMade(page);
 
   for (const title of ['Live export board', 'Handler chart page', 'Link list page', 'Fallback note page']) {
-    const card = made.getByTestId('made-card').filter({ hasText: title });
+    const card = made.getByTestId('made-row').filter({ hasText: title });
     await card.scrollIntoViewIfNeeded();
-    await expect(card.getByTestId('made-card-thumb')).toHaveCount(0);
+    await expect(card.getByTestId('made-row-thumb')).toHaveCount(0);
   }
 });

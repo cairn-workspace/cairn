@@ -55,7 +55,7 @@ async function stubWorld(page: Page, initial: WireProject[]): Promise<Stub> {
 
 const FIELD = 'GitHub 仓库（owner/repo）';
 
-test('settings: github project can retarget its repo; save writes githubRepo and the row shows the new value', async ({
+test('settings: github project can retarget its repo; Enter writes githubRepo and the row shows the new value', async ({
   page,
 }) => {
   const stub = await stubWorld(page, [githubProject('octo/pacman')]);
@@ -69,7 +69,8 @@ test('settings: github project can retarget its repo; save writes githubRepo and
   const refetched = page.waitForResponse(
     (r) => r.url().includes('/api/projects') && r.request().method() === 'GET',
   );
-  await page.getByRole('button', { name: '保存仓库' }).click();
+  await expect(page.getByRole('button', { name: /^保存/ })).toHaveCount(0);
+  await input.press('Enter');
   await refetched;
   await expect.poll(() => stub.patches.length).toBeGreaterThanOrEqual(1);
   expect(stub.patches[0]?.body).toEqual({ githubRepo: 'octo/cairn' });
@@ -83,8 +84,9 @@ test('settings: a malformed repo shows an inline error and sends no PATCH', asyn
 
   const input = page.getByRole('textbox', { name: FIELD });
   await input.fill('no-slash');
-  await page.getByRole('button', { name: '保存仓库' }).click();
+  await input.blur();
   await expect(page.getByRole('alert')).toBeVisible();
+  await expect(input).toHaveValue('no-slash');
   expect(stub.patches).toHaveLength(0);
 });
 
@@ -102,7 +104,6 @@ test('settings: hosted project keeps the read-only repo row (github-only edit)',
   await page.goto(`/app/project/${HOSTED_PROJECT_ID}/settings`);
   await expect(page.getByText('目标分支', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: FIELD })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '保存仓库' })).toHaveCount(0);
 });
 
 test('settings: a project without a repository says so in one row and has only the 通用 and 记忆 sections', async ({

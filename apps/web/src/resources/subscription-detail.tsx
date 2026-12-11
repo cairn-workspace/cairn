@@ -35,6 +35,7 @@ import {
   SignInAgainButton,
   TONE_DOT,
 } from '../components/providers/provider-panel.js';
+import { SETTINGS_SECTION_TITLE_CLS } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
@@ -843,7 +844,7 @@ export function SubscriptionDetail({
       />
       <section data-testid="subscription-models" className="flex min-w-0 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-          <h3 className="m-0 text-title font-title text-foreground">{t('模型')}</h3>
+          <h3 className={SETTINGS_SECTION_TITLE_CLS}>{t('模型')}</h3>
           <span
             data-testid="subscription-models-summary"
             className="text-ui text-content-secondary"

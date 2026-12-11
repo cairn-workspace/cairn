@@ -6,7 +6,7 @@ import { mapMachines } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { EmptyState } from '../components/empty-state.js';
 import { QueryBoundary } from '../components/query-state.js';
-import { SettingsPanel } from '../components/settings-list.js';
+import { SETTINGS_SECTION_TITLE_CLS, SettingsPanel } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -73,7 +73,7 @@ export function MachinesPage() {
           <SettingsPanel
             header={
               <div className="flex w-full items-center justify-between gap-3">
-                <h2 className="m-0 text-title font-title text-foreground">{t('已接入的执行机')}</h2>
+                <h2 className={SETTINGS_SECTION_TITLE_CLS}>{t('已接入的执行机')}</h2>
                 <Button
                   variant="ghost"
                   size="sm"

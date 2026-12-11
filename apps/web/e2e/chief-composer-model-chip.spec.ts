@@ -210,3 +210,18 @@ test('opened before the model list arrives, the picker shows it loading, then op
   await expect(providers.nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(picker.getByTestId('composer-model-option')).toHaveText(['claude-opus-5']);
 });
+
+test('the picker shows each model name and the project default in full beside its note', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=home-c-models&pane=memory');
+  await modelRowChip(page).click();
+  const picker = page.getByTestId('composer-model-picker');
+  await expect(picker).toBeVisible();
+  const clipped = await picker.evaluate((root) =>
+    [...root.querySelectorAll('[data-testid="composer-model-option"] span, [data-testid="composer-model-follow"] span')]
+      .filter((node) => node.childElementCount === 0 && node.scrollWidth > node.clientWidth + 1)
+      .map((node) => node.textContent),
+  );
+  expect(clipped).toEqual([]);
+});

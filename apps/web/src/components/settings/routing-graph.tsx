@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { TriangleAlert } from 'lucide-react';
+import { ChevronRight, TriangleAlert } from 'lucide-react';
 import {
   type ComponentType,
   Fragment,
@@ -9,8 +9,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Link, type To } from 'react-router';
 import { useI18n } from '../../i18n/provider.js';
-import { IconTooltip } from '../icon-tooltip.js';
+import { SETTINGS_SECTION_TITLE_CLS } from '../settings-list.js';
 
 export interface RoutingSource {
   id: string;
@@ -18,6 +19,8 @@ export interface RoutingSource {
   tag?: string;
   target?: string;
   broken?: boolean;
+  /** Where a broken rule gets fixed: its notice, its provider or its project. */
+  fix?: To;
   lead?: ReactNode;
 }
 
@@ -29,9 +32,7 @@ export interface RoutingSourceGroup {
 export interface RoutingTarget {
   id: string;
   name: string;
-  runtime: string;
   Mark?: ComponentType<SVGProps<SVGSVGElement>>;
-  RuntimeMark?: ComponentType<SVGProps<SVGSVGElement>>;
   unavailable?: boolean;
 }
 
@@ -153,7 +154,12 @@ export function RoutingGraph({
       <div className="col-start-1 flex flex-col gap-4 max-sm:gap-3">
         {groups.map((group) => (
           <div key={group.label} className="flex flex-col gap-1.5">
-            <div className="relative px-0.5 text-caption font-medium text-balance text-content-secondary max-sm:whitespace-nowrap">
+            <div
+              className={cn(
+                SETTINGS_SECTION_TITLE_CLS,
+                'relative px-0.5 text-balance max-sm:whitespace-nowrap',
+              )}
+            >
               {group.label}
             </div>
             <div className="overflow-hidden rounded-(--radius-control) bg-group">
@@ -168,23 +174,30 @@ export function RoutingGraph({
                       data-wire-out={key}
                       onPointerEnter={() => setHot(key)}
                       className={cn(
-                        'flex h-8 items-center gap-2 px-2.5 text-ui max-sm:h-7 max-sm:px-1.5 max-sm:text-caption',
+                        'flex h-8 items-center gap-2 px-2.5 text-ui text-foreground max-sm:h-7 max-sm:px-1.5 max-sm:text-caption',
                         hotNodes.has(key) && 'bg-sidebar-hover',
-                        node.broken === true ? 'text-destructive' : 'text-foreground',
                       )}
                     >
                       {node.broken === true ? (
-                        <TriangleAlert aria-hidden className="size-4 flex-none" />
+                        <TriangleAlert
+                          role="img"
+                          aria-label={t('不可用')}
+                          className="size-4 flex-none text-destructive"
+                        />
                       ) : (
                         node.lead
                       )}
                       <span className="min-w-0 max-w-44 shrink-0 truncate max-sm:max-w-none max-sm:shrink">
                         {node.name}
                       </span>
-                      {node.broken === true ? (
-                        <span className="ml-auto flex-none text-caption max-sm:sr-only">
-                          {t('不可用')}
-                        </span>
+                      {node.broken === true && node.fix !== undefined ? (
+                        <Link
+                          to={node.fix}
+                          className="ml-auto flex flex-none items-center gap-0.5 rounded-(--radius-control) text-caption text-content-secondary no-underline hover:text-foreground"
+                        >
+                          {t('修复')}
+                          <ChevronRight aria-hidden className="size-3.5" />
+                        </Link>
                       ) : (
                         node.tag != null && (
                           <span className="ml-auto min-w-0 truncate text-caption text-content-secondary max-sm:hidden">
@@ -201,55 +214,38 @@ export function RoutingGraph({
         ))}
       </div>
       <div className="col-start-3 flex flex-col justify-center gap-1.5">
-        <div className="px-0.5 text-caption font-medium text-content-secondary">{t('服务商')}</div>
-        {column.map((target) => (
-          <div
-            key={target.id}
-            data-slot="routing-node"
-            data-routing-target={target.id}
-            data-unavailable={target.unavailable === true ? '' : undefined}
-            data-wire-in={target.id}
-            onPointerEnter={() => setHot(target.id)}
-            className={cn(
-              'flex h-8 items-center gap-2 rounded-(--radius-control) px-2.5 text-ui whitespace-nowrap max-sm:h-8 max-sm:gap-1.5 max-sm:px-2 max-sm:text-caption',
-              target.unavailable === true
-                ? 'border border-dashed border-border text-content-secondary'
-                : 'bg-group',
-              hotNodes.has(target.id) && 'bg-sidebar-hover',
-            )}
-          >
-            {target.Mark != null && (
-              <target.Mark
-                aria-hidden
-                className={cn(
-                  'size-4 flex-none',
-                  target.unavailable === true && 'opacity-50 grayscale',
-                )}
-              />
-            )}
-            <span className="min-w-0 truncate">{target.name}</span>
-            {target.unavailable === true && (
-              <span className="ml-auto flex-none text-caption max-sm:sr-only">{t('不可用')}</span>
-            )}
-            {target.RuntimeMark != null && (
-              <IconTooltip
-                label={target.runtime}
-                trigger={
-                  <span
-                    role="img"
-                    data-slot="routing-runtime"
-                    className={cn(
-                      'flex flex-none text-content-secondary',
-                      target.unavailable === true ? 'max-sm:ml-auto' : 'ml-auto',
-                    )}
-                  />
-                }
-              >
-                <target.RuntimeMark aria-hidden className="size-3.5 [&_path]:fill-current" />
-              </IconTooltip>
-            )}
-          </div>
-        ))}
+        <div className={cn(SETTINGS_SECTION_TITLE_CLS, 'px-0.5')}>{t('服务商')}</div>
+        <div className="overflow-hidden rounded-(--radius-control) bg-group">
+          {column.map((target) => (
+            <div
+              key={target.id}
+              data-slot="routing-node"
+              data-routing-target={target.id}
+              data-unavailable={target.unavailable === true ? '' : undefined}
+              data-wire-in={target.id}
+              onPointerEnter={() => setHot(target.id)}
+              className={cn(
+                'flex h-8 items-center gap-2 px-2.5 text-ui whitespace-nowrap max-sm:gap-1.5 max-sm:px-2 max-sm:text-caption',
+                target.unavailable === true ? 'text-content-secondary' : 'text-foreground',
+                hotNodes.has(target.id) && 'bg-sidebar-hover',
+              )}
+            >
+              {target.Mark != null && (
+                <target.Mark
+                  aria-hidden
+                  className={cn(
+                    'size-4 flex-none',
+                    target.unavailable === true && 'opacity-50 grayscale',
+                  )}
+                />
+              )}
+              <span className="min-w-0 truncate">{target.name}</span>
+              {target.unavailable === true && (
+                <span className="ml-auto flex-none text-caption max-sm:sr-only">{t('不可用')}</span>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

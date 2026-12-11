@@ -18,7 +18,7 @@ import { useArrivals } from '../components/growth.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { Checkbox } from '../components/ui/checkbox.js';
-import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Separator } from '../components/ui/separator.js';
 import type { DocSegment } from '../fixtures/records.js';
 import { GenuiSurface } from '../genui/surface.js';
@@ -584,27 +584,10 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
         open={expanded}
         onClose={() => setExpanded(false)}
         title={title}
-        width="min(100% - 2rem, var(--dialog-w-xl))"
-        footer={
-          <Button
-            variant="secondary"
-            className={DIALOG_BUTTON}
-            data-testid="md-code-done"
-            onClick={() => setExpanded(false)}
-          >
-            {t('完成')}
-          </Button>
-        }
+        size="l"
+        headerAction={<CopyIconButton text={text} testId="md-code-dialog-copy" />}
       >
-        <div
-          className="relative rounded-(--cds-radius-xl) border border-border bg-secondary"
-          data-testid="md-code-dialog-body"
-        >
-          <CopyIconButton
-            text={text}
-            testId="md-code-dialog-copy"
-            className="absolute top-2 right-2 z-10"
-          />
+        <div className="-mx-6 -mb-6" data-testid="md-code-dialog-body">
           <div
             ref={dialogCodeScrollerRef}
             className={cn(
@@ -614,7 +597,7 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
           >
             <pre
               translate="no"
-              className="m-0 px-5 py-3 font-mono text-code whitespace-pre text-(--foreground)"
+              className="m-0 px-6 pt-2 pb-6 font-mono text-code whitespace-pre text-(--foreground)"
             >
               <CodeLines lines={lines} text={text} />
             </pre>

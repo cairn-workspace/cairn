@@ -254,9 +254,9 @@ const ROUTING_GROUPS: RoutingSourceGroup[] = [
 ];
 
 const ROUTING_TARGETS: RoutingTarget[] = [
-  { id: 'claude', name: 'Claude subscription', runtime: 'Claude Code' },
-  { id: 'codex', name: 'ChatGPT', runtime: 'pi' },
-  { id: 'proxy', name: 'domestic-proxy', runtime: 'pi', unavailable: true },
+  { id: 'claude', name: 'Claude subscription' },
+  { id: 'codex', name: 'ChatGPT' },
+  { id: 'proxy', name: 'domestic-proxy', unavailable: true },
 ];
 
 export function RoutingSection() {

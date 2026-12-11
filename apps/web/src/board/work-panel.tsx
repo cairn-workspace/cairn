@@ -17,9 +17,9 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { artifactKey } from './artifact/artifact-route.js';
 import { OpenFileContext } from './file-pane.js';
-import { MadeCard, MadeCarousel, MadeSkeleton } from './made-carousel.js';
 import { primaryPage, sizeLabel } from './made-files.js';
 import { groupMade, MADE_GROUP_LABEL, madeGroupOf, matchesMadeQuery } from './made-groups.js';
+import { MadeList, MadeRow, MadeSkeleton } from './made-list.js';
 import { MadeSearch } from './made-search.js';
 import { useArchivedProjectIds } from './project-archive.js';
 import { joinMeta, relativeTime } from './rel-time.js';
@@ -162,9 +162,9 @@ export function WorkPanel({
               {group.items.length}
             </span>
           </h3>
-          <MadeCarousel groupKey={group.key} count={group.items.length}>
+          <MadeList>
             {group.items.map((todo) => (
-              <MadeCard
+              <MadeRow
                 key={todo.id}
                 todo={todo}
                 fresh={now - todo.phaseAt < 10 * 60_000}
@@ -182,7 +182,7 @@ export function WorkPanel({
                 onOpen={() => openMade(todo)}
               />
             ))}
-          </MadeCarousel>
+          </MadeList>
         </section>
       ))}
     </>
@@ -209,7 +209,8 @@ export function WorkPanel({
   const content = (
     <>
       {hosted ? (
-        <div className="flex flex-none items-center justify-between gap-2 px-4 py-2">
+        // The drawer scrolls as one; the tabs and search stay pinned above the groups.
+        <div className="sticky top-0 z-10 flex flex-none items-center justify-between gap-2 bg-background px-4 py-2">
           <SegmentedTabs
             value={tab}
             onChange={setTab}

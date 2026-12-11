@@ -346,11 +346,10 @@ test('project instructions save from the project memory tab', async ({ page }) =
   const { projectPatches } = await openProjectMemory(page);
   const list = page.getByTestId('memory-list');
   const input = list.getByRole('textbox', { name: '项目说明' });
-  const save = list.getByRole('button', { name: '保存项目说明' });
-  await expect(save).toBeDisabled();
+  await expect(list.getByRole('button', { name: /^保存/ })).toHaveCount(0);
   await input.fill('  仓库内容用英文。  ');
   await expect(list.getByText('12 / 16,000')).toBeVisible();
-  await save.click();
+  await input.blur();
   await expect.poll(() => projectPatches).toEqual([{ instructions: '仓库内容用英文。' }]);
 });
 
@@ -617,7 +616,6 @@ for (const projects of ['hang', 'fail'] as const) {
     if (projects === 'fail') await expect(page.getByRole('heading', { name: '项目未能加载' })).toBeVisible({ timeout: 15000 });
     else await expect(page.getByLabel('正在加载项目').last()).toBeVisible();
     await expect(page.getByRole('textbox', { name: '项目说明' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '保存项目说明' })).toHaveCount(0);
     if (projects === 'fail') {
       control.recover();
       await page.getByTestId('project-load-error').getByRole('button', { name: '重试' }).click();
@@ -645,10 +643,9 @@ test('saved instructions survive a failed projects refresh and a tab remount', a
   const input = page.getByRole('textbox', { name: '项目说明' });
   await input.fill('  保存后仍然显示。  ');
   const failed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/projects' && response.status() === 500);
-  await page.getByRole('button', { name: '保存项目说明' }).click();
+  await input.blur();
   await failed;
   await expect(input).toHaveValue('保存后仍然显示。');
-  await expect(page.getByRole('button', { name: '保存项目说明' })).toBeDisabled();
   await page.getByRole('link', { name: '通用', exact: true }).click();
   await page.getByRole('link', { name: '记忆', exact: true }).click();
   await expect(input).toHaveValue('保存后仍然显示。');
@@ -662,12 +659,11 @@ test('edits made while instructions are saving remain a draft', async ({ page })
   const input = page.getByRole('textbox', { name: '项目说明' });
   await input.fill('本次保存的内容。');
   const pending = page.waitForRequest(request => request.method() === 'PATCH');
-  await page.getByRole('button', { name: '保存项目说明' }).click();
+  await input.blur();
   await pending;
   await input.fill('保存期间补充的草稿。');
   release();
-  await expect(page.getByRole('button', { name: '保存项目说明' })).toBeEnabled();
-  await expect(input).toHaveValue('保存期间补充的草稿。');
+  await expect.poll(() => input.inputValue()).toBe('保存期间补充的草稿。');
 });
 
 

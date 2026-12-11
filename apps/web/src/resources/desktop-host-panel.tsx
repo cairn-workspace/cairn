@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useServerVersion } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { formatServerVersion } from '../board/remote-update-toast.js';
-import { SettingsPanel } from '../components/settings-list.js';
+import { SETTINGS_SECTION_TITLE_CLS, SettingsPanel } from '../components/settings-list.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
 import { Button } from '../components/ui/button.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -45,9 +45,7 @@ export function DesktopHostPanel() {
   };
 
   return (
-    <SettingsPanel
-      header={<h2 className="m-0 text-title font-title text-foreground">{t('主机连接与常驻')}</h2>}
-    >
+    <SettingsPanel header={<h2 className={SETTINGS_SECTION_TITLE_CLS}>{t('主机连接与常驻')}</h2>}>
       <div data-testid="desktop-host-panel" className="flex min-w-0 flex-col">
         {live && !serverVersion.isPending && (
           <div className="flex items-center justify-between gap-3 px-4 py-3">

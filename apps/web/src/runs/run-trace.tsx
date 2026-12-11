@@ -440,13 +440,12 @@ function CoordinatorScopePicker({
 function KindBadge({ item }: { item: RunTraceItem }) {
   const { t } = useI18n();
   return (
-    <Badge
-      variant={isProblemItem(item) ? 'destructive' : 'secondary'}
+    <span
       data-kind-badge={isProblemItem(item) ? 'problem' : item.kind}
-      className="h-5 min-w-9 rounded-sm px-1.5 font-normal"
+      className="min-w-9 flex-none text-ui text-content-secondary"
     >
       {itemVerb(item, t)}
-    </Badge>
+    </span>
   );
 }
 
@@ -542,7 +541,7 @@ function StepText({ item }: { item: RunTraceItem }) {
         {isWaitTool(item) && (
           <span className="font-sans text-content-secondary"> · {t('等你回答')}</span>
         )}
-        {item.isError && <span className="font-sans text-destructive"> · {t('报错')}</span>}
+        {item.isError && <span className="font-sans text-content-secondary"> · {t('报错')}</span>}
       </span>
     );
   }
@@ -584,8 +583,8 @@ function Block({
     <div className="flex min-w-0 flex-col gap-1">
       <h3
         className={cn(
-          'm-0 text-ui font-normal',
-          tone === 'error' ? 'text-destructive' : 'text-content-secondary',
+          'm-0 text-ui text-content-secondary',
+          tone === 'error' ? 'font-medium' : 'font-normal',
         )}
       >
         {label}
@@ -595,8 +594,8 @@ function Block({
         className={cn(
           'm-0 max-h-60 overflow-auto p-2.5 font-mono text-code whitespace-pre-wrap [overflow-wrap:anywhere]',
           tone === 'error'
-            ? 'rounded-md border border-destructive/25 bg-destructive/5 text-destructive'
-            : 'rounded-md bg-card text-content-secondary shadow-(--edge-ring)',
+            ? 'rounded-(--radius-control) bg-card text-foreground shadow-(--edge-ring)'
+            : 'rounded-(--radius-control) bg-card text-content-secondary shadow-(--edge-ring)',
         )}
       >
         {value}
@@ -698,9 +697,7 @@ function Inspector({
       {tab === 'summary' && (
         <>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ui text-content-secondary tabular-nums">
-            <span className={cn(problem ? 'font-medium text-destructive' : 'text-foreground')}>
-              {state}
-            </span>
+            <span className={cn('text-foreground', problem && 'font-medium')}>{state}</span>
             {took !== null && (
               <>
                 <span>·</span>
@@ -1066,14 +1063,14 @@ export function RunTraceView({
             >
               {first}
             </span>
-            {isProblem && (
-              <Badge variant="destructive" className="h-5 flex-none rounded-sm px-1.5 font-normal">
-                {t(STATUS_WORDS[row.status] ?? '报错')}
-              </Badge>
-            )}
           </div>
-          <div className="pl-5 text-ui text-content-secondary tabular-nums">
-            {metaParts.join(' · ')}
+          <div
+            data-testid="run-row-meta"
+            className="pl-5 text-ui text-content-secondary tabular-nums"
+          >
+            {(isProblem ? [t(STATUS_WORDS[row.status] ?? '报错'), ...metaParts] : metaParts).join(
+              ' · ',
+            )}
           </div>
         </Button>
       </li>
@@ -1289,18 +1286,11 @@ export function RunTraceView({
                       ]}
                     />
                   </div>
-                  <Badge
-                    variant={
-                      (RUN_PROBLEM_STATUSES as readonly string[]).includes(trace.status)
-                        ? 'destructive'
-                        : 'secondary'
-                    }
-                    className="h-5 flex-none rounded-sm px-1.5 font-normal"
+                  <span
+                    data-testid="run-trace-status"
+                    className="flex-none text-ui text-content-secondary tabular-nums"
                   >
-                    {t(STATUS_WORDS[trace.status] ?? '完成')}
-                  </Badge>
-                  <span className="flex-none text-ui text-content-secondary tabular-nums">
-                    {formatRunHeader(trace.startedAt, locale)}
+                    {`${t(STATUS_WORDS[trace.status] ?? '完成')} · ${formatRunHeader(trace.startedAt, locale)}`}
                   </span>
                 </div>
                 <TurnFacts trace={trace} items={items} />

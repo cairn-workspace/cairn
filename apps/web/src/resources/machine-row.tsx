@@ -186,12 +186,13 @@ export function MachineRowView({
       data-testid="machine-item"
       data-machine-id={machine.id}
       data-kind={machine.kind ?? 'remote'}
+      aria-current={highlighted ? 'true' : undefined}
       className={cn(
-        'flex min-w-0 flex-col',
-        highlighted && 'bg-(--menu-hover)/60 ring-2 ring-inset ring-(--focus-ring)',
+        'mx-1 flex min-w-0 flex-col rounded-(--radius-control)',
+        highlighted && 'bg-(--select-fill) shadow-(--select-edge)',
       )}
     >
-      <div className="flex min-w-0 items-center gap-3 px-4 py-2 pointer-coarse:pb-3">
+      <div className="flex min-w-0 items-center gap-3 px-3 py-2 pointer-coarse:pb-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex min-w-0 items-center gap-1.5 text-ui font-medium text-foreground">
             <span data-testid="machine-item-name" className="min-w-0 wrap-anywhere">

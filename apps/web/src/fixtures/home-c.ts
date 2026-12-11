@@ -383,36 +383,37 @@ export const homeCComputers: FixtureSet = {
   },
 };
 
-const MADE_MANY_TITLES = [
-  'Contributing guide',
-  'Repository overview',
-  'Release notes for 0.9',
-  'Relay probe report',
-  'Retry budget table',
-  'Snake web game',
-  'Onboarding checklist',
-  'Queue latency chart',
-  'Settings search index',
-  'Archive toast copy',
-  'Thread unread dot',
-  'Model routing table',
-  'Machine offline banner',
-  'Changelog generator',
+const MADE_MANY: [string, Pick<TodoRecord, 'madeKind' | 'output'>][] = [
+  ['Contributing guide', { madeKind: 'document' }],
+  ['Repository overview', { madeKind: 'document' }],
+  ['Release notes for 0.9', { madeKind: 'document' }],
+  ['Relay probe report', { madeKind: 'document' }],
+  ['Retry budget table', { output: 'dataset' }],
+  ['Snake web game', { madeKind: 'page' }],
+  ['Onboarding checklist', { madeKind: 'document' }],
+  ['Queue latency chart', { madeKind: 'image' }],
+  ['Settings search index', { output: 'dataset' }],
+  ['Archive toast copy', { madeKind: 'document' }],
+  ['Thread unread dot', { madeKind: 'design' }],
+  ['Model routing table', { output: 'dataset' }],
+  ['Machine offline banner', { madeKind: 'design' }],
+  ['changelog-generator.ts', {}],
 ];
 
 export const homeCMadeMany: FixtureSet = {
   ...homeC,
   todos: [
     ...(homeC.todos ?? []),
-    ...MADE_MANY_TITLES.map((title, index) =>
-      madeTodo(
+    ...MADE_MANY.map(([title, kind], index) => ({
+      ...madeTodo(
         `made-many-${index}`,
         2400 + index,
         title,
         index % 3 === 0 ? HOME_C_CRED : PROJECT_ID,
         at(MADE_DAY, 19, 40) - index * 14 * HOUR_MS,
       ),
-    ),
+      ...kind,
+    })),
   ],
   now: at(MADE_DAY, 20, 30),
 };

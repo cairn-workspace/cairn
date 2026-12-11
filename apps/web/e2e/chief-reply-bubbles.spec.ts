@@ -542,9 +542,25 @@ test('Coordinator code is separate from the grey reply bubble and carries its na
   expect(painted.text).not.toBeNull();
 
   await named.getByTestId('md-code-expand').click();
-  await expect(page.getByTestId('md-code-dialog-body')).toBeVisible();
-  await expect(page.getByTestId('md-code-done')).toHaveText('完成');
-  await page.getByTestId('md-code-done').click();
+  const expanded = page.getByRole('dialog', { name: 'src/app.ts' });
+  const body = page.getByTestId('md-code-dialog-body');
+  await expect(body).toBeVisible();
+  const frame = await expanded.evaluate((dialog) => {
+    const title = dialog.querySelector('h2');
+    const code = dialog.querySelector('[data-testid="md-code-dialog-body"]');
+    return {
+      width: dialog.getBoundingClientRect().width,
+      title: title === null ? '' : getComputedStyle(title).fontSize,
+      border: code === null ? '' : getComputedStyle(code).borderTopWidth,
+    };
+  });
+  expect(frame.width, 'chrome.md: an expanded code block is an L (640px) dialog').toBeLessThanOrEqual(640);
+  expect(frame.title).toBe('18px');
+  expect(frame.border, 'V4: the code is not framed again inside the dialog').toBe('0px');
+  await expect(expanded.getByRole('button', { name: '完成' })).toHaveCount(0);
+  await expect(expanded.getByTestId('md-code-dialog-copy')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(body).toHaveCount(0);
   await evidenceShot(page, 'chief-reply-code-own-surface.png');
 });
 

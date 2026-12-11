@@ -593,7 +593,6 @@ describe('providers UI redesign invariants', () => {
               {
                 id: 'provider:opencode-go-1',
                 name: 'OpenCode Go',
-                runtime: 'openai-compat',
               },
             ],
           }),
@@ -604,7 +603,7 @@ describe('providers UI redesign invariants', () => {
     expect(graphHtml).toContain(
       'min-w-0 max-w-44 shrink-0 truncate max-sm:max-w-none max-sm:shrink',
     );
-    expect(graphHtml).toContain('h-8 items-center gap-2 rounded-(--radius-control)');
+    expect(graphHtml).toContain('overflow-hidden rounded-(--radius-control) bg-group');
     expect(graphHtml).not.toMatch(/\bborder-border\b|data-slot="separator"/);
 
     const longProjectHtml = renderToStaticMarkup(
@@ -632,7 +631,6 @@ describe('providers UI redesign invariants', () => {
               {
                 id: 'provider:claude-1',
                 name: 'Claude',
-                runtime: 'claude-code',
               },
             ],
           }),

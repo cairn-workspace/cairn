@@ -28,11 +28,6 @@ describe('Settings → Model polish (S6)', () => {
     expect(html).not.toContain('data-slot="empty"');
   });
 
-  it('gives Provider read-only Protocol field the same bordered h-8 box geometry as inputs', () => {
-    const src = readFileSync(join(WEB_ROOT, 'src/resources/provider-editors.tsx'), 'utf8');
-    expect(src).toMatch(/data-testid="provider-protocol"[\s\S]{0,120}h-8[\s\S]{0,120}border/);
-  });
-
   it('allows narrow 390px Coordinator routing controls to wrap and model labels to shrink safely', () => {
     const routingSrc = readFileSync(join(WEB_ROOT, 'src/resources/routing-settings-page.tsx'), 'utf8');
     const pickerSrc = readFileSync(join(WEB_ROOT, 'src/components/settings/model-picker.tsx'), 'utf8');

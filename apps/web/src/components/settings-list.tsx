@@ -10,6 +10,9 @@ import { SelectTrigger } from './ui/select.js';
 
 export const CARD_RADIUS_CLS = 'rounded-(--radius-card)';
 
+// Every group title on a settings surface: the nav's group-heading voice, set off by space.
+export const SETTINGS_SECTION_TITLE_CLS = 'm-0 text-caption font-medium text-content-secondary';
+
 // Rex's grouped settings box: the sheet tinted one small step (--group), no edge, no rule between rows (V4, plan D3).
 const SETTINGS_CARD_CLS = cn(
   'settings-card gap-0 overflow-visible bg-group py-0 ring-0',
@@ -284,7 +287,7 @@ export function SettingsSection({
         className={cn('flex min-h-7 items-center justify-between gap-3', !flat && !rows && 'px-1')}
       >
         <div className="flex min-w-0 items-center gap-1.5">
-          <h2 className="m-0 truncate text-title font-title text-foreground">{title}</h2>
+          <h2 className={cn(SETTINGS_SECTION_TITLE_CLS, 'truncate')}>{title}</h2>
           {info !== undefined && <InfoTip info={info} />}
         </div>
         {action}

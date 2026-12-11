@@ -97,7 +97,7 @@ export function PageThumb({ src, onFail }: { src: string; onFail: () => void }) 
   return (
     <div
       aria-hidden="true"
-      data-testid="made-card-thumb"
+      data-testid="made-row-thumb"
       className="relative size-full overflow-hidden rounded-(--radius-tile) border border-border bg-(--page-preview)"
     >
       {!loaded && waiting && <Skeleton className="absolute inset-0 rounded-none" />}

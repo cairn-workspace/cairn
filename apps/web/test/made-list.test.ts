@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { createProductQueryClient } from '../src/api/provider.js';
-import * as madeCarousel from '../src/board/made-carousel.js';
+import * as madeList from '../src/board/made-list.js';
 import { QuestionCard } from '../src/chief/question-card.js';
 import type { ChiefQuestionItem } from '../src/chief/question-item.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
@@ -46,9 +46,9 @@ function madeTodo(over: Partial<TodoRecord> = {}): TodoRecord {
   };
 }
 
-describe('MadeCard and QuestionCard polish (Slice 2)', () => {
-  test('formatMadeCardTitle middle-truncates long filenames while leaving prose titles intact', () => {
-    const formatTitle = (madeCarousel as Record<string, unknown>).formatMadeCardTitle as
+describe('MadeRow and QuestionCard polish (Slice 2)', () => {
+  test('formatMadeTitle middle-truncates long filenames while leaving prose titles intact', () => {
+    const formatTitle = (madeList as Record<string, unknown>).formatMadeTitle as
       | ((title: string, maxChars?: number) => string)
       | undefined;
     expect(typeof formatTitle).toBe('function');
@@ -64,31 +64,20 @@ describe('MadeCard and QuestionCard polish (Slice 2)', () => {
     expect(formatTitle!(prose)).toBe(prose);
   });
 
-  test('MadeCard uses h-42, keeps full title tooltip, and marks fresh cards without altering meta text', () => {
+  test('MadeRow keeps the full title as its tooltip, marks fresh rows and leaves the meta text whole', () => {
     const html = page(
-      createElement(madeCarousel.MadeCard, {
+      createElement(madeList.MadeRow, {
         todo: madeTodo({ title: 'very-long-quarterly-architecture-benchmark-report-final-v2.pdf' }),
         meta: '刚刚 · cairn',
         fresh: true,
         onOpen: () => {},
       }),
     );
-    expect(html).toContain('h-42');
     expect(html).toContain('data-fresh="true"');
-    expect(html).toContain('data-testid="made-card-fresh-dot"');
+    expect(html).toContain('data-testid="made-row-fresh-dot"');
     expect(html).toContain('title="very-long-quarterly-architecture-benchmark-report-final-v2.pdf"');
+    expect(html).toContain('data-file-type="pdf"');
     expect(html).toContain('>刚刚 · cairn</span>');
-  });
-
-  test('MadeCarousel applies horizontal scroll-fade mask utility', () => {
-    const html = page(
-      createElement(madeCarousel.MadeCarousel, {
-        groupKey: 'document',
-        count: 1,
-        children: createElement('li', { key: 'a' }, 'card'),
-      }),
-    );
-    expect(html).toContain('scroll-fade-h');
   });
 
   test('QuestionCard heading uses sans card-title voice instead of font-reply', () => {

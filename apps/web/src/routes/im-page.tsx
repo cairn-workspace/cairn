@@ -27,6 +27,7 @@ import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
 import { toastError } from '../components/ui/toaster.js';
+import { blockDemoWrite } from '../demo/demo-gate.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { SLACK_APP_CREATE_URL } from '../lib/slack-app-manifest.js';
@@ -47,20 +48,15 @@ const STATUS_LABEL: Record<ImConnectionStatus, string> = {
 
 const PLATFORM_ORDER: readonly ImPlatform[] = ['slack', 'wechat'];
 
-const PLATFORM_COPY: Record<
-  ImPlatform,
-  { name: string; description: string; info: string; connect: string }
-> = {
+const PLATFORM_COPY: Record<ImPlatform, { name: string; description: string; connect: string }> = {
   slack: {
     name: 'Slack',
-    description: '使用应用凭据直连',
-    info: '在私聊里和 Coordinator 对话。',
+    description: '用应用凭据连接，在私聊里和 Coordinator 对话',
     connect: '连接 Slack',
   },
   wechat: {
     name: '微信',
-    description: '扫码登录',
-    info: '在平时的聊天里和 Coordinator 对话，回复数字或文字就能点卡片上的按钮。',
+    description: '扫码登录，在聊天里回复数字或文字就能点卡片上的按钮',
     connect: '连接微信',
   },
 };
@@ -469,23 +465,24 @@ export function ImConnectionsPage() {
           testId={`im-platform-${platform}`}
           icon={platformIcon(platform)}
           name={t(copy.name)}
-          info={t(copy.info)}
           description={t(copy.description)}
-          {...(live
-            ? {
-                action: (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={platform === 'wechat' && mutations.startWechatLogin.isPending}
-                    onClick={() => connect(platform)}
-                    data-testid={`im-connect-${platform}`}
-                  >
-                    {t(copy.connect)}
-                  </Button>
-                ),
-              }
-            : {})}
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={platform === 'wechat' && mutations.startWechatLogin.isPending}
+              onClick={() => {
+                if (!live) {
+                  blockDemoWrite();
+                  return;
+                }
+                connect(platform);
+              }}
+              data-testid={`im-connect-${platform}`}
+            >
+              {t(copy.connect)}
+            </Button>
+          }
         />,
         ...orphans.map(pairingRow),
       ];

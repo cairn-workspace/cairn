@@ -23,7 +23,6 @@ import { EmptyState } from '../components/empty-state.js';
 import { DelayedUsageSkeleton } from '../components/loading-frames.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
-import { Separator } from '../components/ui/separator.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
@@ -103,8 +102,7 @@ function Stats({ summary, days }: { summary: UsageSummary; days: number }) {
     <div
       data-testid="usage-stats"
       className={cn(
-        'grid grid-cols-4 gap-px overflow-hidden bg-border max-sm:grid-cols-2',
-        CARD_CLS,
+        'grid grid-cols-4 gap-px overflow-hidden border-t border-border bg-border max-sm:grid-cols-2',
       )}
     >
       <Stat label={t('过去一年')} value={`${formatTokens(summary.total)} token`} note={totalNote} />
@@ -486,10 +484,7 @@ function Year({
     tasks: monthCells.reduce((sum, c) => sum + (c.day?.tasks ?? 0), 0),
   };
   return (
-    <section
-      data-testid="usage-year"
-      className={cn('flex min-w-0 flex-col gap-3 px-4 pt-3.5 pb-3', CARD_CLS)}
-    >
+    <section data-testid="usage-year" className="flex min-w-0 flex-col gap-3 px-4 pt-3.5 pb-3">
       <div className="flex min-h-5 items-center justify-between gap-4">
         <Readout cell={cell} month={month} />
         <Legend />
@@ -523,7 +518,6 @@ function Ranking({
       <h3 className="m-0 pb-1 text-ui font-medium text-foreground">{title}</h3>
       {rows.map((row) => (
         <Fragment key={row.id}>
-          <Separator />
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2.5">
             <span className="inline-flex min-w-0 items-center gap-2 text-ui text-foreground">
               {row.lead}
@@ -608,13 +602,15 @@ function UsageBody({
   const usedDates = yearDays.filter((day) => day.coordinator + day.tasks > 0);
   return (
     <div className="flex flex-col gap-6 px-7 pt-7 pb-8 max-sm:gap-5 max-sm:px-4 max-sm:pt-5">
-      <Year
-        grid={grid}
-        firstDay={usedDates[0]?.date ?? null}
-        selected={selected}
-        onSelect={setSelected}
-      />
-      <Stats summary={yearSummary} days={year.days} />
+      <div data-slot="usage-card" className={cn('min-w-0 overflow-hidden', CARD_CLS)}>
+        <Year
+          grid={grid}
+          firstDay={usedDates[0]?.date ?? null}
+          selected={selected}
+          onSelect={setSelected}
+        />
+        <Stats summary={yearSummary} days={year.days} />
+      </div>
       {selected !== null && (
         <div
           data-testid="usage-date-filter"

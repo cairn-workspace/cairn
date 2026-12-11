@@ -101,14 +101,14 @@ test('settings: name and goal edits reach PATCH; clearing the goal writes explic
   const goalRefetched = page.waitForResponse(
     (r) => r.url().includes('/api/projects') && r.request().method() === 'GET',
   );
-  await page.getByRole('button', { name: '保存想做什么' }).click();
+  await goalInput.blur();
   await goalRefetched;
   await expect(goalInput).toHaveValue('迁移期的主项目');
   await expect.poll(() => stub.patches.length).toBe(2);
   expect(stub.patches[1]?.body).toEqual({ description: '迁移期的主项目' });
 
   await goalInput.fill('');
-  await page.getByRole('button', { name: '保存想做什么' }).click();
+  await goalInput.blur();
   await expect.poll(() => stub.patches.length).toBe(3);
   expect(stub.patches[2]?.raw).toContain('"description":null');
 });

@@ -1,6 +1,6 @@
 import type { RouteUse, TeamRoutingSettings } from '@cairn/shared';
 import type { ReactNode } from 'react';
-import { Navigate, useLocation, useSearchParams } from 'react-router';
+import { Navigate, type To, useLocation, useSearchParams } from 'react-router';
 import {
   toAntigravityAccount,
   useAntigravitySubscriptions,
@@ -12,13 +12,13 @@ import { useModelSources, useProjects, useProviders } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import {
   type ModelRouting,
+  type RuleFixTarget,
   routingTargets,
   ruleGraphGroups,
   useModelRouting,
 } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
-import { PROVIDERS } from '../components/accounts/account-parts.js';
 import { AntigravityMark, ClaudeMark, DevinMark } from '../components/brand-marks.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { RouteUseGlyph } from '../components/route-use-glyph.js';
@@ -123,7 +123,14 @@ function RoutingContent() {
     const choice = project.modelOverrides?.coordinator;
     return choice == null
       ? []
-      : [{ id: `${project.id}:coordinator`, name: `${project.name} · Coordinator`, choice }];
+      : [
+          {
+            id: `${project.id}:coordinator`,
+            projectId: project.id,
+            name: `${project.name} · Coordinator`,
+            choice,
+          },
+        ];
   });
   const leads = new Map<string, ReactNode>([
     ...GRAPH_LEAD_USES.map((use) => [use, <RouteUseGlyph key={use} use={use} />] as const),
@@ -140,9 +147,22 @@ function RoutingContent() {
         ] as const,
     ),
   ]);
+  const fixHref = (repair: RuleFixTarget): To => {
+    if (repair.kind === 'project') return `/app/project/${repair.projectId}/settings`;
+    const params = new URLSearchParams(searchParams);
+    if (repair.kind === 'issue') return { search: `?${params}`, hash: `rule-issue-${repair.use}` };
+    params.delete('tab');
+    if (repair.item === undefined) params.delete('item');
+    else params.set('item', repair.item);
+    return { search: `?${params}` };
+  };
   const groups = ruleGraphGroups(settings, targets, options, t, projectChoices).map((group) => ({
     ...group,
-    nodes: group.nodes.map((node) => ({ ...node, lead: leads.get(node.id) })),
+    nodes: group.nodes.map(({ repair, ...node }) => ({
+      ...node,
+      lead: leads.get(node.id),
+      ...(repair === undefined ? {} : { fix: fixHref(repair) }),
+    })),
   }));
 
   const switchTab = (next: ModelRoutingTab) => {
@@ -203,8 +223,6 @@ function RoutingContent() {
                     targets={targets.map((target) => ({
                       id: target.id,
                       name: target.name,
-                      runtime: PROVIDERS[target.runtime].label,
-                      RuntimeMark: PROVIDERS[target.runtime].Mark,
                       Mark:
                         target.record === undefined
                           ? SUBSCRIPTION_MARKS[

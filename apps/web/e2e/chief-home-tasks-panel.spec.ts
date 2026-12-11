@@ -491,106 +491,58 @@ test('Made shows an empty state when nothing has finished', async ({ page }) => 
 
 const MADE = '/app?scenario=home-c-made&pane=made';
 
-test('Made groups the last seven days by kind and everything older under Earlier, as horizontal rows of preview cards', async ({
+test('Made groups the last seven days by kind and everything older under Earlier, as rows in one card per group', async ({
   page,
 }) => {
   await page.goto('/app?scenario=make-ref&pane=made');
   const groups = madePanel(page).getByTestId('made-group');
   await expect(groups).toHaveCount(4);
   await expect(groups.locator('h3')).toHaveText(['文档6', '设计3', '其他1', '更早1']);
-  await expect(groups.nth(3).getByTestId('made-card')).toContainText('0.8 版本发布落地页');
-  await expect(groups.nth(0).getByTestId('made-card')).toHaveCount(6);
-  const first = groups.nth(0).getByTestId('made-card').first();
+  await expect(groups.nth(3).getByTestId('made-row')).toContainText('0.8 版本发布落地页');
+  const docs = groups.nth(0).getByTestId('made-row');
+  await expect(docs).toHaveCount(6);
+  const first = docs.first();
   await expect(first).toContainText('发布会演讲稿');
-  await expect(first.getByTestId('made-card-meta')).toHaveText('18 小时前 · cairn');
+  await expect(first.getByTestId('made-row-meta')).toHaveText('18 小时前 · cairn');
   await expect(first).toContainText('仅自己可见');
   await expect(first.locator('img')).toHaveCount(1);
-  const other = groups.nth(2).getByTestId('made-card').first();
+  const other = groups.nth(2).getByTestId('made-row').first();
   await expect(other.locator('img')).toHaveCount(0);
-  await expect(other.getByTestId('made-card-preview')).toHaveText('');
-  await expect(other.getByTestId('made-card-empty-icon')).toHaveAttribute('data-kind', 'other');
-  const box = await first.boundingBox();
-  const second = await groups.nth(0).getByTestId('made-card').nth(1).boundingBox();
-  expect(Math.abs((box?.y ?? 0) - (second?.y ?? 1))).toBeLessThan(1);
-  expect(box?.height).toBe(168);
+  await expect(other.getByTestId('made-row-icon')).toHaveAttribute('data-kind', 'other');
+  await expect(groups.nth(1).getByTestId('made-row').last().getByTestId('made-row-icon')).toHaveAttribute(
+    'data-kind',
+    'design',
+  );
+  const boxes = await docs.evaluateAll((rows) =>
+    rows.map((row) => {
+      const box = row.getBoundingClientRect();
+      return { left: box.left, top: box.top, bottom: box.bottom, card: row.parentElement === rows[0]?.parentElement };
+    }),
+  );
+  for (let i = 1; i < boxes.length; i++) {
+    expect(boxes[i]?.card, 'V20: one card holds the group').toBe(true);
+    expect(Math.abs((boxes[i]?.left ?? 0) - (boxes[0]?.left ?? 0))).toBeLessThan(1);
+    expect(boxes[i]?.top ?? 0).toBeGreaterThanOrEqual((boxes[i - 1]?.bottom ?? 0) - 0.5);
+  }
   await expect(madePanel(page)).not.toContainText('Unread dot on threads');
 });
 
-test('a carousel never clips the border of a fully visible card at either edge', async ({
+test('a Made row shows its time and source in full and opens its task by click or keyboard', async ({
   page,
 }) => {
-  await page.goto('/app?scenario=make-ref&pane=made');
-  const docs = madePanel(page).getByTestId('made-group').first();
-  const scroller = docs.getByTestId('made-carousel');
-  const cards = docs.getByTestId('made-card');
-  const edges = async () => {
-    const frame = await scroller.boundingBox();
-    const boxes = await cards.evaluateAll((els) =>
-      els.map((el) => {
-        const { left, right } = el.getBoundingClientRect();
-        return { left, right };
-      }),
+  await page.goto('/app?scenario=home-c-made-many&pane=made');
+  const rows = madePanel(page).getByTestId('made-row');
+  await expect(rows.first()).toBeVisible();
+  const clipped = await madePanel(page)
+    .getByTestId('made-row-meta')
+    .evaluateAll((metas) =>
+      metas.filter((meta) => meta.scrollWidth > meta.clientWidth + 1).map((meta) => meta.textContent),
     );
-    return { frame: frame!, boxes };
-  };
-  const insideFrame = async (index: number) => {
-    const { frame, boxes } = await edges();
-    const box = boxes.at(index);
-    expect(box).toBeDefined();
-    expect(box!.left).toBeGreaterThanOrEqual(frame.x + 1);
-    expect(box!.right).toBeLessThanOrEqual(frame.x + frame.width - 1);
-  };
-  await expect(docs.getByTestId('made-carousel-prev')).toHaveCount(0);
-  await insideFrame(0);
-  await insideFrame(1);
-  await docs.getByTestId('made-carousel-next').click();
-  await expect(cards.nth(2)).toBeInViewport({ ratio: 0.99 });
-  await expect
-    .poll(async () => {
-      const { frame, boxes } = await edges();
-      return boxes[2].left - frame.x;
-    })
-    .toBeGreaterThanOrEqual(1);
-  await insideFrame(2);
-  await docs.getByTestId('made-carousel-next').click();
-  await expect(docs.getByTestId('made-carousel-next')).toHaveCount(0);
-  await expect
-    .poll(async () => {
-      const { frame, boxes } = await edges();
-      return frame.x + frame.width - (boxes.at(-1)?.right ?? Number.POSITIVE_INFINITY);
-    })
-    .toBeGreaterThanOrEqual(1);
-  await insideFrame(-1);
-  await insideFrame(-2);
-  expect(await scroller.evaluate((el) => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-});
-
-test('a carousel pages with its arrows and keeps the next page reachable by keyboard', async ({
-  page,
-}) => {
-  await page.goto('/app?scenario=make-ref&pane=made');
-  const docs = madePanel(page).getByTestId('made-group').first();
-  const cards = docs.getByTestId('made-card');
-  await expect(docs.getByTestId('made-carousel-prev')).toHaveCount(0);
-  await expect(cards.nth(2)).not.toBeInViewport({ ratio: 0.9 });
-  await docs.getByTestId('made-carousel-next').click();
-  await expect(cards.nth(2)).toBeInViewport({ ratio: 0.99 });
-  await expect(docs.getByTestId('made-carousel-prev')).toBeVisible();
-  await docs.getByTestId('made-carousel-next').click();
-  await expect(cards.nth(5)).toBeInViewport({ ratio: 0.9 });
-  await expect(docs.getByTestId('made-carousel-next')).toHaveCount(0);
-  await docs.getByTestId('made-carousel-prev').click();
-  await expect(cards.nth(2)).toBeInViewport({ ratio: 0.99 });
-  await docs.getByTestId('made-carousel-prev').click();
-  await expect(docs.getByTestId('made-carousel-prev')).toHaveCount(0);
-  await expect(cards.nth(0)).toBeInViewport({ ratio: 0.9 });
-  await cards.nth(0).getByRole('button').focus();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await expect(cards.nth(2).getByRole('button')).toBeFocused();
-  await expect(cards.nth(2)).toBeInViewport({ ratio: 0.9 });
+  expect(clipped).toEqual([]);
+  await expect(rows.first().getByTestId('made-row-meta')).toContainText('Credential relay');
+  await rows.filter({ hasText: 'Repository overview' }).getByRole('button').focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/[?&]task=ref-doc-2/);
+  await expect(page).toHaveURL(/[?&]task=made-many-1/);
   await expect(page).toHaveURL(/[?&]pane=tasks/);
 });
 
@@ -605,21 +557,20 @@ test('Made search also matches the kind and keeps the matching group', async ({ 
 
 test('Made with many finished items scrolls the groups under fixed tabs', async ({ page }) => {
   await page.goto('/app?scenario=home-c-made-many&pane=made');
-  const cards = madePanel(page).getByTestId('made-card');
+  const cards = madePanel(page).getByTestId('made-row');
   await expect(cards).toHaveCount(15);
-  const tabs = madePanel(page).getByTestId('made-tabs');
-  await tabs.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  await expect(madePanel(page).getByRole('tab', { name: '全部' })).toBeInViewport();
-  await expect(madePanel(page).getByTestId('made-group').last()).toBeInViewport();
+  const last = madePanel(page).getByTestId('made-group').last();
+  await expect(last).not.toBeInViewport();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect(madePanel(page).getByRole('tab', { name: '全部' })).toBeInViewport({ ratio: 1 });
 });
 
 test('Made search filters by title and project, and Escape clears and closes it', async ({
   page,
 }) => {
   await page.goto(MADE);
-  const rows = madePanel(page).getByTestId('made-card');
+  const rows = madePanel(page).getByTestId('made-row');
   await expect(rows).toHaveCount(5);
   await expect(madePanel(page).getByTestId('made-search')).toHaveCount(0);
   await madePanel(page).getByRole('button', { name: '搜索成果' }).click();
@@ -646,7 +597,7 @@ test('Made archived tab lists archived finished work and keeps the retention not
   const tabs = madePanel(page).getByTestId('made-tabs');
   await expect(tabs).toBeVisible();
   await madePanel(page).getByRole('tab', { name: '已归档' }).click();
-  const rows = madePanel(page).getByTestId('made-card');
+  const rows = madePanel(page).getByTestId('made-row');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Retired onboarding checklist');
   await expect(madePanel(page).getByTestId('made-archived-note')).toHaveText(
@@ -759,10 +710,10 @@ test('a research report waiting on the owner is already in Made, marked as waiti
   const coding = { ...TASK, id: 'todo-code', seqNum: 11, title: 'Wire the export', phase: 'needs_input' };
   await mockLive(page, { threads: [THREAD], messages: [], todos: [research, coding] });
   await page.goto('/app?pane=made');
-  const cards = madePanel(page).getByTestId('made-card');
+  const cards = madePanel(page).getByTestId('made-row');
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText('Research export formats');
-  await expect(cards.first().getByTestId('made-card-meta')).toHaveText(/^待你决定 · /);
+  await expect(cards.first().getByTestId('made-row-meta')).toHaveText(/^待你决定 · /);
 });
 
 test('Made lists finished documents with the opening line of each report and leaves code changes out', async ({
@@ -797,7 +748,7 @@ test('Made lists finished documents with the opening line of each report and lea
   await page.goto('/app?pane=made');
   await expect(madePanel(page).getByTestId('made-group').locator('h3')).toHaveText(['文档1']);
   await expect(madePanel(page)).not.toContainText('Wire the export');
-  await expect(madePanel(page).getByTestId('made-card')).toContainText('Research export formats');
+  await expect(madePanel(page).getByTestId('made-row')).toContainText('Research export formats');
 });
 
 test('the scheduled tab opens from the URL, creates and edits schedules in the dialog, and folds ended ones', async ({
@@ -918,7 +869,7 @@ test('A4: the loading skeleton has the shape of the list, so nothing moves when 
   expect(after).toEqual(before);
 });
 
-test('the Made skeleton cards sit where the cards land', async ({ page }) => {
+test('the Made skeleton rows sit where the rows land', async ({ page }) => {
   const research = { ...TASK, id: 'todo-research', seqNum: 10, title: 'Research export formats', phase: 'needs_input', output: 'info' };
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -926,12 +877,12 @@ test('the Made skeleton cards sit where the cards land', async ({ page }) => {
     path === '/api/todos' ? held.then(() => json([research])) : undefined,
   );
   await page.goto('/app?pane=made');
-  const ghost = madePanel(page).locator('[data-slot="made-skeleton-card"]').first();
+  const ghost = madePanel(page).locator('[data-slot="made-skeleton-row"]').first();
   await expect(ghost).toBeVisible();
   const [before] = await tops(ghost);
   release();
-  await expect(madePanel(page).getByTestId('made-card')).toHaveCount(1);
-  expect(await tops(madePanel(page).getByTestId('made-card'))).toEqual([before]);
+  await expect(madePanel(page).getByTestId('made-row')).toHaveCount(1);
+  expect(await tops(madePanel(page).getByTestId('made-row'))).toEqual([before]);
 });
 
 for (const outcome of ['lands', 'fails'] as const) {

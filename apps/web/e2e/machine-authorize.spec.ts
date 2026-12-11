@@ -167,3 +167,23 @@ test('pending with a name → name row, self-report warning, done copy names the
   await page.getByRole('button', { name: '确认授权' }).click();
   await expect(page.getByText('授权完成，omarchy 已注册为执行机。')).toBeVisible();
 });
+
+test('the commands stay on one line each and the page buttons are full-size', async ({ page }) => {
+  await page.route(TAILSCALE, (route) =>
+    route.fulfill({ status: 200, json: { state: 'ready', url: TAILSCALE_URL, consentUrl: null } }),
+  );
+  await page.goto(AUTHORIZE);
+  const codes = card(page).locator('code');
+  await expect(codes).toHaveCount(2);
+  for (const code of await codes.all()) {
+    const lines = await code.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return node.getBoundingClientRect().height / Number.parseFloat(style.lineHeight);
+    });
+    expect(lines).toBeLessThan(1.5);
+  }
+  for (const button of await card(page).getByRole('button').all()) {
+    const box = await button.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(32);
+  }
+});

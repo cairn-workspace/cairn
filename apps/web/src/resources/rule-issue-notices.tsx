@@ -86,6 +86,7 @@ export function RuleIssueNotices({
           return (
             <div
               key={issue.use}
+              id={`rule-issue-${issue.use}`}
               data-testid={`routing-rule-issue-${issue.use}`}
               data-reason={issue.reason}
               className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 px-4 py-3 max-sm:grid-cols-[auto_1fr]"

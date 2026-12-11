@@ -437,7 +437,7 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
 
     await expectNoLayoutShift(page, branchRow, `project settings invalid github repo validation (${mode})`, async () => {
       await input.fill('invalid-repo');
-      await page.getByRole('button', { name: '保存仓库' }).click();
+      await input.press('Enter');
       await expect(
         page.getByRole('alert').filter({ hasText: 'GitHub 仓库格式应为 owner/repo。' }),
       ).toBeVisible();

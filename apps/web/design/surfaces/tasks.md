@@ -20,4 +20,5 @@ Scope: `apps/web/src/board/tasks-`, `apps/web/src/board/task-`, `apps/web/src/bo
 ## Task (Worker) view
 
 - An opened task replaces the Tasks list in the right pane (`?pane=tasks&task=<id>`): `board/task-stream-view.tsx` shows back, title, status chip and the run-trace link, then the Worker stream (`oar/worker-stream-panel.tsx`, `displayMode="worker"`) and its composer, which steers the live run (`POST /api/oar/sessions/:id/input`).
+- Made (高级 → 成果, board/made-list.tsx): each kind group is one card of rows (V20), no carousel. A row leads with a 40px slot holding the page or image thumbnail, else the file type icon (FileTypeIcon from the file name) or the kind's icon; then the title on one line and, under it, time · source in ink-2, wrapped rather than truncated, with the lock when private. In the drawer the 全部 / 已归档 tabs and search stay pinned while the groups scroll under them.
 - The full-page Worker view is `/oar/sessions/:sessionId` (`oar/worker-stream-page.tsx`).

@@ -147,7 +147,7 @@ function ModelPicker({
       collisionPadding={16}
       data-testid="composer-model-picker"
       aria-label={label}
-      className="max-h-(--available-height) w-115 gap-0 overflow-hidden p-0"
+      className="max-h-(--available-height) w-130 max-w-(--available-width) gap-0 overflow-hidden p-0"
     >
       {panes}
     </PopoverContent>

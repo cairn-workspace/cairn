@@ -267,3 +267,45 @@ test('390px opens the run log from the same top-right trace button as a full-hei
   await missingView.getByRole('button', { name: '返回轨迹' }).click();
   await expect(missingView.locator('[data-run-row="turn-s"]')).toHaveCount(1);
 });
+
+async function redMarks(page: Page, selector: string): Promise<number> {
+  return page.evaluate((sel) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--destructive)';
+    document.body.append(probe);
+    const red = getComputedStyle(probe).color;
+    probe.remove();
+    const root = document.querySelector(sel);
+    if (root === null) return -1;
+    const hits: Element[] = [];
+    for (const node of root.querySelectorAll('*')) {
+      const box = node.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      if (hits.some((hit) => hit.contains(node))) continue;
+      const style = getComputedStyle(node);
+      const inked = node.childElementCount === 0 && style.color === red;
+      if (inked || style.backgroundColor === red || style.borderTopColor === red) hits.push(node);
+    }
+    return hits.length;
+  }, selector);
+}
+
+for (const [surface, url] of [
+  ['dialog', `${SCENARIO}&trace=1`],
+  ['drawer', `${SCENARIO}&pane=trace`],
+] as const) {
+  test(`a failed run is marked red once in its row and once in its detail (${surface})`, async ({
+    page,
+  }) => {
+    await page.goto(url);
+    const row = page.locator('[data-run-row="turn-b"]');
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('未完成');
+    expect(await redMarks(page, '[data-run-row="turn-b"]')).toBe(1);
+    await row.getByRole('button').first().click();
+    await expect(page.getByTestId('run-trace-inspector')).toBeVisible();
+    expect(await redMarks(page, '[data-testid="run-trace-steps"]')).toBe(0);
+    expect(await redMarks(page, '[data-testid="run-trace-inspector"]')).toBe(0);
+    expect(await redMarks(page, '[data-testid="run-trace-overview"]')).toBeGreaterThanOrEqual(1);
+  });
+}

@@ -518,7 +518,6 @@ export const EN: Record<string, string> = {
   '仅 {name}': 'Only {name}',
   项目说明: 'Instructions',
   定时任务: 'Schedules',
-  保存项目说明: 'Save instructions',
   '例如：仓库内容用英文；改动后运行 pnpm lint；不要 force push。':
     'For example: repository content is English; run pnpm lint after changes; never force push.',
   '项目说明保存失败，请重试。': 'Could not save the instructions. Try again.',
@@ -1053,7 +1052,6 @@ export const EN: Record<string, string> = {
   没有匹配的图标: 'No matching icons',
   图标: 'Icon',
   重置图标: 'Reset icon',
-  保存仓库: 'Save repository',
   '仓库保存失败，请重试。': 'Failed to save repository. Try again.',
   冷却中: 'cooling down',
   '转换失败，请重试。': 'Conversion failed. Try again.',
@@ -2043,12 +2041,9 @@ export const EN: Record<string, string> = {
   '远程访问状态加载失败，请重试': 'Could not load remote access status. Try again',
   Tailscale: 'Tailscale',
   局域网: 'Local network',
-  '配对已关闭：当前页面的地址只在这台电脑上有效，手机扫码后会连到它自己。请用局域网或 Tailscale 地址打开本页。':
-    'Pairing is off: this page is open on an address that only works on this computer, so a phone would connect to itself. Open this page through its LAN or Tailscale address.',
   当前页面地址: 'This page’s address',
   这台电脑: 'This computer',
   '操作失败，请重试。': 'The action failed. Try again.',
-  暂无已配对的设备: 'No paired devices',
   撤销设备: 'Revoke',
   '撤销设备失败，请重试。': 'Could not revoke the device. Try again.',
   等你审阅: 'Ready for review',
@@ -2182,6 +2177,13 @@ export const EN: Record<string, string> = {
   请求头的值: 'Header value',
   删除这个请求头: 'Remove this header',
   添加请求头: 'Add header',
+  '粘贴服务商后台生成的 key': "Paste the key from the provider's dashboard",
+  '这台电脑不在局域网里，也没开 Tailscale。连上 Wi-Fi 或开启 Tailscale 后，地址会出现在这里。':
+    'This computer is not on a local network and Tailscale is off. Join Wi-Fi or turn on Tailscale and the address shows up here.',
+  '用应用凭据连接，在私聊里和 Coordinator 对话':
+    'Connect with app credentials and talk to the Coordinator in direct messages',
+  '扫码登录，在聊天里回复数字或文字就能点卡片上的按钮':
+    'Sign in by QR code; reply with a number or text in chat to press a card button',
   重新检查: 'Check again',
   重新连接: 'Reconnect',
   '用浏览器登录连接。删除只移除本机保存的令牌，{name} 中的授权需要在它的设置里撤销。':
@@ -2493,7 +2495,6 @@ export const EN: Record<string, string> = {
     'Create one under Basic Information → App-Level Tokens with the connections:write scope.',
   '先把 Slack App 安装到工作区，再复制 OAuth & Permissions 里的 Bot User OAuth Token。':
     'Click Install to Workspace to install the Slack app first, then copy the Bot User OAuth Token under OAuth & Permissions.',
-  使用应用凭据直连: 'Connect with app credentials',
   待处理: 'Needs attention',
   扫码登录: 'Scan to sign in',
   连接中: 'Connecting',
@@ -2531,7 +2532,6 @@ export const EN: Record<string, string> = {
   想做什么: 'What do you want to work on?',
   '可选。写下这个项目的目标，Coordinator 拆任务时会参考。':
     'Optional. Write down what this project is for; the Coordinator uses it when it splits work into tasks.',
-  保存想做什么: 'Save the goal',
   通用: 'General',
   跟随团队默认: 'Team default',
   名称和图标: 'Name and icon',
@@ -2582,9 +2582,6 @@ export const EN: Record<string, string> = {
   'Coordinator 要有模型才能回答你的消息': 'The Coordinator needs a model to answer your messages',
   '任务在执行机上运行时按需取用被授予的条目——取用走 get_secret 工具，每次都有记录，值不预置进 shell 环境。遥测导出这类进程级设置不走这里，放在执行机或服务器的环境变量。':
     'When a task runs on a Runner it takes granted entries on demand through the get_secret tool — every take is recorded and values are never preloaded into the shell environment. Process-level settings such as telemetry export do not come from here; they belong in the Runner or server environment variables.',
-  '在平时的聊天里和 Coordinator 对话，回复数字或文字就能点卡片上的按钮。':
-    'Talk to the Coordinator in your usual chat. Reply with a number or text to choose a card option.',
-  '在私聊里和 Coordinator 对话。': 'Talk to the Coordinator in DMs.',
   '连接 Slack 或微信后，就能直接用手机和 Coordinator 对话。':
     'Connect Slack or WeChat and talk to the Coordinator from your phone.',
   设备尺寸: 'Viewport size',

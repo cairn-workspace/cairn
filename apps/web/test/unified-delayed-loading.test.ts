@@ -21,7 +21,7 @@ import {
 } from '../src/components/loading-frames.js';
 import { Skeleton } from '../src/components/ui/skeleton.js';
 import { FirstRunFrame } from '../src/board/first-run-setup.js';
-import { MadeSkeleton } from '../src/board/made-carousel.js';
+import { MadeSkeleton } from '../src/board/made-list.js';
 import { ProjectsLoading } from '../src/board/project-not-found.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
@@ -60,11 +60,11 @@ describe('Slice 4: unified 200ms delayed loading frames & static invariants', ()
     const queryState = readFileSync(join(WEB, 'src/components/query-state.tsx'), 'utf8');
     expect(queryState).not.toContain('animate-none');
 
-    const madeCarousel = readFileSync(join(WEB, 'src/board/made-carousel.tsx'), 'utf8');
-    const madeSkeletonBlock = madeCarousel.slice(madeCarousel.indexOf('export function MadeSkeleton'));
+    const madeList = readFileSync(join(WEB, 'src/board/made-list.tsx'), 'utf8');
+    const madeSkeletonBlock = madeList.slice(madeList.indexOf('export function MadeSkeleton'));
     expect(madeSkeletonBlock).not.toContain('SKELETON_DELAY_MS');
     const madeHtml = render(createElement(MadeSkeleton));
-    expect(madeHtml).toContain('data-slot="made-skeleton-card"');
+    expect(madeHtml).toContain('data-slot="made-skeleton-row"');
   });
 
   test('boot-skeleton.js skips full-screen connecting splash on secondary routes and cached sessions', () => {

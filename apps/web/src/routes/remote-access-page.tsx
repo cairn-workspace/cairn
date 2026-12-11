@@ -27,7 +27,6 @@ import { QrCode } from '../components/qr-code.js';
 import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
-import { Empty } from '../components/ui/empty.js';
 import { Input } from '../components/ui/input.js';
 import {
   Select,
@@ -457,32 +456,25 @@ export function RemoteAccessPage() {
           </div>
         </SettingsCard>
       )}
-      {pairingBlocked && (
-        <p
-          className="m-0 mt-3 min-h-16 sm:min-h-10 text-ui text-content-secondary"
-          data-testid="pairing-blocked"
-        >
-          {t(
-            '配对已关闭：当前页面的地址只在这台电脑上有效，手机扫码后会连到它自己。请用局域网或 Tailscale 地址打开本页。',
-          )}
-        </p>
-      )}
-      {live && routesQ.data === undefined ? null : pairingBlocked ? (
-        (!live || devicesQ.data !== undefined) &&
-        devices.length === 0 && (
-          <Empty
-            data-testid="remote-routes-empty"
-            className="mt-3 flex-none items-start justify-start p-0 text-left text-ui text-content-secondary"
-          >
-            {t('暂无已配对的设备')}
-          </Empty>
-        )
-      ) : candidates.length === 0 ? (
+      {live && routesQ.data === undefined ? null : candidates.length === 0 ? (
         <EmptyState
           testId="remote-routes-empty"
           className="mt-6"
           icon={Smartphone}
           title={t('手机尚无法连接这台电脑')}
+          description={t(
+            '这台电脑不在局域网里，也没开 Tailscale。连上 Wi-Fi 或开启 Tailscale 后，地址会出现在这里。',
+          )}
+          {...(live
+            ? {
+                action: {
+                  label: t('重新检查'),
+                  onClick: () => void routesQ.refetch(),
+                  disabled: routesQ.isFetching,
+                  testId: 'remote-routes-recheck',
+                },
+              }
+            : {})}
         />
       ) : (
         <RemoteRoutesSection

@@ -119,6 +119,7 @@ describe('routing targets and the rule graph', () => {
     const elsewhere = ruleGraphGroups(settings, targets, options, t, [
       {
         id: 'p1:coordinator',
+        projectId: 'p1',
         name: 'web · Coordinator',
         choice: { provider: 'openai-codex', modelId: 'gpt-6.1-sol', thinkingLevel: null },
       },
@@ -127,6 +128,7 @@ describe('routing targets and the rule graph', () => {
     const onClaude = ruleGraphGroups(settings, targets, options, t, [
       {
         id: 'p1:coordinator',
+        projectId: 'p1',
         name: 'web · Coordinator',
         choice: { provider: 'claude-code', modelId: 'claude-opus-5-5', thinkingLevel: null },
       },
@@ -162,11 +164,13 @@ describe('routing targets and the rule graph', () => {
     const groups = ruleGraphGroups({ rules: [], policies: [] }, targets, options, t, [
       {
         id: 'p1:session',
+        projectId: 'p1',
         name: 'web · 任务',
         choice: { provider: 'openai-codex', modelId: 'gpt-6.1-sol', thinkingLevel: 'medium' },
       },
       {
         id: 'p2:coordinator',
+        projectId: 'p2',
         name: 'site · Coordinator',
         choice: { provider: 'deleted-provider', modelId: 'glm-5.3', thinkingLevel: null },
       },
@@ -216,6 +220,7 @@ describe('devin subscription targets', () => {
     const withProject = ruleGraphGroups(settings, targets, [], t, [
       {
         id: 'p1:coordinator',
+        projectId: 'p1',
         name: 'web · Coordinator',
         choice: { provider: 'devin', modelId: 'devin-swe-2', thinkingLevel: null },
       },
@@ -284,6 +289,7 @@ describe('antigravity subscription targets', () => {
     const groups = ruleGraphGroups(settings, targets, [], t, [
       {
         id: 'p1:coordinator',
+        projectId: 'p1',
         name: 'web · Coordinator',
         choice: { provider: 'antigravity', modelId: 'gemini-4-carbon', thinkingLevel: null },
       },
