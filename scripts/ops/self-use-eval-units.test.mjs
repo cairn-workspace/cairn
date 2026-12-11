@@ -16,6 +16,7 @@ import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 const dir = join(import.meta.dirname, 'systemd');
 const checkoutScript = join(import.meta.dirname, 'eval-checkout.sh');
 const installerPath = join(import.meta.dirname, 'install-self-use-eval.sh');
+const srtSettingsPath = join(import.meta.dirname, 'self-use-srt-settings.json');
 const unit = (name) => readFileSync(join(dir, name), 'utf8');
 const execStartPreLines = (name) =>
   unit(name)
@@ -36,13 +37,61 @@ test('the daily scorecard unit is free: it loads no provider key and runs no mod
   assert.match(unit('cairn-self-use-scorecard.timer'), /OnCalendar=\*-\*-\* /);
 });
 
-test('the weekly unit runs the one-repetition weekly mode with a 6 USD week limit', () => {
+test('the weekly unit runs the one-repetition weekly mode with a 6 USD week limit and isolation', () => {
   const service = unit('cairn-self-use-weekly.service');
-  assert.match(service, /eval:self-use-weekly\s*$/m);
+  assert.match(service, /eval:self-use-weekly/);
   assert.doesNotMatch(service, /signoff|flake-check/);
   assert.match(service, /^Environment=SELF_USE_WEEKLY_BUDGET_USD=6$/m);
+  assert.match(service, /^Environment=SELF_USE_REQUIRE_SANDBOX=1$/m);
+  assert.match(service, /^Environment=NODE_USE_ENV_PROXY=1$/m);
   assert.match(service, /^EnvironmentFile=%h\/\.config\/cairn\/self-use-acceptance\.env$/m);
   assert.match(unit('cairn-self-use-weekly.timer'), /^OnCalendar=Sun /m);
+});
+
+test('the weekly unit applies whitelist systemd hardening and wraps ExecStart in srt', () => {
+  const service = unit('cairn-self-use-weekly.service');
+  assert.match(service, /^ProtectHome=tmpfs$/m);
+  assert.match(service, /^PrivateTmp=yes$/m);
+  assert.match(service, /^NoNewPrivileges=yes$/m);
+  assert.match(service, /^MemoryMax=5G$/m);
+  assert.match(service, /^MemorySwapMax=0$/m);
+  assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/repo/m);
+  assert.match(service, /^BindReadOnlyPaths=.*%h\/\.cairn\/tools/m);
+  assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/srt/m);
+  assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/srt-settings\.json/m);
+  assert.match(service, /^BindPaths=.*%h\/cairn-eval\/work/m);
+  assert.match(service, /^BindPaths=.*%h\/\.local\/state\/cairn\/self-use/m);
+  assert.match(service, /^InaccessiblePaths=-\/run\/docker\.sock -\/var\/run\/docker\.sock$/m);
+  assert.match(service, /^TimeoutStartSec=3h$/m);
+  assert.match(service, /^UMask=0077$/m);
+  assert.match(service, /^Nice=10$/m);
+
+  const execStart = service.split('\n').find((line) => line.startsWith('ExecStart='));
+  assert.ok(execStart, 'weekly unit must define ExecStart');
+  assert.match(
+    execStart,
+    /%h\/cairn-eval\/srt\/node_modules\/\.bin\/srt --settings %h\/cairn-eval\/srt-settings\.json/,
+  );
+  assert.match(execStart, /mkdir -p .*\/tmp\/claude/);
+  assert.match(execStart, /%h\/cairn-eval\/work\/tmp/);
+  assert.match(execStart, /TMPDIR=%h\/cairn-eval\/work\/tmp/);
+  assert.match(
+    execStart,
+    /exec \/usr\/local\/bin\/pnpm --dir %h\/cairn-eval\/repo\/eval run eval:self-use-weekly/,
+  );
+});
+
+test('srt settings template allows only api.anthropic.com with allowAllUnixSockets and write paths', () => {
+  const settings = JSON.parse(readFileSync(srtSettingsPath, 'utf8'));
+  assert.deepEqual(settings.network.allowedDomains, ['api.anthropic.com']);
+  assert.deepEqual(settings.network.deniedDomains, []);
+  assert.equal(settings.network.allowAllUnixSockets, true);
+  assert.equal('allowAllUnixSockets' in settings, false);
+  assert.deepEqual(settings.filesystem.denyRead, []);
+  assert.deepEqual(settings.filesystem.denyWrite, []);
+  assert.equal(settings.filesystem.allowWrite.includes('$HOME/cairn-eval/work'), true);
+  assert.equal(settings.filesystem.allowWrite.includes('$HOME/.local/state/cairn/self-use'), true);
+  assert.equal(settings.filesystem.allowWrite.includes('/tmp/claude'), true);
 });
 
 test('both units run from the stable eval checkout and never touch the product units', () => {
@@ -57,7 +106,7 @@ test('both units run from the stable eval checkout and never touch the product u
 test('both units prepare only through eval-checkout.sh at the deployed sha', () => {
   const expected = {
     'cairn-self-use-scorecard.service': 'ExecStartPre=%h/cairn-eval/eval-checkout.sh',
-    'cairn-self-use-weekly.service': 'ExecStartPre=%h/cairn-eval/eval-checkout.sh --install',
+    'cairn-self-use-weekly.service': 'ExecStartPre=+%h/cairn-eval/eval-checkout.sh --install',
   };
   for (const [name, line] of Object.entries(expected)) {
     const text = unit(name);
@@ -66,7 +115,7 @@ test('both units prepare only through eval-checkout.sh at the deployed sha', () 
     // a missing checkout must not stop systemd before ExecStartPre can create it
     assert.match(text, /^WorkingDirectory=-%h\/cairn-eval\/repo$/m);
     assert.equal(lines[0].startsWith('ExecStartPre=-'), false);
-    assert.match(lines[0], /^ExecStartPre=%h\/cairn-eval\/eval-checkout\.sh( --install)?$/);
+    assert.match(lines[0], /^ExecStartPre=\+?%h\/cairn-eval\/eval-checkout\.sh( --install)?$/);
     assert.doesNotMatch(lines[0], /git/);
     assert.doesNotMatch(lines[0], /pnpm\s.*install/);
     assert.doesNotMatch(text, /origin\/main/);
@@ -169,10 +218,17 @@ test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without m
   assert.equal(head(), second);
 });
 
-test('eval-checkout.sh is executable and installer uses it without origin/main', () => {
+test('eval-checkout.sh is executable and installer sets up checkout, srt, and settings without origin/main', () => {
   assert.equal((statSync(checkoutScript).mode & 0o111) !== 0, true);
   const installer = readFileSync(installerPath, 'utf8');
   assert.doesNotMatch(installer, /origin\/main/);
   assert.doesNotMatch(installer, /remote get-url/);
   assert.match(installer, /eval-checkout\.sh/);
+  assert.match(installer, /cairn-eval\/work/);
+  assert.match(
+    installer,
+    /npm install --prefix ["']?\$HOME\/cairn-eval\/srt["']? --ignore-scripts @anthropic-ai\/sandbox-runtime@0\.0\.83/,
+  );
+  assert.match(installer, /self-use-srt-settings\.json/);
+  assert.match(installer, /\$HOME\/cairn-eval\/srt-settings\.json/);
 });

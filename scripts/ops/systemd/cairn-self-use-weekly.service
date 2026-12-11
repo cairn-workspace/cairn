@@ -9,8 +9,19 @@ WorkingDirectory=-%h/cairn-eval/repo
 EnvironmentFile=%h/.config/cairn/self-use-acceptance.env
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=SELF_USE_WEEKLY_BUDGET_USD=6
-ExecStartPre=%h/cairn-eval/eval-checkout.sh --install
-ExecStart=/usr/local/bin/pnpm --dir %h/cairn-eval/repo/eval run eval:self-use-weekly
+Environment=SELF_USE_REQUIRE_SANDBOX=1
+Environment=NODE_USE_ENV_PROXY=1
+ProtectHome=tmpfs
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=5G
+MemorySwapMax=0
+BindReadOnlyPaths=%h/cairn-eval/repo %h/.cairn/tools
+BindReadOnlyPaths=%h/cairn-eval/srt %h/cairn-eval/srt-settings.json
+BindPaths=%h/cairn-eval/work %h/.local/state/cairn/self-use
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
+ExecStartPre=+%h/cairn-eval/eval-checkout.sh --install
+ExecStart=/bin/sh -c 'mkdir -p /tmp/claude %h/cairn-eval/work/tmp && exec %h/cairn-eval/srt/node_modules/.bin/srt --settings %h/cairn-eval/srt-settings.json -c "TMPDIR=%h/cairn-eval/work/tmp exec /usr/local/bin/pnpm --dir %h/cairn-eval/repo/eval run eval:self-use-weekly"'
 TimeoutStartSec=3h
 UMask=0077
 Nice=10

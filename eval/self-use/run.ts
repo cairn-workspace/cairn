@@ -20,6 +20,7 @@ import {
   scenarioResultSchema,
   type TrialReport,
 } from './harness.js';
+import { assertIsolatedWhenRequired, type IsolationProbes, realProbes } from './isolation.js';
 
 export const SCENARIOS = EVAL_SCENARIOS;
 export type ScenarioName = (typeof SCENARIOS)[number];
@@ -102,7 +103,7 @@ export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly 
       paths: [
         /^apps\/server\/src\/coordinator\//,
         /^apps\/server\/src\/services\/(oar-coordinator-|oar-pi-agent-dir|oar-stream-store)/,
-        /^eval\/self-use\/(harness|classify|run)/,
+        /^eval\/self-use\/(harness|classify|isolation|run)/,
       ],
       scenarios: ['digest'],
     },
@@ -374,7 +375,15 @@ export function exitCodeOfThrow(error: unknown): number {
   return 1;
 }
 
-export async function main(argv: readonly string[]): Promise<number> {
+export interface MainDeps {
+  env?: NodeJS.ProcessEnv;
+  probes?: IsolationProbes;
+  readCredential?: (env?: NodeJS.ProcessEnv) => string;
+  runner?: (scenario: ScenarioName) => Promise<ScenarioRunner>;
+  canary?: RunDeps['canary'];
+}
+
+export async function main(argv: readonly string[], deps: MainDeps = {}): Promise<number> {
   let plan: RunPlan;
   try {
     plan = parseArgs(argv);
@@ -389,10 +398,12 @@ export async function main(argv: readonly string[]): Promise<number> {
     console.log(JSON.stringify({ mode: plan.mode, scenarios: [], note: 'no scenario affected' }));
     return 0;
   }
+  const env = deps.env ?? process.env;
   let apiKey = '';
   try {
-    apiKey = readCredential();
-    const budget = budgetFrom(process.env, readHistory(plan.results));
+    await assertIsolatedWhenRequired(env, deps.probes ?? realProbes);
+    apiKey = (deps.readCredential ?? readCredential)(env);
+    const budget = budgetFrom(env, readHistory(plan.results));
     console.log(
       JSON.stringify({
         plan: plan.mode,
@@ -405,7 +416,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     const { entry, evidence, budgetStop } = await executeRun(plan, {
       apiKey,
       budget,
-      runner: (name) => RUNNERS[name](),
+      runner: deps.runner ?? ((name) => RUNNERS[name]()),
+      ...(deps.canary === undefined ? {} : { canary: deps.canary }),
     });
     appendRun(plan.results, entry);
     console.log(redact(JSON.stringify({ ...entry, evidence, budgetStop }), apiKey));

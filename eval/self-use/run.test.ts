@@ -22,6 +22,7 @@ import {
   exitCodeOf,
   exitCodeOfThrow,
   HISTORY_LIMIT,
+  main,
   parseArgs,
   RUNNERS,
   type RunEntry,
@@ -453,6 +454,72 @@ describe('the runner as the weekly timer starts it', () => {
     );
     expect(named.length).toBeGreaterThan(0);
     for (const name of named) expect(SCENARIOS as readonly string[]).toContain(name);
+  });
+
+  it('refuses with exit 78 before reading credentials or calling any runner when isolation fails', async () => {
+    const readCredentialSpy = vi.fn(() => {
+      throw new Error('readCredential must not run before isolation check');
+    });
+    const runnerSpy = vi.fn(async () => {
+      throw new Error('runner must not be called when isolation fails');
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const code = await main(['--weekly'], {
+        env: { SELF_USE_REQUIRE_SANDBOX: '1' },
+        probes: {
+          noNewPrivs: () => false,
+          metadataReachable: async () => false,
+          dockerSocketAccessible: () => false,
+        },
+        readCredential: readCredentialSpy,
+        runner: runnerSpy,
+      });
+      expect(code).toBe(78);
+      expect(readCredentialSpy).not.toHaveBeenCalled();
+      expect(runnerSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('refuses with exit 78 even when SELF_USE_ANTHROPIC_API_KEY is absent from env', async () => {
+    const runnerSpy = vi.fn(async () => {
+      throw new Error('runner must not be called when isolation fails');
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const code = await main(['--weekly'], {
+        env: { SELF_USE_REQUIRE_SANDBOX: '1' },
+        probes: {
+          noNewPrivs: () => true,
+          metadataReachable: async () => true,
+          dockerSocketAccessible: () => false,
+        },
+        runner: runnerSpy,
+      });
+      expect(code).toBe(78);
+      expect(runnerSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('proceeds past the isolation gate to credential check when all probes pass', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const code = await main(['--weekly'], {
+        env: { SELF_USE_REQUIRE_SANDBOX: '1' },
+        probes: {
+          noNewPrivs: () => true,
+          metadataReachable: async () => false,
+          dockerSocketAccessible: () => false,
+        },
+      });
+      expect(code).toBe(2);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });
 
