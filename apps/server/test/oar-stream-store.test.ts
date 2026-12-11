@@ -25,7 +25,9 @@ import { OarStreamStore } from '../src/services/oar-stream-store.js';
 
 const fsProbe = vi.hoisted(() => ({
   sessionFds: new Set<number>(),
+  directoryFds: new Set<number>(),
   syncCalls: [] as Array<{ fd: number; sessionFile: boolean }>,
+  fsyncCalls: [] as Array<{ fd: number; directory: boolean }>,
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -40,15 +42,21 @@ vi.mock('node:fs', async (importOriginal) => {
     ) => {
       const fd = actual.openSync(path, flags, mode);
       if (String(path).endsWith('.jsonl')) fsProbe.sessionFds.add(fd);
+      else if (actual.fstatSync(fd).isDirectory()) fsProbe.directoryFds.add(fd);
       return fd;
     },
     closeSync: (fd: number) => {
       actual.closeSync(fd);
       fsProbe.sessionFds.delete(fd);
+      fsProbe.directoryFds.delete(fd);
     },
     fdatasyncSync: (fd: number) => {
       fsProbe.syncCalls.push({ fd, sessionFile: fsProbe.sessionFds.has(fd) });
       return actual.fdatasyncSync(fd);
+    },
+    fsyncSync: (fd: number) => {
+      fsProbe.fsyncCalls.push({ fd, directory: fsProbe.directoryFds.has(fd) });
+      return actual.fsyncSync(fd);
     },
   };
 });
@@ -210,6 +218,48 @@ describe('OAR stream store', () => {
     await store.append({ sessionId: session.id, runEpoch: 1, records: [input(1, 'second')] });
     expect(fsProbe.syncCalls).toHaveLength(0);
     expect(fsProbe.sessionFds.size).toBe(0);
+  });
+
+  test('fsyncs the streams directory once when the first append creates the session file', async () => {
+    fsProbe.fsyncCalls.length = 0;
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 1000 });
+    const session = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'antigravity',
+    });
+
+    await store.append({ sessionId: session.id, runEpoch: 1, records: [input(0, 'first')] });
+    expect(fsProbe.fsyncCalls).toHaveLength(1);
+    expect(fsProbe.fsyncCalls[0]?.directory).toBe(true);
+    expect(fsProbe.directoryFds.size).toBe(0);
+
+    fsProbe.fsyncCalls.length = 0;
+    await store.append({ sessionId: session.id, runEpoch: 1, records: [input(1, 'second')] });
+    expect(fsProbe.fsyncCalls).toHaveLength(0);
+  });
+
+  test('fdatasyncs a cold-loaded duplicate replay before acknowledging it', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const first = new OarStreamStore({ db, streamsDir: dir, now: () => 1000 });
+    const session = await first.createSession({ teamId, kind: 'worker', runtime: 'antigravity' });
+    const batch = {
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [input(0, 'first'), input(1, 'second')],
+    };
+    // The first store wrote and synced the batch; a fresh store's position starts cold, which
+    // models the crash after writeFileSync but before fdatasync that the runner then replays.
+    await first.append(batch);
+    fsProbe.syncCalls.length = 0;
+    const restarted = new OarStreamStore({ db, streamsDir: dir, now: () => 1000 });
+
+    await expect(restarted.append(batch)).resolves.toMatchObject({ accepted: 0, duplicates: 2 });
+    expect(fsProbe.syncCalls).toHaveLength(1);
+    expect(fsProbe.syncCalls[0]?.sessionFile).toBe(true);
   });
 
   test('a closed and reopened database plus store deduplicates replayed epoch frames', async () => {

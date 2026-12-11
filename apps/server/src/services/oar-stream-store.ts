@@ -5,6 +5,7 @@ import {
   existsSync,
   fdatasyncSync,
   fstatSync,
+  fsyncSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -63,6 +64,11 @@ interface StreamPosition {
   cursors: Record<string, number>;
   fingerprints: Map<string, string>;
   maxGlobalSeq: number;
+  /**
+   * Highest global seq this process has fdatasync'd. Zero after a cold load: anything read
+   * from the file may still live only in the page cache, so a duplicate replay must sync again.
+   */
+  syncedGlobalSeq: number;
   fileFingerprint: StreamFileFingerprint | null;
   workerUsage: WorkerUsageFoldState;
 }
@@ -736,6 +742,9 @@ export class OarStreamStore implements RecordStream {
       const path = oarStreamPath(this.deps.streamsDir, input.sessionId);
       const serialized = accepted.map((record) => `${JSON.stringify(record)}\n`).join('');
       const writtenBytes = Buffer.byteLength(serialized, 'utf8');
+      // A lazy create leaves the new directory entry unsynced even after fdatasync, so the
+      // directory itself must be durable before the first ack or a power loss drops the file.
+      const created = !existsSync(path);
       // The runner advances its watermark the moment append returns, so the bytes must reach
       // the disk before this batch is acknowledged: an acked frame is never lost to power loss.
       const fd = openSync(path, 'a', 0o600);
@@ -745,6 +754,7 @@ export class OarStreamStore implements RecordStream {
       } finally {
         closeSync(fd);
       }
+      if (created) this.syncStreamsDirectory();
       chmodSync(path, 0o600);
       position.fileFingerprint = this.recordAppended(input.sessionId, path, accepted, writtenBytes);
       for (const [frameKey, fingerprint] of acceptedFingerprints) {
@@ -752,6 +762,7 @@ export class OarStreamStore implements RecordStream {
       }
       position.cursors[key] = cursor;
       position.maxGlobalSeq = accepted[accepted.length - 1]?.globalSeq ?? position.maxGlobalSeq;
+      position.syncedGlobalSeq = position.maxGlobalSeq;
       if (row.kind === 'worker') {
         for (const record of accepted) {
           const folded = consumeWorkerUsageRecord(position.workerUsage, record);
@@ -775,6 +786,17 @@ export class OarStreamStore implements RecordStream {
         sessionId: input.sessionId,
         records: accepted,
       });
+    } else if (duplicates > 0 && position.syncedGlobalSeq < position.maxGlobalSeq) {
+      // A batch can be complete in the page cache yet still unsynced: the process died after
+      // writeFileSync but before fdatasync, or fdatasync threw and the runner replayed it. The
+      // duplicate check passes either way, so sync the file before acking these bytes.
+      const fd = openSync(oarStreamPath(this.deps.streamsDir, input.sessionId), 'r');
+      try {
+        fdatasyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      position.syncedGlobalSeq = position.maxGlobalSeq;
     }
     return streamAppendResponseSchema.parse({
       sessionId: input.sessionId,
@@ -973,6 +995,7 @@ export class OarStreamStore implements RecordStream {
       cursors: {},
       fingerprints: new Map(),
       maxGlobalSeq: 0,
+      syncedGlobalSeq: 0,
       fileFingerprint: statFingerprint(path),
       workerUsage: { scopes: {} },
     };
@@ -1084,6 +1107,20 @@ export class OarStreamStore implements RecordStream {
       this.deleteCacheEntry(sessionId);
     }
     return parsed.records;
+  }
+
+  /**
+   * fdatasync covers a file's content and size, not the directory entry created by a lazy
+   * open. Sync streamsDir once when a session file first appears so an acked first batch
+   * survives power loss on filesystems that journal the entry separately.
+   */
+  private syncStreamsDirectory(): void {
+    const fd = openSync(this.deps.streamsDir, 'r');
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
   }
 
   private recordAppended(
