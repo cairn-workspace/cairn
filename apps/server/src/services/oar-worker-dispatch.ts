@@ -1255,11 +1255,12 @@ export function redispatchCompletedWorkerWithPrompt(
   return { runEpoch };
 }
 
+// `warm_idle` is deliberately absent: the runner keeps that session live, so owner
+// input re-enters the same epoch instead of paying a cold resume.
 const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
   'completed',
   'failed',
   'disposed',
-  'warm_idle',
   'parked_offline',
   'rate_limited',
   'stopping',

@@ -631,7 +631,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         if (row.status === 'stopping') {
           throw new HttpError(409, 'Worker is stopping');
         }
-        if (row.status === 'opening' || row.status === 'active') {
+        if (row.status === 'opening' || row.status === 'active' || row.status === 'warm_idle') {
           await relayOarWorkerInput(dispatchDeps, targetSessionId, {
             text,
             ...(clientMessageId !== undefined ? { clientMessageId } : {}),
@@ -639,7 +639,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           return { ok: true, mode: 'live_steer', sessionId: targetSessionId };
         }
 
-        // Finished / warm_idle / disposed follow-up: advance runEpoch and resume on an online runner.
+        // Finished / disposed follow-up: advance runEpoch and resume on an online runner.
         const runner = resolveOarWorkerRunner(dispatchDeps, row.machineId ?? undefined);
         const nextEpoch = row.runEpoch + 1;
         const meta = deps.store.readSessionMetadata(targetSessionId);

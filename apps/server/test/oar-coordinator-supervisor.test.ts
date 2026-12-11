@@ -47,6 +47,7 @@ import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
 import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
 import {
+  buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
   resolveCairnOarMcpBridgeScript,
@@ -636,6 +637,72 @@ describe('OAR Coordinator Supervisor', () => {
       .where(eq(designVersion.scopeKey, 'thread:thread-mcp-1'))
       .all();
     expect(versions.map((v) => v.seq)).toEqual([1, 2]);
+  });
+
+  test('a follow-up to a warm_idle worker relays oar.worker.input in the same epoch', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const machineId = insertMachine(s, { name: 'runner-warm-idle-followup' });
+    const sentEvents: Array<{ machineId: string; event: Record<string, unknown> }> = [];
+    const machineHub = {
+      isConnected: (id: string) => id === machineId,
+      sendToMachine: (id: string, event: unknown) => {
+        sentEvents.push({ machineId: id, event: event as Record<string, unknown> });
+        return id === machineId;
+      },
+    };
+
+    const worker = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId,
+    });
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle', runEpoch: 1, runtimeSessionId: 'warm-native-1' })
+      .where(eq(sessionTable.id, worker.id))
+      .run();
+
+    const coordSession = await store.createSession({
+      teamId: s.team.id,
+      kind: 'coordinator',
+      runtime: 'pi',
+    });
+    const tools = buildCoordinatorMcpTools({
+      secretBox: s.secretBox,
+      db: s.db,
+      store,
+      machineHub,
+      teamId: s.team.id,
+      sessionId: coordSession.id,
+      attachmentsDir: s.attachmentsDir,
+    });
+    const steerTask = tools.find((tool) => tool.name === 'steer_task');
+    if (steerTask === undefined) throw new Error('steer_task is not mounted');
+
+    const result = await steerTask.invoke({
+      sessionId: worker.id,
+      text: 'Continue in the warm session',
+    });
+
+    expect(result).toMatchObject({ ok: true, mode: 'live_steer', sessionId: worker.id });
+    expect(sentEvents).toHaveLength(1);
+    expect(sentEvents[0]).toMatchObject({
+      machineId,
+      event: {
+        type: 'oar.worker.input',
+        sessionId: worker.id,
+        runEpoch: 1,
+        text: 'Continue in the warm session',
+      },
+    });
+    expect(sentEvents.some(({ event }) => event.type === 'oar.worker')).toBe(false);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, worker.id)).get(),
+    ).toMatchObject({ status: 'active', runEpoch: 1 });
   });
 
   test('dispose -> resume across epochs keeps monotonic globalSeq with 0 duplicate or lost frames', async () => {
