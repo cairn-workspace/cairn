@@ -11,7 +11,7 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openDbWithHandle, openMemoryDb } from '../src/db/client.js';
@@ -22,6 +22,36 @@ import {
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
+
+const fsProbe = vi.hoisted(() => ({
+  sessionFds: new Set<number>(),
+  syncCalls: [] as Array<{ fd: number; sessionFile: boolean }>,
+}));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    default: actual,
+    openSync: (
+      path: Parameters<typeof actual.openSync>[0],
+      flags: Parameters<typeof actual.openSync>[1],
+      mode?: Parameters<typeof actual.openSync>[2],
+    ) => {
+      const fd = actual.openSync(path, flags, mode);
+      if (String(path).endsWith('.jsonl')) fsProbe.sessionFds.add(fd);
+      return fd;
+    },
+    closeSync: (fd: number) => {
+      actual.closeSync(fd);
+      fsProbe.sessionFds.delete(fd);
+    },
+    fdatasyncSync: (fd: number) => {
+      fsProbe.syncCalls.push({ fd, sessionFile: fsProbe.sessionFds.has(fd) });
+      return actual.fdatasyncSync(fd);
+    },
+  };
+});
 
 const dirs: string[] = [];
 function streamDir(): string {
@@ -153,6 +183,33 @@ describe('OAR stream store', () => {
     expect((await import('node:fs')).statSync(join(dir, `${session.id}.jsonl`)).mode & 0o777).toBe(
       0o600,
     );
+  });
+
+  test('fdatasyncs each appended batch on the session file before acknowledging it', async () => {
+    fsProbe.sessionFds.clear();
+    fsProbe.syncCalls.length = 0;
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 1000 });
+    const session = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'antigravity',
+    });
+
+    await store.append({ sessionId: session.id, runEpoch: 1, records: [input(0, 'first')] });
+    expect(fsProbe.syncCalls).toHaveLength(1);
+    expect(fsProbe.syncCalls[0]?.sessionFile).toBe(true);
+
+    fsProbe.syncCalls.length = 0;
+    await store.append({ sessionId: session.id, runEpoch: 1, records: [input(1, 'second')] });
+    expect(fsProbe.syncCalls).toHaveLength(1);
+    expect(fsProbe.syncCalls[0]?.sessionFile).toBe(true);
+
+    fsProbe.syncCalls.length = 0;
+    await store.append({ sessionId: session.id, runEpoch: 1, records: [input(1, 'second')] });
+    expect(fsProbe.syncCalls).toHaveLength(0);
+    expect(fsProbe.sessionFds.size).toBe(0);
   });
 
   test('a closed and reopened database plus store deduplicates replayed epoch frames', async () => {

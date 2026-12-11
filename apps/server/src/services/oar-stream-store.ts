@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync,
   chmodSync,
   closeSync,
   existsSync,
+  fdatasyncSync,
   fstatSync,
   mkdirSync,
   openSync,
@@ -639,7 +639,7 @@ export class OarStreamStore implements RecordStream {
       .from(session)
       .where(and(...filters))
       .all()) {
-      // A SIGKILL between appendFileSync and the DB status update leaves the row `opening`
+      // A SIGKILL between the stream append and the DB status update leaves the row `opening`
       // while the JSONL already proves the runner streamed. That task is active, not a
       // dead opening: failing it here would misclassify live work after a server restart.
       if (this.hasDurableRecords(row.id)) continue;
@@ -736,10 +736,15 @@ export class OarStreamStore implements RecordStream {
       const path = oarStreamPath(this.deps.streamsDir, input.sessionId);
       const serialized = accepted.map((record) => `${JSON.stringify(record)}\n`).join('');
       const writtenBytes = Buffer.byteLength(serialized, 'utf8');
-      appendFileSync(path, serialized, {
-        encoding: 'utf8',
-        mode: 0o600,
-      });
+      // The runner advances its watermark the moment append returns, so the bytes must reach
+      // the disk before this batch is acknowledged: an acked frame is never lost to power loss.
+      const fd = openSync(path, 'a', 0o600);
+      try {
+        writeFileSync(fd, serialized, { encoding: 'utf8' });
+        fdatasyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
       chmodSync(path, 0o600);
       position.fileFingerprint = this.recordAppended(input.sessionId, path, accepted, writtenBytes);
       for (const [frameKey, fingerprint] of acceptedFingerprints) {
