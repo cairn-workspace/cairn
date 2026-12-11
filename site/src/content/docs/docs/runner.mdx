@@ -22,7 +22,7 @@ This is the default path, and what the `Add Runner` dialog in the web app shows.
 1. On the machine that should do the work, install the Runner (needs Node.js 22.19+ and curl). The script downloads the Runner from the latest GitHub release into `~/.cairn-runner` and adds a `cairn` command in `~/.local/bin`; the Runner then updates itself from the same releases:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+   curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
    ```
 
 2. Start it:

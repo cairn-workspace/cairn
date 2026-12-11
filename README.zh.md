@@ -72,7 +72,7 @@ pnpm start
 这会在 **<http://127.0.0.1:8787/app>** 提供 Cairn，并在 `~/.cairn` 下建库。然后在每台要让 agent 干活的机器上：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 

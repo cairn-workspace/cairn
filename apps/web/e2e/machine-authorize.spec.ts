@@ -23,7 +23,7 @@ test('arriving with no params → the start command for the checked Tailscale ad
   await expect(page.getByRole('heading', { name: '授权执行机' })).toBeVisible();
   const command = `cairn start --server ${TAILSCALE_URL}`;
   await expect(card(page).locator('code')).toHaveText([
-    'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh',
+    `curl -fsSL ${TAILSCALE_URL}/install-runner.sh | sh`,
     command,
   ]);
   await card(page).getByRole('button', { name: '复制', exact: true }).nth(1).click();
@@ -41,7 +41,7 @@ test('without Tailscale ready, the page shows origin commands and 8-character ap
   await page.goto(AUTHORIZE);
   const origin = new URL(page.url()).origin;
   await expect(card(page).locator('code')).toHaveText([
-    'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh',
+    `curl -fsSL ${origin}/install-runner.sh | sh`,
     `cairn start --server ${origin}`,
   ]);
   const code = card(page).getByRole('textbox', { name: '批准码' });

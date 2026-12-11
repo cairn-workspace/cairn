@@ -22,7 +22,7 @@ Runner 就是装在要让 agent 干活的机器上的 `cairn` 守护进程。它
 1. 在要干活的机器上安装 Runner（需要 Node.js 22.19+ 和 curl）。脚本会从最新的 GitHub release 下载 Runner 到 `~/.cairn-runner`，并在 `~/.local/bin` 放一个 `cairn` 命令；之后 Runner 会从同一处自行更新：
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+   curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
    ```
 
 2. 启动它：

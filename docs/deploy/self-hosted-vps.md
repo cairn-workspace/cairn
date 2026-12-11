@@ -76,7 +76,7 @@ curl -s -X POST \
   "https://$(grep '^CAIRN_DOMAIN=' .env | cut -d= -f2-)/api/remote/pairing"
 ```
 
-On each Mac or Linux machine where tasks execute, install the Runner once (`curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh`) and enroll the Runner against the VPS origin:
+On each Mac or Linux machine where tasks execute, install the Runner once (`curl -fsSL https://<your-cairn-server>/install-runner.sh | sh`) and enroll the Runner against the VPS origin:
 
 ```sh
 cairn start --server "https://<your-domain>"

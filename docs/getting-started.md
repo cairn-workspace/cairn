@@ -51,7 +51,7 @@ Cairn for Mac signs in as the owner and needs none of this. These token curls on
 The UI is fully usable without a daemon; register a machine when you want agents to actually run builds on it. On each machine that executes builds (Node.js 22.19+ and curl):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 

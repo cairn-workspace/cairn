@@ -149,6 +149,7 @@ export function bootServer(
     skillImportTimeoutMs?: number;
     skillTrash?: AppContext['skillTrash'];
     webDir?: string | null;
+    runnerPackagesDir?: string;
     githubFetch?: AppContext['githubFetch'];
     githubBaseFetch?: AppContext['githubBaseFetch'];
     githubAppTokenSocket?: AppContext['githubAppTokenSocket'];
@@ -304,6 +305,9 @@ export function bootServer(
         return opts.resolveWorkspacesDir?.() ?? workspacesDir;
       },
       ...(opts.webDir !== undefined ? { webDir: opts.webDir } : {}),
+      ...(opts.runnerPackagesDir !== undefined
+        ? { runnerPackagesDir: opts.runnerPackagesDir }
+        : {}),
       ...(opts.webOrigin !== undefined ? { webOrigin: opts.webOrigin } : {}),
       ...(opts.trustedProxies !== undefined ? { trustedProxies: opts.trustedProxies } : {}),
       authToken: opts.authToken ?? null,

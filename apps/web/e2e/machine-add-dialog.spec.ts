@@ -52,7 +52,7 @@ test('the start command carries the checked Tailscale address, not the page orig
   );
   const commands = dialog.locator('code');
   await expect(commands).toHaveCount(2);
-  await expect(commands.nth(0)).toHaveText('curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh');
+  await expect(commands.nth(0)).toHaveText(`curl -fsSL ${TAILSCALE_URL}/install-runner.sh | sh`);
   await expect(commands.nth(1)).toHaveText(`cairn start --server ${TAILSCALE_URL}`);
   expect(new URL(page.url()).origin).not.toBe(TAILSCALE_URL);
   await expect(dialog.getByText('有条件时优先使用云主机', { exact: false })).toHaveCount(0);
@@ -109,7 +109,7 @@ test('copy buttons write their command to the clipboard', async ({ page, context
   await copy.first().click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe('curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh');
+    .toBe(`curl -fsSL ${TAILSCALE_URL}/install-runner.sh | sh`);
   await copy.nth(1).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))

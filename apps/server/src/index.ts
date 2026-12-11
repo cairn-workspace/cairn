@@ -397,6 +397,7 @@ const ctx: AppContext = {
   dataDir: config.dataDir,
   providerCredentialStateMachine,
   webDir: config.webDir,
+  runnerPackagesDir: config.runnerPackagesDir,
   webOrigin: config.webOrigin,
   trustedProxies: new Set(config.trustedProxies),
   loopbackOwner: !config.requireToken,

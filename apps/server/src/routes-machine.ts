@@ -77,6 +77,7 @@ import {
   toMachineRecord,
 } from './services/machines.js';
 import { readServerVersionInfo } from './services/server-version.js';
+import { readRunnerPackages } from './services/runner-packages.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
 import { localeOfTeam } from './services/user-locale.js';
 import { acceptWorkspaceFile } from './services/workspace-file-read.js';
@@ -104,7 +105,8 @@ function presenceUpdateFor(
   const autoUpdate = effectiveCaps.runnerAutoUpdate;
   if (autoUpdate?.supported !== true || autoUpdate.state === 'unsupported') return undefined;
   const serverVersion = readServerVersionInfo({ deployRecordPath: ctx.deployRecordPath }).version;
-  const latestRunner = ctx.releaseWatcher?.latestRunnerRelease?.() ?? null;
+  const packages = readRunnerPackages(ctx.runnerPackagesDir);
+  const latestRunner = packages.ok ? packages.manifest.version : null;
   const targetVersion =
     latestRunner ??
     resolvePresenceTargetVersion(ctx.releaseWatcher?.latestRelease() ?? null, serverVersion);

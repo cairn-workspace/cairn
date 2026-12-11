@@ -72,7 +72,7 @@ pnpm start
 This serves Cairn at **<http://127.0.0.1:8787/app>** and creates the database under `~/.cairn`. Then, on each machine where agents should work (the script downloads the Runner from the latest GitHub release, which then updates itself):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 

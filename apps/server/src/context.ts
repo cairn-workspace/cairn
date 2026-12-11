@@ -88,6 +88,7 @@ export interface AppContext {
   skillImportTimeoutMs?: number;
   skillTrash?: (path: string) => string;
   webDir?: string | null;
+  runnerPackagesDir?: string;
   webOrigin?: string;
   trustedProxies?: ReadonlySet<string>;
   loopbackOwner?: boolean;

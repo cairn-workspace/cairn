@@ -27,6 +27,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "build": "node build.mjs",
+    "build:runner-packages": "tsx scripts/build-runner-packages.ts",
     "prepack": "pnpm --filter @cairn/web build && node build.mjs && node scripts/stage-web.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

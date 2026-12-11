@@ -13,6 +13,7 @@ import { registerTokenAuth } from './lib/token-auth.js';
 import { createRoutes } from './routes.js';
 import { createMachineRoutes, registerMachineAuth } from './routes-machine.js';
 import { createRemoteRoutes } from './routes-remote.js';
+import { createRunnerInstallRoutes } from './routes-runner-install.js';
 import { resolveBrowserSession } from './services/browser-session.js';
 import { NotFoundError } from './services/builds.js';
 import {
@@ -146,6 +147,7 @@ export function createApp(ctx: AppContext, logger?: Logger) {
   registerMachineAuth(app, ctx);
   app.use('/api/*', limitApiRequestBody);
   app.route('/', createApiRoutes(ctx));
+  app.route('/', createRunnerInstallRoutes(ctx));
   if (ctx.webDir) registerStaticSpa(app, ctx.webDir);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
