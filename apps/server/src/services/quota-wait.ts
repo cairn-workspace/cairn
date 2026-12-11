@@ -1,10 +1,4 @@
-import {
-  type ModelRef,
-  machineOarWorkerInputEventSchema,
-  type QuotaBlock,
-  type QuotaWait,
-  type UserRecord,
-} from '@cairn/shared';
+import type { ModelRef, QuotaBlock, QuotaWait, UserRecord } from '@cairn/shared';
 import { eq, like, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, type QuotaWaitRow, session } from '../db/schema.js';
@@ -21,7 +15,12 @@ import {
   routeOarLifecycleOutcome,
 } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
-import { meteredDispatchPlanSchema, resolveMeteredFallback } from './oar-worker-dispatch.js';
+import {
+  meteredDispatchPlanSchema,
+  type OarWorkerDispatchDeps,
+  redispatchQuotaParkedWorker,
+  resolveMeteredFallback,
+} from './oar-worker-dispatch.js';
 import type { VapidKeys } from './push.js';
 import { isEndedOarSessionStatus } from './queued-send.js';
 import { OAR_QUOTA_CONTROL_KIND, OAR_QUOTA_CONTROL_PREFIX } from './quota-classifier.js';
@@ -38,6 +37,8 @@ export interface QuotaWaitDeps {
   vapidKeys?: VapidKeys | null;
   /** Dispatch metadata is the only place the parked session's model is recorded. */
   store?: OarStreamStore | undefined;
+  /** Worker dispatcher used to re-dispatch parked sessions at runEpoch+1 on release. */
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 
 export const QUOTA_PROBE_BASE_MS = 60_000;
@@ -127,24 +128,6 @@ function writeControl(deps: QuotaWaitDeps, control: OarQuotaControl): void {
 
 function sessionRow(deps: QuotaWaitDeps, sessionId: string) {
   return deps.db.select().from(session).where(eq(session.id, sessionId)).get();
-}
-
-function sendOarInput(
-  deps: QuotaWaitDeps,
-  row: typeof session.$inferSelect,
-  text: string,
-): boolean {
-  if (row.machineId === null || deps.machineHub?.isConnected(row.machineId) !== true) return false;
-  return deps.machineHub.sendToMachine(
-    row.machineId,
-    machineOarWorkerInputEventSchema.parse({
-      type: 'oar.worker.input',
-      sessionId: row.id,
-      runEpoch: row.runEpoch,
-      text,
-      clientMessageId: `quota-resume-${row.id}-${nowMs()}`,
-    }),
-  );
 }
 
 function markSession(
@@ -355,11 +338,15 @@ function releaseOne(
     markSession(deps, control.sessionId, 'parked_offline');
     return false;
   }
-  if (!sendOarInput(deps, row, text)) return false;
-  deps.db.transaction(() => {
-    markSession(deps, control.sessionId, 'active');
-    writeControl(deps, { ...control, state, updatedAt: nowMs() });
+  const dispatchDeps = deps.oarWorkers?.();
+  if (dispatchDeps === undefined) return false;
+  const dispatched = redispatchQuotaParkedWorker(dispatchDeps, {
+    sessionId: row.id,
+    prompt: text,
+    clientMessageId: `quota-resume-${row.id}-${nowMs()}`,
   });
+  if (dispatched === null) return false;
+  writeControl(deps, { ...control, state, updatedAt: nowMs() });
   return true;
 }
 

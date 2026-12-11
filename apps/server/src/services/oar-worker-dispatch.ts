@@ -1239,6 +1239,64 @@ export function reconcileOarWorkerPresence(
 }
 
 /**
+ * Resume a quota-parked worker session at runEpoch+1 by building a fresh `oar.worker`
+ * dispatch event (carrying env, project prompt, workspace, and model/account route)
+ * instead of sending `oar.worker.input` to a turn that has already exited.
+ */
+export function redispatchQuotaParkedWorker(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; prompt: string; clientMessageId: string },
+): { runEpoch: number } | null {
+  const row = sessionRow(deps.db, input.sessionId);
+  if (
+    row === undefined ||
+    row.teamId !== deps.teamId ||
+    row.kind !== 'worker' ||
+    row.status === 'stopping' ||
+    row.status === 'completed' ||
+    row.status === 'failed' ||
+    row.status === 'disposed' ||
+    row.status === 'interrupted'
+  ) {
+    return null;
+  }
+  if (row.machineId === null || !deps.machineHub.isConnected(row.machineId)) return null;
+  const runEpoch = row.runEpoch + 1;
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const linkedTodo = deps.db
+    .select({ projectId: todo.projectId })
+    .from(todo)
+    .where(eq(todo.latestBuildId, row.id))
+    .get();
+  const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
+  const event = buildOarWorkerEvent(deps, {
+    sessionId: row.id,
+    runtime: row.runtime,
+    prompt: input.prompt,
+    runEpoch,
+    clientMessageId: input.clientMessageId,
+    projectId,
+    ...(typeof priorMetadata?.model === 'string' ? { model: priorMetadata.model } : {}),
+    ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
+  });
+  if (!deps.machineHub.sendToMachine(row.machineId, event)) {
+    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
+    return null;
+  }
+  deps.db
+    .update(session)
+    .set({
+      status: 'opening',
+      runEpoch,
+      closedAt: null,
+      updatedAt: nowMs(),
+    })
+    .where(eq(session.id, row.id))
+    .run();
+  return { runEpoch };
+}
+
+/**
  * Late answer to a completed worker's ask_user: resume the same session at runEpoch+1 with the
  * owner's answer as the prompt. No-op path for the blocking case (the tool call is still held).
  */
