@@ -1,5 +1,4 @@
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   buildCredentialFreeMcpServers,
   buildHostToolsBridgeMcpServer,
@@ -23,6 +22,7 @@ import {
 } from '@cairn/shared';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import { BUNDLED_FORM } from '../bundle-form.js';
 import type { Db } from '../db/client.js';
 import { chiefThread, project, session, todo, user } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -56,11 +56,14 @@ import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-t
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
 
-const require = createRequire(import.meta.url);
-
+// A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
+// package's own bin.
 export function resolveCairnOarMcpBridgeScript(): string {
-  const entry = require.resolve('@cairn/oar-runtime');
-  return join(dirname(entry), '..', 'bin', 'cairn-oar-mcp-bridge.mjs');
+  return fileURLToPath(
+    BUNDLED_FORM
+      ? new URL('./cairn-oar-mcp-bridge.mjs', import.meta.url)
+      : new URL('../../../../packages/oar-runtime/bin/cairn-oar-mcp-bridge.mjs', import.meta.url),
+  );
 }
 
 export interface MemorySearchInput {

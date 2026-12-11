@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,7 +89,38 @@ await build({
 
 await buildPiRpcEntry(resolve(root, 'dist/pi-rpc-entry.mjs'));
 
+// The Coordinator spawns the OAR MCP bridge as its own process (resolveCairnOarMcpBridgeScript), so it ships as a
+// bundle beside index.mjs: a release carries no workspace packages.
+await build({
+  entryPoints: [resolve(root, '../../packages/oar-runtime/src/bin/cairn-oar-mcp-bridge.ts')],
+  outfile: 'dist/cairn-oar-mcp-bridge.mjs',
+  bundle: true,
+  platform: 'node',
+  target: 'node22',
+  format: 'esm',
+  // The entry keeps its own hashbang; the banner adds only the require shim.
+  banner: { js: banner.split('\n').slice(1).join('\n') },
+  sourcemap: false,
+  logLevel: 'info',
+});
+
+// A release has no workspace packages on disk, so no bundle may look one up at run time.
+for (const file of [
+  'index.mjs',
+  'pi-rpc-entry.mjs',
+  'cairn-oar-mcp-bridge.mjs',
+  'rehearse-migrations.mjs',
+]) {
+  const code = readFileSync(resolve(root, 'dist', file), 'utf8');
+  const lookup = code.match(/(?:\bresolve|\bimport|\brequire)\(\s*["'`]@cairn\/[^"'`]*["'`]/);
+  if (lookup !== null)
+    throw new Error(`dist/${file} looks up a workspace package at run time: ${lookup[0]}`);
+}
+
 execFileSync(process.execPath, ['--check', resolve(root, 'dist/index.mjs')], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--check', resolve(root, 'dist/cairn-oar-mcp-bridge.mjs')], {
+  stdio: 'inherit',
+});
 execFileSync(process.execPath, ['--check', resolve(root, 'dist/rehearse-migrations.mjs')], {
   stdio: 'inherit',
 });
