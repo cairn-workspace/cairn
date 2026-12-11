@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   attachment,
-  chiefMessage,
   designVersion,
   machine,
   project,
@@ -272,9 +271,9 @@ describe('OAR runner report admission', () => {
     expect(oarStreamStoreOf(s.ctx).readAll(sessionId)).toEqual([]);
   });
 
-  test('a retried append that contains a question record runs its side effect once', async () => {
+  test('a retried append that contains a quota error record runs its side effect once', async () => {
     const s = bootServer();
-    const machineId = insertMachine(s, { name: 'admission-question-retry' });
+    const machineId = insertMachine(s, { name: 'admission-quota-retry' });
     const token = machineToken(s, machineId);
     const sessionId = insertWorker(s, { machineId });
     const body = {
@@ -284,10 +283,12 @@ describe('OAR runner report admission', () => {
         {
           oarSeq: 0,
           at: 1,
-          kind: 'question',
+          kind: 'error',
           payload: {
-            requestId: 'question-retry-1',
-            questions: [{ header: 'Choice', question: 'Which?', options: [{ label: 'A' }] }],
+            event: 'turn_ended',
+            outcome: 'failed',
+            failure: 'quota',
+            reason: 'usage limit reached',
           },
         },
       ],
@@ -295,15 +296,13 @@ describe('OAR runner report admission', () => {
 
     const first = await post(s, token, `/api/machine/oar/sessions/${sessionId}/append`, body);
     expect(first.status).toBe(200);
-    expect(workerRow(s, sessionId)).toMatchObject({ status: 'waiting_question' });
-    expect(s.db.select().from(chiefMessage).all()).toHaveLength(1);
+    expect(workerRow(s, sessionId)).toMatchObject({ status: 'rate_limited' });
     s.db.update(sessionTable).set({ status: 'active' }).where(eq(sessionTable.id, sessionId)).run();
 
     const retry = await post(s, token, `/api/machine/oar/sessions/${sessionId}/append`, body);
 
     expect(retry.status).toBe(200);
     expect(await retry.json()).toMatchObject({ accepted: 0, duplicates: 1 });
-    expect(s.db.select().from(chiefMessage).all()).toHaveLength(1);
     expect(workerRow(s, sessionId)).toMatchObject({ status: 'active' });
   });
 
