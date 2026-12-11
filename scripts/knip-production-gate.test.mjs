@@ -45,6 +45,14 @@ test('production dead-code and zero-stale gates are wired into scripts and verif
   const verifyCore = ci.split('  verify-core:')[1]?.split('\n  ops-tests:')[0] ?? '';
   assert.match(verifyCore, /pnpm check:dead-code/);
   assert.match(verifyCore, /pnpm check:oar-zero-stale/);
+
+  const stepBlock = (name) =>
+    verifyCore.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
+  const deadCodeStep = stepBlock('Dead production files (knip)');
+  const zeroStaleStep = stepBlock('OAR zero-stale scan (strict)');
+  assert.match(deadCodeStep, /if: needs\.changes\.outputs\.has-code != 'false'/);
+  assert.match(zeroStaleStep, /run: pnpm check:oar-zero-stale/);
+  assert.doesNotMatch(zeroStaleStep, /has-code/);
 });
 
 test('every knip ignoreIssues ratchet entry exists on disk', () => {
@@ -55,7 +63,7 @@ test('every knip ignoreIssues ratchet entry exists on disk', () => {
 });
 
 test('knip production mode catches a fresh unreferenced file and passes without it', () => {
-  const orphanRelative = 'apps/server/src/zz-knip-gate-orphan.ts';
+  const orphanRelative = `apps/server/src/zz-knip-gate-orphan-${process.pid}.ts`;
   const orphan = join(root, orphanRelative);
   assert.equal(existsSync(orphan), false, `${orphanRelative} already exists`);
 
@@ -63,7 +71,7 @@ test('knip production mode catches a fresh unreferenced file and passes without 
   try {
     const result = runKnip();
     assert.notEqual(result.status, 0, result.output);
-    assert.match(result.output, /zz-knip-gate-orphan\.ts/);
+    assert.ok(result.output.includes(orphanRelative), result.output);
   } finally {
     rmSync(orphan, { force: true });
   }

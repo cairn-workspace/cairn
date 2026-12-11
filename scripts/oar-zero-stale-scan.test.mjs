@@ -142,7 +142,7 @@ describe('oar zero-stale scan', () => {
     assert.equal(body.strict.ok, true);
     assert.equal(area(body, 'apps/server/src').stepTableDefinitions.count, 1);
     assert.equal(area(body, 'apps/server/src').legacyStepSymbols.count, 0);
-    assert.equal(body.strict.checks.length, 33);
+    assert.equal(body.strict.checks.length, 34);
     assert.deepEqual(
       body.strict.checks.map((check) => `${check.area}:${check.detector}:${check.ok}`),
       [
@@ -175,6 +175,7 @@ describe('oar zero-stale scan', () => {
         'eval:stepTableDefinitions:true',
         'eval:legacyCoordinatorSymbols:true',
         'eval:retiredRuntimeDeps:true',
+        'packages/oar-runtime/src:retiredRuntimeDeps:true',
         'repo:agents-md-path:true',
         'repo:merge-gate-exact-path:true',
         'repo:merge-gate-empty-glob:true',
@@ -191,7 +192,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 33);
+    assert.equal(body.strict.checks.length, 34);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -211,7 +212,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 33);
+    assert.equal(body.strict.checks.length, 34);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -418,6 +419,11 @@ describe('oar zero-stale scan', () => {
       ['apps/daemon/src/main.ts', 'apps/daemon/src', "import '@cpajs/cpa';\n"],
       ['apps/web/src/app.ts', 'apps/web/src', "const path = 'coordinator/runtime';\n"],
       ['integration/e2e.test.ts', 'integration', "import '@earendil-works/pi-durable';\n"],
+      [
+        'packages/oar-runtime/src/gate.ts',
+        'packages/oar-runtime/src',
+        "import { JSONPath } from 'jsonpath-plus';\n",
+      ],
     ];
 
     for (const [path, areaName, body] of cases) {

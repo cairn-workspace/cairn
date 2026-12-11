@@ -5,7 +5,7 @@
 //
 // Scanned areas:
 //   apps/server/src, apps/server/test, integration, eval,
-//   apps/daemon/src, apps/web/src
+//   apps/daemon/src, apps/web/src, packages/oar-runtime/src
 // Historical `apps/server/drizzle/` migrations are excluded.
 //
 // Usage: node scripts/oar-zero-stale-scan.mjs [--root <dir>] [--json] [--strict]
@@ -16,8 +16,9 @@
 // and apps/web/src, retired step-table imports and queries (snake_case and
 // camelCase) under apps/server/src, step-table imports under apps/server/test
 // and apps/daemon/src, retired endpoints, step-table imports or legacy step
-// queries under integration, and every detector under eval (retired endpoints,
-// legacy step symbols, step-table imports, queries and definitions).
+// queries under integration, every detector under eval (retired endpoints,
+// legacy step symbols, step-table imports, queries and definitions), and
+// retired runtime dependencies under packages/oar-runtime/src.
 // apps/server/test step queries are still being burned down, so only its
 // retired endpoints and step-table imports are gated there for now.
 // `--strict` also fails on path-integrity violations: missing backticked repo
@@ -52,6 +53,7 @@ const AREAS = [
   'eval',
   'apps/daemon/src',
   'apps/web/src',
+  'packages/oar-runtime/src',
 ];
 
 const EXCLUDED_PREFIXES = ['apps/server/drizzle/'];
@@ -246,6 +248,7 @@ const STRICT_CHECKS = [
   { area: 'eval', detector: 'stepTableDefinitions' },
   { area: 'eval', detector: 'legacyCoordinatorSymbols' },
   { area: 'eval', detector: 'retiredRuntimeDeps' },
+  { area: 'packages/oar-runtime/src', detector: 'retiredRuntimeDeps' },
 ];
 
 function normalizePath(root, fullPath) {
