@@ -919,6 +919,17 @@ export function createImService(deps: ImServiceDeps): ImService {
         )
         .get();
       if (found === undefined) throw new HttpError(404, 'pairing code not found');
+      const now = nowMs();
+      if (isPairingExpired(found.request.requestedAt, now)) {
+        // Retire only the code: the request stays pending so the sender can be
+        // issued a fresh one on their next message.
+        deps.db
+          .update(imPairingRequest)
+          .set({ codeHash: null, updatedAt: now })
+          .where(eq(imPairingRequest.id, found.request.id))
+          .run();
+        throw new HttpError(410, 'pairing code expired');
+      }
       return service.decidePairingRequest(teamId, found.request.id, 'approved');
     },
 

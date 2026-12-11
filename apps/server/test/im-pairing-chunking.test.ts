@@ -408,6 +408,66 @@ describe('IM pairing code, TTL, limit, and allowlist', () => {
     await second.shutdown();
   });
 
+  test('an expired code approval keeps the request pending so the sender can re-pair', async () => {
+    const s = bootServer();
+    const fake = fakeSlackSetup();
+    const im = createPlainIm(s, fake);
+    await im.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1-test',
+      botToken: 'xoxb-test',
+    });
+    const send = (messageId: string) =>
+      fake.emitMessage({
+        chat: { key: 'D-EXPIRE', kind: 'direct', title: null },
+        sender: { id: 'U-EXPIRE', name: 'Expired' },
+        text: 'hello',
+        images: [],
+        files: [],
+        messageId,
+        mentioned: false,
+      });
+
+    send('m-expire-1');
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(1));
+    const code = /\(([A-Z2-9]{8})\)/.exec(fake.sent[0]?.text ?? '')?.[1] ?? '';
+    expect(isValidPairingCode(code)).toBe(true);
+
+    const expiredAt = nowMs() - PAIRING_CODE_TTL_MS - 1_000;
+    s.db
+      .update(imPairingRequest)
+      .set({ requestedAt: expiredAt })
+      .where(eq(imPairingRequest.senderId, 'U-EXPIRE'))
+      .run();
+
+    await expect(im.approvePairingCode(s.team.id, code)).rejects.toMatchObject({ status: 410 });
+
+    // Denying the expired code must not decide the request: the sender is still
+    // pending and can receive a fresh code on the next message.
+    const afterExpiry = s.db
+      .select()
+      .from(imPairingRequest)
+      .where(eq(imPairingRequest.senderId, 'U-EXPIRE'))
+      .get();
+    expect(afterExpiry?.status).toBe('pending');
+    expect(afterExpiry?.codeHash).toBeNull();
+
+    send('m-expire-2');
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(2));
+    const reissuedCode = /\(([A-Z2-9]{8})\)/.exec(fake.sent[1]?.text ?? '')?.[1] ?? '';
+    expect(isValidPairingCode(reissuedCode)).toBe(true);
+    expect(reissuedCode).not.toBe(code);
+    const reissued = s.db
+      .select()
+      .from(imPairingRequest)
+      .where(eq(imPairingRequest.senderId, 'U-EXPIRE'))
+      .get();
+    expect(reissued?.status).toBe('pending');
+    expect(reissued?.requestedAt).toBeGreaterThan(expiredAt);
+    expect(reissued?.codeHash).toBe(hashCredential(reissuedCode));
+
+    await im.shutdown();
+  });
+
   test('a re-issued expired request respects the pending cap', async () => {
     const s = bootServer();
     const fake = fakeSlackSetup();
