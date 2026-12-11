@@ -54,8 +54,8 @@ import {
   isQuotaOrRateLimitError,
   quotaResetsAtOf,
   readWaitingQuotaProbeAt,
+  readWaitingQuotaWait,
 } from './quota-classifier.js';
-import { quotaWaitForSession } from './quota-wait.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 
 export type TodoRow = typeof todo.$inferSelect;
@@ -423,7 +423,7 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
   );
   const quotaWaits = new Map<string, QuotaWait>();
   for (const sid of oarSessionIds) {
-    const wait = quotaWaitForSession({ db }, sid);
+    const wait = readWaitingQuotaWait(db, sid);
     if (wait !== null) quotaWaits.set(sid, wait);
   }
   const teamIds = new Set(rows.map((row) => row.teamId));

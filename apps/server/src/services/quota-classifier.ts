@@ -1,3 +1,4 @@
+import type { QuotaWait } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, type QuotaWaitRow } from '../db/schema.js';
@@ -50,8 +51,8 @@ export function quotaResetsAtOf(payload: Record<string, unknown>): number | null
   );
 }
 
-/** Read an active waiting quota control's `probeAt` without pulling in `quota-wait.ts` cycles. */
-export function readWaitingQuotaProbeAt(db: Db, sessionId: string): number | null {
+/** Read an active waiting quota control's `QuotaWait` without pulling in `quota-wait.ts` cycles. */
+export function readWaitingQuotaWait(db: Db, sessionId: string): QuotaWait | null {
   const row = db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
@@ -65,9 +66,33 @@ export function readWaitingQuotaProbeAt(db: Db, sessionId: string): number | nul
       quota?: Partial<QuotaWaitRow>;
     };
     if (parsed.kind !== OAR_QUOTA_CONTROL_KIND || parsed.state !== 'waiting') return null;
-    const probeAt = parsed.quota?.probeAt;
-    return typeof probeAt === 'number' && Number.isFinite(probeAt) ? probeAt : null;
+    const q = parsed.quota;
+    if (
+      q === undefined ||
+      (q.kind !== 'quota' && q.kind !== 'rate_limit') ||
+      typeof q.providerId !== 'string' ||
+      typeof q.label !== 'string' ||
+      typeof q.retryAfterMs !== 'number' ||
+      typeof q.probeAt !== 'number'
+    ) {
+      return null;
+    }
+    return {
+      kind: q.kind,
+      providerId: q.providerId,
+      label: q.label,
+      modelId: null,
+      retryAfterMs: q.retryAfterMs,
+      probeAt: q.probeAt,
+      userResumeAt: q.userResumeAt ?? null,
+    };
   } catch {
     return null;
   }
+}
+
+/** Read an active waiting quota control's `probeAt` without pulling in `quota-wait.ts` cycles. */
+export function readWaitingQuotaProbeAt(db: Db, sessionId: string): number | null {
+  const wait = readWaitingQuotaWait(db, sessionId);
+  return wait !== null && Number.isFinite(wait.probeAt) ? wait.probeAt : null;
 }
