@@ -194,10 +194,21 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
         const base = baseCreateTools ? baseCreateTools(worker, live) : (options.tools ?? []);
         return extraTools.length > 0 ? [...base, ...extraTools] : base;
       };
+      const baseResolve = runOptions.resolveRuntimeEnv;
+      const hasCredentialEnv = credentialEnv !== undefined && Object.keys(credentialEnv).length > 0;
+      const mergedResolveRuntimeEnv: OarWorkerAdapterOptions['resolveRuntimeEnv'] =
+        baseResolve !== undefined && hasCredentialEnv
+          ? async (envInput) => ({
+              ...(await baseResolve(envInput)),
+              ...credentialEnv,
+            })
+          : hasCredentialEnv
+            ? async () => credentialEnv ?? {}
+            : baseResolve;
       const nextOptions: OarWorkerAdapterOptions = {
         ...runOptions,
-        ...(credentialEnv !== undefined
-          ? { resolveRuntimeEnv: async () => credentialEnv ?? {} }
+        ...(mergedResolveRuntimeEnv !== undefined
+          ? { resolveRuntimeEnv: mergedResolveRuntimeEnv }
           : {}),
         ...(runOptions.hostToolsBridge
           ? {

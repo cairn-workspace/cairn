@@ -896,18 +896,24 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     );
     const stdioMcpServers = stdioMcpServerSpecs({ db: ctx.db, box: ctx.secretBox }, runner.teamId);
     if (bound.runtime === 'claude') {
+      if (accountId === undefined) {
+        return c.json(
+          machineOarWorkerCredentialResponseSchema.parse({
+            env: {},
+            ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
+          }),
+        );
+      }
       let token: string | undefined;
-      if (accountId !== undefined) {
-        try {
-          token = openClaudeSubscription(
-            { db: ctx.db, box: ctx.secretBox },
-            runner.teamId,
-            'claude-code',
-            accountId,
-          );
-        } catch {
-          token = undefined;
-        }
+      try {
+        token = openClaudeSubscription(
+          { db: ctx.db, box: ctx.secretBox },
+          runner.teamId,
+          'claude-code',
+          accountId,
+        );
+      } catch {
+        token = undefined;
       }
       if (token === undefined) {
         throw new HttpError(409, 'Claude subscription is unavailable.');
