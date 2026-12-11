@@ -27,7 +27,7 @@ spacing:
 
 # Cairn web design
 
-The single entry for UI work. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Grayscale layout options for an owner pick: `.agents/skills/options-prototype-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
+The single entry for UI work. The frontmatter holds the tokens; `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide that renders them on the real CSS (`src/styles/shadcn.css`). `node scripts/design-rules-for.mjs <paths>` prints the rule rows that apply to the paths you touch (this file plus the matching surface files). Grayscale layout options for an owner pick: `.agents/skills/options-prototype-cairn/SKILL.md`. Inventory of every dialog, popover and route, captured and graded: `.agents/skills/ui-inventory-cairn/SKILL.md`. Primitive manifest: `src/components/ui/INVENTORY.md`.
 
 ## Surfaces
 

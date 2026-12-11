@@ -134,7 +134,19 @@ export const resourcesSkillsList: FixtureSet = {
     ...RESOURCES,
     skills: [
       { name: 'code-review', description: '按团队规范审查改动并给出修改建议' },
-      { name: 'release-notes', description: '按提交历史起草发布说明' },
+      {
+        name: 'release-notes',
+        description: '按提交历史起草发布说明',
+        source: {
+          kind: 'github',
+          repo: 'acme/agent-skills',
+          commit: '4f2c1e9',
+          url: 'https://github.com/acme/agent-skills/tree/main/release-notes',
+          updateAvailable: true,
+          modified: true,
+          localChangesUnknown: false,
+        },
+      },
       { name: 'repo-audit', description: '盘点仓库依赖与许可证' },
     ],
   },
