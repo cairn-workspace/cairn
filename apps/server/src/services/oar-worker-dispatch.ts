@@ -26,6 +26,7 @@ import { harnessRuntimeForProvider } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
+import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
 import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
@@ -220,6 +221,7 @@ export function reconcileOpeningWorkerSessions(
   deps: OarWorkerDispatchDeps,
   scope: OarWorkerReconcileScope = {},
 ): void {
+  expireStalledStops(deps.db);
   const reconciled = deps.store.reconcileOpeningSessions({
     kind: 'worker',
     isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),
@@ -505,6 +507,7 @@ const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
   'warm_idle',
   'parked_offline',
   'rate_limited',
+  'stopping',
 ];
 
 export function relayOarWorkerInputSync(

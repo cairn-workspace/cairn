@@ -514,7 +514,7 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
       .where(
         and(
           inArray(session.id, sessionIds),
-          inArray(session.status, ['opening', 'active', 'warm_idle', 'disposed']),
+          inArray(session.status, ['opening', 'active', 'stopping', 'warm_idle', 'disposed']),
         ),
       )
       .all();

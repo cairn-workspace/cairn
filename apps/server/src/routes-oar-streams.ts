@@ -63,7 +63,10 @@ import {
   relayOarWorkerInput,
 } from './services/oar-worker-dispatch.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
-import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
+import {
+  settleOarWorkerTodoStopped,
+  syncOarWorkerTodoStatus,
+} from './services/oar-worker-todo-sync.js';
 import { applyOarQuotaWait } from './services/quota-wait.js';
 import { workPolicyFor } from './services/routing-rules.js';
 import { settleScheduledOarOutcome } from './services/schedules.js';
@@ -585,6 +588,27 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const body = parseWith(machineOarSessionStatusBodySchema, await jsonBody(c), 'body');
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
     const { row } = machineSession(ctx, c, sessionId);
+    if (row.kind === 'worker' && row.status === 'stopping') {
+      if (!['disposed', 'failed', 'completed'].includes(body.status)) {
+        return c.json(streamCreateSessionResponseSchema.parse({ session: row }));
+      }
+      const stopped = await oarStreamStoreOf(ctx).updateSessionStatus({
+        sessionId,
+        status: 'disposed',
+        ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+      });
+      settleOarWorkerTodoStopped(
+        {
+          db: ctx.db,
+          hub: ctx.hub,
+          user: ctx.user,
+          machineHub: ctx.machineHub,
+          ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+        },
+        stopped,
+      );
+      return c.json(streamCreateSessionResponseSchema.parse({ session: stopped }));
+    }
     const updated = await oarStreamStoreOf(ctx).updateSessionStatus({
       sessionId,
       status: body.status,

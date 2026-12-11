@@ -92,9 +92,15 @@ function oarControlSession(ctx: AppContext, sessionId: string): typeof session.$
     throw new HttpError(409, 'Runner is offline.');
   }
   if (
-    ['completed', 'failed', 'disposed', 'warm_idle', 'parked_offline', 'rate_limited'].includes(
-      row.status,
-    )
+    [
+      'completed',
+      'failed',
+      'disposed',
+      'warm_idle',
+      'parked_offline',
+      'rate_limited',
+      'stopping',
+    ].includes(row.status)
   ) {
     throw new HttpError(409, `OAR session is ${row.status}.`);
   }

@@ -6,6 +6,7 @@ import { notFound } from '../lib/errors.js';
 const ACTIVE_OAR_SESSION_STATUSES = new Set<string>([
   'opening',
   'active',
+  'stopping',
   'running',
   'warm_idle',
   'waiting_approval',

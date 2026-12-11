@@ -21,6 +21,7 @@ export const session = sqliteTable(
       .$type<
         | 'opening'
         | 'active'
+        | 'stopping'
         | 'warm_idle'
         | 'disposed'
         | 'waiting_approval'

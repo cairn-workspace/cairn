@@ -27,6 +27,7 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { attachOarCoordinatorFile } from './agent-attachments.js';
 import { executeAutomationsTool } from './automations-tool.js';
+import { stopOarWorker } from './build-stop.js';
 import { addChiefWatch } from './chief.js';
 import { upsertChiefMessage } from './chief-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
@@ -43,7 +44,6 @@ import {
   resolveOarWorkerRunner,
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
-import { sendOarWorkerControl, settleOarSessionAfterControl } from './queued-send.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
@@ -562,6 +562,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         if (!row) throw notFound(`OAR session ${targetSessionId}`);
         const clientMessageId = str(args, 'clientMessageId');
 
+        if (row.status === 'stopping') {
+          throw new HttpError(409, 'Worker is stopping');
+        }
         if (row.status === 'opening' || row.status === 'active') {
           await relayOarWorkerInput(dispatchDeps, targetSessionId, {
             text,
@@ -641,12 +644,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           .get();
         if (!row) throw notFound(`OAR session ${targetSessionId}`);
         const reason = str(args, 'reason') ?? 'Stopped by Coordinator';
-        const delivered = sendOarWorkerControl({ machineHub: deps.machineHub }, row, 'abort', {
-          offlineTolerant: true,
-          reason,
-        });
-        settleOarSessionAfterControl(deps.db, row.id, 'abort');
-        return { ok: true, sessionId: row.id, delivered, status: 'disposed' };
+        const stopped = stopOarWorker({ db: deps.db, machineHub: deps.machineHub }, row, reason);
+        return {
+          ok: true,
+          sessionId: row.id,
+          delivered: stopped.delivered,
+          status: stopped.status,
+        };
       },
     },
     {

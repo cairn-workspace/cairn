@@ -102,6 +102,7 @@ function projectRunningWork(db: ProjectReader, projectId: string): string[] {
         and session.status in (
           'opening',
           'active',
+          'stopping',
           'warm_idle',
           'waiting_approval',
           'waiting_question',
@@ -572,7 +573,7 @@ async function assertNoInFlightBuilds(db: Db, projectId: string): Promise<void> 
       and(
         eq(todo.projectId, projectId),
         eq(session.kind, 'worker'),
-        sql`${session.status} in ('opening', 'active', 'warm_idle', 'waiting_approval', 'waiting_question', 'needs_attention', 'rate_limited', 'parked_offline')`,
+        sql`${session.status} in ('opening', 'active', 'stopping', 'warm_idle', 'waiting_approval', 'waiting_question', 'needs_attention', 'rate_limited', 'parked_offline')`,
       ),
     )
     .all();

@@ -263,6 +263,9 @@ export function dispatchOarWorkerSession(
     throw new HttpError(503, 'OAR worker dispatch is unavailable.');
   }
   const previous = workerSessionById(deps.db, input.sessionId);
+  if (previous?.status === 'stopping') {
+    throw new HttpError(409, 'Worker is stopping');
+  }
   if (previous !== undefined && ['opening', 'active'].includes(previous.status)) {
     throw new HttpError(409, 'OAR worker session is already running');
   }
@@ -349,6 +352,12 @@ export function dispatchOarWorkerSession(
 
 export type OarWorkerControlKind = 'abort' | 'dispose' | 'stopTask';
 
+const ENDED_OAR_SESSION_STATUSES: readonly string[] = ['completed', 'failed', 'disposed'];
+
+export function isEndedOarSessionStatus(status: string): boolean {
+  return ENDED_OAR_SESSION_STATUSES.includes(status);
+}
+
 export function sendOarWorkerControl(
   deps: OarSessionControlDeps,
   row: { id: string; machineId: string | null; status: string; runEpoch: number },
@@ -358,7 +367,10 @@ export function sendOarWorkerControl(
   if (control === 'stopTask' && options.taskId === undefined) {
     throw new HttpError(400, 'stopTask requires taskId');
   }
-  if (!isLiveOarSessionStatus(row.status)) return false;
+  if (
+    control === 'abort' ? isEndedOarSessionStatus(row.status) : !isLiveOarSessionStatus(row.status)
+  )
+    return false;
   if (
     row.machineId == null ||
     deps.machineHub === undefined ||
@@ -396,20 +408,4 @@ export function sendOarWorkerControl(
     throw new HttpError(409, 'OAR runner is offline');
   }
   return true;
-}
-
-export function settleOarSessionAfterControl(
-  db: Db,
-  sessionId: string,
-  control: Exclude<OarWorkerControlKind, 'stopTask'>,
-): void {
-  const now = nowMs();
-  db.update(session)
-    .set({
-      status: control === 'dispose' ? 'disposed' : 'failed',
-      closedAt: now,
-      updatedAt: now,
-    })
-    .where(eq(session.id, sessionId))
-    .run();
 }

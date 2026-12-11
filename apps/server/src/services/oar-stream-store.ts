@@ -669,7 +669,8 @@ export class OarStreamStore implements RecordStream {
   async updateSessionStatus(input: UpdateOarSessionStatusInput): Promise<SessionRow> {
     const row = this.requireSession(input.sessionId);
     const now = this.now();
-    const terminal = input.status === 'completed' || input.status === 'failed';
+    const terminal =
+      input.status === 'completed' || input.status === 'failed' || input.status === 'disposed';
     this.deps.db
       .update(session)
       .set({

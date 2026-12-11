@@ -108,6 +108,7 @@ async function relayLiveOarSteer(
 ): Promise<BuildSteerResult> {
   if (task.archivedAt !== null) throw new HttpError(409, 'Task is archived', TASK_ARCHIVED);
   if (task.phase === 'closed') throw new HttpError(409, 'Task cannot accept a steer');
+  if (sessionRow.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   let sent: BuildSteerResult;
   try {
     sent = withPublishFencedTransaction(deps, (fencedDeps): BuildSteerResult => {
@@ -278,6 +279,7 @@ export async function sendBuildSteer(
       todoRow?.archivedAt != null ? TASK_ARCHIVED : undefined,
     );
   const oarSession = workerSessionForBuild(db, buildRow);
+  if (oarSession?.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   if (oarSession !== undefined && continuationOptions.schedule === undefined) {
     return relayLiveOarSteer(deps, conversationId, body, todoRow, oarSession, continuationOptions);
   }

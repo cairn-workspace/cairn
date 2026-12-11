@@ -217,6 +217,21 @@ function directTerminalPhase(
   return updated;
 }
 
+export function settleOarWorkerTodoStopped(
+  deps: ChiefDeps,
+  sessionRow: {
+    id: string;
+    teamId: string;
+    kind: 'coordinator' | 'worker';
+  },
+): TodoRecord | null {
+  if (sessionRow.kind !== 'worker') return null;
+  const row = linkedTodo(deps.db, sessionRow.id);
+  if (row === undefined || row.teamId !== sessionRow.teamId) return null;
+  if (row.phase === 'todo' || isEndedPhase(row.phase)) return getTodo(deps, row.id);
+  return setTodoPhase(deps, row.id, 'stopped', { lastRunAt: nowMs() }, { cause: 'stop' });
+}
+
 /**
  * Mirror one OAR worker session status onto the todo it runs.
  *

@@ -131,6 +131,7 @@ export type OarSessionKind = z.infer<typeof oarSessionKindSchema>;
 export const oarSessionStatusSchema = z.enum([
   'opening',
   'active',
+  'stopping',
   'warm_idle',
   'disposed',
   'waiting_approval',

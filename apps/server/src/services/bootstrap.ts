@@ -72,7 +72,7 @@ function runningThreadsByMachine(db: Db, teamId: string): Map<string, MachineRun
     .where(
       and(
         eq(session.kind, 'worker'),
-        inArray(session.status, ['opening', 'active', 'failed']),
+        inArray(session.status, ['opening', 'active', 'stopping', 'failed']),
         eq(machine.teamId, teamId),
         eq(todo.teamId, teamId),
         isNull(todo.archivedAt),

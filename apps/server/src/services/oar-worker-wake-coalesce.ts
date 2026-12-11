@@ -25,6 +25,7 @@ export const DEFAULT_WAKE_COALESCE_MS = 1_500;
 const LIVE_WORKER_STATUSES = new Set([
   'opening',
   'active',
+  'stopping',
   'waiting_approval',
   'waiting_question',
   'needs_attention',

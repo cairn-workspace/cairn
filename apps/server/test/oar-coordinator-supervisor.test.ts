@@ -22,6 +22,7 @@ import {
   chiefThread,
   coordinatorInput,
   designVersion,
+  machine as machineTable,
   notification,
   project,
   provider as providerTable,
@@ -30,6 +31,7 @@ import {
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { latestAutomationRun } from '../src/services/automation-pipeline.js';
 import {
@@ -180,6 +182,29 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
     disposedCount: () => disposed,
     reopenedIds,
   };
+}
+
+function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+async function postRunnerStatus(
+  s: TestServer,
+  token: string,
+  sessionId: string,
+  status: string,
+): Promise<Response> {
+  return s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId, status }),
+  });
 }
 
 function seedChiefThread(s: TestServer, threadId = 'chief-thread-1'): string {
@@ -479,7 +504,22 @@ describe('OAR Coordinator Supervisor', () => {
       reason: 'Cancel test',
     });
     expect(stopped.ok).toBe(true);
+    expect(stopped.status).toBe('stopping');
     expect(sentEvents.at(-1)?.event.type).toBe('oar.worker.abort');
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, workerSessionId)).get()?.status,
+    ).toBe('stopping');
+
+    const runnerAck = await postRunnerStatus(
+      s,
+      machineToken(s, machineId),
+      workerSessionId,
+      'disposed',
+    );
+    expect(runnerAck.status).toBe(200);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, workerSessionId)).get()?.status,
+    ).toBe('disposed');
 
     // 2b. steer_task follow-up resume on finished/disposed worker
     const followup = await callTool('steer_task', {

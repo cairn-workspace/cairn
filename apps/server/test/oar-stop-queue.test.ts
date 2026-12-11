@@ -1,6 +1,7 @@
 import {
   BUILD_FAILURE_ROW_KIND,
   machineStreamEventSchema,
+  type OarSessionStatus,
   type ProjectRepoKind,
   systemRowOf,
 } from '@cairn/shared';
@@ -8,11 +9,15 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   build as buildTable,
+  chiefThread,
+  coordinatorInput,
+  machine as machineTable,
   message as messageTable,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { restartFailedBuild } from '../src/services/build-restart.js';
@@ -23,7 +28,11 @@ import {
   requestBackgroundTaskStop,
   requestStop,
   stopActiveStepsForArchive,
+  stopOarWorker,
 } from '../src/services/build-stop.js';
+import { ensureChief } from '../src/services/chief-store.js';
+import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { expireStalledStops } from '../src/services/oar-stop-timeout.js';
 import { sendOarWorkerControl } from '../src/services/queued-send.js';
 import { automaticRetryOwed } from '../src/services/retry-policy.js';
 import { queueTaskMessage } from '../src/services/task-message-queue.js';
@@ -45,7 +54,7 @@ function insertOarTask(
       | 'failed'
       | 'stopped'
       | 'closed';
-    sessionStatus: 'opening' | 'active' | 'warm_idle' | 'disposed' | 'completed' | 'failed';
+    sessionStatus: OarSessionStatus;
     machineId?: string;
     withBuild?: boolean;
     withSession?: boolean;
@@ -125,8 +134,50 @@ function sessionRow(s: TestServer, id: string) {
   return s.db.select().from(sessionTable).where(eq(sessionTable.id, id)).get();
 }
 
+function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+async function postRunnerStatus(
+  s: TestServer,
+  token: string,
+  sessionId: string,
+  status: OarSessionStatus,
+) {
+  return s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId, status }),
+  });
+}
+
+function seedCoordinatorThread(s: TestServer, threadId: string): void {
+  const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+  const now = nowMs();
+  s.db
+    .insert(chiefThread)
+    .values({
+      id: threadId,
+      chiefId: chiefRow.id,
+      userId: s.user.id,
+      teamId: s.team.id,
+      title: 'Coordinator',
+      createdAt: now,
+      updatedAt: now,
+      sessionId: '',
+      sessionOpenedAt: now,
+    })
+    .run();
+}
+
 describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
-  test('requestStop aborts the live OAR worker session and settles the task as stopped', () => {
+  test('requestStop marks the worker stopping, then the runner ack disposes it and settles the task', async () => {
     const s = bootServer();
     const buildId = 'build-stop-active';
     const task = insertOarTask(s, {
@@ -134,6 +185,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       phase: 'building',
       sessionStatus: 'active',
     });
+    const token = machineToken(s, task.machineId);
     try {
       const result = requestStop(
         s.svc,
@@ -153,13 +205,212 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       ]);
       expect(machineStreamEventSchema.parse(task.events[0])).toEqual(task.events[0]);
       expect(sessionRow(s, buildId)).toMatchObject({
-        status: 'failed',
-        closedAt: expect.any(Number),
+        status: 'stopping',
+        closedAt: null,
       });
       expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
       expect(s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()).toMatchObject({
         errorMessage: expect.any(String),
         stop: expect.objectContaining({ actor: 'person', reason: 'stop this task' }),
+      });
+
+      const ack = await postRunnerStatus(s, token, buildId, 'disposed');
+      expect(ack.status).toBe(200);
+      expect(sessionRow(s, buildId)).toMatchObject({
+        status: 'disposed',
+        closedAt: expect.any(Number),
+      });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('stopOarWorker waits for the runner ack and settles a Coordinator stop without a failure wake', async () => {
+    const s = bootServer();
+    const buildId = 'build-stop-coordinator-ack';
+    seedCoordinatorThread(s, 'chief-thread-stop-coordinator-ack');
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    const token = machineToken(s, task.machineId);
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      const result = stopOarWorker(s.svc, row, 'Stopped by Coordinator');
+
+      expect(result).toEqual({ delivered: true, status: 'stopping' });
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'stopping', closedAt: null });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'building' });
+
+      const ack = await postRunnerStatus(s, token, buildId, 'failed');
+      expect(ack.status).toBe(200);
+      expect(sessionRow(s, buildId)).toMatchObject({
+        status: 'disposed',
+        closedAt: expect.any(Number),
+      });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+      expect(s.db.select().from(coordinatorInput).all()).toEqual([]);
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('a non-terminal runner report while stopping leaves the session stopping', async () => {
+    const s = bootServer();
+    const buildId = 'build-stop-active-report';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    const token = machineToken(s, task.machineId);
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      expect(stopOarWorker(s.svc, row, 'stop')).toEqual({ delivered: true, status: 'stopping' });
+
+      const report = await postRunnerStatus(s, token, buildId, 'active');
+      expect(report.status).toBe(200);
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'stopping', closedAt: null });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('expireStalledStops moves only ack timeouts to needs_attention', () => {
+    const s = bootServer();
+    const buildId = 'build-stop-timeout';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      expect(stopOarWorker(s.svc, row, 'stop')).toEqual({ delivered: true, status: 'stopping' });
+      const stopping = sessionRow(s, buildId);
+      if (stopping === undefined) throw new Error('missing stopping session');
+
+      expireStalledStops(s.db, { now: stopping.updatedAt + 29_999, timeoutMs: 30_000 });
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'stopping', closedAt: null });
+
+      expireStalledStops(s.db, { now: stopping.updatedAt + 30_000, timeoutMs: 30_000 });
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'needs_attention', closedAt: null });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'building' });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('stopOarWorker stores needs_attention immediately when the runner cannot receive the abort', () => {
+    const s = bootServer();
+    const buildId = 'build-stop-offline-runner';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    task.release();
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      const result = stopOarWorker(s.svc, row, 'stop');
+
+      expect(result).toEqual({ delivered: false, status: 'needs_attention' });
+      expect(task.events).toEqual([]);
+      expect(sessionRow(s, buildId)).toMatchObject({ status: 'needs_attention', closedAt: null });
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('stopOarWorker is a no-op on completed and already stopping sessions', () => {
+    const s = bootServer();
+    const completedId = 'build-stop-completed-noop';
+    const completedTask = insertOarTask(s, {
+      buildId: completedId,
+      phase: 'done',
+      sessionStatus: 'completed',
+    });
+    const stoppingId = 'build-stop-twice';
+    const stoppingTask = insertOarTask(s, {
+      buildId: stoppingId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    try {
+      const completed = sessionRow(s, completedId);
+      if (completed === undefined) throw new Error('missing completed fixture');
+      expect(stopOarWorker(s.svc, completed, 'stop')).toEqual({
+        delivered: false,
+        status: 'completed',
+      });
+      expect(completedTask.events).toEqual([]);
+
+      const stopping = sessionRow(s, stoppingId);
+      if (stopping === undefined) throw new Error('missing stopping fixture');
+      expect(stopOarWorker(s.svc, stopping, 'stop')).toEqual({
+        delivered: true,
+        status: 'stopping',
+      });
+      const stored = sessionRow(s, stoppingId);
+      if (stored === undefined) throw new Error('missing stored stopping session');
+      const eventCount = stoppingTask.events.length;
+      expect(stopOarWorker(s.svc, stored, 'stop again')).toEqual({
+        delivered: false,
+        status: 'stopping',
+      });
+      expect(stoppingTask.events).toHaveLength(eventCount);
+      expect(sessionRow(s, stoppingId)).toMatchObject({
+        status: 'stopping',
+        updatedAt: stored.updatedAt,
+      });
+    } finally {
+      completedTask.release();
+      stoppingTask.release();
+      s.dispose();
+    }
+  });
+
+  test('steer_task rejects a stopping worker instead of resuming it', async () => {
+    const s = bootServer();
+    const buildId = 'build-stop-steer-rejected';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+      withBuild: false,
+    });
+    try {
+      const row = sessionRow(s, buildId);
+      if (row === undefined) throw new Error('missing session fixture');
+      expect(stopOarWorker(s.svc, row, 'stop')).toEqual({ delivered: true, status: 'stopping' });
+      const tools = buildCoordinatorMcpTools({
+        db: s.db,
+        store: oarStreamStoreOf(s.ctx),
+        machineHub: s.machineHub,
+        teamId: s.team.id,
+        sessionId: 'coordinator-stop-test',
+        attachmentsDir: s.attachmentsDir,
+      });
+      const steer = tools.find((tool) => tool.name === 'steer_task');
+      if (steer === undefined) throw new Error('missing steer_task tool');
+
+      await expect(steer.invoke({ sessionId: buildId, text: 'continue' })).rejects.toMatchObject({
+        status: 409,
+        message: 'Worker is stopping',
+      });
+      await expect(sendBuildSteer(s.svc, buildId, { content: 'continue' })).rejects.toMatchObject({
+        status: 409,
+        message: 'Worker is stopping',
       });
     } finally {
       task.release();
@@ -477,6 +728,15 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           'stopped',
         );
         expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+        expect(sessionRow(s, buildId)).toMatchObject({ status: 'stopping' });
+        const stoppingRes = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, {
+          content: '继续',
+          clientMessageId: 'followup-while-stopping',
+        });
+        expect(stoppingRes.status).toBe(409);
+        const acked = await postRunnerStatus(s, machineToken(s, task.machineId), buildId, 'failed');
+        expect(acked.status).toBe(200);
+        expect(sessionRow(s, buildId)).toMatchObject({ status: 'disposed' });
         task.events.length = 0;
 
         const body = { content: '继续', clientMessageId: 'followup-stopped-1' };

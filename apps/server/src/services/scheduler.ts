@@ -148,13 +148,15 @@ export function reenableSchedule(
   return deps.db.select().from(schedule).where(eq(schedule.id, id)).get() ?? null;
 }
 
-const LIVE_OAR_WORKER_STATUSES = new Set([
+const INPUT_ACCEPTING_OAR_WORKER_STATUSES = new Set([
   'opening',
   'active',
   'waiting_approval',
   'waiting_question',
   'needs_attention',
 ]);
+
+const BUSY_OAR_WORKER_STATUSES = new Set([...INPUT_ACCEPTING_OAR_WORKER_STATUSES, 'stopping']);
 
 function resolveScheduleOarCwd(
   projectRow: {
@@ -413,7 +415,7 @@ export function createScheduler(
       worker !== undefined &&
       worker.machineId !== null &&
       machineHub !== undefined &&
-      LIVE_OAR_WORKER_STATUSES.has(worker.status) &&
+      INPUT_ACCEPTING_OAR_WORKER_STATUSES.has(worker.status) &&
       machineHub.isConnected(worker.machineId);
     if (buildId !== null && !freshAtConfirm && workerLive) {
       if (worker === undefined || worker.machineId === null || machineHub === undefined) {
@@ -550,7 +552,7 @@ export function createScheduler(
       .from(session)
       .where(and(eq(session.id, task.latestBuildId), eq(session.kind, 'worker')))
       .get();
-    return activeWorker !== undefined && LIVE_OAR_WORKER_STATUSES.has(activeWorker.status);
+    return activeWorker !== undefined && BUSY_OAR_WORKER_STATUSES.has(activeWorker.status);
   }
 
   function runSchedule(row: ReturnType<typeof dueSchedules>[number], now: number): Promise<void> {
