@@ -119,21 +119,6 @@ if [ "$DEPLOY_NOW" = 0 ] && ! bash "$OPS_DIR/deploy-self.sh" --precheck; then
   exit 0
 fi
 
-marker_required=0
-probe_sql="select count(*) from sqlite_master where type = 'trigger' and name = 'step_require_writer_generation_update'"
-if [ -e "$DB-shm" ] || [ -e "$DB-wal" ]; then
-  live_marker="$(sqlite3 -readonly "$DB" "$probe_sql" 2>&1)" || live_marker=error
-else
-  live_marker="$(sqlite3 "file:$DB?immutable=1" "$probe_sql" 2>&1)" || live_marker=error
-fi
-if [ "$live_marker" = error ] || { [ "$live_marker" != 0 ] && [ "$live_marker" != 1 ]; }; then
-  log "step marker probe failed: $live_marker; not deploying"
-  exit 0
-fi
-if [ "$live_marker" = 1 ] && ! bash "$OPS_DIR/deploy-self.sh" --marker-aware "$APP_ROOT"; then
-  marker_required=1
-  log "live step storage is marked but the active release cannot write it; deploying only marker-aware builds"
-fi
 
 range="$deployed..origin/main"
 if ! git -C "$BUILD_CHECKOUT" merge-base --is-ancestor "$deployed" origin/main; then
@@ -146,7 +131,6 @@ not_green=0
 api_error=""
 while read -r sha; do
   [ ! -e "$STATE/failed/$sha" ] || continue
-  [ "$marker_required" = 0 ] || git -C "$BUILD_CHECKOUT" grep -qiF step_require_writer_generation_update "$sha" -- 'apps/server/drizzle/*.sql' || continue
   superseded=()
   [ "$sha" = "$head_sha" ] || superseded=(--superseded)
   status=0

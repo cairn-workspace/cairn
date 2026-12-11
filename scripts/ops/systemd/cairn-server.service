@@ -1,0 +1,19 @@
+[Unit]
+Description=Cairn server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/cairn-server
+ExecStart=/usr/bin/env node %h/cairn-server/dist/index.mjs
+Restart=always
+RestartSec=2
+TimeoutStopSec=900
+# Must exceed SHUTDOWN_TURN_DRAIN_MS (600000ms) so systemd does not kill the
+# server mid-drain. See apps/server/src/services/shutdown-sequence.ts.
+KillSignal=SIGTERM
+UMask=0077
+
+[Install]
+WantedBy=default.target
