@@ -27,8 +27,8 @@ import { readMemoryDocument } from './memory-files.js';
 import {
   clearSessionMemoryPrefix,
   freezeSessionMemoryPrefix,
-  markSessionMemoryDelivered,
   type MemoryPromptEntry,
+  markSessionMemoryDelivered,
   resolveSessionMemoryPrompt,
 } from './memory-prefix-cache.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
