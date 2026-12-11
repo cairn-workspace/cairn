@@ -68,11 +68,12 @@ test.describe('⌘J reaches the bare Coordinator page from the schedules panel',
 
   for (const { name, route, home } of families) {
     test(`${name}: ⌘J navigates to the Coordinator page`, async ({ page }) => {
+      // The old 任务 › 定时 deep link opens 高级 › 定时 in the drawer (S7: one Advanced list).
       await page.goto(route);
-      await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
+      await expect(page.getByRole('complementary', { name: '定时' })).toBeVisible();
       await expect(page.getByTestId('chief-composer-input')).not.toBeFocused();
       await pressOpenCoordinator(page);
-      await expect(page.getByRole('complementary', { name: '任务' })).toHaveCount(0);
+      await expect(page.locator('aside.side-panel')).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`${home.replace('?', '\\?')}$`));
       await expect(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBeFocused();
     });

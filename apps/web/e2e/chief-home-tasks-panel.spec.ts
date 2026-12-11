@@ -252,6 +252,8 @@ test('a scheduled row menu offers run, pause and delete; delete asks first', asy
   const rows = schedulesPanel(page).locator('[data-slot="schedule-row-frame"]');
   await expect(rows).toHaveCount(3);
   const menuSlot = rows.first().locator('[data-slot="schedule-row-menu"]');
+  // The click that opened 定时 leaves the pointer over the first row; rest means no pointer on it.
+  await page.mouse.move(0, 0);
   await expect(menuSlot).toHaveCSS('opacity', '0');
   await rows.first().hover();
   await expect(menuSlot).toHaveCSS('opacity', '1');

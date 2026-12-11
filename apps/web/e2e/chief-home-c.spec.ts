@@ -38,7 +38,7 @@ test('the removed surfaces are gone: thread switcher, task panel, digest and per
   await expect(page.getByTestId('home-c')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Topic' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'New topic' })).toHaveCount(0);
-  await expect(page.locator('[data-slot="side-panel"]')).toHaveCount(0);
+  await expect(page.locator('aside.side-panel')).toHaveCount(0);
   await expect(page.getByTestId('task-panel-toggle')).toHaveCount(0);
   await expect(page.getByTestId('home-sections')).toHaveCount(0);
   await expect(page.getByTestId('chief-brief')).toHaveCount(0);

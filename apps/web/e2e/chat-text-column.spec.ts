@@ -157,7 +157,7 @@ for (const scheme of ['light', 'dark'] as const) {
           nestedRects: rangeRects(nestedText, nestedSpaces, nestedLine.length),
           nestedMarkerRight: rect(nestedMarker).right,
           sendInk: getComputedStyle(send).color,
-          draftInk: getComputedStyle(mirror).color,
+          sendFill: getComputedStyle(send).backgroundColor,
           sendBox: [rect(send).width, rect(send).height],
           sendGlyph: rect(sendGlyph).width,
           sendCenter: center(send),
@@ -216,7 +216,9 @@ for (const scheme of ['light', 'dark'] as const) {
         expect(Math.abs(left - hangColumn), 'C56: wrapped composer items hang on one column past every marker').toBeLessThanOrEqual(1);
       }
       expect(await mirrorGlyphMismatches(home.getByTestId('chief-composer-input')), 'C56: every mirror glyph sits on its caret').toEqual([]);
-      expect(geo.sendInk, 'C56: send carries the draft ink while there is a draft').toBe(geo.draftInk);
+      // conversation.md: send is a quiet ink-2 glyph with nothing to send and the accent once there is a draft (S6, Rex).
+      expect(geo.sendFill, 'C56: send takes the accent fill while there is a draft').not.toBe('rgba(0, 0, 0, 0)');
+      expect(geo.sendInk, 'C56: send glyph is the on-accent ink while there is a draft').toBe('rgb(255, 255, 255)');
       expect(geo.sendBox, 'C56: send sits in one 28px box with no reserved stop slot').toEqual([28, 28]);
       expect(geo.sendGlyph, 'C56: the send glyph is 18px').toBe(18);
       expect(Math.abs(geo.sendCenter - geo.lastLineCenter), 'C56: send centres on the last line of text').toBeLessThanOrEqual(1.5);
