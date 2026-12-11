@@ -42,10 +42,13 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
     setBusy(true);
     setError(null);
     try {
-      await connectRemoteHostWithPairing(bridge, {
+      const result = await connectRemoteHostWithPairing(bridge, {
         url,
         name,
       });
+      if (result.status === null) {
+        setError(t('连接远程主机失败，请检查地址后重试。'));
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       setError(
@@ -53,6 +56,7 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
           ? t('版本不兼容，请先更新后重试。')
           : t('连接远程主机失败，请检查地址后重试。'),
       );
+    } finally {
       setBusy(false);
     }
   };
