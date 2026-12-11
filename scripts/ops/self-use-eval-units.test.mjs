@@ -81,11 +81,11 @@ test('the weekly unit applies whitelist systemd hardening and wraps ExecStart in
   );
 });
 
-test('srt settings template allows only api.anthropic.com with allowAllUnixSockets and write paths', () => {
+test('srt settings template allows only api.anthropic.com with allowAllUnixSockets disabled and write paths', () => {
   const settings = JSON.parse(readFileSync(srtSettingsPath, 'utf8'));
   assert.deepEqual(settings.network.allowedDomains, ['api.anthropic.com']);
   assert.deepEqual(settings.network.deniedDomains, []);
-  assert.equal(settings.network.allowAllUnixSockets, true);
+  assert.equal(settings.network.allowAllUnixSockets, false);
   assert.equal('allowAllUnixSockets' in settings, false);
   assert.deepEqual(settings.filesystem.denyRead, []);
   assert.deepEqual(settings.filesystem.denyWrite, []);
@@ -103,28 +103,29 @@ test('both units run from the stable eval checkout and never touch the product u
   }
 });
 
-test('both units prepare only through eval-checkout.sh at the deployed sha', () => {
-  const expected = {
-    'cairn-self-use-scorecard.service': 'ExecStartPre=%h/cairn-eval/eval-checkout.sh',
-    'cairn-self-use-weekly.service': 'ExecStartPre=+%h/cairn-eval/eval-checkout.sh --install',
-  };
-  for (const [name, line] of Object.entries(expected)) {
-    const text = unit(name);
-    const lines = execStartPreLines(name);
-    assert.deepEqual(lines, [line]);
-    // a missing checkout must not stop systemd before ExecStartPre can create it
-    assert.match(text, /^WorkingDirectory=-%h\/cairn-eval\/repo$/m);
-    assert.equal(lines[0].startsWith('ExecStartPre=-'), false);
-    assert.match(lines[0], /^ExecStartPre=\+?%h\/cairn-eval\/eval-checkout\.sh( --install)?$/);
-    assert.doesNotMatch(lines[0], /git/);
-    assert.doesNotMatch(lines[0], /pnpm\s.*install/);
-    assert.doesNotMatch(text, /origin\/main/);
-  }
-  assert.equal(execStartPreLines('cairn-self-use-weekly.service')[0].endsWith(' --install'), true);
-  assert.equal(
-    execStartPreLines('cairn-self-use-scorecard.service')[0].includes('--install'),
-    false,
-  );
+test('scorecard and weekly units prepare only through eval-checkout.sh at the deployed sha via user-compatible oneshot ordering', () => {
+  const scorecardText = unit('cairn-self-use-scorecard.service');
+  assert.deepEqual(execStartPreLines('cairn-self-use-scorecard.service'), [
+    'ExecStartPre=%h/cairn-eval/eval-checkout.sh',
+  ]);
+  assert.match(scorecardText, /^WorkingDirectory=-%h\/cairn-eval\/repo$/m);
+  assert.doesNotMatch(scorecardText, /origin\/main/);
+
+  const checkoutText = unit('cairn-self-use-checkout.service');
+  assert.match(checkoutText, /^WorkingDirectory=-%h\/cairn-eval\/repo$/m);
+  assert.match(checkoutText, /^ExecStart=%h\/cairn-eval\/eval-checkout\.sh --install$/m);
+  assert.doesNotMatch(checkoutText, /ProtectHome=tmpfs/);
+  assert.doesNotMatch(checkoutText, /=\+%h\//);
+  assert.doesNotMatch(checkoutText, /origin\/main/);
+
+  const weeklyText = unit('cairn-self-use-weekly.service');
+  assert.deepEqual(execStartPreLines('cairn-self-use-weekly.service'), []);
+  assert.match(weeklyText, /^Requires=cairn-self-use-checkout\.service$/m);
+  assert.match(weeklyText, /^After=network-online\.target cairn-self-use-checkout\.service$/m);
+  assert.match(weeklyText, /^Environment=HOME=%h\/cairn-eval\/work\/home$/m);
+  assert.match(weeklyText, /^WorkingDirectory=-%h\/cairn-eval\/repo$/m);
+  assert.doesNotMatch(weeklyText, /=\+%h\//);
+  assert.doesNotMatch(weeklyText, /origin\/main/);
 });
 
 test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without moving', (t) => {

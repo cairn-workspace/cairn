@@ -2,7 +2,7 @@
   "network": {
     "allowedDomains": ["api.anthropic.com"],
     "deniedDomains": [],
-    "allowAllUnixSockets": true
+    "allowAllUnixSockets": false
   },
   "filesystem": {
     "denyRead": [],

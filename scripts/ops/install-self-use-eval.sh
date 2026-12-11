@@ -21,7 +21,7 @@ fs.writeFileSync(dst, rendered, { mode: 0o644 });
 ' "$OPS_SRC/self-use-srt-settings.json" "$HOME/cairn-eval/srt-settings.json" "$HOME"
 
 mkdir -p "$UNITS_DST"
-for unit in cairn-self-use-scorecard.service cairn-self-use-scorecard.timer \
+for unit in cairn-self-use-checkout.service cairn-self-use-scorecard.service cairn-self-use-scorecard.timer \
   cairn-self-use-weekly.service cairn-self-use-weekly.timer; do
   install -m 0644 "$UNITS_SRC/$unit" "$UNITS_DST/$unit"
 done
