@@ -62,6 +62,8 @@ import {
   confirmEnrollment,
   createEnrollment,
   pollEnrollment,
+  publishEnrollmentsChanged,
+  publishEnrollmentsChangedAtExpiry,
 } from './services/machine-enrollment.js';
 import { acceptMachineToolResult } from './services/machine-tool-calls.js';
 import { listReclaimableMachineWorkspaces } from './services/machine-workspaces.js';
@@ -292,6 +294,9 @@ export function createMachineRoutes(ctx: AppContext) {
         },
         now,
       );
+      const teamId = body.teamId ?? ctx.team.id;
+      publishEnrollmentsChanged(ctx.hub, teamId);
+      publishEnrollmentsChangedAtExpiry(ctx.hub, teamId);
       c.header('cache-control', 'no-store');
       return c.json({
         enrollId: created.enrollId,
@@ -317,6 +322,7 @@ export function createMachineRoutes(ctx: AppContext) {
         ownerApproved: ctx.authToken === null || isAuthenticatedCaller(c),
         retireToken: body.retireToken,
       });
+      publishEnrollmentsChanged(ctx.hub, ctx.team.id);
       return c.json({ machine });
     })
 

@@ -93,6 +93,7 @@ export interface MachineApi {
     | { status: 'pending'; name?: string; code?: string }
     | { status: 'authorized'; machine?: MachineEnrollResponse; name?: string }
     | { status: 'expired' }
+    | { status: 'rejected' }
   >;
   me(): Promise<MachineRecord>;
   presence(body: MachinePresenceBody, signal?: AbortSignal): Promise<MachinePresenceResponse>;
@@ -219,6 +220,7 @@ export class MachineClient implements MachineApi {
     | { status: 'pending'; name?: string; code?: string }
     | { status: 'authorized'; machine?: MachineEnrollResponse; name?: string }
     | { status: 'expired' }
+    | { status: 'rejected' }
   > {
     return this.request('POST', '/api/machine/enroll/poll', {
       body: { enrollId, ...(pollSecret !== undefined ? { pollSecret } : {}) },

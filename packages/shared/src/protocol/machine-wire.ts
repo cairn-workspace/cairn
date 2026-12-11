@@ -114,8 +114,21 @@ export const machineEnrollPollResponseSchema = z.union([
     name: z.string().optional(),
   }),
   z.object({ status: z.literal('expired') }),
+  z.object({ status: z.literal('rejected') }),
 ]);
 export type MachineEnrollPollResponse = z.infer<typeof machineEnrollPollResponseSchema>;
+
+export const pendingMachineEnrollmentSchema = z.object({
+  enrollId: z.string(),
+  name: z.string().optional(),
+  code: z.string(),
+  createdAt: z.number().int(),
+  expiresAt: z.number().int(),
+});
+export type PendingMachineEnrollment = z.infer<typeof pendingMachineEnrollmentSchema>;
+export const pendingMachineEnrollmentsResponseSchema = z.object({
+  enrollments: z.array(pendingMachineEnrollmentSchema),
+});
 
 export function enrollDisplayName(name: string | undefined): string | undefined {
   if (name === undefined || name.trim() === '' || name.length > 253 || /\p{C}/u.test(name))

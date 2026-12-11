@@ -44,6 +44,10 @@ export const machinePresenceEventSchema = z.object({
   online: z.boolean(),
 });
 
+export const machineEnrollmentsEventSchema = z.object({
+  type: z.literal('machine_enrollments'),
+});
+
 export const todoDocEventSchema = z.object({
   type: z.literal('todo'),
   v: z.number().int(),
@@ -163,6 +167,7 @@ export const streamFollowAckSchema = z.object({ revision: followRevisionSchema }
 export const teamStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
   machinePresenceEventSchema,
+  machineEnrollmentsEventSchema,
   todoDocEventSchema,
   buildDocEventSchema,
   notificationEventSchema,

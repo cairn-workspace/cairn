@@ -148,6 +148,11 @@ import {
   submitMachineAntigravityLoginCode,
 } from './services/machine-antigravity-login.js';
 import { revokeMachineToken } from './services/machine-revoke.js';
+import {
+  listPendingEnrollments,
+  publishEnrollmentsChanged,
+  rejectEnrollment,
+} from './services/machine-enrollment.js';
 import { machineRunningCount, toMachineRecord } from './services/machines.js';
 import {
   bindGithubConnector,
@@ -389,6 +394,21 @@ export function createResourceRoutes(ctx: AppContext) {
     .get('/api/teams/:id/machines', conditionalGet(), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
       return c.json(listTeamMachines(ctx, id));
+    })
+
+    .get('/api/teams/:id/machine-enrollments', (c) => {
+      const id = c.req.param('id');
+      requireTeam(ctx, id);
+      c.header('cache-control', 'no-store');
+      return c.json({ enrollments: listPendingEnrollments(ctx.enrollments, id) });
+    })
+
+    .post('/api/teams/:id/machine-enrollments/:enrollId/reject', (c) => {
+      const id = c.req.param('id');
+      requireTeam(ctx, id);
+      rejectEnrollment(ctx.enrollments, { enrollId: c.req.param('enrollId'), teamId: id });
+      publishEnrollmentsChanged(ctx.hub, id);
+      return c.body(null, 204);
     })
 
     .patch('/api/machines/:id', zodJson(patchMachineBodySchema), (c) => {
