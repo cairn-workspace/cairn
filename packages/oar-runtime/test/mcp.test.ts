@@ -561,6 +561,7 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
         'skill://genui/references/expressions.md',
         'skill://genui/references/layout-text.md',
         'skill://genui/references/svg.md',
+        'skill://skill-creator/SKILL.md',
       ]);
 
       peer.send({
