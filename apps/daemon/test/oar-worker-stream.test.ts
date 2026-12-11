@@ -1103,7 +1103,7 @@ describe('foreground OAR machine presence heartbeat', () => {
       'workspace.file.read': {
         type: 'workspace.file.read',
         requestId: '00000000-0000-4000-8000-000000000003',
-        instance: 'inst-1',
+        workspace: 'w'.repeat(40),
         path: 'a.txt',
       },
       'machine.tool': {
@@ -1252,9 +1252,15 @@ describe('foreground OAR machine presence heartbeat', () => {
     };
 
     const logger = {
+      raw: () => {},
+      prefixed: () => {},
+      supervisor: () => {},
       machine: () => {},
-      wake: () => {},
       step: () => {},
+      workspace: () => {},
+      recover: () => {},
+      wake: () => {},
+      mcp: () => {},
       skills: () => {},
       gate: () => {},
       trust: () => {},
