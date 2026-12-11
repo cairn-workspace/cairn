@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
@@ -63,7 +64,9 @@ test('attach_file accepts a file of exactly ATTACHMENT_MAX_BYTES', async () => {
     const response = await attach(s, token, sessionId, bytes);
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ sha256: sha256Hex(bytes) });
+    expect(await response.json()).toMatchObject({
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+    });
   } finally {
     s.dispose();
   }
