@@ -14,7 +14,11 @@ import type {
 import { useI18n } from '../i18n/provider.js';
 import { X } from '../icons/index.js';
 import { hostChangeCopy } from './desktop-host-confirm.js';
-import { connectRemoteHostWithPairing, parseRemoteHostOrigin } from './remote-host.js';
+import {
+  connectRemoteHostWithPairing,
+  parseRemoteHostOrigin,
+  remoteHostAddressError,
+} from './remote-host.js';
 
 const NEW_ADDRESS = 'new-address';
 
@@ -76,8 +80,12 @@ export function HostChangeDialog({
 
   const change = async () => {
     if (busy || choice === null) return;
-    if (choice === NEW_ADDRESS && parseRemoteHostOrigin(address) === null) {
-      setError(t('请输入以 http:// 或 https:// 开头的完整主机地址。'));
+    // A new address and a host saved before remote hosts went https-only pass the same check.
+    const target =
+      choice === NEW_ADDRESS ? address : (saved.find((conn) => conn.id === choice)?.url ?? null);
+    const refusal = target === null ? null : remoteHostAddressError(target, t);
+    if (refusal !== null) {
+      setError(refusal);
       return;
     }
     setBusy(true);
@@ -220,21 +228,23 @@ export function HostChangeDialog({
             </div>
           )
         )}
-        {choice === NEW_ADDRESS && (
+        {(choice === NEW_ADDRESS || error !== null) && (
           <div className="flex flex-col gap-1">
-            <Input
-              value={address}
-              onChange={(event) => {
-                setAddress(event.target.value);
-                setError(null);
-              }}
-              onKeyDown={onAddressKey}
-              placeholder={t('主机地址，例如 https://studio-mac.tail4c2a.ts.net')}
-              aria-label={t('主机地址')}
-              aria-invalid={error !== null}
-              data-testid="host-change-address"
-              disabled={busy}
-            />
+            {choice === NEW_ADDRESS && (
+              <Input
+                value={address}
+                onChange={(event) => {
+                  setAddress(event.target.value);
+                  setError(null);
+                }}
+                onKeyDown={onAddressKey}
+                placeholder={t('主机地址，例如 https://studio-mac.tail4c2a.ts.net')}
+                aria-label={t('主机地址')}
+                aria-invalid={error !== null}
+                data-testid="host-change-address"
+                disabled={busy}
+              />
+            )}
             {error !== null && (
               <p role="alert" className="m-0 text-ui text-destructive">
                 {error}

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { isSecureHostOrigin } from '@cairn/shared';
 
 export const LOCAL_CONNECTION_ID = 'local';
 export const CONNECTIONS_FILE_NAME = 'connections.json';
@@ -20,7 +21,15 @@ export type ActiveConnection =
   | { kind: 'local'; id: typeof LOCAL_CONNECTION_ID }
   | { kind: 'remote'; id: string; name: string; url: string };
 
-export function normalizeRemoteUrl(raw: string): string {
+// Thrown for plain http to another computer: the page it opens is not a secure context, so its clipboard,
+// notifications and microphone do not work. Remote hosts are https; http stays for this computer.
+export class InsecureRemoteUrlError extends Error {
+  constructor() {
+    super("Use the host's https:// URL.");
+  }
+}
+
+function remoteOrigin(raw: string): string {
   const trimmed = raw.trim();
   let parsed: URL;
   try {
@@ -29,9 +38,16 @@ export function normalizeRemoteUrl(raw: string): string {
     throw new Error('Invalid server URL');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Server URL must use http or https');
+    throw new Error('Server URL must use https');
   }
   return parsed.origin;
+}
+
+// Every address a person enters passes here; a host saved earlier over plain http stays readable in the catalog.
+export function normalizeRemoteUrl(raw: string): string {
+  const origin = remoteOrigin(raw);
+  if (!isSecureHostOrigin(origin)) throw new InsecureRemoteUrlError();
+  return origin;
 }
 
 function catalogPath(userData: string): string {
@@ -56,7 +72,7 @@ export function readConnectionCatalog(userData: string): ConnectionCatalog {
             return [];
           }
           try {
-            return [{ id: item.id, name: item.name.trim(), url: normalizeRemoteUrl(item.url) }];
+            return [{ id: item.id, name: item.name.trim(), url: remoteOrigin(item.url) }];
           } catch {
             return [];
           }

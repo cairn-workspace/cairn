@@ -411,7 +411,22 @@ pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, S
             Ok(origin)
         }
         BootTarget::Remote { id, url } => {
-            let parsed = validate_remote_url(url)?;
+            // A saved address the shell no longer accepts (plain http to another computer) shows on the boot error
+            // page, where the user enters the host's https address or goes back to this computer.
+            let parsed = match validate_remote_url(url) {
+                Ok(parsed) => parsed,
+                Err(err) => {
+                    record_boot_error(
+                        app,
+                        BootErrorPayload {
+                            message: err.clone(),
+                            active_id: id.clone(),
+                            host_url: Some(url.clone()),
+                        },
+                    );
+                    return Err(err);
+                }
+            };
             let origin = parsed.to_string().trim_end_matches('/').to_string();
 
             if let Err(err) = probe_remote_host(&origin).await {

@@ -1,10 +1,12 @@
 import {
   BROWSER_AUTH_HEADER,
+  isSecureHostOrigin,
   isWebSocketSignalUrl,
   type ParsedPairFragment,
   parsePairFragment,
 } from '@cairn/shared';
 import type { DesktopHostBridge, DesktopHostStatus } from '../desktop-shell.js';
+import type { TFunc } from '../i18n/translate.js';
 import { isLoopbackOrigin } from '../lib/pairing-origin.js';
 
 export interface ParsedRemoteHost {
@@ -39,6 +41,14 @@ export function parseRemoteHostOrigin(raw: string): ParsedRemoteHost | null {
     defaultName,
     ...(pairing !== null ? { pairing } : {}),
   };
+}
+
+// The one check every place that takes a host address runs before anything restarts: a full address, over https unless
+// it is this computer. Returns the line to show, or null when the address can be used.
+export function remoteHostAddressError(raw: string, t: TFunc): string | null {
+  const parsed = parseRemoteHostOrigin(raw);
+  if (parsed === null) return t('请输入以 https:// 开头的完整主机地址。');
+  return isSecureHostOrigin(parsed.origin) ? null : t('请使用主机的 https:// 地址。');
 }
 
 export async function addAndSwitchRemoteHost(

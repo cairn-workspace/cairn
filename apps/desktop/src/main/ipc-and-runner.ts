@@ -19,6 +19,7 @@ import {
   type ActiveConnection,
   addRemoteConnection,
   changeRemoteConnectionUrl,
+  InsecureRemoteUrlError,
   LOCAL_CONNECTION_ID,
   normalizeRemoteUrl,
   readConnectionCatalog,
@@ -409,8 +410,11 @@ export function registerHostIpc(opts: {
     let url: string;
     try {
       url = normalizeRemoteUrl(typeof rawUrl === 'string' ? rawUrl : '');
-    } catch {
-      return { ok: false, reason: 'invalid' };
+    } catch (error) {
+      return {
+        ok: false,
+        reason: error instanceof InsecureRemoteUrlError ? 'insecure' : 'invalid',
+      };
     }
     try {
       await probeRemoteReachable(url);

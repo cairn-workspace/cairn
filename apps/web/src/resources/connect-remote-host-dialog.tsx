@@ -6,7 +6,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '../components/ui/fiel
 import { Input } from '../components/ui/input.js';
 import type { DesktopHostBridge } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
-import { connectRemoteHostWithPairing, parseRemoteHostOrigin } from './remote-host.js';
+import { connectRemoteHostWithPairing, remoteHostAddressError } from './remote-host.js';
 
 interface ConnectRemoteHostDialogProps {
   open: boolean;
@@ -35,8 +35,9 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    if (parseRemoteHostOrigin(url) === null) {
-      setError(t('请输入以 http:// 或 https:// 开头的完整主机地址。'));
+    const refusal = remoteHostAddressError(url, t);
+    if (refusal !== null) {
+      setError(refusal);
       return;
     }
     setBusy(true);

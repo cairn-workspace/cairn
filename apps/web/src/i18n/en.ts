@@ -2837,8 +2837,8 @@ export const EN: Record<string, string> = {
     'Saving restarts the app and opens that host. After sign-in, this computer enrolls as a Runner automatically.',
   '主机名称（可选）': 'Host name (optional)',
   留空时自动使用地址中的主机名: 'Uses the hostname from the URL when blank',
-  '请输入以 http:// 或 https:// 开头的完整主机地址。':
-    'Enter a full host URL starting with http:// or https://.',
+  '请输入以 https:// 开头的完整主机地址。': 'Enter a full host URL starting with https://.',
+  '请使用主机的 https:// 地址。': "Use the host's https:// URL.",
   '连接远程主机失败，请检查地址后重试。':
     'Could not connect to the remote host. Check the URL and try again.',
   安装桌面端: 'Install desktop app',

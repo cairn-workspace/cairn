@@ -285,6 +285,29 @@ export function maskDeviceToken(plaintext: string): string {
   return `${plaintext.slice(0, DEVICE_TOKEN_PREFIX.length + 6)}…`;
 }
 
+const LOOPBACK_IPV4 = /^127(?:\.\d{1,3}){3}$/;
+
+// A page gets the clipboard, notifications and the microphone only in a secure context: https, or http on this
+// computer (localhost, *.localhost, 127.0.0.0/8, [::1]). A host address another device or the desktop app opens is one
+// of those; plain http to another computer is not.
+export function isSecureHostOrigin(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === 'https:') return true;
+  if (parsed.protocol !== 'http:') return false;
+  const host = parsed.hostname;
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '[::1]' ||
+    LOOPBACK_IPV4.test(host)
+  );
+}
+
 export interface ParsedPairFragment {
   code: string;
   environmentId: string;

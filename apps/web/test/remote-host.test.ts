@@ -4,6 +4,7 @@ import {
   addAndSwitchRemoteHost,
   connectRemoteHostWithPairing,
   parseRemoteHostOrigin,
+  remoteHostAddressError,
 } from '../src/resources/remote-host.js';
 
 describe('parseRemoteHostOrigin', () => {
@@ -23,6 +24,31 @@ describe('parseRemoteHostOrigin', () => {
     expect(parseRemoteHostOrigin('studio-mac.tail4c2a.ts.net')).toBeNull();
     expect(parseRemoteHostOrigin('ftp://studio-mac.tail4c2a.ts.net')).toBeNull();
     expect(parseRemoteHostOrigin('javascript:alert(1)')).toBeNull();
+  });
+});
+
+describe('remoteHostAddressError', () => {
+  const t = (key: string) => key;
+
+  it('takes an https host, keeps plain http to this computer, and refuses plain http to another one', () => {
+    for (const ok of [
+      'https://studio-mac.tail4c2a.ts.net/app',
+      'http://localhost:8787',
+      'http://app.localhost:8787',
+      'http://127.0.0.1:8787',
+      'http://[::1]:8787',
+    ]) {
+      expect(remoteHostAddressError(ok, t), ok).toBeNull();
+    }
+    for (const remote of [
+      'http://100.106.216.59:5174/app#pair=x&env=y',
+      'http://192.168.1.20:8787',
+      'http://studio-mac.tail4c2a.ts.net',
+      'http://0.0.0.0:8787',
+    ]) {
+      expect(remoteHostAddressError(remote, t), remote).toBe('请使用主机的 https:// 地址。');
+    }
+    expect(remoteHostAddressError('studio-mac', t)).toBe('请输入以 https:// 开头的完整主机地址。');
   });
 });
 

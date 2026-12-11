@@ -6,6 +6,7 @@ import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
   addRemoteConnection,
   changeRemoteConnectionUrl,
+  InsecureRemoteUrlError,
   readConnectionCatalog,
   runnerHomeForConnection,
   setActiveConnection,
@@ -13,7 +14,7 @@ import {
 import { offlinePageHtml } from '../src/offline-page.js';
 import { startLocalRunner } from '../src/runner.js';
 
-const OLD = 'http://10.0.0.5:8787';
+const OLD = 'https://10.0.0.5:8787';
 const NEW = 'https://cairn.example.com';
 const dirs: string[] = [];
 
@@ -118,6 +119,19 @@ describe('the unreachable-server screen', () => {
     expect(page.byId('address-save').disabled).toBe(true);
   });
 
+  test('says to use the https address when the new one is plain http to another computer', async () => {
+    const page = openOfflinePage({
+      changeAddress: async () => ({ ok: false, reason: 'insecure' }),
+      switch: async () => null,
+      retry: async () => false,
+    });
+    page.byId('change-btn').fire('click');
+    page.byId('address-input').value = 'http://10.0.0.6:8787';
+    page.byId('address-form').fire('submit');
+    await settle();
+    expect(page.byId('address-error').textContent).toBe('请使用主机的 https:// 地址。');
+  });
+
   test('switches to this computer from the page', async () => {
     const switched: string[] = [];
     const page = openOfflinePage({
@@ -171,10 +185,13 @@ describe('changing a connection address', () => {
     expect(next.items).toEqual([{ id: moved.id, name: 'Office', url: NEW }]);
   });
 
-  test('refuses an address that is not http or https', () => {
+  test('refuses an address that is not https, or plain http to another computer', () => {
     const userData = tempDir();
     const { added } = addRemoteConnection(userData, { name: 'Office', url: OLD });
     expect(() => changeRemoteConnectionUrl(userData, added.id, 'ftp://x')).toThrow();
+    expect(() => changeRemoteConnectionUrl(userData, added.id, 'http://10.0.0.6:8787')).toThrow(
+      InsecureRemoteUrlError,
+    );
     expect(readConnectionCatalog(userData).items[0]?.url).toBe(OLD);
   });
 });

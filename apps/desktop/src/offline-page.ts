@@ -33,8 +33,9 @@ export function offlinePageHtml(input: OfflinePageInput): string {
   const savingLabel = zh ? '正在连接…' : 'Connecting…';
   const cancelLabel = zh ? '取消' : 'Cancel';
   const invalidText = zh
-    ? '地址格式有误，请填写 http:// 或 https:// 开头的地址。'
-    : 'Enter an address that starts with http:// or https://.';
+    ? '地址格式有误，请填写 https:// 开头的地址。'
+    : 'Enter an address that starts with https://.';
+  const insecureText = zh ? '请使用主机的 https:// 地址。' : "Use the host's https:// URL.";
   const noAnswerText = zh
     ? '无法连接这个地址，请检查后重试。'
     : 'That address does not respond. Check it and try again.';
@@ -256,7 +257,7 @@ export function offlinePageHtml(input: OfflinePageInput): string {
     const errorLine = document.getElementById('address-error');
     const saveBtn = document.getElementById('address-save');
     const localBtn = document.getElementById('local-btn');
-    const copy = ${JSON.stringify({ saveLabel, savingLabel, invalidText, noAnswerText, switchingLocalLabel, localLabel })};
+    const copy = ${JSON.stringify({ saveLabel, savingLabel, invalidText, insecureText, noAnswerText, switchingLocalLabel, localLabel })};
     const showError = (text) => {
       errorLine.textContent = text;
       errorLine.hidden = text === '';
@@ -287,7 +288,13 @@ export function offlinePageHtml(input: OfflinePageInput): string {
       if (outcome?.ok === true) return;
       saveBtn.disabled = false;
       saveBtn.textContent = copy.saveLabel;
-      showError(outcome?.reason === 'invalid' ? copy.invalidText : copy.noAnswerText);
+      showError(
+        outcome?.reason === 'invalid'
+          ? copy.invalidText
+          : outcome?.reason === 'insecure'
+            ? copy.insecureText
+            : copy.noAnswerText,
+      );
     });
     localBtn?.addEventListener('click', async () => {
       if (localBtn.disabled) return;

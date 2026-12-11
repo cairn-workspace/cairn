@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
-use url::Url;
+use url::{Host, Url};
 
 const STORE_FILE: &str = "cairn-host.json";
 const HOSTS_KEY: &str = "hosts";
@@ -56,6 +56,19 @@ pub enum BootTarget {
     Remote { id: String, url: String },
 }
 
+const INSECURE_REMOTE_URL: &str = "Use the host's https:// URL.";
+
+// A page gets the clipboard, notifications and the microphone only in a secure context: https, or http on this
+// computer (localhost, *.localhost, 127.0.0.0/8, [::1]). So a host is opened over https, and http only on loopback.
+fn is_loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(domain)) => domain == "localhost" || domain.ends_with(".localhost"),
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
 pub fn validate_remote_url(raw: &str) -> Result<Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -64,10 +77,13 @@ pub fn validate_remote_url(raw: &str) -> Result<Url, String> {
     let parsed = Url::parse(trimmed).map_err(|e| format!("Invalid URL '{trimmed}': {e}"))?;
     match parsed.scheme() {
         "http" | "https" => {}
-        scheme => return Err(format!("Unsupported URL scheme '{scheme}'; expected http or https.")),
+        scheme => return Err(format!("Unsupported URL scheme '{scheme}'; expected https.")),
     }
     if parsed.host_str().is_none() {
         return Err("Remote host URL must include a hostname.".into());
+    }
+    if parsed.scheme() == "http" && !is_loopback(&parsed) {
+        return Err(INSECURE_REMOTE_URL.into());
     }
     Ok(parsed)
 }
@@ -270,9 +286,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validates_http_and_https_urls() {
+    fn a_remote_host_is_https_and_http_stays_on_this_computer() {
         assert!(validate_remote_url("https://cairn.example.com:8443").is_ok());
-        assert!(validate_remote_url("http://100.106.216.59:5173/").is_ok());
+        assert!(validate_remote_url("https://gcloud-devbox.tailac09a9.ts.net:8443/").is_ok());
+        for loopback in [
+            "http://localhost:8787",
+            "http://app.localhost:8787",
+            "http://127.0.0.1:8787/",
+            "http://127.9.9.9:8787",
+            "http://[::1]:8787",
+        ] {
+            assert!(validate_remote_url(loopback).is_ok(), "{loopback}");
+        }
+        for remote in [
+            "http://100.106.216.59:5174/",
+            "http://192.168.1.20:8787",
+            "http://studio-mac.tail4c2a.ts.net",
+            "http://0.0.0.0:8787",
+            "http://localhost.example.com",
+        ] {
+            assert_eq!(validate_remote_url(remote).unwrap_err(), INSECURE_REMOTE_URL, "{remote}");
+        }
         assert!(validate_remote_url("ftp://example.com").is_err());
         assert!(validate_remote_url("   ").is_err());
         assert!(validate_remote_url("not a url").is_err());

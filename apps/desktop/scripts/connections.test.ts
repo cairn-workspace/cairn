@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   activeConnectionOf,
   addRemoteConnection,
+  InsecureRemoteUrlError,
   LOCAL_CONNECTION_ID,
   normalizeRemoteUrl,
   readConnectionCatalog,
@@ -32,24 +33,54 @@ describe('desktop connection catalog', () => {
     const dir = tempDir();
     const initial = readConnectionCatalog(dir);
     expect(activeConnectionOf(initial)).toEqual({ kind: 'local', id: LOCAL_CONNECTION_ID });
-    expect(normalizeRemoteUrl('http://mac-mini.tailnet.ts.net:8787/app/')).toBe(
-      'http://mac-mini.tailnet.ts.net:8787',
+    expect(normalizeRemoteUrl('https://mac-mini.tailnet.ts.net:8787/app/')).toBe(
+      'https://mac-mini.tailnet.ts.net:8787',
     );
     expect(() => normalizeRemoteUrl('ftp://invalid')).toThrow();
+  });
+
+  test('a remote host is https; plain http is taken only for this computer', () => {
+    for (const loopback of [
+      'http://localhost:8787',
+      'http://127.0.0.1:8787',
+      'http://[::1]:8787',
+    ]) {
+      expect(normalizeRemoteUrl(loopback)).toBe(loopback);
+    }
+    for (const remote of ['http://100.64.0.21:8787', 'http://mac-mini.tailnet.ts.net:8787']) {
+      expect(() => normalizeRemoteUrl(remote)).toThrow(InsecureRemoteUrlError);
+    }
+  });
+
+  test('a host saved earlier over plain http stays in the catalog', () => {
+    const dir = tempDir();
+    writeFileSync(
+      join(dir, 'connections.json'),
+      JSON.stringify({
+        activeId: 'remote-old',
+        items: [{ id: 'remote-old', name: 'Mac mini', url: 'http://100.64.0.21:8787/app' }],
+      }),
+    );
+    expect(activeConnectionOf(readConnectionCatalog(dir))).toEqual({
+      kind: 'remote',
+      id: 'remote-old',
+      name: 'Mac mini',
+      url: 'http://100.64.0.21:8787',
+    });
   });
 
   test('adds, switches, isolates runner homes, and removes remote connections', () => {
     const dir = tempDir();
     const { added } = addRemoteConnection(dir, {
       name: 'Mac mini',
-      url: 'http://100.64.0.21:8787/',
+      url: 'https://mac-mini.tailnet.ts.net/',
     });
     const switched = setActiveConnection(dir, added.id);
     expect(activeConnectionOf(switched)).toEqual({
       kind: 'remote',
       id: added.id,
       name: 'Mac mini',
-      url: 'http://100.64.0.21:8787',
+      url: 'https://mac-mini.tailnet.ts.net',
     });
 
     const baseRunner = join(dir, 'base-runner');

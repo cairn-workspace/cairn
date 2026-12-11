@@ -4,12 +4,13 @@ import { expect, type Page, test } from '@playwright/test';
 
 // The owner's saved host (12-11): a one-time pairing link stored as the host URL.
 const PAIRING_LINK =
-  'http://100.106.216.59:5174/app#pair=8YyQ9lD8H-qvtgTYbJbi923G9McYE6_E&env=1e6b52f7-0c1d';
-const ORIGIN = 'http://100.106.216.59:5174';
+  'https://gcloud-devbox.tailac09a9.ts.net:8443/app#pair=8YyQ9lD8H-qvtgTYbJbi923G9McYE6_E&env=1e6b52f7-0c1d';
+const ORIGIN = 'https://gcloud-devbox.tailac09a9.ts.net:8443';
 const TAURI_PAGE = pathToFileURL(
   resolve(import.meta.dirname, '..', '..', 'tauri', 'dist', 'index.html'),
 ).href;
 
+// Saved over plain http before remote hosts went https-only.
 const MINI = 'http://100.64.0.9:8787';
 
 interface ShellOptions {
@@ -130,17 +131,43 @@ test('the account menu changes the host through the same dialog, and from a remo
   await expect.poll(() => hostCalls(page)).toEqual(['switch local']);
 });
 
-test('a new address is checked in the dialog before anything restarts', async ({ page }) => {
+test('a new address is checked in the dialog before anything restarts, and a remote one has to be https', async ({
+  page,
+}) => {
   await fakeShell(page, { activeId: 'local' });
   await page.goto('/app/settings/machines?scenario=06');
   await page.getByTestId('desktop-host-change').click();
   await page.getByTestId('host-change-dialog').getByText('新地址', { exact: true }).click();
-  await page.getByTestId('host-change-address').fill('studio-mac');
-  await page.getByTestId('host-change-confirm').click();
-  await expect(page.getByRole('alert')).toHaveText('请输入以 http:// 或 https:// 开头的完整主机地址。');
-  expect(await hostCalls(page)).toEqual([]);
-
+  // Plain http reaches another computer only as an insecure page, where copy buttons stop working.
   await page.getByTestId('host-change-address').fill('http://100.64.0.12:8787');
   await page.getByTestId('host-change-address').press('Enter');
-  await expect.poll(() => hostCalls(page)).toEqual(['add http://100.64.0.12:8787']);
+  await expect(page.getByRole('alert')).toHaveText('请使用主机的 https:// 地址。');
+  expect(await hostCalls(page)).toEqual([]);
+
+  await page.getByTestId('host-change-address').fill('studio-mac');
+  await page.getByTestId('host-change-confirm').click();
+  await expect(page.getByRole('alert')).toHaveText('请输入以 https:// 开头的完整主机地址。');
+  expect(await hostCalls(page)).toEqual([]);
+
+  await page.getByTestId('host-change-address').fill('https://studio-mac.tail4c2a.ts.net');
+  await page.getByTestId('host-change-address').press('Enter');
+  await expect.poll(() => hostCalls(page)).toEqual(['add https://studio-mac.tail4c2a.ts.net']);
+});
+
+test('a host saved over plain http is refused with the same line, and nothing restarts', async ({
+  page,
+}) => {
+  await fakeShell(page, { activeId: 'local' });
+  await page.goto('/app/settings/machines?scenario=06');
+  await page.getByTestId('desktop-host-change').click();
+  const dialog = page.getByTestId('host-change-dialog');
+  await dialog.getByText('Mac mini', { exact: true }).click();
+  await page.getByTestId('host-change-confirm').click();
+  await expect(dialog.getByRole('alert')).toHaveText('请使用主机的 https:// 地址。');
+  expect(await hostCalls(page)).toEqual([]);
+
+  await dialog.getByText('Cairn 最新界面', { exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await page.getByTestId('host-change-confirm').click();
+  await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
 });
