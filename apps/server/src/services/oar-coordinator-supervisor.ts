@@ -63,6 +63,7 @@ import type { OarStreamStore } from './oar-stream-store.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from './oar-worker-dispatch.js';
 import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
 import { turnForcesOutboundApproval } from './report-turn.js';
+import { scanLocalSkills } from './skills.js';
 
 export type CoordinatorTurnKind =
   | 'user'
@@ -286,30 +287,55 @@ export function boundMemoryPrompt(raw: string): string {
   return out;
 }
 
+function formatTeamSkillsCatalog(skillsDir?: string): string {
+  if (!skillsDir) return '';
+  try {
+    const skills = scanLocalSkills(skillsDir);
+    if (skills.length === 0) return '';
+    const lines = skills.map((sk) =>
+      sk.description
+        ? `- \`skill://${sk.id}/SKILL.md\`: ${sk.description}`
+        : `- \`skill://${sk.id}/SKILL.md\``,
+    );
+    return [
+      'When a request matches a team skill below, read its `SKILL.md` via `read_mcp_resource` (`server: "cairn"`) and follow its instructions:',
+      ...lines,
+    ].join('\n');
+  } catch {
+    return '';
+  }
+}
+
 function readMemoryPromptEntries(
-  dataDir: string,
-  args: { readonly teamId: string; readonly projectId: string | null },
+  dataDir: string | undefined,
+  args: { readonly teamId: string; readonly projectId: string | null; readonly skillsDir?: string },
 ): MemoryPromptEntry[] {
   const entries: MemoryPromptEntry[] = [];
-  const teamMem = readMemoryDocument(
-    dataDir,
-    { teamId: args.teamId, projectId: null },
-    'MEMORY.md',
-  );
-  if (teamMem !== null) {
-    const bounded = boundMemoryPrompt(teamMem.content);
-    if (bounded !== '') entries.push({ title: 'Team Memory (MEMORY.md)', content: bounded });
-  }
-  if (args.projectId !== null) {
-    const projectMem = readMemoryDocument(
+  if (dataDir !== undefined) {
+    const teamMem = readMemoryDocument(
       dataDir,
-      { teamId: args.teamId, projectId: args.projectId },
+      { teamId: args.teamId, projectId: null },
       'MEMORY.md',
     );
-    if (projectMem !== null) {
-      const bounded = boundMemoryPrompt(projectMem.content);
-      if (bounded !== '') entries.push({ title: 'Project Memory (MEMORY.md)', content: bounded });
+    if (teamMem !== null) {
+      const bounded = boundMemoryPrompt(teamMem.content);
+      if (bounded !== '') entries.push({ title: 'Team Memory (MEMORY.md)', content: bounded });
     }
+    if (args.projectId !== null) {
+      const projectMem = readMemoryDocument(
+        dataDir,
+        { teamId: args.teamId, projectId: args.projectId },
+        'MEMORY.md',
+      );
+      if (projectMem !== null) {
+        const bounded = boundMemoryPrompt(projectMem.content);
+        if (bounded !== '') entries.push({ title: 'Project Memory (MEMORY.md)', content: bounded });
+      }
+    }
+  }
+  const skillsCatalog = formatTeamSkillsCatalog(args.skillsDir);
+  if (skillsCatalog !== '') {
+    entries.push({ title: 'Team Skills (cairn MCP)', content: skillsCatalog });
   }
   return entries;
 }
@@ -330,6 +356,7 @@ function formatMemoryTail(tailEntries: readonly MemoryPromptEntry[]): string | n
 export function defaultAppendSystemPromptLoader(
   db: Db,
   dataDir?: string,
+  skillsDir?: string,
 ): AppendSystemPromptLoader {
   return ({ teamId, projectId }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
@@ -351,6 +378,10 @@ export function defaultAppendSystemPromptLoader(
           }
         }
       }
+    }
+    const skillsCatalog = formatTeamSkillsCatalog(skillsDir);
+    if (skillsCatalog !== '') {
+      sections.push(`## Team Skills (cairn MCP)\n${skillsCatalog}`);
     }
     const built = buildOarAppendSystemPrompt(db, {
       teamId,
@@ -379,7 +410,8 @@ export class OarCoordinatorSupervisor {
       createCoordinatorLifecycleStore({ db: deps.db, streamsDir: deps.streamsDir });
     this.defaultRuntime = deps.defaultRuntime ?? 'pi';
     this.loadAppendSystemPrompt =
-      deps.loadAppendSystemPrompt ?? defaultAppendSystemPromptLoader(deps.db, deps.dataDir);
+      deps.loadAppendSystemPrompt ??
+      defaultAppendSystemPromptLoader(deps.db, deps.dataDir, deps.skillsDir);
   }
 
   hasSession(threadId: string): boolean {
@@ -633,10 +665,14 @@ export class OarCoordinatorSupervisor {
    * the cached prefix (eta#1259).
    */
   private freezeMemoryPrefix(threadId: string, teamId: string, projectId: string | null): void {
-    if (this.deps.dataDir === undefined) return;
+    if (this.deps.dataDir === undefined && this.deps.skillsDir === undefined) return;
     freezeSessionMemoryPrefix(
       threadId,
-      readMemoryPromptEntries(this.deps.dataDir, { teamId, projectId }),
+      readMemoryPromptEntries(this.deps.dataDir, {
+        teamId,
+        projectId,
+        ...(this.deps.skillsDir !== undefined ? { skillsDir: this.deps.skillsDir } : {}),
+      }),
       nowMs(),
       this.deps.db,
     );
@@ -645,10 +681,11 @@ export class OarCoordinatorSupervisor {
   private memoryTailForTurn(
     managed: ManagedThreadSession,
   ): { text: string; current: MemoryPromptEntry[] } | null {
-    if (this.deps.dataDir === undefined) return null;
+    if (this.deps.dataDir === undefined && this.deps.skillsDir === undefined) return null;
     const current = readMemoryPromptEntries(this.deps.dataDir, {
       teamId: managed.teamId,
       projectId: managed.projectId,
+      ...(this.deps.skillsDir !== undefined ? { skillsDir: this.deps.skillsDir } : {}),
     });
     const { tailEntries } = resolveSessionMemoryPrompt(
       managed.threadId,
