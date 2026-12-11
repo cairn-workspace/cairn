@@ -240,12 +240,12 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
 });
 
 describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus settlement', () => {
-  test('targetIsBusy probes live OAR worker sessions and fireSchedule refuses missing cwd', async () => {
+  test('targetIsBusy probes live OAR worker sessions and fireSchedule runs a project without localPath in scratch', async () => {
     const server = bootServer({ authToken: OWNER_TOKEN });
     const machineId = insertMachine(server, { name: 'm-sched' });
     const store = new OarStreamStore({ db: server.db, streamsDir: `${server.homeDir}/streams` });
 
-    // Project WITHOUT localPath (must fail cleanly instead of /tmp)
+    // Project WITHOUT localPath (runs in the runner's scratch folder)
     server.db
       .insert(project)
       .values({ id: 'proj-no-cwd', name: 'No CWD', teamId: server.team.id, localPath: null })
@@ -316,13 +316,14 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
     );
 
     await scheduler.tick();
-    const failedSched = server.db
+    const scratchSched = server.db
       .select()
       .from(schedule)
       .where(eq(schedule.id, 'sched-no-cwd'))
       .get();
-    expect(failedSched?.lastRunStatus).toBe('failed');
-    expect(failedSched?.lastRunError).toContain('no localPath');
+    // Placement now falls back to the runner's per-session scratch folder.
+    expect(scratchSched?.lastRunStatus).toBe('started');
+    expect(scratchSched?.lastRunError).toBeNull();
 
     // Now test targetIsBusy on a live OAR worker session: missedRunWindow=1 should NOT skip when targetIsBusy is true
     server.db
