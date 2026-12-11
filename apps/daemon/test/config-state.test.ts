@@ -78,15 +78,15 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     );
   });
 
-  test('env layer: server and apiKey honor env while home/workspacesDir/skillsDir/mcpConfig stay fixed to ~/.cairn defaults', () => {
-    const defaultHome = resolve(join(homedir(), BRAND.homeDirName));
+  test('env layer: server, apiKey, and CAIRN_HOME honor env while workspacesDir/skillsDir/mcpConfig stay derived from home/defaults', () => {
+    const envHome = resolve('/tmp/isolated-env-home');
     const cfg = loadDaemonConfig(
       {},
       {
         [ENV_VARS.server]: 'http://10.0.0.2:9999/',
         [ENV_VARS.apiKey]: 'cairn_key',
         [ENV_VARS.team]: 'team-1',
-        [ENV_VARS.home]: '/tmp/ignored-env-home',
+        [ENV_VARS.home]: envHome,
         [ENV_VARS.workspacesDir]: '/tmp/ignored-missing-parent/workspaces',
         [ENV_VARS.skillsDir]: '/tmp/ignored-skills',
         [ENV_VARS.mcpConfig]: '/tmp/ignored-mcp.json',
@@ -95,10 +95,20 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     expect(cfg.serverUrl).toBe('http://10.0.0.2:9999');
     expect(cfg.apiKey).toBe('cairn_key');
     expect(cfg.teamId).toBeUndefined();
-    expect(cfg.home).toBe(defaultHome);
-    expect(cfg.workspacesDir).toBe(resolve(join(defaultHome, 'workspaces')));
+    expect(cfg.home).toBe(envHome);
+    expect(cfg.workspacesDir).toBe(resolve(join(envHome, 'workspaces')));
     expect(cfg.skillsDir).toBe(resolve(join(homedir(), '.agents', 'skills')));
-    expect(cfg.mcpConfigPath).toBe(resolve(join(defaultHome, 'mcp.json')));
+    expect(cfg.mcpConfigPath).toBe(resolve(join(envHome, 'mcp.json')));
+    expect(statePaths(cfg.home).daemonLog).toBe(resolve(join(envHome, 'daemon.log')));
+  });
+
+  test('explicit home overrides CAIRN_HOME and blank CAIRN_HOME falls back to ~/.cairn', () => {
+    const defaultHome = resolve(join(homedir(), BRAND.homeDirName));
+    const explicitHome = tmp();
+    expect(
+      loadDaemonConfig({ home: explicitHome }, { [ENV_VARS.home]: '/tmp/ignored-env-home' }).home,
+    ).toBe(resolve(explicitHome));
+    expect(loadDaemonConfig({}, { [ENV_VARS.home]: '   ' }).home).toBe(defaultHome);
   });
 
   test('explicit args > env', () => {

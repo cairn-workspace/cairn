@@ -50,7 +50,10 @@ export function loadDaemonConfig(
   input: DaemonConfigInput = {},
   env: NodeJS.ProcessEnv = process.env,
 ): DaemonConfig {
-  const home = resolve(input.home ?? join(homedir(), BRAND.homeDirName));
+  const envHome = env[ENV_VARS.home]?.trim();
+  const home = resolve(
+    input.home ?? (envHome && envHome.length > 0 ? envHome : join(homedir(), BRAND.homeDirName)),
+  );
   const workspacesDir = resolve(input.workspacesDir ?? join(home, 'workspaces'));
   const explicit = input.workspacesDir !== undefined;
   if (explicit && !existsSync(dirname(workspacesDir))) {
