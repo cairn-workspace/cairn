@@ -69,7 +69,7 @@ export function readWaitingQuotaWait(db: Db, sessionId: string): QuotaWait | nul
     const q = parsed.quota;
     if (
       q === undefined ||
-      (q.kind !== 'quota' && q.kind !== 'rate_limit') ||
+      (q.kind !== 'quota' && q.kind !== 'capacity') ||
       typeof q.providerId !== 'string' ||
       typeof q.label !== 'string' ||
       typeof q.retryAfterMs !== 'number' ||
