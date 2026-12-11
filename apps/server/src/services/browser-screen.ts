@@ -17,7 +17,7 @@ import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
-import { computer, machine as machineTable } from '../db/schema.js';
+import { chief, computer, machine as machineTable } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { forwardedOrigin } from '../lib/forwarded-origin.js';
 import { nowMs } from '../lib/ids.js';
@@ -72,6 +72,25 @@ interface Channel {
   unbindDevice: () => void;
 }
 
+function ownsBrowserScope(
+  db: Pick<Db, 'select'>,
+  row: ComputerRow,
+  teamId: string,
+  userId: string,
+): boolean {
+  if (row.scopeKey === `browser:${userId}`) return true;
+  if (row.scopeKey === `chief:${chiefIdFormat(userId, teamId)}`) return true;
+  if (!row.scopeKey.startsWith('browser:')) return false;
+  const chiefId = row.scopeKey.slice('browser:'.length);
+  return (
+    db
+      .select({ id: chief.id })
+      .from(chief)
+      .where(and(eq(chief.id, chiefId), eq(chief.userId, userId), eq(chief.teamId, row.teamId)))
+      .get() !== undefined
+  );
+}
+
 function ownedBrowserComputer(
   db: Pick<Db, 'select'>,
   teamId: string,
@@ -83,12 +102,7 @@ function ownedBrowserComputer(
     .from(computer)
     .where(and(eq(computer.id, computerId), eq(computer.teamId, teamId)))
     .get();
-  if (
-    !row ||
-    (row.scopeKey !== `browser:${userId}` &&
-      row.scopeKey !== `chief:${chiefIdFormat(userId, teamId)}` &&
-      !row.scopeKey.startsWith('browser:'))
-  ) {
+  if (!row || !ownsBrowserScope(db, row, teamId, userId)) {
     throw new HttpError(404, 'browser not found');
   }
   return row;
