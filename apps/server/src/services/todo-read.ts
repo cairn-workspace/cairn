@@ -49,7 +49,11 @@ import {
   sectionOf,
 } from './owner-state.js';
 import type { VapidKeys } from './push.js';
-import { isQuotaOrRateLimitError, quotaResetsAtOf, quotaWaitForSession } from './quota-wait.js';
+import {
+  isQuotaOrRateLimitError,
+  quotaResetsAtOf,
+  readWaitingQuotaProbeAt,
+} from './quota-classifier.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 
 export type TodoRow = typeof todo.$inferSelect;
@@ -478,11 +482,9 @@ function waitingOnOf(deps: OarStatusDeps, row: TodoRow): TodoWaitingOn | undefin
   if (sessionRow.status === 'rate_limited') {
     const activity = oarSessionActivityOf(deps, sessionRow);
     const streamRetryAt = activity.wait?.kind === 'rate-limited' ? activity.wait.retryAt : null;
-    const wait =
-      streamRetryAt === null ? quotaWaitForSession({ db: deps.db }, sessionRow.id) : null;
     return {
       on: 'quota',
-      retryAt: streamRetryAt ?? wait?.probeAt ?? null,
+      retryAt: streamRetryAt ?? readWaitingQuotaProbeAt(deps.db, sessionRow.id),
     };
   }
   if (sessionRow.status === 'parked_offline') return machineWait();
