@@ -1,9 +1,20 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+
+const JITI_BABEL_FILE = 'jiti-babel.cjs';
+const BUILD_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+function jitiBabelSource(piCodingAgentDir) {
+  return join(
+    dirname(createRequire(join(piCodingAgentDir, 'package.json')).resolve('jiti/package.json')),
+    'dist',
+    'babel.cjs',
+  );
+}
 
 export async function buildPiRpcEntry(outfile) {
   const oarPkgDir = dirname(
@@ -24,11 +35,6 @@ export async function buildPiRpcEntry(outfile) {
       const piDistDir = `${realpathSync(join(piCodingAgentDir, 'dist'))}/`;
       const chunksDir = realpathSync(join(piCodingAgentDir, 'dist', 'bundle', 'chunks'));
       const jitiLoaderFile = readdirSync(chunksDir).find((f) => /^jiti-loader-.*\.js$/.test(f));
-      const jitiBabelPath = join(
-        dirname(createRequire(join(piCodingAgentDir, 'package.json')).resolve('jiti/package.json')),
-        'dist',
-        'babel.cjs',
-      );
       let patchedMeta = false;
       b.onLoad({ filter: /\.js$/ }, (args) => {
         const real = realpathSync(args.path);
@@ -44,7 +50,7 @@ export async function buildPiRpcEntry(outfile) {
           return {
             contents: source.replace(
               'createRequire(import.meta.url)("../dist/babel.cjs")',
-              `require(${JSON.stringify(jitiBabelPath)})`,
+              `createRequire(import.meta.url)(${JSON.stringify(`./${JITI_BABEL_FILE}`)})`,
             ),
             loader: 'js',
           };
@@ -87,6 +93,13 @@ export async function buildPiRpcEntry(outfile) {
     logLevel: 'info',
   });
 
+  // jiti's Babel transform loads at run time beside the bundle: a build-time absolute path points into the build
+  // folder, which a runner install or a release no longer has once that folder is gone.
+  copyFileSync(jitiBabelSource(piCodingAgentDir), join(dirname(outfile), JITI_BABEL_FILE));
+  const bundled = readFileSync(outfile, 'utf8');
+  if (bundled.includes(BUILD_ROOT)) {
+    throw new Error(`${outfile} embeds the build folder ${BUILD_ROOT}; ship the file beside the bundle instead`);
+  }
   execFileSync(process.execPath, ['--check', outfile], { stdio: 'inherit' });
   const bundledPiVersion = execFileSync(process.execPath, [outfile, '--version'], {
     encoding: 'utf8',
