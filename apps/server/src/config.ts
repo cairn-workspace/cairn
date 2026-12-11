@@ -354,7 +354,9 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     claimHoldMs: CLAIM_POLL_INTERVAL_MS,
     schedulerTickMs: 15_000,
     webDir: webDirEnv !== undefined && webDirEnv !== '' ? resolve(webDirEnv) : defaultWebDir(),
-    runnerPackagesDir: resolve(envStr('CAIRN_RUNNER_PACKAGES_DIR') ?? join(home, 'runner-packages')),
+    runnerPackagesDir: resolve(
+      envStr('CAIRN_RUNNER_PACKAGES_DIR') ?? join(home, 'runner-packages'),
+    ),
     githubAppTokenSocket,
     cloudflareAccess: envCloudflareAccess(),
     clerkAuth: envClerkAuth(explicitWebOrigin),

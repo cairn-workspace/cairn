@@ -76,8 +76,8 @@ import {
   markPresence,
   toMachineRecord,
 } from './services/machines.js';
-import { readServerVersionInfo } from './services/server-version.js';
 import { readRunnerPackages } from './services/runner-packages.js';
+import { readServerVersionInfo } from './services/server-version.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
 import { localeOfTeam } from './services/user-locale.js';
 import { acceptWorkspaceFile } from './services/workspace-file-read.js';
