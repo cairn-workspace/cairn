@@ -148,6 +148,7 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
       cwd: '/tmp/project',
       clientMessageId: 'route-pi-1',
     });
+    expect(dispatched.session.runtime).toBe('pi');
 
     const event = workerEvents(sent).at(-1);
     expect(event).toMatchObject({
