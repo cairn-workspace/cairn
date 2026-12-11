@@ -1,7 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { resolveBuildVersion } from './build-info-resolve.mjs';
@@ -104,7 +111,138 @@ await build({
   logLevel: 'info',
 });
 
-// A release has no workspace packages on disk, so no bundle may look one up at run time.
+// --- Ship runtime deps that a release has no node_modules for (only better-sqlite3 is carried). ---
+// Resolve from pi-coding-agent's install (the same package the RPC entry and bundled extensions come from).
+const oarPkgDir = dirname(
+  dirname(dirname(realpathSync(fileURLToPath(import.meta.resolve('@botiverse/oar/observe'))))),
+);
+const piCodingAgentDir = join(dirname(dirname(oarPkgDir)), '@earendil-works', 'pi-coding-agent');
+const piRequire = createRequire(join(piCodingAgentDir, 'package.json'));
+
+// quickjs-wasi wasm: the codemode worker loads it from disk at run time.
+copyFileSync(piRequire.resolve('quickjs-wasi/quickjs.wasm'), resolve(root, 'dist/quickjs.wasm'));
+
+// typebox: the codemode alias resolver needs real file paths. Ship the package beside dist/.
+const typeboxRoot = dirname(dirname(piRequire.resolve('typebox'))); // build/index.mjs -> build -> root
+mkdirSync(resolve(root, 'dist/node_modules/typebox'), { recursive: true });
+cpSync(join(typeboxRoot, 'build'), resolve(root, 'dist/node_modules/typebox/build'), {
+  recursive: true,
+});
+copyFileSync(
+  join(typeboxRoot, 'package.json'),
+  resolve(root, 'dist/node_modules/typebox/package.json'),
+);
+
+// Rewrite runtime bare-specifier resolves in the bundles so an isolated dist/ (no workspace node_modules) works.
+function rewriteReleaseResolves(file) {
+  const p = resolve(root, 'dist', file);
+  let code = readFileSync(p, 'utf8');
+  const before = code;
+  // quickjs-wasi wasm: any createRequire(...).resolve("quickjs-wasi/quickjs.wasm")
+  code = code.replace(
+    /\b(?:createRequire\w*|require\w*)\(import\.meta\.url\)\.resolve\(\s*["']quickjs-wasi\/quickjs\.wasm["']\s*\)/g,
+    'require("node:url").fileURLToPath(new URL("./quickjs.wasm", import.meta.url))',
+  );
+  // typebox (codemode alias resolver) -> shipped copy in dist/node_modules/typebox
+  code = code.replace(
+    /\b(?:require\w*|createRequire\w*\([^)]*\))\.resolve\(\s*["']typebox["']\s*\)/g,
+    'require("node:url").fileURLToPath(new URL("./node_modules/typebox/build/index.mjs", import.meta.url))',
+  );
+  code = code.replace(
+    /\b(?:require\w*|createRequire\w*\([^)]*\))\.resolve\(\s*["']typebox\/compile["']\s*\)/g,
+    'require("node:url").fileURLToPath(new URL("./node_modules/typebox/build/compile/index.mjs", import.meta.url))',
+  );
+  code = code.replace(
+    /\b(?:require\w*|createRequire\w*\([^)]*\))\.resolve\(\s*["']typebox\/value["']\s*\)/g,
+    'require("node:url").fileURLToPath(new URL("./node_modules/typebox/build/value/index.mjs", import.meta.url))',
+  );
+  // pi-coding-agent rpc entry + package: point at the sibling bundle / its package.json copy
+  // (oar's launch/version resolves these when no command is passed; our server always passes a command,
+  // but the release must not carry a broken bare resolve.)
+  // Replace import.meta.resolve("@earendil-works/pi-coding-agent/rpc-entry") with a sibling file URL string.
+  code = code.replaceAll(
+    'import.meta.resolve("@earendil-works/pi-coding-agent/rpc-entry")',
+    'new URL("./pi-rpc-entry.mjs", import.meta.url).href',
+  );
+  // Replace import.meta.resolve("@earendil-works/pi-coding-agent") (package root, used to read package.json)
+  // version.js does: new URL("../package.json", entry) so point entry at a fake dist/index.js inside a shipped folder.
+  code = code.replaceAll(
+    'import.meta.resolve("@earendil-works/pi-coding-agent")',
+    'new URL("./pi-coding-agent/dist/index.js", import.meta.url).href',
+  );
+  // cursor sdk: optional native companion; keep the try/catch behavior but drop the bare specifier.
+  code = code.replaceAll(
+    'import.meta.resolve(SDK_PACKAGE)',
+    'new URL("./cursor-sdk-missing/package.json", import.meta.url).href',
+  );
+  const cursorSdkTemplate =
+    'resolve(`' +
+    '$' +
+    '{SDK_PACKAGE}-$' +
+    '{process.platform}-$' +
+    '{process.arch}/package.json`)';
+  const cursorSdkTemplateFixed =
+    'resolve(`./cursor-sdk-$' + '{process.platform}-$' + '{process.arch}/package.json`)';
+  code = code.replaceAll(cursorSdkTemplate, cursorSdkTemplateFixed);
+  // also catch the literal form
+  code = code.replaceAll(
+    'resolve("@cursor/sdk-" + process.platform + "-" + process.arch + "/package.json")',
+    'resolve("./cursor-sdk-" + process.platform + "-" + process.arch + "/package.json")',
+  );
+  if (code !== before) writeFileSync(p, code);
+}
+
+// ship a minimal pi-coding-agent package.json beside dist for version lookup fallback
+// (version.js resolves the package entry then reads ../package.json relative to it)
+const piPkg = JSON.parse(readFileSync(join(piCodingAgentDir, 'package.json'), 'utf8'));
+mkdirSync(resolve(root, 'dist/pi-coding-agent/dist'), { recursive: true });
+writeFileSync(resolve(root, 'dist/pi-coding-agent/dist/index.js'), 'export {};\n');
+writeFileSync(
+  resolve(root, 'dist/pi-coding-agent/package.json'),
+  JSON.stringify({ name: piPkg.name, version: piPkg.version }),
+);
+
+for (const file of [
+  'index.mjs',
+  'pi-rpc-entry.mjs',
+  'cairn-oar-mcp-bridge.mjs',
+  'rehearse-migrations.mjs',
+]) {
+  rewriteReleaseResolves(file);
+}
+
+function runtimeBareSpecifiers(code) {
+  const hits = new Set();
+  const add = (spec) => {
+    if (
+      spec.startsWith('.') ||
+      spec.startsWith('/') ||
+      spec.startsWith('node:') ||
+      spec.startsWith('#')
+    )
+      return;
+    if (spec === 'better-sqlite3') return; // the only carried node_module
+    hits.add(spec);
+  };
+  for (const m of code.matchAll(
+    /\b(?:require\w*|createRequire\([^)]*\))\.resolve\(\s*["'`]([^"'`]+)["'`]\s*\)/g,
+  ))
+    add(m[1]);
+  for (const m of code.matchAll(/\bimport\.meta\.resolve\(\s*["'`]([^"'`]+)["'`]\s*\)/g)) add(m[1]);
+  if (
+    code.match(/resolve\(\s*["'`]@cursor\/sdk-["'`]\s*\+/) ||
+    code.match(/resolve\(\s*`@cursor\/sdk-/)
+  ) {
+    hits.add('@cursor/sdk-<platform>-<arch>/package.json');
+  }
+  for (const m of code.matchAll(
+    /\bimport\.meta\.resolve\(\s*["'`](@cursor\/sdk[^"'`]*)["'`]\s*\)/g,
+  ))
+    add(m[1]);
+  return [...hits].sort();
+}
+
+// A release ships only dist/ and node_modules/better-sqlite3, so no bundle may resolve a bare specifier the release does not carry.
 for (const file of [
   'index.mjs',
   'pi-rpc-entry.mjs',
@@ -112,9 +250,11 @@ for (const file of [
   'rehearse-migrations.mjs',
 ]) {
   const code = readFileSync(resolve(root, 'dist', file), 'utf8');
-  const lookup = code.match(/(?:\bresolve|\bimport|\brequire)\(\s*["'`]@cairn\/[^"'`]*["'`]/);
-  if (lookup !== null)
-    throw new Error(`dist/${file} looks up a workspace package at run time: ${lookup[0]}`);
+  const specs = runtimeBareSpecifiers(code);
+  if (specs.length > 0)
+    throw new Error(
+      `dist/${file} resolves bare specifiers the release does not carry: ${specs.join(', ')}`,
+    );
 }
 
 execFileSync(process.execPath, ['--check', resolve(root, 'dist/index.mjs')], { stdio: 'inherit' });
