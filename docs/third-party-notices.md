@@ -15,8 +15,8 @@ The shell tokenizer formerly in apps/daemon/src/computer/guard-shell-parse.ts, r
 was a TypeScript port of the parse
 function of shell-quote (https://github.com/ljharb/shell-quote), MIT License, Copyright (c) 2013 James Halliday.
 
-Every Cairn Runner downloads the agent-desktop 1.4.0 command-line tool
-(https://github.com/vercel-labs/agent-desktop), Apache License 2.0, as an unmodified release archive
-from its GitHub release page, verifies its pinned sha256 and installs it in the Runner's tools folder;
-the license ships beside the binary in the archive.
+Every Cairn Runner uses the cua-driver command-line and MCP tool
+(https://github.com/trycua/cua, `libs/cua-driver`), MIT License, as an unmodified release archive
+from its GitHub release page, verifies its pinned sha256 and installs it (`CuaDriver.app` on macOS
+or the Runner's tools folder on Linux); the license ships beside the binary in the archive.
 The repository has no NOTICE file.

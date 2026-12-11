@@ -1,33 +1,154 @@
-import { type ChildProcess, spawn } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, connect as netConnect, type Socket } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { promisify } from 'node:util';
 import type { ComputerScreenRequest, MachineDesktop } from '@cairn/shared';
+import {
+  DOWNLOAD_TIMEOUT_MS,
+  isMuslLinux,
+  MAX_DOWNLOAD_BYTES,
+  safeFetch,
+} from '../backend/managed-runtime.js';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
+import { ensurePrivateDir } from '../private-fs.js';
+import { toolInstallRoot } from '../runtime-homes.js';
+import { CuaDriverMcpClient } from './cua-driver-mcp.js';
+import { connectCuaRfbStream, type DesktopCaptureFrame } from './rfb-cua-stream.js';
+
+const execFileAsync = promisify(execFile);
 
 const VNC_BINARY = 'x11vnc';
+const CUA_BINARY_NAME = 'cua-driver';
 const READY_TIMEOUT_MS = 5_000;
 const READY_POLL_MS = 100;
+const MAC_PERMISSIONS_GRANTED_TTL_MS = 30_000;
+const MAC_PERMISSIONS_DENIED_TTL_MS = 5_000;
+/** How often a needs-permission macOS desktop re-reads TCC grants, read-only. */
+const MAC_PERMISSIONS_POLL_MS = 4_000;
+
+export const CUA_DRIVER_VERSION = '0.73.7';
+export const CUA_DRIVER_INSTALL_COMMAND = 'curl -fsSL https://cua.ai/driver/install.sh | bash';
+const CUA_RELEASE_BASE = `https://github.com/trycua/cua/releases/download/cua-driver-rs-v${CUA_DRIVER_VERSION}`;
+
+export const MACOS_ACCESSIBILITY_SETTINGS_URL =
+  'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
+export const MACOS_SCREEN_RECORDING_SETTINGS_URL =
+  'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture';
+
+const LSREGISTER_PATH =
+  '/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister';
+
+/**
+ * Shared library & X11 runtime dependencies required by `cua-driver` + RFB streaming on Debian/Ubuntu X11.
+ * Shared with `s113-linux-desktop-install`.
+ */
+export const CUA_DRIVER_LINUX_X11_APT_PACKAGES = [
+  'libxkbcommon0',
+  'libx11-6',
+  'libxi6',
+  'libxcb1',
+  'libxext6',
+  'libxau6',
+  'libxdmcp6',
+  'at-spi2-core',
+  'dbus-x11',
+  'x11vnc',
+] as const;
+
+export interface CuaReleaseAsset {
+  readonly version: string;
+  readonly url: string;
+  readonly sha256: string;
+  readonly isMacBundle?: boolean;
+}
+
+export const CUA_DRIVER_RELEASES: Readonly<Record<string, CuaReleaseAsset>> = {
+  'darwin-arm64': {
+    version: CUA_DRIVER_VERSION,
+    url: `${CUA_RELEASE_BASE}/cua-driver-rs-${CUA_DRIVER_VERSION}-darwin-universal.tar.gz`,
+    sha256: 'fddbfc2f633e6d9309bc75ef7fd4211368f4ca732cf0dcaccd5c4d5e49b0551c',
+    isMacBundle: true,
+  },
+  'darwin-x64': {
+    version: CUA_DRIVER_VERSION,
+    url: `${CUA_RELEASE_BASE}/cua-driver-rs-${CUA_DRIVER_VERSION}-darwin-universal.tar.gz`,
+    sha256: 'fddbfc2f633e6d9309bc75ef7fd4211368f4ca732cf0dcaccd5c4d5e49b0551c',
+    isMacBundle: true,
+  },
+  'linux-x64': {
+    version: CUA_DRIVER_VERSION,
+    url: `${CUA_RELEASE_BASE}/cua-driver-rs-${CUA_DRIVER_VERSION}-linux-x86_64-binary.tar.gz`,
+    sha256: 'dd1fe766084961b7b13117b87321d7fc501ace870eb2d50330ef94921ba1081e',
+  },
+  'linux-arm64': {
+    version: CUA_DRIVER_VERSION,
+    url: `${CUA_RELEASE_BASE}/cua-driver-rs-${CUA_DRIVER_VERSION}-linux-arm64-binary.tar.gz`,
+    sha256: '78fb9aa5808d9957a5d2fa1f6d65bd490ca1a724806760a71d38c51afd26d680',
+  },
+};
+
+export interface MacDesktopPermissions {
+  readonly accessibility: boolean;
+  readonly screenRecording: boolean;
+  readonly detail?: string;
+  readonly needsUpgrade?: boolean;
+}
 
 export interface DesktopStreamDeps {
   platform?: NodeJS.Platform;
+  arch?: string;
+  cairnHome?: string;
   env?: NodeJS.ProcessEnv;
   hasBinary?: (name: string) => boolean;
+  /** Explicit resolved cua-driver path (`null` forces absent in tests; `undefined` probes disk/PATH). */
+  cuaBinary?: string | null;
+  /** Pre-probed macOS TCC permission booleans for synchronous `probeDesktop` calls. */
+  macPermissions?: MacDesktopPermissions;
   freePort?: () => Promise<number>;
   spawnProcess?: (command: string, args: readonly string[]) => ChildProcess;
   openSocket?: (port: number) => Socket;
   sleep?: (ms: number) => Promise<void>;
+  mcpClient?: CuaDriverMcpClient;
+  captureDesktopFrame?: () => Promise<DesktopCaptureFrame>;
+  dispatchDesktopInput?: (tool: string, args: Record<string, unknown>) => Promise<void>;
+}
+
+function isExecutable(filePath: string): boolean {
+  if (filePath === '') return false;
+  try {
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findOnPath(name: string, env: NodeJS.ProcessEnv): string | null {
+  for (const dir of (env.PATH ?? '').split(delimiter)) {
+    if (dir === '') continue;
+    const candidate = join(dir, name);
+    if (isExecutable(candidate)) return candidate;
+  }
+  return null;
 }
 
 function onPath(name: string, env: NodeJS.ProcessEnv): boolean {
-  for (const dir of (env.PATH ?? '').split(delimiter)) {
-    if (dir === '') continue;
-    try {
-      accessSync(join(dir, name), constants.X_OK);
-      return true;
-    } catch {}
-  }
-  return false;
+  return findOnPath(name, env) !== null;
 }
 
 function displayOf(env: NodeJS.ProcessEnv): string | undefined {
@@ -35,15 +156,680 @@ function displayOf(env: NodeJS.ProcessEnv): string | undefined {
   return display !== undefined && display !== '' ? display : undefined;
 }
 
-/** What this runner can stream of its own desktop, with a typed reason when it cannot. */
+function hasLinuxDisplay(env: NodeJS.ProcessEnv): boolean {
+  return displayOf(env) !== undefined || (env.WAYLAND_DISPLAY ?? '') !== '';
+}
+
+export function resolveCuaDriverBinary(options: {
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly cairnHome?: string;
+  readonly hasBinary?: (name: string) => boolean;
+}): string | null {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const explicit = env.CUA_DRIVER_BINARY ?? env.CUA_DRIVER_PATH;
+  if (explicit !== undefined && explicit !== '') {
+    return isExecutable(explicit) ? explicit : null;
+  }
+
+  if (platform === 'darwin') {
+    const candidates = [
+      '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+      join(homedir(), 'Applications', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver'),
+    ];
+    for (const candidate of candidates) {
+      if (isExecutable(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  if (platform === 'linux') {
+    const home = homedir();
+    const candidates = [
+      ...(options.cairnHome !== undefined
+        ? [join(toolInstallRoot(options.cairnHome, 'cua-driver'), 'current', CUA_BINARY_NAME)]
+        : []),
+      join(home, '.cua-driver', 'packages', 'current', CUA_BINARY_NAME),
+      join(home, '.local', 'bin', CUA_BINARY_NAME),
+    ];
+    for (const candidate of candidates) {
+      if (isExecutable(candidate)) return candidate;
+    }
+    const onPathBin = findOnPath(CUA_BINARY_NAME, env);
+    if (onPathBin !== null) return onPathBin;
+    if (options.hasBinary?.(CUA_BINARY_NAME) === true) return CUA_BINARY_NAME;
+    return null;
+  }
+
+  return null;
+}
+
+export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.accessibility === 'boolean' && typeof rec.screen_recording === 'boolean') {
+    return {
+      accessibility: rec.accessibility,
+      screenRecording: rec.screen_recording,
+    };
+  }
+  if (rec.status === 'unknown' || rec.daemon_running === false) {
+    return {
+      accessibility: false,
+      screenRecording: false,
+      ...(typeof rec.reason === 'string' && rec.reason.trim() !== '' ? { detail: rec.reason } : {}),
+      needsUpgrade: true,
+    };
+  }
+  return null;
+}
+
+export function missingMacPermissionsDetail(perms: {
+  readonly accessibility: boolean;
+  readonly screenRecording: boolean;
+  readonly detail?: string;
+}): string {
+  if (perms.detail !== undefined && perms.detail.trim() !== '') return perms.detail;
+  const missing: string[] = [];
+  if (!perms.accessibility) missing.push('Accessibility');
+  if (!perms.screenRecording) missing.push('Screen Recording');
+  return `Missing macOS ${missing.join(' and ')} permission${missing.length > 1 ? 's' : ''} for CuaDriver.app`;
+}
+
+function probeMacPermissionsSync(binary: string): MacDesktopPermissions {
+  try {
+    const stdout = execFileSync(binary, ['permissions', 'status', '--json'], {
+      encoding: 'utf8',
+      timeout: 5_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return (
+      parseCuaPermissionsStatus(stdout) ?? {
+        accessibility: false,
+        screenRecording: false,
+        detail: 'Could not read CuaDriver.app permission status',
+      }
+    );
+  } catch {
+    return {
+      accessibility: false,
+      screenRecording: false,
+      detail: 'Could not read CuaDriver.app permission status',
+    };
+  }
+}
+
+export function cuaReleaseFor(
+  platform: NodeJS.Platform,
+  arch: string,
+  musl = platform === 'linux' && isMuslLinux(),
+): CuaReleaseAsset | null {
+  if (musl) return null;
+  return CUA_DRIVER_RELEASES[`${platform}-${arch}`] ?? null;
+}
+
+/** What this runner can serve and drive of its own desktop, with a typed reason when it cannot. */
 export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
   const platform = deps.platform ?? process.platform;
+  const arch = deps.arch ?? process.arch;
   const env = deps.env ?? process.env;
-  if (platform !== 'linux') return { ready: false, reason: 'unsupported-platform' };
-  if (displayOf(env) === undefined) return { ready: false, reason: 'no-display' };
+  if (platform !== 'linux' && platform !== 'darwin') {
+    return { ready: false, reason: 'unsupported-platform' };
+  }
+
+  const autoSupported = cuaReleaseFor(platform, arch, false) !== null;
+  const cuaBin =
+    deps.cuaBinary !== undefined
+      ? deps.cuaBinary
+      : resolveCuaDriverBinary({
+          platform,
+          env,
+          ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
+          ...(deps.hasBinary !== undefined ? { hasBinary: deps.hasBinary } : {}),
+        });
+
+  if (platform === 'darwin') {
+    if (cuaBin === null) {
+      return {
+        ready: false,
+        reason: 'not-installed',
+        detail: 'CuaDriver.app is not installed in /Applications',
+        install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND },
+      };
+    }
+    const perms = deps.macPermissions ?? probeMacPermissionsSync(cuaBin);
+    if (!perms.accessibility || !perms.screenRecording) {
+      return {
+        ready: false,
+        reason: 'needs-permission',
+        detail: missingMacPermissionsDetail(perms),
+        permissions: {
+          accessibility: perms.accessibility,
+          screenRecording: perms.screenRecording,
+        },
+        ...(perms.needsUpgrade === true
+          ? { install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND } }
+          : {}),
+      };
+    }
+    return {
+      ready: true,
+      permissions: { accessibility: true, screenRecording: true },
+    };
+  }
+
+  // Linux
+  if (!hasLinuxDisplay(env)) {
+    return { ready: false, reason: 'no-display' };
+  }
+  if (cuaBin === null) {
+    return {
+      ready: false,
+      reason: 'not-installed',
+      detail: 'cua-driver is not installed on this computer',
+      install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND },
+    };
+  }
   const has = deps.hasBinary ?? ((name: string) => onPath(name, env));
-  if (!has(VNC_BINARY)) return { ready: false, reason: 'no-vnc-server' };
+  const isWaylandOnly = displayOf(env) === undefined && (env.WAYLAND_DISPLAY ?? '') !== '';
+  if (!isWaylandOnly && !has(VNC_BINARY)) {
+    return {
+      ready: false,
+      reason: 'not-installed',
+      detail: 'x11vnc is not installed on this computer',
+      install: { auto: false, command: 'sudo apt-get install -y x11vnc' },
+    };
+  }
   return { ready: true };
+}
+
+export interface DesktopToolDriverResolution {
+  readonly binary: string | null;
+  readonly platform: NodeJS.Platform;
+  readonly env: NodeJS.ProcessEnv;
+  readonly embeddedSocket?: string;
+  readonly unavailableReason: string | null;
+}
+
+export interface DesktopControllerOptions {
+  readonly cairnHome: string;
+  readonly platform?: NodeJS.Platform;
+  readonly arch?: string;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly hasBinary?: (name: string) => boolean;
+  readonly cuaBinaryOverride?: string | null;
+  readonly releaseOverride?: CuaReleaseAsset | null;
+  readonly fetchImpl?: typeof fetch;
+  readonly readMacPermissions?: (binary: string) => Promise<MacDesktopPermissions>;
+  /** Interval for the read-only TCC grant watcher while macOS reports needs-permission. */
+  readonly permissionPollMs?: number;
+  readonly execCommand?: (
+    command: string,
+    args: readonly string[],
+  ) => Promise<{ stdout: string; stderr: string }>;
+  readonly onStateChange?: () => void;
+  readonly log?: (line: string) => void;
+}
+
+export interface DesktopController {
+  current(): MachineDesktop;
+  refresh(): Promise<MachineDesktop>;
+  resolveToolDriver(): DesktopToolDriverResolution;
+  install(): Promise<MachineDesktop>;
+  openPermissionSettings(permission?: 'accessibility' | 'screenRecording'): Promise<void>;
+  connectScreen(
+    request: Pick<ComputerScreenRequest, 'kind'> & { signal: AbortSignal },
+  ): Promise<ComputerScreenConnection>;
+  readonly mcpClient: CuaDriverMcpClient;
+  close(): Promise<void>;
+}
+
+function findExtractedFile(dir: string, targetName: string): string | null {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.name === targetName) return full;
+    if (entry.isDirectory() && !entry.name.endsWith('.app')) {
+      const nested = findExtractedFile(full, targetName);
+      if (nested !== null) return nested;
+    }
+  }
+  return null;
+}
+
+export function createDesktopController(options: DesktopControllerOptions): DesktopController {
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const env = options.env ?? process.env;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const mcpClient = new CuaDriverMcpClient();
+  const execCmd =
+    options.execCommand ??
+    (async (command: string, args: readonly string[]) => {
+      const res = await execFileAsync(command, [...args], {
+        timeout: 60_000,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      return { stdout: String(res.stdout), stderr: String(res.stderr) };
+    });
+
+  const defaultReadMacPermissions = async (binary: string): Promise<MacDesktopPermissions> => {
+    try {
+      const { stdout } = await execFileAsync(binary, ['permissions', 'status', '--json'], {
+        timeout: 8_000,
+        maxBuffer: 1024 * 1024,
+      });
+      return (
+        parseCuaPermissionsStatus(String(stdout)) ?? {
+          accessibility: false,
+          screenRecording: false,
+          detail: 'Could not read CuaDriver.app permission status',
+        }
+      );
+    } catch (error) {
+      return {
+        accessibility: false,
+        screenRecording: false,
+        detail:
+          error instanceof Error && error.message !== ''
+            ? error.message
+            : 'Could not read CuaDriver.app permission status',
+      };
+    }
+  };
+  const readMacPerms = options.readMacPermissions ?? defaultReadMacPermissions;
+
+  let installPhase: 'idle' | 'installing' | 'failed' = 'idle';
+  let installDetail: string | undefined;
+  let installingPromise: Promise<MachineDesktop> | null = null;
+  let cachedMacPerms: MacDesktopPermissions | undefined;
+  let macPermsCheckedAt = Number.NEGATIVE_INFINITY;
+  let macPermsInFlight: Promise<void> | null = null;
+  let permPollTimer: ReturnType<typeof setTimeout> | undefined;
+  let controllerClosed = false;
+
+  const resolveBinary = (): string | null =>
+    options.cuaBinaryOverride !== undefined
+      ? options.cuaBinaryOverride
+      : resolveCuaDriverBinary({
+          platform,
+          env,
+          cairnHome: options.cairnHome,
+          ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
+        });
+
+  const macPermsTtl = (): number =>
+    cachedMacPerms?.accessibility === true && cachedMacPerms.screenRecording === true
+      ? MAC_PERMISSIONS_GRANTED_TTL_MS
+      : MAC_PERMISSIONS_DENIED_TTL_MS;
+
+  const stopPermPoll = (): void => {
+    if (permPollTimer === undefined) return;
+    clearTimeout(permPollTimer);
+    permPollTimer = undefined;
+  };
+
+  const macPermsMissing = (): boolean => {
+    if (platform !== 'darwin' || resolveBinary() === null) return false;
+    const perms = cachedMacPerms;
+    return perms === undefined || !perms.accessibility || !perms.screenRecording;
+  };
+
+  /** Watches TCC grants while macOS reports needs-permission so a grant reaches the
+   * server without waiting for the next heartbeat. `permissions status --json` only
+   * reads the current state; it never asks the owner for access. */
+  function schedulePermPoll(): void {
+    if (controllerClosed || !macPermsMissing()) {
+      stopPermPoll();
+      return;
+    }
+    if (permPollTimer !== undefined) return;
+    permPollTimer = setTimeout(() => {
+      permPollTimer = undefined;
+      if (controllerClosed) return;
+      void refreshMacPerms(true).finally(schedulePermPoll);
+    }, options.permissionPollMs ?? MAC_PERMISSIONS_POLL_MS);
+    permPollTimer.unref?.();
+  }
+
+  const refreshMacPerms = async (force = false): Promise<void> => {
+    if (platform !== 'darwin') return;
+    const bin = resolveBinary();
+    if (bin === null) {
+      cachedMacPerms = undefined;
+      return;
+    }
+    if (!force && Date.now() - macPermsCheckedAt < macPermsTtl()) return;
+    if (macPermsInFlight !== null) {
+      await macPermsInFlight;
+      return;
+    }
+    macPermsCheckedAt = Date.now();
+    const p = readMacPerms(bin).then((perms) => {
+      const prev = cachedMacPerms;
+      cachedMacPerms = perms;
+      if (
+        prev !== undefined &&
+        (prev.accessibility !== perms.accessibility ||
+          prev.screenRecording !== perms.screenRecording)
+      ) {
+        options.onStateChange?.();
+      }
+    });
+    macPermsInFlight = p;
+    try {
+      await p;
+    } finally {
+      if (macPermsInFlight === p) macPermsInFlight = null;
+    }
+  };
+
+  const current = (): MachineDesktop => {
+    if (installPhase === 'installing') {
+      return { ready: false, reason: 'installing' };
+    }
+    if (installPhase === 'failed') {
+      const release =
+        options.releaseOverride !== undefined
+          ? options.releaseOverride
+          : cuaReleaseFor(platform, arch);
+      return {
+        ready: false,
+        reason: 'install-failed',
+        ...(installDetail !== undefined ? { detail: installDetail } : {}),
+        install: { auto: release !== null, command: CUA_DRIVER_INSTALL_COMMAND },
+      };
+    }
+    if (platform === 'darwin' && cachedMacPerms === undefined && resolveBinary() !== null) {
+      void refreshMacPerms(true);
+    }
+    schedulePermPoll();
+    return probeDesktop({
+      platform,
+      arch,
+      cairnHome: options.cairnHome,
+      env,
+      ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
+      cuaBinary: resolveBinary(),
+      ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
+    });
+  };
+
+  const refresh = async (): Promise<MachineDesktop> => {
+    await refreshMacPerms(false);
+    return current();
+  };
+
+  const resolveToolDriver = (): DesktopToolDriverResolution => {
+    if (installPhase === 'installing') {
+      return {
+        binary: null,
+        platform,
+        env,
+        unavailableReason: 'cua-driver is currently installing on this computer',
+      };
+    }
+    const bin = resolveBinary();
+    const embeddedSocket =
+      env.CUA_DRIVER_EMBEDDED === '1' && typeof env.CUA_DRIVER_SOCKET === 'string'
+        ? env.CUA_DRIVER_SOCKET
+        : undefined;
+    if (platform !== 'linux' && platform !== 'darwin') {
+      return {
+        binary: null,
+        platform,
+        env,
+        unavailableReason: `cua-driver is not supported on ${platform}`,
+      };
+    }
+    if (platform === 'linux' && !hasLinuxDisplay(env)) {
+      return {
+        binary: null,
+        platform,
+        env,
+        unavailableReason: 'this computer has no active display (no-display)',
+      };
+    }
+    if (bin === null) {
+      return {
+        binary: null,
+        platform,
+        env,
+        unavailableReason:
+          installPhase === 'failed' && installDetail !== undefined
+            ? `cua-driver install failed: ${installDetail}`
+            : 'cua-driver is not installed on this computer',
+      };
+    }
+    if (platform === 'darwin') {
+      const perms = cachedMacPerms ?? probeMacPermissionsSync(bin);
+      cachedMacPerms = perms;
+      if (!perms.accessibility || !perms.screenRecording) {
+        return {
+          binary: null,
+          platform,
+          env,
+          unavailableReason: missingMacPermissionsDetail(perms),
+        };
+      }
+    }
+    return {
+      binary: bin,
+      platform,
+      env,
+      ...(embeddedSocket !== undefined ? { embeddedSocket } : {}),
+      unavailableReason: null,
+    };
+  };
+
+  const runInstall = async (): Promise<MachineDesktop> => {
+    const release =
+      options.releaseOverride !== undefined
+        ? options.releaseOverride
+        : cuaReleaseFor(platform, arch);
+    if (release === null) {
+      installPhase = 'failed';
+      installDetail = `automatic cua-driver install is unavailable on ${platform}-${arch}`;
+      options.onStateChange?.();
+      return current();
+    }
+
+    installPhase = 'installing';
+    installDetail = undefined;
+    options.onStateChange?.();
+
+    const staging = mkdtempSync(join(tmpdir(), 'cairn-cua-install-'));
+    try {
+      const parsedUrl = new URL(release.url);
+      const allowLoopbackHttp =
+        parsedUrl.protocol === 'http:' &&
+        (parsedUrl.hostname === '127.0.0.1' || parsedUrl.hostname === 'localhost');
+      const downloaded = await safeFetch(fetchImpl, release.url, {
+        timeoutMs: DOWNLOAD_TIMEOUT_MS,
+        maxBytes: MAX_DOWNLOAD_BYTES,
+        allowLoopbackHttp,
+      });
+      if (!downloaded.ok) {
+        throw new Error(`cua-driver download failed (HTTP ${downloaded.status})`);
+      }
+      const actualSha = createHash('sha256').update(downloaded.bytes).digest('hex');
+      if (actualSha !== release.sha256) {
+        throw new Error(
+          `cua-driver archive checksum mismatch (expected ${release.sha256.slice(0, 12)}, got ${actualSha.slice(0, 12)})`,
+        );
+      }
+
+      const tarball = join(staging, 'cua-driver.tar.gz');
+      const unpacked = join(staging, 'unpacked');
+      writeFileSync(tarball, downloaded.bytes);
+      mkdirSync(unpacked, { recursive: true });
+      await execCmd('tar', ['-xzf', tarball, '-C', unpacked]);
+
+      await mcpClient.close();
+
+      if (platform === 'darwin') {
+        const srcApp = findExtractedFile(unpacked, 'CuaDriver.app');
+        if (srcApp === null) {
+          throw new Error('downloaded macOS archive does not contain CuaDriver.app');
+        }
+        await execCmd('codesign', ['--verify', '--deep', '--strict', srcApp]);
+        const oldBin = resolveBinary();
+        if (oldBin !== null) {
+          await execCmd(oldBin, ['stop']).catch(() => {});
+        }
+        let appDest = '/Applications/CuaDriver.app';
+        try {
+          accessSync('/Applications', constants.W_OK);
+        } catch {
+          const userApps = join(homedir(), 'Applications');
+          mkdirSync(userApps, { recursive: true });
+          appDest = join(userApps, 'CuaDriver.app');
+        }
+        const backup = `${appDest}.cairn-backup-${process.pid}`;
+        rmSync(backup, { recursive: true, force: true });
+        const hadExisting = existsSync(appDest);
+        if (hadExisting) renameSync(appDest, backup);
+        try {
+          await execCmd('ditto', [srcApp, appDest]);
+          await execCmd('codesign', ['--verify', '--deep', '--strict', appDest]);
+          if (isExecutable(LSREGISTER_PATH)) {
+            await execCmd(LSREGISTER_PATH, ['-f', appDest]).catch(() => {});
+          }
+          rmSync(backup, { recursive: true, force: true });
+        } catch (err) {
+          rmSync(appDest, { recursive: true, force: true });
+          if (hadExisting && existsSync(backup)) renameSync(backup, appDest);
+          throw err;
+        }
+      } else {
+        const srcBin = findExtractedFile(unpacked, CUA_BINARY_NAME);
+        if (srcBin === null) {
+          throw new Error('downloaded archive does not contain cua-driver binary');
+        }
+        const root = toolInstallRoot(options.cairnHome, 'cua-driver');
+        ensurePrivateDir(root);
+        const releasesDir = join(root, 'releases');
+        ensurePrivateDir(releasesDir);
+        const versionDir = join(releasesDir, `${release.version}-${platform}-${arch}`);
+        rmSync(versionDir, { recursive: true, force: true });
+        mkdirSync(versionDir, { recursive: true });
+        const destBin = join(versionDir, CUA_BINARY_NAME);
+        renameSync(srcBin, destBin);
+        chmodSync(destBin, 0o755);
+
+        const themeSrc = findExtractedFile(unpacked, 'cua-cursor-theme');
+        if (themeSrc !== null) {
+          const destTheme = join(versionDir, 'cua-cursor-theme');
+          renameSync(themeSrc, destTheme);
+          chmodSync(destTheme, 0o755);
+        }
+
+        const { stdout } = await execCmd(destBin, ['--version']);
+        if (!stdout.includes(release.version)) {
+          throw new Error(`cua-driver validation failed: ${stdout.trim().slice(0, 120)}`);
+        }
+
+        const currentLink = join(root, 'current');
+        const tmpLink = join(root, `.current-${process.pid}`);
+        rmSync(tmpLink, { recursive: true, force: true });
+        symlinkSync(versionDir, tmpLink);
+        try {
+          renameSync(tmpLink, currentLink);
+        } catch {
+          rmSync(currentLink, { recursive: true, force: true });
+          renameSync(tmpLink, currentLink);
+        }
+      }
+
+      installPhase = 'idle';
+      installDetail = undefined;
+      await refreshMacPerms(true);
+    } catch (error) {
+      installPhase = 'failed';
+      installDetail =
+        error instanceof Error && error.message !== ''
+          ? error.message.slice(0, 400)
+          : 'cua-driver installation failed';
+      options.log?.(`desktop cua-driver install failed: ${installDetail}`);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
+
+    options.onStateChange?.();
+    return current();
+  };
+
+  const install = (): Promise<MachineDesktop> => {
+    if (installingPromise !== null) return installingPromise;
+    const p = runInstall().finally(() => {
+      if (installingPromise === p) installingPromise = null;
+    });
+    installingPromise = p;
+    return p;
+  };
+
+  const openPermissionSettings = async (
+    permission?: 'accessibility' | 'screenRecording',
+  ): Promise<void> => {
+    if (platform !== 'darwin') return;
+    await refreshMacPerms(true);
+    let targetUrl: string;
+    if (permission === 'accessibility') {
+      targetUrl = MACOS_ACCESSIBILITY_SETTINGS_URL;
+    } else if (permission === 'screenRecording') {
+      targetUrl = MACOS_SCREEN_RECORDING_SETTINGS_URL;
+    } else if (cachedMacPerms?.accessibility === true && !cachedMacPerms.screenRecording) {
+      targetUrl = MACOS_SCREEN_RECORDING_SETTINGS_URL;
+    } else {
+      targetUrl = MACOS_ACCESSIBILITY_SETTINGS_URL;
+    }
+    // Never invoke raw `cua-driver serve` on macOS: open the exact System Settings Privacy pane.
+    await execCmd('/usr/bin/open', [targetUrl]);
+    for (const delay of [2_000, 6_000, 15_000]) {
+      const t = setTimeout(() => {
+        void refreshMacPerms(true);
+      }, delay);
+      t.unref?.();
+    }
+  };
+
+  const connectScreen = async (
+    request: Pick<ComputerScreenRequest, 'kind'> & { signal: AbortSignal },
+  ): Promise<ComputerScreenConnection> => {
+    await refreshMacPerms(false);
+    const bin = resolveBinary();
+    return connectDesktopScreen(request, {
+      platform,
+      arch,
+      cairnHome: options.cairnHome,
+      env,
+      ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
+      cuaBinary: bin,
+      ...(cachedMacPerms !== undefined ? { macPermissions: cachedMacPerms } : {}),
+      mcpClient,
+    });
+  };
+
+  return {
+    current,
+    refresh,
+    resolveToolDriver,
+    install,
+    openPermissionSettings,
+    connectScreen,
+    mcpClient,
+    close: async () => {
+      controllerClosed = true;
+      stopPermPoll();
+      await mcpClient.close();
+    },
+  };
 }
 
 async function ephemeralPort(): Promise<number> {
@@ -90,56 +876,109 @@ async function openWhenListening(
 }
 
 /**
- * Serves this runner's own desktop as raw RFB bytes for one channel. A `view` channel starts the
- * server read-only, so the daemon refuses input no matter what the viewer sends. The server
- * listens on loopback only and exits with the channel.
+ * Serves this runner's own desktop as raw RFB bytes for one channel.
+ * - Linux X11: starts `x11vnc` on loopback (`-viewonly` for `view` channels) and exits with the channel.
+ * - macOS (and Wayland fallback): speaks standard RFB 3.8 (`SecurityType = None`) backed by `cua-driver`
+ *   screen captures, strictly ignoring client pointer/key messages on `view` channels.
  */
 export async function connectDesktopScreen(
   request: Pick<ComputerScreenRequest, 'kind'> & { signal: AbortSignal },
   deps: DesktopStreamDeps = {},
 ): Promise<ComputerScreenConnection> {
+  const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
   const probe = probeDesktop(deps);
   if (!probe.ready) throw new Error(`the desktop is unavailable (${probe.reason})`);
   if (request.kind === 'terminal') throw new Error('the desktop has no terminal');
+
   const display = displayOf(env);
-  if (display === undefined) throw new Error('the desktop is unavailable (no-display)');
-  const run =
-    deps.spawnProcess ?? ((command, args) => spawn(command, [...args], { stdio: 'ignore' }));
-  // A sleeping display shows black; waking it is best effort and never blocks the stream.
-  run('xset', ['-display', display, 'dpms', 'force', 'on']).once('error', () => {});
-  const port = await (deps.freePort ?? ephemeralPort)();
-  const child = run(VNC_BINARY, [
-    '-display',
-    display,
-    '-localhost',
-    '-nopw',
-    '-noxdamage',
-    '-once',
-    '-rfbport',
-    String(port),
-    '-q',
-    ...(request.kind === 'view' ? ['-viewonly'] : []),
-  ]);
-  let socket: Socket;
-  try {
-    socket = await openWhenListening(
-      deps.openSocket ?? ((target) => netConnect(target, '127.0.0.1')),
-      port,
-      child,
-      request.signal,
-      deps.sleep ?? sleepMs,
-    );
-  } catch (error) {
-    child.kill();
-    throw error;
-  }
-  socket.once('close', () => child.kill());
-  return {
-    stream: socket,
-    close: () => {
-      socket.destroy();
+  if (platform === 'linux' && display !== undefined) {
+    const run =
+      deps.spawnProcess ?? ((command, args) => spawn(command, [...args], { stdio: 'ignore' }));
+    // A sleeping display shows black; waking it is best effort and never blocks the stream.
+    run('xset', ['-display', display, 'dpms', 'force', 'on']).once('error', () => {});
+    const port = await (deps.freePort ?? ephemeralPort)();
+    const child = run(VNC_BINARY, [
+      '-display',
+      display,
+      '-localhost',
+      '-nopw',
+      '-noxdamage',
+      '-once',
+      '-rfbport',
+      String(port),
+      '-q',
+      ...(request.kind === 'view' ? ['-viewonly'] : []),
+    ]);
+    let socket: Socket;
+    try {
+      socket = await openWhenListening(
+        deps.openSocket ?? ((target) => netConnect(target, '127.0.0.1')),
+        port,
+        child,
+        request.signal,
+        deps.sleep ?? sleepMs,
+      );
+    } catch (error) {
       child.kill();
+      throw error;
+    }
+    socket.once('close', () => child.kill());
+    return {
+      stream: socket,
+      close: () => {
+        socket.destroy();
+        child.kill();
+      },
+    };
+  }
+
+  const cuaBin =
+    deps.cuaBinary !== undefined
+      ? deps.cuaBinary
+      : resolveCuaDriverBinary({
+          platform,
+          env,
+          ...(deps.cairnHome !== undefined ? { cairnHome: deps.cairnHome } : {}),
+          ...(deps.hasBinary !== undefined ? { hasBinary: deps.hasBinary } : {}),
+        });
+  if (cuaBin === null) {
+    throw new Error('the desktop is unavailable (not-installed)');
+  }
+  const ownedClient = deps.mcpClient === undefined;
+  const client = deps.mcpClient ?? new CuaDriverMcpClient();
+  const launchSpec = {
+    binary: cuaBin,
+    platform,
+    env,
+    ...(env.CUA_DRIVER_EMBEDDED === '1' && typeof env.CUA_DRIVER_SOCKET === 'string'
+      ? { embeddedSocket: env.CUA_DRIVER_SOCKET }
+      : {}),
+  };
+  const captureFrame =
+    deps.captureDesktopFrame ??
+    (() => client.captureDesktopFrame(launchSpec, 1280, request.signal));
+  const dispatchInput =
+    deps.dispatchDesktopInput ??
+    (async (tool: string, args: Record<string, unknown>) => {
+      await client.callTool(launchSpec, tool, args, {
+        scopeKey: 'desktop:rfb-control',
+        signal: request.signal,
+        allowDesktopScope: true,
+      });
+    });
+
+  const conn = await connectCuaRfbStream({
+    kind: request.kind,
+    signal: request.signal,
+    captureFrame,
+    dispatchInput,
+  });
+  return {
+    stream: conn.stream,
+    close: async () => {
+      conn.close();
+      if (ownedClient) await client.close();
     },
   };
 }

@@ -602,10 +602,14 @@ function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
         const target = resolveMachineToolMachine(deps.db, deps.teamId, machineName);
         const chiefId =
           deps.user !== undefined ? chiefIdFormat(deps.user.id, deps.teamId) : undefined;
+        const isBrowser = tool.name.startsWith('browser_');
+        const scopePrefix = isBrowser ? 'browser' : 'desktop';
         const scopeKey =
-          chiefId !== undefined ? `browser:${chiefId}` : `browser:session-${deps.sessionId}`;
+          chiefId !== undefined
+            ? `${scopePrefix}:${chiefId}`
+            : `${scopePrefix}:session-${deps.sessionId}`;
         let endBrowserActivity: (() => void) | undefined;
-        if (tool.name.startsWith('browser_') && target !== undefined) {
+        if (isBrowser && target !== undefined) {
           if (deps.user !== undefined) {
             pinAgentBrowserComputer(deps.db, deps.teamId, chiefId ?? '', target.id);
           }

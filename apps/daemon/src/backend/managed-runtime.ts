@@ -108,7 +108,7 @@ export interface ManagedRuntimeChannel<
   readonly id:
     | ManagedUpdateRuntime
     | 'antigravity'
-    | 'agent-desktop'
+    | 'cua-driver'
     | 'agent-browser'
     | 'chrome-for-testing';
   readonly defaultArgs: readonly string[];

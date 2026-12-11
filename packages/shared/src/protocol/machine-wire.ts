@@ -626,6 +626,11 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     type: z.literal('runtime.check-updates'),
     runtime: managedUpdateRuntimeSchema.optional(),
   }),
+  z.object({ type: z.literal('machine.desktop.install') }),
+  z.object({
+    type: z.literal('machine.desktop.permission_settings'),
+    permission: z.enum(['accessibility', 'screenRecording']).optional(),
+  }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
 

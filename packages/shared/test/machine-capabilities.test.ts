@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentRecordSchema,
-  capabilityMissingLabels,
   machineCapabilitiesSchema,
   machineEnrollBodySchema,
   machineHardwareSchema,
   machinePresenceBodySchema,
   machineRecordSchema,
   machineStrain,
+  machineStreamEventSchema,
   osPlatformOf,
   parseReportedCapabilities,
   parseStoredCapabilities,
@@ -688,5 +688,119 @@ describe('machine strain reads CPU utilization and memory pressure, not the load
       expect(machineHardwareSchema.safeParse({ ...ownerMac, ...bad }).success).toBe(false);
     }
     expect(machineHardwareSchema.parse(ownerMac)).toEqual(ownerMac);
+  });
+});
+
+describe('machineDesktopSchema & desktop stream control frames (s112 shared contract)', () => {
+  const base = { mcpServers: [], skills: [] };
+
+  it('accepts ready, all 6 unavailable reasons, permissions, detail, and install metadata', () => {
+    expect(parseReportedCapabilities({ ...base, desktop: { ready: true } })?.desktop).toEqual({
+      ready: true,
+    });
+    for (const reason of [
+      'unsupported-platform',
+      'no-display',
+      'not-installed',
+      'installing',
+      'install-failed',
+      'needs-permission',
+    ] as const) {
+      expect(
+        parseReportedCapabilities({
+          ...base,
+          desktop: { ready: false, reason, detail: `detail-${reason}` },
+        })?.desktop,
+      ).toEqual({ ready: false, reason, detail: `detail-${reason}` });
+    }
+
+    const macNeedsPerm = {
+      ready: false,
+      reason: 'needs-permission' as const,
+      detail: 'Missing macOS Screen Recording permission for CuaDriver.app',
+      permissions: { accessibility: true, screenRecording: false },
+      install: { auto: true, command: 'cua-driver update --apply' },
+    };
+    expect(parseReportedCapabilities({ ...base, desktop: macNeedsPerm })?.desktop).toEqual(
+      macNeedsPerm,
+    );
+  });
+
+  it('preprocesses legacy protocol-6 reason no-vnc-server to not-installed during rolling deploy', () => {
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: { ready: false, reason: 'no-vnc-server' },
+      })?.desktop,
+    ).toEqual({
+      ready: false,
+      reason: 'not-installed',
+    });
+    expect(
+      machineCapabilitiesSchema.parse({
+        ...base,
+        desktop: { ready: false, reason: 'no-vnc-server' },
+      }).desktop,
+    ).toEqual({
+      ready: false,
+      reason: 'not-installed',
+    });
+    expect(
+      machinePresenceBodySchema.safeParse({
+        capabilities: {
+          ...base,
+          desktop: { ready: false, reason: 'no-vnc-server' },
+        },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects unknown fields on strict desktop, permissions, and install objects', () => {
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: { ready: true, unexpected: 1 },
+      }),
+    ).toEqual(base);
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: {
+          ready: false,
+          reason: 'needs-permission',
+          permissions: { accessibility: true, screenRecording: false, extra: true },
+        },
+      }),
+    ).toEqual(base);
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: {
+          ready: false,
+          reason: 'not-installed',
+          install: { auto: true, extra: 'no' },
+        },
+      }),
+    ).toEqual(base);
+  });
+
+  it('parses machine.desktop.install and machine.desktop.permission_settings stream events', () => {
+    expect(machineStreamEventSchema.parse({ type: 'machine.desktop.install' })).toEqual({
+      type: 'machine.desktop.install',
+    });
+    expect(machineStreamEventSchema.parse({ type: 'machine.desktop.permission_settings' })).toEqual(
+      {
+        type: 'machine.desktop.permission_settings',
+      },
+    );
+    expect(
+      machineStreamEventSchema.parse({
+        type: 'machine.desktop.permission_settings',
+        permission: 'screenRecording',
+      }),
+    ).toEqual({
+      type: 'machine.desktop.permission_settings',
+      permission: 'screenRecording',
+    });
   });
 });

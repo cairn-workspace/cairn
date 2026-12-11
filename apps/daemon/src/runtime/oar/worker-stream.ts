@@ -370,6 +370,12 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
   ) => void | Promise<void>;
+  readonly onDesktopInstall?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.install' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopPermissionSettings?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
+  ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   /** Receives normalized computer calls; malformed calls are reported through `onError`. */
@@ -443,6 +449,12 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'runtime.check-updates':
         runAsync(() => options.onRuntimeCheckUpdates?.(event));
+        return;
+      case 'machine.desktop.install':
+        runAsync(() => options.onDesktopInstall?.(event));
+        return;
+      case 'machine.desktop.permission_settings':
+        runAsync(() => options.onDesktopPermissionSettings?.(event));
         return;
       case 'oar.worker':
         options.dispatcher.enqueue(event);
@@ -524,6 +536,12 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopInstall?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.install' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopPermissionSettings?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
   ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -656,6 +674,12 @@ export function startOarWorkerMachineStream(
     ...(options.onRuntimeUpdate !== undefined ? { onRuntimeUpdate: options.onRuntimeUpdate } : {}),
     ...(options.onRuntimeCheckUpdates !== undefined
       ? { onRuntimeCheckUpdates: options.onRuntimeCheckUpdates }
+      : {}),
+    ...(options.onDesktopInstall !== undefined
+      ? { onDesktopInstall: options.onDesktopInstall }
+      : {}),
+    ...(options.onDesktopPermissionSettings !== undefined
+      ? { onDesktopPermissionSettings: options.onDesktopPermissionSettings }
       : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
     onShutdown: () => {

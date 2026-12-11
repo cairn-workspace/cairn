@@ -119,7 +119,7 @@ export const COMPUTER_DESKTOP_TOOLS: readonly RemoteToolDef[] = [
               direction: str('up, down, left or right, for scroll.'),
               amount: { type: 'integer', description: 'Scroll steps, default 3.' },
               text: str('Text for type.'),
-              key: str('xdotool key for key, for example Return, ctrl+l or ctrl+shift+t.'),
+              key: str('Key or chord for key, for example Return, ctrl+l or ctrl+shift+t.'),
               ms: { type: 'integer', description: 'Milliseconds for wait, at most 10000.' },
             },
             ['kind'],

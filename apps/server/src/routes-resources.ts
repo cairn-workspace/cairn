@@ -513,6 +513,53 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.body(null, 204);
     })
 
+    .post('/api/machines/:id/desktop/install', (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      if (!ctx.machineHub.sendToMachine(row.id, { type: 'machine.desktop.install' })) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      const nextCaps = {
+        ...(row.capabilities ?? { mcpServers: [], skills: [] }),
+        desktop: { ready: false, reason: 'installing' as const },
+      };
+      ctx.db.update(machine).set({ capabilities: nextCaps }).where(eq(machine.id, row.id)).run();
+      ctx.hub.publish(row.teamId, () => ({
+        type: 'machine_presence',
+        machineId: row.id,
+        online: row.online,
+      }));
+      return c.json({ ok: true as const }, 202);
+    })
+
+    .post('/api/machines/:id/desktop/permission-settings', async (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      const rawBody = await c.req.json().catch(() => ({}));
+      const parsed = z
+        .object({
+          permission: z.enum(['accessibility', 'screenRecording']).optional(),
+        })
+        .safeParse(rawBody ?? {});
+      if (!parsed.success) throw new HttpError(400, 'invalid permission-settings body');
+      const sent = ctx.machineHub.sendToMachine(row.id, {
+        type: 'machine.desktop.permission_settings',
+        ...(parsed.data.permission !== undefined ? { permission: parsed.data.permission } : {}),
+      });
+      if (!sent) throw new HttpError(409, 'machine is offline');
+      return c.json({ ok: true as const }, 202);
+    })
+
     .get('/api/capabilities', async (c) => {
       return c.json(
         capabilitiesResponseSchema.parse({

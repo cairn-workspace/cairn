@@ -40,6 +40,7 @@ import {
   loadDaemonConfig,
   WorkspacesDirError,
 } from './config.js';
+import { createDesktopController } from './desktop/desktop-stream.js';
 import { realDoctorEnv, runDoctorCommand } from './doctor.js';
 import { createDaemonLogger, type DaemonLogger } from './log.js';
 import { RunnerAccess } from './machine-credential.js';
@@ -613,12 +614,24 @@ export function foregroundRunnerOptions(
   let resumeClaimsImpl = () => {};
   let exitForSwapImpl = (_code: number) => {};
   let onStateChangeImpl = () => {};
+  let onDesktopChangeImpl = () => {};
+  const desktop = createDesktopController({
+    cairnHome: input.paths.home,
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    log: (line) => input.logger.machine(line),
+    onStateChange: () => {
+      onStateChangeImpl();
+      onDesktopChangeImpl();
+    },
+  });
   const machineTools = createMachineToolService({
     serverUrl: input.config.serverUrl,
     profilesRoot: join(input.paths.home, 'browser-profiles'),
     cairnHome: input.paths.home,
     log: (line) => input.logger.machine(line),
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    resolveDesktop: () => desktop.resolveToolDriver(),
+    mcpClient: desktop.mcpClient,
     ...input.machineToolsOptions,
   });
   const managed = input.managedByDesktop === true;
@@ -663,6 +676,10 @@ export function foregroundRunnerOptions(
       input.probeCapabilities ??
       createOarPresenceCapabilitiesCollector({ signal: input.signal, acp: acpRuntime }),
     machineTools,
+    desktop,
+    bindDesktopStateChange(onChange) {
+      onDesktopChangeImpl = onChange;
+    },
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
@@ -673,10 +690,7 @@ export function foregroundRunnerOptions(
         machineOarWorkerCredentialResponseSchema.parse(
           await credentialTransport.post('/api/machine/oar/credential', request),
         ),
-      createTools: (async (
-        worker: { cwd: string; sessionId: string; runEpoch: number },
-        live: { runEpoch: () => number; isClosed: () => boolean; onSessionClosed: () => void },
-      ) => {
+      createTools: async (worker, live) => {
         let connectorTools: WorkerConnectorToolDescriptor[] = [];
         try {
           const listed = await credentialTransport.post<{
@@ -704,7 +718,7 @@ export function foregroundRunnerOptions(
           machineTools,
           { connectorTools },
         );
-      }) as any,
+      },
     }),
   };
 }

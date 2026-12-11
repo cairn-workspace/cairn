@@ -4268,6 +4268,39 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       ],
       "type": "object",
     },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "machine.desktop.install",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "permission": {
+          "enum": [
+            "accessibility",
+            "screenRecording",
+          ],
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.desktop.permission_settings",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
   ],
 }
 `;
@@ -12938,6 +12971,31 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
+    "note": "whether target host is empty enough to receive a migration",
+    "path": "/api/server/host-migration/status",
+  },
+  {
+    "method": "POST",
+    "note": "export local host data bundle for move-to-another-host",
+    "path": "/api/server/host-migration/export",
+  },
+  {
+    "method": "POST",
+    "note": "import a host migration bundle into an empty target host",
+    "path": "/api/server/host-migration/import",
+  },
+  {
+    "method": "POST",
+    "note": "orchestrate export+import+runner enrollment from source to target host",
+    "path": "/api/server/host-migration/move",
+  },
+  {
+    "method": "DELETE",
+    "note": "delete retained local host data after confirmed move",
+    "path": "/api/server/host-migration/local-data",
+  },
+  {
+    "method": "GET",
     "note": "presets[] 38 项原样（r3 §2）",
     "path": "/api/teams/{id}/providers",
   },
@@ -14669,14 +14727,51 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
             "desktop": {
               "additionalProperties": false,
               "properties": {
+                "detail": {
+                  "type": "string",
+                },
+                "install": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "auto": {
+                      "type": "boolean",
+                    },
+                    "command": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "auto",
+                  ],
+                  "type": "object",
+                },
+                "permissions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accessibility": {
+                      "type": "boolean",
+                    },
+                    "screenRecording": {
+                      "type": "boolean",
+                    },
+                  },
+                  "required": [
+                    "accessibility",
+                    "screenRecording",
+                  ],
+                  "type": "object",
+                },
                 "ready": {
                   "type": "boolean",
                 },
                 "reason": {
                   "enum": [
-                    "no-display",
-                    "no-vnc-server",
                     "unsupported-platform",
+                    "no-display",
+                    "not-installed",
+                    "installing",
+                    "install-failed",
+                    "needs-permission",
                   ],
                   "type": "string",
                 },
@@ -15187,7 +15282,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 ],
                 "type": "object",
               },
-              "maxItems": 32,
+              "maxItems": 64,
               "type": "array",
             },
             "mcpConnectors": {

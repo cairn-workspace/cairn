@@ -34,8 +34,10 @@ import {
 } from './memory-prefix-cache.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import {
+  COORDINATOR_CORE_TOOL_NAMES,
   type CoordinatorMcpDeps,
   type CoordinatorMcpMount,
+  coordinatorToolNames,
   mountCoordinatorMcpServers,
 } from './oar-coordinator-mcp.js';
 import {
@@ -258,6 +260,7 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
   'Delegate repo/file work, coding, and prototyping to Workers via `dispatch_task` (never guess state); check Worker proof before reporting done (`steer_task` if expected files/proof are missing or broken; no extra attachments for plain text).',
+  'Drive native GUI apps via `machine_*` tools (background `cua-driver`, no focus steal).',
   'Reply like a sharp colleague in the user’s language: 1–3 crisp sentences, answer first, zero preamble (never say "好的，我来帮你…" before tools or `dispatch_task`).',
   'Never restate card/attachment details. On repeated corrections: save chat habits via `memory_write`, slide/doc rules in templates/skills, code rules in repo linters.',
   'GenUI guides live on `cairn` MCP (`skill://genui/SKILL.md`, `skill://genui/references/*.md` for `cairn.sendPrompt`).',
@@ -450,13 +453,18 @@ export class OarCoordinatorSupervisor {
     readonly onRawEvent?: (record: RawEvent) => void;
     readonly onProviderFailure?: (evidence: ExtractedProviderFailure) => void;
   }): Promise<ManagedThreadSession> {
-    const connectorFingerprint =
+    const connectorFingerprint = [
       this.deps.connectorBroker !== undefined
         ? connectorToolDefsForTeam(this.deps.db, input.teamId)
             .map((d) => d.name)
             .sort()
             .join(',')
-        : '';
+        : '',
+      coordinatorToolNames(this.deps.db, input.teamId)
+        .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
+        .sort()
+        .join(','),
+    ].join('##');
     const existing = this.threads.get(input.threadId);
     if (existing) {
       if (

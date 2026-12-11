@@ -264,17 +264,38 @@ export const machineWorkspaceDiskSchema = z.object({
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
 
 export const DESKTOP_UNAVAILABLE_REASONS = [
-  'no-display',
-  'no-vnc-server',
   'unsupported-platform',
+  'no-display',
+  'not-installed',
+  'installing',
+  'install-failed',
+  'needs-permission',
 ] as const;
-export const desktopUnavailableReasonSchema = z.enum(DESKTOP_UNAVAILABLE_REASONS);
+export const desktopUnavailableReasonSchema = z.preprocess(
+  (v) => (v === 'no-vnc-server' ? 'not-installed' : v),
+  z.enum(DESKTOP_UNAVAILABLE_REASONS),
+);
 export type DesktopUnavailableReason = z.infer<typeof desktopUnavailableReasonSchema>;
+
+export const machineDesktopPermissionsSchema = z.strictObject({
+  accessibility: z.boolean(),
+  screenRecording: z.boolean(),
+});
+export type MachineDesktopPermissions = z.infer<typeof machineDesktopPermissionsSchema>;
+
+export const machineDesktopInstallSchema = z.strictObject({
+  auto: z.boolean(),
+  command: z.string().optional(),
+});
+export type MachineDesktopInstall = z.infer<typeof machineDesktopInstallSchema>;
 
 /** Whether this runner can serve its own desktop; `reason` says why not when `ready` is false. */
 export const machineDesktopSchema = z.strictObject({
   ready: z.boolean(),
   reason: desktopUnavailableReasonSchema.optional(),
+  detail: z.string().optional(),
+  permissions: machineDesktopPermissionsSchema.optional(),
+  install: machineDesktopInstallSchema.optional(),
 });
 export type MachineDesktop = z.infer<typeof machineDesktopSchema>;
 
@@ -320,7 +341,7 @@ export const machineCapabilitiesSchema = z.object({
   mcpConnectors: z.literal(true).optional(),
   claimGeneration: z.literal(true).optional(),
   coordinatorWorkspace: z.literal(true).optional(),
-  machineTools: z.array(machineToolSchema).max(32).optional(),
+  machineTools: z.array(machineToolSchema).max(64).optional(),
   desktop: machineDesktopSchema.optional(),
   runnerProtocolVersion: z.number().int().nonnegative().max(1_000_000).optional(),
   runnerReleaseVersion: z.string().min(1).max(64).optional(),

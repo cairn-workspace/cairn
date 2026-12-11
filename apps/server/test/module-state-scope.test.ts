@@ -19,7 +19,6 @@ const ALLOWED: Record<string, string> = {
     'thread sessions this process opened, closed at shutdown',
   'apps/daemon/src/browser/agent-browser.ts:sessionSecrets':
     'TTL-bounded secret redaction buffers for active headless thread sessions in this daemon process',
-  'apps/daemon/src/host-permissions.ts:SETTLED': 'constant lookup table',
   'apps/server/src/db/agent-layer-upgrade.ts:REVIEWER_PERSONAS': 'constant lookup table',
   'apps/server/src/lib/forwarded-origin.ts:FORWARDED_PROTOCOLS': 'constant lookup table',
   'apps/server/src/lib/github-oauth-base.ts:LOOPBACK_HOSTS': 'constant lookup table',
@@ -64,6 +63,10 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar-worker-dispatch.ts:lastRunnerBootId':
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
   'apps/server/src/services/oar-worker-dispatch.ts:LIVE_STATUSES_FOR_RECONCILE':
+    'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:LIVE_OAR_INPUT_STATUSES':
+    'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:SETTLED_OAR_FOLLOWUP_STATUSES':
     'constant lookup table',
   'apps/server/src/services/oar-worker-dispatch.ts:WAITING_HOLD': 'constant lookup table',
   'apps/server/src/services/oar-worker-dispatch.ts:pendingOarInputs':

@@ -24,6 +24,12 @@ import {
   runAgentBrowserTool,
 } from '../browser/agent-browser.js';
 import { agentBrowserScopeOfScreen } from '../browser/agent-browser-stream.js';
+import {
+  CuaDriverMcpClient,
+  isCuaDriverToolName,
+  listCuaDriverMachineTools,
+} from '../desktop/cua-driver-mcp.js';
+import { probeDesktop, resolveCuaDriverBinary } from '../desktop/desktop-stream.js';
 
 const MACHINE_BROWSER_TOOLS = ['browser_navigate', 'browser_snapshot', 'browser_act'] as const;
 const MACHINE_TOOL_TIMEOUT_MS = 120_000;
@@ -43,6 +49,14 @@ const DESCRIPTIONS: Record<BrowserToolName, string> = {
 
 export interface MachineToolResolution {
   readonly install: AgentBrowserInstall | null;
+  readonly unavailableReason: string | null;
+}
+
+export interface MachineDesktopToolResolution {
+  readonly binary: string | null;
+  readonly platform: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly embeddedSocket?: string;
   readonly unavailableReason: string | null;
 }
 
@@ -72,6 +86,7 @@ export interface MachineToolService {
   setOwnerControlProbe(probe: () => boolean): void;
   startProvisioning?(options?: MachineToolProvisionStartOptions): void;
   retryProvisioning?(): void;
+  close?(): Promise<void>;
 }
 
 export interface MachineToolServiceOptions {
@@ -79,6 +94,8 @@ export interface MachineToolServiceOptions {
   readonly profilesRoot: string;
   readonly cairnHome?: string;
   readonly resolveInstall?: () => MachineToolResolution;
+  readonly resolveDesktop?: () => MachineDesktopToolResolution;
+  readonly mcpClient?: CuaDriverMcpClient;
   readonly run?: (
     name: BrowserToolName,
     args: Record<string, unknown>,
@@ -450,6 +467,48 @@ function createDefaultInstallController(
   };
 }
 
+function defaultResolveDesktop(cairnHome?: string): () => MachineDesktopToolResolution {
+  return () => {
+    const platform = process.platform;
+    const env = process.env;
+    const bin = resolveCuaDriverBinary({
+      platform,
+      env,
+      ...(cairnHome !== undefined ? { cairnHome } : {}),
+    });
+    const desktop = probeDesktop({
+      platform,
+      env,
+      ...(cairnHome !== undefined ? { cairnHome } : {}),
+      cuaBinary: bin,
+    });
+    if (
+      bin !== null &&
+      (desktop.ready || (platform === 'linux' && desktop.reason !== 'no-display'))
+    ) {
+      return {
+        binary: bin,
+        platform,
+        env,
+        ...(env.CUA_DRIVER_EMBEDDED === '1' && typeof env.CUA_DRIVER_SOCKET === 'string'
+          ? { embeddedSocket: env.CUA_DRIVER_SOCKET }
+          : {}),
+        unavailableReason: null,
+      };
+    }
+    return {
+      binary: null,
+      platform,
+      env,
+      unavailableReason:
+        desktop.detail ??
+        (desktop.reason !== undefined
+          ? `desktop driver unavailable (${desktop.reason})`
+          : 'cua-driver is not ready on this computer'),
+    };
+  };
+}
+
 function outcomeMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   return String(redactSecrets(raw).value).slice(0, 4000) || 'machine tool failed';
@@ -465,12 +524,15 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
     controller = defaultController;
     resolveInstall = () => defaultController.resolve();
   }
+  const resolveDesktop = options.resolveDesktop ?? defaultResolveDesktop(options.cairnHome);
   const run = options.run ?? runAgentBrowserTool;
+  const ownedMcp = options.mcpClient === undefined;
+  const mcpClient = options.mcpClient ?? new CuaDriverMcpClient();
   let ownerControlProbe: () => boolean = () => false;
 
   const list = (): MachineTool[] => {
     const resolution = resolveInstall();
-    return MACHINE_BROWSER_TOOLS.map((name) => ({
+    const browserTools: MachineTool[] = MACHINE_BROWSER_TOOLS.map((name) => ({
       name,
       description: DESCRIPTIONS[name],
       inputSchema: toolInputSchema(name),
@@ -479,6 +541,12 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
         ? { unavailableReason: resolution.unavailableReason }
         : {}),
     }));
+    const desktopRes = resolveDesktop();
+    const cuaTools = listCuaDriverMachineTools({
+      ready: desktopRes.binary !== null,
+      unavailableReason: desktopRes.unavailableReason,
+    });
+    return [...browserTools, ...cuaTools];
   };
 
   const call = async (
@@ -486,16 +554,48 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
     args: Record<string, unknown>,
     ctx: { scopeKey: string; signal: AbortSignal },
   ): Promise<MachineToolOutcome> => {
-    if (!MACHINE_BROWSER_TOOLS.includes(name as BrowserToolName)) {
+    const isBrowser = MACHINE_BROWSER_TOOLS.includes(name as BrowserToolName);
+    const isCua = !isBrowser && isCuaDriverToolName(name);
+    if (!isBrowser && !isCua) {
       return { ok: false, reason: 'tool_failed', message: 'unknown tool' };
     }
-    const resolution = resolveInstall();
-    if (resolution.install === null) {
-      controller?.retryNow(true);
+    if (isBrowser) {
+      const resolution = resolveInstall();
+      if (resolution.install === null) {
+        controller?.retryNow(true);
+        return {
+          ok: false,
+          reason: 'tool_not_ready',
+          message: resolution.unavailableReason ?? 'machine tool is not ready',
+        };
+      }
+      if (ownerControlProbe()) {
+        return {
+          ok: false,
+          reason: 'owner_holds_control',
+          message: AGENT_BROWSER_OWNER_CONTROL_REFUSED,
+        };
+      }
+      try {
+        const result = await run(name as BrowserToolName, args, {
+          install: resolution.install,
+          signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(MACHINE_TOOL_TIMEOUT_MS)]),
+          deadlineAt: Date.now() + MACHINE_TOOL_TIMEOUT_MS,
+          session: agentBrowserScopeOfScreen(ctx.scopeKey),
+          cairnOrigins: [options.serverUrl],
+        });
+        return { ok: true, text: result.text };
+      } catch (error) {
+        return { ok: false, reason: 'tool_failed', message: outcomeMessage(error) };
+      }
+    }
+
+    const desktopRes = resolveDesktop();
+    if (desktopRes.binary === null) {
       return {
         ok: false,
         reason: 'tool_not_ready',
-        message: resolution.unavailableReason ?? 'machine tool is not ready',
+        message: desktopRes.unavailableReason ?? 'cua-driver is not ready on this computer',
       };
     }
     if (ownerControlProbe()) {
@@ -506,14 +606,23 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
       };
     }
     try {
-      const result = await run(name as BrowserToolName, args, {
-        install: resolution.install,
-        signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(MACHINE_TOOL_TIMEOUT_MS)]),
-        deadlineAt: Date.now() + MACHINE_TOOL_TIMEOUT_MS,
-        session: agentBrowserScopeOfScreen(ctx.scopeKey),
-        cairnOrigins: [options.serverUrl],
-      });
-      return { ok: true, text: result.text };
+      const text = await mcpClient.callTool(
+        {
+          binary: desktopRes.binary,
+          platform: desktopRes.platform,
+          ...(desktopRes.env !== undefined ? { env: desktopRes.env } : {}),
+          ...(desktopRes.embeddedSocket !== undefined
+            ? { embeddedSocket: desktopRes.embeddedSocket }
+            : {}),
+        },
+        name,
+        args,
+        {
+          scopeKey: ctx.scopeKey,
+          signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(MACHINE_TOOL_TIMEOUT_MS)]),
+        },
+      );
+      return { ok: true, text };
     } catch (error) {
       return { ok: false, reason: 'tool_failed', message: outcomeMessage(error) };
     }
@@ -544,6 +653,9 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
     },
     retryProvisioning() {
       controller?.retryNow(false);
+    },
+    async close() {
+      if (ownedMcp) await mcpClient.close();
     },
   };
 }

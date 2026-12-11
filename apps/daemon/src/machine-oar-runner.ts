@@ -23,7 +23,7 @@ import {
   connectAgentBrowserScreen,
 } from './browser/agent-browser-stream.js';
 import type { DaemonConfig } from './config.js';
-import { connectDesktopScreen, probeDesktop } from './desktop/desktop-stream.js';
+import { createDesktopController, type DesktopController } from './desktop/desktop-stream.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
@@ -97,6 +97,8 @@ export interface OarMachineRunnerOptions {
   /** Installed agent runtimes (antigravity, codex, devin) and their logins. */
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly machineTools: MachineToolService;
+  readonly desktop?: DesktopController;
+  readonly bindDesktopStateChange?: (onChange: () => void) => void;
   readonly fetchImpl?: typeof fetch;
   readonly presenceIntervalMs?: number;
   readonly diskFloorMb?: number;
@@ -403,6 +405,20 @@ export async function connectOarMachineRunner(
     reclaim: reclaimFinishedWorkspaces,
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });
+  const ownedDesktop = options.desktop === undefined;
+  const desktop =
+    options.desktop ??
+    createDesktopController({
+      cairnHome: options.paths.home,
+      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+      log: (line) => options.logger.machine(line),
+      onStateChange: () => {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      },
+    });
+  options.bindDesktopStateChange?.(() => {
+    if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+  });
 
   const stopPresenceTimer = (): void => {
     if (presenceTimer === undefined) return;
@@ -432,7 +448,11 @@ export async function connectOarMachineRunner(
           return {};
         }
       };
-      const [disk, runtimes] = await Promise.all([diskGuard.check(), probeRuntimes()]);
+      const [disk, runtimes, desktopState] = await Promise.all([
+        diskGuard.check(),
+        probeRuntimes(),
+        desktop.refresh(),
+      ]);
       const held = dispatcherRef?.heldSessions?.() ?? [];
       const presence = await authenticated.client.presence(
         {
@@ -443,7 +463,7 @@ export async function connectOarMachineRunner(
             runtimes,
             release: options.release,
             machineTools: options.machineTools.list(),
-            desktop: probeDesktop(),
+            desktop: desktopState,
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
@@ -703,7 +723,7 @@ export async function connectOarMachineRunner(
         const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
         conn =
           channel.surface === 'desktop'
-            ? await connectDesktopScreen({ kind: channel.kind, signal: options.signal })
+            ? await desktop.connectScreen({ kind: channel.kind, signal: options.signal })
             : await connectAgentBrowserScreen({
                 scopeKey: channel.scopeKey,
                 kind: channel.kind,
@@ -923,6 +943,12 @@ export async function connectOarMachineRunner(
       options.machineTools.retryProvisioning?.();
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
+    onDesktopInstall: async () => {
+      await desktop.install();
+    },
+    onDesktopPermissionSettings: async (event) => {
+      await desktop.openPermissionSettings(event.permission);
+    },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
     onShutdown: () => {
@@ -1000,6 +1026,8 @@ export async function connectOarMachineRunner(
             .catch(() => {});
         }
         keepAwake.stop();
+        if (ownedDesktop) await desktop.close().catch(() => {});
+        await options.machineTools.close?.().catch(() => {});
         await stream.dispose();
         stopAccess();
       })();

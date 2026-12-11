@@ -1076,6 +1076,12 @@ describe('foreground OAR machine presence heartbeat', () => {
       onRuntimeCheckUpdates: () => {
         handled.push('runtime.check-updates');
       },
+      onDesktopInstall: () => {
+        handled.push('machine.desktop.install');
+      },
+      onDesktopPermissionSettings: () => {
+        handled.push('machine.desktop.permission_settings');
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {
@@ -1153,6 +1159,11 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       'runtime.update': { type: 'runtime.update', runtime: 'claude-code' },
       'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'claude-code' },
+      'machine.desktop.install': { type: 'machine.desktop.install' },
+      'machine.desktop.permission_settings': {
+        type: 'machine.desktop.permission_settings',
+        permission: 'accessibility',
+      },
     };
 
     for (const literal of literals) {

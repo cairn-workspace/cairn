@@ -802,6 +802,10 @@ export function markPresence(
   const githubPushChanged =
     merged !== undefined &&
     JSON.stringify(merged.githubPush) !== JSON.stringify(row.capabilities?.githubPush);
+  const desktopChanged =
+    merged !== undefined &&
+    (JSON.stringify(merged.desktop) !== JSON.stringify(row.capabilities?.desktop) ||
+      JSON.stringify(merged.machineTools) !== JSON.stringify(row.capabilities?.machineTools));
   if (
     becameOnline ||
     loginChanged ||
@@ -809,7 +813,8 @@ export function markPresence(
     strainChanged ||
     antigravityChanged ||
     runtimeUpdateChanged ||
-    githubPushChanged
+    githubPushChanged ||
+    desktopChanged
   ) {
     const online = admitOnline || row.online;
     hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online }));

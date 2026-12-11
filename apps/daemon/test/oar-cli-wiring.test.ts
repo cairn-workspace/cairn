@@ -27,6 +27,7 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdi
 import { agentBrowserSessionName } from '../src/browser/agent-browser.js';
 import { buildOarWorkerRuntime, buildProgram, foregroundRunnerOptions } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
+import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-mcp.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
@@ -819,7 +820,12 @@ describe('foreground runner presence', () => {
     expect(reported).not.toHaveProperty('agentBrowserStream');
     expect(
       (reported?.machineTools as Array<{ name: string }> | undefined)?.map((tool) => tool.name),
-    ).toEqual(['browser_navigate', 'browser_snapshot', 'browser_act']);
+    ).toEqual([
+      'browser_navigate',
+      'browser_snapshot',
+      'browser_act',
+      ...CUA_DRIVER_TOOL_SPECS.map((tool) => tool.name),
+    ]);
     expect(reported).not.toHaveProperty('antigravity');
     expect(reported).not.toHaveProperty('codexLogin');
     expect(reported).not.toHaveProperty('devin');
@@ -913,7 +919,12 @@ describe('foreground runner presence', () => {
     expect(reported).not.toHaveProperty('agentBrowserStream');
     expect(
       (reported?.machineTools as Array<{ name: string }> | undefined)?.map((tool) => tool.name),
-    ).toEqual(['browser_navigate', 'browser_snapshot', 'browser_act']);
+    ).toEqual([
+      'browser_navigate',
+      'browser_snapshot',
+      'browser_act',
+      ...CUA_DRIVER_TOOL_SPECS.map((tool) => tool.name),
+    ]);
     // The server reads this body as a runner inside the protocol window it dispatches to.
     const parsed = parseReportedCapabilities(reported);
     expect(parsed?.runnerProtocolVersion).toBe(RUNNER_PROTOCOL_VERSION);
