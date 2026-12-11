@@ -1,8 +1,12 @@
+import { cn } from 'cn';
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { type CompactionSegmentMessage, fetchCompactionSegment } from '../api/compaction.js';
 import { useLiveData } from '../api/provider.js';
+import { BARE_MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/message-bubble.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
+import { Message, MessageContent } from '../components/ui/message.js';
+import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 
 export const CompactionOpenContext = createContext<(markerId: string) => void>(() => {});
@@ -81,8 +85,6 @@ function CompactionDialog({
     void load();
   }, [threadId, markerId, teamId]);
 
-  const text = messages.map((message) => `[${message.role}] ${message.text}`).join('\n\n');
-
   return (
     <DialogShell
       title={t('压缩前的对话')}
@@ -114,14 +116,45 @@ function CompactionDialog({
         <p className="m-0 text-ui text-content-secondary">{t('这段对话没有可显示的原文。')}</p>
       )}
       {state === 'ready' && messages.length > 0 && (
-        <pre
-          translate="no"
-          data-testid="compaction-dialog-text"
-          className="m-0 rounded-(--cds-radius-sm) border border-(--border) bg-(--muted) px-2.5 py-2 text-left font-mono text-code break-words whitespace-pre-wrap text-(--foreground) [word-break:break-word]"
-        >
-          {text}
-        </pre>
+        <div data-testid="compaction-dialog-text" className="flex min-w-0 flex-col gap-3">
+          {messages.map((message) => (
+            <SegmentMessage key={message.id} message={message} />
+          ))}
+        </div>
       )}
     </DialogShell>
+  );
+}
+
+// The original reads as the conversation it was: the owner's lines in their bubble on the
+// right, everything else as the Coordinator's reply.
+function SegmentMessage({ message }: { message: CompactionSegmentMessage }) {
+  if (message.role === 'user') {
+    return (
+      <Message align="end">
+        <MessageContent className={cn(BARE_MESSAGE_COL_MAX_CLS, 'flex-none items-end gap-0')}>
+          <MessageBubble side="owner" className="max-w-full">
+            <div className="[&>:first-child]:mt-0 [&>:last-child]:mb-0">
+              <ChatMarkdown text={message.text} />
+            </div>
+          </MessageBubble>
+        </MessageContent>
+      </Message>
+    );
+  }
+  return (
+    <Message>
+      <MessageContent className={cn(BARE_MESSAGE_COL_MAX_CLS, 'flex-none gap-0')}>
+        <ChatMarkdown
+          text={message.text}
+          bubbles
+          surface={(children, run) => (
+            <MessageBubble side="coordinator" run={run} className="max-w-full">
+              {children}
+            </MessageBubble>
+          )}
+        />
+      </MessageContent>
+    </Message>
   );
 }

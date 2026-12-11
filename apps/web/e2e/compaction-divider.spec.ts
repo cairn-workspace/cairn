@@ -68,8 +68,14 @@ test('the divider marks where compaction happened and opens the original', async
   await home.getByTestId('chief-compaction-open').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await expect(page.getByTestId('compaction-dialog-text')).toContainText('src/board/count.ts:42');
-  await expect(page.getByTestId('compaction-dialog-text')).toContainText('看板拖完卡片计数不对');
+  const original = page.getByTestId('compaction-dialog-text');
+  await expect(original.locator('[data-slot=message-bubble][data-side=owner]')).toHaveText(
+    '看板拖完卡片计数不对，修一下',
+  );
+  await expect(original.locator('[data-slot=message-bubble][data-side=coordinator]')).toContainText(
+    'src/board/count.ts:42',
+  );
+  await expect(original).not.toContainText('[user]');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 });
