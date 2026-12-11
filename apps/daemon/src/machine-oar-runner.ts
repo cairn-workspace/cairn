@@ -451,7 +451,7 @@ export async function connectOarMachineRunner(
       readonly branch: string;
       readonly baseBranch: string;
       readonly prompt: string;
-      readonly commitIdentity: MachineOarWorkerEvent['commitIdentity'];
+      readonly commitIdentity: OarWorkerRunInput['commitIdentity'];
     } | null = null;
     let receiptPart: Promise<OarStreamRecordPart> | null = null;
 

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { MachineOarWorkerEvent, StreamAppendRequest } from '@cairn/shared';
+import type { StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import type { DaemonLogger } from '../src/log.js';
@@ -98,7 +98,7 @@ function localWorkspaceFrame(sessionId: string, prompt: string): Record<string, 
 /** Mirrors the adapter contract: terminal records are appended before the terminal status. */
 async function appendTerminalReceipt(
   adapter: OarWorkerAdapterOptions,
-  event: MachineOarWorkerEvent,
+  event: OarWorkerRunInput,
   firstSeq: number,
 ): Promise<void> {
   const parts = await adapter.terminalStreamRecords!({ input: event, status: 'completed' });
@@ -117,7 +117,7 @@ async function runFramesThroughRunner(
     expectFailedStatusCount?: number;
     expectTerminalStatusCount?: number;
     runSession?: (
-      event: MachineOarWorkerEvent,
+      event: OarWorkerRunInput,
       adapter: OarWorkerAdapterOptions,
     ) => Promise<OarWorkerRunResult>;
   },
@@ -722,5 +722,46 @@ describe('OAR worker runner worktree preparation', () => {
     expect((await runGit(['branch', '--show-current'], { cwd: localRepoDir })).stdout.trim()).toBe(
       'main',
     );
+  });
+
+  test('keeps a project-less scratch session without a git receipt', async () => {
+    const sessionId = '01a0b880-aaaa-7000-8000-000000000010';
+    let resolvedCwd = '';
+
+    const { appendBodies, receivedEvents } = await runFramesThroughRunner(
+      [
+        {
+          type: 'oar.worker',
+          sessionId,
+          runtime: 'antigravity',
+          prompt: 'Scratch task',
+          runEpoch: 1,
+          clientMessageId: `cm-${sessionId}`,
+        },
+      ],
+      {
+        expectInvocations: 1,
+        expectTerminalStatusCount: 1,
+        runSession: async (event, adapter) => {
+          resolvedCwd = event.cwd as string;
+          await appendTerminalReceipt(adapter, event, 0);
+          await adapter.reportStatus({
+            sessionId: event.sessionId,
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+          });
+          return {
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+            unackedRecords: [],
+          };
+        },
+      },
+    );
+
+    const scratchDir = join(workspacesRoot, sessionId);
+    expect(receivedEvents[0]?.cwd).toBe(scratchDir);
+    expect(resolvedCwd).toBe(scratchDir);
+    expect(gitReceiptOutputs(appendBodies)).toEqual([]);
   });
 });

@@ -536,6 +536,41 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
     );
   });
 
+  test('a project-less scratch session stays reclaimable without a git receipt', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'scratch-reclaim-runner' });
+    const machineToken = 'tok-scratch-reclaim-runner';
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(machineToken), devicePublicKey: null })
+      .where(eq(machineTable.id, machineId))
+      .run();
+
+    const store = oarStreamStoreOf(s.ctx);
+    const worker = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+    });
+    store.writeSessionMetadata(worker.id, {
+      prompt: 'Scratch task',
+      projectId: null,
+      appendSystemPrompt: null,
+    });
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'completed' });
+
+    const url = `/api/machines/${machineId}/workspaces/reclaimable?ids=${worker.id}`;
+    const response = await s.app.request(url, {
+      headers: { authorization: `Bearer ${machineToken}` },
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { conversationIds: string[] }).conversationIds).toContain(
+      worker.id,
+    );
+  });
+
   test('deleteProject blocks on active OAR worker and cleans up project memory directory and memory_fts', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
