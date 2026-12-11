@@ -1,5 +1,9 @@
-import { execFileSync } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { basename } from 'node:path';
+import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import type { McpConnectorTool } from '@cairn/shared';
 import { HttpError } from '../lib/errors.js';
 
@@ -94,6 +98,16 @@ const FORBIDDEN_SHELL_EXECUTABLES = new Set([
 ]);
 
 const FORBIDDEN_SHELL_FLAGS = new Set(['-c', '/c', '-command', '--command']);
+
+// Inline-code flags of the allowed interpreters (node -e, python -c, ...): they turn a
+// pasted config into arbitrary code execution on the server.
+const FORBIDDEN_INLINE_EXEC_FLAGS = new Set(['-e', '--eval', '-p', '--print', '-pe', '-ep']);
+
+function executableKey(command: string): string {
+  return basename(command)
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, '');
+}
 
 // Layer 1: Reject ASCII control chars, NUL bytes, and raw newlines.
 function hasControlChars(text: string): boolean {
@@ -239,6 +253,9 @@ export function assertSafeStdioCommand(
   if (FORBIDDEN_SHELL_EXECUTABLES.has(exe)) {
     throw new PasteParseError(`shell wrapper "${exe}" is not allowed`);
   }
+  if (!DIRECT_COMMAND_EXECUTABLES.has(executableKey(trimmedCmd))) {
+    throw new PasteParseError(`stdio command "${exe}" is not an allowed launcher`);
+  }
 
   const cleanArgs: string[] = [];
   for (const arg of args) {
@@ -248,6 +265,10 @@ export function assertSafeStdioCommand(
     }
     if (FORBIDDEN_SHELL_FLAGS.has(arg.toLowerCase())) {
       throw new PasteParseError(`shell execution flag "${arg}" is not allowed`);
+    }
+    const flag = arg.toLowerCase().split('=')[0] ?? '';
+    if (FORBIDDEN_INLINE_EXEC_FLAGS.has(flag)) {
+      throw new PasteParseError(`inline code flag "${arg}" is not allowed`);
     }
     cleanArgs.push(arg);
   }
@@ -924,7 +945,7 @@ function parseMcpPasteInternal(
     cmdIdx += 1;
   }
   const cmdToken = tokens[cmdIdx];
-  if (cmdToken !== undefined && DIRECT_COMMAND_EXECUTABLES.has(basename(cmdToken).toLowerCase())) {
+  if (cmdToken !== undefined && DIRECT_COMMAND_EXECUTABLES.has(executableKey(cmdToken))) {
     const server = buildStdioServer(
       'direct-command',
       '',
@@ -961,34 +982,96 @@ export interface PasteProbeOptions {
   killProcessTreeFn?: KillProcessTreeFn;
 }
 
-function listChildPids(pid: number): number[] {
+// The probe transport spawns the server as its own process-group leader (POSIX), so one
+// SIGKILL to -pid reaches the server and every descendant, even ones reparented to init.
+export function defaultKillProcessTree(pid: number): void {
+  if (!Number.isInteger(pid) || pid <= 0) return;
   try {
-    const out = execFileSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' });
-    return out
-      .split('\n')
-      .map((line) => Number.parseInt(line, 10))
-      .filter((n) => Number.isInteger(n) && n > 0);
+    if (process.platform === 'win32') {
+      process.kill(pid, 'SIGKILL');
+    } else {
+      process.kill(-pid, 'SIGKILL');
+    }
   } catch {
-    return [];
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {
+      // Process already exited.
+    }
   }
 }
 
-// The SDK spawns the server without `detached`, so there is no process group to kill.
-// Collect the descendants first (they reparent once their parent dies), then kill all.
-export function defaultKillProcessTree(pid: number): void {
-  if (!Number.isInteger(pid) || pid <= 0) return;
-  const all: number[] = [];
-  const queue = [pid];
-  while (queue.length > 0 && all.length < 1024) {
-    const next = queue.shift()!;
-    all.push(next);
-    queue.push(...listChildPids(next));
+/**
+ * Stdio client transport for the probe. Same wire format as the SDK's StdioClientTransport
+ * (ReadBuffer/serializeMessage, default env) but the server is spawned `detached`, which the
+ * SDK transport cannot do, so the whole tree can be killed as one process group.
+ */
+export class DetachedStdioTransport implements Transport {
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+  onmessage?: (message: JSONRPCMessage) => void;
+  private child: ChildProcess | undefined;
+  private readonly readBuffer = new ReadBuffer();
+
+  constructor(
+    private readonly params: { command: string; args: string[]; env?: Record<string, string> },
+  ) {}
+
+  get pid(): number | null {
+    return this.child?.pid ?? null;
   }
-  for (const target of all.reverse()) {
-    try {
-      process.kill(target, 'SIGKILL');
-    } catch {
-      // Process already exited.
+
+  start(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const child = spawn(this.params.command, this.params.args, {
+        env: { ...getDefaultEnvironment(), ...this.params.env },
+        stdio: ['pipe', 'pipe', 'ignore'],
+        shell: false,
+        detached: process.platform !== 'win32',
+        windowsHide: process.platform === 'win32',
+      });
+      this.child = child;
+      child.once('error', (err) => {
+        reject(err);
+        this.onerror?.(err);
+      });
+      child.once('spawn', () => resolve());
+      child.once('close', () => {
+        this.child = undefined;
+        this.onclose?.();
+      });
+      child.stdin?.on('error', (err) => this.onerror?.(err));
+      child.stdout?.on('error', (err) => this.onerror?.(err));
+      child.stdout?.on('data', (chunk: Buffer) => {
+        this.readBuffer.append(chunk);
+        for (;;) {
+          try {
+            const message = this.readBuffer.readMessage();
+            if (message === null) break;
+            this.onmessage?.(message);
+          } catch (err) {
+            this.onerror?.(err instanceof Error ? err : new Error(String(err)));
+          }
+        }
+      });
+    });
+  }
+
+  send(message: JSONRPCMessage): Promise<void> {
+    return new Promise((resolve) => {
+      const stdin = this.child?.stdin;
+      if (!stdin) throw new Error('Not connected');
+      if (stdin.write(serializeMessage(message))) resolve();
+      else stdin.once('drain', () => resolve());
+    });
+  }
+
+  async close(): Promise<void> {
+    const child = this.child;
+    this.child = undefined;
+    this.readBuffer.clear();
+    if (child?.pid !== undefined && child.exitCode === null) {
+      defaultKillProcessTree(child.pid);
     }
   }
 }

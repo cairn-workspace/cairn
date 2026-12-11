@@ -37,7 +37,6 @@ import {
   UnauthorizedError,
 } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import {
   StreamableHTTPClientTransport,
   StreamableHTTPError,
@@ -74,6 +73,7 @@ import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
 import {
   assertSafeStdioCommand,
+  DetachedStdioTransport,
   defaultKillProcessTree,
   MCP_PASTE_PROBE_TIMEOUT_MS,
   type ParsedMcpPasteResult,
@@ -178,7 +178,7 @@ export function listMcpServers(
   ];
 }
 
-const CHECK_TIMEOUT_MS = 10_000;
+const TOOL_CALL_TIMEOUT_MS = 10_000;
 const MAX_TOOL_PAGES = 10;
 
 export type GithubConnectorTarget =
@@ -581,19 +581,27 @@ async function listAllTools(
   return tools;
 }
 
-async function probeMcpServer(
-  deps: McpConnectorDeps,
+interface HttpProbeOutcome {
+  result: ProbeResult;
+  // Set when the failure is an HTTP status (401/403/other), for the paste route's wording.
+  httpStatus?: number;
+  message?: string;
+}
+
+// The one HTTP probe: initialize, then every tools/list page, one deadline, one error
+// classification. The add-path check and the paste probe both map its outcome.
+async function probeHttpMcp(
+  fetchFn: typeof fetch,
   url: string,
   headers: Record<string, string>,
-): Promise<ProbeResult> {
-  const timeout = deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
+  timeout: number,
+): Promise<HttpProbeOutcome> {
   const deadline = AbortSignal.timeout(timeout);
   const client = new Client({ name: BRAND.cliCommandName, version: '0.1.0' });
-  const brokerFetch = brokerConnectorFetch(deps);
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { headers },
     fetch: (input, init) =>
-      brokerFetch(input, {
+      fetchFn(input, {
         ...init,
         signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline,
       }),
@@ -601,14 +609,40 @@ async function probeMcpServer(
   try {
     await client.connect(transport, { timeout });
     const tools = await listAllTools(client, { timeout });
-    return { status: 'connected', statusReason: null, toolCount: tools.length, tools };
+    return {
+      result: { status: 'connected', statusReason: null, toolCount: tools.length, tools },
+    };
   } catch (err) {
-    if (deadline.aborted)
-      return { status: 'error', statusReason: 'timeout', toolCount: null, tools: null };
-    return probeFailure(err);
+    const result: ProbeResult = deadline.aborted
+      ? { status: 'error', statusReason: 'timeout', toolCount: null, tools: null }
+      : probeFailure(err);
+    const code = err instanceof StreamableHTTPError ? err.code : undefined;
+    return {
+      result,
+      ...(err instanceof UnauthorizedError || code === 401
+        ? { httpStatus: 401 }
+        : typeof code === 'number' && code > 0
+          ? { httpStatus: code }
+          : {}),
+      ...(err instanceof Error ? { message: err.message } : {}),
+    };
   } finally {
     await client.close().catch(() => {});
   }
+}
+
+async function probeMcpServer(
+  deps: McpConnectorDeps,
+  url: string,
+  headers: Record<string, string>,
+): Promise<ProbeResult> {
+  const outcome = await probeHttpMcp(
+    brokerConnectorFetch(deps),
+    url,
+    headers,
+    deps.checkTimeoutMs ?? MCP_PASTE_PROBE_TIMEOUT_MS,
+  );
+  return outcome.result;
 }
 
 interface OAuthSecrets {
@@ -1258,7 +1292,7 @@ async function callConnectorToolOnce(
   args: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<string> {
-  const timeout = deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
+  const timeout = deps.checkTimeoutMs ?? TOOL_CALL_TIMEOUT_MS;
   const deadline = signal ?? AbortSignal.timeout(timeout);
   const client = new Client({ name: BRAND.cliCommandName, version: '0.1.0' });
   const brokerFetch = brokerConnectorFetch(deps);
@@ -1616,76 +1650,53 @@ async function probePasteHttpTarget(
   opts: PasteProbeOptions,
 ): Promise<PasteProbeResult> {
   const timeoutMs = opts.timeoutMs ?? MCP_PASTE_PROBE_TIMEOUT_MS;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const fetchFn = opts.fetchImpl ?? globalThis.fetch;
-
   if (target.url === undefined) {
-    clearTimeout(timer);
     return { status: 'error', statusReason: 'invalid_url', message: 'Missing MCP server URL' };
   }
-
-  const client = new Client({ name: 'cairn-paste-probe', version: '0.1.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-    requestInit: { headers: target.headers ?? {} },
-    fetch: (input, init) =>
-      fetchFn(input, {
-        ...init,
-        redirect: 'manual',
-        signal: init?.signal
-          ? AbortSignal.any([init.signal, controller.signal])
-          : controller.signal,
-      }),
-  });
-
-  try {
-    await client.connect(transport, { timeout: timeoutMs });
-    const tools = await listAllTools(client, { timeout: timeoutMs });
+  const { result, httpStatus, message } = await probeHttpMcp(
+    opts.fetchImpl ?? globalThis.fetch,
+    target.url,
+    target.headers ?? {},
+    timeoutMs,
+  );
+  if (result.status === 'connected') {
+    const tools = result.tools ?? [];
     return {
       status: 'connected',
       toolCount: tools.length,
       tools,
       message: `Connected (${tools.length} tools)`,
     };
-  } catch (err) {
-    if (controller.signal.aborted) {
-      return {
-        status: 'error',
-        statusReason: 'timeout',
-        message: `MCP handshake timed out after ${timeoutMs}ms`,
-      };
-    }
-    const code = err instanceof StreamableHTTPError ? err.code : undefined;
-    if (err instanceof UnauthorizedError || code === 401) {
-      return {
-        status: 'needs_reauth',
-        httpStatus: 401,
-        message: 'Authentication required (HTTP 401)',
-      };
-    }
-    if (code === 403) {
-      return {
-        status: 'needs_reauth',
-        httpStatus: 403,
-        message: 'Access forbidden — check API key or permissions (HTTP 403)',
-      };
-    }
-    if (typeof code === 'number' && code > 0) {
-      return {
-        status: 'error',
-        statusReason: `http_${code}`,
-        message: `Upstream MCP server returned HTTP ${code}`,
-      };
-    }
+  }
+  if (result.statusReason === 'timeout') {
     return {
       status: 'error',
-      statusReason: 'unreachable',
-      message: err instanceof Error ? err.message : 'Unable to reach MCP server',
+      statusReason: 'timeout',
+      message: `MCP handshake timed out after ${timeoutMs}ms`,
     };
-  } finally {
-    clearTimeout(timer);
-    await client.close().catch(() => {});
   }
+  if (result.status === 'needs_auth') {
+    return {
+      status: 'needs_reauth',
+      httpStatus: httpStatus === 403 ? 403 : 401,
+      message:
+        httpStatus === 403
+          ? 'Access forbidden — check API key or permissions (HTTP 403)'
+          : 'Authentication required (HTTP 401)',
+    };
+  }
+  if (httpStatus !== undefined) {
+    return {
+      status: 'error',
+      statusReason: `http_${httpStatus}`,
+      message: `Upstream MCP server returned HTTP ${httpStatus}`,
+    };
+  }
+  return {
+    status: 'error',
+    statusReason: 'unreachable',
+    message: message ?? 'Unable to reach MCP server',
+  };
 }
 
 export async function probeStdioTarget(
@@ -1698,11 +1709,10 @@ export async function probeStdioTarget(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  const transport = new StdioClientTransport({
+  const transport = new DetachedStdioTransport({
     command: safe.command,
     args: safe.args,
     ...(target.env ? { env: target.env } : {}),
-    stderr: 'pipe',
   });
   let spawnedPid: number | null = null;
   let killed = false;
