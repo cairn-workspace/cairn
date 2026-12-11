@@ -105,6 +105,41 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     expect(geminiStdio.primary.requiredSecrets).toEqual(['NOTION_TOKEN']);
   });
 
+  test('parses curl MCP snippets without exposing the pasted bearer in parsed config', async () => {
+    const token = 'sk-abc12345678901234567890';
+    const input = `curl -X POST https://mcp.acme.test/mcp -H "Authorization: Bearer ${token}"`;
+    const parsed = parseMcpPaste(input);
+    expect(parsed.primary).toMatchObject({
+      kind: 'http',
+      sourceFormat: 'curl',
+      name: 'acme',
+      slug: 'acme',
+      url: 'https://mcp.acme.test/mcp',
+      headers: { Authorization: 'Bearer ${MCP_API_KEY}' },
+      requiredSecrets: ['MCP_API_KEY'],
+    });
+    expect(JSON.stringify(parsed)).not.toContain(token);
+
+    const s = bootServer();
+    const res = await s.app.request(`/api/teams/${s.team.id}/mcp-servers/parse-paste`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ input }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      parsed: { primary: { url: string; name: string; slug: string } };
+      secretValues?: Record<string, string>;
+    };
+    expect(body.parsed.primary).toMatchObject({
+      name: 'acme',
+      slug: 'acme',
+      url: 'https://mcp.acme.test/mcp',
+    });
+    expect(body.secretValues).toEqual({ MCP_API_KEY: token });
+    s.dispose();
+  });
+
   test('(d) parses direct npx / uvx / docker / node / python commands', () => {
     const npx = parseMcpPaste('LINEAR_API_KEY=$LINEAR_API_KEY npx -y @linear/mcp-server');
     expect(npx.primary).toMatchObject({
@@ -321,6 +356,7 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     expect(data.parsed.primary).toMatchObject({
       kind: 'http',
       name: 'linear',
+      slug: 'linear',
       url: 'https://mcp.linear.app/mcp',
     });
     expect(data.probe).toMatchObject({

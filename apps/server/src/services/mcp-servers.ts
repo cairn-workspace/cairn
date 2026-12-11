@@ -80,7 +80,7 @@ import {
   type ParsedMcpServer,
   type PasteProbeOptions,
   type PasteProbeResult,
-  parseMcpPaste,
+  parseMcpPasteWithSecretValues,
 } from './mcp-paste-parser.js';
 
 export interface McpServerDeps {
@@ -1788,6 +1788,7 @@ export async function probeMcpPasteTarget(
 export interface ParseAndProbeMcpPasteResult {
   parsed: ParsedMcpPasteResult;
   probe: PasteProbeResult | null;
+  secretValues: Record<string, string>;
 }
 
 function substituteSecretPlaceholders(
@@ -1834,11 +1835,13 @@ export async function parseAndProbeMcpPaste(
     probeOptions?: PasteProbeOptions;
   } = {},
 ): Promise<ParseAndProbeMcpPasteResult> {
-  const parsed = parseMcpPaste(rawInput);
+  const { parsed, secretValues } = parseMcpPasteWithSecretValues(rawInput);
+  registerSecretValues([...Object.values(secretValues), ...Object.values(opts.secrets ?? {})]);
+  const secrets = { ...secretValues, ...(opts.secrets ?? {}) };
   if (opts.probe !== true) {
-    return { parsed, probe: null };
+    return { parsed, probe: null, secretValues };
   }
-  const hydrated = hydrateTargetForProbe(parsed.primary, opts.secrets);
+  const hydrated = hydrateTargetForProbe(parsed.primary, secrets);
   const probe = await probeMcpPasteTarget(hydrated, opts.probeOptions);
-  return { parsed, probe };
+  return { parsed, probe, secretValues };
 }

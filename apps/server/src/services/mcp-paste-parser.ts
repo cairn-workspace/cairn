@@ -8,6 +8,7 @@ export type PasteSourceFormat =
   | 'url'
   | 'cursor-deeplink'
   | 'cli'
+  | 'curl'
   | 'direct-command'
   | 'json'
   | 'json-fragment';
@@ -28,6 +29,11 @@ export interface ParsedMcpServer {
 export interface ParsedMcpPasteResult {
   primary: ParsedMcpServer;
   servers: ParsedMcpServer[];
+}
+
+export interface ParsedMcpPasteWithSecretValues {
+  parsed: ParsedMcpPasteResult;
+  secretValues: Record<string, string>;
 }
 
 export type PasteProbeResult =
@@ -290,6 +296,7 @@ function collectVarSlots(text: string, out: Set<string>): boolean {
 function normalizeEnvMap(
   rawEnv: Record<string, string> | undefined,
   requiredSecrets: Set<string>,
+  secretValues?: Record<string, string>,
 ): Record<string, string> | undefined {
   if (rawEnv === undefined) return undefined;
   const out: Record<string, string> = {};
@@ -305,6 +312,7 @@ function normalizeEnvMap(
     } else {
       // Never store raw secret values in parsed config: replace literal secret with slot.
       requiredSecrets.add(key);
+      if (secretValues !== undefined) secretValues[key] = value;
       out[key] = `\${${key}}`;
     }
   }
@@ -322,6 +330,7 @@ const SENSITIVE_HEADER_KEYS = new Set([
 function normalizeHeadersMap(
   rawHeaders: Record<string, string> | undefined,
   requiredSecrets: Set<string>,
+  secretValues?: Record<string, string>,
 ): Record<string, string> | undefined {
   if (rawHeaders === undefined) return undefined;
   const out: Record<string, string> = {};
@@ -338,7 +347,9 @@ function normalizeHeadersMap(
         .replace(/^_+|_+$/g, '');
       const slot = slotName === 'AUTHORIZATION' ? 'MCP_API_KEY' : slotName;
       requiredSecrets.add(slot);
-      out[key] = /^bearer\s+/i.test(value) ? `Bearer \${${slot}}` : `\${${slot}}`;
+      const bearer = /^bearer\s+(.+)$/i.exec(value);
+      if (secretValues !== undefined) secretValues[slot] = bearer?.[1] ?? value;
+      out[key] = bearer === null ? `\${${slot}}` : `Bearer \${${slot}}`;
     } else {
       out[key] = value;
     }
@@ -389,10 +400,11 @@ function buildHttpServer(
   name: string,
   rawUrl: string,
   rawHeaders?: Record<string, string>,
+  secretValues?: Record<string, string>,
 ): ParsedMcpServer {
   const requiredSecrets = new Set<string>();
   const url = sanitizeParsedUrl(rawUrl, requiredSecrets);
-  const headers = normalizeHeadersMap(rawHeaders, requiredSecrets);
+  const headers = normalizeHeadersMap(rawHeaders, requiredSecrets, secretValues);
   const cleanName = name.trim() || deriveNameFromUrl(url);
   return {
     kind: 'http',
@@ -411,13 +423,14 @@ function buildStdioServer(
   command: string,
   args: readonly string[],
   rawEnv?: Record<string, string>,
+  secretValues?: Record<string, string>,
 ): ParsedMcpServer {
   const safe = assertSafeStdioCommand(command, args);
   const requiredSecrets = new Set<string>();
   for (const arg of safe.args) {
     collectVarSlots(arg, requiredSecrets);
   }
-  const env = normalizeEnvMap(rawEnv, requiredSecrets);
+  const env = normalizeEnvMap(rawEnv, requiredSecrets, secretValues);
   const cleanName = name.trim() || deriveNameFromCommand(safe.command, safe.args);
   return {
     kind: 'stdio',
@@ -435,6 +448,7 @@ function parseEntryObject(
   sourceFormat: PasteSourceFormat,
   name: string,
   entry: unknown,
+  secretValues?: Record<string, string>,
 ): ParsedMcpServer {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
     throw new PasteParseError(`invalid MCP server config for "${name}"`);
@@ -450,7 +464,7 @@ function parseEntryObject(
 
   if (rawUrl !== undefined) {
     const headers = isStringRecord(obj.headers) ? obj.headers : undefined;
-    return buildHttpServer(sourceFormat, name, rawUrl, headers);
+    return buildHttpServer(sourceFormat, name, rawUrl, headers, secretValues);
   }
   if (rawCommand !== undefined) {
     const args = Array.isArray(obj.args)
@@ -460,7 +474,7 @@ function parseEntryObject(
         })
       : [];
     const env = isStringRecord(obj.env) ? obj.env : undefined;
-    return buildStdioServer(sourceFormat, name, rawCommand, args, env);
+    return buildStdioServer(sourceFormat, name, rawCommand, args, env, secretValues);
   }
   throw new PasteParseError(`MCP config "${name}" must specify either "url" or "command"`);
 }
@@ -470,7 +484,10 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   return Object.values(value).every((v) => typeof v === 'string');
 }
 
-function parseCursorDeeplink(raw: string): ParsedMcpPasteResult {
+function parseCursorDeeplink(
+  raw: string,
+  secretValues?: Record<string, string>,
+): ParsedMcpPasteResult {
   let url: URL;
   try {
     url = new URL(raw);
@@ -495,11 +512,14 @@ function parseCursorDeeplink(raw: string): ParsedMcpPasteResult {
   } catch {
     throw new PasteParseError('cursor deeplink config is not valid JSON');
   }
-  const server = parseEntryObject('cursor-deeplink', name, parsed);
+  const server = parseEntryObject('cursor-deeplink', name, parsed, secretValues);
   return { primary: server, servers: [server] };
 }
 
-function parseCliOneLiner(tokens: string[]): ParsedMcpPasteResult {
+function parseCliOneLiner(
+  tokens: string[],
+  secretValues?: Record<string, string>,
+): ParsedMcpPasteResult {
   // Expected: (claude|codex|gemini) mcp add [flags...] <name> <url | command...>
   let idx = 3;
   let transport: string | undefined;
@@ -577,14 +597,108 @@ function parseCliOneLiner(tokens: string[]): ParsedMcpPasteResult {
   const isHttp = transport === 'http' || transport === 'sse' || /^https?:\/\//i.test(target);
 
   const server = isHttp
-    ? buildHttpServer('cli', name, target, Object.keys(headers).length > 0 ? headers : undefined)
+    ? buildHttpServer(
+        'cli',
+        name,
+        target,
+        Object.keys(headers).length > 0 ? headers : undefined,
+        secretValues,
+      )
     : buildStdioServer(
         'cli',
         name,
         target,
         positional.slice(2),
         Object.keys(env).length > 0 ? env : undefined,
+        secretValues,
       );
+  return { primary: server, servers: [server] };
+}
+
+function headerPair(raw: string): [string, string] {
+  const colon = raw.indexOf(':');
+  if (colon === -1) throw new PasteParseError(`invalid header "${raw}"`);
+  return [raw.slice(0, colon).trim(), raw.slice(colon + 1).trim()];
+}
+
+const CURL_VALUE_FLAGS = new Set([
+  '-X',
+  '--request',
+  '-d',
+  '--data',
+  '--data-raw',
+  '--data-binary',
+  '--data-ascii',
+  '--json',
+  '-A',
+  '--user-agent',
+  '-e',
+  '--referer',
+  '-o',
+  '--output',
+  '-u',
+  '--user',
+  '--connect-timeout',
+  '--max-time',
+  '--cacert',
+  '--cert',
+  '--key',
+  '--proxy',
+  '--resolve',
+]);
+
+function parseCurlCommand(
+  tokens: string[],
+  secretValues?: Record<string, string>,
+): ParsedMcpPasteResult {
+  const headers: Record<string, string> = {};
+  let target: string | undefined;
+  let endOfOptions = false;
+
+  for (let idx = 1; idx < tokens.length; idx += 1) {
+    const tok = tokens[idx]!;
+    if (!endOfOptions && tok === '--') {
+      endOfOptions = true;
+      continue;
+    }
+    if (!endOfOptions && (tok === '-H' || tok === '--header')) {
+      const raw = tokens[idx + 1];
+      if (raw === undefined) throw new PasteParseError(`missing value for ${tok}`);
+      const [name, value] = headerPair(raw);
+      headers[name] = value;
+      idx += 1;
+      continue;
+    }
+    if (!endOfOptions && tok.startsWith('--header=')) {
+      const [name, value] = headerPair(tok.slice('--header='.length));
+      headers[name] = value;
+      continue;
+    }
+    if (!endOfOptions && tok.startsWith('-H') && tok.length > 2) {
+      const [name, value] = headerPair(tok.slice(2));
+      headers[name] = value;
+      continue;
+    }
+    if (!endOfOptions && CURL_VALUE_FLAGS.has(tok)) {
+      idx += 1;
+      continue;
+    }
+    if (!endOfOptions && tok.startsWith('-')) continue;
+    if (/^https?:\/\/\S+$/i.test(tok) && target === undefined) {
+      target = tok;
+    }
+  }
+
+  if (target === undefined) {
+    throw new PasteParseError('curl command must include an http(s) MCP server URL');
+  }
+  const server = buildHttpServer(
+    'curl',
+    '',
+    target,
+    Object.keys(headers).length > 0 ? headers : undefined,
+    secretValues,
+  );
   return { primary: server, servers: [server] };
 }
 
@@ -676,7 +790,10 @@ function stripJsoncCommentsAndTrailingCommas(raw: string): string {
   return cleaned.trim();
 }
 
-function parseJsonOrFragment(raw: string): ParsedMcpPasteResult {
+function parseJsonOrFragment(
+  raw: string,
+  secretValues?: Record<string, string>,
+): ParsedMcpPasteResult {
   const stripped = stripJsoncCommentsAndTrailingCommas(raw);
   let parsed: unknown;
   let sourceFormat: PasteSourceFormat = 'json';
@@ -707,7 +824,14 @@ function parseJsonOrFragment(raw: string): ParsedMcpPasteResult {
     if (entries.length === 0) {
       throw new PasteParseError('mcpServers contains no entries');
     }
-    const servers = entries.map(([name, cfg]) => parseEntryObject(sourceFormat, name, cfg));
+    const extracted: Record<string, string>[] = [];
+    const servers = entries.map(([name, cfg]) => {
+      const values: Record<string, string> = {};
+      const server = parseEntryObject(sourceFormat, name, cfg, values);
+      extracted.push(values);
+      return server;
+    });
+    if (secretValues !== undefined) Object.assign(secretValues, extracted[0] ?? {});
     return { primary: servers[0]!, servers };
   }
 
@@ -717,7 +841,7 @@ function parseJsonOrFragment(raw: string): ParsedMcpPasteResult {
     Object.hasOwn(obj, 'serverUrl')
   ) {
     const name = typeof obj.name === 'string' ? obj.name : '';
-    const server = parseEntryObject(sourceFormat, name, obj);
+    const server = parseEntryObject(sourceFormat, name, obj, secretValues);
     return { primary: server, servers: [server] };
   }
 
@@ -726,7 +850,14 @@ function parseJsonOrFragment(raw: string): ParsedMcpPasteResult {
   if (entries.length === 0) {
     throw new PasteParseError('MCP JSON config is empty');
   }
-  const servers = entries.map(([name, cfg]) => parseEntryObject(sourceFormat, name, cfg));
+  const extracted: Record<string, string>[] = [];
+  const servers = entries.map(([name, cfg]) => {
+    const values: Record<string, string> = {};
+    const server = parseEntryObject(sourceFormat, name, cfg, values);
+    extracted.push(values);
+    return server;
+  });
+  if (secretValues !== undefined) Object.assign(secretValues, extracted[0] ?? {});
   return { primary: servers[0]!, servers };
 }
 
@@ -738,7 +869,10 @@ function parseJsonOrFragment(raw: string): ParsedMcpPasteResult {
  * (d) direct npx/uvx/docker/node/python commands
  * (e) full JSON / JSONC { mcpServers }, headless "name": { ... }, or bare { command/url }
  */
-export function parseMcpPaste(rawInput: string): ParsedMcpPasteResult {
+function parseMcpPasteInternal(
+  rawInput: string,
+  secretValues?: Record<string, string>,
+): ParsedMcpPasteResult {
   const trimmed = rawInput.trim();
   if (trimmed === '') {
     throw new PasteParseError('paste input cannot be empty');
@@ -746,13 +880,13 @@ export function parseMcpPaste(rawInput: string): ParsedMcpPasteResult {
 
   // (a) Bare HTTP(S) URL
   if (/^https?:\/\/\S+$/i.test(trimmed)) {
-    const server = buildHttpServer('url', '', trimmed);
+    const server = buildHttpServer('url', '', trimmed, undefined, secretValues);
     return { primary: server, servers: [server] };
   }
 
   // (b) Cursor deeplink
   if (/^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?/i.test(trimmed)) {
-    return parseCursorDeeplink(trimmed);
+    return parseCursorDeeplink(trimmed, secretValues);
   }
 
   // (e) JSON / JSONC / headless fragment check before CLI tokenization
@@ -762,18 +896,21 @@ export function parseMcpPaste(rawInput: string): ParsedMcpPasteResult {
     trimmed.startsWith('/*') ||
     /^"[^"]+"\s*:/.test(trimmed)
   ) {
-    return parseJsonOrFragment(trimmed);
+    return parseJsonOrFragment(trimmed, secretValues);
   }
 
-  // (c) & (d) CLI one-liners & direct commands
+  // (c) & (d) CLI one-liners, curl snippets & direct commands
   const tokens = tokenizeShellCommand(trimmed);
+  if (tokens[0] === 'curl') {
+    return parseCurlCommand(tokens, secretValues);
+  }
   if (
     tokens.length >= 3 &&
     (tokens[0] === 'claude' || tokens[0] === 'codex' || tokens[0] === 'gemini') &&
     tokens[1] === 'mcp' &&
     tokens[2] === 'add'
   ) {
-    return parseCliOneLiner(tokens);
+    return parseCliOneLiner(tokens, secretValues);
   }
 
   // Extract leading KEY=VAL env assignments for direct commands
@@ -793,12 +930,22 @@ export function parseMcpPaste(rawInput: string): ParsedMcpPasteResult {
       cmdToken,
       tokens.slice(cmdIdx + 1),
       Object.keys(env).length > 0 ? env : undefined,
+      secretValues,
     );
     return { primary: server, servers: [server] };
   }
 
   // Fallback: try JSONC / fragment in case of leading whitespace or unusual formatting
-  return parseJsonOrFragment(trimmed);
+  return parseJsonOrFragment(trimmed, secretValues);
+}
+
+export function parseMcpPaste(rawInput: string): ParsedMcpPasteResult {
+  return parseMcpPasteInternal(rawInput);
+}
+
+export function parseMcpPasteWithSecretValues(rawInput: string): ParsedMcpPasteWithSecretValues {
+  const secretValues: Record<string, string> = {};
+  return { parsed: parseMcpPasteInternal(rawInput, secretValues), secretValues };
 }
 
 // ---------------------------------------------------------------------------
