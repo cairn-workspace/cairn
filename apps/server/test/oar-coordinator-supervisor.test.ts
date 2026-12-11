@@ -89,6 +89,8 @@ interface FakeRuntimeOptions {
     controls: { sessionId: string; seq: () => number },
   ) => Promise<DeliverResult> | DeliverResult;
   readonly onOpen?: (options: SessionOptions) => void;
+  /** Replays one native frame to each new subscriber, as Pi replays its session history on open. */
+  readonly replayOnSubscribe?: boolean;
 }
 
 function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
@@ -122,6 +124,16 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
         id: sessionId,
         rawEvents(observer: (record: RawEvent) => void, _cursor?: unknown) {
           observers.add(observer);
+          if (opts.replayOnSubscribe) {
+            observer({
+              kind: 'frame',
+              seq: seq(),
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              body: { type: 'response', events: [], native: { command: 'get_session', success: true } },
+            } as unknown as RawEvent);
+          }
           return () => {
             observers.delete(observer);
           };
@@ -680,6 +692,46 @@ describe('OAR Coordinator Supervisor', () => {
     expect(seqs).toEqual(Array.from({ length: allRecords.length }, (_, i) => i + 1));
     expect(allRecords.some((r) => r.runEpoch === 1)).toBe(true);
     expect(allRecords.some((r) => r.runEpoch === 2)).toBe(true);
+  });
+
+  test('a fresh native session opened after a dispose streams into a reopened row', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const lifecycleStore = createCoordinatorLifecycleStore({ db: s.db, streamsDir });
+    const fake = createFakeOarRuntime({
+      nativeSessionId: 'native-before-handoff',
+      replayOnSubscribe: true,
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const created = await store.createSession({ teamId: s.team.id, kind: 'coordinator', runtime: 'pi' });
+    const open = (forceFreshNativeSession: boolean) =>
+      openCoordinatorOarSession({
+        sessionId: created.id,
+        runtime: 'pi',
+        registry,
+        store,
+        lifecycleStore,
+        cwd: s.dataDir,
+        ...(forceFreshNativeSession ? { forceFreshNativeSession: true } : {}),
+      });
+
+    const first = await open(false);
+    await first.prompt('Turn 1');
+    await first.dispose();
+    expect(s.db.select().from(sessionTable).where(eq(sessionTable.id, created.id)).get()?.status).toBe(
+      'disposed',
+    );
+
+    // The thinking-signature handoff disposes the old native session and opens a fresh one.
+    const fresh = await open(true);
+    await fresh.prompt('Turn 2 after handoff');
+    const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, created.id)).get();
+    expect(row?.status).toBe('active');
+    expect(row?.closedAt).toBeNull();
+    expect(store.readAll(created.id).some((r) => r.runEpoch === fresh.runEpoch)).toBe(true);
+    await fresh.dispose();
   });
 
   test('re-entry into an active epoch without dispose continues the pump watermark', async () => {

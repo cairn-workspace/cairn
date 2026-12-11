@@ -766,13 +766,14 @@ export class OarStreamStore implements RecordStream {
 
   /**
    * Server-side epoch allocation for in-process Coordinator sessions: persist the epoch the
-   * next run will stream so every report is admitted against the row the server owns.
+   * next run will stream and open the row for it, so every report is admitted against the row
+   * the server owns even when the previous run left it disposed.
    */
   setRunEpoch(sessionId: string, runEpoch: number): void {
     this.requireSession(sessionId);
     this.deps.db
       .update(session)
-      .set({ runEpoch, updatedAt: this.now() })
+      .set({ runEpoch, status: 'active', closedAt: null, updatedAt: this.now() })
       .where(eq(session.id, sessionId))
       .run();
   }
