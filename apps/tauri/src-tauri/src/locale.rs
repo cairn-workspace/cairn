@@ -257,4 +257,19 @@ mod tests {
         assert_eq!(Locale::parse("en"), Some(Locale::En));
         assert_eq!(Locale::parse("fr"), None);
     }
+
+    // AppKit adds its own items to the menu bar (AutoFill, Start Dictation, Emoji & Symbols, Fill, Center, Move &
+    // Resize) in a language the bundle declares; a bundle declaring none shows them in English on a Chinese Mac.
+    #[test]
+    fn the_bundle_declares_both_app_languages_so_appkit_items_follow_a_chinese_mac() {
+        let plist = include_str!("../Info.plist");
+        let declared = plist
+            .split("<key>CFBundleLocalizations</key>")
+            .nth(1)
+            .and_then(|rest| rest.split("</array>").next())
+            .unwrap_or("");
+        for bundle_language in ["<string>en</string>", "<string>zh-Hans</string>"] {
+            assert!(declared.contains(bundle_language), "{bundle_language}");
+        }
+    }
 }
