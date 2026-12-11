@@ -269,6 +269,7 @@ function boundMemoryPrompt(raw: string): string {
   return out;
 }
 
+<<<<<<< HEAD
 function readMemoryPromptEntries(
   dataDir: string,
   args: { readonly teamId: string; readonly projectId: string | null },
@@ -310,6 +311,8 @@ function formatMemoryTail(tailEntries: readonly MemoryPromptEntry[]): string | n
   ].join('\n');
 }
 
+=======
+>>>>>>> 9a2286894 (fix(memory): typecheck and format the loader assertions)
 export function defaultAppendSystemPromptLoader(
   db: Db,
   dataDir?: string,

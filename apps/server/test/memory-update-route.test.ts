@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { ensureMemoryIndex } from '../src/services/memory.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/oar-coordinator-supervisor.js';
 import { migrateRowMemoryToFiles } from '../src/services/memory-migrate-files.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/oar-coordinator-supervisor.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -58,8 +58,12 @@ describe('PATCH /api/teams/{id}/memories/{mid}', () => {
     const rows = await list(s);
     expect(rows.filter((m) => m.title === 'deploy-notes.md')).toHaveLength(1);
     expect(rows.find((m) => m.id === updated.id)?.content).toBe('ship monday');
-    const prompt = defaultAppendSystemPromptLoader(s.db, s.ctx.dataDir)({
+    const prompt = defaultAppendSystemPromptLoader(
+      s.db,
+      s.ctx.dataDir,
+    )({
       teamId: s.team.id,
+      threadId: 'thread-1',
       projectId: null,
     });
     expect(prompt).not.toContain('ship friday');
@@ -75,8 +79,12 @@ describe('PATCH /api/teams/{id}/memories/{mid}', () => {
     await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${index.id}`, {
       content: 'always run pnpm test',
     });
-    const prompt = defaultAppendSystemPromptLoader(s.db, s.ctx.dataDir)({
+    const prompt = defaultAppendSystemPromptLoader(
+      s.db,
+      s.ctx.dataDir,
+    )({
       teamId: s.team.id,
+      threadId: 'thread-1',
       projectId: null,
     });
     expect(prompt).toContain('always run pnpm test');
