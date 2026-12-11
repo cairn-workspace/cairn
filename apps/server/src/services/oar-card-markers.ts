@@ -26,5 +26,8 @@ export function isOarWorkerCard(content: AskUserQuestionContent): boolean {
 
 /** `askedFor` values that point at one session's cards. */
 export function oarSessionMarkers(sessionId: string): string[] {
-  return [`${OAR_QUESTION_SESSION_PREFIX}${sessionId}`, `${OAR_APPROVAL_SESSION_PREFIX}${sessionId}`];
+  return [
+    `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`,
+    `${OAR_APPROVAL_SESSION_PREFIX}${sessionId}`,
+  ];
 }

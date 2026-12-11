@@ -49,7 +49,11 @@ function insertWorker(machineId: string): string {
 
 function machineToken(machineId: string): string {
   const token = `machine-token-${machineId}`;
-  H.s.db.update(machine).set({ tokenHash: sha256Hex(token) }).where(eq(machine.id, machineId)).run();
+  H.s.db
+    .update(machine)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machine.id, machineId))
+    .run();
   return token;
 }
 

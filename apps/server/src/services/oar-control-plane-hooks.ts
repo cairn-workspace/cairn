@@ -23,12 +23,12 @@ import {
 import { announceQuestion, type ChiefQuestionDeps, validateAnswers } from './chief-questions.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
+import { type NotificationDeps, notifyTodo } from './notifications.js';
 import {
   OAR_APPROVAL_REQUEST_PREFIX,
   OAR_APPROVAL_SESSION_PREFIX,
   OAR_QUESTION_SESSION_PREFIX,
 } from './oar-card-markers.js';
-import { type NotificationDeps, notifyTodo } from './notifications.js';
 import { projectTurnContextTraced } from './project-instructions.js';
 import { evaluatePresenceRouting, type PresenceRoutingDecision } from './thread-presence.js';
 

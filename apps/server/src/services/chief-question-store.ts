@@ -342,7 +342,7 @@ export function closeTaskCardsForSession(
   sessionId: string,
   reason: string,
 ): number {
-  const patterns = oarSessionMarkers(sessionId).map((marker) => `%${JSON.stringify(marker)}%`);
+  const patterns = oarSessionMarkers(sessionId).map((marker) => `%${marker}%`);
   const rows = deps.db
     .select()
     .from(chiefMessage)
