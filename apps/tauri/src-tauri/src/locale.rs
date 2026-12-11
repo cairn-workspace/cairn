@@ -1,3 +1,5 @@
+use crate::host::AddressRefusal;
+use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_store::StoreExt;
@@ -141,6 +143,19 @@ pub struct Copy {
     pub host_local: &'static str,
     pub host_prefix: &'static str,
     pub stay_awake: &'static str,
+    pub boot_lang: &'static str,
+    pub boot_starting: &'static str,
+    pub boot_title: &'static str,
+    pub boot_connect: &'static str,
+    pub boot_retry: &'static str,
+    pub boot_use_local: &'static str,
+    pub local_did_not_start: &'static str,
+    pub local_no_answer: &'static str,
+    pub unreachable: &'static str,
+    pub answered: &'static str,
+    pub not_opened: &'static str,
+    pub address_invalid: &'static str,
+    pub address_not_https: &'static str,
 }
 
 const ZH: Copy = Copy {
@@ -187,6 +202,19 @@ const ZH: Copy = Copy {
     host_local: "主机：本机",
     host_prefix: "主机：",
     stay_awake: "保持唤醒",
+    boot_lang: "zh-CN",
+    boot_starting: "正在启动 Cairn…",
+    boot_title: "无法连接 Cairn 主机",
+    boot_connect: "连接",
+    boot_retry: "重试",
+    boot_use_local: "改用本机",
+    local_did_not_start: "本机的 Cairn 服务没有启动。",
+    local_no_answer: "本机的 Cairn 服务没有响应。",
+    unreachable: "无法连接 {origin}。",
+    answered: "{origin} 返回了 HTTP {status}。",
+    not_opened: "Cairn 没能打开 {origin}。",
+    address_invalid: "地址格式有误，请填写 https:// 开头的地址。",
+    address_not_https: "请使用主机的 https:// 地址。",
 };
 
 const EN: Copy = Copy {
@@ -233,6 +261,19 @@ const EN: Copy = Copy {
     host_local: "Host: This Computer",
     host_prefix: "Host: ",
     stay_awake: "Stay Awake",
+    boot_lang: "en",
+    boot_starting: "Starting Cairn…",
+    boot_title: "Cannot connect to the Cairn host",
+    boot_connect: "Connect",
+    boot_retry: "Retry",
+    boot_use_local: "Use this computer",
+    local_did_not_start: "Cairn's server on this computer did not start.",
+    local_no_answer: "Cairn's server on this computer does not respond.",
+    unreachable: "Cannot reach {origin}.",
+    answered: "{origin} answered HTTP {status}.",
+    not_opened: "Cairn could not open {origin}.",
+    address_invalid: "Enter an address that starts with https://.",
+    address_not_https: "Use the host's https:// URL.",
 };
 
 pub fn copy(locale: Locale) -> &'static Copy {
@@ -242,9 +283,135 @@ pub fn copy(locale: Locale) -> &'static Copy {
     }
 }
 
+/// Every word on the page the window shows while Cairn opens its host, and when it cannot (apps/tauri/dist/index.html).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootPageCopy {
+    pub lang: &'static str,
+    pub starting: &'static str,
+    pub title: &'static str,
+    pub connect: &'static str,
+    pub retry: &'static str,
+    pub use_local: &'static str,
+}
+
+pub fn boot_page_copy(locale: Locale) -> BootPageCopy {
+    let c = copy(locale);
+    BootPageCopy {
+        lang: c.boot_lang,
+        starting: c.boot_starting,
+        title: c.boot_title,
+        connect: c.boot_connect,
+        retry: c.boot_retry,
+        use_local: c.boot_use_local,
+    }
+}
+
+/// The boot page's words in the app language: the page's last-reported one, else the system's, as the menu bar.
+#[tauri::command]
+pub fn get_boot_copy(app: AppHandle) -> BootPageCopy {
+    boot_page_copy(current(&app))
+}
+
+/// Why Cairn's host did not open, as the boot page (and the 更换主机 dialog) says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostProblem {
+    Address(AddressRefusal),
+    LocalDidNotStart,
+    LocalNoAnswer,
+    Unreachable(String),
+    Answered(String, u16),
+    NotOpened(String),
+}
+
+impl HostProblem {
+    pub fn text(&self, locale: Locale) -> String {
+        let c = copy(locale);
+        match self {
+            HostProblem::Address(AddressRefusal::NotAnAddress) => c.address_invalid.to_string(),
+            HostProblem::Address(AddressRefusal::NotHttps) => c.address_not_https.to_string(),
+            HostProblem::LocalDidNotStart => c.local_did_not_start.to_string(),
+            HostProblem::LocalNoAnswer => c.local_no_answer.to_string(),
+            HostProblem::Unreachable(origin) => c.unreachable.replace("{origin}", origin),
+            HostProblem::Answered(origin, status) => {
+                c.answered.replace("{origin}", origin).replace("{status}", &status.to_string())
+            }
+            HostProblem::NotOpened(origin) => c.not_opened.replace("{origin}", origin),
+        }
+    }
+
+    /// In the app's current language.
+    pub fn say(&self, app: &AppHandle) -> String {
+        self.text(current(app))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The page shown when Cairn's host does not open speaks the app language, as the menu bar does: the page's
+    // last-reported language, else the system's.
+    #[test]
+    fn the_startup_failure_page_speaks_the_app_language() {
+        let zh = boot_page_copy(Locale::Zh);
+        assert_eq!(
+            [zh.lang, zh.starting, zh.title, zh.connect, zh.retry, zh.use_local],
+            ["zh-CN", "正在启动 Cairn…", "无法连接 Cairn 主机", "连接", "重试", "改用本机"]
+        );
+        let en = boot_page_copy(Locale::En);
+        assert_eq!(
+            [en.lang, en.starting, en.title, en.connect, en.retry, en.use_local],
+            ["en", "Starting Cairn…", "Cannot connect to the Cairn host", "Connect", "Retry", "Use this computer"]
+        );
+
+        let mini = || "https://mini.example.ts.net".to_string();
+        let said = |problem: HostProblem| (problem.text(Locale::Zh), problem.text(Locale::En));
+        assert_eq!(
+            said(HostProblem::Unreachable(mini())),
+            ("无法连接 https://mini.example.ts.net。".into(), "Cannot reach https://mini.example.ts.net.".into())
+        );
+        assert_eq!(
+            said(HostProblem::Answered(mini(), 502)),
+            (
+                "https://mini.example.ts.net 返回了 HTTP 502。".into(),
+                "https://mini.example.ts.net answered HTTP 502.".into()
+            )
+        );
+        assert_eq!(
+            said(HostProblem::NotOpened(mini())),
+            ("Cairn 没能打开 https://mini.example.ts.net。".into(), "Cairn could not open https://mini.example.ts.net.".into())
+        );
+        assert_eq!(
+            said(HostProblem::LocalDidNotStart),
+            ("本机的 Cairn 服务没有启动。".into(), "Cairn's server on this computer did not start.".into())
+        );
+        assert_eq!(
+            said(HostProblem::LocalNoAnswer),
+            ("本机的 Cairn 服务没有响应。".into(), "Cairn's server on this computer does not respond.".into())
+        );
+        assert_eq!(
+            said(HostProblem::Address(crate::host::AddressRefusal::NotHttps)),
+            ("请使用主机的 https:// 地址。".into(), "Use the host's https:// URL.".into())
+        );
+        assert_eq!(
+            said(HostProblem::Address(crate::host::AddressRefusal::NotAnAddress)),
+            (
+                "地址格式有误，请填写 https:// 开头的地址。".into(),
+                "Enter an address that starts with https://.".into()
+            )
+        );
+    }
+
+    // Every word on that page comes from the shell in the app language; the page carries none of its own.
+    #[test]
+    fn the_startup_failure_page_has_no_words_of_its_own() {
+        let page = include_str!("../../dist/index.html");
+        for english in ["Starting Cairn", "Unable to connect", ">Connect<", ">Retry<", "Switch to Local"] {
+            assert!(!page.contains(english), "the boot page still says {english}");
+        }
+        assert!(page.contains("boot?.copy()"), "the boot page asks the shell for its words");
+    }
 
     #[test]
     fn the_system_language_decides_only_until_the_page_reports_one() {

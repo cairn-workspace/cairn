@@ -16,6 +16,7 @@ commands.allow = [
   "install_update",
   "send_notification",
   "get_boot_error",
+  "get_boot_copy",
   "retry_boot",
   "set_window_controls_visible",
   "quit_app",

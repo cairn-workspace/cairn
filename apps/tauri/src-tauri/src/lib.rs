@@ -76,6 +76,7 @@ pub fn run() {
             host::host_set_resident,
             host::relaunch_app,
             locale::set_app_locale,
+            locale::get_boot_copy,
             awake::toggle_keep_awake,
             presence::get_presence_state,
             updater::get_update_state,

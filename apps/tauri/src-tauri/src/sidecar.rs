@@ -1,4 +1,5 @@
 use crate::host::{validate_remote_url, BootTarget};
+use crate::locale::HostProblem;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::net::TcpListener;
@@ -140,12 +141,15 @@ async fn wait_for_server_health(origin: &str) -> Result<(), String> {
     Err(format!("Local Cairn server did not become healthy at {health_url}"))
 }
 
-pub async fn probe_remote_host(origin: &str) -> Result<(), String> {
+pub async fn probe_remote_host(origin: &str) -> Result<(), HostProblem> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(4))
         .build()
-        .map_err(|e| format!("Failed to build remote probe client: {e}"))?;
+        .map_err(|e| {
+            eprintln!("[cairn-tauri] the remote probe client: {e}");
+            HostProblem::Unreachable(origin.to_string())
+        })?;
     let version_url = format!("{origin}/api/server/version");
     if let Ok(resp) = client.get(&version_url).send().await {
         if resp.status().is_success() || resp.status().as_u16() == 401 {
@@ -154,8 +158,11 @@ pub async fn probe_remote_host(origin: &str) -> Result<(), String> {
     }
     match client.get(origin).send().await {
         Ok(resp) if resp.status().as_u16() < 500 => Ok(()),
-        Ok(resp) => Err(format!("Remote host {origin} returned HTTP {}", resp.status())),
-        Err(err) => Err(format!("Cannot reach remote host {origin}: {err}")),
+        Ok(resp) => Err(HostProblem::Answered(origin.to_string(), resp.status().as_u16())),
+        Err(err) => {
+            eprintln!("[cairn-tauri] cannot reach {origin}: {err}");
+            Err(HostProblem::Unreachable(origin.to_string()))
+        }
     }
 }
 
@@ -293,19 +300,50 @@ pub fn last_boot_error(app: &AppHandle) -> Option<BootErrorPayload> {
     guard.last_boot_error.clone()
 }
 
+/// Opens the host. When it does not open, the boot page says why, in the app language, and the error is that sentence.
 pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, String> {
     clear_boot_error(app);
-    let res = resources_root(app)?;
-    let home_dir = app_home_dir(app)?;
+    match open_host(app, target).await {
+        Ok(origin) => Ok(origin),
+        Err(problem) => {
+            let message = problem.say(app);
+            let (active_id, host_url) = match target {
+                BootTarget::Local => ("local".to_string(), None),
+                BootTarget::Remote { id, url } => (id.clone(), Some(url.clone())),
+            };
+            record_boot_error(
+                app,
+                BootErrorPayload {
+                    message: message.clone(),
+                    active_id,
+                    host_url,
+                },
+            );
+            Err(message)
+        }
+    }
+}
+
+async fn open_host(app: &AppHandle, target: &BootTarget) -> Result<String, HostProblem> {
+    // The shell's own failures (no port, no resources, the window) read as the host not opening; the detail is logged.
+    let failed = |detail: String| {
+        eprintln!("[cairn-tauri] opening the host failed: {detail}");
+        match target {
+            BootTarget::Local => HostProblem::LocalDidNotStart,
+            BootTarget::Remote { url, .. } => HostProblem::NotOpened(url.clone()),
+        }
+    };
+    let res = resources_root(app).map_err(failed)?;
+    let home_dir = app_home_dir(app).map_err(failed)?;
     let node_bin = res.join("node");
     let runner_entry = res.join("runner").join("dist").join("cli.mjs");
     let parent_pid = std::process::id().to_string();
 
     match target {
         BootTarget::Local => {
-            let port = allocate_loopback_port()?;
+            let port = allocate_loopback_port().map_err(failed)?;
             let origin = format!("http://127.0.0.1:{port}");
-            let parsed_origin = Url::parse(&origin).map_err(|e| e.to_string())?;
+            let parsed_origin = Url::parse(&origin).map_err(|e| failed(e.to_string()))?;
             let server_dir = res.join("server");
             let server_entry = server_dir.join("dist").join("index.mjs");
             let web_dir = server_dir.join("web");
@@ -328,26 +366,14 @@ pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, S
                 envs.push(("CAIRN_OTEL_ENV_FILE", otel_str.as_str()));
             }
 
-            let server = match spawn_node_process(
+            let server = spawn_node_process(
                 &node_bin,
                 &server_entry,
                 &[],
                 &envs,
                 &server_dir,
-            ) {
-                Ok(child) => child,
-                Err(err) => {
-                    record_boot_error(
-                        app,
-                        BootErrorPayload {
-                            message: err.clone(),
-                            active_id: "local".to_string(),
-                            host_url: None,
-                        },
-                    );
-                    return Err(err);
-                }
-            };
+            )
+            .map_err(failed)?;
 
             {
                 let state = app.state::<SidecarState>();
@@ -357,15 +383,8 @@ pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, S
             }
 
             if let Err(err) = wait_for_server_health(&origin).await {
-                record_boot_error(
-                    app,
-                    BootErrorPayload {
-                        message: err.clone(),
-                        active_id: "local".to_string(),
-                        host_url: Some(origin.clone()),
-                    },
-                );
-                return Err(err);
+                eprintln!("[cairn-tauri] {err}");
+                return Err(HostProblem::LocalNoAnswer);
             }
 
             if runner_entry.exists() {
@@ -395,43 +414,20 @@ pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, S
                 }
             }
 
-            grant_remote_capability(app, &parsed_origin)?;
-            navigate_main_window(app, &origin)?;
+            grant_remote_capability(app, &parsed_origin).map_err(failed)?;
+            navigate_main_window(app, &origin).map_err(failed)?;
             crate::tray::sync_host_mode(app, true, None);
             Ok(origin)
         }
-        BootTarget::Remote { id, url } => {
+        BootTarget::Remote { url, .. } => {
             // A saved address the shell no longer accepts (plain http to another computer) shows on the boot error
             // page, where the user enters the host's https address or goes back to this computer.
-            let parsed = match validate_remote_url(url) {
-                Ok(parsed) => parsed,
-                Err(err) => {
-                    record_boot_error(
-                        app,
-                        BootErrorPayload {
-                            message: err.clone(),
-                            active_id: id.clone(),
-                            host_url: Some(url.clone()),
-                        },
-                    );
-                    return Err(err);
-                }
-            };
+            let parsed = validate_remote_url(url).map_err(HostProblem::Address)?;
             let origin = parsed.to_string().trim_end_matches('/').to_string();
 
-            if let Err(err) = probe_remote_host(&origin).await {
-                record_boot_error(
-                    app,
-                    BootErrorPayload {
-                        message: err.clone(),
-                        active_id: id.clone(),
-                        host_url: Some(origin),
-                    },
-                );
-                return Err(err);
-            }
+            probe_remote_host(&origin).await?;
 
-            grant_remote_capability(app, &parsed)?;
+            grant_remote_capability(app, &parsed).map_err(failed)?;
             {
                 let state = app.state::<SidecarState>();
                 let mut guard = state.0.lock().expect("sidecar mutex poisoned");
@@ -462,7 +458,7 @@ pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, S
                 }
             }
 
-            navigate_main_window(app, &origin)?;
+            navigate_main_window(app, &origin).map_err(failed)?;
             let host_label = parsed.host_str().map(|s| s.to_string());
             crate::tray::sync_host_mode(app, false, host_label.as_deref());
             Ok(origin)

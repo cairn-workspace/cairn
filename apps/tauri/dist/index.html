@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -77,18 +77,18 @@
     </style>
   </head>
   <body>
-    <div id="boot" class="boot">Starting Cairn…</div>
+    <div id="boot" class="boot"></div>
 
     <div id="error-box" class="card">
-      <p class="card-title" style="margin-bottom: 8px;">Unable to connect to Cairn host</p>
+      <p id="error-title" class="card-title" style="margin-bottom: 8px;"></p>
       <p id="error-msg" class="muted"></p>
       <div class="row">
         <input id="remote-url" type="url" placeholder="https://studio-mac.tail4c2a.ts.net" />
-        <button id="connect-btn" class="primary">Connect</button>
+        <button id="connect-btn" class="primary"></button>
       </div>
       <div class="row">
-        <button id="retry-btn">Retry</button>
-        <button id="local-btn">Switch to Local</button>
+        <button id="retry-btn"></button>
+        <button id="local-btn"></button>
       </div>
     </div>
 
@@ -97,6 +97,17 @@
       const boxEl = document.getElementById('error-box');
       const msgEl = document.getElementById('error-msg');
       const urlEl = document.getElementById('remote-url');
+
+      // Every word here comes from the shell in the app language (the page's last-reported one, else the system's),
+      // as do the error sentences.
+      window.cairnDesktop?.boot?.copy().then((copy) => {
+        document.documentElement.lang = copy.lang;
+        bootEl.textContent = copy.starting;
+        document.getElementById('error-title').textContent = copy.title;
+        document.getElementById('connect-btn').textContent = copy.connect;
+        document.getElementById('retry-btn').textContent = copy.retry;
+        document.getElementById('local-btn').textContent = copy.useLocal;
+      });
 
       // A host's address as people read it: its origin, never the page path or pairing link it was saved from.
       function originOf(url) {
@@ -109,8 +120,12 @@
       }
 
       // An error that quotes a host's saved address quotes its origin; trailing punctuation stays with the sentence.
+      // CJK punctuation (。，；：）…) ends an address too.
       const withOrigins = (text) =>
-        String(text).replace(/https?:\/\/[^\s'"]*[^\s'":,.;)]/g, (url) => originOf(url) ?? url);
+        String(text).replace(
+          /https?:\/\/[^\s'"\u3000-\u303f\uff00-\uffef]*[^\s'":,.;)\u3000-\u303f\uff00-\uffef]/g,
+          (url) => originOf(url) ?? url,
+        );
 
       function showError(payload) {
         if (!payload || !payload.message) return;
@@ -125,7 +140,7 @@
         const url = urlEl.value.trim();
         if (!url || !window.cairnDesktop?.host) return;
         try {
-          const status = await window.cairnDesktop.host.addRemote({ name: 'Remote', url });
+          const status = await window.cairnDesktop.host.addRemote({ name: '', url });
           const target = status?.connections?.find((c) => c.kind === 'remote' && c.url === url.replace(/\/+$/, ''));
           if (target) await window.cairnDesktop.host.switch(target.id);
         } catch (err) {

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::locale::HostProblem;
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 use url::{Host, Url};
@@ -56,7 +57,13 @@ pub enum BootTarget {
     Remote { id: String, url: String },
 }
 
-const INSECURE_REMOTE_URL: &str = "Use the host's https:// URL.";
+/// Why an address is not taken as a host. The words are in locale.rs (HostProblem::Address), in the app language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddressRefusal {
+    NotAnAddress,
+    /// Plain http to another computer.
+    NotHttps,
+}
 
 // A page gets the clipboard, notifications and the microphone only in a secure context: https, or http on this
 // computer (localhost, *.localhost, 127.0.0.0/8, [::1]). So a host is opened over https, and http only on loopback.
@@ -69,26 +76,18 @@ fn is_loopback(url: &Url) -> bool {
     }
 }
 
-pub fn validate_remote_url(raw: &str) -> Result<Url, String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err("Remote host URL cannot be empty.".into());
-    }
-    let parsed = Url::parse(trimmed).map_err(|e| format!("Invalid URL '{trimmed}': {e}"))?;
-    match parsed.scheme() {
-        "http" | "https" => {}
-        scheme => return Err(format!("Unsupported URL scheme '{scheme}'; expected https.")),
-    }
-    if parsed.host_str().is_none() {
-        return Err("Remote host URL must include a hostname.".into());
+pub fn validate_remote_url(raw: &str) -> Result<Url, AddressRefusal> {
+    let parsed = Url::parse(raw.trim()).map_err(|_| AddressRefusal::NotAnAddress)?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(AddressRefusal::NotAnAddress);
     }
     if parsed.scheme() == "http" && !is_loopback(&parsed) {
-        return Err(INSECURE_REMOTE_URL.into());
+        return Err(AddressRefusal::NotHttps);
     }
     Ok(parsed)
 }
 
-pub fn normalize_origin(raw: &str) -> Result<String, String> {
+pub fn normalize_origin(raw: &str) -> Result<String, AddressRefusal> {
     let parsed = validate_remote_url(raw)?;
     Ok(parsed.to_string().trim_end_matches('/').to_string())
 }
@@ -194,7 +193,7 @@ pub fn host_add_remote(
     name: String,
     url: String,
 ) -> Result<DesktopHostStatus, String> {
-    let origin = normalize_origin(&url)?;
+    let origin = normalize_origin(&url).map_err(|refusal| HostProblem::Address(refusal).say(&app))?;
     let mut hosts = load_persisted(&app);
     let display_name = if name.trim().is_empty() {
         Url::parse(&origin)
@@ -254,8 +253,11 @@ pub async fn host_switch(app: AppHandle, id: String) -> Result<DesktopHostStatus
             .find(|r| r.id == id)
             .cloned()
             .ok_or_else(|| format!("Unknown host id '{id}'."))?;
-        let origin = normalize_origin(&remote.url)?;
-        crate::sidecar::probe_remote_host(&origin).await?;
+        let origin =
+            normalize_origin(&remote.url).map_err(|refusal| HostProblem::Address(refusal).say(&app))?;
+        crate::sidecar::probe_remote_host(&origin)
+            .await
+            .map_err(|problem| problem.say(&app))?;
         hosts.active_id = remote.id.clone();
         BootTarget::Remote {
             id: remote.id,
@@ -305,11 +307,15 @@ mod tests {
             "http://0.0.0.0:8787",
             "http://localhost.example.com",
         ] {
-            assert_eq!(validate_remote_url(remote).unwrap_err(), INSECURE_REMOTE_URL, "{remote}");
+            assert_eq!(validate_remote_url(remote).unwrap_err(), AddressRefusal::NotHttps, "{remote}");
         }
-        assert!(validate_remote_url("ftp://example.com").is_err());
-        assert!(validate_remote_url("   ").is_err());
-        assert!(validate_remote_url("not a url").is_err());
+        for not_an_address in ["ftp://example.com", "   ", "not a url", "https://"] {
+            assert_eq!(
+                validate_remote_url(not_an_address).unwrap_err(),
+                AddressRefusal::NotAnAddress,
+                "{not_an_address}"
+            );
+        }
     }
 
     #[test]

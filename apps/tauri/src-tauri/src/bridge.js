@@ -116,6 +116,7 @@
       subscribeRemote: () => () => {},
     },
     boot: {
+      copy: () => invoke('get_boot_copy'),
       getError: () => invoke('get_boot_error'),
       retry: () => invoke('retry_boot'),
       onError: (listener) => listen('cairn:boot-error', listener),
