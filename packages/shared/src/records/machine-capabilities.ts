@@ -427,7 +427,13 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
  * for older runners instead of letting them drop frames they do not understand.
  */
 export const RUNNER_PROTOCOL_VERSION = 5;
-export const MIN_SUPPORTED_RUNNER_PROTOCOL = 4;
+/**
+ * Protocol 5 runners follow the server-owned run epoch and send `runEpoch` and `requestId` on
+ * every session report; a protocol 4 runner bumps epochs itself and omits both, so the server
+ * would reject its reports. The floor is 5: such a runner is told to update instead of taking
+ * work it cannot finish.
+ */
+export const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;
 /** `reason` of the 409 the server returns when dispatch targets a runner below the window. */
 export const RUNNER_OUT_OF_WINDOW = 'runner_out_of_window';
 

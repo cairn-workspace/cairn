@@ -17,6 +17,13 @@ afterEach(() => {
 
 // The pre-OAR runner protocol the Mac mini still reports in production.
 const LEGACY_RUNNER: MachineCapabilities = { mcpServers: [], skills: [], runnerProtocolVersion: 1 };
+// The last runner before server-owned run epochs: it bumps epochs itself and sends no
+// `runEpoch` on status or `requestId` on host tools, so the server cannot admit its reports.
+const PRE_EPOCH_RUNNER: MachineCapabilities = {
+  mcpServers: [],
+  skills: [],
+  runnerProtocolVersion: 4,
+};
 // An OAR runner from before presence carried a protocol at all.
 const UNVERSIONED_RUNNER: MachineCapabilities = { mcpServers: [], skills: [] };
 const CURRENT_RUNNER: MachineCapabilities = {
@@ -49,6 +56,7 @@ function workerSessions(s: TestServer) {
 describe('OAR dispatch refuses runners outside the protocol window', () => {
   test.each([
     { label: 'the legacy runner protocol', capabilities: LEGACY_RUNNER },
+    { label: 'protocol 4 (before server-owned run epochs)', capabilities: PRE_EPOCH_RUNNER },
     { label: 'no runner protocol', capabilities: UNVERSIONED_RUNNER },
   ])(
     'owner dispatch to a runner reporting $label gets a typed 409 and the runner gets nothing',

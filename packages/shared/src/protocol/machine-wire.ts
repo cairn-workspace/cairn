@@ -1028,6 +1028,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/tool/{requestId}',
+    reason: '[design] Correlated runner response for a machine tool call the server dispatched',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/antigravity/verify',
     reason:
       '[design] live Antigravity Runner sign-in probe reply correlated by checkId and scoped to the authenticated machine',
