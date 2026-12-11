@@ -14,7 +14,7 @@ import {
 import { admitAutomationTrigger } from '../src/services/automation-pipeline.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { createScheduler, DISPATCH_CIRCUIT_BREAK_FAILURES } from '../src/services/scheduler.js';
-import { recordScheduleFailure } from '../src/services/schedules.js';
+import { finishScheduledStep, recordScheduleFailure } from '../src/services/schedules.js';
 import {
   bootServer,
   insertMachine,
@@ -557,5 +557,140 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     expect(
       notices.some((n) => JSON.stringify(n).includes('paused after 3 consecutive failures')),
     ).toBe(true);
+  });
+
+  test('a failed chief turn counts once, so two failures stay enabled at consecutiveFailures=2', async () => {
+    const s = boot();
+    const chiefRow = ensureChief(s.svc, s.team.id);
+    const thread = coordinatorThreadRow(s.svc, chiefRow);
+    const res = await req(s.app, 'POST', '/api/schedules', {
+      chiefThreadId: thread.id,
+      kind: 'cron',
+      cron: '*/5 * * * *',
+      prompt: 'Run check',
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { id: string };
+
+    const failThroughChiefStep = (stepId: string, error: string): void => {
+      s.db
+        .insert(automationRun)
+        .values({
+          id: `run-${stepId}`,
+          scheduleId: created.id,
+          teamId: s.team.id,
+          threadId: thread.id,
+          triggerKind: 'schedule',
+          triggerKey: null,
+          status: 'started',
+          precheckExitCode: null,
+          precheckOutput: null,
+          tokensUsed: 0,
+          causedByAutomationId: null,
+          error: null,
+          sessionId: stepId,
+          createdAt: Date.now(),
+          startedAt: Date.now(),
+          finishedAt: null,
+        })
+        .run();
+      s.db
+        .update(schedule)
+        .set({ lastRunStepId: stepId, lastRunStatus: 'started' })
+        .where(eq(schedule.id, created.id))
+        .run();
+      finishScheduledStep(
+        s.svc,
+        { id: stepId, buildId: thread.id, kind: 'chief' },
+        { status: 'failed', error },
+      );
+    };
+
+    failThroughChiefStep('chief-step-1', 'ECONNRESET: timeout 1');
+    failThroughChiefStep('chief-step-2', 'ECONNRESET: timeout 2');
+
+    const row = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    expect(row.enabled).toBe(true);
+    expect(row.consecutiveFailures).toBe(2);
+    expect(row.pausedReason).toBeNull();
+    expect(row.retryNotBefore).toBeGreaterThan(0);
+  });
+
+  test('a precheck without an explicit timeout stores the 60 s default', async () => {
+    const s = boot();
+    const projectId = await postProject(s.app, 'precheck-default-timeout');
+    const todo = (await (
+      await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+        title: 'Default timeout target',
+        spec: 'Check repo before waking',
+      })
+    ).json()) as { id: string };
+
+    const created = (await (
+      await req(s.app, 'POST', '/api/schedules', {
+        todoId: todo.id,
+        kind: 'once',
+        at: Date.now() + 60_000,
+        precheckCommand: 'exit 0',
+      })
+    ).json()) as { id: string; precheckTimeoutMs: number };
+
+    expect(created.precheckTimeoutMs).toBe(60_000);
+  });
+
+  test('two due prechecks run concurrently so one tick finishes them in about 2 s, not 4 s', async () => {
+    const s = boot();
+    const projectId = await postProject(s.app, 'precheck-concurrent', { localPath: s.homeDir });
+    const scheduleIds: string[] = [];
+    for (const n of [1, 2]) {
+      const todo = (await (
+        await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+          title: `Parallel precheck ${n}`,
+          spec: 'Check repo before waking',
+        })
+      ).json()) as { id: string };
+      const created = (await (
+        await req(s.app, 'POST', '/api/schedules', {
+          todoId: todo.id,
+          kind: 'once',
+          at: Date.now() + 60_000,
+          precheckCommand: 'sleep 2; exit 1',
+        })
+      ).json()) as { id: string };
+      scheduleIds.push(created.id);
+    }
+
+    const now = Date.now();
+    for (const id of scheduleIds) {
+      s.db
+        .update(schedule)
+        .set({ nextRunAt: now - 1_000 })
+        .where(eq(schedule.id, id))
+        .run();
+    }
+
+    const scheduler = createScheduler(
+      {
+        ...s.svc,
+        box: s.secretBox,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+      } as unknown as Parameters<typeof createScheduler>[0],
+      { tickMs: 60_000 },
+    );
+
+    const started = Date.now();
+    await scheduler.tick(now);
+    const elapsed = Date.now() - started;
+    scheduler.stop();
+
+    const runs = s.db
+      .select()
+      .from(automationRun)
+      .all()
+      .filter((run) => scheduleIds.includes(run.scheduleId));
+    expect(runs).toHaveLength(2);
+    expect(runs.every((run) => run.status === 'skipped_precheck')).toBe(true);
+    expect(elapsed).toBeLessThan(3_000);
   });
 });

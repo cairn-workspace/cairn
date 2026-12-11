@@ -278,6 +278,9 @@ export function createScheduler(
           .where(eq(schedule.id, row.id))
           .run();
       }
+      if (admission.infrastructureError !== undefined) {
+        recordScheduleFailure(deps, row.id, admission.infrastructureError, now);
+      }
       notifyScheduleClock(deps.db);
       return;
     }
@@ -578,7 +581,6 @@ export function createScheduler(
           markAutomationRunWakeFailed(deps.db, latestRun.id, reason, now);
         }
         recordScheduleFailure(deps, row.id, reason, now);
-        notifyScheduleTarget(deps, row, formatScheduleFailureNotice(reason));
         process.stderr.write(`Schedule ${row.id} failed: ${reason}\n`);
       })
       .catch(() => {

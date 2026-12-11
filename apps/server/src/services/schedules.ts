@@ -9,6 +9,7 @@ import type {
 } from '@cairn/shared';
 import {
   AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES,
+  AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS,
   classifyStepFailure,
   isChiefSideThreadId,
   isProviderOutage,
@@ -396,7 +397,7 @@ export function createSchedule(
     retryNotBefore: null,
     pausedReason: null,
     precheckCommand: input.precheckCommand ?? null,
-    precheckTimeoutMs: input.precheckTimeoutMs ?? 30_000,
+    precheckTimeoutMs: input.precheckTimeoutMs ?? AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS,
     skipIfRunning: input.skipIfRunning ?? false,
     consecutiveFailures: 0,
     retryCount: 0,
@@ -837,21 +838,31 @@ export function scheduleFailureIsTransient(reason: string): boolean {
 }
 
 export const DISPATCH_CIRCUIT_BREAK_FAILURES = AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
+export const SCHEDULE_FAILURE_RETRY_BACKOFF_MS = 5 * 60_000;
 
+/**
+ * The single circuit breaker for one failed schedule run. Every path that
+ * records a failure calls this exactly once: it increments the streak, backs
+ * the next fire off by {@link SCHEDULE_FAILURE_RETRY_BACKOFF_MS}, and at
+ * {@link DISPATCH_CIRCUIT_BREAK_FAILURES} consecutive failures pauses the
+ * schedule and notifies the owner.
+ */
 export function recordScheduleFailure(
-  deps: ScheduleDeps,
+  deps: ScheduleDeps & { user?: UserRecord },
   id: string,
   reason: string,
   at = nowMs(),
   expectedStepId?: string,
-): void {
+): { paused: boolean; consecutiveFailures: number } {
   const existing = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
-  if (!existing) return;
-  if (expectedStepId !== undefined && existing.lastRunStepId !== expectedStepId) return;
+  if (!existing) return { paused: false, consecutiveFailures: 0 };
+  if (expectedStepId !== undefined && existing.lastRunStepId !== expectedStepId) {
+    return { paused: false, consecutiveFailures: existing.consecutiveFailures };
+  }
   const transient = scheduleFailureIsTransient(reason);
   const consecutiveFailures = existing.consecutiveFailures + 1;
-  const capped = consecutiveFailures >= DISPATCH_CIRCUIT_BREAK_FAILURES;
-  const retryNotBefore = transient && !capped ? at + 5 * 60_000 : null;
+  const paused = consecutiveFailures >= DISPATCH_CIRCUIT_BREAK_FAILURES;
+  const retryNotBefore = paused ? null : at + SCHEDULE_FAILURE_RETRY_BACKOFF_MS;
   const guard =
     expectedStepId === undefined
       ? eq(schedule.id, id)
@@ -864,25 +875,25 @@ export function recordScheduleFailure(
       retryNotBefore,
       consecutiveFailures,
       retryCount: transient ? existing.retryCount + 1 : existing.retryCount,
-      ...(capped
+      ...(paused
         ? {
             enabled: false,
             nextRunAt: null,
             pausedReason: 'retry_cap',
           }
         : {}),
-      ...(transient && !capped && existing.chiefThreadId !== null && existing.kind !== 'event'
-        ? {
+      ...(paused || existing.chiefThreadId === null || existing.kind === 'event'
+        ? {}
+        : {
             nextRunAt:
               existing.nextRunAt === null
                 ? retryNotBefore
                 : Math.min(existing.nextRunAt, retryNotBefore ?? existing.nextRunAt),
-          }
-        : {}),
+          }),
     })
     .where(guard)
     .run();
-  if (capped) {
+  if (paused) {
     // A skipIfRunning record written after the failing run started is newer than
     // that run, so a plain "latest run" lookup lands on the skip, not the failure.
     // Bind the cap to the run that failed.
@@ -904,20 +915,18 @@ export function recordScheduleFailure(
         .where(eq(automationRun.id, failedRun.id))
         .run();
     }
-    if ('user' in deps && (deps as { user?: UserRecord }).user !== undefined) {
-      notifyScheduleTarget(
-        deps as ScheduleDeps & { user: UserRecord },
-        existing,
-        formatScheduleFailureNotice(
-          `Schedule paused after ${DISPATCH_CIRCUIT_BREAK_FAILURES} consecutive failures: ${reason}`,
-        ),
-      );
-    }
-    notifyScheduleClock(deps.db, deps);
-    return;
   }
-  if (!transient) pauseSchedule(deps, id, reason, expectedStepId);
-  else notifyScheduleClock(deps.db, deps);
+  if (deps.user !== undefined) {
+    const notice = paused
+      ? formatScheduleFailureNotice(
+          `Schedule paused after ${DISPATCH_CIRCUIT_BREAK_FAILURES} consecutive failures: ${reason}`,
+          true,
+        )
+      : formatScheduleFailureNotice(reason, false);
+    notifyScheduleTarget(deps as ScheduleDeps & { user: UserRecord }, existing, notice);
+  }
+  notifyScheduleClock(deps.db, deps);
+  return { paused, consecutiveFailures };
 }
 
 export const MISSED_RUN_WINDOW_MS = 12 * 60 * 60_000;
@@ -1092,52 +1101,19 @@ function settleScheduledStepOutcome(
 }
 
 /**
- * Settle any schedule whose `lastRunStepId` points to an OAR worker session
- * when no `automation_run` row owns the settlement.
+ * Record a failed OAR worker session against the schedule that dispatched it.
+ * Resolves the schedule by the live `lastRunStepId` marker so sessions without
+ * an `automation_run` row take the same circuit breaker as every other failure.
  */
-export function settleScheduledOarOutcome(
-  db: Db,
-  input: { sessionId: string; status: 'completed' | 'failed'; error?: string },
+export function recordScheduledSessionFailure(
+  deps: ScheduleDeps & { user?: UserRecord },
+  sessionId: string,
+  reason: string,
+  at = nowMs(),
 ): void {
-  const row = db.select().from(schedule).where(eq(schedule.lastRunStepId, input.sessionId)).get();
+  const row = deps.db.select().from(schedule).where(eq(schedule.lastRunStepId, sessionId)).get();
   if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return;
-  if (input.status === 'completed') {
-    db.update(schedule)
-      .set({
-        consecutiveFailures: 0,
-        retryCount: 0,
-        retryNotBefore: null,
-        lastRunStatus: 'completed',
-        lastRunError: null,
-      })
-      .where(and(eq(schedule.id, row.id), eq(schedule.lastRunStepId, input.sessionId)))
-      .run();
-  } else {
-    const errText = input.error ?? 'OAR worker session failed';
-    const at = nowMs();
-    const consecutiveFailures = row.consecutiveFailures + 1;
-    const transient = ['network', 'capacity', 'quota'].includes(classifyStepFailure(errText));
-    const retryCount = transient ? row.retryCount + 1 : row.retryCount;
-    const paused = consecutiveFailures >= AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
-    const backoffMs = Math.min(60 * 60_000, 60_000 * 5 ** (consecutiveFailures - 1));
-    db.update(schedule)
-      .set({
-        consecutiveFailures,
-        retryCount,
-        lastRunStatus: 'failed',
-        lastRunError: errText,
-        ...(paused
-          ? {
-              enabled: false,
-              nextRunAt: null,
-              retryNotBefore: null,
-              pausedReason: 'retry_cap',
-            }
-          : { retryNotBefore: at + backoffMs }),
-      })
-      .where(and(eq(schedule.id, row.id), eq(schedule.lastRunStepId, input.sessionId)))
-      .run();
-  }
+  recordScheduleFailure(deps, row.id, reason, at, sessionId);
 }
 
 function textFromContent(content: unknown): string {
@@ -1210,11 +1186,11 @@ function extractScheduleSummary(
   return null;
 }
 
-export function formatScheduleFailureNotice(reason: string): ServerNotice {
-  return serverNotice(
-    scheduleFailureIsTransient(reason) ? 'schedule_failed_retry' : 'schedule_failed_paused',
-    { reason },
-  );
+export function formatScheduleFailureNotice(
+  reason: string,
+  paused = !scheduleFailureIsTransient(reason),
+): ServerNotice {
+  return serverNotice(paused ? 'schedule_failed_paused' : 'schedule_failed_retry', { reason });
 }
 
 export function notifyScheduleTarget(
@@ -1271,8 +1247,6 @@ export function finishScheduledStep(
       isDirectUserTurn: false,
       error: outcome.error,
     });
-    const notice = formatScheduleFailureNotice(outcome.error);
-    notifyScheduleTarget(deps, row, notice, null);
     recordScheduleFailure(deps, row.id, outcome.error, nowMs(), stepRow.id);
     return;
   }

@@ -11,6 +11,7 @@ import {
   notification,
   project,
   schedule,
+  session,
   todo,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -430,6 +431,113 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
         expect(afterFail?.retryNotBefore).toBeNull();
       }
     }
+
+    const pauseNotices = server.db
+      .select()
+      .from(notification)
+      .all()
+      .filter((row) => JSON.stringify(row).includes('paused after 3 consecutive failures'));
+    expect(pauseNotices).toHaveLength(1);
+  });
+
+  test('a schedule with a routeOverride machine dispatches its worker to that machine', async () => {
+    const server = bootServer({ authToken: OWNER_TOKEN });
+    const targetMachineId = insertMachine(server, { name: 'm-target' });
+    insertMachine(server, { name: 'm-other' });
+    const store = new OarStreamStore({ db: server.db, streamsDir: `${server.homeDir}/streams` });
+
+    server.db
+      .insert(project)
+      .values({
+        id: 'proj-route',
+        name: 'Route',
+        teamId: server.team.id,
+        localPath: '/tmp/route-ws',
+      })
+      .run();
+    server.db
+      .insert(todo)
+      .values({
+        id: 'todo-route',
+        teamId: server.team.id,
+        projectId: 'proj-route',
+        title: 'Route Task',
+        phase: 'todo',
+        phaseAt: Date.now(),
+        seqNum: 3,
+        routeOverride: { machineId: targetMachineId },
+      })
+      .run();
+    const now = Date.now();
+    server.db
+      .insert(schedule)
+      .values({
+        id: 'sched-route',
+        teamId: server.team.id,
+        projectId: 'proj-route',
+        todoId: 'todo-route',
+        kind: 'once',
+        at: now - 1000,
+        tz: 'UTC',
+        prompt: 'run check',
+        enabled: true,
+        nextRunAt: now - 1000,
+        createdBy: server.user.id,
+      })
+      .run();
+
+    const sentTo: string[] = [];
+    const machineHub = {
+      isConnected: () => true,
+      sendToMachine: (machineId: string) => {
+        sentTo.push(machineId);
+        return true;
+      },
+      expireStarting: () => {},
+    } as never;
+    const scheduler = createScheduler(
+      {
+        db: server.db,
+        hub: server.hub,
+        user: server.user,
+        reposDir: `${server.homeDir}/repos`,
+        machineHub,
+        oarWorkers: () => ({
+          db: server.db,
+          machineHub,
+          store,
+          teamId: server.team.id,
+          secretBox: server.secretBox,
+          hub: server.hub,
+        }),
+      },
+      {
+        tickMs: 60_000,
+        clock: {
+          now: () => now,
+          setTimer: setTimeout as never,
+          clearTimer: clearTimeout as never,
+        },
+      },
+    );
+
+    await scheduler.tick();
+    scheduler.stop();
+
+    const dispatched = server.db
+      .select()
+      .from(schedule)
+      .where(eq(schedule.id, 'sched-route'))
+      .get();
+    expect(dispatched?.lastRunStatus).toBe('started');
+    expect(dispatched?.lastRunStepId).not.toBeNull();
+    const worker = server.db
+      .select()
+      .from(session)
+      .where(eq(session.id, dispatched?.lastRunStepId as string))
+      .get();
+    expect(worker?.machineId).toBe(targetMachineId);
+    expect(sentTo).toContain(targetMachineId);
   });
 });
 
