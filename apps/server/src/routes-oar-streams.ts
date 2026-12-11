@@ -945,6 +945,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
           }
           if (!overflowed) {
             let sentReplayCheckpointSeq = 0;
+            let sentReplayCheckpointCreatedAt = 0;
             let sentReplayCheckpointWire: string | null = null;
             if (
               replayCheckpoint !== null &&
@@ -952,20 +953,45 @@ export function createOarStreamRoutes(ctx: AppContext) {
               replayCheckpoint.globalSeq > afterSeq
             ) {
               sentReplayCheckpointSeq = replayCheckpoint.globalSeq;
+              sentReplayCheckpointCreatedAt = replayCheckpoint.createdAt;
               sentReplayCheckpointWire = serializeCheckpointEvent(replayCheckpoint);
               conn.send({ data: sentReplayCheckpointWire });
             }
+            let replayMatchIndex = -1;
+            if (sentReplayCheckpointWire !== null) {
+              for (let i = buffered.length - 1; i >= 0; i -= 1) {
+                const candidate = buffered[i];
+                if (
+                  candidate?.type === 'checkpoint' &&
+                  candidate.checkpoint.viewKind === viewKind &&
+                  serializeCheckpointEvent(candidate.checkpoint) === sentReplayCheckpointWire
+                ) {
+                  replayMatchIndex = i;
+                  break;
+                }
+              }
+            }
             replaying = false;
-            for (const event of buffered) {
+            for (const [index, event] of buffered.entries()) {
               if (overflowed) break;
               if (
                 event.type === 'checkpoint' &&
                 event.checkpoint.viewKind === viewKind &&
-                sentReplayCheckpointWire !== null &&
-                (event.checkpoint.globalSeq < sentReplayCheckpointSeq ||
-                  serializeCheckpointEvent(event.checkpoint) === sentReplayCheckpointWire)
+                sentReplayCheckpointWire !== null
               ) {
-                continue;
+                if (event.checkpoint.globalSeq < sentReplayCheckpointSeq) continue;
+                if (event.checkpoint.globalSeq === sentReplayCheckpointSeq) {
+                  const coveredByReplay =
+                    replayMatchIndex >= 0
+                      ? index <= replayMatchIndex
+                      : event.checkpoint.createdAt <= sentReplayCheckpointCreatedAt;
+                  if (
+                    coveredByReplay ||
+                    serializeCheckpointEvent(event.checkpoint) === sentReplayCheckpointWire
+                  ) {
+                    continue;
+                  }
+                }
               }
               send(event);
             }

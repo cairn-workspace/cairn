@@ -620,4 +620,104 @@ describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
     });
     await expect(stream.next((data) => data.type === 'checkpoint', 200)).rejects.toThrow(/timeout/);
   });
+
+  test('replay/live boundary never emits an overwritten same-seq checkpoint after a newer one', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    s.db
+      .update(sessionTable)
+      .set({ checkpointEveryRecords: 2 })
+      .where(eq(sessionTable.id, sessionId))
+      .run();
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'a' } },
+    ]);
+
+    const store = oarStreamStoreOf(s.ctx);
+    const originalRead = store.read.bind(store);
+    let enteredBeforeRead!: () => void;
+    const beforeReadPromise = new Promise<void>((resolve) => {
+      enteredBeforeRead = resolve;
+    });
+    let releaseBeforeRead!: () => void;
+    const beforeReadGate = new Promise<void>((resolve) => {
+      releaseBeforeRead = resolve;
+    });
+    let enteredAfterRead!: () => void;
+    const afterReadPromise = new Promise<void>((resolve) => {
+      enteredAfterRead = resolve;
+    });
+    let releaseAfterRead!: () => void;
+    const afterReadGate = new Promise<void>((resolve) => {
+      releaseAfterRead = resolve;
+    });
+
+    let firstRead = true;
+    const spy = vi.spyOn(store, 'read').mockImplementation(async (input) => {
+      if (firstRead) {
+        firstRead = false;
+        enteredBeforeRead();
+        await beforeReadGate;
+        const page = await originalRead(input);
+        enteredAfterRead();
+        await afterReadGate;
+        return page;
+      }
+      return originalRead(input);
+    });
+    disposables.push(() => spy.mockRestore());
+
+    const stream = await openEvents(s, `/api/oar/sessions/${sessionId}/events?afterSeq=0`);
+    disposables.push(() => stream.close());
+
+    await beforeReadPromise;
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'b' } },
+    ]);
+    const c2Res = await s.app.request(`/api/machine/oar/sessions/${sessionId}/checkpoint`, {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId,
+        globalSeq: 2,
+        viewKind: 'worker',
+        state: { revision: 'c2' },
+      }),
+    });
+    expect(c2Res.status).toBe(200);
+    releaseBeforeRead();
+
+    await afterReadPromise;
+    const c3Res = await s.app.request(`/api/machine/oar/sessions/${sessionId}/checkpoint`, {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId,
+        globalSeq: 2,
+        viewKind: 'worker',
+        state: { revision: 'c3' },
+      }),
+    });
+    expect(c3Res.status).toBe(200);
+    releaseAfterRead();
+
+    const firstCheckpoint = await stream.next((data) => data.type === 'checkpoint');
+    expect(streamServerEventSchema.parse(firstCheckpoint.data)).toMatchObject({
+      type: 'checkpoint',
+      sessionId,
+      checkpoint: { globalSeq: 2, viewKind: 'worker', state: { revision: 'c2' } },
+    });
+
+    const secondCheckpoint = await stream.next((data) => data.type === 'checkpoint');
+    expect(streamServerEventSchema.parse(secondCheckpoint.data)).toMatchObject({
+      type: 'checkpoint',
+      sessionId,
+      checkpoint: { globalSeq: 2, viewKind: 'worker', state: { revision: 'c3' } },
+    });
+
+    await expect(stream.next((data) => data.type === 'checkpoint', 200)).rejects.toThrow(/timeout/);
+  });
 });

@@ -413,9 +413,22 @@ function checkpointFirstString(
   return null;
 }
 
+function checkpointClampSafeInt(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(value));
+}
+
+function checkpointAddSafeInt(current: number, delta: number): number {
+  const safeCurrent = checkpointClampSafeInt(current);
+  const safeDelta = checkpointClampSafeInt(delta);
+  return safeCurrent >= Number.MAX_SAFE_INTEGER - safeDelta
+    ? Number.MAX_SAFE_INTEGER
+    : safeCurrent + safeDelta;
+}
+
 function checkpointNonNegInt(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
-  return Math.trunc(value);
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(value));
 }
 
 function checkpointFirstNonNegInt(
@@ -451,7 +464,7 @@ function checkpointToolNameOf(payload: Record<string, unknown>): string | null {
       if (name !== null) return name;
     }
   }
-  return null;
+  return checkpointFirstString(payload, ['title']);
 }
 
 function checkpointToolHasOutput(payload: Record<string, unknown>): boolean {
@@ -511,7 +524,11 @@ function checkpointToolIsEnded(payload: Record<string, unknown>): boolean {
   if (stage === 'ended') return true;
 
   const isStartedOrRunningStage =
-    stage === 'started' || stage === 'running' || stage === 'progress';
+    stage === 'started' ||
+    stage === 'running' ||
+    stage === 'progress' ||
+    stage === 'input' ||
+    stage === 'input_delta';
   if (!eventKind?.startsWith('tool_call_') && !isStartedOrRunningStage) {
     if (checkpointToolHasOutput(payload)) return true;
     for (const key of ['endedAt', 'ended_at', 'finishedAt', 'finished_at', 'completedAt']) {
@@ -600,7 +617,13 @@ export function foldStreamViewCheckpointRecord(
   if (payload === null) return;
 
   if (record.kind === 'tool') {
-    const callId = checkpointFirstString(payload, ['callId', 'call_id', 'id']);
+    const callId = checkpointFirstString(payload, [
+      'callId',
+      'call_id',
+      'toolCallId',
+      'tool_call_id',
+      'id',
+    ]);
     if (callId !== null) {
       if (checkpointToolIsEnded(payload)) {
         acc.openToolCalls.delete(callId);
@@ -639,24 +662,36 @@ export function foldStreamViewCheckpointRecord(
       checkpointPlainObject(payload.context) ??
       checkpointPlainObject(payload.contextUsage) ??
       checkpointPlainObject(payload.context_usage);
-    if (contextObj !== null) {
-      const ctxTokens = checkpointFirstNonNegInt(contextObj, [
-        'tokens',
-        'used',
-        'contextTokens',
-        'context_tokens',
-      ]);
-      if (ctxTokens !== null) {
-        acc.usage.contextTokens = Math.max(acc.usage.contextTokens ?? 0, ctxTokens);
-      }
-      const ctxWindow = checkpointFirstNonNegInt(contextObj, [
-        'contextWindow',
-        'context_window',
-        'size',
-      ]);
-      if (ctxWindow !== null) {
-        acc.usage.contextWindow = Math.max(acc.usage.contextWindow ?? 0, ctxWindow);
-      }
+    const ctxTokens =
+      contextObj !== null
+        ? checkpointFirstNonNegInt(contextObj, [
+            'tokens',
+            'used',
+            'contextTokens',
+            'context_tokens',
+          ])
+        : ((usageObj === null
+            ? null
+            : checkpointFirstNonNegInt(usageObj, ['used', 'contextTokens', 'context_tokens'])) ??
+          checkpointFirstNonNegInt(payload, ['used', 'contextTokens', 'context_tokens']));
+    if (ctxTokens !== null) {
+      acc.usage.contextTokens = Math.min(
+        Number.MAX_SAFE_INTEGER,
+        Math.max(acc.usage.contextTokens ?? 0, ctxTokens),
+      );
+    }
+    const ctxWindow =
+      contextObj !== null
+        ? checkpointFirstNonNegInt(contextObj, ['contextWindow', 'context_window', 'size'])
+        : ((usageObj === null
+            ? null
+            : checkpointFirstNonNegInt(usageObj, ['contextWindow', 'context_window', 'size'])) ??
+          checkpointFirstNonNegInt(payload, ['contextWindow', 'context_window', 'size']));
+    if (ctxWindow !== null) {
+      acc.usage.contextWindow = Math.min(
+        Number.MAX_SAFE_INTEGER,
+        Math.max(acc.usage.contextWindow ?? 0, ctxWindow),
+      );
     }
     const model =
       (usageObj === null ? null : checkpointFirstString(usageObj, ['model'])) ??
@@ -677,23 +712,33 @@ export function foldStreamViewCheckpointRecord(
           cacheRead: 0,
           cacheWrite: 0,
         };
-        acc.usage.input += total.input >= prev.input ? total.input - prev.input : total.input;
-        acc.usage.output += total.output >= prev.output ? total.output - prev.output : total.output;
-        acc.usage.cacheRead +=
-          total.cacheRead >= prev.cacheRead ? total.cacheRead - prev.cacheRead : total.cacheRead;
-        acc.usage.cacheWrite +=
+        acc.usage.input = checkpointAddSafeInt(
+          acc.usage.input,
+          total.input >= prev.input ? total.input - prev.input : total.input,
+        );
+        acc.usage.output = checkpointAddSafeInt(
+          acc.usage.output,
+          total.output >= prev.output ? total.output - prev.output : total.output,
+        );
+        acc.usage.cacheRead = checkpointAddSafeInt(
+          acc.usage.cacheRead,
+          total.cacheRead >= prev.cacheRead ? total.cacheRead - prev.cacheRead : total.cacheRead,
+        );
+        acc.usage.cacheWrite = checkpointAddSafeInt(
+          acc.usage.cacheWrite,
           total.cacheWrite >= prev.cacheWrite
             ? total.cacheWrite - prev.cacheWrite
-            : total.cacheWrite;
+            : total.cacheWrite,
+        );
         acc.cumulativeUsageScopes.set(scopeKey, total);
       }
     } else {
       const perCall = checkpointTokenCountsOf(usageObj ?? payload);
       if (perCall !== null) {
-        acc.usage.input += perCall.input;
-        acc.usage.output += perCall.output;
-        acc.usage.cacheRead += perCall.cacheRead;
-        acc.usage.cacheWrite += perCall.cacheWrite;
+        acc.usage.input = checkpointAddSafeInt(acc.usage.input, perCall.input);
+        acc.usage.output = checkpointAddSafeInt(acc.usage.output, perCall.output);
+        acc.usage.cacheRead = checkpointAddSafeInt(acc.usage.cacheRead, perCall.cacheRead);
+        acc.usage.cacheWrite = checkpointAddSafeInt(acc.usage.cacheWrite, perCall.cacheWrite);
       }
     }
     return;

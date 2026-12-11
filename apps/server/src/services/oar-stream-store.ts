@@ -793,7 +793,12 @@ export class OarStreamStore implements RecordStream {
       for (const record of accepted) {
         foldStreamViewCheckpointRecord(position.viewFold, record);
         if (shouldCheckpoint && record.globalSeq === checkpointTargetSeq) {
-          autoCheckpointState = snapshotStreamViewCheckpointState(position.viewFold, row.kind);
+          try {
+            autoCheckpointState = snapshotStreamViewCheckpointState(position.viewFold, row.kind);
+          } catch {
+            // Never abort folding or committed append updates on a checkpoint snapshot failure.
+            autoCheckpointState = null;
+          }
         }
       }
       this.deps.db
@@ -807,25 +812,26 @@ export class OarStreamStore implements RecordStream {
         })
         .where(eq(session.id, input.sessionId))
         .run();
-      const autoCheckpoint =
-        autoCheckpointState !== null
-          ? this.persistCheckpoint(row, {
-              globalSeq: checkpointTargetSeq,
-              viewKind: row.kind,
-              state: autoCheckpointState,
-            })
-          : null;
       this.publish(input.sessionId, {
         type: 'records',
         sessionId: input.sessionId,
         records: accepted,
       });
-      if (autoCheckpoint !== null) {
-        this.publish(input.sessionId, {
-          type: 'checkpoint',
-          sessionId: input.sessionId,
-          checkpoint: autoCheckpoint,
-        });
+      if (autoCheckpointState !== null) {
+        try {
+          const autoCheckpoint = this.persistCheckpoint(row, {
+            globalSeq: checkpointTargetSeq,
+            viewKind: row.kind,
+            state: autoCheckpointState,
+          });
+          this.publish(input.sessionId, {
+            type: 'checkpoint',
+            sessionId: input.sessionId,
+            checkpoint: autoCheckpoint,
+          });
+        } catch {
+          // Auto-checkpoint persistence is isolated from committed records and session state.
+        }
       }
     } else if (duplicates > 0 && position.syncedGlobalSeq < position.maxGlobalSeq) {
       // A batch can be complete in the page cache yet still unsynced: the process died after

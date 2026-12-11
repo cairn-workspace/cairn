@@ -1288,4 +1288,263 @@ describe('OAR stream store', () => {
       unsubscribe();
     }
   });
+
+  test('clamps oversized usage values to MAX_SAFE_INTEGER and folds trailing records in the same batch', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 6_000 });
+    const session = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'pi',
+      checkpointEveryRecords: 3,
+    });
+
+    const events: string[] = [];
+    const unsubscribe = store.subscribe(session.id, (event) => {
+      events.push(event.type);
+    });
+    try {
+      const firstBatch = await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: 10,
+            kind: 'usage',
+            payload: {
+              usage: { tokens: { input: 1e20, output: 1 } },
+              context: { tokens: 1e20, contextWindow: 1e20 },
+            },
+          },
+          {
+            oarSeq: 1,
+            at: 20,
+            kind: 'usage',
+            payload: {
+              usage: { output: Number.MAX_SAFE_INTEGER },
+            },
+          },
+          {
+            oarSeq: 2,
+            at: 30,
+            kind: 'usage',
+            payload: {
+              usage: { output: 500 },
+            },
+          },
+          input(3, 'trailing-after-checkpoint-boundary', 40),
+        ],
+      });
+      expect(firstBatch).toMatchObject({ accepted: 4, duplicates: 0, lastGlobalSeq: 4 });
+      expect(events).toEqual(['records', 'checkpoint']);
+
+      const row = db.select().from(sessionTable).where(eq(sessionTable.id, session.id)).get();
+      expect(row).toMatchObject({ status: 'active', nextGlobalSeq: 5 });
+
+      const firstRead = await store.read({
+        sessionId: session.id,
+        viewKind: 'worker',
+        limit: 10,
+      });
+      const parsed = streamViewCheckpointSchema.parse(firstRead.checkpoint);
+      expect(parsed.globalSeq).toBe(3);
+      expect(parsed.state).toMatchObject({
+        foldedThroughSeq: 3,
+        recordCount: 3,
+        usage: {
+          input: Number.MAX_SAFE_INTEGER,
+          output: Number.MAX_SAFE_INTEGER,
+          contextTokens: Number.MAX_SAFE_INTEGER,
+          contextWindow: Number.MAX_SAFE_INTEGER,
+        },
+      });
+
+      await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: [input(4, 'five', 50), input(5, 'six', 60)],
+      });
+      const secondRead = await store.read({
+        sessionId: session.id,
+        viewKind: 'worker',
+        limit: 10,
+      });
+      expect(secondRead.checkpoint).toMatchObject({
+        globalSeq: 6,
+        state: {
+          foldedThroughSeq: 6,
+          recordCount: 6,
+        },
+      });
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  test('isolates auto-checkpoint persistence failures from committed session state and SSE records', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 7_000 });
+    const session = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'pi',
+      checkpointEveryRecords: 2,
+    });
+
+    const receivedRecords: number[][] = [];
+    const unsubscribe = store.subscribe(session.id, (event) => {
+      if (event.type === 'records') {
+        receivedRecords.push(event.records.map((r) => r.globalSeq));
+      }
+    });
+    const spy = vi
+      .spyOn(
+        store as unknown as { persistCheckpoint: (...args: unknown[]) => unknown },
+        'persistCheckpoint',
+      )
+      .mockImplementationOnce(() => {
+        throw new Error('checkpoint db error');
+      });
+    try {
+      const res = await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: [input(0, 'one', 10), input(1, 'two', 20), input(2, 'three', 30)],
+      });
+      expect(res).toMatchObject({ accepted: 3, duplicates: 0, lastGlobalSeq: 3 });
+      expect(receivedRecords).toEqual([[1, 2, 3]]);
+
+      const row = db.select().from(sessionTable).where(eq(sessionTable.id, session.id)).get();
+      expect(row).toMatchObject({ status: 'active', nextGlobalSeq: 4 });
+
+      const afterFailedCheckpoint = await store.read({
+        sessionId: session.id,
+        viewKind: 'worker',
+        limit: 10,
+      });
+      expect(afterFailedCheckpoint.checkpoint).toBeNull();
+
+      await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: [input(3, 'four', 40)],
+      });
+      const recovered = await store.read({
+        sessionId: session.id,
+        viewKind: 'worker',
+        limit: 10,
+      });
+      expect(recovered.checkpoint).toMatchObject({
+        globalSeq: 4,
+        state: {
+          foldedThroughSeq: 4,
+          recordCount: 4,
+        },
+      });
+    } finally {
+      spy.mockRestore();
+      unsubscribe();
+    }
+  });
+
+  test('folds ACP toolCallId, title fallback, input stages, and top-level usage_update fields', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 8_000 });
+    const session = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'acp',
+      checkpointEveryRecords: 5,
+    });
+
+    await store.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: 10,
+          kind: 'tool',
+          payload: {
+            event: 'tool_call',
+            stage: 'started',
+            toolCallId: 'acp-open',
+            title: 'Read README.md',
+          },
+        },
+        {
+          oarSeq: 1,
+          at: 20,
+          kind: 'tool',
+          payload: {
+            event: 'tool_call',
+            stage: 'started',
+            toolCallId: 'acp-done',
+            name: 'Shell',
+          },
+        },
+        {
+          oarSeq: 2,
+          at: 30,
+          kind: 'tool',
+          payload: {
+            event: 'tool_call',
+            stage: 'ended',
+            toolCallId: 'acp-done',
+            status: 'completed',
+          },
+        },
+        {
+          oarSeq: 3,
+          at: 40,
+          kind: 'tool',
+          payload: {
+            stage: 'input',
+            toolCallId: 'acp-open',
+            content: 'draft input',
+          },
+        },
+        {
+          oarSeq: 4,
+          at: 50,
+          kind: 'usage',
+          payload: {
+            event: 'usage_update',
+            used: 12_345,
+            size: 200_000,
+          },
+        },
+      ],
+    });
+
+    const read = await store.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      limit: 10,
+    });
+    expect(read.checkpoint).toMatchObject({
+      globalSeq: 5,
+      viewKind: 'worker',
+      state: {
+        foldedThroughSeq: 5,
+        recordCount: 5,
+        usage: {
+          contextTokens: 12_345,
+          contextWindow: 200_000,
+        },
+        openToolCalls: [
+          {
+            callId: 'acp-open',
+            name: 'Read README.md',
+            startedSeq: 1,
+            startedAt: 10,
+          },
+        ],
+      },
+    });
+  });
 });
