@@ -6,7 +6,8 @@ import { Button } from '../components/ui/button.js';
 import { DialogClose, DialogTitle } from '../components/ui/dialog.js';
 import { DialogShell, dialogWidth } from '../components/ui/dialog-shell.js';
 import { useI18n } from '../i18n/provider.js';
-import { cancelDialogEscape, isDraggingSortable, isEditableTarget } from './hotkeys.js';
+import { isEditableTarget } from '../keymap/keymap.js';
+import { cancelDialogEscape, isDraggingSortable } from './hotkeys.js';
 
 const RouteDialogClose = createContext<() => void>(() => undefined);
 

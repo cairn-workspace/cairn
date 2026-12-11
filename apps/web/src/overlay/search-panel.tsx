@@ -9,7 +9,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -23,15 +23,16 @@ import { useListFlip } from '../components/continuity-motion.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { KeyHint } from '../components/key-hint.js';
 import type { QueryLike } from '../components/query-state.js';
-import { modChord, ShortcutHint } from '../components/shortcut-hint.js';
+import { ShortcutHint } from '../components/shortcut-hint.js';
 import { StatusGlyph } from '../components/status-glyph.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_FACE, DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
-import { useDesktopMenu } from '../desktop-shell.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import type { KeyCommandId } from '../keymap/bindings.js';
+import { keyLabel, useKeyCommand } from '../keymap/keymap.js';
 import { PHASE_STATUS, PHASE_UI } from '../phase.js';
 import { searchTodosLocally } from '../search/local-search.js';
 import { ChipProblems, QueryChip, SyntaxHelp } from '../search/query-chip.js';
@@ -57,12 +58,12 @@ const NAV_ROWS: Array<{
   label: string;
   Icon: (props: { className?: string }) => ReactNode;
   href: string;
-  chord?: string;
+  command?: KeyCommandId;
 }> = [
-  { label: 'Coordinator', Icon: CoordinatorNavIcon, href: '/app', chord: 'J' },
+  { label: 'Coordinator', Icon: CoordinatorNavIcon, href: '/app', command: 'coordinator.open' },
   { label: '记忆与规则', Icon: BookOpen, href: '/app?memories=1' },
   { label: '定时', Icon: Clock, href: '/app/schedules' },
-  { label: '设置', Icon: Settings, href: SETTINGS_HREF },
+  { label: '设置', Icon: Settings, href: SETTINGS_HREF, command: 'settings.open' },
 ];
 
 // Rex's palette rows: 28px on a 28px pitch, 6px in from the panel edge. Hover, press and the keyboard row's solid
@@ -604,7 +605,7 @@ export function SearchPanel({
             {q === '' ? (
               <>
                 <div className={GROUP_LABEL}>{t('前往')}</div>
-                {NAV_ROWS.map(({ label, Icon, href, chord }, index) => (
+                {NAV_ROWS.map(({ label, Icon, href, command }, index) => (
                   <Button
                     variant="ghost"
                     key={label}
@@ -618,9 +619,9 @@ export function SearchPanel({
                   >
                     <Icon className="size-4" />
                     {t(label)}
-                    {chord !== undefined && (
+                    {command !== undefined && (
                       <KeyHint data-slot="search-shortcut" className="ml-auto pl-3">
-                        {modChord(chord)}
+                        {keyLabel(command)}
                       </KeyHint>
                     )}
                   </Button>
@@ -719,7 +720,7 @@ export function SearchPanel({
                 {navMatches.length > 0 && (
                   <>
                     <div className={GROUP_LABEL}>{t('前往')}</div>
-                    {navMatches.map(({ label, Icon, href, chord }, index) => {
+                    {navMatches.map(({ label, Icon, href, command }, index) => {
                       const rowIndex =
                         base +
                         todos.length +
@@ -741,9 +742,9 @@ export function SearchPanel({
                         >
                           <Icon className="size-4" />
                           {t(label)}
-                          {chord !== undefined && (
+                          {command !== undefined && (
                             <KeyHint data-slot="search-shortcut" className="ml-auto pl-3">
-                              {modChord(chord)}
+                              {keyLabel(command)}
                             </KeyHint>
                           )}
                         </Button>
@@ -803,83 +804,14 @@ export function SearchPanel({
   );
 }
 
-export const ATTENTION_SESSION_STATUSES = [
-  'waiting_question',
-  'waiting_approval',
-  'rate_limited',
-] as const;
-
-export interface AttentionSessionCandidate {
-  id: string;
-  status: string;
-  updatedAt?: number;
-}
-
-export function nextAttentionSessionId(
-  sessions: readonly AttentionSessionCandidate[],
-  currentSessionId?: string | null,
-): string | null {
-  const attentionSet = new Set<string>(ATTENTION_SESSION_STATUSES);
-  const blocked = sessions.filter((s) => attentionSet.has(s.status));
-  if (blocked.length === 0) return null;
-  if (!currentSessionId) return blocked[0]?.id ?? null;
-  const idx = blocked.findIndex((s) => s.id === currentSessionId);
-  if (idx === -1) return blocked[0]?.id ?? null;
-  return blocked[(idx + 1) % blocked.length]?.id ?? null;
-}
-
-export function jumpToNextAttention(params: {
-  sessions: readonly AttentionSessionCandidate[];
-  currentSessionId?: string | null;
-  onSelectSession: (sessionId: string) => void;
-}): string | null {
-  const nextId = nextAttentionSessionId(params.sessions, params.currentSessionId);
-  if (nextId === null) return null;
-  params.onSelectSession(nextId);
-  return nextId;
-}
-
-export interface UseSearchStateAttentionOptions {
-  sessions: readonly AttentionSessionCandidate[];
-  currentSessionId?: string | null;
-  onSelectSession?: (sessionId: string) => void;
-}
-
-export function useSearchState(
-  initialOpen: boolean,
-  initialQuery: string,
-  attentionOptions?: UseSearchStateAttentionOptions,
-) {
+/**
+ * The palette's open state and its keys: ⌘K toggles it, and in the desktop app ⌘F (or the menu bar's Find) opens it.
+ * Pass `keys: false` for a second copy of the state that a page does not render, so only the shown palette answers.
+ */
+export function useSearchState(initialOpen: boolean, initialQuery: string, keys = true) {
   const [open, setOpen] = useState(initialOpen);
   const [query, setQuery] = useState(initialQuery);
-  const openSearch = useCallback(() => setOpen(true), []);
-  useLayoutEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229) return;
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'k') {
-        if (attentionOptions?.onSelectSession) {
-          const jumped = jumpToNextAttention({
-            sessions: attentionOptions.sessions,
-            currentSessionId: attentionOptions.currentSessionId,
-            onSelectSession: attentionOptions.onSelectSession,
-          });
-          if (jumped !== null) {
-            event.preventDefault();
-            setOpen(false);
-          }
-        }
-        return;
-      }
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setOpen((value) => !value);
-      } else if (event.key === 'Escape' && !event.defaultPrevented) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [attentionOptions]);
-  useDesktopMenu('search', openSearch);
+  useKeyCommand('search.toggle', () => setOpen((value) => !value), keys);
+  useKeyCommand('search.open', () => setOpen(true), keys);
   return { open, setOpen, query, setQuery };
 }

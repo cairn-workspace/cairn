@@ -70,6 +70,8 @@ import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import { writeSidebarProjectOrder } from '../fixtures/project-archive-edits.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
+import type { KeyCommandId } from '../keymap/bindings.js';
+import { keyAria, keyLabel } from '../keymap/keymap.js';
 import {
   prefetchNewProjectRoute,
   prefetchProjectChannel,
@@ -124,7 +126,7 @@ interface BoardSidebarProps {
   collapsed?: boolean;
   onToggle?: () => void;
   onSetCollapsed?: (collapsed: boolean) => void;
-  onSearch?: () => void;
+  onSearch: () => void;
   selected?: SidebarSelected;
   projects?: SidebarProject[];
   waiting?: ReadonlySet<string>;
@@ -459,6 +461,7 @@ function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) =
       window.addEventListener('pointermove', onMove, true);
       window.addEventListener('pointerup', onUp, true);
       window.addEventListener('pointercancel', onCancel, true);
+      // biome-ignore lint/plugin: Escape belongs to the drag while a row is lifted, ahead of every global key.
       window.addEventListener('keydown', onKey, true);
       window.addEventListener('blur', onWindowBlur);
     },
@@ -518,19 +521,25 @@ function FooterIcon({
   to,
   testId,
   onIntent,
+  command,
   children,
 }: {
   label: string;
   to: To;
   testId?: string;
   onIntent?: () => void;
+  command?: KeyCommandId;
   children: ReactNode;
 }) {
   return (
-    <SidebarTip label={label}>
+    <SidebarTip
+      label={label}
+      hint={command === undefined ? undefined : <Kbd>{keyLabel(command)}</Kbd>}
+    >
       <Link
         to={to}
         aria-label={label}
+        aria-keyshortcuts={command === undefined ? undefined : keyAria(command)}
         data-testid={testId}
         onPointerEnter={onIntent}
         onFocus={onIntent}
@@ -1041,7 +1050,7 @@ export function BoardSidebar({
   }, [toggleHost]);
   const toggleLabel = collapsed ? t('展开侧边栏') : t('收起侧边栏');
   const sidebarToggle = (
-    <SidebarTip label={toggleLabel} hint={<Kbd>⌘\</Kbd>} side="bottom">
+    <SidebarTip label={toggleLabel} hint={<Kbd>{keyLabel('sidebar.toggle')}</Kbd>} side="bottom">
       <Button
         ref={toggleRef}
         type="button"
@@ -1049,7 +1058,7 @@ export function BoardSidebar({
         size="icon"
         data-testid="sidebar-toggle"
         aria-label={toggleLabel}
-        aria-keyshortcuts="Meta+Backslash Control+Backslash"
+        aria-keyshortcuts={keyAria('sidebar.toggle')}
         onFocus={() => {
           toggleFocusedRef.current = true;
         }}
@@ -1071,7 +1080,7 @@ export function BoardSidebar({
     </SidebarTip>
   );
   const searchButton = (
-    <SidebarTip label={<Kbd>⌘K</Kbd>} side="bottom">
+    <SidebarTip label={<Kbd>{keyLabel('search.toggle')}</Kbd>} side="bottom">
       <Button
         variant="ghost"
         size="icon"
@@ -1370,11 +1379,16 @@ export function BoardSidebar({
             data-testid="sidebar-footer"
             className="flex flex-none flex-col items-center gap-2 px-2 pt-1 pb-3"
           >
-            <SidebarTip label={t('设置')} side="right">
+            <SidebarTip
+              label={t('设置')}
+              hint={<Kbd>{keyLabel('settings.open')}</Kbd>}
+              side="right"
+            >
               <Link
                 to={settingsTarget}
                 data-testid="sidebar-settings"
                 aria-label={t('设置')}
+                aria-keyshortcuts={keyAria('settings.open')}
                 onPointerEnter={settingsIntent}
                 onFocus={settingsIntent}
                 className={cn(SIDEBAR_ICON_BTN, 'no-underline')}
@@ -1403,6 +1417,7 @@ export function BoardSidebar({
                 testId="sidebar-settings"
                 to={settingsTarget}
                 onIntent={settingsIntent}
+                command="settings.open"
               >
                 <Settings className={ICON_BTN_ICON} strokeWidth={STROKE} />
               </FooterIcon>

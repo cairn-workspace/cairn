@@ -46,7 +46,6 @@ import { chiefDefault } from '../fixtures/chief.js';
 import type { ChiefContent, ChiefStreamItem, FixtureSet } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
-import { ensureGestureKeys } from '../overlay/gesture-machine.js';
 import { isApprovalRequest } from './approval-card-model.js';
 import {
   type CoordinatorLoad,
@@ -205,9 +204,6 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const { pathname, search } = useLocation();
   const activeFixture = fixture;
   const chief = activeFixture.chief;
-  useLayoutEffect(() => {
-    ensureGestureKeys();
-  }, []);
   const place = placeOf(pathname, search);
   const [pinned, setPinned] = useState<{ threadId: string; place: string } | null>(null);
   const [deepMissing, setDeepMissing] = useState<{ threadId: string; place: string } | null>(null);

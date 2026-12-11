@@ -3,7 +3,6 @@ import { BookOpen, MessageSquare, Monitor, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useLiveData } from '../api/provider.js';
 import { KeyHint } from '../components/key-hint.js';
-import { modChord } from '../components/shortcut-hint.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Kbd } from '../components/ui/kbd.js';
@@ -13,6 +12,7 @@ import { SeededAvatar } from '../components/ui/seeded-avatar.js';
 import { Separator } from '../components/ui/separator.js';
 import { type DesktopHostStatus, desktopHost } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
+import { keyLabel, listedKeyCommands } from '../keymap/keymap.js';
 import { HostChangeDialog } from '../resources/host-change-dialog.js';
 
 const ACCOUNT_AVATAR_CLS = 'size-5 flex-none';
@@ -83,7 +83,7 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
         >
           <Search className={MENU_ICON_CLS} />
           <span className="truncate">{t('命令面板')}</span>
-          <KeyHint className="ml-auto pl-3">{modChord('K')}</KeyHint>
+          <KeyHint className="ml-auto pl-3">{keyLabel('search.toggle')}</KeyHint>
         </Button>
         <Button
           variant="ghost"
@@ -116,9 +116,9 @@ export function SidebarAccount({
   onFeedback,
 }: {
   compact?: boolean;
-  onSearch?: () => void;
+  onSearch: () => void;
   onFeedback?: () => void;
-} = {}) {
+}) {
   const { t } = useI18n();
   const { user } = useLiveData();
   const [open, setOpen] = useState(false);
@@ -147,13 +147,7 @@ export function SidebarAccount({
 
   const openCommandPalette = () => {
     setOpen(false);
-    if (onSearch !== undefined) {
-      onSearch();
-      return;
-    }
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'k', metaKey: true, ctrlKey: true, bubbles: true }),
-    );
+    onSearch();
   };
 
   const openDocsModal = () => {
@@ -244,19 +238,16 @@ export function SidebarAccount({
             <p className="m-0">
               {t('左栏切换执行机与项目频道，点击顶栏居中胶囊展开右侧详情、内嵌浏览器与高级面板。')}
             </p>
-            <div className="flex flex-col gap-2 rounded-xl bg-card p-3 text-foreground">
-              <div className="flex items-center justify-between gap-2">
-                <span>{t('全局搜索与命令面板')}</span>
-                <Kbd>⌘K</Kbd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span>{t('聚焦当前对话输入框')}</span>
-                <Kbd>⌘J</Kbd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span>{t('收起或展开侧边栏')}</span>
-                <Kbd>⌘\</Kbd>
-              </div>
+            <div
+              data-testid="shortcut-list"
+              className="flex flex-col gap-2 rounded-xl bg-card p-3 text-foreground"
+            >
+              {listedKeyCommands().map(({ id, title }) => (
+                <div key={id} className="flex items-center justify-between gap-2">
+                  <span>{t(title)}</span>
+                  <Kbd>{keyLabel(id)}</Kbd>
+                </div>
+              ))}
             </div>
           </div>
         </DialogShell>

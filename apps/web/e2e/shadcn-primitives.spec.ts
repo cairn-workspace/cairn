@@ -33,5 +33,5 @@ test('kbd landing: floating hint = registry Tooltip+Kbd combo, not mounted at re
   await search.hover();
   await expect(hint).toBeVisible();
   await expect(hint).toHaveAttribute('data-slot', 'kbd');
-  await expect(hint).toHaveText('⌘K');
+  await expect(hint).toHaveText(/^(⌘K|Ctrl\+K)$/);
 });

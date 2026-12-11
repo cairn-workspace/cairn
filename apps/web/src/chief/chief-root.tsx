@@ -1,7 +1,6 @@
 import {
   createContext,
   Suspense,
-  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -17,12 +16,11 @@ import { RemoteUpdateToasts } from '../board/remote-update-toast.js';
 import { DelayedDialogFallback, DelayedRouteFrame } from '../components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
-import { useDesktopMenu } from '../desktop-shell.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { useKeyCommand } from '../keymap/keymap.js';
 import { scheduleWorkbenchChunkWarmup } from '../lib/route-prefetch.js';
-import { isEditableTarget } from '../overlay/hotkeys.js';
 import { RouteDialogCloseProvider } from '../overlay/route-dialog.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
 import { SETTINGS_HREF, settingsSectionOf } from '../settings/settings-href.js';
@@ -65,31 +63,34 @@ export function useChiefRoot(): ChiefRootApi {
   return api;
 }
 
-function useOpenCoordinatorKey(): void {
+function useCoordinatorKeys(): void {
   const openComposer = useOpenComposer();
-  useLayoutEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing || event.defaultPrevented || event.repeat) return;
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'j') return;
-      if (isEditableTarget(event.target)) return;
-      event.preventDefault();
-      openComposer();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [openComposer]);
+  useKeyCommand('coordinator.open', () => openComposer());
   // A task starts from the conversation (the drawer has no add field, bdbb65f0f), so New Task focuses the composer.
-  useDesktopMenu('new-task', openComposer);
+  useKeyCommand('task.new', () => openComposer());
 }
 
-function useOpenSettingsMenu(): void {
+function useSettingsKey(): void {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
-  const openSettings = useCallback(() => {
+  useKeyCommand('settings.open', () => {
     if (settingsSectionOf(pathname) !== null) return;
     navigate({ pathname: SETTINGS_HREF, search: coordinatorSearch(search) });
-  }, [navigate, pathname, search]);
-  useDesktopMenu('settings', openSettings);
+  });
+}
+
+// The desktop app's page keys: the browser does these itself, and the Electron app's menu bar carries them.
+function useDesktopPageKeys(): void {
+  const navigate = useNavigate();
+  useKeyCommand('page.reload', () => window.location.reload());
+  // Back stops at the first page this window opened, so it never leaves the app for the shell's boot page.
+  useKeyCommand('history.back', () => {
+    if (((window.history.state as { idx?: number } | null)?.idx ?? 0) === 0) return false;
+    void navigate(-1);
+  });
+  useKeyCommand('history.forward', () => {
+    void navigate(1);
+  });
 }
 
 function routeDialogFallbackMeta(
@@ -142,8 +143,9 @@ export function ChiefRoot({
   const { teamId } = useLiveData();
   const surface = useChiefSurface(fixture, deepLink);
   useOverlayFocusRestore(settings.open);
-  useOpenCoordinatorKey();
-  useOpenSettingsMenu();
+  useCoordinatorKeys();
+  useSettingsKey();
+  useDesktopPageKeys();
   useDesktopActivityReport();
   const pendingQuestions = useMemo(
     () =>

@@ -3,7 +3,7 @@ import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { X } from '../../icons/index.js';
-import { useEscClose } from '../../overlay/use-esc.js';
+import { useKeyCommand } from '../../keymap/keymap.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { Button } from './button.js';
 import {
@@ -49,7 +49,7 @@ export function AlertDialogShell({
   finalFocus,
 }: AlertDialogShellProps) {
   const { t } = useI18n();
-  useEscClose(onClose, open && dismissible);
+  useKeyCommand('dialog.dismiss', onClose, open && dismissible);
 
   return (
     <AlertDialogPrimitive.Root

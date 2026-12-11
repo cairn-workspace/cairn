@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import type { ComponentProps, KeyboardEvent } from 'react';
-import { isEditableTarget } from '../overlay/hotkeys.js';
+import { isEditableTarget } from '../keymap/keymap.js';
 import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,

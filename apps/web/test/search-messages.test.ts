@@ -23,11 +23,6 @@ vi.mock('../src/components/ui/dialog-shell.js', () => ({
     open ? createElement('div', { 'data-mock-dialog': '' }, children) : null,
 }));
 
-vi.mock('../src/desktop-shell.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/desktop-shell.js')>()),
-  useDesktopMenu: () => {},
-}));
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });

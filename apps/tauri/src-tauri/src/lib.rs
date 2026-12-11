@@ -5,7 +5,7 @@ mod sidecar;
 mod tray;
 mod updater;
 
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
 const DESKTOP_USER_AGENT: &str =
@@ -49,11 +49,7 @@ fn navigate_active_host(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.show();
-                let _ = win.unminimize();
-                let _ = win.set_focus();
-            }
+            tray::focus_main_window(app);
         }))
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())
@@ -130,10 +126,28 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Cairn Tauri application")
-        .run(|app_handle, event| {
-            if let RunEvent::Exit = event {
+        .run(|app_handle, event| match event {
+            // ⌘W and the close button put the window away and the app keeps running (tray, local host), as the
+            // Electron app did; ⌘Q and the tray's Quit end it, and the Dock icon brings the window back.
+            RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::CloseRequested { api, .. },
+                ..
+            } if label == "main" => {
+                api.prevent_close();
+                if let Some(win) = app_handle.get_webview_window("main") {
+                    let _ = win.hide();
+                }
+            }
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => tray::focus_main_window(app_handle),
+            RunEvent::Exit => {
                 sidecar::shutdown_all(app_handle);
                 awake::stop_awake(app_handle);
             }
+            _ => {}
         });
 }

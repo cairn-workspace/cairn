@@ -2971,6 +2971,8 @@ export const EN: Record<string, string> = {
   全局搜索与命令面板: 'Global search & command palette',
   聚焦当前对话输入框: 'Focus current composer',
   收起或展开侧边栏: 'Collapse or expand the sidebar',
+  打开设置: 'Open Settings',
+  新建任务: 'New task',
   '正在打开文件…': 'Opening file…',
   这个文件已不在该步骤的工作区中: 'This file is no longer in the step’s workspace',
   这台执行机已离线: 'The runner is offline',

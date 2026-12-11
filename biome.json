@@ -370,6 +370,10 @@
     {
       "path": "scripts/biome-plugins/no-direct-sonner.grit",
       "includes": ["**/apps/web/src/**", "!**/apps/web/src/components/ui/toaster.tsx"]
+    },
+    {
+      "path": "scripts/biome-plugins/no-global-keydown.grit",
+      "includes": ["**/apps/web/src/**", "!**/apps/web/src/keymap/keymap.ts"]
     }
   ],
   "javascript": {

@@ -21,6 +21,7 @@ import {
 } from '../fixtures/project-archive-edits.js';
 import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { useKeyCommand } from '../keymap/keymap.js';
 import { useTypeToCompose } from '../overlay/hotkeys.js';
 import { SearchPanel, useSearchState } from '../overlay/search-panel.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
@@ -163,7 +164,7 @@ export function AppSidebar({
   const projectsPhase = live
     ? queryPhase(withInstanceFailure(projectsQ, instanceQuery), (projectsQ.data ?? []).length === 0)
     : undefined;
-  const search = useSearchState(false, '');
+  const search = useSearchState(false, '', searchPanel);
   const searchResults = useSearchResults(search.query, live && search.open, teamId);
   const [collapsed, setCollapsed] = useState(() => readCollapsed(safeLocalStorage()));
   const narrow = useNarrow();
@@ -207,22 +208,12 @@ export function AppSidebar({
   const tasks = useTasksView(fixture);
   const waiting = useMemo(() => waitingProjectIds(tasks), [tasks]);
   const statuses = useMemo(() => projectStatuses(tasks), [tasks]);
-  // ⌘\ (Ctrl+\ off the Mac) folds and unfolds the sidebar, as in Rex; below 640px it opens and closes the drawer.
-  // C44: it fires in editable targets too, on purpose: a modifier chord types nothing, so the composer keeps its focus
-  // and text. A held chord's auto-repeat and a chord another handler already took do nothing.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || event.defaultPrevented) return;
-      if (event.isComposing || event.altKey || event.shiftKey) return;
-      if (!(event.metaKey || event.ctrlKey)) return;
-      if (event.code !== 'Backslash' && event.key !== '\\') return;
-      event.preventDefault();
-      if (narrow) setDrawerOpen(!drawerOpen);
-      else toggle();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [narrow, drawerOpen, toggle]);
+  // ⌘\ folds and unfolds the sidebar, as in Rex; below 640px it opens and closes the drawer. It fires in a text field
+  // too (C44): a chord types nothing, so the composer keeps its focus and text.
+  useKeyCommand('sidebar.toggle', () => {
+    if (narrow) setDrawerOpen(!drawerOpen);
+    else toggle();
+  });
   const paramsProjectId = new URLSearchParams(location.search).get('project');
   const projectSettingsMatch = /^\/app\/project\/([^/]+)\/settings$/.exec(location.pathname);
   const titledProjectId =

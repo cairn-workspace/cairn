@@ -16,6 +16,8 @@ import { Button } from '../components/ui/button.js';
 import { Popover } from '../components/ui/popover.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
+import { keyAria, keyLabel, useKeyCommand } from '../keymap/keymap.js';
+import { cancelDialogEscape } from '../overlay/hotkeys.js';
 import { useQuoteMarks } from './quote-mark.js';
 import { REPLY_SOURCE_ATTR, type ReplyQuoteDraft } from './reply-source-highlight.js';
 import { createSelectionTracker, replyableText, scrolledAway } from './selection-reply-model.js';
@@ -49,13 +51,6 @@ function targetOf(container: HTMLElement): Target | null {
   const text = replyableText(selection.toString());
   if (sourceMessageId === null || sourceMessageId === '' || text === null) return null;
   return { range: range.cloneRange(), sourceMessageId, text };
-}
-
-function isEditable(node: EventTarget | null): boolean {
-  return (
-    node instanceof HTMLElement &&
-    (node.isContentEditable || node.closest('input, textarea, select, [role="menu"]') !== null)
-  );
 }
 
 export function SelectionReply({
@@ -125,29 +120,9 @@ export function SelectionReply({
     };
   }, [enabled, containerRef]);
 
-  useLayoutEffect(() => {
-    if (target === null || boxOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || isEditable(event.target)) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        dismiss();
-        return;
-      }
-      if (
-        event.key.toLowerCase() !== 'r' ||
-        event.shiftKey ||
-        event.altKey ||
-        event.metaKey ||
-        event.ctrlKey
-      )
-        return;
-      event.preventDefault();
-      openBox();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [target, boxOpen, dismiss, openBox]);
+  const offered = target !== null && !boxOpen;
+  useKeyCommand('selection.reply', openBox, offered);
+  useKeyCommand('selection.dismiss', dismiss, offered);
 
   useLayoutEffect(() => {
     if (boxOpen) inputRef.current?.focus({ preventScroll: true });
@@ -209,7 +184,8 @@ export function SelectionReply({
     dismiss();
   };
   return (
-    <Popover open>
+    // The pill's keys are keymap bindings; base-ui would take Escape at the document and stop it, so let it pass.
+    <Popover open onOpenChange={(_open, details) => cancelDialogEscape(details)}>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Positioner
           anchor={virtualAnchor}
@@ -290,14 +266,14 @@ export function SelectionReply({
               <Button
                 variant="ghost"
                 data-testid="selection-quote"
-                aria-keyshortcuts="R"
+                aria-keyshortcuts={keyAria('selection.reply')}
                 className={cn(PILL_BUTTON_CLS, 'pr-1.5')}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={openBox}
               >
                 <TextQuote aria-hidden strokeWidth={1.75} className="size-4" />
                 {t('引用')}
-                <ShortcutHint keys={['R']} className="ml-0.5" />
+                <ShortcutHint keys={[keyLabel('selection.reply')]} className="ml-0.5" />
               </Button>
             )}
           </PopoverPrimitive.Popup>

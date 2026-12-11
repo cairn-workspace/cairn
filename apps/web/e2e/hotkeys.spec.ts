@@ -124,7 +124,7 @@ test('folded, the search icon in the sheet title row hovers the ⌘K hint', asyn
   await expect(hint).toHaveCount(0);
   await page.getByTestId('home-c-pane-buttons').getByTestId('sidebar-search-btn').hover();
   await expect(hint.filter({ has: page.locator('[data-slot="kbd"]') })).toBeVisible();
-  await expect(hint.locator('[data-slot="kbd"]')).toHaveText('⌘K');
+  await expect(hint.locator('[data-slot="kbd"]')).toHaveText(/^(⌘K|Ctrl\+K)$/);
 });
 
 test('N stays retired — no dialog opens and the panel stays put', async ({ page }) => {

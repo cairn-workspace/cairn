@@ -7,46 +7,8 @@ import {
   topRecentImageChips,
   uploadRemoteClipboardChunked,
 } from '../src/overlay/attachment-paste.js';
-import {
-  jumpToNextAttention,
-  nextAttentionSessionId,
-} from '../src/overlay/search-panel.js';
 
 describe('Area 4 (Web): Attention Keyboard Loop, Chunked Remote Paste & Foreground Suppression', () => {
-  test('jumpToNextAttention cycles through waiting_question / waiting_approval / rate_limited and returns null when none', () => {
-    const sessions = [
-      { id: 's-active', status: 'active' },
-      { id: 's-q', status: 'waiting_question' },
-      { id: 's-a', status: 'waiting_approval' },
-      { id: 's-r', status: 'rate_limited' },
-    ];
-
-    expect(nextAttentionSessionId([{ id: 's1', status: 'active' }], null)).toBeNull();
-
-    const selected: string[] = [];
-    const first = jumpToNextAttention({
-      sessions,
-      currentSessionId: null,
-      onSelectSession: (id) => selected.push(id),
-    });
-    expect(first).toBe('s-q');
-
-    const second = jumpToNextAttention({
-      sessions,
-      currentSessionId: 's-q',
-      onSelectSession: (id) => selected.push(id),
-    });
-    expect(second).toBe('s-a');
-
-    const wrapped = jumpToNextAttention({
-      sessions,
-      currentSessionId: 's-r',
-      onSelectSession: (id) => selected.push(id),
-    });
-    expect(wrapped).toBe('s-q');
-    expect(selected).toEqual(['s-q', 's-a', 's-q']);
-  });
-
   test('uploadRemoteClipboardChunked splits into ~700 KB chunks with 30s timeout and topRecentImageChips caps at 4', async () => {
     expect(REMOTE_PASTE_CHUNK_BYTES).toBe(700 * 1024);
     expect(REMOTE_PASTE_CHUNK_TIMEOUT_MS).toBe(30_000);

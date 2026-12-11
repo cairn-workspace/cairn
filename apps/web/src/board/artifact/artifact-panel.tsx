@@ -1,60 +1,35 @@
-import { createContext, useCallback, useContext, useEffect } from 'react';
+import { createContext, useContext } from 'react';
 import { useArtifactOf } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { DelayedArtifactFrame } from '../../components/loading-frames.js';
 import { SegmentedTabs } from '../../components/segmented.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
 import { useI18n } from '../../i18n/provider.js';
-import { isEditableTarget } from '../../overlay/hotkeys.js';
+import { useKeyCommand } from '../../keymap/keymap.js';
 import type { FileTarget } from '../file-pane.js';
 import { useArtifactPanel } from './artifact-route.js';
 import { FileArtifact } from './file-artifact.js';
 import { isInlineArtifactKey } from './inline-artifact.js';
 import { PageArtifact } from './page-artifact.js';
-import { hasBlockingLayer } from './viewers/zoom.js';
 
-const ARTIFACT_ESCAPE_BLOCKERS = ['[data-testid="artifact-history"]'].join(', ');
+// Escape on a toast's own controls belongs to the toast.
+const fromToast = (event: KeyboardEvent | null): boolean =>
+  event?.target instanceof HTMLElement &&
+  event.target.closest('[role="status"][data-kind]') !== null;
 
-function hasArtifactEscapeBlocker(): boolean {
-  if (document.fullscreenElement !== null || hasBlockingLayer()) return true;
-  return [...document.querySelectorAll(ARTIFACT_ESCAPE_BLOCKERS)].some((el) =>
-    el.checkVisibility(),
-  );
-}
-
-export function isArtifactPanelEscape(event: KeyboardEvent): boolean {
-  if (
-    event.key !== 'Escape' ||
-    event.defaultPrevented ||
-    event.isComposing ||
-    event.keyCode === 229 ||
-    isEditableTarget(event.target) ||
-    hasBlockingLayer()
-  )
-    return false;
-  return !(
-    event.target instanceof HTMLElement &&
-    event.target.closest('[role="status"][data-kind]') !== null
-  );
-}
-
+/** Escape closes a sub-view of the open file (its history) before the panel. */
 export function useArtifactEscape(enabled: boolean, onEscape: () => void): void {
-  useEffect(() => {
-    if (!enabled) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isArtifactPanelEscape(event)) return;
-      event.preventDefault();
+  useKeyCommand(
+    'artifact.closeHistory',
+    (event) => {
+      if (fromToast(event)) return false;
       onEscape();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [enabled, onEscape]);
+    },
+    enabled,
+  );
 }
 
-const ArtifactPanelControlContext = createContext<{
-  active: boolean;
-  closePanel: () => void;
-}>({ active: true, closePanel: () => {} });
+const ArtifactPanelControlContext = createContext<{ active: boolean }>({ active: true });
 
 export function useArtifactPanelControl() {
   return useContext(ArtifactPanelControlContext);
@@ -116,23 +91,17 @@ export function ArtifactBody({
   active: boolean;
   closePanel: () => void;
 }) {
-  const closeIfUnblocked = useCallback(() => {
-    if (!hasArtifactEscapeBlocker()) closePanel();
-  }, [closePanel]);
-
-  useEffect(() => {
-    if (!active) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isArtifactPanelEscape(event) || hasArtifactEscapeBlocker()) return;
-      event.preventDefault();
+  useKeyCommand(
+    'artifact.close',
+    (event) => {
+      if (fromToast(event)) return false;
       closePanel();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [active, closePanel]);
+    },
+    active,
+  );
 
   return (
-    <ArtifactPanelControlContext.Provider value={{ active, closePanel: closeIfUnblocked }}>
+    <ArtifactPanelControlContext.Provider value={{ active }}>
       <div className="artifact-panel-enter flex min-h-0 flex-1 flex-col">
         <div key={target.key} className="pane-stage-enter flex min-h-0 flex-1 flex-col">
           <ArtifactTab target={target} />

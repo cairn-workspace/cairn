@@ -40,13 +40,9 @@ import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
+import { isEditableTarget } from '../keymap/keymap.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
-import {
-  cancelDialogEscape,
-  isDraggingSortable,
-  isEditableTarget,
-  useTypeToFocus,
-} from '../overlay/hotkeys.js';
+import { cancelDialogEscape, isDraggingSortable, useTypeToFocus } from '../overlay/hotkeys.js';
 import { EmbeddedShell, type SettingsBreadcrumbTail } from '../pages/shell.js';
 import { safeSetItem } from '../safe-storage.js';
 import {

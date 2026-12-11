@@ -7,7 +7,6 @@ import {
   DESKTOP_TRAY_PATH,
   type DesktopActivity,
   type DesktopLocalProvider,
-  type DesktopMenuCommand,
   type DesktopNotifyPayload,
   type DesktopPresenceState,
   type DesktopProviderImportInput,
@@ -49,20 +48,6 @@ export function markDesktopShell(root: HTMLElement, userAgent: string, pathname:
   strip.setAttribute('aria-hidden', 'true');
   root.ownerDocument.body.append(strip);
   return true;
-}
-
-interface DesktopMenuBridge {
-  subscribe: (listener: (command: DesktopMenuCommand) => void) => () => void;
-}
-
-export function useDesktopMenu(command: DesktopMenuCommand, run: () => void): void {
-  useEffect(() => {
-    const menu = (window as Window & { cairnDesktop?: { menu?: DesktopMenuBridge } }).cairnDesktop
-      ?.menu;
-    return menu?.subscribe((sent) => {
-      if (sent === command) run();
-    });
-  }, [command, run]);
 }
 
 interface DesktopWindowControlsBridge {

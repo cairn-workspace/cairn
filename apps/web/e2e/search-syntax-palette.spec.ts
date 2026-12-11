@@ -155,8 +155,13 @@ test('an archived-only live search remains openable', async ({
 test('the empty palette lists only places that land somewhere distinct', async ({ page }) => {
   await openPalette(page);
   const rows = panel(page).locator('[data-row-kind="nav"]');
-  // The Coordinator row carries its shortcut at the right (Rex palette, S8).
-  await expect(rows).toHaveText([/^Coordinator(⌘J|Ctrl\+J)$/, 'Memory & Rules', 'Schedules', 'Settings']);
+  // A row with a global key carries it at the right (Rex palette, S8).
+  await expect(rows).toHaveText([
+    /^Coordinator(⌘J|Ctrl\+J)$/,
+    'Memory & Rules',
+    'Schedules',
+    /^Settings(⌘,|Ctrl\+,)$/,
+  ]);
   await rows.filter({ hasText: 'Settings' }).click();
   await expect(page).toHaveURL(/\/app\/settings/);
   await expect(page).not.toHaveURL(/\/app\/(team|account)/);

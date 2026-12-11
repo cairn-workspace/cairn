@@ -15,7 +15,7 @@ pub struct TrayHandles {
 #[derive(Default)]
 pub struct TrayState(pub Mutex<Option<TrayHandles>>);
 
-fn focus_main_window(app: &AppHandle) {
+pub(crate) fn focus_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
         let _ = win.unminimize();

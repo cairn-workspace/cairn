@@ -16,6 +16,7 @@ import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { useI18n } from '../i18n/provider.js';
+import { useKeyCommand } from '../keymap/keymap.js';
 import { DRAWER_ROW, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { compactAge, relativeTime, shortDate } from './rel-time.js';
 import { StopAndDoneConfirm } from './stop-and-done-confirm.js';
@@ -391,14 +392,7 @@ export function TasksPanel({
       else next.add(id);
       return next;
     });
-  useEffect(() => {
-    if (picked.size === 0) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPicked(new Set());
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [picked.size]);
+  useKeyCommand('tasks.clearPicks', () => setPicked(new Set()), picked.size > 0);
   const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const list = listRef.current;

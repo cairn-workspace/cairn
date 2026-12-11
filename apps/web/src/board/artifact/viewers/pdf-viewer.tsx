@@ -6,7 +6,7 @@ import { EmptyState } from '../../../components/empty-state.js';
 import { Button } from '../../../components/ui/button.js';
 import { Skeleton } from '../../../components/ui/skeleton.js';
 import { useI18n } from '../../../i18n/provider.js';
-import { isEditableTarget } from '../../../overlay/hotkeys.js';
+import { isEditableTarget } from '../../../keymap/keymap.js';
 import { DECK_KEYS, DeckPager, useFullscreen } from './deck-pager.js';
 import { useFileBytes } from './use-file-bytes.js';
 import { MIN_ZOOM, usePinchZoom, type Zoom } from './zoom.js';

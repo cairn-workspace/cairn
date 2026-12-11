@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { IconTooltip } from '../../../components/icon-tooltip.js';
 import { Button } from '../../../components/ui/button.js';
 import { useI18n } from '../../../i18n/provider.js';
-import { isEditableTarget } from '../../../overlay/hotkeys.js';
+import { useKeyCommand } from '../../../keymap/keymap.js';
 import { TOOL_BUTTON } from '../artifact-toolbar.js';
 
 export type Zoom = 'fit' | number;
@@ -12,20 +12,6 @@ export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 
 const STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
-
-const BLOCKING_LAYER = [
-  '.overlay',
-  '[role="dialog"]',
-  '[role="alertdialog"]',
-  '[role="menu"]',
-  '[role="listbox"]',
-  '[data-slot="popover-content"][data-open]',
-  '[data-testid="sidebar-peek"][data-open]',
-].join(', ');
-
-export function hasBlockingLayer(): boolean {
-  return [...document.querySelectorAll(BLOCKING_LAYER)].some((el) => el.checkVisibility());
-}
 
 export function clampZoom(scale: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale));
@@ -93,20 +79,6 @@ export function zoomAnchorScroll({
     left: Math.max(0, contentLeftInScroll + anchor.relX * contentRect.width - anchor.pointerX),
     top: Math.max(0, contentTopInScroll + anchor.relY * contentRect.height - anchor.pointerY),
   };
-}
-
-export function zoomShortcutAction(event: {
-  key: string;
-  code?: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-}): 'in' | 'out' | 'fit' | null {
-  if (event.altKey || !(event.metaKey || event.ctrlKey)) return null;
-  if (event.key === '+' || event.key === '=' || event.code === 'NumpadAdd') return 'in';
-  if (event.key === '-' || event.key === '_' || event.code === 'NumpadSubtract') return 'out';
-  if (event.key === '0' || event.code === 'Digit0' || event.code === 'Numpad0') return 'fit';
-  return null;
 }
 
 export function usePinchZoom({
@@ -183,25 +155,9 @@ export function useZoomShortcuts({
   scale: number;
   onChange: (next: Zoom) => void;
 }) {
-  const scaleRef = useRef(scale);
-  scaleRef.current = scale;
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-
-  useEffect(() => {
-    if (!active) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-      if (isEditableTarget(event.target) || hasBlockingLayer()) return;
-      const action = zoomShortcutAction(event);
-      if (action === null) return;
-      event.preventDefault();
-      if (action === 'fit') onChangeRef.current('fit');
-      else onChangeRef.current(stepZoom(scaleRef.current, action === 'in' ? 1 : -1));
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active]);
+  useKeyCommand('artifact.zoomIn', () => onChange(stepZoom(scale, 1)), active);
+  useKeyCommand('artifact.zoomOut', () => onChange(stepZoom(scale, -1)), active);
+  useKeyCommand('artifact.zoomFit', () => onChange('fit'), active);
 }
 
 export function ZoomControl({

@@ -1,6 +1,6 @@
 import type { ModelRef } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { taskModelControl } from '../api/conversation-model.js';
 import { useComposerModel } from '../chief/composer-model-chip.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -9,15 +9,14 @@ import { Button } from '../components/ui/button.js';
 import { StatusChip } from '../components/ui/status-chip.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { useKeyCommand } from '../keymap/keymap.js';
 import { oarSessionIdOfTodo } from '../oar/session-link.js';
 import type { OarWorkerControlCapabilities } from '../oar/stream-controller.js';
 import type { OarStreamBadgeStatus } from '../oar/stream-model.js';
 import type { OarWorkerStreamDependencies } from '../oar/use-worker-stream.js';
 import { WorkerConversation } from '../oar/worker-conversation.js';
-import { isEditableTarget } from '../overlay/hotkeys.js';
 import { PHASE_UI } from '../phase.js';
 import { RunTraceLink } from '../runs/run-trace-link.js';
-import { hasBlockingLayer } from './artifact/viewers/zoom.js';
 import { DrawerHead } from './drawer-head.js';
 import { useNarrow } from './use-narrow.js';
 
@@ -85,23 +84,7 @@ export function TaskStreamView({
   // The 详情 link opens the one global RunTrace dialog on this OAR session,
   // exactly as the Coordinator's run links do.
   const traceId = sessionId ?? todo.id;
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        isEditableTarget(event.target) ||
-        hasBlockingLayer()
-      ) {
-        return;
-      }
-      event.preventDefault();
-      onBack();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onBack]);
+  useKeyCommand('task.back', () => onBack());
   return (
     <div
       data-testid="task-stream-view"

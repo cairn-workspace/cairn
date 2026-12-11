@@ -192,6 +192,7 @@ function useViewportDismissal(
     const attach = () => {
       attached = true;
       document.addEventListener('click', dismissOutside);
+      // biome-ignore lint/plugin: the dialog's own dismissal runs at the document, before the window keymap, so the top dialog takes Escape first.
       document.addEventListener('keydown', dismissEscape);
     };
     const opening = window.setTimeout(attach, 0);
