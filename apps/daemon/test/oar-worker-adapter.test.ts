@@ -596,7 +596,7 @@ describe('OAR worker adapter', () => {
     expect(result.status).toBe('failed');
     expect(result.error).toMatch(/not installed|not_found|unavailable/i);
     expect(harness.openedOptions).toEqual([]);
-    expect(harness.append).not.toHaveBeenCalled();
+    expect(harness.append).toHaveBeenCalledTimes(1);
     expect(harness.statuses).toEqual([{ sessionId: 'session-1', status: 'failed', runEpoch: 1 }]);
   });
 

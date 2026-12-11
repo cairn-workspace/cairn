@@ -1272,7 +1272,12 @@ export async function runOarWorkerSession(
           typeof (r.payload as { reason?: unknown })?.reason === 'string' &&
           (r.payload as { reason: string }).reason === redacted,
       ) ?? false;
-    if (!alreadyEmitted) {
+    const isSequenceConflict =
+      (typeof error === 'object' &&
+        error !== null &&
+        (error as { status?: unknown }).status === 409) ||
+      /stream_sequence_gap|\b409\b/i.test(message);
+    if (!alreadyEmitted && !isSequenceConflict) {
       const errorRecord = {
         at: Date.now(),
         kind: 'error' as const,
