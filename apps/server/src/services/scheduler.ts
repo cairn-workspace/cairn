@@ -119,35 +119,7 @@ export function applyMisfireCoalescing(
   return true;
 }
 
-export function reenableSchedule(
-  deps: ScheduleDeps,
-  id: string,
-  now = nowMs(),
-): typeof schedule.$inferSelect | null {
-  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
-  if (row === undefined) return null;
-  const nextRunAt = isRecurring(row.kind)
-    ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
-    : isTriggerKind(row.kind)
-      ? row.triggerSpec?.wait?.timeoutMs !== undefined
-        ? now + row.triggerSpec.wait.timeoutMs
-        : null
-      : row.at !== null && row.at > now
-        ? row.at
-        : null;
-  deps.db
-    .update(schedule)
-    .set({
-      enabled: true,
-      pausedReason: null,
-      retryNotBefore: null,
-      nextRunAt,
-    })
-    .where(eq(schedule.id, id))
-    .run();
-  notifyScheduleClock(deps.db);
-  return deps.db.select().from(schedule).where(eq(schedule.id, id)).get() ?? null;
-}
+export { reenableSchedule } from './schedules.js';
 
 const INPUT_ACCEPTING_OAR_WORKER_STATUSES = new Set([
   'opening',
@@ -220,7 +192,6 @@ export function createScheduler(
   }
 
   const firing = new Set<string>();
-  const knownDisabled = new Set<string>();
 
   async function fireSchedule(
     row: ReturnType<typeof dueSchedules>[number],
@@ -737,21 +708,11 @@ export function createScheduler(
 
   function syncDueSources(): void {
     const liveSchedules = new Set<string>();
-    const nowForSync = clock.now();
     for (const row of deps.db.select().from(schedule).all()) {
       if (!row.enabled || row.pausedReason !== null) {
-        knownDisabled.add(row.id);
         continue;
       }
-      let effectiveNextRunAt = row.nextRunAt;
-      if (
-        knownDisabled.delete(row.id) &&
-        effectiveNextRunAt !== null &&
-        effectiveNextRunAt <= nowForSync
-      ) {
-        const updated = reenableSchedule(deps, row.id, nowForSync);
-        effectiveNextRunAt = updated?.nextRunAt ?? null;
-      }
+      const effectiveNextRunAt = row.nextRunAt;
       if (effectiveNextRunAt === null || archivedProject(row.projectId)) continue;
       const id = `schedule:${row.id}`;
       liveSchedules.add(id);

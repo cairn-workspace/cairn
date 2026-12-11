@@ -547,6 +547,39 @@ export function deleteSchedule(
   return true;
 }
 
+export function reenableSchedule(
+  deps: ScheduleDeps,
+  id: string,
+  now = nowMs(),
+): ScheduleRow | null {
+  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  if (row === undefined) return null;
+  const nextRunAt = isRecurring(row.kind)
+    ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
+    : isTriggerKind(row.kind)
+      ? row.triggerSpec?.wait?.timeoutMs !== undefined
+        ? now + row.triggerSpec.wait.timeoutMs
+        : null
+      : row.at !== null && row.at > now
+        ? row.at
+        : null;
+  deps.db.transaction(() => {
+    deps.db
+      .update(schedule)
+      .set({
+        enabled: true,
+        pausedReason: null,
+        retryNotBefore: null,
+        nextRunAt,
+      })
+      .where(eq(schedule.id, id))
+      .run();
+    clearScheduleDueEvent(deps.db, id);
+  });
+  notifyScheduleClock(deps.db, deps);
+  return deps.db.select().from(schedule).where(eq(schedule.id, id)).get() ?? null;
+}
+
 export function setScheduleEnabled(
   deps: ScheduleDeps,
   id: string,
@@ -557,29 +590,14 @@ export function setScheduleEnabled(
   if (!row || row.teamId !== teamId) return null;
   if (row.enabled !== body.enabled) {
     if (body.enabled) {
-      const now = nowMs();
-      const nextRunAt = isRecurring(row.kind)
-        ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
-        : isTriggerKind(row.kind)
-          ? row.triggerSpec?.wait?.timeoutMs !== undefined
-            ? now + row.triggerSpec.wait.timeoutMs
-            : null
-          : Math.max(row.at ?? now, now);
-      deps.db.transaction(() => {
-        deps.db
-          .update(schedule)
-          .set({ enabled: true, nextRunAt, pausedReason: null, retryNotBefore: null })
-          .where(eq(schedule.id, id))
-          .run();
-        clearScheduleDueEvent(deps.db, id);
-      });
-    } else {
-      deps.db
-        .update(schedule)
-        .set({ enabled: false, nextRunAt: null })
-        .where(eq(schedule.id, id))
-        .run();
+      const updated = reenableSchedule(deps, id);
+      return updated ? toScheduleRecord(deps, updated) : null;
     }
+    deps.db
+      .update(schedule)
+      .set({ enabled: false, nextRunAt: null })
+      .where(eq(schedule.id, id))
+      .run();
   }
   const updated = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
   notifyScheduleClock(deps.db, deps);
