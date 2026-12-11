@@ -82,6 +82,16 @@ export function serverTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+/**
+ * The owner's zone as last reported by a client (the chief row stores it on
+ * every composer message). Falls back to the server zone until a client has
+ * reported one.
+ */
+export function ownerTimeZone(db: Db, teamId: string): string {
+  const row = db.select({ tz: chief.tz }).from(chief).where(eq(chief.teamId, teamId)).get();
+  return row?.tz != null && isValidTimezone(row.tz) ? row.tz : serverTimezone();
+}
+
 export function isValidTimezone(tz: string): boolean {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz }).format();
@@ -91,7 +101,7 @@ export function isValidTimezone(tz: string): boolean {
   }
 }
 
-function assertValidTimezone(tz: string): void {
+export function assertValidTimezone(tz: string): void {
   if (!isValidTimezone(tz)) throw new HttpError(400, 'invalid schedule timezone');
 }
 
@@ -340,7 +350,7 @@ export function createSchedule(
     }
     chiefThreadId = threadRow.id;
   }
-  const tz = input.tz ?? serverTimezone();
+  const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
   assertValidTimezone(tz);
   const now = nowMs();
   const id = newRecordId();
@@ -610,6 +620,44 @@ export function clearScheduleDueEvent(db: Db, id: string): void {
   db.delete(dueEvent)
     .where(eq(dueEvent.id, `schedule:${id}`))
     .run();
+}
+
+export const MANUAL_TRIGGER_KEY_PREFIX = 'manual:';
+
+/**
+ * `runScheduleNow` marks one pending manual fire with a `manual:` trigger key.
+ * Rows that predate the key being consumed on fire still carry it and would
+ * classify every later periodic fire as a duplicate manual trigger. A consumed
+ * key has an `automation_run` row for it, so clear those once at startup while
+ * leaving a genuinely pending manual fire and its `nextRunAt` untouched.
+ */
+export function repairStuckManualTriggerKeys(db: Db): number {
+  const rows = db
+    .select({ id: schedule.id, triggerKey: schedule.lastTriggerKey })
+    .from(schedule)
+    .where(like(schedule.lastTriggerKey, `${MANUAL_TRIGGER_KEY_PREFIX}%`))
+    .all();
+  let repaired = 0;
+  for (const row of rows) {
+    if (row.triggerKey === null) continue;
+    const consumed = db
+      .select({ id: automationRun.id })
+      .from(automationRun)
+      .where(
+        and(
+          eq(automationRun.scheduleId, row.id),
+          eq(automationRun.triggerKey, row.triggerKey),
+        ),
+      )
+      .get();
+    if (consumed === undefined) continue;
+    db.update(schedule)
+      .set({ lastTriggerKey: null })
+      .where(and(eq(schedule.id, row.id), eq(schedule.lastTriggerKey, row.triggerKey)))
+      .run();
+    repaired += 1;
+  }
+  return repaired;
 }
 
 export function updateNextRunAt(deps: ScheduleDeps, id: string, nextRunAt: number | null): void {

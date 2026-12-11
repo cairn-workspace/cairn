@@ -11,13 +11,16 @@ import { HttpError, parseWith } from '../lib/errors.js';
 import { listAutomationRuns } from './automation-pipeline.js';
 import { runScheduleNow } from './schedule-run.js';
 import {
+  assertValidTimezone,
   createSchedule,
   deleteSchedule,
   listSchedules,
+  ownerTimeZone,
   type ScheduleDeps,
   setScheduleEnabled,
   toScheduleRecord,
   updateSchedule,
+  wallClockParts,
 } from './schedules.js';
 
 export interface AutomationToolContext {
@@ -57,6 +60,7 @@ function resolveTarget(
 
 function clockFields(
   trigger: NonNullable<Extract<AutomationsToolInput, { action: 'create' }>['trigger']>,
+  tz: string,
 ): {
   kind: ScheduleKind;
   at: number | null;
@@ -67,11 +71,11 @@ function clockFields(
     return { kind: 'cron', at: null, cron: trigger.cron ?? null };
   }
   if (trigger.kind === 'weekdays') {
-    const date = new Date(at ?? Date.now());
+    const { minute, hour } = wallClockParts(at ?? Date.now(), tz);
     return {
       kind: 'cron',
       at: null,
-      cron: `${date.getMinutes()} ${date.getHours()} * * 1-5`,
+      cron: `${minute} ${hour} * * 1-5`,
     };
   }
   if (trigger.kind === 'event' || trigger.kind === 'webhook') {
@@ -138,7 +142,9 @@ export function executeAutomationsTool(
           throw new HttpError(409, 'current todo already has an automation; update it instead');
         }
       }
-      const clock = clockFields(input.trigger);
+      const tz = input.trigger.tz ?? ownerTimeZone(deps.db, ctx.teamId);
+      assertValidTimezone(tz);
+      const clock = clockFields(input.trigger, tz);
       return createSchedule(deps, {
         ...target,
         teamId: ctx.teamId,
@@ -146,7 +152,7 @@ export function executeAutomationsTool(
         kind: clock.kind as never,
         at: clock.at,
         cron: clock.cron,
-        tz: input.trigger.tz,
+        tz,
         prompt: input.prompt,
         triggerSpec: triggerSpecOf(input.trigger) as never,
         precheckCommand: input.precheck?.command ?? null,
@@ -158,9 +164,11 @@ export function executeAutomationsTool(
     case 'update': {
       const existing = requireRow(deps.db, input.id, ctx.teamId);
       const trigger = input.trigger;
+      const tz = trigger?.tz ?? existing.tz;
+      assertValidTimezone(tz);
       const clock =
         trigger !== undefined
-          ? clockFields(trigger)
+          ? clockFields(trigger, tz)
           : { kind: existing.kind, at: existing.at, cron: existing.cron };
       const updated = updateSchedule(deps, input.id, {
         teamId: ctx.teamId,
@@ -170,7 +178,7 @@ export function executeAutomationsTool(
         kind: clock.kind as never,
         at: clock.at,
         cron: clock.cron,
-        tz: trigger?.tz ?? existing.tz,
+        tz,
         prompt: input.prompt ?? existing.prompt,
         triggerSpec:
           trigger !== undefined

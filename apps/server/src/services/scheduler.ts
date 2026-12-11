@@ -74,10 +74,12 @@ import {
   isRecurring,
   isTriggerKind,
   isWorkerSchedule,
+  MANUAL_TRIGGER_KEY_PREFIX,
   notifyScheduleClock,
   notifyScheduleTarget,
   pauseSchedule,
   recordScheduleFailure,
+  repairStuckManualTriggerKeys,
   type ScheduleDeps,
   setScheduleClockListener,
   updateNextRunAtIfUnmoved,
@@ -270,7 +272,7 @@ export function createScheduler(
         ? row.lastTriggerKey === null
           ? 'timeout'
           : row.kind
-        : row.lastTriggerKey?.startsWith('manual:') === true
+        : row.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true
           ? 'manual'
           : 'schedule';
     if (row.skipIfRunning && triggerKind !== 'manual' && targetIsBusy(row)) {
@@ -285,9 +287,9 @@ export function createScheduler(
       triggerKind,
       runPrecheck: triggerKind !== 'manual',
       triggerKey:
-        row.lastTriggerKey !== null && !row.lastTriggerKey.startsWith('manual:')
+        row.lastTriggerKey !== null && !row.lastTriggerKey.startsWith(MANUAL_TRIGGER_KEY_PREFIX)
           ? row.lastTriggerKey
-          : row.lastTriggerKey?.startsWith('manual:') === true
+          : row.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true
             ? row.lastTriggerKey
             : null,
       filterAlreadyEvaluated:
@@ -300,6 +302,16 @@ export function createScheduler(
         : {}),
       now,
     });
+    // A manual: key arms exactly one run-now fire. Consume it here so the next
+    // periodic fire is classified as a schedule fire instead of a duplicate.
+    const manualKey = row.lastTriggerKey;
+    if (manualKey !== null && manualKey.startsWith(MANUAL_TRIGGER_KEY_PREFIX)) {
+      deps.db
+        .update(schedule)
+        .set({ lastTriggerKey: null })
+        .where(and(eq(schedule.id, row.id), eq(schedule.lastTriggerKey, manualKey)))
+        .run();
+    }
     if (admission.decision === 'skip') {
       if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
       else if (row.kind === 'once' || triggerKind === 'timeout') {
@@ -872,6 +884,7 @@ export function createScheduler(
     start() {
       if (dueStarted) return;
       dueStarted = true;
+      repairStuckManualTriggerKeys(deps.db);
       deps.db.delete(dueEvent).where(eq(dueEvent.id, 'gc:coordinator-snapshots')).run();
       deps.db
         .delete(dueEvent)
