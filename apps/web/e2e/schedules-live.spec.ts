@@ -48,6 +48,40 @@ test('live face: saving a new schedule from the panel fires POST /api/schedules 
   await expect(popover).toBeHidden();
 });
 
+test('a new schedule opened before the task list arrives shows it loading, then picks its first task and saves', async ({
+  page,
+}) => {
+  const task = taskEntry({ id: 'todo-0', title: 'Weekly report', phase: 'todo', seqNum: 1, section: 'up_next' });
+  const posts: Record<string, unknown>[] = [];
+  let release: () => void = () => undefined;
+  const tasksArrive = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await mockLive(page, { threads: [THREAD], messages: [], tasks: [task] }, (path, route, json) => {
+    if (path === '/api/tasks') return tasksArrive.then(() => json({ entries: [task] }));
+    if (!path.startsWith('/api/schedules')) return undefined;
+    if (route.request().method() !== 'POST') return json([]);
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    posts.push(body);
+    return json({ id: 'sched-new', ...body });
+  });
+
+  await page.goto('/app');
+  await page.getByTestId('drawer-toggle').click();
+  await page.getByTestId('drawer-tab-advanced').click();
+  await page.getByTestId('advanced-row-schedules').click();
+  await page.getByRole('complementary', { name: '定时' }).getByTestId('schedule-new').click();
+  const popover = page.getByTestId('schedule-popover');
+  await expect(popover.getByTestId('query-loading')).toBeVisible();
+  await expect(popover).not.toContainText('这里暂无可以定时的任务');
+
+  release();
+  await expect(popover.getByRole('combobox', { name: '任务' })).toContainText('Weekly report');
+  await popover.getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  expect(posts[0]).toMatchObject({ todoId: 'todo-0', projectId: 'proj-1' });
+});
+
 test.describe('in a zone other than the server', () => {
   test.use({ timezoneId: 'Asia/Shanghai' });
 

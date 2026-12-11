@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useSchedules } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { QueryBoundary } from '../components/query-state.js';
+import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { Button } from '../components/ui/button.js';
 import { withCreatedSchedules, withoutClosed } from '../fixtures/deletions.js';
 import type { ScheduleRecord } from '../fixtures/records.js';
@@ -36,10 +36,12 @@ export function TasksScheduleList({
   projectId,
   now,
   candidates,
+  candidatesQuery,
 }: {
   projectId: string | null;
   now: number;
   candidates: readonly ScheduleCandidate[];
+  candidatesQuery: QueryLike | undefined;
 }) {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
@@ -66,6 +68,7 @@ export function TasksScheduleList({
     <SchedulePopover
       schedule={null}
       candidates={free}
+      candidatesQuery={candidatesQuery}
       anchor={empty ? undefined : listRef}
       now={now}
       open={creating}

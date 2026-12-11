@@ -1454,6 +1454,7 @@ export function HomeC({
               <TasksScheduleList
                 projectId={projectId}
                 now={now}
+                candidatesQuery={tasksQuery}
                 candidates={scopedTasks.entries
                   .filter((entry) => entry.todo.archivedAt == null)
                   .map((entry) => ({

@@ -10,10 +10,12 @@ import { useNarrow } from '../board/use-narrow.js';
 import { CopyIconButton } from '../components/copy-icon-button.js';
 import { FilterPicker } from '../components/filter-picker.js';
 import { FormActions, FormField, FormStack } from '../components/form-layout.js';
+import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON } from '../components/ui/dialog-shell.js';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../components/ui/popover.js';
+import { Skeleton } from '../components/ui/skeleton.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import type { ScheduleRecord } from '../fixtures/records.js';
@@ -119,6 +121,7 @@ export function WebhookUrlRevealDialog({
 export function SchedulePopover({
   schedule,
   candidates = [],
+  candidatesQuery,
   deleted = false,
   anchor,
   now,
@@ -130,6 +133,7 @@ export function SchedulePopover({
 }: {
   schedule: ScheduleRecord | null;
   candidates?: readonly ScheduleCandidate[];
+  candidatesQuery?: QueryLike | undefined;
   deleted?: boolean;
   anchor?: RefObject<HTMLElement | null>;
   now: number;
@@ -184,6 +188,7 @@ export function SchedulePopover({
             <ScheduleEditor
               schedule={schedule}
               candidates={candidates}
+              candidatesQuery={candidatesQuery}
               deleted={deleted}
               now={now}
               onLockChange={setLocked}
@@ -209,6 +214,7 @@ export function SchedulePopover({
 function ScheduleEditor({
   schedule,
   candidates,
+  candidatesQuery,
   deleted,
   now,
   onLockChange,
@@ -217,6 +223,7 @@ function ScheduleEditor({
 }: {
   schedule: ScheduleRecord | null;
   candidates: readonly ScheduleCandidate[];
+  candidatesQuery: QueryLike | undefined;
   deleted: boolean;
   now: number;
   onLockChange: (locked: boolean) => void;
@@ -232,7 +239,10 @@ function ScheduleEditor({
   const tz = schedule?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const record = schedule === null ? null : toWireSchedule(schedule);
   const [draft, setDraft] = useState(() => scheduleDraft(record, now, tz));
-  const [todoId, setTodoId] = useState(schedule?.todoId ?? candidates[0]?.id ?? '');
+  const [todoId, setTodoId] = useState(candidates[0]?.id ?? '');
+  // The task list can arrive after the editor opens: preselect its first task then, as an open with the list ready does.
+  if (todoId === '' && candidates[0] !== undefined) setTodoId(candidates[0].id);
+  const candidatesLoading = schedule === null && candidatesQuery?.isPending === true;
   const [error, setError] = useState<{ text: string; detail?: string } | null>(null);
   const [confirmRotate, setConfirmRotate] = useState(false);
   const target =
@@ -359,7 +369,7 @@ function ScheduleEditor({
               : t(RUN_STATUS[record.lastRunStatus] ?? record.lastRunStatus),
           ]);
   const blocker =
-    busy || deleted
+    busy || deleted || (schedule === null && candidates.length === 0)
       ? null
       : target === undefined
         ? t('先选择任务')
@@ -401,11 +411,24 @@ function ScheduleEditor({
           </p>
         )}
         {schedule === null ? (
-          candidates.length === 0 ? (
-            <p className="m-0 text-ui text-content-secondary">
-              {t('这里暂无可以定时的任务。先新建一个任务，或让 Coordinator 帮你新建定时。')}
-            </p>
-          ) : (
+          <QueryBoundary
+            query={candidatesQuery}
+            isEmpty={candidates.length === 0}
+            loadingLabel={t('正在加载任务')}
+            errorTitle={t('任务未能加载')}
+            className="min-h-15"
+            skeleton={
+              <div aria-hidden="true" className="flex flex-col gap-2">
+                <Skeleton className="h-5 w-8 animate-none rounded-sm bg-border" />
+                <Skeleton className="h-8 w-full animate-none rounded-lg bg-border" />
+              </div>
+            }
+            empty={
+              <p className="m-0 text-ui text-content-secondary">
+                {t('这里暂无可以定时的任务。先新建一个任务，或让 Coordinator 帮你新建定时。')}
+              </p>
+            }
+          >
             <FormField label={t('任务')} htmlFor={taskId}>
               <FilterPicker
                 options={candidates.map((candidate) => ({
@@ -428,7 +451,7 @@ function ScheduleEditor({
                 triggerContent={target === undefined ? t('选择任务') : undefined}
               />
             </FormField>
-          )
+          </QueryBoundary>
         ) : (
           <dl data-testid="schedule-popover-runs" className="m-0 grid grid-cols-2 gap-2 text-ui">
             <div>
@@ -484,7 +507,7 @@ function ScheduleEditor({
             )}
           </section>
         )}
-        {(schedule !== null || candidates.length > 0) && (
+        {(schedule !== null || candidates.length > 0 || candidatesLoading) && (
           <ScheduleFields
             value={draft}
             onChange={setDraft}
