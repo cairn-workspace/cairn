@@ -208,6 +208,14 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
       .run();
   };
 
+  const noticeRecipientOf = (row: ConnectionRow) =>
+    row.pairedSenders.find(
+      (candidate): candidate is typeof candidate & { chatKey: string } =>
+        candidate.chatKey !== null &&
+        candidate.chatKey !== '' &&
+        hasOwnerAccess(candidate, candidate.id, ctx.ownerAllowlist),
+    );
+
   const noticeTargets = (teamId: string): { connId: string; chatKey: string }[] =>
     ctx.db
       .select()
@@ -222,15 +230,27 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
       .orderBy(desc(imConnection.updatedAt), asc(imConnection.id))
       .all()
       .flatMap((row) => {
-        if (!ctx.live.has(row.id)) return [];
-        const recipient = row.pairedSenders.find(
-          (candidate): candidate is typeof candidate & { chatKey: string } =>
-            candidate.chatKey !== null &&
-            candidate.chatKey !== '' &&
-            hasOwnerAccess(candidate, candidate.id, ctx.ownerAllowlist),
-        );
+        // WeChat refuses every reply to a sender until they message the bot again, which
+        // is what gives the reply its inbound context token. Do not retry that channel
+        // for notices; a reconnect or an inbound message from the recipient clears this.
+        if (row.lastSendErrorReason === 'wechat-needs-inbound' || !ctx.live.has(row.id)) return [];
+        const recipient = noticeRecipientOf(row);
         return recipient === undefined ? [] : [{ connId: row.id, chatKey: recipient.chatKey }];
       });
+
+  const markNoticeSenderReachable = (
+    connId: string,
+    chat: { key: string; kind: string },
+    senderId: string,
+  ): void => {
+    const row = ctx.connRow(connId);
+    if (row === undefined || row.lastSendErrorReason !== 'wechat-needs-inbound') return;
+    if (chat.kind !== 'direct') return;
+    const recipient = noticeRecipientOf(row);
+    if (recipient === undefined || recipient.id !== senderId || recipient.chatKey !== chat.key)
+      return;
+    clearSendFailure(connId);
+  };
 
   const deliverOnce = async (
     connId: string,
@@ -437,5 +457,6 @@ export function createImDelivery(ctx: ImDeliveryDeps) {
     enqueueSend,
     sendToOrigin,
     noticeTargets,
+    markNoticeSenderReachable,
   };
 }

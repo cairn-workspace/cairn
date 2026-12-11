@@ -452,6 +452,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     persistAllowlistedOwnerSender(row, msg);
     if (!rememberInbound(connId, msg.messageId)) return;
     const paired = knownSender(row, msg.sender.id);
+    if (paired) delivery.markNoticeSenderReachable(connId, msg.chat, msg.sender.id);
     recordDiagnostic(
       row,
       'inbound',
