@@ -143,6 +143,14 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
           return { kind: 'accepted' } as unknown as ControlOutcome;
         },
         async deliver(input: string, deliverOptions?: DeliverOptions): Promise<DeliverResult> {
+          // The real runtime rejects any inputId that is not a UUID; record ids are not UUIDs.
+          if (
+            deliverOptions?.inputId !== undefined &&
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+              deliverOptions.inputId,
+            )
+          )
+            throw new Error('inputId must be a UUID');
           if (opts.onDeliver) {
             return opts.onDeliver(input, deliverOptions, emit, { sessionId, seq });
           }

@@ -822,7 +822,7 @@ export class OarCoordinatorSupervisor {
           .where(eq(coordinatorInput.id, row.id))
           .get();
         if (current?.state !== 'pending') continue;
-        const result = await managed.live.deliver(row.content, { inputId: row.id });
+        const result = await managed.live.deliver(row.content);
         if (result.landed === 'rejected') continue;
         try {
           consumeCoordinatorInput(this.deps.db, inputRequestId(row));
