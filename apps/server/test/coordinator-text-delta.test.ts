@@ -1,10 +1,5 @@
 import { join } from 'node:path';
-import type {
-  AvailableInstallation,
-  RawEvent,
-  Runtime,
-  SessionOptions,
-} from '@cairn/oar-runtime';
+import type { AvailableInstallation, RawEvent, Runtime, SessionOptions } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
@@ -48,13 +43,14 @@ function createStreamingFakeRuntime(): Runtime {
             agentPath: [],
             body: {
               type: 'assistant_event',
+              native: {},
               events: [
                 { kind: 'reasoning', content: { kind: 'text', text: 'think' } },
                 { kind: 'text_delta', text: 'a' },
                 { kind: 'turn_ended', outcome: { kind: 'completed' } },
               ],
             },
-          } as RawEvent);
+          } as unknown as RawEvent);
           return { kind: 'accepted' };
         },
         async deliver(_input: string) {
@@ -105,10 +101,12 @@ describe('coordinator live reasoning and text_delta streaming', () => {
       })
       .run();
 
-    const received: Array<{ type: string; text?: string }> = [];
+    const received: Array<{ type?: string; text?: string }> = [];
     const unsubscribe = s.convHub.subscribe(threadId, {
-      onEvent(event) {
-        received.push(event as { type: string; text?: string });
+      nextSeq: () => 1,
+      send: (payload: object) => {
+        received.push(payload as { type?: string; text?: string });
+        return Promise.resolve();
       },
     });
     disposables.push(unsubscribe);
