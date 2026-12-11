@@ -34,9 +34,18 @@ export function DesktopHostPanel() {
 
   useEffect(() => {
     if (bridge === null) return;
-    void bridge.status().then((next) => {
-      if (next !== null) setStatus(next);
-    });
+    let active = true;
+    void bridge
+      .status()
+      .then((next) => {
+        if (active && next !== null) setStatus(next);
+      })
+      .catch(() => {
+        if (active) setStatus(null);
+      });
+    return () => {
+      active = false;
+    };
   }, [bridge]);
 
   if (bridge === null || status === null) return null;
@@ -94,9 +103,16 @@ export function DesktopHostPanel() {
     }
     setBusy(true);
     try {
-      await addAndSwitchRemoteHost(bridge, { url, name });
+      const next = await addAndSwitchRemoteHost(bridge, { url, name });
+      if (next !== null) {
+        setStatus(next);
+        setName('');
+        setUrl('');
+        setAdding(false);
+      }
     } catch (error) {
       toastError(t('连接远程主机失败，请检查地址后重试。'), error);
+    } finally {
       setBusy(false);
     }
   };
@@ -105,9 +121,11 @@ export function DesktopHostPanel() {
     if (busy || id === status.activeId) return;
     setBusy(true);
     try {
-      await bridge.switch(id);
+      const next = await bridge.switch(id);
+      if (next !== null) setStatus(next);
     } catch (error) {
       toastError(t('切换主机失败，请重试。'), error);
+    } finally {
       setBusy(false);
     }
   };
@@ -243,6 +261,7 @@ export function DesktopHostPanel() {
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder={t('主机地址，例如 https://studio-mac.tail4c2a.ts.net')}
                 aria-label={t('主机地址')}
+                spellCheck={false}
                 disabled={busy}
               />
               <Input
