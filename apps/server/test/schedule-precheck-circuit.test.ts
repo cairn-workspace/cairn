@@ -1,11 +1,20 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { automationRun, chiefThread, notification, schedule } from '../src/db/schema.js';
+import { automationRun, chiefThread, notification, project, schedule } from '../src/db/schema.js';
 import { admitAutomationTrigger } from '../src/services/automation-pipeline.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { createScheduler, DISPATCH_CIRCUIT_BREAK_FAILURES } from '../src/services/scheduler.js';
 import { recordScheduleFailure } from '../src/services/schedules.js';
-import { bootServer, postProject, req, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  postProject,
+  req,
+  seedSessionRoute,
+  type TestServer,
+} from './helpers.js';
 
 const servers: TestServer[] = [];
 function boot() {
@@ -52,6 +61,59 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
       triggerKey: 'manual:1',
     });
     expect(manualAdmission.decision).toBe('wake');
+  });
+
+  test('precheck runs in the hosted repo directory the scheduled worker uses', async () => {
+    const s = boot();
+    const machineId = insertMachine(s);
+    s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    seedSessionRoute(s);
+    const now = Date.now();
+
+    const projectId = await postProject(s.app, 'precheck-hosted', { repoKind: 'hosted' });
+    const projectRow = s.db.select().from(project).where(eq(project.id, projectId)).get();
+    expect(projectRow?.localPath).toBeNull();
+    expect(projectRow?.repoName).not.toBeNull();
+    const hostedDir = join(s.reposDir, s.team.id, `${projectRow!.repoName}.git`);
+    // A working clone at the hosted path has .git; the bare repository that
+    // provisioning creates does not, so stand the marker up where the worker runs.
+    mkdirSync(join(hostedDir, '.git'), { recursive: true });
+
+    const todo = (await (
+      await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+        title: 'Precheck hosted target',
+        spec: 'Check the hosted clone before waking',
+      })
+    ).json()) as { id: string };
+
+    const created = (await (
+      await req(s.app, 'POST', '/api/schedules', {
+        todoId: todo.id,
+        kind: 'once',
+        at: now + 60_000,
+        precheckCommand: 'test -d .git',
+      })
+    ).json()) as { id: string };
+    s.db
+      .update(schedule)
+      .set({ nextRunAt: now - 1_000 })
+      .where(eq(schedule.id, created.id))
+      .run();
+
+    const scheduler = createScheduler(
+      { ...s.svc } as unknown as Parameters<typeof createScheduler>[0],
+      { tickMs: 60_000 },
+    );
+    await scheduler.tick(now);
+
+    const run = s.db
+      .select()
+      .from(automationRun)
+      .where(eq(automationRun.scheduleId, created.id))
+      .get();
+    expect(run?.precheckExitCode).toBe(0);
+    expect(run?.status).toBe('started');
+    scheduler.stop();
   });
 
   test('skipIfRunning prevents overlapping dispatch when chief thread already has an active run', async () => {

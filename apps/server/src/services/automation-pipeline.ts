@@ -23,6 +23,7 @@ import type { Db } from '../db/client.js';
 import { automationRun, project, schedule } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { repoDirFor } from './git.js';
 
 export const AUTOMATION_RETRY_CAP_REASON = 'retry_cap';
 export const AUTOMATION_HUMAN_TAKEOVER_REASON = 'human_takeover';
@@ -401,12 +402,48 @@ function scheduleFailureUpdate(
   return { consecutiveFailures, paused };
 }
 
-async function precheckCwd(db: Db, row: ScheduleAutomationRow, dataDir?: string): Promise<string> {
+/**
+ * The repo directory a scheduled worker runs in, or null when the project has
+ * no local path, hosted clone or workspace. Shared so the precheck gate runs in
+ * the same directory the worker will use.
+ */
+export function resolveProjectRepoCwd(
+  projectRow: {
+    id: string;
+    teamId: string;
+    localPath: string | null;
+    repoKind: string | null;
+    repoName: string | null;
+  },
+  reposDir?: string,
+  workspacesDir?: string,
+): string | null {
+  const local = projectRow.localPath?.trim();
+  if (local) return local;
+  if (projectRow.repoKind === 'hosted' && projectRow.repoName && reposDir) {
+    return repoDirFor(reposDir, projectRow.teamId, projectRow.repoName);
+  }
+  if ((projectRow.repoKind === null || projectRow.repoKind === 'none') && workspacesDir) {
+    const dir = join(workspacesDir, 'projects', projectRow.id);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+  return null;
+}
+
+async function precheckCwd(
+  db: Db,
+  row: ScheduleAutomationRow,
+  input: { dataDir?: string; reposDir?: string; workspacesDir?: string },
+): Promise<string> {
   if (row.projectId !== null) {
     const projectRow = db.select().from(project).where(eq(project.id, row.projectId)).get();
-    if (projectRow?.localPath) return projectRow.localPath;
+    if (projectRow) {
+      const cwd = resolveProjectRepoCwd(projectRow, input.reposDir, input.workspacesDir);
+      if (cwd !== null) return cwd;
+    }
   }
-  const root = join(dataDir ?? tmpdir(), 'automation-work', row.id);
+  const root = join(input.dataDir ?? tmpdir(), 'automation-work', row.id);
   mkdirSync(root, { recursive: true });
   return root;
 }
@@ -507,6 +544,8 @@ export async function admitAutomationTrigger(
     payload?: unknown;
     now?: number;
     dataDir?: string;
+    reposDir?: string;
+    workspacesDir?: string;
     runPrecheck?: boolean;
     filterAlreadyEvaluated?: boolean;
   },
@@ -575,7 +614,7 @@ export async function admitAutomationTrigger(
   ) {
     return { decision: 'wake', run };
   }
-  const cwd = await precheckCwd(db, row, input.dataDir);
+  const cwd = await precheckCwd(db, row, input);
   const result = await runAutomationPrecheck({
     command: row.precheckCommand,
     cwd,

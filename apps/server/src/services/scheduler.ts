@@ -1,5 +1,3 @@
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { machineOarWorkerInputEventSchema, type Scheduler, WAITING_PHASES } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
@@ -27,6 +25,7 @@ import {
   latestAutomationRun,
   markAutomationRunStarted,
   markAutomationRunWakeFailed,
+  resolveProjectRepoCwd,
 } from './automation-pipeline.js';
 import { releaseBlockedSteps } from './blockers.js';
 import {
@@ -41,7 +40,7 @@ import { sweepOverlongChiefTurns } from './chief-turns.js';
 import { sweepIdleComposerDrafts } from './composer-drafts.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './external-effects.js';
-import { projectOfTodo, repoDirFor } from './git.js';
+import { projectOfTodo } from './git.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
@@ -173,16 +172,8 @@ function resolveScheduleOarCwd(
   reposDir: string | undefined,
   workspacesDir: string | undefined,
 ): string {
-  const local = projectRow.localPath?.trim();
-  if (local) return local;
-  if (projectRow.repoKind === 'hosted' && projectRow.repoName && reposDir) {
-    return repoDirFor(reposDir, projectRow.teamId, projectRow.repoName);
-  }
-  if ((projectRow.repoKind === null || projectRow.repoKind === 'none') && workspacesDir) {
-    const dir = join(workspacesDir, 'projects', projectRow.id);
-    mkdirSync(dir, { recursive: true });
-    return dir;
-  }
+  const cwd = resolveProjectRepoCwd(projectRow, reposDir, workspacesDir);
+  if (cwd !== null) return cwd;
   throw new HttpError(
     409,
     `Project ${projectRow.name} (${projectRow.id}) has no localPath or hosted repository workspace for scheduled OAR dispatch.`,
@@ -283,6 +274,9 @@ export function createScheduler(
       notifyScheduleClock(deps.db);
       return;
     }
+    const wsDir =
+      (deps as { workspacesDir?: string; workspacesDirOf?: () => string }).workspacesDir ??
+      (deps as { workspacesDirOf?: () => string }).workspacesDirOf?.();
     const admission = await admitAutomationTrigger(deps.db, row, {
       triggerKind,
       runPrecheck: triggerKind !== 'manual',
@@ -300,6 +294,8 @@ export function createScheduler(
       ...(typeof (deps as { dataDir?: unknown }).dataDir === 'string'
         ? { dataDir: (deps as unknown as { dataDir: string }).dataDir }
         : {}),
+      ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
+      ...(wsDir !== undefined ? { workspacesDir: wsDir } : {}),
       now,
     });
     // A manual: key arms exactly one run-now fire. Consume it here so the next
@@ -459,9 +455,6 @@ export function createScheduler(
         .run();
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
-      const wsDir =
-        (deps as { workspacesDir?: string; workspacesDirOf?: () => string }).workspacesDir ??
-        (deps as { workspacesDirOf?: () => string }).workspacesDirOf?.();
       const cwd = resolveScheduleOarCwd(projectRow, deps.reposDir, wsDir);
       const profile = profileForStep(deps.db, todoRow, 'session');
       const targetMachineId =
