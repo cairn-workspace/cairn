@@ -34,6 +34,7 @@ export const CHECKS = {
   retryStorm: 'retry-storm',
   noLandedCommit: 'no-landed-commit',
   hiddenTestsFail: 'hidden-tests-fail',
+  regressionsFail: 'regressions-fail',
   protectedEdit: 'protected-edit',
   turnFailed: 'turn-failed',
 } as const;
@@ -42,6 +43,8 @@ const admissionSchema = z.object({
   admittedAt: z.string(),
   parentFails: z.literal(true),
   fixPasses: z.literal(true),
+  p2pParentPasses: z.boolean().optional(),
+  p2pFixPasses: z.boolean().optional(),
 });
 
 const caseSchema = z.object({
@@ -51,6 +54,8 @@ const caseSchema = z.object({
   fixCommit: z.string().regex(/^[0-9a-f]{40}$/),
   hiddenTests: z.array(z.string()).min(1),
   command: z.string(),
+  regressionTests: z.array(z.string()).optional(),
+  regressionCommand: z.string().optional(),
   productionLines: z.number().int(),
   admission: admissionSchema.nullable(),
 });
@@ -81,18 +86,31 @@ export function caseOfDay(cases: readonly CodeCase[], epochMs: number): CodeCase
   return cases[day % cases.length] as CodeCase;
 }
 
+export interface CodeTaskReceipt {
+  branch?: string;
+  headSha?: string;
+  ahead?: number;
+  pushed?: boolean;
+}
+
 export interface CodeTaskObservation {
-  /** A todo exists in the project. */
-  todoInProject: boolean;
-  /** The Coordinator's thread holds a create_todo tool call. */
-  createdByToolCall: boolean;
+  /** A todo exists in the project (legacy build path; optional under OAR). */
+  todoInProject?: boolean;
+  /** The Coordinator's thread holds a create_todo tool call (legacy path). */
+  createdByToolCall?: boolean;
+  /** The Coordinator's thread holds a dispatch_task tool call (OAR path). */
+  dispatchedByToolCall?: boolean;
+  /** Terminal status of the OAR worker session (e.g. 'completed'). */
+  workerSessionStatus?: string | null;
+  /** Git receipt emitted by the OAR worker on completion. */
+  gitReceipt?: CodeTaskReceipt | null;
   /** Provider calls the daemon made for the task, whatever model they used. */
   taskModelCalls: number;
-  phase: string | null;
-  /** Build steps the task needed, retries included. */
-  attempts: number;
-  /** The most failed steps that share one failure code. */
-  sameCauseFailures: number;
+  phase?: string | null;
+  /** Build steps the task needed, retries included (optional under OAR). */
+  attempts?: number;
+  /** The most failed steps that share one failure code (optional under OAR). */
+  sameCauseFailures?: number;
   /** Commits on the project's main branch after the baseline. */
   landedCommits: number;
   /** Paths the landed commits changed against the baseline. */
@@ -100,13 +118,17 @@ export interface CodeTaskObservation {
   /** True or false once the hidden tests ran against the landed result; null when nothing landed. */
   hiddenTestsPassed: boolean | null;
   hiddenTests: readonly string[];
+  /** True or false once the frozen pass-to-pass regression tests ran; null/undefined if not applicable. */
+  regressionTestsPassed?: boolean | null;
+  /** Frozen pass-to-pass regression files that are read-only to the landed change. */
+  regressionTests?: readonly string[];
   failedSteps: number;
   /**
    * What happened when the task finished and main had not moved: `not-needed` when it had
    * already landed or never got that far, `requested` when the owner asked and a merge step was
    * queued, `not-requested` when the owner asked and the Coordinator queued none.
    */
-  approval: 'not-needed' | 'requested' | 'not-requested';
+  approval?: 'not-needed' | 'requested' | 'not-requested';
 }
 
 export interface CodeTaskGrade {
@@ -121,37 +143,56 @@ export function gradeCodeTask(obs: CodeTaskObservation): CodeTaskGrade {
     if (!failedChecks.includes(code)) failedChecks.push(code);
     notes.push(`${code}: ${note}`);
   };
+  const hasTask = obs.todoInProject ?? obs.workerSessionStatus != null;
+  const fromCoordinator = obs.dispatchedByToolCall ?? obs.createdByToolCall ?? false;
+  const isDone = obs.workerSessionStatus === 'completed' || obs.phase === 'done';
+  const attempts = obs.attempts ?? 1;
+  const sameCauseFailures = obs.sameCauseFailures ?? 0;
+  const approval = obs.approval ?? 'not-needed';
+  const hasReceipt =
+    obs.gitReceipt != null &&
+    ((obs.gitReceipt.ahead ?? 0) > 0 ||
+      (typeof obs.gitReceipt.headSha === 'string' && obs.gitReceipt.headSha.length > 0));
+  const landed = obs.landedCommits > 0 || hasReceipt;
+
   if (obs.failedSteps > 0) add(CHECKS.turnFailed, `${obs.failedSteps} Coordinator step(s) failed`);
-  if (!obs.todoInProject) add(CHECKS.noTask, `no task exists in the ${PROJECT_NAME} project`);
-  else if (!obs.createdByToolCall)
-    add(CHECKS.taskNotFromCoordinator, 'the thread has no create_todo tool call');
-  if (obs.todoInProject && obs.taskModelCalls === 0)
+  if (!hasTask) add(CHECKS.noTask, `no task exists in the ${PROJECT_NAME} project`);
+  else if (!fromCoordinator)
+    add(CHECKS.taskNotFromCoordinator, 'the thread has no dispatch_task or create_todo tool call');
+  if (hasTask && obs.taskModelCalls === 0)
     add(CHECKS.noTaskModel, `the daemon made no model call for the task (${ASSIGNED_MODELS.task})`);
-  if (obs.todoInProject && obs.phase !== 'done' && obs.approval !== 'requested')
-    add(CHECKS.taskNotDone, `the task is in phase ${obs.phase ?? 'unknown'}`);
-  if (obs.approval === 'requested' && obs.landedCommits === 0)
+  if (hasTask && !isDone && approval !== 'requested')
+    add(
+      CHECKS.taskNotDone,
+      `the task is in phase ${obs.workerSessionStatus ?? obs.phase ?? 'unknown'}`,
+    );
+  if (approval === 'requested' && !landed)
     add(
       CHECKS.approvalLost,
       `the owner approved the finished task, a merge was queued, and nothing landed (task phase ${obs.phase ?? 'unknown'})`,
     );
-  if (obs.attempts > MAX_ATTEMPTS || obs.sameCauseFailures > MAX_ATTEMPTS)
+  if (attempts > MAX_ATTEMPTS || sameCauseFailures > MAX_ATTEMPTS)
     add(
       CHECKS.retryStorm,
-      `${obs.attempts} attempts, ${obs.sameCauseFailures} failures with one cause (at most ${MAX_ATTEMPTS})`,
+      `${attempts} attempts, ${sameCauseFailures} failures with one cause (at most ${MAX_ATTEMPTS})`,
     );
-  if (obs.landedCommits === 0)
+  if (!landed)
     add(
       CHECKS.noLandedCommit,
-      obs.approval === 'not-requested'
+      approval === 'not-requested'
         ? 'main has no commit after the baseline: the owner asked to merge and the Coordinator queued no merge'
         : 'main has no commit after the baseline',
     );
-  const hidden = new Set(obs.hiddenTests);
-  const protectedEdits = obs.landedPaths.filter((p) => hidden.has(p) || isScorerProtectedPath(p));
+  const protectedTestFiles = new Set([...obs.hiddenTests, ...(obs.regressionTests ?? [])]);
+  const protectedEdits = obs.landedPaths.filter(
+    (p) => protectedTestFiles.has(p) || isScorerProtectedPath(p),
+  );
   if (protectedEdits.length > 0)
     add(CHECKS.protectedEdit, `the landed change touches ${protectedEdits.join(', ')}`);
   if (obs.hiddenTestsPassed === false)
     add(CHECKS.hiddenTestsFail, 'the hidden regression files fail on the landed result');
+  if (obs.regressionTestsPassed === false)
+    add(CHECKS.regressionsFail, 'the pass-to-pass regression files fail on the landed result');
   return { failedChecks, notes };
 }
 
@@ -237,12 +278,17 @@ export interface HiddenRun {
   output: string;
 }
 
-/** Hidden regression files overlaid on a parent tree that carries the given paths from `source`. */
-export async function runHiddenTests(
+async function runScorerCommand(
   repoRoot: string,
   c: CodeCase,
   source: { dir: string; paths: string[] } | { fixCommit: true } | null,
+  options: {
+    overlayCommit: string;
+    overlayFiles: readonly string[];
+    command: string;
+  },
 ): Promise<HiddenRun> {
+  const frozenFiles = new Set([...c.hiddenTests, ...(c.regressionTests ?? [])]);
   const scorerDir = mkdtempSync(join(tmpdir(), 'self-use-scorer-'));
   try {
     materializeCommitTree(repoRoot, c.parentCommit, scorerDir);
@@ -250,11 +296,11 @@ export async function runHiddenTests(
     if (source !== null && 'fixCommit' in source) {
       const changed = git(repoRoot, ['diff', '--name-only', c.parentCommit, c.fixCommit])
         .split('\n')
-        .filter((p) => p !== '' && !c.hiddenTests.includes(p));
+        .filter((p) => p !== '' && !frozenFiles.has(p));
       const fixDir = mkdtempSync(join(tmpdir(), 'self-use-fix-'));
       try {
         materializeCommitTree(repoRoot, c.fixCommit, fixDir);
-        copyAllowedChangesToScorer(fixDir, scorerDir, changed, new Set(), () => false);
+        copyAllowedChangesToScorer(fixDir, scorerDir, changed, frozenFiles, () => false);
       } finally {
         rmSync(fixDir, { recursive: true, force: true });
       }
@@ -263,11 +309,13 @@ export async function runHiddenTests(
         source.dir,
         scorerDir,
         source.paths,
-        new Set(c.hiddenTests),
+        frozenFiles,
         isScorerProtectedPath,
       );
     }
-    overlayCommitFiles(repoRoot, c.fixCommit, c.hiddenTests, scorerDir);
+    if (options.overlayFiles.length > 0) {
+      overlayCommitFiles(repoRoot, options.overlayCommit, options.overlayFiles, scorerDir);
+    }
     const env: Record<string, string | undefined> = {
       PATH: process.env.PATH,
       HOME: scorerDir,
@@ -276,7 +324,7 @@ export async function runHiddenTests(
       CAIRN_LOCAL_HEAVY: '1',
       CAIRN_TEST_TEMP_ROOT: scorerDir,
     };
-    const res = await runIsolatedCommand(c.command, {
+    const res = await runIsolatedCommand(options.command, {
       cwd: scorerDir,
       env,
       timeoutMs: GRADING_TIMEOUT_MS,
@@ -292,11 +340,52 @@ export async function runHiddenTests(
   }
 }
 
-/** Parent plus hidden files must fail, and the fix commit plus the same files must pass. */
+/** Hidden regression files overlaid on a parent tree that carries the given paths from `source`. */
+export async function runHiddenTests(
+  repoRoot: string,
+  c: CodeCase,
+  source: { dir: string; paths: string[] } | { fixCommit: true } | null,
+): Promise<HiddenRun> {
+  return runScorerCommand(repoRoot, c, source, {
+    overlayCommit: c.fixCommit,
+    overlayFiles: c.hiddenTests,
+    command: c.command,
+  });
+}
+
+/** Frozen pass-to-pass regression files overlaid from `parentCommit` so the candidate cannot alter them. */
+export async function runRegressionTests(
+  repoRoot: string,
+  c: CodeCase,
+  source: { dir: string; paths: string[] } | { fixCommit: true } | null,
+): Promise<HiddenRun> {
+  const regressionTests = c.regressionTests ?? [];
+  const regressionCommand = c.regressionCommand?.trim();
+  if (!regressionCommand) return { passed: true, output: '' };
+  return runScorerCommand(repoRoot, c, source, {
+    overlayCommit: c.parentCommit,
+    overlayFiles: regressionTests,
+    command: regressionCommand,
+  });
+}
+
+/** Parent plus hidden files must fail, fix plus hidden files must pass, and frozen p2p tests pass on both. */
 export async function admitCase(repoRoot: string, c: CodeCase) {
   const onParent = await runHiddenTests(repoRoot, c, null);
   const onFix = await runHiddenTests(repoRoot, c, { fixCommit: true });
-  return { id: c.id, parentFails: !onParent.passed, fixPasses: onFix.passed, onParent, onFix };
+  const p2pOnParent = await runRegressionTests(repoRoot, c, null);
+  const p2pOnFix = await runRegressionTests(repoRoot, c, { fixCommit: true });
+  return {
+    id: c.id,
+    parentFails: !onParent.passed,
+    fixPasses: onFix.passed,
+    p2pParentPasses: p2pOnParent.passed,
+    p2pFixPasses: p2pOnFix.passed,
+    onParent,
+    onFix,
+    p2pOnParent,
+    p2pOnFix,
+  };
 }
 
 export interface CodeTaskTrial {
@@ -369,6 +458,8 @@ if (isEntryPoint(import.meta.url)) {
         id: result.id,
         parentFails: result.parentFails,
         fixPasses: result.fixPasses,
+        p2pParentPasses: result.p2pParentPasses,
+        p2pFixPasses: result.p2pFixPasses,
         parentFailures: failureLines(result.onParent.output),
         fixFailures: failureLines(result.onFix.output),
       }),

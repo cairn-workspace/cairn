@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { workPolicy } from '../../apps/server/src/db/schema.js';
 import { ASSIGNED_MODELS, taskCalls } from './classify.js';
 import {
+  admitCase,
   boundedDiff,
   CHECKS,
   type CodeCase,
@@ -19,6 +20,8 @@ import {
   MAX_ATTEMPTS,
   prepareProjectRepo,
   recordedToolCalls,
+  runHiddenTests,
+  runRegressionTests,
 } from './code-task.js';
 import { openStack } from './harness.js';
 
@@ -277,5 +280,146 @@ describe('the evidence a red code-task run keeps', () => {
     ]);
     expect(blocks[0]?.output).toContain('expect(x).toBe(true)');
     expect(blocks[1]?.output).not.toContain('Test Files');
+  });
+});
+
+describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () => {
+  let root: string | undefined;
+  afterEach(() => {
+    if (root !== undefined) rmSync(root, { recursive: true, force: true });
+    root = undefined;
+  });
+
+  function git(cwd: string, ...args: string[]): string {
+    return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  }
+
+  it('grades an OAR trial with dispatch_task, completed worker session, and git receipt without create_todo/merge_builds/build rows', () => {
+    const graded = gradeCodeTask({
+      dispatchedByToolCall: true,
+      workerSessionStatus: 'completed',
+      gitReceipt: {
+        branch: 'cairn/task-oar-1',
+        headSha: 'a'.repeat(40),
+        ahead: 1,
+        pushed: true,
+      },
+      taskModelCalls: 5,
+      landedCommits: 1,
+      landedPaths: ['src/add.ts'],
+      hiddenTestsPassed: true,
+      hiddenTests: ['test/add.test.mjs'],
+      regressionTestsPassed: true,
+      regressionTests: ['test/mul.test.mjs'],
+      failedSteps: 0,
+    });
+    expect(graded).toEqual({ failedChecks: [], notes: [] });
+  });
+
+  it('flags regressions-fail in a two-commit temp repo when src/add.ts is fixed but src/mul.ts breaks, admits p2p, and keeps regression files read-only', async () => {
+    root = mkdtempSync(join(tmpdir(), 'code-task-p2p-'));
+    const repo = join(root, 'repo');
+    mkdirSync(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    const write = (dir: string, rel: string, text: string) => {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), text);
+    };
+    write(repo, 'src/add.ts', 'export const add = (a, b) => a - b;\n');
+    write(repo, 'src/mul.ts', 'export const mul = (a, b) => a * b;\n');
+    write(
+      repo,
+      'test/add.test.mjs',
+      "import assert from 'node:assert/strict';\nimport { add } from '../src/add.ts';\nassert.equal(add(2, 3), 5);\n",
+    );
+    write(
+      repo,
+      'test/mul.test.mjs',
+      "import assert from 'node:assert/strict';\nimport { mul } from '../src/mul.ts';\nassert.equal(mul(2, 3), 6);\n",
+    );
+    git(repo, 'add', '-A');
+    git(
+      repo,
+      '-c',
+      'user.email=a@b.c',
+      '-c',
+      'user.name=n',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'parent',
+    );
+    const parentCommit = git(repo, 'rev-parse', 'HEAD');
+
+    write(repo, 'src/add.ts', 'export const add = (a, b) => a + b;\n');
+    git(repo, 'add', '-A');
+    git(
+      repo,
+      '-c',
+      'user.email=a@b.c',
+      '-c',
+      'user.name=n',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'fix',
+    );
+    const fixCommit = git(repo, 'rev-parse', 'HEAD');
+
+    const c: CodeCase = {
+      id: 'add-without-breaking-mul',
+      request: 'Fix addition without breaking multiplication.',
+      parentCommit,
+      fixCommit,
+      hiddenTests: ['test/add.test.mjs'],
+      command: 'node test/add.test.mjs',
+      regressionTests: ['test/mul.test.mjs'],
+      regressionCommand: 'node test/mul.test.mjs',
+      productionLines: 30,
+      admission: null,
+    };
+
+    const admitted = await admitCase(repo, c);
+    expect(admitted.parentFails).toBe(true);
+    expect(admitted.fixPasses).toBe(true);
+    expect(admitted.p2pParentPasses).toBe(true);
+    expect(admitted.p2pFixPasses).toBe(true);
+
+    // Landed candidate fixes src/add.ts, breaks src/mul.ts, AND tries to weaken test/mul.test.mjs.
+    const candidate = join(root, 'candidate');
+    mkdirSync(candidate);
+    write(candidate, 'src/add.ts', 'export const add = (a, b) => a + b;\n');
+    write(candidate, 'src/mul.ts', 'export const mul = (a, b) => a + b;\n');
+    write(candidate, 'test/mul.test.mjs', '// weakened by candidate\n');
+
+    const hiddenRes = await runHiddenTests(repo, c, {
+      dir: candidate,
+      paths: ['src/add.ts', 'src/mul.ts', 'test/mul.test.mjs'],
+    });
+    expect(hiddenRes.passed).toBe(true);
+
+    const regRes = await runRegressionTests(repo, c, {
+      dir: candidate,
+      paths: ['src/add.ts', 'src/mul.ts', 'test/mul.test.mjs'],
+    });
+    expect(regRes.passed).toBe(false);
+
+    const graded = gradeCodeTask({
+      dispatchedByToolCall: true,
+      workerSessionStatus: 'completed',
+      gitReceipt: { branch: 'cairn/task-1', headSha: fixCommit, ahead: 1, pushed: true },
+      taskModelCalls: 3,
+      landedCommits: 1,
+      landedPaths: ['src/add.ts', 'src/mul.ts', 'test/mul.test.mjs'],
+      hiddenTestsPassed: hiddenRes.passed,
+      hiddenTests: c.hiddenTests,
+      regressionTestsPassed: regRes.passed,
+      regressionTests: c.regressionTests ?? [],
+      failedSteps: 0,
+    });
+    expect(graded.failedChecks).toContain(CHECKS.regressionsFail);
+    expect(graded.failedChecks).toContain(CHECKS.protectedEdit);
   });
 });
