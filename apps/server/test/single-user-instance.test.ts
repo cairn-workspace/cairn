@@ -73,6 +73,26 @@ describe('single-user instance mode and singleton aliases (s101)', () => {
     expect(members[0]?.teamId).toBe(s.team.id);
 
     expect(singletonRoutingRes.status).toBe(200);
+
+    const deliveryFailedRes = await s.app.request(
+      '/api/teams/default/notifications/nonexistent-entity/delivery-failed',
+      {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ deliveryId: 'deliv-1' }),
+      },
+    );
+    // Alias 'default' resolves cleanly to singleton team ID (409 stale delivery, not 404).
+    expect(deliveryFailedRes.status).toBe(409);
+
+    const ac = new AbortController();
+    const streamRes = await s.app.request('/api/teams/default/stream', {
+      headers: authHeaders(),
+      signal: ac.signal,
+    });
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers.get('content-type')).toContain('text/event-stream');
+    ac.abort();
   });
 
   test('refuses POST /api/teams with 409 in single-user mode and rejects unknown foreign team IDs with 404', async () => {

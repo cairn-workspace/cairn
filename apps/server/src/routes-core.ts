@@ -658,8 +658,7 @@ export function createCoreRoutes(ctx: AppContext) {
       '/api/teams/:id/notifications/:entityId/delivery-failed',
       zodJson(deliveryFailedBodySchema),
       (c) => {
-        const id = c.req.param('id');
-        requireTeam(ctx, id);
+        const id = requireTeam(ctx, c.req.param('id'));
         const body = c.req.valid('json');
         const result = handleDeliveryFailed(
           notificationDeps,
@@ -672,8 +671,7 @@ export function createCoreRoutes(ctx: AppContext) {
       },
     )
     .get('/api/teams/:id/stream', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return openSseStream(c, async (stream) => {
         const conn = createSerialConnection<string>(
           (data, seq) => stream.writeSSE({ data, id: String(seq) }),
