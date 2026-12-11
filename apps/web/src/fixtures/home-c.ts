@@ -354,7 +354,7 @@ export const homeCMachines: FixtureSet = {
 };
 
 // One runner per screen state for the 电脑 tab (plan S7, A17): this computer's browser, a live desktop, an asleep one with
-// 唤醒, one connecting, one offline and one whose desktop is unavailable. The desktop states are fixture data (P3).
+// 唤醒, one connecting, one offline and one with no desktop stream yet. The desktop states are fixture data (P3).
 export const homeCComputers: FixtureSet = {
   ...homeC,
   resources: {

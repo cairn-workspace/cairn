@@ -7,8 +7,9 @@ import { useAuth } from '../api/auth.js';
 import { useApiMutations, useComputers, useHereMachine } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
+import { EmptyState } from '../components/empty-state.js';
 import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
-import { machineDisplayName } from '../components/machine-label.js';
+import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
@@ -255,9 +256,10 @@ function RunnerLine({
 }
 
 // What the tab shows for the selected runner (owner rule 12-10, DuskBot's computer tab): the runner on this computer
-// shows the Coordinator's browser, or says none is open here; every other runner shows its desktop. The desktop stream
-// is a backend lane, so live data yields offline or connecting, and `not-streamed` draws no frame until a stream
-// exists; live and asleep come from fixtures until the stream ships.
+// shows the Coordinator's browser; every other runner shows its desktop. Every state is about the selected runner:
+// `no-browser` and `not-streamed` say what the runner is and what will show there (owner 12-11). The desktop stream is a
+// backend lane, so live data yields offline, connecting or not-streamed; live and asleep come from fixtures until the
+// stream ships.
 export type ScreenState =
   | 'browser'
   | 'no-browser'
@@ -309,24 +311,60 @@ function useHere(
 const SCREEN_FRAME =
   'relative flex aspect-[16/10] w-full flex-none flex-col items-center justify-center gap-2 overflow-hidden rounded-(--radius-sheet) bg-background px-6 text-center shadow-(--sheet-edge)';
 
+// What a runner is, for its empty frame: this computer, the Coordinator's runner, where its browser is open, else an
+// online runner (an offline one draws its own frame).
+function runnerRole(
+  machine: MachineRow,
+  here: boolean,
+  browserHere: boolean,
+  t: (key: string) => string,
+): string {
+  const facts = [
+    here ? t('本机') : null,
+    machine.chiefHost === true ? t('Coordinator 在这台执行机上运行') : null,
+    browserHere && !here ? t('Coordinator 的浏览器开在这台执行机上') : null,
+  ].filter((fact) => fact !== null);
+  return facts.length === 0 ? t('执行机在线') : facts.join(t('，'));
+}
+
 function ScreenFrame({
   state,
   machine,
   name,
+  here,
+  browserHere,
   fixture,
-  browserElsewhere,
   onWake,
 }: {
-  state: Exclude<ScreenState, 'browser' | 'not-streamed'>;
-  // Where the Coordinator's browser is open when it is not on this computer.
-  browserElsewhere: string | null;
+  state: Exclude<ScreenState, 'browser'>;
   machine: MachineRow;
   name: string;
+  // The runner is on the computer this page is open on.
+  here: boolean;
+  // The Coordinator's browser is open on this runner.
+  browserHere: boolean;
   fixture: FixtureScreen | undefined;
   onWake: () => void;
 }) {
   const { t } = useI18n();
   const seen = machine.lastSeenAt ?? 0;
+  if (state === 'no-browser' || state === 'not-streamed') {
+    return (
+      <div data-testid="computer-screen-frame" className={SCREEN_FRAME}>
+        <EmptyState
+          testId="computer-screen-empty"
+          className="p-0"
+          media={<MachineIcon machine={machine} className="size-8" />}
+          title={runnerRole(machine, here, browserHere, t)}
+          description={
+            state === 'no-browser'
+              ? t('Coordinator 在本机打开浏览器后，会显示在这里')
+              : t('这台执行机的桌面接通后，会显示在这里')
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div
       data-testid="computer-screen-frame"
@@ -367,16 +405,7 @@ function ScreenFrame({
             {t('在这台执行机上打开 Cairn，它就会上线')}
           </span>
         </>
-      ) : (
-        <span
-          data-testid="browser-pane-empty"
-          className="text-ui text-balance text-content-secondary"
-        >
-          {browserElsewhere === null
-            ? t('Coordinator 尚未打开浏览器')
-            : t('Coordinator 的浏览器开在 {name} 上', { name: browserElsewhere })}
-        </span>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -488,19 +517,10 @@ export function ComputersTab({
     const name = machineDisplayName(selected);
     const fixture = screens?.[key];
     const browserHere = agentBrowser !== null && agentBrowser.machine.id === selected.id;
-    const browserMachine =
-      agentBrowser === null
-        ? undefined
-        : machines.find((machine) => machine.id === agentBrowser.machine.id);
-    const browserElsewhere =
-      agentBrowser === null || browserHere
-        ? null
-        : browserMachine === undefined
-          ? agentBrowser.machine.name
-          : machineDisplayName(browserMachine);
+    const isHere = hereKey === key;
     const derived = screenStateOf({
       machine: selected,
-      here: hereKey === key,
+      here: isHere,
       browserHere,
       computer,
       fixture,
@@ -511,9 +531,9 @@ export function ComputersTab({
         ? null
         : `${settingsHref('machines')}?${new URLSearchParams({ machine: selected.id })}`;
     const caption =
-      state === 'browser' || state === 'no-browser'
+      state === 'browser'
         ? t('Coordinator 的浏览器')
-        : state === 'not-streamed'
+        : state === 'no-browser' || state === 'not-streamed'
           ? name
           : t('{name} 的屏幕', { name });
     const terminalOpen = terminalFor === key;
@@ -571,13 +591,14 @@ export function ComputersTab({
           </figcaption>
           {state === 'browser' ? (
             <BrowserPane />
-          ) : state === 'not-streamed' ? null : (
+          ) : (
             <ScreenFrame
               state={state}
               machine={selected}
               name={name}
+              here={isHere}
+              browserHere={browserHere}
               fixture={fixture}
-              browserElsewhere={browserElsewhere}
               onWake={() => setWaking(key)}
             />
           )}

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, THREAD } from './chief-home-mock.js';
+import { AGENT, mockLive, THREAD } from './chief-home-mock.js';
 import { evidencePanelShot } from './evidence.js';
 
 const MIDDAY_IN_BEIJING = Date.UTC(2026, 10, 12, 4);
@@ -8,6 +8,9 @@ const COMPUTERS = '/app?scenario=home-c-computers&pane=machines';
 const panel = (page: Page) => page.getByRole('complementary', { name: '执行机' });
 const screen = (page: Page) => panel(page).getByTestId('computer-screen');
 const rows = (page: Page) => panel(page).getByTestId('runner-row');
+// The selected runner's empty frame: what the runner is, then what will show there.
+const empty = (page: Page) =>
+  screen(page).getByTestId('computer-screen-empty').locator('h2, p');
 
 test('the 电脑 tab shows one screen frame for the selected runner, then the runner switcher with the Coordinator runner first', async ({
   page,
@@ -40,7 +43,7 @@ test('the 电脑 tab shows one screen frame for the selected runner, then the ru
   await expect(marks.nth(4)).toHaveAttribute('data-online', 'false');
 });
 
-test('the frame shows each remote screen state: live with 接管, asleep with 唤醒, connecting and offline; a runner without a stream draws no frame', async ({
+test('the frame shows each remote screen state: live with 接管, asleep with 唤醒, connecting and offline; a runner without a stream says what it is and what will show there', async ({
   page,
 }) => {
   await page.clock.setFixedTime(MIDDAY_IN_BEIJING);
@@ -65,7 +68,7 @@ test('the frame shows each remote screen state: live with 接管, asleep with �
   await rows(page).filter({ hasText: 'tw-dev' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('tw-dev');
-  await expect(panel(page).getByTestId('computer-screen-frame')).toHaveCount(0);
+  await expect(empty(page)).toHaveText(['执行机在线', '这台执行机的桌面接通后，会显示在这里']);
   await expect(panel(page)).not.toContainText('不可用');
 });
 
@@ -74,8 +77,11 @@ test('this computer shows the Coordinator browser slot, and the … menu carries
 }) => {
   await page.goto(COMPUTERS);
   await expect(screen(page)).toHaveAttribute('data-state', 'no-browser');
-  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('Coordinator 的浏览器');
-  await expect(panel(page).getByTestId('browser-pane-empty')).toHaveText('Coordinator 尚未打开浏览器');
+  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('studioMac');
+  await expect(empty(page)).toHaveText([
+    '本机，Coordinator 在这台执行机上运行',
+    'Coordinator 在本机打开浏览器后，会显示在这里',
+  ]);
 
   await panel(page).getByTestId('machine-menu').click();
   await expect(page.getByTestId('machine-rename')).toBeVisible();
@@ -163,7 +169,7 @@ test('a remote runner waiting on a login offers 接管, and 接管 takes the scr
 // The owner's runners (12-11): the Coordinator runs on tw-dev, its browser is open on the Mac mini, and he looks from
 // his MacBook, whose runner the server matches to his page's address.
 const OWNER_RUNNERS = [
-  { id: 'm-tw', kind: 'local', name: 'tw-dev', online: true, chiefHost: true },
+  { id: 'm-tw', kind: 'local', name: 'tw-dev', online: true },
   { id: 'm-mini', kind: 'remote', name: 'Ians-Mac-mini', online: true },
   { id: 'm-mac', kind: 'remote', name: 'xmonsMac', online: true },
 ];
@@ -182,30 +188,63 @@ async function ownerRunners(page: Page, hereMachineId: string | null) {
   await mockLive(
     page,
     { threads: [THREAD], messages: [], machines: OWNER_RUNNERS, hereMachineId },
-    (path, route, json) =>
-      path === '/api/computers' && route.request().method() === 'GET'
-        ? json({ computers: [MINI_BROWSER] })
-        : undefined,
+    (path, route, json) => {
+      if (path === '/api/computers' && route.request().method() === 'GET')
+        return json({ computers: [MINI_BROWSER] });
+      // The server names the Coordinator's runner on its agent actor.
+      if (path === '/api/teams/t1/chief')
+        return json({
+          chief: { id: 'chief-u1-t1', userId: 'u1', teamId: 't1', agent: { agentId: 'agent-1' } },
+          agentActor: { ...AGENT, machineId: 'm-tw' },
+          context: null,
+          watches: [],
+          wakes: [],
+        });
+      return undefined;
+    },
   );
 }
 
-test('this computer’s runner opens first with the Coordinator browser slot, and another runner never shows the browser', async ({
+test('this computer’s runner opens first, every runner’s detail is about that runner, and another runner never shows the browser', async ({
   page,
 }) => {
   await ownerRunners(page, 'm-mac');
   await page.goto('/app?pane=machines');
   await expect(rows(page).filter({ hasText: 'xmonsMac' })).toHaveAttribute('aria-current', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'no-browser');
-  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('Coordinator 的浏览器');
-  await expect(panel(page).getByTestId('browser-pane-empty')).toHaveText(
-    'Coordinator 的浏览器开在 Ians-Mac-mini 上',
-  );
+  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('xmonsMac');
+  await expect(empty(page)).toHaveText(['本机', 'Coordinator 在本机打开浏览器后，会显示在这里']);
+  await expect(screen(page)).not.toContainText('Ians-Mac-mini');
 
   await rows(page).filter({ hasText: 'Ians-Mac-mini' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('Ians-Mac-mini');
+  await expect(empty(page)).toHaveText([
+    'Coordinator 的浏览器开在这台执行机上',
+    '这台执行机的桌面接通后，会显示在这里',
+  ]);
   await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
+
+  await rows(page).filter({ hasText: 'tw-dev' }).click();
+  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('tw-dev');
+  await expect(empty(page)).toHaveText([
+    'Coordinator 在这台执行机上运行',
+    '这台执行机的桌面接通后，会显示在这里',
+  ]);
   await expect(panel(page)).not.toContainText('不可用');
+});
+
+test('a page on no runner of its own (a phone) opens on the Coordinator’s runner and draws its detail', async ({
+  page,
+}) => {
+  await ownerRunners(page, null);
+  await page.goto('/app?pane=machines');
+  await expect(rows(page).filter({ hasText: 'tw-dev' })).toHaveAttribute('aria-current', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(empty(page)).toHaveText([
+    'Coordinator 在这台执行机上运行',
+    '这台执行机的桌面接通后，会显示在这里',
+  ]);
 });
 
 test('a page open on the computer where the browser runs shows that browser', async ({ page }) => {
