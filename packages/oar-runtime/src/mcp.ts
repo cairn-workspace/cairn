@@ -286,9 +286,9 @@ function createSessionMcpServer(
   resources: readonly HostResourceDefinition[],
   instructions: string | undefined,
   toolEconomy: ToolEconomyOptions | undefined,
+  resultGate: McpResultGate,
 ): Server {
   const permittedTools = tools.filter((tool) => isToolPermitted(tool, acl));
-  const resultGate = new McpResultGate();
   const server = new Server(
     { name: serverName, version: HOST_TOOLS_BRIDGE_VERSION },
     {
@@ -539,6 +539,7 @@ export async function startHostToolsBridge(
 
   const activeServers = new Set<Server>();
   const connections = new Set<Socket>();
+  const resultGate = new McpResultGate();
   const server: NetServer = createServer((socket) => {
     connections.add(socket);
     const transport = new UnixSocketServerTransport(socket);
@@ -549,6 +550,7 @@ export async function startHostToolsBridge(
       resources,
       instructions,
       options.toolEconomy,
+      resultGate,
     );
     activeServers.add(mcpServer);
     socket.on('close', () => {

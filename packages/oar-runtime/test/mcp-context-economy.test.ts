@@ -388,7 +388,9 @@ describe('P1-1 dual-path MCP tool economy', () => {
       await initializePeer(peer, 'codex-cli');
       peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
       const listed = await peer.response('list');
-      expect((listed.result as { tools: unknown[] }).tools.length).toBe(22);
+      const names = (listed.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+      expect(names.length).toBe(23);
+      expect(names).toContain(QUERY_RESULT_TOOL_NAME);
     } finally {
       peer.end();
       await running;
@@ -584,6 +586,144 @@ describe('P1-1 Claude tool search env', () => {
     for (const runtime of ['pi', 'codex', 'devin', 'antigravity'] as const) {
       const opened = oarWorkerSessionOptions({ cwd: '/tmp/p', runtime }, undefined);
       expect(opened.env?.ENABLE_TOOL_SEARCH).toBeUndefined();
+    }
+  });
+});
+
+describe('s61 query_result always listed + shared gate', () => {
+  test('lists query_result on first tools/list for generic-cli and claude-code before any gating', async () => {
+    for (const clientName of ['generic-cli', 'claude-code']) {
+      const directory = tempDir('oar-s61-list-');
+      const bridge = await startHostToolsBridge({
+        directory,
+        sessionId: `s61-list-${clientName}`,
+        tools: [
+          {
+            name: 'small_a',
+            description: 'small tool a',
+            annotations: { readOnlyHint: true },
+            inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+            invoke: () => 'a',
+          },
+          {
+            name: 'small_b',
+            description: 'small tool b',
+            annotations: { readOnlyHint: true },
+            inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+            invoke: () => 'b',
+          },
+        ],
+      });
+      const peer = createStdioPeer();
+      const running = runStdioMcpBridge({
+        socketPath: bridge.socketPath,
+        input: peer.input,
+        output: peer.output,
+      });
+      try {
+        await initializePeer(peer, clientName);
+        peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
+        const listed = await peer.response('list');
+        expect(listed.error).toBeUndefined();
+        const names = (listed.result as { tools: Array<{ name: string }> }).tools.map(
+          (t) => t.name,
+        );
+        expect(names).toContain('small_a');
+        expect(names).toContain('small_b');
+        expect(names).toContain(QUERY_RESULT_TOOL_NAME);
+      } finally {
+        peer.end();
+        await running;
+        await bridge.close();
+        cleanupTempDir(directory);
+      }
+    }
+  });
+
+  test('gate returns no resultId when store refuses an over-maxCacheBytes result', () => {
+    const gate = new McpResultGate({ maxResultBytes: 8, maxCacheBytes: 16 });
+    const gated = gate.gate('t', 'x'.repeat(32));
+    expect(gated.gated).toBe(true);
+    expect(gated.resultId).toBeUndefined();
+    const envelope = JSON.parse(gated.text) as Record<string, unknown>;
+    expect(envelope.resultId).toBeUndefined();
+    expect(envelope.truncated).toBe(true);
+    expect(typeof envelope.hint).toBe('string');
+    expect(String(envelope.hint)).not.toMatch(/query_result/);
+    expect(String(envelope.hint).toLowerCase()).toMatch(/cache|capacity|maxcachebytes/);
+    expect(gate.size).toBe(0);
+  });
+
+  test('result gated on one connection is queryable from a second connection to the same bridge', async () => {
+    const directory = tempDir('oar-s61-shared-');
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 's61-shared-session',
+      tools: [
+        {
+          name: 'big_output',
+          description: 'returns large json',
+          annotations: { readOnlyHint: true },
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          invoke: () => ({
+            records: Array.from({ length: 400 }, (_, i) => ({
+              id: i + 1,
+              v: `row-${i + 1}`,
+              pad: 'x'.repeat(20),
+            })),
+          }),
+        },
+      ],
+    });
+    const peer1 = createStdioPeer();
+    const running1 = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer1.input,
+      output: peer1.output,
+    });
+    const peer2 = createStdioPeer();
+    const running2 = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer2.input,
+      output: peer2.output,
+    });
+    try {
+      await initializePeer(peer1, 'generic-cli');
+      await initializePeer(peer2, 'generic-cli');
+
+      peer1.send({
+        jsonrpc: '2.0',
+        id: 'big',
+        method: 'tools/call',
+        params: { name: 'big_output', arguments: {} },
+      });
+      const bigRes = await peer1.response('big');
+      expect(bigRes.error).toBeUndefined();
+      const envelope = JSON.parse(
+        (bigRes.result as { content: Array<{ text: string }> }).content[0]?.text ?? '{}',
+      ) as { truncated: boolean; resultId?: string };
+      expect(envelope.truncated).toBe(true);
+      expect(typeof envelope.resultId).toBe('string');
+
+      peer2.send({
+        jsonrpc: '2.0',
+        id: 'query',
+        method: 'tools/call',
+        params: {
+          name: QUERY_RESULT_TOOL_NAME,
+          arguments: { resultId: envelope.resultId, jmespath: 'records[0].v' },
+        },
+      });
+      const queryRes = await peer2.response('query');
+      expect(queryRes.error).toBeUndefined();
+      const text = (queryRes.result as { content: Array<{ text: string }> }).content[0]?.text;
+      expect(text).toBe('row-1');
+    } finally {
+      peer1.end();
+      peer2.end();
+      await Promise.all([running1, running2]);
+      await bridge.close();
+      cleanupTempDir(directory);
     }
   });
 });

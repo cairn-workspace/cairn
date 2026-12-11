@@ -258,7 +258,8 @@ export interface BuildToolsListInput {
  * - Claude Code (clientInfo.name `claude-code`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
  * - Non-Claude CLI over threshold (`count > maxDirectTools` or `schemaBytes >= maxDirectSchemaBytes`):
  *   returns only `alwaysLoad` tools + `mcp_search_tools` + `mcp_call_tool` + `query_result`.
- * - Otherwise: returns all permitted tools directly (plus `query_result` once a result has been gated).
+ * - Otherwise: returns all permitted tools directly plus `query_result`.
+ * `query_result` is always listed from session start.
  */
 export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescriptor[] {
   const enabled = input.economy?.enabled !== false;
@@ -267,21 +268,16 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
     input.economy?.maxDirectSchemaBytes ?? DEFAULT_MAX_DIRECT_SCHEMA_BYTES;
 
   const directTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, false));
+  const queryResultForClaude = formatToolDescriptor(input.queryResultTool, true);
+  const queryResultForGeneric = formatToolDescriptor(input.queryResultTool, false);
 
   if (!enabled) {
-    return input.hasStoredResults
-      ? [...directTools, formatToolDescriptor(input.queryResultTool, false)]
-      : directTools;
+    return [...directTools, queryResultForGeneric];
   }
 
   if (isClaudeCodeClient(input.clientName)) {
     const claudeTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, true));
-    const overThreshold =
-      input.permittedTools.length > maxDirectTools ||
-      Buffer.byteLength(JSON.stringify(directTools), 'utf8') >= maxDirectSchemaBytes;
-    if (input.hasStoredResults || overThreshold) {
-      claudeTools.push(formatToolDescriptor(input.queryResultTool, true));
-    }
+    claudeTools.push(queryResultForClaude);
     return claudeTools;
   }
 
@@ -294,11 +290,9 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
       ...alwaysLoadTools,
       MCP_SEARCH_TOOLS_DESCRIPTOR,
       MCP_CALL_TOOL_DESCRIPTOR,
-      formatToolDescriptor(input.queryResultTool, false),
+      queryResultForGeneric,
     ];
   }
 
-  return input.hasStoredResults
-    ? [...directTools, formatToolDescriptor(input.queryResultTool, false)]
-    : directTools;
+  return [...directTools, queryResultForGeneric];
 }

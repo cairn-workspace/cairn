@@ -379,7 +379,8 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
     try {
       const response = await binRoundTrip(bridge.socketPath);
       expect(response.error).toBeUndefined();
-      expect(response.result).toMatchObject({ tools: [{ name: 'probe_echo' }] });
+      const tools = (response.result as { tools: Array<{ name: string }> }).tools;
+      expect(tools.map((t) => t.name)).toEqual(['probe_echo', 'query_result']);
     } finally {
       await bridge.close();
       cleanupTempDir(directory);
@@ -429,8 +430,10 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       expect(bridge.socketPath).toMatch(/\/s-[0-9a-f]{12}\.sock$/);
       peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
       const listed = await peer.response('list');
-      expect(listed.result).toMatchObject({
-        tools: [{ name: 'get_secret', annotations: { readOnlyHint: true } }],
+      const tools = (listed.result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }> }).tools;
+      expect(tools.map((t) => t.name)).toEqual(['get_secret', 'query_result']);
+      expect(tools.find((t) => t.name === 'get_secret')?.annotations).toMatchObject({
+        readOnlyHint: true,
       });
 
       peer.send({
