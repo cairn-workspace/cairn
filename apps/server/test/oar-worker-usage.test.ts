@@ -24,16 +24,45 @@ function world() {
   return { db, teamId: seeded.team.id };
 }
 
-function modelRecord(oarSeq: number, model: string, at = oarSeq + 1) {
-  return { oarSeq, at, kind: 'lifecycle' as const, payload: { event: 'model', model } };
+interface WorkerScope {
+  runtimeSessionId?: string;
+  agentPath?: string[];
+}
+
+function scopeFields(scope: WorkerScope = {}) {
+  return {
+    ...(scope.runtimeSessionId !== undefined ? { runtimeSessionId: scope.runtimeSessionId } : {}),
+    ...(scope.agentPath !== undefined ? { agentPath: scope.agentPath } : {}),
+  };
+}
+
+function modelRecord(oarSeq: number, model: string, at = oarSeq + 1, scope: WorkerScope = {}) {
+  return {
+    oarSeq,
+    at,
+    kind: 'lifecycle' as const,
+    payload: { ...scopeFields(scope), event: 'model', model },
+  };
 }
 
 function usageRecord(
   oarSeq: number,
   tokens: { input: number; output: number; cacheRead?: number; cacheWrite?: number },
   at = oarSeq + 1,
+  options: { scope?: WorkerScope; model?: string } = {},
 ) {
-  return { oarSeq, at, kind: 'usage' as const, payload: { usage: { tokens } } };
+  return {
+    oarSeq,
+    at,
+    kind: 'usage' as const,
+    payload: {
+      ...scopeFields(options.scope),
+      usage: {
+        ...(options.model !== undefined ? { model: options.model } : {}),
+        tokens,
+      },
+    },
+  };
 }
 
 function usageRows(db: ReturnType<typeof openMemoryDb>, buildId: string) {
@@ -160,6 +189,97 @@ describe('OAR worker usage folding', () => {
     } finally {
       reopened.close();
     }
+  });
+
+  test('interleaving cumulative usage scopes keeps independent baselines', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir });
+    const session = await store.createSession({ teamId, kind: 'worker', runtime: 'antigravity' });
+    const rootScope = { runtimeSessionId: 'native-1', agentPath: [] };
+    const childScope = { runtimeSessionId: 'native-1', agentPath: ['child'] };
+
+    await store.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [
+        usageRecord(0, { input: 20_000, output: 0 }, 1, {
+          scope: rootScope,
+          model: 'root-model',
+        }),
+        usageRecord(1, { input: 1_000, output: 0 }, 2, {
+          scope: childScope,
+          model: 'child-model',
+        }),
+        usageRecord(2, { input: 25_000, output: 0 }, 3, {
+          scope: rootScope,
+          model: 'root-model',
+        }),
+      ],
+    });
+
+    expect(usageRows(db, session.id)).toEqual([
+      expect.objectContaining({ model: 'child-model', input: 1_000, output: 0 }),
+      expect.objectContaining({ model: 'root-model', input: 25_000, output: 0 }),
+    ]);
+  });
+
+  test('a child-scope lifecycle model does not change later root-scope usage model', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir });
+    const session = await store.createSession({ teamId, kind: 'worker', runtime: 'antigravity' });
+    const rootScope = { runtimeSessionId: 'native-1', agentPath: [] };
+    const childScope = { runtimeSessionId: 'native-1', agentPath: ['child'] };
+
+    await store.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [
+        modelRecord(0, 'root-model', 1, rootScope),
+        usageRecord(1, { input: 1_000, output: 100 }, 2, { scope: rootScope }),
+        modelRecord(2, 'child-model', 3, childScope),
+        usageRecord(3, { input: 1_500, output: 150 }, 4, { scope: rootScope }),
+      ],
+    });
+
+    expect(usageRows(db, session.id)).toEqual([
+      expect.objectContaining({ model: 'root-model', input: 1_500, output: 150 }),
+    ]);
+  });
+
+  test('a model in the usage payload is used for that usage row', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir });
+    const session = await store.createSession({ teamId, kind: 'worker', runtime: 'antigravity' });
+
+    await store.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [usageRecord(0, { input: 700, output: 20 }, 1, { model: 'payload-model' })],
+    });
+
+    expect(usageRows(db, session.id)).toEqual([
+      expect.objectContaining({ model: 'payload-model', input: 700, output: 20 }),
+    ]);
+  });
+
+  test('usage without any model falls back to the session runtime', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir });
+    const session = await store.createSession({ teamId, kind: 'worker', runtime: 'antigravity' });
+
+    await store.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [usageRecord(0, { input: 700, output: 20 })],
+    });
+
+    expect(usageRows(db, session.id)).toEqual([
+      expect.objectContaining({ model: 'antigravity', input: 700, output: 20 }),
+    ]);
   });
 
   test('a mid-session model change writes the next cumulative delta under the new model', async () => {

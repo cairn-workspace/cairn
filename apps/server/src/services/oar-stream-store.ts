@@ -49,9 +49,13 @@ type SessionRow = typeof session.$inferSelect;
 
 type WorkerTokenCounts = Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
 
-interface WorkerUsageFoldState {
+interface WorkerUsageScopeState {
   model: string | null;
-  cumulativeByEpoch: Record<string, WorkerTokenCounts>;
+  cumulative: WorkerTokenCounts | null;
+}
+
+interface WorkerUsageFoldState {
+  scopes: Record<string, WorkerUsageScopeState>;
 }
 
 interface StreamPosition {
@@ -289,20 +293,56 @@ function lifecycleModelOf(record: StreamFileRecord): string | null {
   return model === '' ? null : model;
 }
 
+function workerUsageScopeParts(record: StreamFileRecord): {
+  runtimeSessionId: string;
+  agentPath: string;
+} {
+  if (
+    record.payload === null ||
+    typeof record.payload !== 'object' ||
+    Array.isArray(record.payload)
+  ) {
+    return { runtimeSessionId: '', agentPath: '' };
+  }
+  const payload = record.payload as Record<string, unknown>;
+  return {
+    runtimeSessionId: typeof payload.runtimeSessionId === 'string' ? payload.runtimeSessionId : '',
+    agentPath: Array.isArray(payload.agentPath) ? payload.agentPath.join('/') : '',
+  };
+}
+
+function workerUsageScopeKey(record: StreamFileRecord): string {
+  const scope = workerUsageScopeParts(record);
+  return `${record.runEpoch}:${scope.runtimeSessionId}:${scope.agentPath}`;
+}
+
+function workerUsageRootScopeKey(record: StreamFileRecord): string {
+  const scope = workerUsageScopeParts(record);
+  return `${record.runEpoch}:${scope.runtimeSessionId}:`;
+}
+
+function workerUsageScopeOf(state: WorkerUsageFoldState, key: string): WorkerUsageScopeState {
+  const existing = state.scopes[key];
+  if (existing !== undefined) return existing;
+  const created = { model: null, cumulative: null };
+  state.scopes[key] = created;
+  return created;
+}
+
 function consumeWorkerUsageRecord(
   state: WorkerUsageFoldState,
   record: StreamFileRecord,
 ): { model: string | null; tokens: WorkerTokenCounts } | null {
   const usage = record.kind === 'usage' ? extractRecordUsage(record) : null;
-  const model = usage?.model ?? lifecycleModelOf(record);
-  if (model !== null) state.model = model;
+  const scope = workerUsageScopeOf(state, workerUsageScopeKey(record));
+  const observedModel = usage?.model ?? lifecycleModelOf(record);
+  if (observedModel !== null) scope.model = observedModel;
   if (usage === null) return null;
 
   let delta: WorkerTokenCounts | null = null;
   if (usage.cumulative !== null) {
     const total = usage.cumulative;
-    const key = String(record.runEpoch);
-    const previous = state.cumulativeByEpoch[key] ?? {
+    const previous = scope.cumulative ?? {
       input: 0,
       output: 0,
       cacheRead: 0,
@@ -320,7 +360,7 @@ function consumeWorkerUsageRecord(
           ? total.cacheWrite - previous.cacheWrite
           : total.cacheWrite,
     };
-    state.cumulativeByEpoch[key] = total;
+    scope.cumulative = total;
   } else if (usage.perCall !== null) {
     delta = usage.perCall;
   }
@@ -331,7 +371,8 @@ function consumeWorkerUsageRecord(
   ) {
     return null;
   }
-  return { model: state.model, tokens: delta };
+  const rootModel = state.scopes[workerUsageRootScopeKey(record)]?.model ?? null;
+  return { model: usage.model ?? scope.model ?? rootModel, tokens: delta };
 }
 
 export const OAR_OPENING_TIMEOUT_MS = 60_000;
@@ -923,7 +964,7 @@ export class OarStreamStore implements RecordStream {
       fingerprints: new Map(),
       maxGlobalSeq: 0,
       fileFingerprint: statFingerprint(path),
-      workerUsage: { model: null, cumulativeByEpoch: {} },
+      workerUsage: { scopes: {} },
     };
     for (const record of records) {
       const key = String(record.runEpoch);
