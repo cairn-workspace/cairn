@@ -555,7 +555,18 @@ describe('OAR worker lifecycle sync', () => {
       machineId,
     })) as { todoId: string; workerSessionId: string };
 
-    // Epoch 1: Worker lazily finishes with a bare claim and zero proof attachments.
+    // Epoch 1: Worker finishes with an outdated draft attachment + bare claim.
+    const png1x1Base64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: dispatched.workerSessionId,
+        todoId: dispatched.todoId,
+        fileName: 'epoch1-broken-draft.png',
+        contentBase64: png1x1Base64,
+      },
+    );
     await appendRecords(s, token, dispatched.workerSessionId, [
       { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'STALE_EPOCH1_BARE_CLAIM' } },
     ]);
@@ -564,6 +575,7 @@ describe('OAR worker lifecycle sync', () => {
       s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
     ).toBe('done');
     expect(wakePrompts(s)).toHaveLength(1);
+    expect(wakePrompts(s)[0]).toContain('epoch1-broken-draft.png');
     // Simulate Coordinator consuming Epoch 1's wake turn before invoking steer_task.
     s.db
       .update(coordinatorInput)
@@ -581,9 +593,7 @@ describe('OAR worker lifecycle sync', () => {
       s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
     ).toBe('building');
 
-    // Epoch 2: Worker attaches proof.png and completes again.
-    const png1x1Base64 =
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    // Epoch 2: Worker attaches fresh proof.png and completes again.
     const proof = attachOarWorkerFile(
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
@@ -632,5 +642,32 @@ describe('OAR worker lifecycle sync', () => {
     expect(allWakes[1]).toContain('EPOCH2_VERIFIED_WITH_SCREENSHOT');
     expect(allWakes[1]).not.toContain('STALE_EPOCH1_BARE_CLAIM');
     expect(allWakes[1]).toContain('hero-proof.png');
+    expect(allWakes[1]).not.toContain('epoch1-broken-draft.png');
+
+    // Epoch 3: Even if todo was already moved back to building manually before steer_task,
+    // Chief watch is re-added; and if Epoch 3 finishes with 0 assistant records & 0 new files,
+    // wake prompt reports neither Epoch 2's text nor older attachments.
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: 'entry-epoch-2' })
+      .where(eq(coordinatorInput.state, 'pending'))
+      .run();
+    s.db
+      .update(todoTable)
+      .set({ phase: 'building' })
+      .where(eq(todoTable.id, dispatched.todoId))
+      .run();
+    const steered3 = (await steerTool!.invoke({
+      sessionId: dispatched.workerSessionId,
+      text: 'One more empty check.',
+    })) as { ok: boolean; mode: string; runEpoch: number };
+    expect(steered3).toMatchObject({ ok: true, mode: 'followup_resume', runEpoch: 3 });
+    const epoch3Done = await setStatus(s, token, dispatched.workerSessionId, 'completed');
+    expect(epoch3Done.status).toBe(200);
+    const wakesAfter3 = wakePrompts(s);
+    expect(wakesAfter3).toHaveLength(3);
+    expect(wakesAfter3[2]).not.toContain('EPOCH2_VERIFIED_WITH_SCREENSHOT');
+    expect(wakesAfter3[2]).not.toContain('hero-proof.png');
+    expect(wakesAfter3[2]).toContain('没有留下可读的 assistant 输出');
   });
 });

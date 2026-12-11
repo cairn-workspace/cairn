@@ -667,12 +667,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           })
           .where(eq(session.id, row.id))
           .run();
-        if (linkedTodoRow !== undefined && linkedTodoRow.phase !== 'building') {
+        if (linkedTodoRow !== undefined) {
           deps.db
             .update(todo)
             .set({
-              phase: 'building',
-              phaseAt: now,
+              ...(linkedTodoRow.phase !== 'building' ? { phase: 'building', phaseAt: now } : {}),
               lastRunAt: now,
               v: linkedTodoRow.v + 1,
             })

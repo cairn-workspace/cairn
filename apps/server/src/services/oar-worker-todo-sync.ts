@@ -5,9 +5,9 @@ import {
   type StreamRecord,
   type TodoRecord,
 } from '@cairn/shared';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { attachment, chief, todo } from '../db/schema.js';
+import { attachment, chief, chiefMessage, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { getChiefThread } from './chief/helpers.js';
 import { postThreadReport, removeChiefWatches, taskLink } from './chief.js';
@@ -53,23 +53,33 @@ function joinAssistantText(records: readonly StreamRecord[]): string {
     .trim();
 }
 
-function assistantTextOf(records: readonly StreamRecord[]): string | null {
+function recordsForEpoch(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): readonly StreamRecord[] {
+  if (targetRunEpoch !== undefined) {
+    return records.filter((rec) => rec.runEpoch === targetRunEpoch);
+  }
+  let maxEpoch = -Infinity;
+  for (const rec of records) {
+    if (rec.runEpoch > maxEpoch) maxEpoch = rec.runEpoch;
+  }
+  return Number.isFinite(maxEpoch) ? records.filter((rec) => rec.runEpoch === maxEpoch) : records;
+}
+
+function assistantTextOf(records: readonly StreamRecord[], targetRunEpoch?: number): string | null {
+  const scoped = recordsForEpoch(records, targetRunEpoch);
+  if (scoped.length === 0) return null;
   let lastBoundary = -1;
-  let prevEpoch: number | undefined;
-  for (let i = 0; i < records.length; i += 1) {
-    const rec = records[i];
-    const kind = rec?.kind;
-    if (prevEpoch !== undefined && rec !== undefined && rec.runEpoch > prevEpoch) {
-      lastBoundary = i - 1;
-    }
-    if (rec !== undefined) prevEpoch = rec.runEpoch;
+  for (let i = 0; i < scoped.length; i += 1) {
+    const kind = scoped[i]?.kind;
     if (kind === 'tool' || kind === 'user') {
       lastBoundary = i;
     }
   }
-  const finalTurn = lastBoundary >= 0 ? joinAssistantText(records.slice(lastBoundary + 1)) : '';
+  const finalTurn = lastBoundary >= 0 ? joinAssistantText(scoped.slice(lastBoundary + 1)) : '';
   if (finalTurn !== '') return finalTurn;
-  const all = joinAssistantText(records);
+  const all = joinAssistantText(scoped);
   return all === '' ? null : all;
 }
 
@@ -83,8 +93,13 @@ function bounded(text: string, sessionId?: string): string {
   return `${redacted.slice(0, headChars)}\n…(truncated ${omitted} chars${hint})…\n${redacted.slice(-tailChars)}`;
 }
 
-function failureTextOf(records: readonly StreamRecord[], sessionId?: string): string | null {
-  const error = [...records].reverse().find((record) => record.kind === 'error');
+function failureTextOf(
+  records: readonly StreamRecord[],
+  sessionId?: string,
+  targetRunEpoch?: number,
+): string | null {
+  const scoped = recordsForEpoch(records, targetRunEpoch);
+  const error = [...scoped].reverse().find((record) => record.kind === 'error');
   if (error !== undefined) {
     const payload = error.payload as { reason?: unknown; event?: unknown };
     for (const candidate of [payload.reason, payload.event]) {
@@ -93,7 +108,7 @@ function failureTextOf(records: readonly StreamRecord[], sessionId?: string): st
       }
     }
   }
-  const assistant = assistantTextOf(records);
+  const assistant = assistantTextOf(scoped, targetRunEpoch);
   return assistant === null ? null : bounded(assistant, sessionId);
 }
 
@@ -158,7 +173,25 @@ function surfaceWorkerDeliverables(
     )
     .orderBy(asc(attachment.createdAt))
     .all();
-  for (const att of rows) {
+  if (rows.length === 0) return [];
+  const existingMessageIds = new Set(
+    deps.db
+      .select({ id: chiefMessage.id })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.threadId, args.threadId),
+          inArray(
+            chiefMessage.id,
+            rows.map((att) => `worker-attach-${att.id}`),
+          ),
+        ),
+      )
+      .all()
+      .map((row) => row.id),
+  );
+  const freshRows = rows.filter((att) => !existingMessageIds.has(`worker-attach-${att.id}`));
+  for (const att of freshRows) {
     const stored = upsertChiefMessage(deps.db, {
       id: `worker-attach-${att.id}`,
       threadId: args.threadId,
@@ -169,7 +202,7 @@ function surfaceWorkerDeliverables(
     });
     deps.convHub?.publishMessage(args.threadId, stored);
   }
-  return rows;
+  return freshRows;
 }
 
 function completedWakePrompt(
@@ -252,6 +285,7 @@ export async function syncOarWorkerTodoStatus(
     id: string;
     teamId: string;
     kind: 'coordinator' | 'worker';
+    runEpoch?: number;
     parentChiefThreadId?: string | null;
   },
   status: OarWorkerTerminalStatus,
@@ -282,10 +316,17 @@ export async function syncOarWorkerTodoStatus(
     );
   }
   if (record.phase === status || isEndedPhase(record.phase)) return record;
+  const targetEpoch =
+    sessionRow.runEpoch ??
+    deps.db
+      .select({ runEpoch: session.runEpoch })
+      .from(session)
+      .where(eq(session.id, sessionRow.id))
+      .get()?.runEpoch;
   const records = await workerRecords(deps, sessionRow.id);
   const threadId = wakeThreadOf(deps, record, sessionRow.parentChiefThreadId);
   if (status === 'completed') {
-    const result = assistantTextOf(records);
+    const result = assistantTextOf(records, targetEpoch);
     const deliverables = surfaceWorkerDeliverables(deps, {
       sessionId: sessionRow.id,
       record,
@@ -312,7 +353,7 @@ export async function syncOarWorkerTodoStatus(
     return getTodo(deps, record.id);
   }
 
-  const failure = failureTextOf(records, sessionRow.id);
+  const failure = failureTextOf(records, sessionRow.id, targetEpoch);
   if (canTransitionPhase(record.phase, 'failed')) {
     setTodoPhase(deps, record.id, 'failed', { lastRunAt: nowMs() }, { silentNotification: true });
   } else {
