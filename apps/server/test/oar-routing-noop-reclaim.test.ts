@@ -464,6 +464,78 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
     expect(reclaimBody.conversationIds).not.toContain(otherCompleted.id);
   });
 
+  test('repo workspace is not reclaimable until its git receipt is present in the stream', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'receipt-gated-runner' });
+    const machineToken = 'tok-receipt-gated-runner';
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(machineToken), devicePublicKey: null })
+      .where(eq(machineTable.id, machineId))
+      .run();
+
+    const store = oarStreamStoreOf(s.ctx);
+    const worker = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+    });
+    store.writeSessionMetadata(worker.id, {
+      prompt: 'Implement the task',
+      projectId: 'project-local',
+      workspace: {
+        repoKind: 'local',
+        projectId: 'project-local',
+        localPath: '/tmp/owner-repo',
+        baseBranch: 'main',
+      },
+      appendSystemPrompt: null,
+    });
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'completed' });
+
+    const url = `/api/machines/${machineId}/workspaces/reclaimable?ids=${worker.id}`;
+    const headers = { authorization: `Bearer ${machineToken}` };
+    const withoutReceipt = await s.app.request(url, { headers });
+    expect(withoutReceipt.status).toBe(200);
+    expect(
+      ((await withoutReceipt.json()) as { conversationIds: string[] }).conversationIds,
+    ).not.toContain(worker.id);
+
+    await store.append({
+      sessionId: worker.id,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: nowMs(),
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${worker.id}`,
+              headSha: 'c'.repeat(40),
+              ahead: 1,
+              files: ['done.txt'],
+              pushed: true,
+              reason: null,
+            },
+          },
+        },
+      ],
+    });
+
+    const withReceipt = await s.app.request(url, { headers });
+    expect(withReceipt.status).toBe(200);
+    expect(((await withReceipt.json()) as { conversationIds: string[] }).conversationIds).toContain(
+      worker.id,
+    );
+  });
+
   test('deleteProject blocks on active OAR worker and cleans up project memory directory and memory_fts', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());

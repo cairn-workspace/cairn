@@ -466,6 +466,9 @@ export const machineOarWorkerEventSchema = z.object({
   secretNames: z.array(z.string().min(1).max(200)).optional(),
   model: z.string().min(1).optional(),
   accountId: z.string().min(1).max(200).optional(),
+  commitIdentity: z
+    .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
+    .optional(),
 });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
 

@@ -40,6 +40,75 @@ export const streamFileRecordSchema = streamRecordSchema.extend({
 });
 export type StreamFileRecord = z.infer<typeof streamFileRecordSchema>;
 
+export const gitReceiptReasonSchema = z.enum([
+  'no_changes',
+  'push_refused',
+  'repo_missing',
+  'commit_failed',
+  'receipt_failed',
+]);
+export type GitReceiptReason = z.infer<typeof gitReceiptReasonSchema>;
+
+export const gitReceiptSchema = z.object({
+  branch: z.string().min(1).max(256),
+  headSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
+    .nullable(),
+  ahead: z.number().int().min(0),
+  files: z.array(z.string().min(1)).max(10_000),
+  pushed: z.boolean(),
+  reason: gitReceiptReasonSchema.nullable(),
+  detail: z.string().max(2000).optional(),
+});
+export type GitReceipt = z.infer<typeof gitReceiptSchema>;
+
+export const GIT_RECEIPT_STREAM_TYPE = 'git_receipt';
+
+/** Machine-readable one-line receipt used in Coordinator wakes and stream detail text. */
+export function formatGitReceiptLine(receipt: GitReceipt): string {
+  const files = receipt.files.join(',');
+  const base = `Git receipt: branch=${receipt.branch} headSha=${receipt.headSha ?? 'none'} ahead=${receipt.ahead} files=${files} pushed=${receipt.pushed}`;
+  return receipt.reason === null ? base : `${base} reason=${receipt.reason}`;
+}
+
+/** Payload shape intentionally uses the existing visible `tool` stream kind. */
+export function gitReceiptStreamPayload(receipt: GitReceipt): Record<string, unknown> {
+  const clean = gitReceiptSchema.parse(receipt);
+  const successful = clean.pushed || clean.reason === 'no_changes';
+  return {
+    type: GIT_RECEIPT_STREAM_TYPE,
+    name: 'git_receipt',
+    title: 'Git receipt',
+    stage: 'ended',
+    result: successful ? 'ok' : 'failed',
+    output: clean,
+    text: formatGitReceiptLine(clean),
+  };
+}
+
+export function gitReceiptOfStreamPayload(payload: unknown): GitReceipt | null {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null;
+  const object = payload as { type?: unknown; output?: unknown; receipt?: unknown };
+  if (object.type !== GIT_RECEIPT_STREAM_TYPE) return null;
+  const direct = gitReceiptSchema.safeParse(object.output);
+  if (direct.success) return direct.data;
+  const nested = gitReceiptSchema.safeParse(object.receipt);
+  return nested.success ? nested.data : null;
+}
+
+export function latestGitReceipt(
+  records: readonly Pick<StreamRecord, 'kind' | 'payload'>[],
+): GitReceipt | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record?.kind !== 'tool') continue;
+    const receipt = gitReceiptOfStreamPayload(record.payload);
+    if (receipt !== null) return receipt;
+  }
+  return null;
+}
+
 export const streamAppendRequestSchema = z.object({
   sessionId: recordId,
   runEpoch: z.number().int().positive(),

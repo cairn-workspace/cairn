@@ -160,6 +160,25 @@ describe('OAR worker lifecycle sync', () => {
         kind: 'assistant',
         payload: { text: 'All 42 records are consistent.' },
       },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'tool',
+        payload: {
+          type: 'git_receipt',
+          name: 'git_receipt',
+          stage: 'ended',
+          result: 'ok',
+          output: {
+            branch: `cairn/task-${task.workerSessionId}`,
+            headSha: 'a'.repeat(40),
+            ahead: 1,
+            files: ['worker-created.txt'],
+            pushed: true,
+            reason: null,
+          },
+        },
+      },
     ]);
     expect(appended.status).toBe(200);
 
@@ -177,6 +196,9 @@ describe('OAR worker lifecycle sync', () => {
     expect(prompts[0]).toContain(`todo:${task.id}`);
     expect(prompts[0]).toContain('status=completed');
     expect(prompts[0]).toContain('All 42 records are consistent.');
+    expect(prompts[0]).toContain(
+      `Git receipt: branch=cairn/task-${task.workerSessionId} headSha=${'a'.repeat(40)} ahead=1 files=worker-created.txt pushed=true`,
+    );
 
     const repeat = await setStatus(s, token, task.workerSessionId, 'completed');
     expect(repeat.status).toBe(200);

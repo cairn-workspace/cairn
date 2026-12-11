@@ -198,6 +198,136 @@ describe('shared OAR session adapter', () => {
     });
   });
 
+  test('appends terminal stream records through the pump before the terminal status', async () => {
+    const session = new FakeOarSession();
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => session,
+    };
+    const calls: string[] = [];
+    let lastGlobalSeq = 0;
+    const appended: StreamAppendRequest[] = [];
+    const result = await runOarSession(
+      {
+        sessionId: 'session-terminal-receipt',
+        runEpoch: 1,
+        prompt: 'Inspect the repository',
+        cwd: '/tmp/project',
+      },
+      {
+        createClient: () => client,
+        append: (input) => {
+          appended.push(input);
+          calls.push(`append:${input.records.map((record) => record.oarSeq).join(',')}`);
+          lastGlobalSeq += input.records.length;
+          return Promise.resolve({
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+            accepted: input.records.length,
+            duplicates: 0,
+            lastGlobalSeq,
+          });
+        },
+        reportStatus: (input) => {
+          calls.push(`status:${input.status}`);
+          return Promise.resolve();
+        },
+        terminalStreamRecords: async (terminal) => {
+          expect(terminal).toMatchObject({ status: 'completed' });
+          return [
+            {
+              at: 2_000,
+              kind: 'tool',
+              payload: {
+                type: 'git_receipt',
+                output: { branch: 'cairn/task-session-terminal-receipt' },
+              },
+            },
+          ];
+        },
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+      },
+    );
+
+    expect(result.status).toBe('completed');
+    const records = appended.flatMap((input) => input.records);
+    const receiptIndex = records.findIndex(
+      (record) =>
+        record.kind === 'tool' &&
+        typeof record.payload === 'object' &&
+        record.payload !== null &&
+        (record.payload as { type?: unknown }).type === 'git_receipt',
+    );
+    expect(receiptIndex).toBeGreaterThan(-1);
+    expect(records[receiptIndex]?.oarSeq).toBe(Math.max(...records.map((record) => record.oarSeq)));
+    const receiptAppendCall = calls.findIndex((call, index) => {
+      if (!call.startsWith('append:')) return false;
+      const before = appended
+        .slice(0, index)
+        .reduce((count, input) => count + input.records.length, 0);
+      return (
+        receiptIndex >= before && receiptIndex < before + (appended[index]?.records.length ?? 0)
+      );
+    });
+    const terminalStatusCall = calls.indexOf('status:completed');
+    expect(receiptAppendCall).toBeGreaterThan(-1);
+    expect(terminalStatusCall).toBeGreaterThan(receiptAppendCall);
+  });
+
+  test('appends terminal records through a fresh pump when the runtime never starts', async () => {
+    const appended: StreamAppendRequest[] = [];
+    const statuses: string[] = [];
+    const result = await runOarSession(
+      {
+        sessionId: 'session-runtime-missing',
+        runEpoch: 1,
+        prompt: 'Inspect the repository',
+        cwd: '/tmp/project',
+      },
+      {
+        createClient: () => ({
+          probeInstallation: async () => ({ kind: 'not_found' }),
+          openSession: async () => {
+            throw new Error('the runtime must not be opened');
+          },
+        }),
+        append: (input) => {
+          appended.push(input);
+          return Promise.resolve({
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+            accepted: input.records.length,
+            duplicates: 0,
+            lastGlobalSeq: input.records.length,
+          });
+        },
+        reportStatus: (input) => {
+          statuses.push(input.status);
+          return Promise.resolve();
+        },
+        terminalStreamRecords: () => [
+          {
+            at: 2_000,
+            kind: 'tool',
+            payload: {
+              type: 'git_receipt',
+              output: { branch: 'cairn/task-session-runtime-missing' },
+            },
+          },
+        ],
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+      },
+    );
+
+    expect(result.status).toBe('failed');
+    expect(appended.flatMap((input) => input.records).map((record) => record.oarSeq)).toEqual([0]);
+    expect(statuses).toEqual(['failed']);
+  });
+
   test('binds dispatched secret names into the host-tools bridge ACL', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'oar-adapter-acl-'));
     try {

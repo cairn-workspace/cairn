@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import type { SecretBox } from '@cairn/shared';
+import {
+  type GitIdentity,
+  localCommitIdentity,
+  type SecretBox,
+  type UserRecord,
+} from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -14,6 +19,8 @@ export interface OarWorkerDispatchContext {
   machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
   secretBox: SecretBox;
   team: { id: string };
+  user?: UserRecord | undefined;
+  githubAppIdentity?: GitIdentity | null | undefined;
   hub?: OarWorkerDispatchDeps['hub'];
   logger?: Pick<Logger, 'warn'> | undefined;
 }
@@ -33,6 +40,7 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
     store: oarStreamStoreOf(ctx),
     teamId: ctx.team.id,
     secretBox: ctx.secretBox,
+    commitIdentity: ctx.githubAppIdentity ?? localCommitIdentity(ctx.user?.displayName ?? 'Cairn'),
     ...(ctx.dataDir !== undefined ? { dataDir: ctx.dataDir } : {}),
     ...(ctx.hub !== undefined ? { hub: ctx.hub } : {}),
     ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),

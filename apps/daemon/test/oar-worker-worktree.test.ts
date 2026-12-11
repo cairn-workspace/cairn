@@ -1,11 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { MachineOarWorkerEvent, StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
-import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
+import type {
+  OarWorkerAdapterOptions,
+  OarWorkerRunInput,
+  OarWorkerRunResult,
+} from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -51,12 +56,75 @@ async function seedLocalRepo(dir: string): Promise<void> {
   writeFileSync(join(dir, '.env'), 'API_MODE=local-worktree-test\n');
 }
 
+function gitReceiptOutputs(
+  appendBodies: readonly StreamAppendRequest[],
+): Array<Record<string, unknown>> {
+  return appendBodies.flatMap((body) =>
+    body.records.flatMap((record) => {
+      if (record.kind !== 'tool' || typeof record.payload !== 'object' || record.payload === null) {
+        return [];
+      }
+      const payload = record.payload as { type?: unknown; output?: unknown };
+      if (
+        payload.type !== 'git_receipt' ||
+        typeof payload.output !== 'object' ||
+        payload.output === null
+      ) {
+        return [];
+      }
+      return [payload.output as Record<string, unknown>];
+    }),
+  );
+}
+
+function localWorkspaceFrame(sessionId: string, prompt: string): Record<string, unknown> {
+  return {
+    type: 'oar.worker',
+    sessionId,
+    runtime: 'antigravity',
+    prompt,
+    workspace: {
+      repoKind: 'local',
+      projectId: 'proj-local-1',
+      localPath: localRepoDir,
+      baseBranch: 'main',
+    },
+    runEpoch: 1,
+    clientMessageId: `cm-${sessionId}`,
+    commitIdentity: { name: 'Owner', email: 'cairn@localhost' },
+  };
+}
+
+/** Mirrors the adapter contract: terminal records are appended before the terminal status. */
+async function appendTerminalReceipt(
+  adapter: OarWorkerAdapterOptions,
+  event: MachineOarWorkerEvent,
+  firstSeq: number,
+): Promise<void> {
+  const parts = await adapter.terminalStreamRecords!({ input: event, status: 'completed' });
+  if (parts.length === 0) return;
+  await adapter.append({
+    sessionId: event.sessionId,
+    runEpoch: event.runEpoch,
+    records: parts.map((part, index) => ({ ...part, oarSeq: firstSeq + index })),
+  });
+}
+
 async function runFramesThroughRunner(
   frames: readonly Record<string, unknown>[],
-  opts: { expectInvocations: number; expectFailedStatusCount?: number },
+  opts: {
+    expectInvocations: number;
+    expectFailedStatusCount?: number;
+    expectTerminalStatusCount?: number;
+    runSession?: (
+      event: MachineOarWorkerEvent,
+      adapter: OarWorkerAdapterOptions,
+    ) => Promise<OarWorkerRunResult>;
+  },
 ): Promise<{
   receivedEvents: OarWorkerRunInput[];
   statusBodies: Array<Record<string, unknown>>;
+  appendBodies: StreamAppendRequest[];
 }> {
   const paths = statePaths(home, workspacesRoot);
   saveMachineJson(paths, {
@@ -68,6 +136,7 @@ async function runFramesThroughRunner(
 
   const receivedEvents: OarWorkerRunInput[] = [];
   const statusBodies: Array<Record<string, unknown>> = [];
+  const appendBodies: StreamAppendRequest[] = [];
   const ac = new AbortController();
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
   let closed = false;
@@ -75,8 +144,16 @@ async function runFramesThroughRunner(
   const maybeFinish = () => {
     if (closed) return;
     const failedCount = statusBodies.filter((b) => b.status === 'failed').length;
+    const terminalCount = statusBodies.filter(
+      (b) => b.status === 'failed' || b.status === 'completed',
+    ).length;
     const neededFailures = opts.expectFailedStatusCount ?? 0;
-    if (receivedEvents.length >= opts.expectInvocations && failedCount >= neededFailures) {
+    const neededTerminal = opts.expectTerminalStatusCount ?? 0;
+    if (
+      receivedEvents.length >= opts.expectInvocations &&
+      failedCount >= neededFailures &&
+      terminalCount >= neededTerminal
+    ) {
       closed = true;
       setTimeout(() => {
         try {
@@ -121,10 +198,44 @@ async function runFramesThroughRunner(
     if (url.includes('/workspaces/reclaimable')) {
       return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
     }
+    if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/append')) {
+      appendBodies.push(JSON.parse(String(init?.body ?? '{}')) as StreamAppendRequest);
+      return new Response(
+        JSON.stringify({
+          sessionId: 'ok',
+          runEpoch: 1,
+          accepted: 1,
+          duplicates: 0,
+          lastGlobalSeq: 1,
+        }),
+        { status: 200 },
+      );
+    }
     if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/status')) {
       statusBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
       maybeFinish();
-      return new Response(JSON.stringify({ session: { id: 'ok' } }), { status: 200 });
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          session: {
+            id: body.sessionId,
+            teamId: 'team-1',
+            kind: 'worker',
+            runtime: 'antigravity',
+            machineId: 'm-worktree-test',
+            status: body.status,
+            runEpoch: 1,
+            nextGlobalSeq: 1,
+            epochCursors: {},
+            checkpointEveryRecords: 100,
+            disposeAfterIdleMs: null,
+            createdAt: 0,
+            updatedAt: 0,
+            closedAt: null,
+          },
+        }),
+        { status: 200 },
+      );
     }
     if (url.endsWith('/api/machine/stream')) {
       return new Response(sseBody, {
@@ -163,8 +274,13 @@ async function runFramesThroughRunner(
     worker: {
       initialBackoffMs: 10,
       maxBackoffMs: 20,
-      runSession: async (event) => {
+      runSession: async (event, adapter) => {
         receivedEvents.push(event);
+        if (opts.runSession !== undefined) {
+          const result = await opts.runSession(event, adapter);
+          maybeFinish();
+          return result;
+        }
         maybeFinish();
         return {
           status: 'completed',
@@ -177,7 +293,7 @@ async function runFramesThroughRunner(
 
   await handle.done.catch(() => {});
   await handle.dispose();
-  return { receivedEvents, statusBodies };
+  return { receivedEvents, statusBodies, appendBodies };
 }
 
 beforeEach(async () => {
@@ -343,7 +459,7 @@ describe('OAR worker runner worktree preparation', () => {
     const missingSession = '01a0b880-5555-7000-8000-000000000005';
     const missingRepoPath = join(tmpRoot, 'does-not-exist-repo');
 
-    const { receivedEvents, statusBodies } = await runFramesThroughRunner(
+    const { receivedEvents, statusBodies, appendBodies } = await runFramesThroughRunner(
       [
         {
           type: 'oar.worker',
@@ -366,6 +482,245 @@ describe('OAR worker runner worktree preparation', () => {
     expect(receivedEvents).toHaveLength(0);
     expect(statusBodies.some((b) => b.sessionId === missingSession && b.status === 'failed')).toBe(
       true,
+    );
+    const receipt = gitReceiptOutputs(appendBodies).find(
+      (entry) => entry.branch === `cairn/task-${missingSession}`,
+    );
+    expect(receipt).toMatchObject({
+      headSha: null,
+      ahead: 0,
+      files: [],
+      pushed: false,
+      reason: 'repo_missing',
+    });
+  });
+
+  test('pushes a worker-created commit to the owner repo and appends a git receipt before the terminal status', async () => {
+    const sessionId = '01a0b880-6666-7000-8000-000000000006';
+    const branch = `cairn/task-${sessionId}`;
+    const headBefore = (await runGit(['rev-parse', 'HEAD'], { cwd: localRepoDir })).stdout.trim();
+    const statusBefore = (await runGit(['status', '--porcelain'], { cwd: localRepoDir })).stdout;
+    let workerHead = '';
+
+    const { appendBodies, statusBodies } = await runFramesThroughRunner(
+      [localWorkspaceFrame(sessionId, 'Commit an existing file\nwith details')],
+      {
+        expectInvocations: 1,
+        expectTerminalStatusCount: 1,
+        runSession: async (event, adapter) => {
+          const cwd = event.cwd as string;
+          writeFileSync(join(cwd, 'worker-created.txt'), 'created by worker\n');
+          await runGit(['add', 'worker-created.txt'], { cwd });
+          await runGit(['commit', '-m', 'worker commit'], { cwd, env: commitEnv(IDENTITY) });
+          workerHead = (await runGit(['rev-parse', 'HEAD'], { cwd })).stdout.trim();
+          await adapter.append({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            records: [{ oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'done' } }],
+          });
+          await appendTerminalReceipt(adapter, event, 1);
+          await adapter.reportStatus({
+            sessionId: event.sessionId,
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+          });
+          return {
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+            unackedRecords: [],
+          };
+        },
+      },
+    );
+
+    expect(statusBodies).toContainEqual(
+      expect.objectContaining({ sessionId, status: 'completed' }),
+    );
+    const receipt = gitReceiptOutputs(appendBodies).find((entry) => entry.branch === branch);
+    expect(receipt).toMatchObject({
+      branch,
+      headSha: workerHead,
+      ahead: 1,
+      files: ['worker-created.txt'],
+      pushed: true,
+      reason: null,
+    });
+    const receiptRecord = appendBodies
+      .flatMap((body) => body.records)
+      .find((record) => {
+        if (
+          record.kind !== 'tool' ||
+          typeof record.payload !== 'object' ||
+          record.payload === null
+        ) {
+          return false;
+        }
+        const output = (record.payload as { output?: unknown }).output;
+        return (
+          typeof output === 'object' &&
+          output !== null &&
+          (output as { branch?: unknown }).branch === branch
+        );
+      });
+    expect(receiptRecord?.oarSeq).toBe(1);
+
+    const ownerBranchHead = (
+      await runGit(['rev-parse', `refs/heads/${branch}`], { cwd: localRepoDir })
+    ).stdout.trim();
+    expect(ownerBranchHead).toBe(workerHead);
+    expect(
+      (await runGit(['diff', '--name-only', `main...${branch}`], { cwd: localRepoDir })).stdout
+        .trim()
+        .split('\n'),
+    ).toEqual(['worker-created.txt']);
+    expect((await runGit(['rev-parse', 'HEAD'], { cwd: localRepoDir })).stdout.trim()).toBe(
+      headBefore,
+    );
+    expect((await runGit(['status', '--porcelain'], { cwd: localRepoDir })).stdout).toBe(
+      statusBefore,
+    );
+    expect((await runGit(['branch', '--show-current'], { cwd: localRepoDir })).stdout.trim()).toBe(
+      'main',
+    );
+  });
+
+  test('commits uncommitted worker output with the first prompt line and Cairn identity, then pushes it', async () => {
+    const sessionId = '01a0b880-7777-7000-8000-000000000007';
+    const branch = `cairn/task-${sessionId}`;
+
+    const { appendBodies } = await runFramesThroughRunner(
+      [localWorkspaceFrame(sessionId, 'Add generated output\nPlease verify it carefully.')],
+      {
+        expectInvocations: 1,
+        expectTerminalStatusCount: 1,
+        runSession: async (event, adapter) => {
+          writeFileSync(join(event.cwd as string, 'generated.txt'), 'uncommitted output\n');
+          await appendTerminalReceipt(adapter, event, 0);
+          await adapter.reportStatus({
+            sessionId: event.sessionId,
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+          });
+          return {
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+            unackedRecords: [],
+          };
+        },
+      },
+    );
+
+    const receipt = gitReceiptOutputs(appendBodies).find((entry) => entry.branch === branch);
+    expect(receipt).toMatchObject({
+      branch,
+      ahead: 1,
+      files: ['generated.txt'],
+      pushed: true,
+      reason: null,
+    });
+    expect(typeof receipt?.headSha).toBe('string');
+    expect(
+      (await runGit(['log', '-1', '--format=%s', branch], { cwd: localRepoDir })).stdout.trim(),
+    ).toBe('Add generated output');
+    expect(
+      (
+        await runGit(['log', '-1', '--format=%an <%ae>', branch], { cwd: localRepoDir })
+      ).stdout.trim(),
+    ).toBe('Owner <cairn@localhost>');
+  });
+
+  test('records a no-changes receipt without pushing a branch when the worker changed nothing', async () => {
+    const sessionId = '01a0b880-8888-7000-8000-000000000008';
+    const branch = `cairn/task-${sessionId}`;
+    const headBefore = (await runGit(['rev-parse', 'HEAD'], { cwd: localRepoDir })).stdout.trim();
+
+    const { appendBodies } = await runFramesThroughRunner(
+      [localWorkspaceFrame(sessionId, 'Inspect only')],
+      {
+        expectInvocations: 1,
+        expectTerminalStatusCount: 1,
+        runSession: async (event, adapter) => {
+          await appendTerminalReceipt(adapter, event, 0);
+          await adapter.reportStatus({
+            sessionId: event.sessionId,
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+          });
+          return {
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+            unackedRecords: [],
+          };
+        },
+      },
+    );
+
+    const receipt = gitReceiptOutputs(appendBodies).find((entry) => entry.branch === branch);
+    expect(receipt).toMatchObject({
+      branch,
+      headSha: headBefore,
+      ahead: 0,
+      files: [],
+      pushed: false,
+      reason: 'no_changes',
+    });
+    const ownerRef = await runGit(['show-ref', '--verify', `refs/heads/${branch}`], {
+      cwd: localRepoDir,
+    });
+    expect(ownerRef.code).not.toBe(0);
+  });
+
+  test('never force-pushes over a same-name owner branch and receipts the refusal', async () => {
+    const sessionId = '01a0b880-9999-7000-8000-000000000009';
+    const branch = `cairn/task-${sessionId}`;
+    let collisionHead = '';
+
+    const { appendBodies } = await runFramesThroughRunner(
+      [localWorkspaceFrame(sessionId, 'Write output despite a branch collision')],
+      {
+        expectInvocations: 1,
+        expectTerminalStatusCount: 1,
+        runSession: async (event, adapter) => {
+          writeFileSync(join(event.cwd as string, 'worker-output.txt'), 'worker output\n');
+          await runGit(['checkout', '-b', branch], { cwd: localRepoDir });
+          writeFileSync(join(localRepoDir, 'collision.txt'), 'unrelated owner branch\n');
+          await runGit(['add', 'collision.txt'], { cwd: localRepoDir });
+          await runGit(['commit', '-m', 'unrelated owner branch'], {
+            cwd: localRepoDir,
+            env: commitEnv(IDENTITY),
+          });
+          collisionHead = (
+            await runGit(['rev-parse', 'HEAD'], { cwd: localRepoDir })
+          ).stdout.trim();
+          await runGit(['checkout', 'main'], { cwd: localRepoDir });
+          await appendTerminalReceipt(adapter, event, 0);
+          await adapter.reportStatus({
+            sessionId: event.sessionId,
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+          });
+          return {
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+            unackedRecords: [],
+          };
+        },
+      },
+    );
+
+    const receipt = gitReceiptOutputs(appendBodies).find((entry) => entry.branch === branch);
+    expect(receipt).toMatchObject({
+      branch,
+      ahead: 1,
+      files: ['worker-output.txt'],
+      pushed: false,
+      reason: 'push_refused',
+    });
+    expect((await runGit(['rev-parse', branch], { cwd: localRepoDir })).stdout.trim()).toBe(
+      collisionHead,
+    );
+    expect((await runGit(['branch', '--show-current'], { cwd: localRepoDir })).stdout.trim()).toBe(
+      'main',
     );
   });
 });

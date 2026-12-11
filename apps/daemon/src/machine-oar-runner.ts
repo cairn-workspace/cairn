@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import {
   archOf,
+  gitReceiptStreamPayload,
   type MachineCapabilities,
   type MachineWorkspaceDisk,
   osPlatformOf,
@@ -25,6 +27,7 @@ import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import type { MachineToolService } from './machine-tools/service.js';
+import { repoMissingGitReceipt, workspaceGitReceipt } from './oar-git-receipt.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
@@ -442,6 +445,46 @@ export async function connectOarMachineRunner(
     ctx,
   ) => {
     if (runnerDisposeStarted) return disposedWorkerResult;
+
+    let repoLanding: {
+      readonly cwd: string;
+      readonly branch: string;
+      readonly baseBranch: string;
+      readonly prompt: string;
+      readonly commitIdentity: MachineOarWorkerEvent['commitIdentity'];
+    } | null = null;
+    let receiptPart: Promise<OarStreamRecordPart> | null = null;
+
+    const gitReceiptPart = (): Promise<OarStreamRecordPart> => {
+      const landing = repoLanding;
+      if (landing === null) {
+        return Promise.reject(new Error('git receipt requires a repo workspace'));
+      }
+      receiptPart ??= workspaceGitReceipt({
+        cwd: landing.cwd,
+        branch: landing.branch,
+        baseBranch: landing.baseBranch,
+        sessionId: event.sessionId,
+        prompt: landing.prompt,
+        commitIdentity: landing.commitIdentity,
+        workspaces,
+      }).then((receipt) => ({
+        at: Date.now(),
+        kind: 'tool' as const,
+        payload: gitReceiptStreamPayload(receipt),
+      }));
+      return receiptPart;
+    };
+
+    // The adapter owns the epoch-local stream pump: it enqueues this receipt with the same
+    // sequence discipline as runtime output and flushes it before the terminal status.
+    const observedCtx: typeof ctx = {
+      ...ctx,
+      terminalStreamRecords: async () => {
+        if (repoLanding === null) return [];
+        return [await gitReceiptPart()];
+      },
+    };
     const disk = await diskGuard.check();
     if (runnerDisposeStarted) return disposedWorkerResult;
     if (disk.blocked) {
@@ -471,11 +514,37 @@ export async function connectOarMachineRunner(
             branch: `cairn/task-${event.sessionId}`,
           });
           if (runnerDisposeStarted) return disposedWorkerResult;
+          repoLanding = {
+            cwd: prepared.cwd,
+            branch: prepared.branch,
+            baseBranch: prepared.defaultBranch,
+            prompt: event.prompt,
+            commitIdentity: event.commitIdentity,
+          };
           resolvedEvent = { ...eventWithoutWorkspace, cwd: prepared.cwd };
         } catch (error) {
+          const detail = messageOf(error);
           options.logger.machine(
-            `refusing OAR worker ${event.sessionId}: workspace prepare failed: ${messageOf(error)}`,
+            `refusing OAR worker ${event.sessionId}: workspace prepare failed: ${detail}`,
           );
+          // No runtime ever started, so this epoch has no records and seq 0 is its head.
+          await ctx.append({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            records: [
+              {
+                oarSeq: 0,
+                at: Date.now(),
+                kind: 'tool',
+                payload: gitReceiptStreamPayload(
+                  repoMissingGitReceipt({
+                    branch: `cairn/task-${event.sessionId}`,
+                    detail,
+                  }),
+                ),
+              },
+            ],
+          });
           await ctx.reportStatus({ sessionId: event.sessionId, status: 'failed' });
           return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
         }
@@ -484,7 +553,7 @@ export async function connectOarMachineRunner(
         mkdirSync(sessionDir, { recursive: true });
         resolvedEvent = { ...eventWithoutWorkspace, cwd: sessionDir };
       }
-      return await innerRunSession(resolvedEvent, ctx);
+      return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
       activeSessionIds.delete(event.sessionId);
       await reclaimFinishedWorkspaces();

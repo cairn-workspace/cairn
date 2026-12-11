@@ -401,10 +401,24 @@ export interface OarWorkerLifecycleAdapterOptions {
   readonly onTransition?: (transition: WorkerLifecycleTransition) => void;
 }
 
+export interface OarWorkerTerminalStreamContext {
+  readonly input: OarWorkerRunInput;
+  readonly status: 'completed' | 'failed';
+  readonly error?: string;
+}
+
 export interface OarWorkerAdapterOptions {
   readonly createClient?: (runtime?: HarnessRuntime) => OarRuntimeClient;
   readonly append: OarAppendRecords;
   readonly reportStatus: OarReportSessionStatus;
+  /**
+   * Records owned by the host that must be durable before the terminal status.
+   * They are enqueued through the same epoch-local pump as runtime output; if
+   * producing or flushing them fails, the terminal status is not reported.
+   */
+  readonly terminalStreamRecords?: (
+    context: OarWorkerTerminalStreamContext,
+  ) => Promise<readonly OarStreamRecordPart[]> | readonly OarStreamRecordPart[];
   readonly mcpServers?: readonly CredentialFreeMcpServerSpec[];
   /** Start a runner-private host-tools bridge and pass its credential-free stdio entry to `open`. */
   readonly hostToolsBridge?: OarWorkerHostToolsBridgeOptions;
@@ -951,6 +965,40 @@ export async function runOarWorkerSession(
     };
     const terminalStatus = failureOverride !== undefined ? 'failed' : terminal.status;
     const terminalError = failureOverride ?? terminal.error;
+    if (options.terminalStreamRecords !== undefined) {
+      const parts = await options.terminalStreamRecords({
+        input,
+        status: terminalStatus,
+        ...(terminalError !== undefined ? { error: terminalError } : {}),
+      });
+      if (parts.length > 0) {
+        const receiptPump =
+          pump ??
+          new OarStreamRecordPump({
+            sessionId: input.sessionId,
+            runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+            initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
+            append: (appendInput) =>
+              options.append(appendInput).then((response) => {
+                const lastRecord = appendInput.records.at(-1);
+                lifecycle?.ack(
+                  response.lastGlobalSeq,
+                  lastRecord ? lastRecord.oarSeq + 1 : undefined,
+                );
+                return response;
+              }),
+            ...(options.appendBatchSize !== undefined
+              ? { batchSize: options.appendBatchSize }
+              : {}),
+            ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
+            ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
+            ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
+            onTerminalFailure: (error) => failRun(`stream append failed: ${error.message}`),
+          });
+        receiptPump.enqueue(parts);
+        await receiptPump.waitForIdle();
+      }
+    }
     await reportStatusWithRetry(
       options.reportStatus,
       { sessionId: input.sessionId, status: terminalStatus },

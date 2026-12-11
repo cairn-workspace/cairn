@@ -20,6 +20,9 @@ import {
   createStreamViewCheckpointAccumulator,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
   foldStreamViewCheckpointRecord,
+  formatGitReceiptLine,
+  gitReceiptOfStreamPayload,
+  gitReceiptSchema,
   type OarSessionKind,
   type OarSessionStatus,
   oarWorkerWorkspaceSchema,
@@ -291,6 +294,38 @@ function fingerprintFrame(input: { at: number; kind: string; payload: unknown })
   return createHash('sha256')
     .update(stableJson({ at: input.at, kind: input.kind, payload: input.payload }))
     .digest('hex');
+}
+
+/**
+ * Preserve the server-generated task-branch spelling inside git receipts. The
+ * generic `sk-` secret rule otherwise matches the `sk-` inside `cairn/task-`.
+ * Only the exact branch derived from this stream's server session id is
+ * restored; every other receipt field still goes through normal redaction.
+ */
+function redactStreamRecordPayload(
+  sessionId: string,
+  payload: unknown,
+): { value: unknown; count: number } {
+  const redacted = redactSecrets(payload);
+  const originalReceipt = gitReceiptOfStreamPayload(payload);
+  if (
+    originalReceipt === null ||
+    originalReceipt.branch !== `cairn/task-${sessionId}` ||
+    typeof redacted.value !== 'object' ||
+    redacted.value === null ||
+    Array.isArray(redacted.value)
+  ) {
+    return redacted;
+  }
+  const redactedPayload = redacted.value as Record<string, unknown>;
+  const output = redactedPayload.output;
+  if (typeof output !== 'object' || output === null || Array.isArray(output)) return redacted;
+  (output as Record<string, unknown>).branch = originalReceipt.branch;
+  const receipt = gitReceiptSchema.safeParse(output);
+  if (receipt.success) {
+    redactedPayload.text = formatGitReceiptLine(receipt.data);
+  }
+  return redacted;
 }
 
 function lifecycleModelOf(record: StreamFileRecord): string | null {
@@ -712,7 +747,7 @@ export class OarStreamStore implements RecordStream {
     const accepted: StreamFileRecord[] = [];
     const acceptedFingerprints: Array<[string, string]> = [];
     for (const record of input.records) {
-      const redacted = redactSecrets(record.payload);
+      const redacted = redactStreamRecordPayload(input.sessionId, record.payload);
       const fingerprint = fingerprintFrame({
         at: record.at,
         kind: record.kind,

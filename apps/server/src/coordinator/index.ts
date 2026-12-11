@@ -127,6 +127,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       ...(machine.convHub !== undefined ? { convHub: machine.convHub } : {}),
       hub: machine.hub,
       user: machine.user,
+      githubAppIdentity: machine.githubAppIdentity,
       box: machine.box,
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
       registry,

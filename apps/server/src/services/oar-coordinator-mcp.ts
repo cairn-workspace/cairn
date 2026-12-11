@@ -12,6 +12,9 @@ import {
 import {
   chiefIdFormat,
   derivePlaceholderTitle,
+  type GitIdentity,
+  latestGitReceipt,
+  localCommitIdentity,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineOarWorkerEventSchema,
   PLACEHOLDER_TITLE_FALLBACK,
@@ -113,6 +116,7 @@ export interface CoordinatorMcpDeps {
     'connectionId' | 'isConnected' | 'onDisconnect' | 'sendToMachine'
   >;
   readonly secretBox: SecretBox;
+  readonly githubAppIdentity?: GitIdentity | null | undefined;
   readonly convHub?: ConversationStreamHub;
   readonly hub?: TeamStreamHub;
   readonly user?: UserRecord;
@@ -489,6 +493,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     store: deps.store,
     teamId: deps.teamId,
     secretBox: deps.secretBox,
+    commitIdentity:
+      deps.githubAppIdentity ?? localCommitIdentity(deps.user?.displayName ?? 'Cairn'),
     ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
     ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
@@ -803,6 +809,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             updatedAt: row.updatedAt,
           },
           metadata,
+          gitReceipt: latestGitReceipt(deps.store.readAll(row.id)),
           records: stream.records,
           latestGlobalSeq: stream.latestGlobalSeq,
         };

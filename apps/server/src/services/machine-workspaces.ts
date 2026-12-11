@@ -27,6 +27,12 @@ export interface ReclaimableWorkspacesInput {
   machineId: string;
   teamId: string;
   conversationIds?: readonly string[];
+  /**
+   * False means this session either is a repo workspace without a durable git
+   * receipt or its receipt state cannot be proven. Sessions without repo
+   * workspace metadata should return true.
+   */
+  hasRequiredGitReceipt?: ((sessionId: string) => boolean) | undefined;
 }
 
 /**
@@ -119,6 +125,9 @@ export function listReclaimableMachineWorkspaces(
     if (worker.teamId !== input.teamId) continue;
     if (worker.machineId !== null && worker.machineId !== input.machineId) continue;
     if (ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
+    if (input.hasRequiredGitReceipt !== undefined && !input.hasRequiredGitReceipt(worker.id)) {
+      continue;
+    }
 
     const linkedTodo = todoByBuildId.get(worker.id);
     if (linkedTodo !== undefined && activeTodoIds.has(linkedTodo.id)) continue;

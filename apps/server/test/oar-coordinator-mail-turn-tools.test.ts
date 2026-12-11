@@ -115,10 +115,48 @@ async function setupHarness(turnPrompt?: () => string | null) {
   return {
     s,
     workerSessionId: workerSession.id,
+    store,
     invoke,
     spies: { sendToMachine, memorySearch, memoryWrite, automations },
   };
 }
+
+describe('OAR Coordinator MCP git receipts', () => {
+  test('inspect_task surfaces the latest durable git receipt', async () => {
+    const { workerSessionId, store, invoke } = await setupHarness();
+    const receipt = {
+      branch: `cairn/task-${workerSessionId}`,
+      headSha: 'b'.repeat(40),
+      ahead: 2,
+      files: ['a.ts', 'b.ts'],
+      pushed: true,
+      reason: null,
+    };
+    await store.append({
+      sessionId: workerSessionId,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: nowMs(),
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: receipt,
+          },
+        },
+      ],
+    });
+
+    const inspected = (await invoke('inspect_task', { sessionId: workerSessionId })) as {
+      gitReceipt?: unknown;
+    };
+    expect(inspected.gitReceipt).toEqual(receipt);
+  });
+});
 
 describe('OAR Coordinator MCP mail-turn tool guard', () => {
   test('refuses mutating/code-exec/remote tools with 403 in a mail turn while allowing inspect_task and memory_search', async () => {

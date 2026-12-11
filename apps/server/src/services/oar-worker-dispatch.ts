@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import {
+  type GitIdentity,
   type HarnessRuntime,
   type MachineOarWorkerEvent,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
@@ -44,6 +45,7 @@ export interface OarWorkerDispatchDeps {
   dataDir?: string | undefined;
   hub?: TeamHub | undefined;
   logger?: Pick<Logger, 'warn'>;
+  commitIdentity?: GitIdentity | undefined;
 }
 
 export interface ResolvedWorkerRoute {
@@ -370,7 +372,10 @@ export function resolveOarWorkerPlacement(
 }
 
 export function buildOarWorkerEvent(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'secretBox' | 'dataDir' | 'logger'>,
+  deps: Pick<
+    OarWorkerDispatchDeps,
+    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'commitIdentity'
+  >,
   input: {
     sessionId: string;
     runtime: MachineOarWorkerEvent['runtime'];
@@ -437,6 +442,7 @@ export function buildOarWorkerEvent(
     secretNames: workerDispatchSecretNames(deps.db, row.teamId, projectId),
     ...(resolved.model !== undefined ? { model: resolved.model } : {}),
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
+    ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
   });
   recordDispatchMetadata(deps, {
     sessionId: input.sessionId,

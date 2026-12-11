@@ -1,6 +1,7 @@
 import {
   computerCallIdSchema,
   isServerVersionNewer,
+  latestGitReceipt,
   machineAntigravityLoginEventBodySchema,
   machineAntigravityUsageProbeClaimBodySchema,
   machineAntigravityUsageProbeResultBodySchema,
@@ -39,7 +40,11 @@ import { openSseStream } from './lib/sse-headers.js';
 import { isAuthenticatedCaller } from './lib/token-auth.js';
 import { githubAppOf, jsonBody, zodJson } from './routes-helpers.js';
 import { registerMachineOarRuntimeRoutes } from './routes-oar-runtimes.js';
-import { oarWorkerDispatchOf, registerMachineOarStreamRoutes } from './routes-oar-streams.js';
+import {
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+  registerMachineOarStreamRoutes,
+} from './routes-oar-streams.js';
 import {
   claimAntigravityUsageProbe,
   finishAntigravityUsageProbe,
@@ -606,10 +611,21 @@ export function createMachineRoutes(ctx: AppContext) {
               .split(',')
               .map((s) => s.trim())
               .filter((s) => s !== '');
+      const store = oarStreamStoreOf(ctx);
+      const hasRequiredGitReceipt = (sessionId: string): boolean => {
+        const metadata = store.readSessionMetadata(sessionId);
+        if (metadata?.workspace === undefined) return true;
+        try {
+          return latestGitReceipt(store.readAll(sessionId)) !== null;
+        } catch {
+          return false;
+        }
+      };
       const reclaimable = listReclaimableMachineWorkspaces(ctx.db, {
         machineId,
         teamId,
         ...(conversationIds !== undefined ? { conversationIds } : {}),
+        hasRequiredGitReceipt,
       });
       return c.json(machineWorkspaceReclaimResponseSchema.parse({ conversationIds: reclaimable }));
     });
