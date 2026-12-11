@@ -41,7 +41,13 @@ function fixture(): { config: DaemonConfig; home: string; paths: ReturnType<type
 }
 
 function workerFor(paths: ReturnType<typeof statePaths>, runEpoch: () => number = () => 7) {
-  return { cwd: paths.workspacesDir, sessionId: 'worker-session-1', runEpoch };
+  return {
+    cwd: paths.workspacesDir,
+    sessionId: 'worker-session-1',
+    runEpoch,
+    isClosed: () => false,
+    onSessionClosed: () => {},
+  };
 }
 
 function capturePosts(): {

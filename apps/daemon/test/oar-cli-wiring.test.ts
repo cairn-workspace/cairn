@@ -258,6 +258,33 @@ describe('daemon CLI OAR worker wiring', () => {
     ]);
   });
 
+  test('foreground runner host tools refuse once the live session is closed', async () => {
+    const home = testTempDir('oar-cli-closed-');
+    const paths = statePaths(home, join(home, 'workspaces'));
+    const options = foregroundRunnerOptions({
+      config: testConfig(home),
+      paths,
+      logger: noopLogger(),
+      signal: new AbortController().signal,
+      probeCapabilities: async () => ({}),
+    });
+    const fetchSpy = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchSpy);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const sessionTools = options.worker?.adapter?.hostToolsBridge?.createTools?.(
+      { sessionId: 'session-closed', runEpoch: 2, prompt: 'Ask the owner', cwd: '/tmp/project' },
+      { runEpoch: () => 2, isClosed: () => true, onSessionClosed: () => {} },
+    );
+    const askUser = sessionTools?.find((tool) => tool.name === 'ask_user');
+    expect(askUser).toBeDefined();
+    await expect(askUser?.invoke({ question: 'Proceed?' })).rejects.toThrow(
+      'this session is closed',
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   test('the wired runSession drives the real worker through OarWorkerLifecycle with ack persistence', async () => {
     const home = testTempDir('oar-cli-lifecycle-');
     const worker = buildOarWorkerRuntime({

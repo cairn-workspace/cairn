@@ -275,8 +275,8 @@ export function createOarHostTools(
     cwd: string;
     sessionId: string;
     runEpoch: () => number;
-    isClosed?: () => boolean;
-    onSessionClosed?: () => void;
+    isClosed: () => boolean;
+    onSessionClosed: () => void;
   },
   machineTools?: MachineToolService,
 ): readonly HostToolDefinition[] {
@@ -289,12 +289,12 @@ export function createOarHostTools(
   const guard = (tool: HostToolDefinition): HostToolDefinition => ({
     ...tool,
     invoke: async (args) => {
-      if (worker.isClosed?.() === true) throw new Error('this session is closed');
+      if (worker.isClosed()) throw new Error('this session is closed');
       try {
         return await tool.invoke(args);
       } catch (error) {
         if (error instanceof HostToolRejectedError && isOarSessionCloseRejection(error)) {
-          worker.onSessionClosed?.();
+          worker.onSessionClosed();
           throw new Error('this session is closed');
         }
         throw error;
@@ -525,6 +525,8 @@ export function foregroundRunnerOptions(
             cwd: worker.cwd,
             sessionId: worker.sessionId,
             runEpoch: live.runEpoch,
+            isClosed: live.isClosed,
+            onSessionClosed: live.onSessionClosed,
           },
           machineTools,
         ),
