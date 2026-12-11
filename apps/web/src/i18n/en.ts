@@ -56,7 +56,6 @@ export const EN: Record<string, string> = {
   原文: 'Raw',
   运行记录流: 'Build transcript',
   正在重连: 'Reconnecting',
-  正在发送: 'Sending',
   暂无记录: 'No records',
   给这个任务补充说明: 'Add a note to this task',
   '给这个任务补充说明…': 'Add a note to this task…',
