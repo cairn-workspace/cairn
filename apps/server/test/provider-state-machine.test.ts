@@ -499,7 +499,7 @@ describe('provider credential state machine', () => {
     const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
       method: 'POST',
       headers: machineHeaders,
-      body: JSON.stringify({ sessionId, status: 'failed' }),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
     });
     expect(reported.status).toBe(200);
 
@@ -553,7 +553,7 @@ describe('provider credential state machine', () => {
     const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ sessionId, status: 'failed' }),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
     });
     expect(reported.status).toBe(200);
 
@@ -641,7 +641,7 @@ describe('provider credential state machine', () => {
     const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ sessionId, status: 'failed' }),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
     });
     expect(reported.status).toBe(200);
 
