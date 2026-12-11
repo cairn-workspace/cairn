@@ -44,8 +44,11 @@ export interface ToolSearchMatch {
   readonly score: number;
 }
 
+/** initialize clientInfo.name sent by Claude Code (measured on claude 2.1.345). */
+export const CLAUDE_CODE_CLIENT_NAME = 'claude-code';
+
 export function isClaudeCodeClient(clientName: string | undefined): boolean {
-  return clientName !== undefined && /claude/i.test(clientName);
+  return clientName === CLAUDE_CODE_CLIENT_NAME;
 }
 
 function tokenizeText(text: string): string[] {
@@ -252,7 +255,7 @@ export interface BuildToolsListInput {
 
 /**
  * Computes the `tools/list` response for the active MCP client:
- * - Claude Code (`/claude/i`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
+ * - Claude Code (clientInfo.name `claude-code`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
  * - Non-Claude CLI over threshold (`count > maxDirectTools` or `schemaBytes >= maxDirectSchemaBytes`):
  *   returns only `alwaysLoad` tools + `mcp_search_tools` + `mcp_call_tool` + `query_result`.
  * - Otherwise: returns all permitted tools directly (plus `query_result` once a result has been gated).

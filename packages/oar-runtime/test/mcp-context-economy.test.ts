@@ -587,3 +587,52 @@ describe('P1-1 Claude tool search env', () => {
     }
   });
 });
+
+describe('P1-1 measured clientInfo names pick the tools/list path', () => {
+  // Names each CLI sent in its MCP initialize frame, captured against a stub stdio server:
+  // claude 2.1.345, pi 1.9.0, devin (rmcp 3.11.0), agy v1.0.0.
+  const cases: Array<{ runtime: string; clientName: string; claudePath: boolean }> = [
+    { runtime: 'claude', clientName: 'claude-code', claudePath: true },
+    { runtime: 'agy', clientName: 'antigravity-client', claudePath: false },
+    { runtime: 'devin', clientName: 'rmcp', claudePath: false },
+    { runtime: 'pi', clientName: 'pi', claudePath: false },
+    { runtime: 'unmeasured client naming claude', clientName: 'claude-proxy', claudePath: false },
+  ];
+  for (const { runtime, clientName, claudePath } of cases) {
+    test(`${runtime} (${clientName}) lists ${claudePath ? 'all tools with alwaysLoad meta' : 'deferred meta-tools'}`, async () => {
+      const directory = tempDir('oar-economy-names-');
+      const bridge = await startHostToolsBridge({
+        directory,
+        sessionId: 'names-session',
+        tools: makeDummyTools(25, new Set(['tool_01'])),
+      });
+      const peer = createStdioPeer();
+      const running = runStdioMcpBridge({
+        socketPath: bridge.socketPath,
+        input: peer.input,
+        output: peer.output,
+      });
+      try {
+        await initializePeer(peer, clientName);
+        peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
+        const listed = await peer.response('list');
+        const names = (listed.result as { tools: Array<{ name: string }> }).tools.map(
+          (t) => t.name,
+        );
+        if (claudePath) {
+          expect(names.length).toBe(26);
+          expect(names).not.toContain('mcp_search_tools');
+        } else {
+          expect(names).toContain('mcp_search_tools');
+          expect(names).toContain('mcp_call_tool');
+          expect(names).not.toContain('tool_02');
+        }
+      } finally {
+        peer.end();
+        await running;
+        await bridge.close();
+        cleanupTempDir(directory);
+      }
+    });
+  }
+});
