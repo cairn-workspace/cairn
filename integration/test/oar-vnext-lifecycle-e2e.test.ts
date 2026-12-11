@@ -776,7 +776,7 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     initialBackoffMs: 1,
     maxBackoffMs: 1,
     onConnected: connected,
-    runSession: harness.runSession,
+    runSession: (input, options) => harness.runSession({ ...input, cwd: '/tmp/project' }, options),
     adapter: {
       createClient: () => fakeRuntime.client,
       retryBaseMs: 1,
@@ -803,7 +803,6 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
         await executeChiefTool(deps, ctx, 'dispatch_oar_worker', {
           machineId: enrolled.machineId,
           prompt: ROOT_PROMPT,
-          cwd: '/tmp/project',
           clientMessageId: DISPATCH_ID,
         }),
       ),

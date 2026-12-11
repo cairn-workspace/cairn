@@ -1,9 +1,10 @@
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
-import type {
-  OarRuntimeClient,
-  OarRuntimeSession,
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarWorkerSession,
 } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamClient,
@@ -221,6 +222,7 @@ test('server dispatch keeps appendSystemPrompt across machine SSE and the daemon
     initialBackoffMs: 1,
     maxBackoffMs: 1,
     onConnected: connected,
+    runSession: (input, options) => runOarWorkerSession({ ...input, cwd: '/tmp/project' }, options),
     adapter: {
       createClient: () => fakeRuntime.client,
       retryBaseMs: 1,
@@ -236,7 +238,6 @@ test('server dispatch keeps appendSystemPrompt across machine SSE and the daemon
     const dispatchResponse = await postJson(server.url, '/api/oar/worker-sessions', {
       machineId: enrolled.machineId,
       prompt: ROOT_PROMPT,
-      cwd: '/tmp/project',
       clientMessageId: 'owner-dispatch-append-1',
       projectId,
     });

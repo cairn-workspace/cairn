@@ -37,7 +37,6 @@ async function dispatch(clientMessageId: string): Promise<string> {
   const res = await post('/api/oar/worker-sessions', {
     machineId,
     prompt: 'ship it',
-    cwd: '/tmp/project',
     clientMessageId,
   });
   expect(res.status).toBe(200);

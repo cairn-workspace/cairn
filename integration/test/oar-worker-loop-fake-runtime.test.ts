@@ -7,9 +7,10 @@ import {
 } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
-import type {
-  OarRuntimeClient,
-  OarRuntimeSession,
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarWorkerSession,
 } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamClient,
@@ -320,6 +321,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
     initialBackoffMs: 1,
     maxBackoffMs: 1,
     onConnected: connected,
+    runSession: (input, options) => runOarWorkerSession({ ...input, cwd: '/tmp/project' }, options),
     adapter: {
       createClient: () => fakeRuntime.client,
       retryBaseMs: 1,
@@ -335,7 +337,6 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
     const dispatchResponse = await postJson(server.url, '/api/oar/worker-sessions', {
       machineId: enrolled.machineId,
       prompt: ROOT_PROMPT,
-      cwd: '/tmp/project',
       clientMessageId: 'owner-dispatch-1',
     });
     expect(dispatchResponse.status).toBe(200);
@@ -493,6 +494,7 @@ test('owner records and replay/live SSE survive a server restart without machine
     initialBackoffMs: 1,
     maxBackoffMs: 1,
     onConnected: connected,
+    runSession: (input, options) => runOarWorkerSession({ ...input, cwd: '/tmp/project' }, options),
     adapter: {
       createClient: () => fakeRuntime.client,
       retryBaseMs: 1,
@@ -510,7 +512,6 @@ test('owner records and replay/live SSE survive a server restart without machine
     const dispatchResponse = await postJson(first.url, '/api/oar/worker-sessions', {
       machineId: enrolled.machineId,
       prompt: ROOT_PROMPT,
-      cwd: '/tmp/project',
       clientMessageId: 'owner-dispatch-restart-1',
     });
     expect(dispatchResponse.status).toBe(200);

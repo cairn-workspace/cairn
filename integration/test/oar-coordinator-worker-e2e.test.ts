@@ -8,9 +8,10 @@ import {
 } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
-import type {
-  OarRuntimeClient,
-  OarRuntimeSession,
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarWorkerSession,
 } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamClient,
@@ -462,6 +463,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     initialBackoffMs: 1,
     maxBackoffMs: 1,
     onConnected: connected,
+    runSession: (input, options) => runOarWorkerSession({ ...input, cwd: WORKER_CWD }, options),
     adapter: {
       createClient: () => fakeRuntime.client,
       retryBaseMs: 1,
@@ -483,7 +485,6 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     const dispatchParams = {
       machineId: enrolled.machineId,
       prompt: ROOT_PROMPT,
-      cwd: WORKER_CWD,
       clientMessageId: DISPATCH_ID,
     };
     const dispatch = oarWorkerDispatchResponseSchema.parse(
