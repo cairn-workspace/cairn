@@ -919,4 +919,55 @@ describe('3-step non-streaming IM reply contract', () => {
 
     await im.shutdown();
   });
+
+  test('falls back to CAIRN_WEB_ORIGIN when publicUrl and CAIRN_PUBLIC_URL are unset', async () => {
+    const prevPublic = process.env.CAIRN_PUBLIC_URL;
+    const prevWebOrigin = process.env.CAIRN_WEB_ORIGIN;
+    delete process.env.CAIRN_PUBLIC_URL;
+    process.env.CAIRN_WEB_ORIGIN = 'https://cairn-origin.example.com/';
+    const s = bootServer();
+    const fake = fakeSlackSetup();
+    const im = createImService({
+      db: s.db,
+      box: s.secretBox,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      user: s.user,
+      reposDir: s.reposDir,
+      attachmentsDir: s.attachmentsDir,
+      env: fakeImEnv(),
+      adapters: { slack: fake.adapter },
+      ownerAllowlist: 'U-OWNER',
+      statusCardDelayMs: 60,
+    });
+    try {
+      await im.createConnection(s.team.id, 'slack', {
+        appToken: 'xapp-1-test',
+        botToken: 'xoxb-test',
+      });
+      fake.emitMessage({
+        chat: { key: 'D-OWNER', kind: 'direct', title: null },
+        sender: { id: 'U-OWNER', name: 'Owner' },
+        text: 'Hello fallback',
+        images: [],
+        files: [],
+        messageId: 'm-web-origin-fallback',
+        mentioned: false,
+      });
+      const turn = latestCoordinatorInput(s);
+      await vi.waitFor(() => {
+        expect(fake.statuses).toHaveLength(1);
+      });
+      expect(fake.statuses[0]?.text).toContain(
+        `https://cairn-origin.example.com/app?chief=${encodeURIComponent(turn.threadId)}`,
+      );
+    } finally {
+      await im.shutdown();
+      s.dispose();
+      if (prevPublic === undefined) delete process.env.CAIRN_PUBLIC_URL;
+      else process.env.CAIRN_PUBLIC_URL = prevPublic;
+      if (prevWebOrigin === undefined) delete process.env.CAIRN_WEB_ORIGIN;
+      else process.env.CAIRN_WEB_ORIGIN = prevWebOrigin;
+    }
+  });
 });

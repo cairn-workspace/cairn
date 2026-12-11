@@ -192,7 +192,11 @@ export function createImRouting(ctx: ImRoutingDeps) {
     ctx.stepInboundRefs.set(stepId, refs);
     const chatStateKey = `${connId}\n${msg.chat.key}`;
     ctx.cancelPendingStatusTimer(chatStateKey);
-    const deepLink = conversationPublicUrl(ctx.publicUrl ?? process.env.CAIRN_PUBLIC_URL, threadId);
+    const configuredBaseUrl =
+      ctx.publicUrl !== undefined
+        ? ctx.publicUrl
+        : (process.env.CAIRN_PUBLIC_URL ?? '').trim() || process.env.CAIRN_WEB_ORIGIN;
+    const deepLink = conversationPublicUrl(configuredBaseUrl, threadId);
     const statusText =
       deepLink !== ''
         ? `${serverText(ctx.imLocale(), 'im_working')} (${deepLink})`
