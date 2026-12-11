@@ -14,9 +14,13 @@ import {
 import {
   deleteMemoryDocument,
   listMemoryScope,
+  MEMORY_INDEX_MAX_BYTES,
   memoryVersions,
+  purgeExpiredRemovedMemorySync,
   readMemoryDocument,
   restoreMemorySnapshot,
+  rotateMemoryFileIfNeededSync,
+  softDeleteMemoryDocumentSync,
   writeMemoryDocumentAtomic,
 } from './memory-files.js';
 import { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
@@ -319,6 +323,31 @@ function writeResult(result: ReturnType<typeof writeMemoryDocumentAtomic>) {
   };
 }
 
+function finalizeWriteResult(
+  deps: MemoryToolDeps,
+  scope: MemoryScope,
+  result: ReturnType<typeof writeMemoryDocumentAtomic>,
+) {
+  if (result.document.relPath === 'MEMORY.md') {
+    const rotated = rotateMemoryFileIfNeededSync(deps, {
+      scope,
+      relPath: 'MEMORY.md',
+      maxBytes: MEMORY_INDEX_MAX_BYTES,
+    });
+    purgeExpiredRemovedMemorySync(deps, { scope });
+    if (rotated.rotated) {
+      const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md');
+      return {
+        ...writeResult(result),
+        version: current?.sha256 ?? result.document.sha256,
+        rotated: true,
+        trimmedBytes: rotated.trimmedBytes,
+      };
+    }
+  }
+  return writeResult(result);
+}
+
 function copyWithinScope(
   deps: MemoryToolDeps,
   scope: MemoryScope,
@@ -383,7 +412,7 @@ export function executeMemoryWriteTool(
           : { createOnly: true }),
       ...actorInput,
     });
-    return writeResult(result);
+    return finalizeWriteResult(deps, scope, result);
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.op} requires path`);
   const relPath = canonicalPath(input.path);
@@ -398,7 +427,7 @@ export function executeMemoryWriteTool(
       createOnly: true,
       ...actorInput,
     });
-    return writeResult(result);
+    return finalizeWriteResult(deps, scope, result);
   }
   if (input.op === 'restore') {
     const version =
@@ -412,7 +441,7 @@ export function executeMemoryWriteTool(
       baseVersion: input.baseVersion,
       ...actorInput,
     });
-    return writeResult(result);
+    return finalizeWriteResult(deps, scope, result);
   }
   requireBaseVersion(current, relPath, input.baseVersion);
   if (current === null) throw new HttpError(404, `memory file ${relPath}`);
@@ -427,11 +456,13 @@ export function executeMemoryWriteTool(
       });
       return writeResult(result);
     }
-    const deleted = deleteMemoryDocument(deps, {
+    const deleted = softDeleteMemoryDocumentSync(deps, {
       scope,
       relPath,
       expectedBaseVersion: input.baseVersion,
+      ...actorInput,
     });
+    purgeExpiredRemovedMemorySync(deps, { scope });
     return {
       path: relPath,
       version: deleted.tombstoneVersion,
@@ -482,7 +513,7 @@ export function executeMemoryWriteTool(
       expectedBaseVersion: input.baseVersion,
       ...actorInput,
     });
-    return writeResult(result);
+    return finalizeWriteResult(deps, scope, result);
   }
   throw new HttpError(400, `unknown memory write op ${input.op}`);
 }

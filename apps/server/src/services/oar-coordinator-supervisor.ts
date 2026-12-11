@@ -260,13 +260,23 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
 const MEMORY_PROMPT_MAX_LINES = 200;
 const MEMORY_PROMPT_MAX_BYTES = 25 * 1024;
 
-function boundMemoryPrompt(raw: string): string {
+function truncateUtf8Safe(value: string, maxBytes: number): string {
+  const buf = Buffer.from(value, 'utf8');
+  if (buf.length <= maxBytes) return value;
+  let end = maxBytes;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return buf.subarray(0, end).toString('utf8');
+}
+
+export function boundMemoryPrompt(raw: string): string {
   const redacted = String(redactSecrets(raw).value ?? '').trim();
   if (redacted === '') return '';
   const lines = redacted.split(/\r\n|\r|\n/).slice(0, MEMORY_PROMPT_MAX_LINES);
   let out = lines.join('\n');
   if (Buffer.byteLength(out, 'utf8') > MEMORY_PROMPT_MAX_BYTES) {
-    out = Buffer.from(out, 'utf8').subarray(0, MEMORY_PROMPT_MAX_BYTES).toString('utf8');
+    out = truncateUtf8Safe(out, MEMORY_PROMPT_MAX_BYTES);
   }
   return out;
 }

@@ -6,6 +6,7 @@ import { openMemoryDb } from '../src/db/client.js';
 import { HttpError } from '../src/lib/errors.js';
 import {
   appendMemoryJournal,
+  MEMORY_REMOVED_FILE,
   memoryScopeRoot,
   readMemoryDocument,
   writeMemoryDocumentAtomic,
@@ -19,6 +20,7 @@ import {
   executeMemorySearchTool,
   executeMemoryWriteTool,
 } from '../src/services/memory-tools-vnext.js';
+import { boundMemoryPrompt } from '../src/services/oar-coordinator-supervisor.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -372,5 +374,65 @@ describe('markdown memory FTS', () => {
       actor: 'coordinator',
     }) as { changed: boolean };
     expect(kept.changed).toBe(true);
+  });
+
+  test('coordinator delete moves content into _removed.md trash and removes live file', () => {
+    const f = fixture('team-s78-delete');
+    const created = executeMemoryWriteTool(f.tools, {
+      op: 'create_file',
+      path: 'memory/a.md',
+      text: 'important-deleted-fact-s78\n',
+      actor: 'coordinator',
+    }) as { version: string };
+
+    const deleted = executeMemoryWriteTool(f.tools, {
+      op: 'delete',
+      path: 'memory/a.md',
+      baseVersion: created.version,
+      actor: 'coordinator',
+    }) as { deleted: boolean };
+    expect(deleted.deleted).toBe(true);
+
+    expect(readMemoryDocument(f.dataDir, f.scope, 'memory/a.md')).toBeNull();
+    const trash = readMemoryDocument(f.dataDir, f.scope, MEMORY_REMOVED_FILE);
+    expect(trash).not.toBeNull();
+    expect(trash?.content).toContain('important-deleted-fact-s78');
+    expect(trash?.content).toContain('memory/a.md');
+  });
+
+  test('writing a 30 KB MEMORY.md rotates it deterministically at 25 KB into _removed.md', () => {
+    const f = fixture('team-s78-rotate');
+    const lines = Array.from(
+      { length: 400 },
+      (_, idx) => `- entry_${String(idx).padStart(3, '0')}: ${'x'.repeat(70)}`,
+    );
+    const bigContent = `${lines.join('\n')}\n`;
+    expect(Buffer.byteLength(bigContent, 'utf8')).toBeGreaterThan(30 * 1024);
+
+    const written = executeMemoryWriteTool(f.tools, {
+      op: 'create_file',
+      path: 'MEMORY.md',
+      text: bigContent,
+      actor: 'coordinator',
+    }) as { version: string };
+
+    const live = readMemoryDocument(f.dataDir, f.scope, 'MEMORY.md');
+    expect(live).not.toBeNull();
+    expect(Buffer.byteLength(live!.content, 'utf8')).toBeLessThanOrEqual(25 * 1024);
+    expect(live!.content).toContain('entry_399');
+    expect(live!.content).not.toContain('entry_000');
+    expect(written.version).toBe(live!.sha256);
+
+    const trash = readMemoryDocument(f.dataDir, f.scope, MEMORY_REMOVED_FILE);
+    expect(trash).not.toBeNull();
+    expect(trash?.content).toContain('entry_000');
+  });
+
+  test('boundMemoryPrompt truncates over-budget multi-byte UTF-8 without replacement characters', () => {
+    const cjk = '中文记忆内容'.repeat(2000);
+    expect(Buffer.byteLength(cjk, 'utf8')).toBeGreaterThan(25 * 1024);
+    const bounded = boundMemoryPrompt(cjk);
+    expect(Buffer.byteLength(bounded, 'utf8')).toBeLessThanOrEqual(25 * 1024);
+    expect(bounded.includes('\uFFFD')).toBe(false);
   });
 });

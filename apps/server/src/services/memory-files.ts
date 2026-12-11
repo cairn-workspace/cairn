@@ -218,6 +218,7 @@ export function memoryVersions(
 
 export const MEMORY_REMOVED_FILE = '_removed.md';
 export const MEMORY_REMOVED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+export const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 const REMOVED_MARKER_RE = /^<!-- cairn-removed: (\d+) ([^\s>]+) -->$/;
 
 interface RemovedEntry {
@@ -293,6 +294,21 @@ function appendToRemovedTrash(
  * Soft-delete a memory document by moving its content into 30-day `_removed.md` trash
  * and removing the live file + FTS5 entry (eta#783).
  */
+export function softDeleteMemoryDocumentSync(
+  deps: MemoryFileDeps,
+  input: {
+    scope: MemoryScope;
+    relPath: string;
+    expectedBaseVersion?: string;
+    now?: number;
+  } & MemoryWriteActor,
+): { before: NonNullable<AtomicMemoryWriteResult['before']>; tombstoneVersion: string } {
+  const now = input.now ?? nowMs();
+  const result = deleteMemoryDocument(deps, input);
+  appendToRemovedTrash(deps, input.scope, input.relPath, result.before.content, now);
+  return result;
+}
+
 export async function softDeleteMemoryDocument(
   deps: MemoryFileDeps,
   input: {
@@ -302,23 +318,20 @@ export async function softDeleteMemoryDocument(
     now?: number;
   } & MemoryWriteActor,
 ): Promise<{ before: NonNullable<AtomicMemoryWriteResult['before']>; tombstoneVersion: string }> {
-  const now = input.now ?? nowMs();
-  const result = deleteMemoryDocument(deps, input);
-  appendToRemovedTrash(deps, input.scope, input.relPath, result.before.content, now);
-  return result;
+  return softDeleteMemoryDocumentSync(deps, input);
 }
 
 /**
  * Purge `_removed.md` entries older than retentionMs (default 30 days).
  */
-export async function purgeExpiredRemovedMemory(
+export function purgeExpiredRemovedMemorySync(
   deps: MemoryFileDeps,
   input: {
     scope: MemoryScope;
     now?: number;
     retentionMs?: number;
   },
-): Promise<number> {
+): number {
   const now = input.now ?? nowMs();
   const retentionMs = input.retentionMs ?? MEMORY_REMOVED_RETENTION_MS;
   const current = readMemoryDocument(deps.dataDir, input.scope, MEMORY_REMOVED_FILE);
@@ -343,12 +356,23 @@ export async function purgeExpiredRemovedMemory(
   return purged;
 }
 
+export async function purgeExpiredRemovedMemory(
+  deps: MemoryFileDeps,
+  input: {
+    scope: MemoryScope;
+    now?: number;
+    retentionMs?: number;
+  },
+): Promise<number> {
+  return purgeExpiredRemovedMemorySync(deps, input);
+}
+
 /**
  * Deterministic non-LLM size rotation: when a Markdown memory file exceeds `maxBytes`,
  * trim oldest leading lines into `_removed.md` (30d soft-delete trash) while keeping
  * the newest `keepBytes` in the live file and re-syncing FTS5.
  */
-export async function rotateMemoryFileIfNeeded(
+export function rotateMemoryFileIfNeededSync(
   deps: MemoryFileDeps,
   input: {
     scope: MemoryScope;
@@ -357,7 +381,7 @@ export async function rotateMemoryFileIfNeeded(
     keepBytes?: number;
     now?: number;
   },
-): Promise<{ rotated: boolean; trimmedBytes: number }> {
+): { rotated: boolean; trimmedBytes: number } {
   const keepBytes = input.keepBytes ?? Math.floor(input.maxBytes * 0.6);
   const now = input.now ?? nowMs();
   const current = readMemoryDocument(deps.dataDir, input.scope, input.relPath);
@@ -389,4 +413,17 @@ export async function rotateMemoryFileIfNeeded(
     rotated: true,
     trimmedBytes: totalBytes - Buffer.byteLength(keptContent, 'utf8'),
   };
+}
+
+export async function rotateMemoryFileIfNeeded(
+  deps: MemoryFileDeps,
+  input: {
+    scope: MemoryScope;
+    relPath: string;
+    maxBytes: number;
+    keepBytes?: number;
+    now?: number;
+  },
+): Promise<{ rotated: boolean; trimmedBytes: number }> {
+  return rotateMemoryFileIfNeededSync(deps, input);
 }
