@@ -1,0 +1,161 @@
+import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
+import { isIP } from 'node:net';
+import { isPrivateAddress } from '@cairn/shared/private-address';
+import { HttpError } from '../lib/errors.js';
+
+export const OFFICIAL_SAAS_MCP_HOSTS = [
+  'mcp.linear.app',
+  'mcp.stripe.com',
+  'api.githubcopilot.com',
+] as const;
+
+export type DnsLookupFn = (
+  hostname: string,
+  options: { all: true },
+) => Promise<readonly LookupAddress[]>;
+
+export const defaultDnsLookup: DnsLookupFn = (hostname, options) =>
+  new Promise((resolve, reject) => {
+    dnsLookup(hostname, options, (err, addresses) => {
+      if (err) reject(err);
+      else resolve(addresses);
+    });
+  });
+
+const BLOCKED_HOSTNAMES = new Set([
+  'localhost',
+  'ip6-localhost',
+  'ip6-loopback',
+  'metadata.google.internal',
+  'metadata.goog',
+]);
+
+function normalizeHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/^\[|\]$/g, '');
+}
+
+function isLoopbackAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return address.startsWith('127.');
+  if (family === 6) return address === '::1' || address === '0:0:0:0:0:0:0:1';
+  return false;
+}
+
+export function isLoopbackHostname(hostname: string): boolean {
+  const lower = normalizeHost(hostname);
+  if (lower === 'localhost' || lower === 'ip6-localhost' || lower === 'ip6-loopback') return true;
+  if (lower.endsWith('.localhost')) return true;
+  return isIP(lower) !== 0 && isLoopbackAddress(lower);
+}
+
+export function isBlockedHostname(hostname: string): boolean {
+  const lower = normalizeHost(hostname);
+  if (BLOCKED_HOSTNAMES.has(lower)) return true;
+  if (lower.endsWith('.localhost') || lower.endsWith('.local') || lower.endsWith('.internal')) {
+    return true;
+  }
+  if (isIP(lower) !== 0 && isPrivateAddress(lower)) return true;
+  return false;
+}
+
+export interface BrokerUrlSafetyOptions {
+  /** Allowed HTTPS hostnames. Empty (the default for connector calls) means any public host. */
+  allowedHosts?: readonly string[];
+  /** Only honored when a test-injected fetchImpl is supplied. */
+  allowPrivateForTest?: boolean;
+  hasTestFetch?: boolean;
+  dnsLookupFn?: DnsLookupFn;
+  /** Local MCP servers legitimately live on loopback; other private ranges stay blocked. */
+  allowLoopback?: boolean;
+}
+
+/**
+ * Validates that an outbound broker URL is safe (HTTPS, no embedded credentials,
+ * not a loopback/private/link-local/metadata address, and in the host allowlist).
+ */
+export async function assertBrokerUrlSafe(
+  rawUrl: string,
+  opts: BrokerUrlSafetyOptions = {},
+): Promise<URL> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new HttpError(400, 'invalid connector url');
+  }
+  if (url.username !== '' || url.password !== '') {
+    throw new HttpError(400, 'connector url must not contain embedded credentials');
+  }
+  if (url.hash !== '') {
+    throw new HttpError(400, 'connector url must not contain a fragment');
+  }
+  const allowPrivate = opts.allowPrivateForTest === true && opts.hasTestFetch === true;
+  if (!allowPrivate && url.protocol !== 'https:') {
+    throw new HttpError(400, 'connector url must use https');
+  }
+  if (allowPrivate && url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new HttpError(400, 'connector url must use http or https');
+  }
+
+  const host = normalizeHost(url.hostname);
+  const loopbackAllowed = opts.allowLoopback === true && isLoopbackHostname(host);
+  if (!allowPrivate && !loopbackAllowed) {
+    if (isBlockedHostname(host)) {
+      throw new HttpError(403, `blocked private or metadata host: ${host}`);
+    }
+    const lookup = opts.dnsLookupFn ?? defaultDnsLookup;
+    let addresses: readonly LookupAddress[];
+    try {
+      addresses = await lookup(host, { all: true });
+    } catch {
+      throw new HttpError(502, `failed to resolve host: ${host}`);
+    }
+    if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) {
+      throw new HttpError(403, `host resolves to a blocked private address: ${host}`);
+    }
+  }
+
+  const allowlist = opts.allowedHosts ?? OFFICIAL_SAAS_MCP_HOSTS;
+  if (allowlist.length > 0) {
+    const normalizedAllow = new Set(allowlist.map((h) => h.toLowerCase()));
+    if (!normalizedAllow.has(host)) {
+      throw new HttpError(403, `host ${host} is not in the connector allowlist`);
+    }
+  }
+  return url;
+}
+
+export interface BrokerFetchOptions {
+  fetchImpl?: typeof fetch;
+  dnsLookupFn?: DnsLookupFn;
+  allowedHosts?: readonly string[];
+  allowLoopback?: boolean;
+  allowPrivateForTest?: boolean;
+}
+
+/**
+ * The one fetch wrapper every connector request goes through: it refuses unsafe
+ * targets before the request leaves the server, then forwards with redirects
+ * left for the caller to inspect.
+ */
+export function createBrokerFetch(opts: BrokerFetchOptions = {}): typeof fetch {
+  const baseFetch = opts.fetchImpl ?? globalThis.fetch;
+  // A caller-supplied fetch is a test or local stub; private targets are then
+  // permitted unless the caller also supplies a resolver or asks not to.
+  const hasTestFetch = opts.fetchImpl !== undefined && opts.fetchImpl !== globalThis.fetch;
+  const allowPrivateForTest =
+    opts.allowPrivateForTest ?? (hasTestFetch && opts.dnsLookupFn === undefined);
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const rawUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const url = await assertBrokerUrlSafe(rawUrl, {
+      allowedHosts: opts.allowedHosts ?? [],
+      allowPrivateForTest,
+      ...(opts.allowLoopback !== undefined ? { allowLoopback: opts.allowLoopback } : {}),
+      hasTestFetch,
+      ...(opts.dnsLookupFn !== undefined ? { dnsLookupFn: opts.dnsLookupFn } : {}),
+    });
+    const forwarded = input instanceof Request ? new Request(url, input) : url.toString();
+    return baseFetch(forwarded, { ...init, redirect: 'manual' });
+  }) as typeof fetch;
+}

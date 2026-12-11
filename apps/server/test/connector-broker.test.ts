@@ -17,6 +17,7 @@ import {
   type ConnectorCallContext,
   connectorToolDefsForTeam,
   createTokenBrokerFetch,
+  type DnsLookupFn,
   executeConnectorToolCall,
   OFFICIAL_SAAS_MCP_ENDPOINTS,
   sanitizeBrokerText,
@@ -25,7 +26,9 @@ import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, type TestServer } from './helpers.js';
 
-function world(opts: { untrustedTurn?: boolean } = {}) {
+const publicDnsLookup: DnsLookupFn = async () => [{ address: '93.184.216.34', family: 4 }];
+
+function world(opts: { untrustedTurn?: boolean; dnsLookupFn?: DnsLookupFn } = {}) {
   const mcp = fakeMcp();
   const s = bootServer({ mcpFetch: mcp.fetch });
   s.db
@@ -55,6 +58,7 @@ function world(opts: { untrustedTurn?: boolean } = {}) {
       fetch: mcp.fetch,
       oauthFetch: mcp.fetch,
       oauthState: newMcpOAuthState(),
+      dnsLookupFn: opts.dnsLookupFn ?? publicDnsLookup,
     },
     reposDir: s.reposDir,
     hub: s.hub,
@@ -359,6 +363,47 @@ describe('executeConnectorToolCall validation', () => {
       () => executeConnectorToolCall(deps, ctx, 'connector_gmail__PING', { cfg: { toString: 1 } }),
       400,
       /unexpected toString/,
+    );
+    expect(mcp.calls).toHaveLength(0);
+    s.dispose();
+  });
+
+  test('refuses a connector whose host resolves to a private address before dispatching', async () => {
+    const { s, mcp, deps, ctx } = world({
+      dnsLookupFn: async () => [{ address: '10.0.0.5', family: 4 }],
+    });
+    insertConnector(s);
+    await expectHttpError(
+      () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', {}),
+      403,
+      /private address/,
+    );
+    expect(mcp.calls).toHaveLength(0);
+    s.dispose();
+  });
+
+  test('validates $ref/$defs input schemas instead of ignoring the reference', async () => {
+    const { s, mcp, deps, ctx } = world();
+    insertConnector(s, {
+      toolsJson: [
+        {
+          name: 'GMAIL_FETCH',
+          description: 'read mail',
+          inputSchema: {
+            type: 'object',
+            required: ['q'],
+            properties: { q: { $ref: '#/$defs/query' } },
+            additionalProperties: false,
+            $defs: { query: { type: 'string' } },
+          },
+          annotations: { readOnlyHint: true },
+        },
+      ],
+    });
+    await expectHttpError(
+      () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', { q: 42 }),
+      400,
+      /expected string/,
     );
     expect(mcp.calls).toHaveLength(0);
     s.dispose();

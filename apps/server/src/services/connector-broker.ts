@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto';
-import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
-import { isIP } from 'node:net';
 import {
   type ActionEntry,
   AGENT_MAIL_APPROVAL_NOTE,
@@ -17,7 +15,7 @@ import {
   sanitizeToolParameters,
   type UserRecord,
 } from '@cairn/shared';
-import { isPrivateAddress } from '@cairn/shared/private-address';
+import { type OutputUnit, type Schema, Validator } from '@cfworker/json-schema';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { actionJournal, mcpConnector } from '../db/schema.js';
@@ -26,6 +24,12 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
 import { announceQuestion } from './chief-questions.js';
+import {
+  assertBrokerUrlSafe,
+  type BrokerUrlSafetyOptions,
+  type DnsLookupFn,
+  OFFICIAL_SAAS_MCP_HOSTS,
+} from './connector-url-safety.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
@@ -37,6 +41,13 @@ import {
 import type { VapidKeys } from './push.js';
 import { openGrantedSecretValue } from './secrets.js';
 import { localeOfTeam } from './user-locale.js';
+
+export {
+  assertBrokerUrlSafe,
+  type BrokerUrlSafetyOptions,
+  type DnsLookupFn,
+  OFFICIAL_SAAS_MCP_HOSTS,
+};
 
 export interface ConnectorBrokerDeps {
   db: Db;
@@ -130,115 +141,32 @@ function journalRow(
     .run();
 }
 
-const JSON_SCHEMA_TYPES = ['string', 'number', 'integer', 'boolean', 'object', 'array', 'null'];
-
-function valueMatchesType(value: unknown, type: string): boolean {
-  switch (type) {
-    case 'string':
-      return typeof value === 'string';
-    case 'number':
-      return typeof value === 'number';
-    case 'integer':
-      return typeof value === 'number' && Number.isInteger(value);
-    case 'boolean':
-      return typeof value === 'boolean';
-    case 'object':
-      return typeof value === 'object' && value !== null && !Array.isArray(value);
-    case 'array':
-      return Array.isArray(value);
-    case 'null':
-      return value === null;
-    default:
-      return true;
+function mappedValidationError(unit: OutputUnit): string | null {
+  if (unit.keyword === 'required') {
+    const property = /"([^"]+)"/.exec(unit.error)?.[1];
+    return property === undefined ? null : `missing ${property}`;
   }
-}
-
-function validateAgainstSchema(schema: unknown, value: unknown, path: string): string | null {
-  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) return null;
-  const spec = schema as Record<string, unknown>;
-  if (Object.hasOwn(spec, 'const') && value !== spec.const)
-    return `${path}: must equal constant value`;
-  const types = spec.type;
-  if (typeof types === 'string' && JSON_SCHEMA_TYPES.includes(types)) {
-    if (!valueMatchesType(value, types)) return `${path}: expected ${types}`;
-  } else if (Array.isArray(types)) {
-    const list = types.filter((t): t is string => typeof t === 'string');
-    if (list.length > 0 && !list.some((t) => valueMatchesType(value, t)))
-      return `${path}: expected ${list.join('|')}`;
+  if (unit.keyword === 'type') {
+    const expected = /Expected "([^"]+)"/.exec(unit.error)?.[1];
+    return expected === undefined ? null : `expected ${expected}`;
   }
-  if (Array.isArray(spec.enum) && !spec.enum.some((item) => item === value))
-    return `${path}: not an allowed value`;
-  if (typeof value === 'string') {
-    if (typeof spec.minLength === 'number' && value.length < spec.minLength)
-      return `${path}: length must be >= ${spec.minLength}`;
-    if (typeof spec.maxLength === 'number' && value.length > spec.maxLength)
-      return `${path}: length must be <= ${spec.maxLength}`;
-    if (typeof spec.pattern === 'string') {
-      const re = new RegExp(spec.pattern);
-      if (!re.test(value)) return `${path}: does not match pattern ${spec.pattern}`;
-    }
-  }
-  if (typeof value === 'number') {
-    if (typeof spec.minimum === 'number' && value < spec.minimum)
-      return `${path}: must be >= ${spec.minimum}`;
-    if (typeof spec.maximum === 'number' && value > spec.maximum)
-      return `${path}: must be <= ${spec.maximum}`;
-    if (typeof spec.exclusiveMinimum === 'number' && value <= spec.exclusiveMinimum)
-      return `${path}: must be > ${spec.exclusiveMinimum}`;
-    if (typeof spec.exclusiveMaximum === 'number' && value >= spec.exclusiveMaximum)
-      return `${path}: must be < ${spec.exclusiveMaximum}`;
-  }
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    const record = value as Record<string, unknown>;
-    const required = Array.isArray(spec.required)
-      ? spec.required.filter((k): k is string => typeof k === 'string')
-      : [];
-    for (const key of required) {
-      if (!Object.hasOwn(record, key)) return `${path}: missing ${key}`;
-    }
-    const properties =
-      typeof spec.properties === 'object' && spec.properties !== null
-        ? (spec.properties as Record<string, unknown>)
-        : {};
-    for (const [key, item] of Object.entries(record)) {
-      const sub = Object.hasOwn(properties, key) ? properties[key] : undefined;
-      if (sub === undefined) {
-        if (spec.additionalProperties === false) return `${path}: unexpected ${key}`;
-        continue;
-      }
-      const failure = validateAgainstSchema(sub, item, `${path}.${key}`);
-      if (failure !== null) return failure;
-    }
-  }
-  if (Array.isArray(value)) {
-    if (typeof spec.minItems === 'number' && value.length < spec.minItems)
-      return `${path}: must have at least ${spec.minItems} items`;
-    if (typeof spec.maxItems === 'number' && value.length > spec.maxItems)
-      return `${path}: must have at most ${spec.maxItems} items`;
-    if (spec.items !== undefined) {
-      for (const [index, item] of value.entries()) {
-        const failure = validateAgainstSchema(spec.items, item, `${path}[${index}]`);
-        if (failure !== null) return failure;
-      }
-    }
-  }
-  if (Array.isArray(spec.allOf)) {
-    for (const branch of spec.allOf) {
-      const failure = validateAgainstSchema(branch, value, path);
-      if (failure !== null) return failure;
-    }
-  }
-  if (Array.isArray(spec.anyOf) && spec.anyOf.length > 0) {
-    const ok = spec.anyOf.some((branch) => validateAgainstSchema(branch, value, path) === null);
-    if (!ok) return `${path}: does not match anyOf`;
-  }
-  if (Array.isArray(spec.oneOf) && spec.oneOf.length > 0) {
-    const matches = spec.oneOf.filter(
-      (branch) => validateAgainstSchema(branch, value, path) === null,
-    ).length;
-    if (matches !== 1) return `${path}: must match exactly one of oneOf`;
+  if (unit.keyword === 'additionalProperties') {
+    const property = /Property "([^"]+)"/.exec(unit.error)?.[1];
+    return property === undefined ? null : `unexpected ${property}`;
   }
   return null;
+}
+
+function validateConnectorArgs(schema: unknown, params: unknown): string | null {
+  const target: Schema =
+    schema === undefined || schema === null ? { type: 'object' } : (schema as Schema);
+  const result = new Validator(target, '2020-12', true).validate(params);
+  if (result.valid) return null;
+  for (const unit of result.errors) {
+    const message = mappedValidationError(unit);
+    if (message !== null) return message;
+  }
+  return result.errors[0]?.error ?? 'invalid arguments';
 }
 
 function gateOutboundAction(
@@ -307,11 +235,6 @@ async function invokeBrokeredConnectorTool(
   replay?: { teamId: string; slug: string },
 ): Promise<string> {
   if (endpoint === null) throw new HttpError(409, 'connector is not deliverable');
-  const parsedUrl = new URL(endpoint.url);
-  const host = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (isBlockedHostname(host) && host !== 'localhost' && host !== '127.0.0.1' && host !== '::1') {
-    throw new HttpError(403, `blocked private or metadata host: ${host}`);
-  }
   const secrets = extractEndpointSecrets(endpoint.headers);
   try {
     const output = await callConnectorTool(deps.mcp, endpoint, toolName, params, signal, replay);
@@ -378,7 +301,7 @@ export async function executeConnectorToolCall(
     journalRow(deps, ctx, actionId, parsed.slug, params, 'error');
     throw new HttpError(400, `connector ${parsed.slug} has no tool ${parsed.tool}`);
   }
-  const failure = validateAgainstSchema(tool.inputSchema ?? { type: 'object' }, params, 'args');
+  const failure = validateConnectorArgs(tool.inputSchema, params);
   if (failure !== null) {
     journalRow(deps, ctx, actionId, parsed.slug, params, 'error');
     throw new HttpError(400, `invalid args for ${parsed.tool}: ${failure}`);
@@ -427,107 +350,6 @@ export const OFFICIAL_SAAS_MCP_ENDPOINTS = {
   stripe: 'https://mcp.stripe.com',
   github: 'https://api.githubcopilot.com/mcp/',
 } as const;
-
-export const OFFICIAL_SAAS_MCP_HOSTS = [
-  'mcp.linear.app',
-  'mcp.stripe.com',
-  'api.githubcopilot.com',
-] as const;
-
-export type DnsLookupFn = (
-  hostname: string,
-  options: { all: true },
-) => Promise<readonly LookupAddress[]>;
-
-const defaultDnsLookup: DnsLookupFn = (hostname, options) =>
-  new Promise((resolve, reject) => {
-    dnsLookup(hostname, options, (err, addresses) => {
-      if (err) reject(err);
-      else resolve(addresses);
-    });
-  });
-
-const BLOCKED_HOSTNAMES = new Set([
-  'localhost',
-  'ip6-localhost',
-  'ip6-loopback',
-  'metadata.google.internal',
-  'metadata.goog',
-]);
-
-function isBlockedHostname(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (BLOCKED_HOSTNAMES.has(lower)) return true;
-  if (lower.endsWith('.localhost') || lower.endsWith('.local') || lower.endsWith('.internal')) {
-    return true;
-  }
-  if (isIP(lower) !== 0 && isPrivateAddress(lower)) return true;
-  return false;
-}
-
-export interface BrokerUrlSafetyOptions {
-  /** Allowed HTTPS hostnames. Defaults to OFFICIAL_SAAS_MCP_HOSTS when omitted. */
-  allowedHosts?: readonly string[];
-  /** Only honored when a test-injected fetchImpl is supplied. */
-  allowPrivateForTest?: boolean;
-  hasTestFetch?: boolean;
-  dnsLookupFn?: DnsLookupFn;
-}
-
-/**
- * Validates that an outbound broker URL is safe (HTTPS, no embedded credentials,
- * not a loopback/private/link-local/metadata address, and in the host allowlist).
- */
-export async function assertBrokerUrlSafe(
-  rawUrl: string,
-  opts: BrokerUrlSafetyOptions = {},
-): Promise<URL> {
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    throw new HttpError(400, 'invalid connector url');
-  }
-  if (url.username !== '' || url.password !== '') {
-    throw new HttpError(400, 'connector url must not contain embedded credentials');
-  }
-  if (url.hash !== '') {
-    throw new HttpError(400, 'connector url must not contain a fragment');
-  }
-  const allowPrivate = opts.allowPrivateForTest === true && opts.hasTestFetch === true;
-  if (!allowPrivate && url.protocol !== 'https:') {
-    throw new HttpError(400, 'connector url must use https');
-  }
-  if (allowPrivate && url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new HttpError(400, 'connector url must use http or https');
-  }
-
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (!allowPrivate) {
-    if (isBlockedHostname(host)) {
-      throw new HttpError(403, `blocked private or metadata host: ${host}`);
-    }
-    const lookup = opts.dnsLookupFn ?? defaultDnsLookup;
-    let addresses: readonly LookupAddress[];
-    try {
-      addresses = await lookup(host, { all: true });
-    } catch {
-      throw new HttpError(502, `failed to resolve host: ${host}`);
-    }
-    if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) {
-      throw new HttpError(403, `host resolves to a blocked private address: ${host}`);
-    }
-  }
-
-  const allowlist = opts.allowedHosts ?? OFFICIAL_SAAS_MCP_HOSTS;
-  if (allowlist.length > 0) {
-    const normalizedAllow = new Set(allowlist.map((h) => h.toLowerCase()));
-    if (!normalizedAllow.has(host)) {
-      throw new HttpError(403, `host ${host} is not in the connector allowlist`);
-    }
-  }
-  return url;
-}
 
 export type BrokerSecretSource =
   | { kind: 'sealed'; box: SecretBox; cipher: string }

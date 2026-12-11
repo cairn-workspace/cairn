@@ -69,6 +69,7 @@ import type { FetchLike } from '../lib/github.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import { readComposioKey } from './composio.js';
+import { createBrokerFetch, type DnsLookupFn } from './connector-url-safety.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
 import {
@@ -206,6 +207,16 @@ export interface McpConnectorDeps {
   githubFetch?: FetchLike | undefined;
   oauthClient?: OAuthClientConfig | null | undefined;
   checkTimeoutMs?: number;
+  dnsLookupFn?: DnsLookupFn;
+}
+
+/** Every connector HTTP request passes this guard before it leaves the server. */
+function brokerConnectorFetch(deps: McpConnectorDeps): typeof fetch {
+  return createBrokerFetch({
+    fetchImpl: deps.fetch,
+    allowLoopback: true,
+    ...(deps.dnsLookupFn !== undefined ? { dnsLookupFn: deps.dnsLookupFn } : {}),
+  });
 }
 
 export function githubAppOfDeps(deps: Pick<McpConnectorDeps, 'githubApp'>): GithubAppRegistration {
@@ -555,12 +566,12 @@ async function probeMcpServer(
   const timeout = deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
   const deadline = AbortSignal.timeout(timeout);
   const client = new Client({ name: BRAND.cliCommandName, version: '0.1.0' });
+  const brokerFetch = brokerConnectorFetch(deps);
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { headers },
     fetch: (input, init) =>
-      deps.fetch(input, {
+      brokerFetch(input, {
         ...init,
-        redirect: 'manual',
         signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline,
       }),
   });
@@ -1243,12 +1254,12 @@ async function callConnectorToolOnce(
   const timeout = deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
   const deadline = signal ?? AbortSignal.timeout(timeout);
   const client = new Client({ name: BRAND.cliCommandName, version: '0.1.0' });
+  const brokerFetch = brokerConnectorFetch(deps);
   const transport = new StreamableHTTPClientTransport(new URL(endpoint.url), {
     requestInit: { headers: endpoint.headers },
     fetch: (input, init) =>
-      deps.fetch(input, {
+      brokerFetch(input, {
         ...init,
-        redirect: 'manual',
         signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline,
       }),
   });
@@ -1316,6 +1327,7 @@ export interface McpConnectorHostDeps {
   mcpOAuthState?: McpOAuthState;
   githubFetch?: FetchLike | undefined;
   oauthClient?: OAuthClientConfig | null | undefined;
+  dnsLookupFn?: DnsLookupFn;
 }
 
 export function mcpConnectorDepsOf(deps: McpConnectorHostDeps): McpConnectorDeps {
@@ -1328,6 +1340,7 @@ export function mcpConnectorDepsOf(deps: McpConnectorHostDeps): McpConnectorDeps
     oauthState: deps.mcpOAuthState ?? newMcpOAuthState(),
     ...(deps.githubFetch !== undefined ? { githubFetch: deps.githubFetch } : {}),
     ...(deps.oauthClient !== undefined ? { oauthClient: deps.oauthClient } : {}),
+    ...(deps.dnsLookupFn !== undefined ? { dnsLookupFn: deps.dnsLookupFn } : {}),
   };
 }
 
