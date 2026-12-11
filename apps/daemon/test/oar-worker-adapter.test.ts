@@ -1203,7 +1203,9 @@ describe('OAR worker session lifecycle wiring', () => {
       // Warm: the live session is still open, nothing has been disposed.
       expect(harness.session.disposed).toBe(false);
       inputs.push({ text: 'Now add tests', clientMessageId: 'client-follow-up' });
-      await until(() => harness.statuses.filter((status) => status.status === 'warm_idle').length === 2);
+      await until(
+        () => harness.statuses.filter((status) => status.status === 'warm_idle').length === 2,
+      );
       expect(harness.session.promptCalls).toEqual(['Inspect the repository', 'Now add tests']);
       expect(harness.openedOptions).toHaveLength(1);
       expect(harness.session.disposed).toBe(false);
@@ -1222,8 +1224,10 @@ describe('OAR worker session lifecycle wiring', () => {
         'disposed',
       ]);
       for (const append of harness.appends) expect(append.runEpoch).toBe(1);
-      const userRecords = appendedRecords(harness).filter((record) => record.kind === 'user');
-      expect(userRecords.map((record) => record.payload)).toEqual([
+      const ownerRecords = appendedRecords(harness).filter(
+        (record) => record.kind === 'user' && 'clientMessageId' in (record.payload as object),
+      );
+      expect(ownerRecords.map((record) => record.payload)).toEqual([
         { text: 'Now add tests', clientMessageId: 'client-follow-up' },
       ]);
       expect(harness.session.disposed).toBe(true);

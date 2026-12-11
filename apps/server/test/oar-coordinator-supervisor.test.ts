@@ -63,8 +63,8 @@ import {
 } from '../src/services/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from '../src/services/oar-worker-dispatch.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
+import { sweepOfflineRunners } from '../src/services/runner-offline.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { createSchedule } from '../src/services/schedules.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
