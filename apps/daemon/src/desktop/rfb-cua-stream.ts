@@ -6,6 +6,10 @@ const RFB_BANNER = Buffer.from('RFB 003.008\n', 'ascii');
 const ENCODING_RAW = 0;
 const ENCODING_ZLIB = 6;
 const ENCODING_TIGHT_PNG = -260;
+const MAX_TIGHT_PNG_BYTES = 0x3fffff;
+const MAX_PNG_DIMENSION = 16_384;
+const MAX_PNG_PIXELS = 33_554_432;
+const MAX_INBOUND_BYTES = 1_048_576;
 
 export interface DesktopCaptureFrame {
   readonly width: number;
@@ -51,6 +55,9 @@ const DEFAULT_PIXEL_FORMAT: RfbPixelFormat = {
 };
 
 function compactLength(length: number): number[] {
+  if (length < 0 || length > MAX_TIGHT_PNG_BYTES) {
+    throw new Error(`TightPNG payload out of range (${length} bytes)`);
+  }
   if (length < 0x80) return [length];
   if (length < 0x4000) return [(length & 0x7f) | 0x80, length >> 7];
   return [(length & 0x7f) | 0x80, ((length >> 7) & 0x7f) | 0x80, length >> 14];
@@ -80,6 +87,7 @@ export function decodePngRgba(png: Buffer): { width: number; height: number; rgb
   let height = 0;
   let bitDepth = 0;
   let colorType = 0;
+  let interlaceMethod = -1;
   const idatParts: Buffer[] = [];
   while (offset + 8 <= png.length) {
     const len = png.readUInt32BE(offset);
@@ -89,10 +97,14 @@ export function decodePngRgba(png: Buffer): { width: number; height: number; rgb
     if (dataEnd + 4 > png.length) break;
     const chunk = png.subarray(dataStart, dataEnd);
     if (type === 'IHDR') {
+      if (chunk.length < 13) {
+        throw new Error('truncated PNG IHDR');
+      }
       width = chunk.readUInt32BE(0);
       height = chunk.readUInt32BE(4);
       bitDepth = chunk.readUInt8(8);
       colorType = chunk.readUInt8(9);
+      interlaceMethod = chunk.readUInt8(12);
     } else if (type === 'IDAT') {
       idatParts.push(chunk);
     } else if (type === 'IEND') {
@@ -100,21 +112,34 @@ export function decodePngRgba(png: Buffer): { width: number; height: number; rgb
     }
     offset = dataEnd + 4;
   }
-  if (width <= 0 || height <= 0 || bitDepth !== 8 || (colorType !== 6 && colorType !== 2)) {
+  if (
+    width <= 0 ||
+    height <= 0 ||
+    width > MAX_PNG_DIMENSION ||
+    height > MAX_PNG_DIMENSION ||
+    width * height > MAX_PNG_PIXELS ||
+    bitDepth !== 8 ||
+    (colorType !== 6 && colorType !== 2) ||
+    interlaceMethod !== 0
+  ) {
     throw new Error(
-      `unsupported PNG format (${width}x${height}, depth=${bitDepth}, type=${colorType})`,
+      `unsupported PNG format (${width}x${height}, depth=${bitDepth}, type=${colorType}, interlace=${interlaceMethod})`,
     );
   }
   const bpp = colorType === 6 ? 4 : 3;
   const stride = width * bpp;
-  const raw = inflateSync(Buffer.concat(idatParts));
-  if (raw.length < height * (1 + stride)) {
+  const expectedRawBytes = height * (1 + stride);
+  const raw = inflateSync(Buffer.concat(idatParts), { maxOutputLength: expectedRawBytes });
+  if (raw.length < expectedRawBytes) {
     throw new Error('truncated PNG scanlines');
   }
 
   const unfiltered = Buffer.alloc(height * stride);
   for (let y = 0; y < height; y += 1) {
     const filter = raw[y * (1 + stride)] ?? 0;
+    if (filter > 4) {
+      throw new Error(`unsupported PNG filter (${filter})`);
+    }
     const srcOff = y * (1 + stride) + 1;
     const dstOff = y * stride;
     const prevOff = (y - 1) * stride;
@@ -254,10 +279,13 @@ export async function connectCuaRfbStream(
         callback();
         return;
       }
-      inbound = Buffer.concat([
-        inbound,
-        Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'binary'),
-      ]);
+      const incoming = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'binary');
+      if (inbound.length + incoming.length > MAX_INBOUND_BYTES) {
+        close();
+        callback();
+        return;
+      }
+      inbound = Buffer.concat([inbound, incoming]);
       try {
         pumpInbound();
         callback();
@@ -269,7 +297,7 @@ export async function connectCuaRfbStream(
 
   const sendFrame = (png: Buffer) => {
     if (phase !== 'established' || stream.destroyed) return;
-    if (encodings.includes(ENCODING_TIGHT_PNG)) {
+    if (encodings.includes(ENCODING_TIGHT_PNG) && png.length <= MAX_TIGHT_PNG_BYTES) {
       stream.push(buildFramebufferUpdate(fbWidth, fbHeight, ENCODING_TIGHT_PNG, tightPngBody(png)));
       return;
     }
@@ -292,31 +320,47 @@ export async function connectCuaRfbStream(
     stream.push(buildFramebufferUpdate(decoded.width, decoded.height, ENCODING_RAW, rawPixels));
   };
 
+  const deliverFrame = (frame: DesktopCaptureFrame) => {
+    if (phase !== 'established' || stream.destroyed) return;
+    fbWidth = frame.width;
+    fbHeight = frame.height;
+    screenWidth = frame.screenWidth ?? frame.width;
+    screenHeight = frame.screenHeight ?? frame.height;
+    sendFrame(frame.png);
+    updatePending = false;
+  };
+
+  const scheduleRetry = () => {
+    if (!updatePending || phase !== 'established' || captureInFlight || stream.destroyed) return;
+    if (pollTimer !== undefined) return;
+    fulfillUpdate();
+  };
+
   const fulfillUpdate = () => {
     if (!updatePending || phase !== 'established' || captureInFlight || stream.destroyed) return;
     if (latestPng !== null) {
       const png = latestPng;
       latestPng = null;
-      updatePending = false;
-      sendFrame(png);
+      try {
+        sendFrame(png);
+        updatePending = false;
+      } catch {
+        scheduleRetry();
+      }
       return;
     }
     captureInFlight = true;
     pollTimer = setTimeout(() => {
+      pollTimer = undefined;
       void options
         .captureFrame()
         .then((frame) => {
           captureInFlight = false;
-          if (phase !== 'established' || stream.destroyed) return;
-          fbWidth = frame.width;
-          fbHeight = frame.height;
-          screenWidth = frame.screenWidth ?? frame.width;
-          screenHeight = frame.screenHeight ?? frame.height;
-          updatePending = false;
-          sendFrame(frame.png);
+          deliverFrame(frame);
         })
         .catch(() => {
           captureInFlight = false;
+          scheduleRetry();
         });
     }, minInterval);
     pollTimer.unref?.();
@@ -399,8 +443,13 @@ export async function connectCuaRfbStream(
       if (msgType === 0) {
         // SetPixelFormat (20 bytes)
         if (inbound.length < 20) return;
+        const bitsPerPixel = inbound.readUInt8(4);
+        if (bitsPerPixel !== 8 && bitsPerPixel !== 16 && bitsPerPixel !== 32) {
+          close();
+          return;
+        }
         pixelFormat = {
-          bitsPerPixel: inbound.readUInt8(4),
+          bitsPerPixel,
           depth: inbound.readUInt8(5),
           bigEndian: inbound.readUInt8(6) !== 0,
           trueColor: inbound.readUInt8(7) !== 0,
@@ -441,15 +490,11 @@ export async function connectCuaRfbStream(
             .captureFrame()
             .then((frame) => {
               captureInFlight = false;
-              fbWidth = frame.width;
-              fbHeight = frame.height;
-              screenWidth = frame.screenWidth ?? frame.width;
-              screenHeight = frame.screenHeight ?? frame.height;
-              updatePending = false;
-              sendFrame(frame.png);
+              deliverFrame(frame);
             })
             .catch(() => {
               captureInFlight = false;
+              scheduleRetry();
             });
         } else {
           updatePending = true;
@@ -480,6 +525,10 @@ export async function connectCuaRfbStream(
         // ClientCutText (8 + length)
         if (inbound.length < 8) return;
         const len = inbound.readUInt32BE(4);
+        if (len > MAX_INBOUND_BYTES) {
+          close();
+          return;
+        }
         if (inbound.length < 8 + len) return;
         inbound = inbound.subarray(8 + len);
         continue;
@@ -493,6 +542,7 @@ export async function connectCuaRfbStream(
   const close = () => {
     if (phase === 'closed') return;
     phase = 'closed';
+    options.signal.removeEventListener('abort', close);
     if (pollTimer !== undefined) {
       clearTimeout(pollTimer);
       pollTimer = undefined;
