@@ -211,11 +211,29 @@ const STRIPPED_WORKER_ENV_NAMES = new Set([
   'OPENAI_API_KEY',
   'GEMINI_API_KEY',
   'GOOGLE_APPLICATION_CREDENTIALS',
+  'PWD',
+  'OLDPWD',
+  'INIT_CWD',
+  'PNPM_SCRIPT_SRC_DIR',
+  'npm_config_local_prefix',
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_PREFIX',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
 ]);
 
 function isStrippedHostEnvKey(key: string): boolean {
   if (PRESERVED_WORKER_ENV_NAMES.has(key)) return false;
-  return key.startsWith('CAIRN_') || key.startsWith('OTEL_') || STRIPPED_WORKER_ENV_NAMES.has(key);
+  return (
+    key.startsWith('CAIRN_') ||
+    key.startsWith('OTEL_') ||
+    key.startsWith('npm_package_') ||
+    key.startsWith('npm_lifecycle_') ||
+    STRIPPED_WORKER_ENV_NAMES.has(key)
+  );
 }
 
 /**

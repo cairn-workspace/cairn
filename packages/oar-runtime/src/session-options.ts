@@ -30,6 +30,8 @@ export function oarWorkerSessionOptions(
   mcpServers: SessionOptions['mcpServers'] | undefined,
 ): SessionOptions {
   const env = {
+    OLDPWD: null,
+    PWD: null,
     ...(input.runtime === 'claude' ? { ENABLE_TOOL_SEARCH: CLAUDE_TOOL_SEARCH_MODE } : {}),
     ...sanitizeWorkerEnvironment(process.env, input.env),
   };
