@@ -244,6 +244,9 @@ export async function createProject(
           repoKind: kind ?? null,
           githubRepo,
           localPath,
+          ...(input.landingMode !== undefined
+            ? { autonomy: { landingMode: input.landingMode } }
+            : {}),
         })
         .returning()
         .get();
@@ -399,13 +402,14 @@ export async function updateProject(
     body.repoKind !== undefined ||
     body.githubRepo !== undefined ||
     body.baseBranch !== undefined ||
+    body.landingMode !== undefined ||
     body.icon !== undefined ||
     body.color !== undefined ||
     body.modelOverrides !== undefined;
   if (!carriesKey) {
     throw new HttpError(
       400,
-      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/maxConcurrent/repoKind/githubRepo/baseBranch/icon/color/modelOverrides)',
+      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/maxConcurrent/repoKind/githubRepo/baseBranch/landingMode/icon/color/modelOverrides)',
     );
   }
 
@@ -503,6 +507,10 @@ export async function updateProject(
           : body.instructions,
     maxConcurrent: body.maxConcurrent !== undefined ? body.maxConcurrent : row.maxConcurrent,
     baseBranch: body.baseBranch !== undefined ? body.baseBranch : row.baseBranch,
+    autonomy:
+      body.landingMode !== undefined
+        ? { ...(row.autonomy ?? {}), landingMode: body.landingMode }
+        : row.autonomy,
     icon: body.icon !== undefined ? body.icon : row.icon,
     color: body.color !== undefined ? body.color : row.color,
     modelOverrides:

@@ -4,11 +4,13 @@ import {
   type GitReceipt,
   gitReceiptSchema,
   localCommitIdentity,
+  type ProjectLandingMode,
   type StreamAppendRequest,
   type StreamRecordInput,
 } from '@cairn/shared';
 import { machineGitEnv } from '@cairn/shared/git';
-import { gitFailureMessage, gitPrim, runGit } from './git.js';
+import { gitFailureMessage, gitPrim, runGit, runGitOk } from './git.js';
+import { landLocalMerge } from './local-merge.js';
 import { MachineApiError } from './machine-client.js';
 import type { WorkspaceManager } from './workspace.js';
 
@@ -89,10 +91,25 @@ function receiptOf(input: {
   });
 }
 
+async function isProtectedBranch(localPath: string, branch: string): Promise<boolean> {
+  const configured = await runGit(['config', '--bool', '--get', `branch.${branch}.protected`], {
+    cwd: localPath,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  if (configured.code === 0 && configured.stdout.trim() === 'true') return true;
+  const denyCurrent = await runGit(['config', '--get', 'receive.denyCurrentBranch'], {
+    cwd: localPath,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  return denyCurrent.code === 0 && denyCurrent.stdout.trim().toLowerCase() === 'refuse';
+}
+
 async function buildWorkspaceGitReceipt(input: {
   cwd: string;
   branch: string;
   baseBranch: string;
+  localPath?: string | undefined;
+  landingMode?: ProjectLandingMode | undefined;
   sessionId: string;
   prompt: string;
   commitIdentity: CommitIdentity | undefined;
@@ -166,6 +183,66 @@ async function buildWorkspaceGitReceipt(input: {
     });
   }
   // Pushed, but a failed auto-commit means leftovers stayed behind: say so in the reason.
+  if (
+    commitError === null &&
+    input.landingMode === 'main' &&
+    input.localPath !== undefined &&
+    headSha !== null
+  ) {
+    let fallbackReason: string | null = null;
+    try {
+      if (await isProtectedBranch(input.localPath, input.baseBranch)) {
+        fallbackReason = `protected branch ${input.baseBranch}`;
+      } else {
+        const judgedBase = await runGitOk(
+          ['rev-parse', `refs/remotes/origin/${input.baseBranch}`],
+          {
+            cwd: input.cwd,
+            timeoutMs: META_TIMEOUT_MS,
+          },
+        );
+        const merged = await landLocalMerge(input.localPath, {
+          buildId: input.sessionId,
+          workBranch: input.branch,
+          defaultBranch: input.baseBranch,
+          judgedBase,
+          judgedHead: headSha,
+          message: firstPromptLine(input.prompt, input.sessionId),
+          identity,
+        });
+        if (merged.outcome === 'merged') {
+          const mergedNotes = [note, `merged into ${input.baseBranch}`].filter(
+            (part): part is string => part !== null,
+          );
+          return receiptOf({
+            branch: input.baseBranch,
+            headSha: merged.commit,
+            ahead,
+            files,
+            pushed: true,
+            reason: null,
+            detail: mergedNotes.join('; '),
+          });
+        }
+        fallbackReason = merged.reason;
+      }
+    } catch (error) {
+      fallbackReason = errorDetail(error);
+    }
+    const fallbackNotes = [
+      note,
+      `fell back to branch ${input.branch}: ${fallbackReason ?? 'could not merge into main'}`,
+    ].filter((part): part is string => part !== null);
+    return receiptOf({
+      branch: input.branch,
+      headSha,
+      ahead,
+      files,
+      pushed: true,
+      reason: null,
+      detail: fallbackNotes.join('; '),
+    });
+  }
   return receiptOf({
     branch: input.branch,
     headSha,
@@ -182,6 +259,8 @@ export async function workspaceGitReceipt(input: {
   cwd: string;
   branch: string;
   baseBranch: string;
+  localPath?: string | undefined;
+  landingMode?: ProjectLandingMode | undefined;
   sessionId: string;
   prompt: string;
   commitIdentity: CommitIdentity | undefined;

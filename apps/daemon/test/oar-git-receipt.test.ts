@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
@@ -109,6 +109,116 @@ describe('workspaceGitReceipt', () => {
     expect(receipt.files).toHaveLength(10_000);
     expect(receipt.omittedFiles).toBe(3);
     expect(receipt.headSha).toMatch(/^[0-9a-f]{40}/);
+  });
+
+  test('landingMode=main merges cleanly into main when the owner repo is clean', async () => {
+    const cleanRepo = join(root, 'clean-owner');
+    mkdirSync(cleanRepo, { recursive: true });
+    await runGit(['init', '-b', 'main'], { cwd: cleanRepo });
+    writeFileSync(join(cleanRepo, 'README.md'), '# clean\n');
+    await runGit(['add', '-A'], { cwd: cleanRepo });
+    await runGit(['commit', '-m', 'init'], { cwd: cleanRepo, env: commitEnv(IDENTITY) });
+
+    const prepared = await manager.prepare({
+      projectId: 'proj-main-merge',
+      conversationId: SESSION,
+      cloneUrl: cleanRepo,
+      repoKind: 'local',
+      workspacesRoot: join(root, 'workspaces-clean'),
+      credentials: null,
+      baseBranch: 'main',
+      branch: BRANCH,
+    });
+    writeFileSync(join(prepared.cwd, 'merged.txt'), 'hello main\n');
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(prepared.cwd, manager),
+      localPath: cleanRepo,
+      landingMode: 'main',
+    } as Parameters<typeof workspaceGitReceipt>[0]);
+
+    expect(receipt).toMatchObject({ branch: 'main', pushed: true, reason: null });
+    expect(readFileSync(join(cleanRepo, 'merged.txt'), 'utf8')).toBe('hello main\n');
+  });
+
+  test('landingMode=main falls back to new branch with stated reason on uncommitted changes', async () => {
+    const cwd = await prepareWorktree();
+    writeFileSync(join(cwd, 'feature.txt'), 'new work\n');
+    // ownerRepo already has untracked .env and node_modules/pkg.js -> dirty worktree
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      localPath: ownerRepo,
+      landingMode: 'main',
+    } as Parameters<typeof workspaceGitReceipt>[0]);
+
+    expect(receipt).toMatchObject({ branch: BRANCH, pushed: true, reason: null });
+    expect(receipt.detail).toMatch(/fell back|dirty|uncommitted/i);
+  });
+
+  test('landingMode=main falls back to new branch with stated reason on merge conflict', async () => {
+    const cleanRepo = join(root, 'conflict-owner');
+    mkdirSync(cleanRepo, { recursive: true });
+    await runGit(['init', '-b', 'main'], { cwd: cleanRepo });
+    writeFileSync(join(cleanRepo, 'shared.txt'), 'base\n');
+    await runGit(['add', '-A'], { cwd: cleanRepo });
+    await runGit(['commit', '-m', 'init'], { cwd: cleanRepo, env: commitEnv(IDENTITY) });
+
+    const prepared = await manager.prepare({
+      projectId: 'proj-conflict',
+      conversationId: SESSION,
+      cloneUrl: cleanRepo,
+      repoKind: 'local',
+      workspacesRoot: join(root, 'workspaces-conflict'),
+      credentials: null,
+      baseBranch: 'main',
+      branch: BRANCH,
+    });
+    writeFileSync(join(prepared.cwd, 'shared.txt'), 'worker-side\n');
+
+    // Advance main with a conflicting edit before landing.
+    writeFileSync(join(cleanRepo, 'shared.txt'), 'owner-side\n');
+    await runGit(['add', 'shared.txt'], { cwd: cleanRepo });
+    await runGit(['commit', '-m', 'owner edit'], { cwd: cleanRepo, env: commitEnv(IDENTITY) });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(prepared.cwd, manager),
+      localPath: cleanRepo,
+      landingMode: 'main',
+    } as Parameters<typeof workspaceGitReceipt>[0]);
+
+    expect(receipt).toMatchObject({ branch: BRANCH, pushed: true, reason: null });
+    expect(receipt.detail).toMatch(/fell back|冲突|conflict/i);
+  });
+
+  test('landingMode=main falls back to new branch with stated reason on protected main', async () => {
+    const cleanRepo = join(root, 'protected-owner');
+    mkdirSync(cleanRepo, { recursive: true });
+    await runGit(['init', '-b', 'main'], { cwd: cleanRepo });
+    writeFileSync(join(cleanRepo, 'README.md'), '# protected\n');
+    await runGit(['add', '-A'], { cwd: cleanRepo });
+    await runGit(['commit', '-m', 'init'], { cwd: cleanRepo, env: commitEnv(IDENTITY) });
+    await runGit(['config', 'branch.main.protected', 'true'], { cwd: cleanRepo });
+
+    const prepared = await manager.prepare({
+      projectId: 'proj-protected',
+      conversationId: SESSION,
+      cloneUrl: cleanRepo,
+      repoKind: 'local',
+      workspacesRoot: join(root, 'workspaces-protected'),
+      credentials: null,
+      baseBranch: 'main',
+      branch: BRANCH,
+    });
+    writeFileSync(join(prepared.cwd, 'safe.txt'), 'safe work\n');
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(prepared.cwd, manager),
+      localPath: cleanRepo,
+      landingMode: 'main',
+    } as Parameters<typeof workspaceGitReceipt>[0]);
+
+    expect(receipt).toMatchObject({ branch: BRANCH, pushed: true, reason: null });
+    expect(receipt.detail).toMatch(/protected/i);
   });
 });
 

@@ -13,6 +13,7 @@ import {
   transcriptRowSchema,
 } from '../records/message.js';
 import { claudeCodeReportSchema, managedUpdateRuntimeSchema } from '../records/model-source.js';
+import { projectLandingModeSchema } from '../records/project.js';
 import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
 import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.js';
@@ -451,6 +452,7 @@ export const oarWorkerWorkspaceSchema = z.object({
   projectId: recordId,
   localPath: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
+  landingMode: projectLandingModeSchema.optional(),
 });
 export type OarWorkerWorkspace = z.infer<typeof oarWorkerWorkspaceSchema>;
 

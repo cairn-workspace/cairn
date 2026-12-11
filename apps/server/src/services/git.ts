@@ -242,7 +242,7 @@ export function toProjectRecord(row: ProjectRow, origin: string | undefined): Pr
     ...(row.repoName !== null ? { repoName: row.repoName } : {}),
     ...(row.githubRepo !== null ? { githubRepo: row.githubRepo } : {}),
     ...(row.localPath !== null ? { localPath: row.localPath } : {}),
-    ...projectMergeConfigSchema.parse({}),
+    ...projectMergeConfigSchema.parse(row.autonomy ?? {}),
     ...(row.repoKind === 'hosted' && row.repoName !== null && origin !== undefined
       ? { cloneUrl: hostedCloneUrl(origin, row.teamId, row.repoName) }
       : {}),

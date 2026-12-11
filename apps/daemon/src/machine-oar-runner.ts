@@ -488,6 +488,8 @@ export async function connectOarMachineRunner(
       readonly cwd: string;
       readonly branch: string;
       readonly baseBranch: string;
+      readonly localPath: string;
+      readonly landingMode: 'branch' | 'main';
       readonly prompt: string;
       readonly commitIdentity: OarWorkerRunInput['commitIdentity'];
     } | null = null;
@@ -502,6 +504,8 @@ export async function connectOarMachineRunner(
         cwd: landing.cwd,
         branch: landing.branch,
         baseBranch: landing.baseBranch,
+        localPath: landing.localPath,
+        landingMode: landing.landingMode,
         sessionId: event.sessionId,
         prompt: landing.prompt,
         commitIdentity: landing.commitIdentity,
@@ -554,6 +558,8 @@ export async function connectOarMachineRunner(
             cwd: prepared.cwd,
             branch: prepared.branch,
             baseBranch: prepared.defaultBranch,
+            localPath: workspace.localPath,
+            landingMode: workspace.landingMode ?? 'branch',
             prompt: event.prompt,
             commitIdentity: event.commitIdentity,
           };

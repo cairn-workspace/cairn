@@ -14,6 +14,7 @@ import {
   type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
   PROVIDER_OAUTH_PRESET_IDS,
+  projectMergeConfigSchema,
   type RequiredCapabilities,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
@@ -656,6 +657,7 @@ export function resolveOarWorkerPlacement(
         repoKind: project.repoKind,
         localPath: project.localPath,
         baseBranch: project.baseBranch,
+        autonomy: project.autonomy,
       })
       .from(project)
       .where(eq(project.id, projectId))
@@ -663,6 +665,7 @@ export function resolveOarWorkerPlacement(
     const localPath = usableLocalPath(projectRow?.localPath);
     if (projectRow?.repoKind === 'local' && localPath !== undefined) {
       const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
+      const { landingMode } = projectMergeConfigSchema.parse(projectRow.autonomy ?? {});
       return {
         kind: 'repo-worktree',
         workspace: {
@@ -670,6 +673,7 @@ export function resolveOarWorkerPlacement(
           projectId,
           localPath,
           baseBranch,
+          ...(landingMode !== 'branch' ? { landingMode } : {}),
         },
       };
     }
