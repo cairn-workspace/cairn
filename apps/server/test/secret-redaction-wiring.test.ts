@@ -170,7 +170,29 @@ describe('centralized secret redaction wiring', () => {
     expectMaskedPreservingSafe(diagJson, [secretVal, oauthCode], []);
 
     const slackPayloads: string[] = [];
-    const slack = createSlackAdapter();
+    const slack = createSlackAdapter({
+      createApp: () => ({
+        app: {
+          client: {
+            auth: { test: async () => ({ ok: true, user_id: 'U1' }) },
+            users: { info: async () => ({}) },
+            chat: {
+              postMessage: async (args: Record<string, unknown>) => {
+                slackPayloads.push(JSON.stringify(args));
+                return { ts: '1.1' };
+              },
+              update: async () => ({}),
+              delete: async () => ({}),
+            },
+            reactions: { add: async () => ({}), remove: async () => ({}) },
+          } as never,
+          event: () => {},
+          action: () => {},
+          start: async () => {},
+          stop: async () => {},
+        },
+      }),
+    });
     const slackConn = await slack.connect(
       {
         appToken: ['xapp', 'test', '1234567890'].join('-'),
@@ -178,18 +200,7 @@ describe('centralized secret redaction wiring', () => {
       },
       { onStatus: () => {}, onMessage: () => {} },
       {
-        fetch: (async (url, init) => {
-          const href = String(url);
-          if (href.endsWith('auth.test'))
-            return new Response(JSON.stringify({ ok: true, user_id: 'U1' }));
-          if (href.endsWith('apps.connections.open'))
-            return new Response(JSON.stringify({ ok: true, url: 'wss://slack.test/ws' }));
-          if (href.endsWith('chat.postMessage')) {
-            slackPayloads.push(String(init?.body ?? ''));
-            return new Response(JSON.stringify({ ok: true, ts: '1.1' }));
-          }
-          return new Response(JSON.stringify({ ok: true }));
-        }) as typeof fetch,
+        fetch: globalThis.fetch,
         connectSocket: () => ({ send: () => {}, close: () => {} }),
         sleep: async () => {},
         now: () => Date.now(),
