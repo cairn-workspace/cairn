@@ -1,12 +1,7 @@
 import { parseScheduleAt } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  automationRun,
-  chief,
-  chiefMessage,
-  schedule as scheduleTable,
-} from '../src/db/schema.js';
+import { automationRun, chief, chiefMessage, schedule as scheduleTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { executeAutomationsTool } from '../src/services/automations-tool.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
@@ -82,9 +77,9 @@ describe('run now keeps the periodic schedule', () => {
   test('a periodic fire after a run-now is admitted', async () => {
     const { s, sched, scheduler } = await setupScheduledTodo();
 
-    const manual = (await (
-      await req(s.app, 'POST', `/api/schedules/${sched.id}/run`)
-    ).json()) as { nextRunAt: number };
+    const manual = (await (await req(s.app, 'POST', `/api/schedules/${sched.id}/run`)).json()) as {
+      nextRunAt: number;
+    };
     expect(manual.nextRunAt).toBeGreaterThan(0);
 
     await scheduler.tick(manual.nextRunAt);
