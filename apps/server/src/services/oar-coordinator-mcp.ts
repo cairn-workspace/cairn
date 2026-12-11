@@ -57,7 +57,11 @@ export function resolveCairnOarMcpBridgeScript(): string {
 
 export interface MemorySearchInput {
   readonly teamId: string;
-  readonly query: string;
+  /** `read` returns one file's full content and version from the same read. */
+  readonly action?: 'search' | 'read';
+  readonly query?: string;
+  readonly path?: string;
+  readonly cursor?: string;
   readonly projectId?: string | null;
   readonly limit?: number;
 }
@@ -167,8 +171,10 @@ function defaultMemorySearch(deps: CoordinatorMcpDeps): MemorySearchHandler {
         ...(deps.agentId !== undefined ? { agentId: deps.agentId } : {}),
       },
       {
-        action: 'search',
-        query: input.query,
+        action: input.action ?? 'search',
+        ...(input.query !== undefined ? { query: input.query } : {}),
+        ...(input.path !== undefined ? { path: input.path } : {}),
+        ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
         ...(input.limit !== undefined ? { limit: input.limit } : {}),
         ...(input.projectId !== undefined ? { scope: { projectId: input.projectId } } : {}),
       },
@@ -205,7 +211,7 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
         ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
       });
     }
-    if (input.action === 'create' || current === null) {
+    if (input.action === 'create' || (current === null && input.baseVersion === undefined)) {
       return executeMemoryWriteTool(toolDeps, {
         op: 'create_file',
         path: relPath,
@@ -703,25 +709,35 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     {
       name: 'memory_search',
-      description: 'Search team or project Markdown memory.',
+      description:
+        'Search team or project Markdown memory. With action "read", pass a path to get that file\'s content and version from the same read; follow nextCursor until null for the full file. Use the returned version as memory_write baseVersion.',
       inputSchema: {
         type: 'object',
         properties: {
+          action: { type: 'string', enum: ['search', 'read'] },
           query: { type: 'string' },
+          path: { type: 'string' },
+          cursor: { type: 'string' },
           projectId: { type: 'string' },
           limit: { type: 'number' },
         },
-        required: ['query'],
+        required: [],
         additionalProperties: false,
       },
       invoke: async (args) => {
-        const query = typeof args.query === 'string' ? args.query : '';
+        const action = str(args, 'action') === 'read' ? 'read' : 'search';
+        const query = typeof args.query === 'string' ? args.query : undefined;
+        const path = str(args, 'path');
+        const cursor = str(args, 'cursor');
         const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
         const limit = num(args, 'limit');
         return memorySearch({
           teamId: deps.teamId,
-          query,
+          action,
           projectId,
+          ...(query !== undefined ? { query } : {}),
+          ...(path !== undefined ? { path } : {}),
+          ...(cursor !== undefined ? { cursor } : {}),
           ...(limit !== undefined ? { limit } : {}),
         });
       },
@@ -729,7 +745,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'memory_write',
       description:
-        'Atomically write, update, or delete team/project Markdown memory. Updating an existing file requires baseVersion: the `version` returned by the read of that file. A stale base is refused; read the file again and redo the change.',
+        'Atomically write, update, or delete team/project Markdown memory. Before updating an existing file, read it with memory_search action "read" and pass that response\'s version as baseVersion; write content from the same response, never from an older copy. A stale base is refused; read the file again and redo the change.',
       inputSchema: {
         type: 'object',
         properties: {

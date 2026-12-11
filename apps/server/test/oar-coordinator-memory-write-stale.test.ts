@@ -40,26 +40,33 @@ function setup() {
       { db: s.db, dataDir: s.dataDir, teamId: s.team.id, projectId: null },
       { actor: 'owner', ...params },
     );
-  const readVersion = async (query = 'Memory') => {
+  const searchVersion = async (query: string, path: string) => {
     const result = (await tool('memory_search').invoke({ query })) as {
       results: Array<{ path: string; version: string }>;
     };
-    const hit = result.results.find((row) => row.path === 'MEMORY.md');
-    if (hit === undefined) throw new Error('MEMORY.md is not searchable');
+    const hit = result.results.find((row) => row.path === path);
+    if (hit === undefined) throw new Error(`${path} is not searchable`);
     return hit.version;
   };
-  return { s, scope, tool, ownerWrite, readVersion };
+  const readDocument = async (path = 'MEMORY.md') =>
+    (await tool('memory_search').invoke({ action: 'read', path })) as {
+      action: string;
+      content: string;
+      version: string;
+      nextCursor: string | null;
+    };
+  return { s, scope, tool, ownerWrite, searchVersion, readDocument };
 }
 
 describe('coordinator memory_write version check', () => {
   test('a write based on a stale read leaves the owner edit in place and asks for a re-read', async () => {
-    const { s, scope, tool, ownerWrite, readVersion } = setup();
+    const { s, scope, tool, ownerWrite, searchVersion } = setup();
     ownerWrite({ op: 'create_file', path: 'MEMORY.md', text: '# Memory\nalpha owner line\n' });
-    const readVersionValue = await readVersion();
+    const readVersion = await searchVersion('alpha', 'MEMORY.md');
     ownerWrite({
       op: 'replace',
       path: 'MEMORY.md',
-      baseVersion: readVersionValue,
+      baseVersion: readVersion,
       text: '# Memory\nowner edit survives\n',
     });
 
@@ -70,7 +77,7 @@ describe('coordinator memory_write version check', () => {
           action: 'update',
           path: 'MEMORY.md',
           content: '# Memory\ncoordinator rewrite\n',
-          baseVersion: readVersionValue,
+          baseVersion: readVersion,
         }),
       ),
     ).rejects.toThrow(/read it again and redo the change/);
@@ -81,20 +88,20 @@ describe('coordinator memory_write version check', () => {
   });
 
   test('a write based on the version just read still succeeds', async () => {
-    const { s, scope, tool, ownerWrite, readVersion } = setup();
+    const { s, scope, tool, ownerWrite, readDocument } = setup();
     ownerWrite({ op: 'create_file', path: 'MEMORY.md', text: '# Memory\nalpha owner line\n' });
-    const version = await readVersion();
+    const read = await readDocument();
 
     const result = (await tool('memory_write').invoke({
       action: 'update',
       path: 'MEMORY.md',
-      content: '# Memory\ncoordinator rewrite\n',
-      baseVersion: version,
+      content: `${read.content}coordinator rewrite\n`,
+      baseVersion: read.version,
     })) as { changed: boolean };
 
     expect(result.changed).toBe(true);
     expect(readMemoryDocument(s.dataDir, scope, 'MEMORY.md')?.content).toBe(
-      '# Memory\ncoordinator rewrite\n',
+      '# Memory\nalpha owner line\ncoordinator rewrite\n',
     );
   });
 
@@ -114,6 +121,56 @@ describe('coordinator memory_write version check', () => {
 
     expect(readMemoryDocument(s.dataDir, scope, 'MEMORY.md')?.content).toBe(
       '# Memory\nalpha owner line\n',
+    );
+  });
+
+  test('a versioned write does not recreate a file the owner deleted', async () => {
+    const { s, scope, tool, ownerWrite, searchVersion } = setup();
+    ownerWrite({ op: 'create_file', path: 'memory/topic.md', text: '# Topic\nold line\n' });
+    const version = await searchVersion('Topic', 'memory/topic.md');
+    ownerWrite({ op: 'delete', path: 'memory/topic.md', baseVersion: version });
+
+    await expect(
+      Promise.resolve(
+        tool('memory_write').invoke({
+          action: 'update',
+          path: 'memory/topic.md',
+          content: '# Topic\nrevived line\n',
+          baseVersion: version,
+        }),
+      ),
+    ).rejects.toThrow(/stale memory base for memory\/topic\.md; current missing/);
+
+    expect(readMemoryDocument(s.dataDir, scope, 'memory/topic.md')).toBeNull();
+  });
+
+  test('a read returns the full content and the version of that same read', async () => {
+    const { s, scope, tool, ownerWrite, readDocument } = setup();
+    ownerWrite({ op: 'create_file', path: 'MEMORY.md', text: '# Memory\nfirst body\n' });
+    const first = await readDocument();
+    expect(first.action).toBe('read');
+    expect(first.content).toBe('# Memory\nfirst body\n');
+    expect(first.version).toMatch(/^[0-9a-f]{64}$/);
+
+    ownerWrite({
+      op: 'replace',
+      path: 'MEMORY.md',
+      baseVersion: first.version,
+      text: '# Memory\nsecond body\n',
+    });
+    const second = await readDocument();
+    expect(second.content).toBe('# Memory\nsecond body\n');
+    expect(second.version).not.toBe(first.version);
+
+    const result = (await tool('memory_write').invoke({
+      action: 'update',
+      path: 'MEMORY.md',
+      content: second.content,
+      baseVersion: second.version,
+    })) as { changed: boolean };
+    expect(result.changed).toBe(false);
+    expect(readMemoryDocument(s.dataDir, scope, 'MEMORY.md')?.content).toBe(
+      '# Memory\nsecond body\n',
     );
   });
 });
