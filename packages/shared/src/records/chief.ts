@@ -5,7 +5,6 @@ import { replyQuoteText } from '../reply-quote.js';
 import { agentRecordSchema } from './agent.js';
 import { epochMs, phaseSchema, recordId } from './common.js';
 import { conversationModelSchema } from './conversation-model.js';
-import { designCommentIdsSchema } from './design.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { MEMORY_WRITE_CRITERION } from './memory.js';
 import { contextCacheSchema, tokenUsageSchema } from './token-usage.js';
@@ -249,12 +248,8 @@ export const chiefSendMessageBodySchema = z
     projectId: z.string().min(1).nullish(),
     clientMessageId: z.string().min(1).max(200),
     tz: z.string().min(1).max(64).optional(),
-    designCommentIds: designCommentIdsSchema.optional(),
   })
-  .refine(
-    (body) => body.content.length > 0 || body.designCommentIds !== undefined,
-    'content is required',
-  );
+  .refine((body) => body.content.length > 0, 'content is required');
 export type ChiefSendMessageBody = z.infer<typeof chiefSendMessageBodySchema>;
 
 export const chiefChannelOpenBodySchema = z.object({

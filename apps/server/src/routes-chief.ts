@@ -79,8 +79,7 @@ function sendFromComposer(
   teamId: string,
   body: ChiefSendMessageBody,
 ) {
-  const { designCommentIds: _ignored, ...rest } = body;
-  return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, rest, { turnOrigin: 'typed' }));
+  return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, body, { turnOrigin: 'typed' }));
 }
 
 function oarControlSession(ctx: AppContext, sessionId: string): typeof session.$inferSelect {
@@ -268,7 +267,6 @@ export function createChiefRoutes(ctx: AppContext) {
         projectId?: unknown;
         clientMessageId?: unknown;
         tz?: unknown;
-        designCommentIds?: unknown;
       };
       const body = parseWith(
         chiefSendMessageBodySchema,
@@ -278,7 +276,6 @@ export function createChiefRoutes(ctx: AppContext) {
           projectId: raw?.projectId,
           clientMessageId: raw?.clientMessageId,
           tz: raw?.tz,
-          designCommentIds: raw?.designCommentIds,
         },
         'body',
       );
@@ -472,7 +469,6 @@ export function createChiefRoutes(ctx: AppContext) {
         projectId?: unknown;
         clientMessageId?: unknown;
         tz?: unknown;
-        designCommentIds?: unknown;
       };
       const thread = getChiefThread(svc, conversationId);
       if (!thread) throw notFound(`conversation ${conversationId}`);
@@ -484,7 +480,6 @@ export function createChiefRoutes(ctx: AppContext) {
           projectId: raw?.projectId,
           clientMessageId: raw?.clientMessageId,
           tz: raw?.tz,
-          designCommentIds: raw?.designCommentIds,
         },
         'body',
       );
