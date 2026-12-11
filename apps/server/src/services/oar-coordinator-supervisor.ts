@@ -37,8 +37,15 @@ import {
   recordCoordinatorProviderFailure,
 } from './oar-coordinator-runtime.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
+import {
+  CAIRN_TURN_LOCK_ENV,
+  removeTurnLockFile,
+  turnLockFilePath,
+  writeTurnLockFile,
+} from './oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
+import { turnForcesOutboundApproval } from './report-turn.js';
 
 export type CoordinatorTurnKind =
   | 'user'
@@ -119,6 +126,8 @@ interface ManagedThreadSession {
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
   readonly env?: Readonly<Record<string, string>>;
+  readonly turnLockFile?: string;
+  readonly turnPromptRef: { current: string | null };
   lastUsageTotals?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   live: LiveCoordinatorSession;
   pendingHandoff: boolean;
@@ -347,15 +356,6 @@ export class OarCoordinatorSupervisor {
     }
 
     const runtime = input.runtime ?? this.defaultRuntime;
-    const piEnv =
-      runtime === 'pi'
-        ? syncCoordinatorPiAgentDir({
-            db: this.deps.db,
-            box: this.deps.box,
-            ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
-            teamId: input.teamId,
-          })
-        : undefined;
     const created = await this.deps.store.createSessionIfAbsent({
       teamId: input.teamId,
       kind: 'coordinator',
@@ -364,6 +364,22 @@ export class OarCoordinatorSupervisor {
       dispatchClientMessageId: input.threadId,
     });
     const sessionId = created.session.id;
+    const turnLockFile =
+      runtime === 'pi'
+        ? turnLockFilePath(this.deps.dataDir ?? this.deps.streamsDir, sessionId)
+        : undefined;
+    const piEnv =
+      runtime === 'pi'
+        ? {
+            ...syncCoordinatorPiAgentDir({
+              db: this.deps.db,
+              box: this.deps.box,
+              ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+              teamId: input.teamId,
+            }),
+            ...(turnLockFile !== undefined ? { [CAIRN_TURN_LOCK_ENV]: turnLockFile } : {}),
+          }
+        : undefined;
     if (!created.created && created.session.parentChiefThreadId === null) {
       this.deps.db
         .update(session)
@@ -377,6 +393,7 @@ export class OarCoordinatorSupervisor {
       this.deps.defaultCwd ??
       ensureCoordinatorWorkspace(this.deps.streamsDir, input.threadId);
 
+    const turnPromptRef: { current: string | null } = { current: null };
     const mcpMount = await mountCoordinatorMcpServers({
       db: this.deps.db,
       store: this.deps.store,
@@ -393,6 +410,7 @@ export class OarCoordinatorSupervisor {
       attachmentsDir: this.deps.attachmentsDir,
       defaultCwd: cwd,
       socketDirectory,
+      turnPrompt: () => turnPromptRef.current,
       ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
       ...(this.deps.mcpPorts ?? {}),
     });
@@ -435,6 +453,8 @@ export class OarCoordinatorSupervisor {
         sessionId,
         runtime,
         ...(piEnv !== undefined ? { env: piEnv } : {}),
+        ...(turnLockFile !== undefined ? { turnLockFile } : {}),
+        turnPromptRef,
         live,
         pendingHandoff: live.recoveredFreshNative === true,
         mcpMount,
@@ -587,6 +607,13 @@ export class OarCoordinatorSupervisor {
         }
       },
     };
+    managed.turnPromptRef.current = input.prompt;
+    if (managed.turnLockFile !== undefined) {
+      writeTurnLockFile(
+        managed.turnLockFile,
+        turnForcesOutboundApproval(this.deps.db, input.prompt) ? 'locked' : 'open',
+      );
+    }
 
     try {
       let nextPrompt = promptText;
@@ -716,6 +743,7 @@ export class OarCoordinatorSupervisor {
       }
       throw error;
     } finally {
+      managed.turnPromptRef.current = null;
       managed.rawEventListeners.delete(onRaw);
       managed.providerFailureListeners.delete(onFailure);
       managed.inFlight = null;
@@ -849,6 +877,9 @@ export class OarCoordinatorSupervisor {
       await managed.live.dispose();
     } finally {
       await managed.mcpMount.close();
+      if (managed.turnLockFile !== undefined) {
+        removeTurnLockFile(managed.turnLockFile);
+      }
     }
   }
 

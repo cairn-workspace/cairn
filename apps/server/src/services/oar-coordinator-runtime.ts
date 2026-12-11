@@ -53,7 +53,7 @@ export interface CoordinatorRuntimeRegistry {
 export interface CreateCoordinatorRuntimeRegistryOptions {
   /** Override any built-in runtime (used in tests to inject a fake `Runtime`). */
   readonly overrides?: Partial<Record<CoordinatorHarnessRuntime, Runtime>>;
-  /** Optional Pi runtime factory override; defaults to `createPiRuntime({ execution: 'subprocess' })`. */
+  /** Optional Pi runtime factory override; defaults to `createPiRuntime({ execution: 'subprocess', projectTrusted: false })`. */
   readonly piRuntime?: Runtime;
 }
 
@@ -73,8 +73,9 @@ export function createCoordinatorRuntimeRegistry(
           execution: 'subprocess',
           command: process.execPath,
           args: [siblingPiRpcEntry],
+          projectTrusted: false,
         })
-      : createPiRuntime({ execution: 'subprocess' }));
+      : createPiRuntime({ execution: 'subprocess', projectTrusted: false }));
   const registry: Record<CoordinatorHarnessRuntime, Runtime> = {
     pi: defaultPiRuntime,
     antigravity: options.overrides?.antigravity ?? antigravityRuntime,

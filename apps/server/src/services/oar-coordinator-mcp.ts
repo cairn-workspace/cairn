@@ -44,6 +44,7 @@ import {
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
 import { sendOarWorkerControl, settleOarSessionAfterControl } from './queued-send.js';
+import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
 
@@ -120,6 +121,8 @@ export interface CoordinatorMcpDeps {
   readonly remoteRunnerProxy?: RemoteRunnerToolProxy;
   /** Optional server-proxied external HTTP MCP servers (credential-free stdio/loopback entries). */
   readonly externalMcpServers?: readonly CredentialFreeMcpServerSpec[];
+  /** Current in-flight turn prompt getter for mail-turn tool restriction checks. */
+  readonly turnPrompt?: () => string | null;
 }
 
 export const COORDINATOR_CORE_TOOL_NAMES = [
@@ -945,7 +948,18 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     );
   }
 
-  return coreTools;
+  const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
+    ...tool,
+    invoke: async (args) => {
+      const prompt = deps.turnPrompt?.() ?? null;
+      if (prompt !== null && turnForcesOutboundApproval(deps.db, prompt)) {
+        refuseRestrictedTurnTool(deps.db, prompt, tool.name, args);
+      }
+      return tool.invoke(args);
+    },
+  });
+
+  return coreTools.map(guardTool);
 }
 
 export interface CoordinatorMcpMount {

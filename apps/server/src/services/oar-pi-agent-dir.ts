@@ -6,6 +6,7 @@ import { isLoopbackHost } from '@cairn/shared/loopback';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
+import { installCoordinatorPiTurnLockExtension } from './oar-pi-turn-lock-extension.js';
 import { openProviderKey } from './providers.js';
 
 function readJsonRecord(filePath: string): Record<string, unknown> {
@@ -52,19 +53,17 @@ function safeTeamDirSegment(teamId: string): string {
 }
 
 /**
- * Materialize Cairn DB-configured providers (and decrypted API keys) into a
- * private `0700` Pi agent directory (`models.json` + `0600` `auth.json`) so
- * Pi RPC subprocesses can route custom OpenAI/Anthropic endpoints configured in
- * Cairn Settings. Returns `undefined` when the team has no DB providers.
+ * Materialize Cairn DB-configured providers (and decrypted API keys) plus the
+ * Coordinator turn-lock Pi extension into a private `0700` Pi agent directory
+ * (`models.json`, `0600` `auth.json`, and `extensions/cairn-turn-lock.js`).
  */
 export function syncCoordinatorPiAgentDir(args: {
   readonly db: Db;
   readonly box?: SecretBox;
   readonly dataDir?: string;
   readonly teamId: string;
-}): Record<string, string> | undefined {
+}): Record<string, string> {
   const rows = args.db.select().from(provider).where(eq(provider.teamId, args.teamId)).all();
-  if (rows.length === 0) return undefined;
 
   const hostAgentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent');
   const hostModels = readJsonRecord(join(hostAgentDir, 'models.json'));
@@ -120,6 +119,7 @@ export function syncCoordinatorPiAgentDir(args: {
     providers: hostProviders,
   });
   writePrivateJsonAtomic(join(teamDir, 'auth.json'), hostAuth);
+  installCoordinatorPiTurnLockExtension(teamDir);
 
   return {
     PI_CODING_AGENT_DIR: teamDir,

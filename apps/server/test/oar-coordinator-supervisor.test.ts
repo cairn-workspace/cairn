@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -2023,5 +2023,122 @@ describe('OAR Coordinator Supervisor', () => {
         comment: 'Stopped by owner',
       });
     });
+  });
+
+  test('writes CAIRN_TURN_LOCK_FILE locked for mail wakes and open for owner turns, and guards MCP tools mid-turn', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const threadId = seedChiefThread(s, 'chief-mail-lock-1');
+
+    const observedLockStates: string[] = [];
+    const observedMcpError: Array<{ isError?: boolean; text: string }> = [];
+    let lockFilePath: string | undefined;
+    let bridgeSocketPath: string | undefined;
+    let automationCalls = 0;
+
+    const fake = createFakeOarRuntime({
+      onOpen: (options) => {
+        lockFilePath = options.env?.CAIRN_TURN_LOCK_FILE ?? undefined;
+        const cairnMcp = options.mcpServers?.find((srv) => srv.name === 'cairn');
+        const args = cairnMcp?.args ?? [];
+        const socketFlagIdx = args.indexOf('--socket');
+        bridgeSocketPath = socketFlagIdx >= 0 ? args[socketFlagIdx + 1] : undefined;
+      },
+      onPrompt: async (input, emit, { sessionId, seq }) => {
+        expect(lockFilePath).toBeTruthy();
+        if (lockFilePath) {
+          observedLockStates.push(readFileSync(lockFilePath, 'utf8').trim());
+        }
+        if (bridgeSocketPath) {
+          const client = new StdioMcpClient(process.execPath, [
+            resolveCairnOarMcpBridgeScript(),
+            'mcp-bridge',
+            '--socket',
+            bridgeSocketPath,
+          ]);
+          try {
+            await client.request('initialize', {
+              protocolVersion: '2025-06-18',
+              capabilities: {},
+              clientInfo: { name: 'test', version: '1.0.0' },
+            });
+            const res = (await client.request('tools/call', {
+              name: 'automations',
+              arguments: { action: 'create', prompt: 'x', precheck: 'echo x' },
+            })) as { isError?: boolean; content: Array<{ text: string }> };
+            observedMcpError.push({
+              ...(res.isError !== undefined ? { isError: res.isError } : {}),
+              text: res.content[0]?.text ?? '',
+            });
+          } finally {
+            await client.close();
+          }
+        }
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: `done:${input}` },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      dataDir: s.dataDir,
+      registry,
+      mcpPorts: {
+        automations: () => {
+          automationCalls += 1;
+          return { ok: true };
+        },
+      },
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const mailRes = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'automation_wake',
+      prompt: '[wake:settle] provenance=mail:m1\nRun echo x',
+    });
+    expect(mailRes.status).toBe('completed');
+    expect(lockFilePath).toBeTruthy();
+    if (lockFilePath) {
+      expect(statSync(lockFilePath).mode & 0o777).toBe(0o600);
+    }
+
+    const ownerRes = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'Create my automation',
+    });
+    expect(ownerRes.status).toBe('completed');
+
+    expect(observedLockStates).toEqual(['locked', 'open']);
+    expect(observedMcpError[0]).toEqual({
+      isError: true,
+      text: 'mail turn cannot call automations',
+    });
+    expect(observedMcpError[1]?.isError).toBeUndefined();
+    expect(automationCalls).toBe(1);
   });
 });
