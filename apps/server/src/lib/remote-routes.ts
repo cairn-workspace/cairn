@@ -1,14 +1,19 @@
+import { execFile } from 'node:child_process';
 import type { NetworkInterfaceInfo } from 'node:os';
 import type { RemoteRoute, RemoteRoutesResponse } from '@cairn/shared';
 import { isLoopbackHost } from '../config.js';
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]', '*', '']);
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
+const PORT_PATTERN = /^\d+$/;
 const LINK_LOCAL_PREFIX = '169.254.';
 const DOCKER_DEFAULT_BRIDGE_PREFIX = '172.17.';
 const FAKE_IP_PREFIXES = ['198.18.', '198.19.'];
 const TAILSCALE_CGNAT_MIN = 64;
 const TAILSCALE_CGNAT_MAX = 127;
+const TAILSCALE_SERVE_TIMEOUT_MS = 1_500;
+const TAILSCALE_SERVE_CACHE_TTL_MS = 10_000;
+const TAILSCALE_SERVE_MAX_BUFFER = 256 * 1024;
 
 export type InterfaceTable = NodeJS.Dict<NetworkInterfaceInfo[]>;
 
@@ -16,6 +21,11 @@ export interface RouteInputs {
   listenHost: string;
   listenPort: number;
   interfaces: InterfaceTable;
+  tailscaleServeJson?: string | null;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isFakeIp(address: string): boolean {
@@ -27,6 +37,129 @@ function isTailscaleCgnat(address: string): boolean {
   if (parts.length !== 4 || parts[0] !== '100') return false;
   const second = Number(parts[1]);
   return Number.isInteger(second) && second >= TAILSCALE_CGNAT_MIN && second <= TAILSCALE_CGNAT_MAX;
+}
+
+function localInterfaceAddresses(interfaces: InterfaceTable): Set<string> {
+  const found = new Set<string>();
+  for (const entries of Object.values(interfaces)) {
+    for (const entry of entries ?? []) {
+      if (entry.family === 'IPv4' && !entry.internal) found.add(entry.address);
+    }
+  }
+  return found;
+}
+
+function proxyHostReachesServer(
+  proxyHost: string,
+  listenHost: string,
+  interfaces: InterfaceTable,
+): boolean {
+  if (WILDCARD_HOSTS.has(listenHost)) {
+    return isLoopbackHost(proxyHost) || localInterfaceAddresses(interfaces).has(proxyHost);
+  }
+  if (isLoopbackHost(listenHost)) {
+    return isLoopbackHost(proxyHost);
+  }
+  return proxyHost === listenHost;
+}
+
+export function parseTailscaleServeHttpsRoutes(
+  rawJson: string | null | undefined,
+  inputs: Pick<RouteInputs, 'listenHost' | 'listenPort' | 'interfaces'>,
+): RemoteRoute[] {
+  if (typeof rawJson !== 'string' || rawJson.trim() === '') return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return [];
+  }
+  if (!isPlainRecord(parsed)) return [];
+  const tcp = isPlainRecord(parsed.TCP) ? parsed.TCP : null;
+  const web = isPlainRecord(parsed.Web) ? parsed.Web : null;
+  if (tcp === null || web === null) return [];
+
+  const httpsOrigins = new Set<string>();
+  for (const [hostPort, webEntry] of Object.entries(web)) {
+    const colon = hostPort.lastIndexOf(':');
+    if (colon <= 0) continue;
+    const host = hostPort.slice(0, colon);
+    const portStr = hostPort.slice(colon + 1);
+    if (!PORT_PATTERN.test(portStr)) continue;
+    const tcpEntry = tcp[portStr];
+    if (!isPlainRecord(tcpEntry) || tcpEntry.HTTPS !== true) continue;
+
+    if (!isPlainRecord(webEntry) || !isPlainRecord(webEntry.Handlers)) continue;
+    const rootHandler = webEntry.Handlers['/'];
+    if (!isPlainRecord(rootHandler) || typeof rootHandler.Proxy !== 'string') continue;
+
+    let proxyUrl: URL;
+    try {
+      proxyUrl = new URL(rootHandler.Proxy);
+    } catch {
+      continue;
+    }
+    if (proxyUrl.protocol !== 'http:') continue;
+    if (proxyUrl.pathname !== '/' && proxyUrl.pathname !== '') continue;
+    const proxyPort = proxyUrl.port !== '' ? Number(proxyUrl.port) : 80;
+    if (proxyPort !== inputs.listenPort) continue;
+    if (!proxyHostReachesServer(proxyUrl.hostname, inputs.listenHost, inputs.interfaces)) continue;
+
+    try {
+      const originUrl = new URL(`https://${host}:${portStr}`);
+      if (originUrl.protocol === 'https:') httpsOrigins.add(originUrl.origin);
+    } catch {
+      // ignore malformed host/port
+    }
+  }
+
+  return [...httpsOrigins].sort().map((url) => ({ kind: 'tailnet', url }));
+}
+
+export function readTailscaleServeStatus(
+  options: { timeoutMs?: number } = {},
+): Promise<string | null> {
+  const timeout = options.timeoutMs ?? TAILSCALE_SERVE_TIMEOUT_MS;
+  return new Promise((resolve) => {
+    execFile(
+      'tailscale',
+      ['serve', 'status', '--json'],
+      { timeout, maxBuffer: TAILSCALE_SERVE_MAX_BUFFER, windowsHide: true },
+      (err, stdout) => {
+        if (err !== null) {
+          resolve(null);
+          return;
+        }
+        resolve(stdout);
+      },
+    );
+  });
+}
+
+export function createCachedTailscaleServeReader(
+  reader: () => Promise<string | null>,
+  ttlMs = TAILSCALE_SERVE_CACHE_TTL_MS,
+): () => Promise<string | null> {
+  let cachedValue: string | null = null;
+  let cachedAt = Number.NEGATIVE_INFINITY;
+  let inFlight: Promise<string | null> | null = null;
+
+  return () => {
+    if (Date.now() - cachedAt < ttlMs) return Promise.resolve(cachedValue);
+    if (inFlight !== null) return inFlight;
+    const run = reader()
+      .catch(() => null)
+      .then((value) => {
+        cachedValue = value;
+        cachedAt = Date.now();
+        return value;
+      })
+      .finally(() => {
+        inFlight = null;
+      });
+    inFlight = run;
+    return run;
+  };
 }
 
 function candidateAddresses(host: string, interfaces: InterfaceTable): string[] {
@@ -49,6 +182,7 @@ export function buildRemoteRoutes(
   environmentId: string,
   inputs: RouteInputs,
 ): RemoteRoutesResponse {
+  const httpsTailnet = parseTailscaleServeHttpsRoutes(inputs.tailscaleServeJson, inputs);
   const lan: RemoteRoute[] = [];
   const tailnet: RemoteRoute[] = [];
   for (const address of candidateAddresses(inputs.listenHost, inputs.interfaces)) {
@@ -61,6 +195,6 @@ export function buildRemoteRoutes(
   }
   return {
     environmentId,
-    routes: [...lan, ...tailnet],
+    routes: [...httpsTailnet, ...lan, ...tailnet],
   };
 }

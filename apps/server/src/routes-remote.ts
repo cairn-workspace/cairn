@@ -15,7 +15,11 @@ import { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, parseWith } from './lib/errors.js';
-import { buildRemoteRoutes } from './lib/remote-routes.js';
+import {
+  buildRemoteRoutes,
+  createCachedTailscaleServeReader,
+  readTailscaleServeStatus,
+} from './lib/remote-routes.js';
 import { hasProxyForwardingHeaders } from './lib/request-origin.js';
 import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody, zodJson } from './routes-helpers.js';
@@ -46,6 +50,7 @@ export function createRemoteRoutes(ctx: AppContext) {
   const FEEDBACK_WINDOW_MS = 60_000;
   const FEEDBACK_MAX_PER_WINDOW = 10;
   const feedbackHits = new Map<string, number[]>();
+  const defaultTailscaleServeStatus = createCachedTailscaleServeReader(readTailscaleServeStatus);
 
   const routes = new Hono()
     .get('/api/remote/descriptor', (c) => {
@@ -77,13 +82,20 @@ export function createRemoteRoutes(ctx: AppContext) {
       c.header('cache-control', 'no-store');
       return c.json({ proof });
     })
-    .get('/api/remote/routes', (c) => {
+    .get('/api/remote/routes', async (c) => {
       const r = reqRemote();
       c.header('cache-control', 'no-store');
+      let tailscaleServeJson: string | null = null;
+      try {
+        tailscaleServeJson = await (r.tailscaleServeStatus ?? defaultTailscaleServeStatus)();
+      } catch {
+        tailscaleServeJson = null;
+      }
       const remoteRoutes = buildRemoteRoutes(r.environmentId, {
         listenHost: r.listenHost,
         listenPort: r.listenPort,
         interfaces: (r.networkInterfaces ?? networkInterfaces)(),
+        tailscaleServeJson,
       });
       return c.json(remoteRoutes);
     })

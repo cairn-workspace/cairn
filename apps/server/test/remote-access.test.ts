@@ -296,6 +296,63 @@ describe('F-R1 routes: listeners, interfaces and tailnet', () => {
     });
     expect(forged.status).toBe(401);
   });
+
+  test('reports matching HTTPS route from tailscale serve and ignores unrelated ports', async () => {
+    const serveJson = JSON.stringify({
+      TCP: {
+        '10000': { HTTPS: true },
+        '443': { HTTPS: true },
+      },
+      Web: {
+        'gcloud-devbox.tailac09a9.ts.net:10000': {
+          Handlers: { '/': { Proxy: 'http://127.0.0.1:8787' } },
+        },
+        'gcloud-devbox.tailac09a9.ts.net:443': {
+          Handlers: { '/': { Proxy: 'http://127.0.0.1:8790' } },
+        },
+      },
+      AllowFunnel: {
+        'gcloud-devbox.tailac09a9.ts.net:443': true,
+      },
+    });
+    const body = await routesOf({
+      listenHost: '0.0.0.0',
+      listenPort: 8787,
+      networkInterfaces: () => interfaces,
+      tailscaleServeStatus: async () => serveJson,
+    });
+    expect(body.routes).toEqual([
+      { kind: 'tailnet', url: 'https://gcloud-devbox.tailac09a9.ts.net:10000' },
+      { kind: 'lan', url: 'http://10.0.0.5:8787' },
+      { kind: 'lan', url: 'http://192.168.1.20:8787' },
+    ]);
+  });
+
+  test('falls back cleanly to http routes when tailscale serve is unavailable or throws', async () => {
+    const whenNull = await routesOf({
+      listenHost: '0.0.0.0',
+      listenPort: 8787,
+      networkInterfaces: () => interfaces,
+      tailscaleServeStatus: async () => null,
+    });
+    expect(whenNull.routes).toEqual([
+      { kind: 'lan', url: 'http://10.0.0.5:8787' },
+      { kind: 'lan', url: 'http://192.168.1.20:8787' },
+    ]);
+
+    const whenThrows = await routesOf({
+      listenHost: '0.0.0.0',
+      listenPort: 8787,
+      networkInterfaces: () => interfaces,
+      tailscaleServeStatus: async () => {
+        throw new Error('tailscale binary not found');
+      },
+    });
+    expect(whenThrows.routes).toEqual([
+      { kind: 'lan', url: 'http://10.0.0.5:8787' },
+      { kind: 'lan', url: 'http://192.168.1.20:8787' },
+    ]);
+  });
 });
 
 describe('F-P1 pairing: code to per-device token', () => {

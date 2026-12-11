@@ -232,6 +232,7 @@ export function bootServer(
         environmentId: '0f9d3a52-6c1e-4b7a-9d3e-5a1c2b4d6e80',
         listenHost: '127.0.0.1',
         listenPort: 8787,
+        tailscaleServeStatus: async () => null,
         ...opts.remote,
       },
       db,

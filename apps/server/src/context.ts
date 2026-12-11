@@ -45,6 +45,7 @@ export interface RemoteAccessContext {
   webrtcIceServers?: IceServerConfig[];
   runnerBootstrap?: RunnerBootstrap;
   networkInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
+  tailscaleServeStatus?: () => Promise<string | null>;
 }
 
 export interface AppContext {
