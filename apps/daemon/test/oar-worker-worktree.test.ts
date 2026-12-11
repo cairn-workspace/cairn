@@ -574,6 +574,7 @@ describe('OAR worker runner worktree preparation', () => {
           await appendTerminalReceipt(adapter, event, 1);
           await adapter.reportStatus({
             sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
             status: 'completed',
             runtimeSessionId: `rt-${event.sessionId}`,
           });
@@ -651,6 +652,7 @@ describe('OAR worker runner worktree preparation', () => {
           await appendTerminalReceipt(adapter, event, 0);
           await adapter.reportStatus({
             sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
             status: 'completed',
             runtimeSessionId: `rt-${event.sessionId}`,
           });
@@ -700,7 +702,11 @@ describe('OAR worker runner worktree preparation', () => {
         runSession: async (event, adapter) => {
           writeFileSync(join(event.cwd as string, 'work.txt'), 'real work\n');
           await appendTerminalReceipt(adapter, event, 0);
-          await adapter.reportStatus({ sessionId: event.sessionId, status: 'completed' });
+          await adapter.reportStatus({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            status: 'completed',
+          });
           return { status: 'completed', runtimeSessionId: null, unackedRecords: [] };
         },
       },
@@ -727,6 +733,7 @@ describe('OAR worker runner worktree preparation', () => {
           await appendTerminalReceipt(adapter, event, 0);
           await adapter.reportStatus({
             sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
             status: 'completed',
             runtimeSessionId: `rt-${event.sessionId}`,
           });
@@ -780,6 +787,7 @@ describe('OAR worker runner worktree preparation', () => {
           await appendTerminalReceipt(adapter, event, 0);
           await adapter.reportStatus({
             sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
             status: 'completed',
             runtimeSessionId: `rt-${event.sessionId}`,
           });
@@ -831,6 +839,7 @@ describe('OAR worker runner worktree preparation', () => {
           await appendTerminalReceipt(adapter, event, 0);
           await adapter.reportStatus({
             sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
             status: 'completed',
             runtimeSessionId: `rt-${event.sessionId}`,
           });

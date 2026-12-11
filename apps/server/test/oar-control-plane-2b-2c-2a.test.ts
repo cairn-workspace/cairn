@@ -989,7 +989,7 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
         authorization: `Bearer ${mToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ sessionId, status }),
+      body: JSON.stringify({ sessionId, runEpoch: 1, status }),
     });
     expect(res.status).toBe(200);
   }

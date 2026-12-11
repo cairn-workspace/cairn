@@ -503,8 +503,26 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
       ((await withoutReceipt.json()) as { conversationIds: string[] }).conversationIds,
     ).not.toContain(worker.id);
 
+    // The Runner delivers the receipt before its terminal status; a closed session refuses late appends.
+    const receipted = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+    });
+    store.writeSessionMetadata(receipted.id, {
+      prompt: 'Implement the task',
+      projectId: 'project-local',
+      workspace: {
+        repoKind: 'local',
+        projectId: 'project-local',
+        localPath: '/tmp/owner-repo',
+        baseBranch: 'main',
+      },
+      appendSystemPrompt: null,
+    });
     await store.append({
-      sessionId: worker.id,
+      sessionId: receipted.id,
       runEpoch: 1,
       records: [
         {
@@ -517,7 +535,7 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
             stage: 'ended',
             result: 'ok',
             output: {
-              branch: `cairn/task-${worker.id}`,
+              branch: `cairn/task-${receipted.id}`,
               headSha: 'c'.repeat(40),
               ahead: 1,
               files: ['done.txt'],
@@ -528,11 +546,15 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
         },
       ],
     });
+    await store.updateSessionStatus({ sessionId: receipted.id, status: 'completed' });
 
-    const withReceipt = await s.app.request(url, { headers });
+    const withReceipt = await s.app.request(
+      `/api/machines/${machineId}/workspaces/reclaimable?ids=${receipted.id}`,
+      { headers },
+    );
     expect(withReceipt.status).toBe(200);
     expect(((await withReceipt.json()) as { conversationIds: string[] }).conversationIds).toContain(
-      worker.id,
+      receipted.id,
     );
   });
 
@@ -610,6 +632,9 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
     await store.updateSessionStatus({ sessionId: worker.id, status: 'completed' });
     expect(await reclaimable(worker.id)).toBe(true);
 
+    // The server dispatches the follow-up: it allocates epoch 2 and reopens the session.
+    store.setRunEpoch(worker.id, 2);
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'active' });
     await store.append({
       sessionId: worker.id,
       runEpoch: 2,
@@ -617,13 +642,6 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
     });
     await store.updateSessionStatus({ sessionId: worker.id, status: 'failed' });
     expect(await reclaimable(worker.id)).toBe(false);
-
-    await store.append({
-      sessionId: worker.id,
-      runEpoch: 2,
-      records: [receiptRecord(worker.id, 1, {})],
-    });
-    expect(await reclaimable(worker.id)).toBe(true);
   });
 
   test.each([
