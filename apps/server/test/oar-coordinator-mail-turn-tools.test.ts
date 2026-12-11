@@ -21,7 +21,21 @@ async function setupHarness(turnPrompt?: () => string | null) {
   const streamsDir = join(s.dataDir, 'streams');
   const store = new OarStreamStore({ db: s.db, streamsDir });
 
-  const machineId = insertMachine(s, { name: 'runner-mail-guard' });
+  const machineId = insertMachine(s, {
+    name: 'runner-mail-guard',
+    capabilities: {
+      mcpServers: [],
+      skills: [],
+      machineTools: [
+        {
+          name: 'browser_navigate',
+          description: 'Navigate browser',
+          inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+          ready: true,
+        },
+      ],
+    },
+  });
   const sendToMachine = vi.fn(() => true);
   const machineHub = {
     connectionId: () => undefined,
@@ -75,7 +89,6 @@ async function setupHarness(turnPrompt?: () => string | null) {
   const memorySearch = vi.fn(() => ({ items: [{ path: 'MEMORY.md', snippet: 'ok' }] }));
   const memoryWrite = vi.fn(() => ({ ok: true }));
   const automations = vi.fn(() => ({ ok: true }));
-  const remoteRunnerProxy = vi.fn(async (req: unknown) => ({ proxied: true, req }));
 
   const tools = buildCoordinatorMcpTools({
     db: s.db,
@@ -89,7 +102,6 @@ async function setupHarness(turnPrompt?: () => string | null) {
     memorySearch,
     memoryWrite,
     automations,
-    remoteRunnerProxy,
     ...(turnPrompt !== undefined ? { turnPrompt } : {}),
   });
 
@@ -104,7 +116,7 @@ async function setupHarness(turnPrompt?: () => string | null) {
     s,
     workerSessionId: workerSession.id,
     invoke,
-    spies: { sendToMachine, memorySearch, memoryWrite, automations, remoteRunnerProxy },
+    spies: { sendToMachine, memorySearch, memoryWrite, automations },
   };
 }
 
@@ -121,8 +133,7 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       ['automations', { action: 'create', prompt: 'run', cron: '* * * * *', precheck: 'echo x' }],
       ['automations', { action: 'list' }],
       ['attach_file', { fileName: 'a.txt', content: 'hello' }],
-      ['cua_driver', { action: 'screenshot' }],
-      ['agent_browser', { action: 'open', url: 'https://example.test' }],
+      ['machine_browser_navigate', { url: 'https://example.test' }],
     ];
 
     for (const [name, args] of refusedCalls) {
@@ -140,7 +151,6 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
     expect(spies.sendToMachine).not.toHaveBeenCalled();
     expect(spies.memoryWrite).not.toHaveBeenCalled();
     expect(spies.automations).not.toHaveBeenCalled();
-    expect(spies.remoteRunnerProxy).not.toHaveBeenCalled();
 
     const inspected = (await invoke('inspect_task', { sessionId: workerSessionId })) as {
       session: { id: string };
@@ -208,17 +218,13 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       await expect(invoke('attach_file', { fileName: 'note.txt', content: 'ok' })).resolves.toEqual(
         expect.objectContaining({ id: expect.any(String) }),
       );
-      await expect(invoke('cua_driver', { action: 'screenshot' })).resolves.toEqual(
-        expect.objectContaining({ proxied: true }),
-      );
-      await expect(
-        invoke('agent_browser', { action: 'open', url: 'https://example.test' }),
-      ).resolves.toEqual(expect.objectContaining({ proxied: true }));
+      await expect(invoke('machine_browser_navigate', {})).rejects.toMatchObject({
+        status: 400,
+      });
     }
 
     expect(spies.memoryWrite).toHaveBeenCalledTimes(4);
     expect(spies.automations).toHaveBeenCalledTimes(4);
-    expect(spies.remoteRunnerProxy).toHaveBeenCalledTimes(8);
   });
 
   test('allows all tools when no turnPrompt getter is provided', async () => {

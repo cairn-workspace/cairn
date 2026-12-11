@@ -102,7 +102,18 @@ describe('s96: one access level for every signed-in member and paired device of 
         name: 'runner-1',
         tokenHash: hashCredential('runner-1-token'),
         online: true,
-        capabilities: { mcpServers: [], skills: [] },
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          machineTools: [
+            {
+              name: 'browser_navigate',
+              description: 'Navigate browser',
+              inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+              ready: true,
+            },
+          ],
+        },
       })
       .run();
 
@@ -316,7 +327,18 @@ describe('s96: one access level for every signed-in member and paired device of 
         name: 'Shared Runner',
         tokenHash: hashCredential('runner-token'),
         online: true,
-        capabilities: { mcpServers: [], skills: [] },
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          machineTools: [
+            {
+              name: 'browser_navigate',
+              description: 'Navigate browser',
+              inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+              ready: true,
+            },
+          ],
+        },
       })
       .run();
     s.db
@@ -411,7 +433,18 @@ describe('s96: one access level for every signed-in member and paired device of 
         name: 'Runner B',
         tokenHash: hashCredential('runner-b-token'),
         online: true,
-        capabilities: { mcpServers: [], skills: [] },
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          machineTools: [
+            {
+              name: 'browser_navigate',
+              description: 'Navigate browser',
+              inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+              ready: true,
+            },
+          ],
+        },
       })
       .run();
     s.db
