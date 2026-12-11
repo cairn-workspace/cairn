@@ -15,11 +15,15 @@ import type {
   Session,
   SessionOptions,
 } from '@botiverse/oar';
-import type {
-  HarnessRuntime,
-  MachineOarSessionStatusBody,
-  StreamAppendRequest,
-  StreamAppendResponse,
+import {
+  getOarHarnessDescriptor,
+  type HarnessRuntime,
+  harnessRuntimeSchema,
+  type MachineOarSessionStatusBody,
+  OAR_HARNESS_CATALOG,
+  OAR_MANAGED_HARNESSES,
+  type StreamAppendRequest,
+  type StreamAppendResponse,
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import {
@@ -201,7 +205,24 @@ describe('multi-harness OAR adapter', () => {
     expect('model' in withoutModel).toBe(false);
   });
 
-  test('applies userConfiguration: { exclude: ["mcp"] } only for claude runtime', async () => {
+  test('runs every runtime directly against host userConfiguration without excluding user MCP servers and exposes unified OAR_HARNESS_CATALOG', async () => {
+    expect(Object.keys(OAR_HARNESS_CATALOG).sort()).toEqual(
+      [...harnessRuntimeSchema.options].sort(),
+    );
+    for (const rt of harnessRuntimeSchema.options) {
+      const descriptor = getOarHarnessDescriptor(rt);
+      expect(descriptor.id).toBe(rt);
+      expect(descriptor.executionEnvironment).toBe('host-local');
+      expect(descriptor.isolatesConfigDir).toBe(false);
+    }
+    expect(OAR_MANAGED_HARNESSES.map((entry) => entry.id)).toEqual([
+      'claude',
+      'codex',
+      'antigravity',
+      'devin',
+      'pi',
+    ]);
+
     const runtimes: Array<HarnessRuntime | undefined> = [
       undefined,
       'antigravity',
@@ -249,11 +270,7 @@ describe('multi-harness OAR adapter', () => {
       expect(seenRuntimes).toEqual([runtime ?? 'antigravity']);
       expect(openedOptions).toHaveLength(1);
       expect(openedOptions[0]?.model).toBe('test-model-1');
-      if (runtime === 'claude') {
-        expect(openedOptions[0]?.userConfiguration).toEqual({ exclude: ['mcp'] });
-      } else {
-        expect(openedOptions[0]?.userConfiguration).toBeUndefined();
-      }
+      expect(openedOptions[0]?.userConfiguration).toBeUndefined();
     }
   });
 

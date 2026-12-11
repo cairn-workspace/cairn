@@ -3,7 +3,6 @@ import type {
   MachineOarWorkerCredentialRequest,
   MachineOarWorkerCredentialResponse,
 } from '@cairn/shared';
-import { RuntimeHomeMaterializer } from './runtime-homes.js';
 
 export type FetchOarWorkerCredential = (
   input: MachineOarWorkerCredentialRequest,
@@ -15,28 +14,18 @@ export interface RuntimeEnvResolverOptions {
   readonly fetchCredential: FetchOarWorkerCredential;
 }
 
+/**
+ * All OAR harnesses execute directly against the target machine's local CLI
+ * installation and host environment without CLAUDE_CONFIG_DIR / CODEX_HOME
+ * directory isolation or server-injected credential tokens.
+ */
 export function createRuntimeEnvResolver(
-  options: RuntimeEnvResolverOptions,
+  _options: RuntimeEnvResolverOptions,
 ): (input: {
   runtime: HarnessRuntime;
   accountId: string | undefined;
   sessionId: string;
   runEpoch: number;
 }) => Promise<Readonly<Record<string, string>>> {
-  return async ({ runtime, accountId, sessionId, runEpoch }) => {
-    if (runtime !== 'claude') return {};
-    if (!accountId) {
-      throw new Error('claude worker dispatched without an accountId');
-    }
-    const materialized = new RuntimeHomeMaterializer(options.home, options.userHome).materialize({
-      harness: 'claude',
-      accountId,
-      sessionId,
-    });
-    const credential = await options.fetchCredential({ sessionId, runEpoch });
-    return {
-      CLAUDE_CONFIG_DIR: materialized.configDir,
-      ...credential.env,
-    };
-  };
+  return async () => ({});
 }

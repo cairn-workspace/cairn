@@ -701,7 +701,6 @@ export async function runOarWorkerSession(
         ...resolvedInput,
         runtime,
         ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
-        ...(runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
       },
       mcpServers,
     );

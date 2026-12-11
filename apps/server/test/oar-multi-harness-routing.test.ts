@@ -1,23 +1,20 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  claudeSubscription,
+  machine as machineTable,
   provider as providerTable,
   session as sessionTable,
   workPolicy,
 } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
+import { claudeCodeUsable, devinUsable } from '../src/services/dispatch-eligibility.js';
 import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createSecret } from '../src/services/secrets.js';
-import { bootServer, insertMachine, seedSessionRoute, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedSessionRoute } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-multi-harness-routing';
-const CLAUDE_TOKEN_A = 'sk-ant-oat01-routing-test-token-alpha-11111111111111111111111111111111111';
-const CLAUDE_TOKEN_B = 'sk-ant-oat01-routing-test-token-bravo-22222222222222222222222222222222222';
 const disposables: Array<() => void> = [];
 
 afterEach(() => {
@@ -40,53 +37,52 @@ function workerEvents(sent: readonly Record<string, unknown>[]) {
   return sent.filter((event) => event.type === 'oar.worker');
 }
 
-function enableSubscriptionDirectly(s: TestServer, id: string): void {
-  s.db
-    .update(claudeSubscription)
-    .set({ enabledAt: null })
-    .where(eq(claudeSubscription.teamId, s.team.id))
-    .run();
-  s.db
-    .update(claudeSubscription)
-    .set({ enabledAt: nowMs() })
-    .where(eq(claudeSubscription.id, id))
-    .run();
-}
-
-describe('OAR multi-harness worker routing', () => {
-  test('routes claude-code session route to claude runtime with accountId and never puts token in event.env', async () => {
+describe('OAR multi-harness direct host worker routing (s99)', () => {
+  test('routes claude-code and codex directly to host claude/codex runtimes without requiring DB subscription rows or accountId', async () => {
     const { s, machineId, sent } = setupServer();
-    const sub = createClaudeSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-      label: 'Claude Primary',
-      token: CLAUDE_TOKEN_A,
-    });
     seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
-    const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+    const claudeDispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
       machineId,
-      prompt: 'Inspect the repository',
+      prompt: 'Inspect the repository with host Claude',
       cwd: '/tmp/project',
-      clientMessageId: 'route-claude-1',
+      clientMessageId: 'route-claude-host-1',
     });
 
-    const event = workerEvents(sent).at(-1);
-    expect(event).toMatchObject({
+    const claudeEvent = workerEvents(sent).at(-1);
+    expect(claudeEvent).toMatchObject({
       type: 'oar.worker',
-      sessionId: dispatched.workerSessionId,
+      sessionId: claudeDispatched.workerSessionId,
       runtime: 'claude',
       model: 'claude-sonnet-5-5',
-      accountId: sub.id,
     });
-    const env = (event?.env ?? {}) as Record<string, string>;
+    expect(claudeEvent?.accountId).toBeUndefined();
+    const env = (claudeEvent?.env ?? {}) as Record<string, string>;
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
-    expect(Object.values(env)).not.toContain(CLAUDE_TOKEN_A);
+    expect(env.CLAUDE_CONFIG_DIR).toBeUndefined();
 
     const row = s.db
       .select()
       .from(sessionTable)
-      .where(eq(sessionTable.id, dispatched.workerSessionId))
+      .where(eq(sessionTable.id, claudeDispatched.workerSessionId))
       .get();
     expect(row?.runtime).toBe('claude');
+
+    seedSessionRoute(s, { provider: 'codex', modelId: 'gpt-5.3-codex' });
+    const codexDispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+      machineId,
+      prompt: 'Inspect with host Codex',
+      cwd: '/tmp/project',
+      clientMessageId: 'route-codex-host-1',
+    });
+    const codexEvent = workerEvents(sent).at(-1);
+    expect(codexEvent).toMatchObject({
+      type: 'oar.worker',
+      sessionId: codexDispatched.workerSessionId,
+      runtime: 'codex',
+      model: 'gpt-5.3-codex',
+    });
+    expect(codexEvent?.accountId).toBeUndefined();
   });
 
   test('defaults to antigravity with no model or accountId when no session route is configured', async () => {
@@ -162,51 +158,10 @@ describe('OAR multi-harness worker routing', () => {
     const env = event?.env as Record<string, string> | undefined;
     expect(env?.PI_CODING_AGENT_DIR).toBe('/custom/grant/pi-dir');
     expect(env?.OAR_PI_AGENT_DIR).toContain('pi-agent');
-
-    const row = s.db
-      .select()
-      .from(sessionTable)
-      .where(eq(sessionTable.id, dispatched.workerSessionId))
-      .get();
-    expect(row?.runtime).toBe('pi');
   });
 
-  test('claude route without an enabled subscription throws HttpError 409 and creates no session row', async () => {
+  test('follow-up steer_task resume keeps original claude runtime and model directly on host without accountId', async () => {
     const { s, machineId, sent } = setupServer();
-    seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
-
-    let caught: unknown;
-    try {
-      await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
-        machineId,
-        prompt: 'Should refuse',
-        cwd: '/tmp/project',
-        clientMessageId: 'route-claude-no-sub',
-      });
-    } catch (error) {
-      caught = error;
-    }
-
-    expect(caught).toBeInstanceOf(HttpError);
-    expect(caught).toMatchObject({
-      status: 409,
-      message: 'No enabled Claude subscription for this team.',
-    });
-    expect(sent).toEqual([]);
-    expect(s.db.select().from(sessionTable).all()).toEqual([]);
-  });
-
-  test('follow-up resume keeps original accountId even after the team enables a different Claude subscription', async () => {
-    const { s, machineId, sent } = setupServer();
-    const subA = createClaudeSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-      label: 'Claude Alpha',
-      token: CLAUDE_TOKEN_A,
-    });
-    const subB = createClaudeSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-      label: 'Claude Bravo',
-      token: CLAUDE_TOKEN_B,
-    });
-    enableSubscriptionDirectly(s, subA.id);
     seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
     const tools = buildCoordinatorMcpTools({
@@ -231,19 +186,11 @@ describe('OAR multi-harness worker routing', () => {
       clientMessageId: 'claude-resume-1',
     })) as { workerSessionId: string };
 
-    const firstEvent = workerEvents(sent).at(-1);
-    expect(firstEvent).toMatchObject({
-      runtime: 'claude',
-      model: 'claude-sonnet-5-5',
-      accountId: subA.id,
-    });
-
     s.db
       .update(sessionTable)
       .set({ status: 'completed' })
       .where(eq(sessionTable.id, dispatched.workerSessionId))
       .run();
-    enableSubscriptionDirectly(s, subB.id);
 
     await steerTask?.invoke({
       sessionId: dispatched.workerSessionId,
@@ -257,15 +204,11 @@ describe('OAR multi-harness worker routing', () => {
       runEpoch: 2,
       runtime: 'claude',
       model: 'claude-sonnet-5-5',
-      accountId: subA.id,
     });
-    const env = (resumeEvent?.env ?? {}) as Record<string, string>;
-    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
-    expect(Object.values(env)).not.toContain(CLAUDE_TOKEN_A);
-    expect(Object.values(env)).not.toContain(CLAUDE_TOKEN_B);
+    expect(resumeEvent?.accountId).toBeUndefined();
   });
 
-  test('explicit runtime override omits mismatched routed model', async () => {
+  test('explicit runtime override omits mismatched routed model and claudeCodeUsable/devinUsable reflect local machine availability directly', async () => {
     const { s, machineId, sent } = setupServer();
     seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
     s.db.delete(workPolicy).where(eq(workPolicy.teamId, s.team.id)).run();
@@ -282,5 +225,18 @@ describe('OAR multi-harness worker routing', () => {
     expect(event?.runtime).toBe('antigravity');
     expect(event?.model).toBeUndefined();
     expect(event?.accountId).toBeUndefined();
+
+    s.db
+      .update(machineTable)
+      .set({
+        online: true,
+        claudeCodeReport: { available: true, version: '1.0.0' },
+        capabilities: { runtimes: { 'claude-code': true, devin: true } },
+      })
+      .where(eq(machineTable.id, machineId))
+      .run();
+
+    expect(claudeCodeUsable(s.db, s.team.id)).toBe(true);
+    expect(devinUsable(s.db, s.team.id)).toBe(true);
   });
 });

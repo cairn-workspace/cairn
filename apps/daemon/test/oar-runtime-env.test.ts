@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   AvailableInstallation,
@@ -148,183 +148,67 @@ function createTempDir(prefix: string): string {
   return dir;
 }
 
-describe('OAR worker runtime env & per-account Claude homes', () => {
-  test('claude worker gets 0700 per-account CLAUDE_CONFIG_DIR and in-process token without touching host ~/.claude', async () => {
+describe('OAR worker direct host runtime env (s99)', () => {
+  test('every OAR runtime runs directly in the host environment without CLAUDE_CONFIG_DIR/CODEX_HOME isolation or credential fetch', async () => {
     const cairnHome = createTempDir('cairn-home-');
     const fakeUserHome = createTempDir('fake-user-home-');
     const hostClaudeDir = join(fakeUserHome, '.claude');
     mkdirSync(hostClaudeDir, { recursive: true });
     writeFileSync(join(hostClaudeDir, 'credentials.json'), '{"host":true}\n', 'utf8');
 
-    const capturedOptions: SessionOptions[] = [];
-    const seenRuntimes: Array<HarnessRuntime | undefined> = [];
-    const client: OarRuntimeClient = {
-      probeInstallation: async () => INSTALLATION,
-      openSession: async (_installation, options) => {
-        capturedOptions.push(options);
-        return new FakeOarSession();
-      },
-    };
-    const fetchCredential = vi.fn(async () => ({
-      env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok' },
-    }));
-    const { append, reportStatus } = makeCallbacks();
-
-    const result = await runOarWorkerSession(
-      {
-        sessionId: 'sess-claude-1',
-        runEpoch: 1,
-        runtime: 'claude',
-        accountId: 'acct-1',
-        prompt: 'Run task',
-        cwd: '/tmp/project',
-      },
-      {
-        createClient: (rt) => {
-          seenRuntimes.push(rt);
-          return client;
+    const runtimes: HarnessRuntime[] = ['claude', 'codex', 'antigravity', 'devin', 'pi'];
+    for (const runtime of runtimes) {
+      const capturedOptions: SessionOptions[] = [];
+      const seenRuntimes: Array<HarnessRuntime | undefined> = [];
+      const client: OarRuntimeClient = {
+        probeInstallation: async () => INSTALLATION,
+        openSession: async (_installation, options) => {
+          capturedOptions.push(options);
+          return new FakeOarSession();
         },
-        append,
-        reportStatus,
-        resolveRuntimeEnv: createRuntimeEnvResolver({
-          home: cairnHome,
-          userHome: fakeUserHome,
-          fetchCredential,
-        }),
-        retryBaseMs: 0,
-        retryMaxMs: 0,
-        sleep: async () => {},
-      },
-    );
+      };
+      const fetchCredential = vi.fn(async () => ({
+        env: { CLAUDE_CODE_OAUTH_TOKEN: 'should-never-be-fetched' },
+      }));
+      const { append, reportStatus } = makeCallbacks();
 
-    expect(result.status).toBe('completed');
-    expect(seenRuntimes).toEqual(['claude']);
-    expect(fetchCredential).toHaveBeenCalledWith({ sessionId: 'sess-claude-1', runEpoch: 1 });
-    expect(capturedOptions).toHaveLength(1);
-    const env = capturedOptions[0]?.env;
-    const expectedConfigDir = join(cairnHome, 'homes', 'accounts', 'claude', 'acct-1', 'claude');
-    expect(env?.CLAUDE_CONFIG_DIR).toBe(expectedConfigDir);
-    expect(env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('tok');
-    expect(statSync(expectedConfigDir).mode & 0o777).toBe(0o700);
-    expect(existsSync(join(expectedConfigDir, 'credentials.json'))).toBe(false);
+      const result = await runOarWorkerSession(
+        {
+          sessionId: `sess-${runtime}-1`,
+          runEpoch: 1,
+          runtime,
+          prompt: 'Run task on host environment',
+          cwd: '/tmp/project',
+        },
+        {
+          createClient: (rt) => {
+            seenRuntimes.push(rt);
+            return client;
+          },
+          append,
+          reportStatus,
+          resolveRuntimeEnv: createRuntimeEnvResolver({
+            home: cairnHome,
+            userHome: fakeUserHome,
+            fetchCredential,
+          }),
+          retryBaseMs: 0,
+          retryMaxMs: 0,
+          sleep: async () => {},
+        },
+      );
+
+      expect(result.status).toBe('completed');
+      expect(seenRuntimes).toEqual([runtime]);
+      expect(fetchCredential).not.toHaveBeenCalled();
+      expect(capturedOptions).toHaveLength(1);
+      expect(capturedOptions[0]?.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
+      expect(capturedOptions[0]?.env?.CODEX_HOME).toBeUndefined();
+      expect(capturedOptions[0]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+      expect(capturedOptions[0]?.userConfiguration).toBeUndefined();
+    }
+
+    expect(existsSync(join(cairnHome, 'homes', 'accounts'))).toBe(false);
     expect(existsSync(join(hostClaudeDir, 'credentials.json'))).toBe(true);
-  });
-
-  test('resume with a new resolver instance keeps affinity to the original accountId', async () => {
-    const cairnHome = createTempDir('cairn-home-affinity-');
-    const fakeUserHome = createTempDir('fake-user-home-affinity-');
-
-    const resolver1 = createRuntimeEnvResolver({
-      home: cairnHome,
-      userHome: fakeUserHome,
-      fetchCredential: async () => ({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok-1' } }),
-    });
-    const first = await resolver1({
-      runtime: 'claude',
-      accountId: 'acct-1',
-      sessionId: 'sess-affinity-1',
-      runEpoch: 1,
-    });
-
-    const resolver2 = createRuntimeEnvResolver({
-      home: cairnHome,
-      userHome: fakeUserHome,
-      fetchCredential: async () => ({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok-1' } }),
-    });
-    const resumed = await resolver2({
-      runtime: 'claude',
-      accountId: 'acct-2',
-      sessionId: 'sess-affinity-1',
-      runEpoch: 2,
-    });
-
-    const expectedConfigDir = join(cairnHome, 'homes', 'accounts', 'claude', 'acct-1', 'claude');
-    expect(first.CLAUDE_CONFIG_DIR).toBe(expectedConfigDir);
-    expect(resumed.CLAUDE_CONFIG_DIR).toBe(expectedConfigDir);
-  });
-
-  test('claude worker dispatched without an accountId fails the session and never opens a runtime session', async () => {
-    const cairnHome = createTempDir('cairn-home-missing-acct-');
-    const fakeUserHome = createTempDir('fake-user-home-missing-acct-');
-    const openSession = vi.fn(async () => new FakeOarSession());
-    const client: OarRuntimeClient = {
-      probeInstallation: async () => INSTALLATION,
-      openSession,
-    };
-    const { append, reportStatus, statuses } = makeCallbacks();
-
-    const result = await runOarWorkerSession(
-      {
-        sessionId: 'sess-claude-no-acct',
-        runEpoch: 1,
-        runtime: 'claude',
-        prompt: 'Run task',
-        cwd: '/tmp/project',
-      },
-      {
-        createClient: () => client,
-        append,
-        reportStatus,
-        resolveRuntimeEnv: createRuntimeEnvResolver({
-          home: cairnHome,
-          userHome: fakeUserHome,
-          fetchCredential: async () => ({ env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok' } }),
-        }),
-        retryBaseMs: 0,
-        retryMaxMs: 0,
-        sleep: async () => {},
-      },
-    );
-
-    expect(result.status).toBe('failed');
-    expect(result.error).toContain('claude worker dispatched without an accountId');
-    expect(openSession).not.toHaveBeenCalled();
-    expect(statuses.at(-1)).toMatchObject({
-      sessionId: 'sess-claude-no-acct',
-      status: 'failed',
-    });
-  });
-
-  test('antigravity worker gets empty runtime env and does not fetch credentials', async () => {
-    const cairnHome = createTempDir('cairn-home-agy-');
-    const fakeUserHome = createTempDir('fake-user-home-agy-');
-    const capturedOptions: SessionOptions[] = [];
-    const client: OarRuntimeClient = {
-      probeInstallation: async () => INSTALLATION,
-      openSession: async (_installation, options) => {
-        capturedOptions.push(options);
-        return new FakeOarSession();
-      },
-    };
-    const fetchCredential = vi.fn(async () => ({ env: {} }));
-    const { append, reportStatus } = makeCallbacks();
-
-    const result = await runOarWorkerSession(
-      {
-        sessionId: 'sess-agy-1',
-        runEpoch: 1,
-        runtime: 'antigravity',
-        prompt: 'Run task',
-        cwd: '/tmp/project',
-      },
-      {
-        createClient: () => client,
-        append,
-        reportStatus,
-        resolveRuntimeEnv: createRuntimeEnvResolver({
-          home: cairnHome,
-          userHome: fakeUserHome,
-          fetchCredential,
-        }),
-        retryBaseMs: 0,
-        retryMaxMs: 0,
-        sleep: async () => {},
-      },
-    );
-
-    expect(result.status).toBe('completed');
-    expect(fetchCredential).not.toHaveBeenCalled();
-    expect(capturedOptions[0]?.env?.CLAUDE_CONFIG_DIR ?? null).toBeNull();
-    expect(capturedOptions[0]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
   });
 });

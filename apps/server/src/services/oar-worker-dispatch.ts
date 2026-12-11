@@ -21,7 +21,6 @@ import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import { machine, project, session, team } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { enabledSubscriptionId } from './claude-subscriptions.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForProvider } from './dispatch-eligibility.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -67,13 +66,6 @@ export function resolveWorkerRoute(
         ? `${route.provider}/${route.modelId}`
         : route.modelId
       : undefined;
-  if (runtime === 'claude') {
-    const accountId = enabledSubscriptionId({ db }, teamId);
-    if (accountId === null) {
-      throw new HttpError(409, 'No enabled Claude subscription for this team.');
-    }
-    return { runtime, ...(model !== undefined ? { model } : {}), accountId };
-  }
   return { runtime, ...(model !== undefined ? { model } : {}) };
 }
 

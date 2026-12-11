@@ -27,8 +27,6 @@ import type { Db } from '../db/client.js';
 import { machine, type project, provider, type todo } from '../db/schema.js';
 import { t } from '../lib/ui.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
-import { hasActiveClaudeSubscription } from './claude-subscriptions.js';
-import { hasActiveDevinSubscription } from './devin-subscriptions.js';
 import { githubRepoOfProject } from './git.js';
 import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
@@ -88,7 +86,6 @@ export function runtimeGatePasses(
 }
 
 export function claudeCodeUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  if (!hasActiveClaudeSubscription({ db }, teamId)) return false;
   return db
     .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
     .from(machine)
@@ -98,7 +95,6 @@ export function claudeCodeUsable(db: Pick<Db, 'select'>, teamId: string): boolea
 }
 
 export function devinUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  if (!hasActiveDevinSubscription({ db }, teamId)) return false;
   return db
     .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
     .from(machine)
