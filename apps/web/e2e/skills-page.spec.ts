@@ -105,6 +105,15 @@ test('regression #486/#494: skills list reachable by wheel, scrollbar hugs the p
       return { host: box(host), pane: box(pane), col: box(colEl) };
     }, shellSel);
 
+  // The settings window scales in; measure once it rests, or the width carries the last frame's scale.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const widthBefore = (await col.boundingBox())?.width ?? 0;
   expect(widthBefore).toBeGreaterThanOrEqual(672);
 
