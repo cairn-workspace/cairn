@@ -33,6 +33,7 @@ import { Input } from '../components/ui/input.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
+import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { safeLocalStorage } from '../safe-storage.js';
@@ -697,15 +698,11 @@ export function MemoryPanel({
                 <dt className="text-ui text-content-secondary">{t('概要')}</dt>
                 <dd className="mt-0.5 text-ui break-words">{content.summary}</dd>
               </div>
-              {content.details.length > 0 && (
+              {content.details !== '' && (
                 <div>
                   <dt className="text-ui text-content-secondary">{t('详情')}</dt>
-                  <dd className="mt-1">
-                    <ul className="list-disc space-y-1 pl-5 text-ui break-words marker:text-content-secondary">
-                      {content.details.map((line, index) => (
-                        <li key={`${index}-${line}`}>{line}</li>
-                      ))}
-                    </ul>
+                  <dd className="mt-1 text-ui break-words">
+                    <ChatMarkdown text={content.details} />
                   </dd>
                 </div>
               )}

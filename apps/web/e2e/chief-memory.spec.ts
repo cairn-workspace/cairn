@@ -385,6 +385,25 @@ test('a row opens the detail dialog: updated, summary, details, with Delete in t
   await expect(memoryRow(page, '验证命令')).toBeFocused();
 });
 
+test('a memory file written in Markdown reads as text: plain summary, numbered steps, code', async ({
+  page,
+}) => {
+  const checklist = row(
+    'm-checklist',
+    'release-checklist.md',
+    '# 发布检查清单\n\n1. rebase 后跑 `preflight`。\n2. 盯 CI 到绿。\n',
+    null,
+    NOV_8 - DAY,
+    'searchable',
+  );
+  await openMemory(page, { memories: [...MEMORIES, checklist] });
+  await memoryRow(page, 'release-checklist.md').click();
+  const dialog = page.getByRole('dialog', { name: 'release-checklist.md' });
+  await expect(dialog.locator('dd').nth(1)).toHaveText('发布检查清单');
+  await expect(dialog.locator('dd ol > li')).toHaveText(['rebase 后跑 preflight。', '盯 CI 到绿。']);
+  await expect(dialog.locator('dd code')).toHaveText('preflight');
+});
+
 test('a searchable memory says it is not injected automatically', async ({ page }) => {
   await openMemory(page);
   await memoryRow(page, '代码风格').click();

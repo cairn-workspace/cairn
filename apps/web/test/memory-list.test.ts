@@ -36,14 +36,16 @@ test('memories split by scope into injected and lookup lists', () => {
   expect(memoriesByLayer([], 'p1')).toEqual({ injected: [], lookup: [] });
 });
 
-test('content splits into a one-line summary and every remaining line as a detail', () => {
-  expect(
-    splitMemoryContent('Run affected tests.\n- unit with --changed\n\n- e2e for UI\nCI runs the rest'),
-  ).toEqual({
+test('the first line is the summary in plain words and the rest stays Markdown for the detail', () => {
+  expect(splitMemoryContent('Run affected tests.\n- unit with --changed\n- e2e for UI')).toEqual({
     summary: 'Run affected tests.',
-    details: ['unit with --changed', 'e2e for UI', 'CI runs the rest'],
+    details: '- unit with --changed\n- e2e for UI',
   });
-  expect(splitMemoryContent('  One line only  ')).toEqual({ summary: 'One line only', details: [] });
+  expect(splitMemoryContent('# 发布检查清单\n\n1. rebase，跑 `preflight`。\n2. 盯 CI 到绿。\n')).toEqual({
+    summary: '发布检查清单',
+    details: '1. rebase，跑 `preflight`。\n2. 盯 CI 到绿。',
+  });
+  expect(splitMemoryContent('\n  One line only  ')).toEqual({ summary: 'One line only', details: '' });
 });
 
 test('only core memories, or rows without a layer, are injected automatically', () => {

@@ -15,11 +15,18 @@ export function memoriesByLayer(
   };
 }
 
-export function splitMemoryContent(content: string): { summary: string; details: string[] } {
-  const lines = content
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-  const [summary = '', ...rest] = lines;
-  return { summary, details: rest.map((line) => line.replace(/^[-*]\s+/, '')) };
+// A memory file is Markdown: its first line, without the heading or list marker, is the
+// summary; the rest stays Markdown for the detail view to render.
+export function splitMemoryContent(content: string): { summary: string; details: string } {
+  const lines = content.split('\n');
+  const first = lines.findIndex((line) => line.trim() !== '');
+  if (first === -1) return { summary: '', details: '' };
+  const summary = (lines[first] ?? '').trim().replace(/^(#{1,6}|[-*+]|\d+[.)])\s+/, '');
+  return {
+    summary,
+    details: lines
+      .slice(first + 1)
+      .join('\n')
+      .trim(),
+  };
 }
