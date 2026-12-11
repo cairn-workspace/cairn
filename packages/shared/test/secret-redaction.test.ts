@@ -217,11 +217,7 @@ test('redactPostText and redactPostContent mask known key prefixes and registere
 
 test('task branch names cairn/task-<id> pass through unchanged', () => {
   const id = '8sQmfu2OHk7duEx3FgMIG';
-  const words = [
-    `branch cairn/task-${id} pushed`,
-    `cairn/task-${id}`,
-    `cairn/task-${id}.`,
-  ];
+  const words = [`branch cairn/task-${id} pushed`, `cairn/task-${id}`, `cairn/task-${id}.`];
   for (const text of words) {
     expect(redactText(text)).toBe(text);
     expect(redactPostText(text)).toBe(text);
