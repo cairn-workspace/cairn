@@ -33,6 +33,7 @@ import type { HarnessRuntime, OarSessionStatus } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { session } from '../db/schema.js';
+import { CAIRN_TURN_LOCK_ENV } from './oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type {
   ProviderCredentialStateMachine,
@@ -440,19 +441,24 @@ export async function openCoordinatorOarSession(
   }
   const installation = installationSnapshot;
   const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
+  const sanitized = oarSessionOptions(
+    {
+      cwd: opts.cwd,
+      runtime: opts.runtime,
+      ...(opts.appendSystemPrompt !== undefined
+        ? { appendSystemPrompt: opts.appendSystemPrompt }
+        : {}),
+      ...(opts.model !== undefined ? { model: opts.model } : {}),
+      ...(opts.env !== undefined ? { env: opts.env } : {}),
+    },
+    opts.mcpServers,
+  );
+  const turnLockFile = opts.env?.[CAIRN_TURN_LOCK_ENV];
   const baseOptions: SessionOptions = {
-    ...oarSessionOptions(
-      {
-        cwd: opts.cwd,
-        runtime: opts.runtime,
-        ...(opts.appendSystemPrompt !== undefined
-          ? { appendSystemPrompt: opts.appendSystemPrompt }
-          : {}),
-        ...(opts.model !== undefined ? { model: opts.model } : {}),
-        ...(opts.env !== undefined ? { env: opts.env } : {}),
-      },
-      opts.mcpServers,
-    ),
+    ...sanitized,
+    ...(typeof turnLockFile === 'string'
+      ? { env: { ...(sanitized.env ?? {}), [CAIRN_TURN_LOCK_ENV]: turnLockFile } }
+      : {}),
   };
 
   const persistedState = opts.lifecycleStore.load(opts.sessionId);
