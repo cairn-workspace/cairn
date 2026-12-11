@@ -30,7 +30,8 @@ export const SETTINGS_FIELD_ROW_CLS = 'items-start [&>span:first-child]:pt-1.5';
 
 /**
  * A settings control with its error line reserved under it, aligned with the control: an error fills the line in place,
- * so it never moves the row or what follows (C34). Use it in a row with `SETTINGS_FIELD_ROW_CLS`.
+ * so it never moves the row or what follows (C34), and the line is an alert only while it holds one. Use it in a row
+ * with `SETTINGS_FIELD_ROW_CLS`.
  */
 export function SettingsFieldSlot({
   error,
@@ -45,7 +46,7 @@ export function SettingsFieldSlot({
     <div className={cn('flex min-w-0 flex-col gap-1 max-sm:w-full', className)}>
       {children}
       <p
-        role="alert"
+        role={error === null ? undefined : 'alert'}
         title={error ?? undefined}
         className="m-0 h-5 truncate text-ui text-destructive"
       >

@@ -68,6 +68,8 @@ for (const [label, extra] of [
       await page.goto(`/app/project/${PROJECT_ID}/settings`);
       const button = page.getByTestId('project-archive');
       await expect(button).toBeVisible();
+      // A short window scrolls its rows (each field reserves its error line); in view, nothing may cover the button.
+      await button.scrollIntoViewIfNeeded();
 
       const hit = await button.evaluate((el) => {
         const rect = el.getBoundingClientRect();

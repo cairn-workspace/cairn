@@ -17,6 +17,20 @@ interface AntigravityCalls {
   resolve: ((outcome: unknown) => void) | null;
 }
 
+const COORDINATOR_ON_ANTIGRAVITY = {
+  id: 'rule-coordinator',
+  teamId: 't1',
+  use: 'coordinator',
+  provider: 'antigravity',
+  modelId: 'gemini-3-pro',
+  thinkingLevel: null,
+  machineId: null,
+  requiredCapabilities: null,
+  seededFromAgentId: null,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
 async function installAntigravityBridge(page: Page) {
   await page.addInitScript(() => {
     const w = window as Window & { cairnDesktop?: unknown; __agRelogin?: AntigravityCalls };
@@ -232,6 +246,10 @@ test('Coordinator Antigravity banner opens the same re-sign-in directly and clea
       }
       if (path === '/api/teams/t1/antigravity-subscriptions') {
         return json([expiredAntigravity(renewed)]);
+      }
+      // The notice reaches the chat only while routed work waits on the account: the Coordinator runs on it.
+      if (path === '/api/teams/t1/routing-settings') {
+        return json({ rules: [COORDINATOR_ON_ANTIGRAVITY], policies: [] });
       }
       return undefined;
     },
