@@ -743,7 +743,7 @@ export class OarCoordinatorSupervisor {
       }
       throw error;
     } finally {
-      managed.turnPromptRef.current = null;
+      // Keep turnPromptRef.current latched until the next turn starts so late post-abort MCP calls still fail closed.
       managed.rawEventListeners.delete(onRaw);
       managed.providerFailureListeners.delete(onFailure);
       managed.inFlight = null;
