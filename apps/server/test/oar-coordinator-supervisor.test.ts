@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -795,6 +795,94 @@ describe('OAR Coordinator Supervisor', () => {
     const stillLatched = stateMachine.read('anthropic', 'cred-fp-1');
     expect(stillLatched.state).toBe('credential_terminal');
     expect(stillLatched.appealUrl).toBe('https://example.com/appeal');
+  });
+
+  test('memory text containing a timestamp does not block the Coordinator and the discipline reminder lands on turn 9 only', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const prompts: string[] = [];
+    const fake = createFakeOarRuntime({
+      onPrompt: async (input, emit, { sessionId, seq }) => {
+        prompts.push(input);
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'ok' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const threadId = seedChiefThread(s);
+    const memory = 'Team memory: deployed 2026-12-10T08:00:00Z via Date.now';
+    const supervisor = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      registry,
+      loadAppendSystemPrompt: () => memory,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    for (let i = 1; i <= 10; i += 1) {
+      const result = await supervisor.runTurn({
+        teamId: s.team.id,
+        threadId,
+        kind: 'user',
+        prompt: `msg-${i}`,
+      });
+      expect(result.status).toBe('completed');
+      expect(result.assistantText).toBe('ok');
+    }
+    expect(fake.openedOptions[0]?.appendSystemPrompt).toBe(memory);
+    const reminder = '[Coordinator discipline reminder]';
+    expect(prompts[8]?.startsWith(reminder)).toBe(true);
+    for (const i of [1, 2, 3, 4, 5, 6, 7, 9]) {
+      expect(prompts[i]?.startsWith(reminder)).toBe(false);
+    }
+  });
+
+  test('a failed session open closes the MCP mount', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const fake = createFakeOarRuntime();
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const threadId = seedChiefThread(s);
+    const socketDirectory = join(s.dataDir, 'guard-sockets');
+    mkdirSync(socketDirectory, { recursive: true });
+    const supervisor = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      registry,
+      socketDirectory,
+      loadAppendSystemPrompt: () => {
+        throw new Error('memory unreadable');
+      },
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    await expect(
+      supervisor.runTurn({ teamId: s.team.id, threadId, kind: 'user', prompt: 'hi' }),
+    ).rejects.toThrow(/memory unreadable/);
+    expect(readdirSync(socketDirectory)).toEqual([]);
   });
 
   test('injects Coordinator protocol and team MEMORY.md via appendSystemPrompt', async () => {

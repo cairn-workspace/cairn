@@ -4,7 +4,10 @@ import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import { PromptReanchorTracker, splitCoordinatorPrompt } from '../coordinator/prompt-split.js';
+import {
+  assertCoordinatorStablePrefix,
+  PromptReanchorTracker,
+} from '../coordinator/prompt-split.js';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, chiefTurnUsage, session, tokenUsage } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -243,6 +246,7 @@ function boundMemoryPrompt(raw: string): string {
 
 function defaultAppendSystemPromptLoader(db: Db, dataDir?: string): AppendSystemPromptLoader {
   return ({ teamId, projectId }) => {
+    assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
     const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT];
     if (dataDir) {
       const teamMem = readMemoryDocument(dataDir, { teamId, projectId: null }, 'MEMORY.md');
@@ -392,19 +396,14 @@ export class OarCoordinatorSupervisor {
       ...(this.deps.mcpPorts ?? {}),
     });
 
-    const rawAppendSystemPrompt = await this.loadAppendSystemPrompt({
-      teamId: input.teamId,
-      threadId: input.threadId,
-      projectId: input.projectId ?? null,
-    });
-    const appendSystemPrompt =
-      rawAppendSystemPrompt !== null
-        ? splitCoordinatorPrompt({ stablePrefix: rawAppendSystemPrompt }).appendSystemPrompt
-        : null;
-
     const threadRawListeners = new Set<(record: RawEvent) => void>();
     const threadFailureListeners = new Set<(evidence: ExtractedProviderFailure) => void>();
     try {
+      const appendSystemPrompt = await this.loadAppendSystemPrompt({
+        teamId: input.teamId,
+        threadId: input.threadId,
+        projectId: input.projectId ?? null,
+      });
       const live = await openCoordinatorOarSession({
         sessionId,
         runtime,
@@ -598,10 +597,7 @@ export class OarCoordinatorSupervisor {
         if (handoff) nextPrompt = `${handoff}\n\n[Current message]\n${promptText}`;
       }
       const turnBefore = this.reanchorTracker.peekTurn(managed.threadId);
-      const { turnContextPrefix } = splitCoordinatorPrompt({
-        stablePrefix: COORDINATOR_PROTOCOL_PROMPT,
-        volatileTail: this.reanchorTracker.next(managed.threadId, managed.live.runEpoch),
-      });
+      const turnContextPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
       // Turn 1 of a fresh non-handoff session already has appendSystemPrompt injected at session open.
       if (turnContextPrefix && (turnBefore > 0 || isHandoff)) {
         nextPrompt = `${turnContextPrefix}\n\n${nextPrompt}`;
@@ -689,10 +685,7 @@ export class OarCoordinatorSupervisor {
           });
           const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
           this.reanchorTracker.reset(managed.threadId);
-          const { turnContextPrefix: retryPrefix } = splitCoordinatorPrompt({
-            stablePrefix: COORDINATOR_PROTOCOL_PROMPT,
-            volatileTail: this.reanchorTracker.next(managed.threadId, managed.live.runEpoch),
-          });
+          const retryPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
           const baseRetryPrompt = handoff
             ? `${handoff}\n\n[Current message]\n${promptText}`
             : promptText;

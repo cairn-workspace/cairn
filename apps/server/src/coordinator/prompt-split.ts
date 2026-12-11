@@ -21,35 +21,18 @@ const VOLATILE_TIMESTAMP_PATTERNS: ReadonlyArray<{
   },
 ];
 
-export interface SplitCoordinatorPromptInput {
-  readonly stablePrefix: string;
-  readonly volatileTail?: string | null;
-}
-
-export interface SplitCoordinatorPromptResult {
-  readonly appendSystemPrompt: string;
-  readonly turnContextPrefix: string | null;
-}
-
 /**
  * Validates that `stablePrefix` contains no volatile timestamps (`Date.now`, ISO-8601
- * datetimes) so the prompt cache prefix remains byte-identical across turns, and
- * splits out any per-turn `volatileTail` into `turnContextPrefix`.
+ * datetimes) so the prompt cache prefix remains byte-identical across turns.
  */
-export function splitCoordinatorPrompt(
-  input: SplitCoordinatorPromptInput,
-): SplitCoordinatorPromptResult {
+export function assertCoordinatorStablePrefix(stablePrefix: string): void {
   for (const { label, pattern } of VOLATILE_TIMESTAMP_PATTERNS) {
-    if (pattern.test(input.stablePrefix)) {
+    if (pattern.test(stablePrefix)) {
       throw new Error(
-        `splitCoordinatorPrompt: stablePrefix must be deterministic and free of volatile timestamps (found ${label})`,
+        `assertCoordinatorStablePrefix: stablePrefix must be deterministic and free of volatile timestamps (found ${label})`,
       );
     }
   }
-  return {
-    appendSystemPrompt: input.stablePrefix,
-    turnContextPrefix: input.volatileTail ?? null,
-  };
 }
 
 export interface PromptReanchorTrackerOptions {
