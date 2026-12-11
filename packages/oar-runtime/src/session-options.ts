@@ -27,12 +27,7 @@ export function oarWorkerSessionOptions(
   mcpServers: SessionOptions['mcpServers'] | undefined,
 ): SessionOptions {
   const env = sanitizeWorkerEnvironment(process.env, input.env);
-  const userConfiguration =
-    input.userConfiguration !== undefined
-      ? input.userConfiguration
-      : input.runtime === 'claude'
-        ? ({ exclude: ['mcp'] } as const)
-        : undefined;
+  const userConfiguration = input.userConfiguration;
   return {
     cwd: input.cwd,
     ...(mcpServers !== undefined && mcpServers.length > 0 ? { mcpServers } : {}),
