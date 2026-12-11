@@ -79,3 +79,18 @@ test('knip production mode catches a fresh unreferenced file and passes without 
   const clean = runKnip();
   assert.equal(clean.status, 0, clean.output);
 });
+
+test('retired idle-memory and memory-flush files are absent from disk and knip ratchet', () => {
+  const knip = readJson('knip.json');
+  for (const retired of [
+    'apps/server/src/coordinator/idle-memory.ts',
+    'apps/server/src/coordinator/memory-flush.ts',
+  ]) {
+    assert.equal(existsSync(join(root, retired)), false, `${retired} should be deleted`);
+    assert.equal(
+      retired in knip.ignoreIssues,
+      false,
+      `${retired} should be removed from knip.json`,
+    );
+  }
+});

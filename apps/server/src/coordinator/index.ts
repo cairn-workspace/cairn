@@ -50,10 +50,6 @@ import { syncCoordinatorPiAgentDir } from '../services/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../services/oar-stream-store.js';
 import { generateAndStoreSuggestedReplies } from '../services/oar-suggested-replies.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
-import {
-  SKILL_LIFECYCLE_SWEEP_INTERVAL_MS,
-  sweepSkillLifecycle,
-} from '../services/skill-lifecycle.js';
 import { coordinatorProviders, scrubProviderError } from './credentials.js';
 
 const TICK_MS = 5_000;
@@ -75,9 +71,6 @@ export interface CoordinatorOptions {
   heartbeatMs?: number;
   tickMs?: number;
   idleCloseMs?: number;
-  idleMemoryFlushMs?: number;
-  idleMemoryRetryMs?: number;
-  idleMemoryTimeoutMs?: number;
   stopPollMs?: number;
   streamIdleTimeoutMs?: number;
   disableAutoSuggestions?: boolean;
@@ -424,24 +417,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     return [...new Set([...active, ...pending.map((row) => row.threadId)])];
   };
 
-  let lastSkillLifecycleSweepAt: number | null = null;
-  const sweepSkills = (): void => {
-    const now = (options.now ?? nowMs)();
-    if (
-      lastSkillLifecycleSweepAt !== null &&
-      now - lastSkillLifecycleSweepAt < SKILL_LIFECYCLE_SWEEP_INTERVAL_MS
-    ) {
-      return;
-    }
-    lastSkillLifecycleSweepAt = now;
-    try {
-      const archived = sweepSkillLifecycle(machine.db, machine.skillsDir, now);
-      if (archived.length > 0) logger.info({ archived }, 'skill lifecycle archived unused skills');
-    } catch (error) {
-      logger.warn({ error: String(error) }, 'skill lifecycle sweep failed');
-    }
-  };
-
   let lastWorkspaceGcAt: number | null = null;
   const sweepWorkspaces = (): void => {
     const now = (options.now ?? nowMs)();
@@ -470,7 +445,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   const tick = (): void => {
     if (closing) return;
     for (const threadId of liveThreads()) wake(threadId);
-    sweepSkills();
     sweepWorkspaces();
   };
 

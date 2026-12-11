@@ -1,9 +1,4 @@
-import {
-  escapeRegExp,
-  TEAM_MEMORY_MAX_CHARS,
-  TEAM_MEMORY_RETIRE_AFTER_DAYS,
-  TEAM_MEMORY_RETIRE_MAX_SHARE,
-} from '@cairn/shared';
+import { escapeRegExp, TEAM_MEMORY_MAX_CHARS } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project, teamMemoryEntry } from '../db/schema.js';
@@ -15,13 +10,11 @@ import { researchProjectId } from './projects.js';
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type EntryRow = typeof teamMemoryEntry.$inferSelect;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-export function teamMemoryLines(content: string): string[] {
+function teamMemoryLines(content: string): string[] {
   return content.split('\n').filter((line) => line.startsWith('- '));
 }
 
-export function teamMemoryChars(content: string): number {
+function teamMemoryChars(content: string): number {
   return Array.from(content).length;
 }
 
@@ -33,7 +26,7 @@ export function namesProject(row: { id: string; name: string }, text: string): b
   return new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(name)}(?![A-Za-z0-9])`, 'i').test(text);
 }
 
-export function mentionedProject(db: Db | Tx, teamId: string, text: string) {
+function mentionedProject(db: Db | Tx, teamId: string, text: string) {
   const research = researchProjectId(teamId);
   return db
     .select()
@@ -101,28 +94,4 @@ export function syncTeamMemoryEntries(
       .map((row) => [row.line, row]),
   );
   return lines.flatMap((line) => byLine.get(line) ?? []);
-}
-
-export function markTeamMemoryUsed(tx: Db | Tx, teamId: string, lines: string[], now: number) {
-  if (lines.length === 0) return;
-  tx.update(teamMemoryEntry)
-    .set({ lastUsedAt: now })
-    .where(and(eq(teamMemoryEntry.teamId, teamId), inArray(teamMemoryEntry.line, lines)))
-    .run();
-}
-
-export function retirementPlan(
-  entries: readonly Pick<EntryRow, 'line' | 'lastUsedAt'>[],
-  replaced: ReadonlySet<string>,
-  used: ReadonlySet<string>,
-  now: number,
-): string[] {
-  const cutoff = now - TEAM_MEMORY_RETIRE_AFTER_DAYS * DAY_MS;
-  const limit = Math.floor(entries.length * TEAM_MEMORY_RETIRE_MAX_SHARE);
-  const conflicts = entries.filter((entry) => replaced.has(entry.line));
-  const stale = entries
-    .filter((entry) => !replaced.has(entry.line) && !used.has(entry.line))
-    .filter((entry) => entry.lastUsedAt < cutoff)
-    .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
-  return [...conflicts, ...stale].slice(0, limit).map((entry) => entry.line);
 }

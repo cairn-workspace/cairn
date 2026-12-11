@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { skillState } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
+import * as skillLifecycle from '../src/services/skill-lifecycle.js';
 import {
   archiveSkill,
   listArchivedSkills,
@@ -10,7 +11,6 @@ import {
   restoreArchivedSkill,
   setSkillLocked,
   skillLifecycles,
-  sweepSkillLifecycle,
 } from '../src/services/skill-lifecycle.js';
 import {
   createLocalSkill,
@@ -45,15 +45,23 @@ function life(id: string, now: number) {
 const member = { type: 'member' as const, id: 'u' };
 
 describe('skill lifecycle', () => {
-  test('user-authored skills are never marked managed or auto-archived by sweep', () => {
+  test('user-authored skills report unmanaged lifecycle without background sweep', () => {
     writeSkill('old-deploy');
-    expect(sweepSkillLifecycle(H.s.db, H.s.skillsDir, T0)).toEqual([]);
-    expect(sweepSkillLifecycle(H.s.db, H.s.skillsDir, T0 + 200 * DAY)).toEqual([]);
     expect(ids()).toContain('old-deploy');
     const info = life('old-deploy', T0 + 200 * DAY);
-    expect(info?.managed).toBe(false);
-    expect(info?.staleSince).toBeNull();
-    expect(info?.archivesAt).toBeNull();
+    expect(info).toEqual({
+      useCount: 0,
+      lastUsedAt: null,
+      locked: false,
+      managed: false,
+      staleSince: null,
+      archivesAt: null,
+    });
+  });
+
+  test('dead skill lifecycle sweep exports are removed', () => {
+    expect('sweepSkillLifecycle' in skillLifecycle).toBe(false);
+    expect('SKILL_LIFECYCLE_SWEEP_INTERVAL_MS' in skillLifecycle).toBe(false);
   });
 
   test('recordSkillUses increments useCount and updates lastUsedAt', () => {
@@ -75,7 +83,6 @@ describe('skill lifecycle', () => {
 
   test('archiveSkill and restoreArchivedSkill round-trip and guard name collisions', async () => {
     writeSkill('deploy-notes');
-    sweepSkillLifecycle(H.s.db, H.s.skillsDir, T0);
     archiveSkill(
       H.s.db,
       H.s.skillsDir,
@@ -106,6 +113,28 @@ describe('skill lifecycle', () => {
     );
     expect(deleted.id).toBe('deploy-notes');
     expect(existsSync(join(H.s.skillsDir, '.archive', 'deploy-notes', 'SKILL.md'))).toBe(true);
+  });
+
+  test('archiveSkill rolls back skill_state row when moving directory fails', () => {
+    expect(() =>
+      archiveSkill(
+        H.s.db,
+        H.s.skillsDir,
+        {
+          id: 'missing-skill',
+          dir: join(H.s.skillsDir, 'missing-skill'),
+          dirName: 'missing-skill',
+        },
+        T0,
+      ),
+    ).toThrow();
+    expect(
+      H.s.db
+        .select()
+        .from(skillState)
+        .all()
+        .find((r) => r.skillId === 'missing-skill'),
+    ).toBeUndefined();
   });
 
   test('updateLocalSkill blocks agent edits on locked skills but allows member edits', () => {

@@ -185,13 +185,6 @@
     "apps/server/src/coordinator/credentials.ts": [
       "exports"
     ],
-    "apps/server/src/coordinator/idle-memory.ts": [
-      "files"
-    ],
-    "apps/server/src/coordinator/memory-flush.ts": [
-      "exports",
-      "files"
-    ],
     "apps/server/src/db/client.ts": [
       "exports"
     ],
@@ -367,16 +360,7 @@
     "apps/server/src/services/machines.ts": [
       "exports"
     ],
-    "apps/server/src/services/memory-file-layout.ts": [
-      "exports"
-    ],
     "apps/server/src/services/memory-files.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/memory-route-projection.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/memory-tools-vnext.ts": [
       "exports"
     ],
     "apps/server/src/services/merge-announcement.ts": [
@@ -431,9 +415,6 @@
       "files"
     ],
     "apps/server/src/services/step-groups/quota.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-groups/schedule.ts": [
       "exports"
     ],
     "apps/server/src/services/step-groups/skill-injection.ts": [

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { skillState } from '../src/db/schema.js';
-import { archiveSkill, sweepSkillLifecycle } from '../src/services/skill-lifecycle.js';
+import { archiveSkill } from '../src/services/skill-lifecycle.js';
 import { updateLocalSkill } from '../src/services/skills.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
@@ -62,7 +62,6 @@ describe('skill lifecycle routes', () => {
     s = bootServer();
     const t0 = Date.now() - 200 * DAY;
     writeSkill('old-notes');
-    sweepSkillLifecycle(s.db, s.skillsDir, t0);
     archiveSkill(
       s.db,
       s.skillsDir,

@@ -487,9 +487,6 @@ export function executeMemoryWriteTool(
   throw new HttpError(400, `unknown memory write op ${input.op}`);
 }
 
-export const memory_search = executeMemorySearchTool;
-export const memory_write = executeMemoryWriteTool;
-
 export function memoryDocumentStableId(scope: MemoryScope, relPath: string): string {
   return `mem_${Buffer.from(
     JSON.stringify([
