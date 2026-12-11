@@ -73,7 +73,7 @@ class MockOarSession implements OarRuntimeSession {
           code: outcome.code,
           reason: outcome.reason,
         }
-      : { landed: 'prompted', inputId: 'deliver-1' };
+      : { landed: 'prompted', inputId: 'deliver-1', result: outcome };
   }
 
   async abort(): Promise<ControlOutcome> {

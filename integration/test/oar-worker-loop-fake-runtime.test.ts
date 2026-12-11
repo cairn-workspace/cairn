@@ -85,6 +85,7 @@ class MockOarSession implements OarRuntimeSession {
     return {
       landed: 'steered',
       inputId,
+      result: { kind: 'accepted' },
     };
   }
 

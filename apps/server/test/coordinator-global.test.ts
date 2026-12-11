@@ -7,13 +7,11 @@ import {
   project as projectTable,
   schedule as scheduleTable,
   team as teamTable,
-  todo as todoTable,
 } from '../src/db/schema.js';
 import { newUuidv7 } from '../src/lib/ids.js';
-import { enqueueChiefStep, triggerChiefWakes, upsertChiefMessage } from '../src/services/chief.js';
+import { enqueueChiefStep, upsertChiefMessage } from '../src/services/chief.js';
 import { dueSchedules } from '../src/services/schedules.js';
-import { getTodo } from '../src/services/todos.js';
-import { H, ownerTodo, registerChiefHarness } from './chief-harness.js';
+import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 
 registerChiefHarness();

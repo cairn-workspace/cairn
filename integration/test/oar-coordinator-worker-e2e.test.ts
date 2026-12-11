@@ -117,7 +117,7 @@ class MockOarSession implements OarRuntimeSession {
             code: outcome.code,
             reason: outcome.reason,
           }
-        : { landed: 'prompted', inputId };
+        : { landed: 'prompted', inputId, result: outcome };
     }
     const request = this.request(`steer-${this.deliverCalls.length}`, 'toRuntime', {
       kind: 'steer',
@@ -128,6 +128,7 @@ class MockOarSession implements OarRuntimeSession {
     return {
       landed: 'steered',
       inputId,
+      result: { kind: 'accepted' },
     };
   }
 

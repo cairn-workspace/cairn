@@ -153,7 +153,7 @@ class MockOarSession implements OarRuntimeSession {
             code: outcome.code,
             reason: outcome.reason,
           }
-        : { landed: 'prompted', inputId };
+        : { landed: 'prompted', inputId, result: outcome };
     }
     const request = this.request(`steer-${this.deliverCalls.length}`, 'toRuntime', {
       kind: 'steer',
@@ -164,6 +164,7 @@ class MockOarSession implements OarRuntimeSession {
     return {
       landed: 'steered',
       inputId,
+      result: { kind: 'accepted' },
     };
   }
 
@@ -681,7 +682,11 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       await state.pump.waitForIdle();
       state.unsubscribe?.();
       await state.lifecycle.drain();
-      await options.reportStatus({ sessionId: event.sessionId, status: terminalState.status, runEpoch: event.runEpoch });
+      await options.reportStatus({
+        sessionId: event.sessionId,
+        status: terminalState.status,
+        runEpoch: event.runEpoch,
+      });
       return settleDone({
         status: terminalState.status,
         runtimeSessionId: nativeSessionId,
@@ -700,7 +705,11 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       } catch {
         // best-effort teardown for a failing run
       }
-      await options.reportStatus({ sessionId: event.sessionId, status: 'failed', runEpoch: event.runEpoch });
+      await options.reportStatus({
+        sessionId: event.sessionId,
+        status: 'failed',
+        runEpoch: event.runEpoch,
+      });
       settleDone({
         status: 'failed',
         runtimeSessionId: nativeSessionId,

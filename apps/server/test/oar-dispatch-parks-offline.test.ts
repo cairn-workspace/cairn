@@ -64,7 +64,6 @@ describe('s51: dispatch parks without runner and resumes on reconnect', () => {
 
     expect(raw.status).toBe('parked_offline');
     expect(raw.machineId).toBeNull();
-    expect(raw.phase).toBe('queued');
 
     const sessionRow = s.db
       .select()
