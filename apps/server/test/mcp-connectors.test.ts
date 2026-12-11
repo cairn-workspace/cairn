@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mcpConnectorRecordSchema } from '@cairn/shared';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -164,7 +163,7 @@ describe('MCP connectors', () => {
       };
       secretValues?: Record<string, string>;
     };
-    expect(parsedBody.parsed.primary.headers?.Authorization).toBe('Bearer ${MCP_API_KEY}');
+    expect(parsedBody.parsed.primary.headers?.Authorization).toBe('Bearer $' + '{MCP_API_KEY}');
     expect(parsedBody.secretValues).toEqual({ MCP_API_KEY: token });
     const headers = Object.fromEntries(
       Object.entries(parsedBody.parsed.primary.headers ?? {}).map(([name, value]) => [
@@ -184,7 +183,9 @@ describe('MCP connectors', () => {
     expect(created.status).toBe(201);
     expect(await created.json()).toMatchObject({ status: 'connected', slug: 'acme' });
     expect(mcp.seen.some((r) => r.headers.authorization === `Bearer ${token}`)).toBe(true);
-    expect(mcp.seen.every((r) => r.headers.authorization !== 'Bearer ${MCP_API_KEY}')).toBe(true);
+    expect(mcp.seen.every((r) => r.headers.authorization !== 'Bearer $' + '{MCP_API_KEY}')).toBe(
+      true,
+    );
   });
 
   test('PATCH replacing a rejected bearer re-probes the same connector instead of conflicting on slug', async () => {

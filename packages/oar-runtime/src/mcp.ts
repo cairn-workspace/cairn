@@ -3,19 +3,14 @@ import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
 import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import type { McpServer } from '@botiverse/oar';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import type { JSONRPCMessage, ToolAnnotations, Transport } from '@modelcontextprotocol/server';
 import {
-  CallToolRequestSchema,
-  ErrorCode,
-  type JSONRPCMessage,
-  ListResourcesRequestSchema,
-  ListToolsRequestSchema,
-  McpError,
-  ReadResourceRequestSchema,
-  type ToolAnnotations,
-} from '@modelcontextprotocol/sdk/types.js';
+  ProtocolError,
+  ProtocolErrorCode,
+  ReadBuffer,
+  Server,
+  serializeMessage,
+} from '@modelcontextprotocol/server';
 import {
   McpResultGate,
   McpResultGateError,
@@ -218,8 +213,8 @@ function assertSecretAcl(
           ? args.key
           : undefined;
   if (secretName === undefined || !acl.allowedSecretNames.has(secretName)) {
-    throw new McpError(
-      ErrorCode.InvalidParams,
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
       `secret ${secretName ?? '<unspecified>'} is not permitted for this session`,
     );
   }
@@ -306,7 +301,7 @@ function createSessionMcpServer(
   );
 
   if (resources.length > 0) {
-    server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    server.setRequestHandler('resources/list', async () => ({
       resources: resources.map(({ uri, name, description, mimeType }) => ({
         uri,
         name,
@@ -315,14 +310,17 @@ function createSessionMcpServer(
       })),
     }));
 
-    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    server.setRequestHandler('resources/read', async (request) => {
       const uri = request.params.uri;
       if (typeof uri !== 'string' || uri.trim() === '') {
-        throw new McpError(ErrorCode.InvalidParams, 'resources/read requires a resource uri');
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          'resources/read requires a resource uri',
+        );
       }
       const resource = resources.find((candidate) => candidate.uri === uri);
       if (resource === undefined) {
-        throw new McpError(ErrorCode.InvalidParams, `unknown resource: ${uri}`);
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown resource: ${uri}`);
       }
       return {
         contents: [
@@ -336,7 +334,7 @@ function createSessionMcpServer(
     });
   }
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  server.setRequestHandler('tools/list', async () => ({
     tools: buildEconomyToolsList({
       permittedTools,
       clientName: server.getClientVersion()?.name,
@@ -357,14 +355,14 @@ function createSessionMcpServer(
         rawArguments ?? {},
       );
       if (!validated.ok) {
-        throw new McpError(ErrorCode.InvalidParams, validated.message);
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, validated.message);
       }
       try {
         const output = resultGate.query(validated.arguments as unknown as QueryResultArgs);
         return { content: [{ type: 'text', text: output }] };
       } catch (error) {
         if (error instanceof McpResultGateError) {
-          throw new McpError(ErrorCode.InvalidParams, error.message);
+          throw new ProtocolError(ProtocolErrorCode.InvalidParams, error.message);
         }
         throw error;
       }
@@ -372,14 +370,17 @@ function createSessionMcpServer(
 
     const tool = tools.find((candidate) => candidate.name === name);
     if (tool === undefined) {
-      throw new McpError(ErrorCode.InvalidParams, `unknown tool: ${name}`);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown tool: ${name}`);
     }
     if (!isToolPermitted(tool, acl)) {
-      throw new McpError(ErrorCode.InvalidParams, `tool ${name} is not permitted for this session`);
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `tool ${name} is not permitted for this session`,
+      );
     }
     const validated = validateToolArguments(tool.name, tool.inputSchema, rawArguments ?? {});
     if (!validated.ok) {
-      throw new McpError(ErrorCode.InvalidParams, validated.message);
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, validated.message);
     }
     assertSecretAcl(tool.name, validated.arguments, acl);
     try {
@@ -387,7 +388,7 @@ function createSessionMcpServer(
       const gated = resultGate.gate(tool.name, toolText(output));
       return { content: [{ type: 'text', text: gated.text }] };
     } catch (error) {
-      if (error instanceof McpError) throw error;
+      if (error instanceof ProtocolError) throw error;
       return {
         content: [{ type: 'text', text: messageOf(error) }],
         isError: true,
@@ -395,10 +396,10 @@ function createSessionMcpServer(
     }
   };
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler('tools/call', async (request) => {
     const name = request.params.name;
     if (typeof name !== 'string' || name.trim() === '') {
-      throw new McpError(ErrorCode.InvalidParams, 'tools/call requires a tool name');
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'tools/call requires a tool name');
     }
 
     if (name === MCP_SEARCH_TOOLS_NAME) {
@@ -408,7 +409,7 @@ function createSessionMcpServer(
         request.params.arguments ?? {},
       );
       if (!validated.ok) {
-        throw new McpError(ErrorCode.InvalidParams, validated.message);
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, validated.message);
       }
       const query = String(validated.arguments.query ?? '');
       const limit =
@@ -424,18 +425,18 @@ function createSessionMcpServer(
         request.params.arguments ?? {},
       );
       if (!validated.ok) {
-        throw new McpError(ErrorCode.InvalidParams, validated.message);
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, validated.message);
       }
       const targetName = String(validated.arguments.name ?? '');
       if (targetName.trim() === '') {
-        throw new McpError(
-          ErrorCode.InvalidParams,
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
           `${MCP_CALL_TOOL_NAME} requires a target tool name`,
         );
       }
       if (targetName === MCP_CALL_TOOL_NAME || targetName === MCP_SEARCH_TOOLS_NAME) {
-        throw new McpError(
-          ErrorCode.InvalidParams,
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
           `cannot invoke meta-tool ${targetName} recursively`,
         );
       }

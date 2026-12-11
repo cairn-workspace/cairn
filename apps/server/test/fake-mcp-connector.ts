@@ -1,6 +1,5 @@
 import type { McpConnectorStatus, McpConnectorTool } from '@cairn/shared';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { mcpConnector } from '../src/db/schema.js';
 import type { TestServer } from './helpers.js';

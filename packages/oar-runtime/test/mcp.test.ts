@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -538,6 +546,23 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       await running;
       await bridge.close();
       cleanupTempDir(directory);
+    }
+  });
+});
+
+describe('mcp sdk v2 migration', () => {
+  test('workspace packages use @modelcontextprotocol client/server v2 (no v1 monolith)', () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const targets = ['apps/server/package.json', 'packages/oar-runtime/package.json'];
+    for (const rel of targets) {
+      const pkg = JSON.parse(readFileSync(join(root, rel), 'utf8')) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+      expect(deps['@modelcontextprotocol/sdk']).toBeUndefined();
+      expect(deps['@modelcontextprotocol/client']).toBe('2.5.0');
+      expect(deps['@modelcontextprotocol/server']).toBe('2.5.0');
     }
   });
 });

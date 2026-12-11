@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@botiverse/oar": "0.145.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.5.0",
     "@pierre/diffs": "1.7.2",
     "@pierre/trees": "1.0.0",
     "better-sqlite3": "13.0.3",

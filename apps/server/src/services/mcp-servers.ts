@@ -28,41 +28,34 @@ import {
   type StartMcpConnectorOAuthBody,
 } from '@cairn/shared';
 import { isPrivateAddress } from '@cairn/shared/private-address';
-import {
-  discoverAuthorizationServerMetadata,
-  discoverOAuthProtectedResourceMetadata,
-  exchangeAuthorization,
-  refreshAuthorization,
-  registerClient,
-  startAuthorization,
-  UnauthorizedError,
-} from '@modelcontextprotocol/sdk/client/auth.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
-import {
-  StreamableHTTPClientTransport,
-  StreamableHTTPError,
-} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  InvalidClientError,
-  InvalidGrantError,
-} from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type {
   AuthorizationServerMetadata,
+  JSONRPCMessage,
   OAuthClientInformationFull,
   OAuthClientMetadata,
   OAuthTokens,
-} from '@modelcontextprotocol/sdk/shared/auth.js';
-import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js';
-import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+  Transport,
+} from '@modelcontextprotocol/client';
 import {
-  CallToolResultSchema,
-  ErrorCode,
-  type JSONRPCMessage,
-  ListToolsResultSchema,
-  McpError,
-} from '@modelcontextprotocol/sdk/types.js';
+  Client,
+  checkResourceAllowed,
+  discoverAuthorizationServerMetadata,
+  discoverOAuthProtectedResourceMetadata,
+  exchangeAuthorization,
+  OAuthError,
+  ProtocolError,
+  ReadBuffer,
+  refreshAuthorization,
+  registerClient,
+  SdkError,
+  SdkErrorCode,
+  SdkHttpError,
+  StreamableHTTPClientTransport,
+  serializeMessage,
+  startAuthorization,
+  UnauthorizedError,
+} from '@modelcontextprotocol/client';
+import { getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Db } from '../db/client.js';
@@ -549,15 +542,15 @@ interface ProbeResult {
 }
 
 function probeFailure(err: unknown): ProbeResult {
-  const code = err instanceof StreamableHTTPError ? err.code : undefined;
-  if (err instanceof UnauthorizedError || code === 401)
+  const status = err instanceof SdkHttpError ? err.status : undefined;
+  if (err instanceof UnauthorizedError || status === 401)
     return { status: 'needs_auth', statusReason: 'unauthorized', toolCount: null, tools: null };
-  if (code === 403)
+  if (status === 403)
     return { status: 'needs_auth', statusReason: 'forbidden', toolCount: null, tools: null };
-  if (err instanceof McpError && err.code === ErrorCode.RequestTimeout)
+  if (err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout)
     return { status: 'error', statusReason: 'timeout', toolCount: null, tools: null };
-  if (typeof code === 'number' && code > 0)
-    return { status: 'error', statusReason: `http_${code}`, toolCount: null, tools: null };
+  if (typeof status === 'number' && status > 0)
+    return { status: 'error', statusReason: `http_${status}`, toolCount: null, tools: null };
   return { status: 'error', statusReason: 'unreachable', toolCount: null, tools: null };
 }
 
@@ -571,7 +564,6 @@ async function listAllTools(
   for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
     const result = await client.request(
       { method: 'tools/list', params: cursor === undefined ? {} : { cursor } },
-      ListToolsResultSchema,
       options,
     );
     for (const tool of result.tools) {
@@ -620,13 +612,13 @@ async function probeHttpMcp(
     const result: ProbeResult = deadline.aborted
       ? { status: 'error', statusReason: 'timeout', toolCount: null, tools: null }
       : probeFailure(err);
-    const code = err instanceof StreamableHTTPError ? err.code : undefined;
+    const status = err instanceof SdkHttpError ? err.status : undefined;
     return {
       result,
-      ...(err instanceof UnauthorizedError || code === 401
+      ...(err instanceof UnauthorizedError || status === 401
         ? { httpStatus: 401 }
-        : typeof code === 'number' && code > 0
-          ? { httpStatus: code }
+        : typeof status === 'number' && status > 0
+          ? { httpStatus: status }
           : {}),
       ...(err instanceof Error ? { message: err.message } : {}),
     };
@@ -1116,13 +1108,14 @@ export async function completeMcpConnectorOAuth(
       metadata: pending.metadata,
       clientInformation: pending.client,
       authorizationCode: input.code,
+      iss: input.iss,
       codeVerifier: pending.codeVerifier,
       redirectUri: pending.meta.redirectUri,
       resource: new URL(pending.meta.resource),
       fetchFn: guardedOAuthFetch(deps),
     });
   } catch (err) {
-    if (err instanceof InvalidClientError)
+    if (err instanceof OAuthError && err.code === 'invalid_client')
       forgetClient(
         deps,
         registrationKey(pending.meta.issuer, pending.meta.redirectUri),
@@ -1312,10 +1305,9 @@ async function callConnectorToolOnce(
     await client.connect(transport, { timeout });
     const result = await client.request(
       { method: 'tools/call', params: { name, arguments: args } },
-      CallToolResultSchema,
-      { timeout },
+      { signal: deadline, timeout },
     );
-    const text = result.content
+    const text = (result.content ?? [])
       .map((part) => (part.type === 'text' ? part.text : ''))
       .filter((part) => part !== '')
       .join('\n');
@@ -1351,7 +1343,7 @@ export async function callConnectorTool(
     return await callConnectorToolOnce(deps, endpoint, name, args, signal);
   } catch (err) {
     const isUnauthorized =
-      err instanceof UnauthorizedError || (err instanceof StreamableHTTPError && err.code === 401);
+      err instanceof UnauthorizedError || (err instanceof SdkHttpError && err.status === 401);
     if (!isUnauthorized || replay === undefined || row === undefined || row.authKind !== 'oauth') {
       throw err;
     }
@@ -1604,8 +1596,9 @@ async function runRefresh(
       fetchFn: guardedOAuthFetch(deps),
     });
   } catch (err) {
-    const rejected = err instanceof InvalidGrantError || err instanceof InvalidClientError;
-    if (err instanceof InvalidClientError)
+    const rejected =
+      err instanceof OAuthError && (err.code === 'invalid_grant' || err.code === 'invalid_client');
+    if (err instanceof OAuthError && err.code === 'invalid_client')
       forgetClient(deps, registrationKey(meta.issuer, meta.redirectUri), secrets.client.client_id);
     deps.db.transaction(
       (tx) => {
@@ -1837,7 +1830,7 @@ export async function probeStdioTarget(
       };
     }
     const msg = err instanceof Error ? err.message : String(err);
-    if (err instanceof McpError) {
+    if (err instanceof ProtocolError) {
       return {
         status: 'error',
         statusReason: 'rpc_error',
