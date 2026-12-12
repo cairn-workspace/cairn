@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { startStubProvider, useAsCoordinatorModel } from '../coordinator-journey-model.mjs';
 
 // Real in the packaged app: the Coordinator turn (stub model provider -> real
-// Coordinator -> real persisted reply), the Coordinator transcript UI, and the
-// click on the real `message-file-link` button.
+// Coordinator -> real persisted reply), the Coordinator transcript UI, the
+// click on the real `message-file-link` button and the file panel it opens.
 //
 // MOCK BOUNDARY (nothing else is faked):
 //  1. GET /api/conversations/<thread>/messages: the page's own fetch is wrapped
@@ -107,9 +107,9 @@ export default async function messageWorkspaceFiles({ window, mode, evidenceDir 
     assert.equal((await link.first().innerText()).trim(), FILE);
     assert.deepEqual(calls, [], 'rendering the reply must not read the file');
 
-    const dialog = window.getByRole('dialog', { name: FILE, exact: true });
+    const panel = window.getByTestId('artifact-panel');
     await window.getByTestId('message-file-link').click();
-    const rendered = dialog.getByTestId('file-preview-markdown');
+    const rendered = panel.getByTestId('file-preview-markdown');
     await rendered
       .getByRole('heading', { name: 'Quarterly report', level: 1 })
       .waitFor({ timeout: 30_000 });
@@ -121,21 +121,21 @@ export default async function messageWorkspaceFiles({ window, mode, evidenceDir 
     assert.equal(calls.length, 1, 'one click makes one file read');
     assert.equal(calls[0].body.path, FILE);
     await window.screenshot({ path: join(evidenceDir, `${mode}-message-file-preview.png`) });
-    await dialog.getByTestId('artifact-mode-source').click();
-    const source = dialog.getByTestId('file-preview-text');
+    await panel.getByTestId('artifact-mode-source').click();
+    const source = panel.getByTestId('file-preview-text');
     await source.waitFor({ timeout: 15_000 });
     assert.match(await source.innerText(), /# Quarterly report/, 'Source shows the Markdown');
     assert.equal(calls.length, 1, 'switching to the source reads nothing again');
 
     await window.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'detached', timeout: 15_000 });
+    await panel.waitFor({ state: 'detached', timeout: 15_000 });
 
-    // The Runner no longer has the file: the preview says so and shows no text.
+    // The Runner no longer has the file: the panel says so and shows no text.
     answer.current = { status: 404, body: { status: 'gone' } };
     await window.getByTestId('message-file-link').click();
-    await dialog.getByTestId('workspace-file-notice').waitFor({ timeout: 30_000 });
+    await panel.getByTestId('workspace-file-notice').waitFor({ timeout: 30_000 });
     assert.equal(
-      await dialog
+      await panel
         .locator('[data-testid="file-preview-markdown"], [data-testid="file-preview-text"]')
         .count(),
       0,
@@ -144,7 +144,7 @@ export default async function messageWorkspaceFiles({ window, mode, evidenceDir 
     assert.equal(calls.length, 2, 'reopening reads the file again');
     await window.screenshot({ path: join(evidenceDir, `${mode}-message-file-gone.png`) });
     await window.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'detached', timeout: 15_000 });
+    await panel.waitFor({ state: 'detached', timeout: 15_000 });
   } finally {
     provider.close();
   }

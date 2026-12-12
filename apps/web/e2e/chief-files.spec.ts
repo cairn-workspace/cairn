@@ -194,7 +194,7 @@ test('a text file that fails to load shows the error state with retry', async ({
   await expect(panel.getByRole('button', { name: '重试' })).toBeVisible();
 });
 
-test('images, video and documents open as tabs in one artifact panel beside the chat', async ({
+test('documents open as tabs in one artifact panel beside the chat, images and video in place', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -202,25 +202,27 @@ test('images, video and documents open as tabs in one artifact panel beside the 
     ['att-shot', 'png', 'shot.png'],
     ['att-clip', 'mp4', 'clip.mp4'],
     ['att-plan', 'md', 'plan.md'],
+    ['att-notes', 'txt', 'notes.txt'],
+    ['att-todo', 'json', 'todo.json'],
   ];
   const message = `${files.map(([id, ext, name]) => `![${name}](attachment:team-files/${id}.${ext})`).join('\n')}\n看看`;
+  const bodies: Record<string, [string, string]> = {
+    '/api/attachments/att-plan': ['text/markdown; charset=utf-8', '# 第一阶段计划\n\n## 目标\n\n先做桌面端\n'],
+    '/api/attachments/att-notes': ['text/plain; charset=utf-8', '桌面端先行\n'],
+    '/api/attachments/att-todo': ['application/json', '{"next":"桌面端"}\n'],
+  };
   await mockLive(
     page,
     { threads: [THREAD], messages: [...HISTORY, { id: 'm9', role: 'user', content: message, createdAt: 40 }] },
-    (path, route) =>
-      path === '/api/attachments/att-plan'
-        ? route.fulfill({
-            status: 200,
-            contentType: 'text/markdown; charset=utf-8',
-            body: '# 第一阶段计划\n\n## 目标\n\n先做桌面端\n',
-          })
-        : path.startsWith('/api/attachments/')
-          ? route.fulfill({ status: 404, body: '' })
-          : undefined,
+    (path, route) => {
+      const body = bodies[path];
+      if (body !== undefined) return route.fulfill({ status: 200, contentType: body[0], body: body[1] });
+      return path.startsWith('/api/attachments/') ? route.fulfill({ status: 404, body: '' }) : undefined;
+    },
   );
   await page.goto('/app');
   const tiles = page.getByTestId('chief-sent-attachment');
-  await expect(tiles).toHaveCount(3);
+  await expect(tiles).toHaveCount(5);
   await expect(tiles.nth(2).locator('[data-file-icon="markdown"]').first()).toBeVisible();
   await expect(tiles.nth(2).getByTestId('attachment-tile-preview')).toContainText('第一阶段计划');
   for (const [index, tag] of [
@@ -245,40 +247,50 @@ test('images, video and documents open as tabs in one artifact panel beside the 
     );
     expect(hit).toEqual({ tag, allowed: true });
   }
-  await tiles.nth(0).getByRole('button', { name: 'shot.png', exact: true }).click();
   const panel = page.getByTestId('artifact-panel');
-  const selected = panel.getByTestId('artifact-name');
-  await expect(selected).toHaveAttribute('data-name', 'shot.png');
-  await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'image');
-  await expect(page.getByTestId('chief-composer-input')).toBeVisible();
+  const lightbox = page.getByTestId('media-lightbox');
+  for (const [name, kind] of [
+    ['shot.png', 'image'],
+    ['clip.mp4', 'video'],
+  ] as const) {
+    await tiles.getByRole('button', { name, exact: true }).click();
+    await expect(lightbox).toHaveAttribute('data-kind', kind);
+    await expect(panel).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(lightbox).toHaveCount(0);
+  }
 
-  await tiles.nth(1).getByRole('button', { name: 'clip.mp4', exact: true }).click();
-  await expect(selected).toHaveAttribute('data-name', 'clip.mp4');
-  await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'video');
-  await tiles.nth(2).getByRole('button', { name: 'plan.md', exact: true }).click();
+  const selected = panel.getByTestId('artifact-name');
+  await tiles.getByRole('button', { name: 'plan.md', exact: true }).click();
   await expect(selected).toHaveAttribute('data-name', 'plan.md');
   await expect(panel.getByTestId('file-preview-markdown')).toContainText('先做桌面端');
+  await expect(page.getByTestId('chief-composer-input')).toBeVisible();
+  await tiles.getByRole('button', { name: 'notes.txt', exact: true }).click();
+  await expect(selected).toHaveAttribute('data-name', 'notes.txt');
+  await expect(panel.getByTestId('file-preview-text')).toContainText('桌面端先行');
+  await tiles.getByRole('button', { name: 'todo.json', exact: true }).click();
+  await expect(selected).toHaveAttribute('data-name', 'todo.json');
 
-  await tiles.nth(0).getByRole('button', { name: 'shot.png', exact: true }).click();
-  await expect(selected).toHaveAttribute('data-name', 'shot.png');
+  await tiles.getByRole('button', { name: 'plan.md', exact: true }).click();
+  await expect(selected).toHaveAttribute('data-name', 'plan.md');
   await selected.click();
   const rows = page.getByTestId('artifact-switch-file');
   await expect(rows).toHaveCount(3);
-  await expect(rows.filter({ hasText: 'shot.png' })).toHaveAttribute('aria-current', 'true');
+  await expect(rows.filter({ hasText: 'plan.md' })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByTestId('artifact-switch-close')).toHaveCount(2);
-  await page.getByRole('menuitem', { name: '关闭 clip.mp4' }).click();
-  await expect(selected).toHaveAttribute('data-name', 'shot.png');
-  await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'image');
-
-  await selected.click();
-  await expect(rows).toHaveCount(2);
-  await rows.filter({ hasText: 'plan.md' }).click();
+  await page.getByRole('menuitem', { name: '关闭 todo.json' }).click();
   await expect(selected).toHaveAttribute('data-name', 'plan.md');
   await expect(panel.getByTestId('file-preview-markdown')).toContainText('先做桌面端');
 
   await selected.click();
+  await expect(rows).toHaveCount(2);
+  await rows.filter({ hasText: 'notes.txt' }).click();
+  await expect(selected).toHaveAttribute('data-name', 'notes.txt');
+  await expect(panel.getByTestId('file-preview-text')).toContainText('桌面端先行');
+
+  await selected.click();
   await page.getByTestId('artifact-close-file').click();
-  await expect(selected).toHaveAttribute('data-name', 'shot.png');
+  await expect(selected).toHaveAttribute('data-name', 'plan.md');
   await selected.click();
   await expect(page.getByTestId('artifact-close-file')).toContainText('关闭这个文件');
   await expect(rows).toHaveCount(0);
@@ -440,11 +452,11 @@ test('the artifact panel fills the phone screen and switches to the chat', async
   await expect(panel).toHaveCount(0);
 });
 
-test('on a phone, opening an attachment from the chat always shows the artifact panel', async ({
+test('on a phone, opening a document from the chat always shows the artifact panel', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const message = '![shot.png](attachment:team-files/att-shot.png)\n![clip.mp4](attachment:team-files/att-clip.mp4)\n看看';
+  const message = '![plan.md](attachment:team-files/att-plan.md)\n![notes.txt](attachment:team-files/att-notes.txt)\n看看';
   await mockLive(
     page,
     { threads: [THREAD], messages: [...HISTORY, { id: 'm9', role: 'user', content: message, createdAt: 40 }] },
@@ -461,9 +473,9 @@ test('on a phone, opening an attachment from the chat always shows the artifact 
     await page.getByTestId('artifact-focus-chat').click();
     await expect(panel).toBeHidden();
   };
-  await openFromChat('shot.png');
-  await openFromChat('clip.mp4');
-  await openFromChat('clip.mp4');
+  await openFromChat('plan.md');
+  await openFromChat('notes.txt');
+  await openFromChat('notes.txt');
 });
 
 test('a live file downloads through the endpoint that names the file', async ({ page }) => {

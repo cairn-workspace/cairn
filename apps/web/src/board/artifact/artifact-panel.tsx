@@ -6,10 +6,9 @@ import { SegmentedTabs } from '../../components/segmented.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
 import { useI18n } from '../../i18n/provider.js';
 import { useKeyCommand } from '../../keymap/keymap.js';
-import type { FileTarget } from '../file-pane.js';
+import { type FileTarget, isStoredAttachmentKey } from '../file-pane.js';
 import { useArtifactPanel } from './artifact-route.js';
 import { FileArtifact } from './file-artifact.js';
-import { isInlineArtifactKey } from './inline-artifact.js';
 import { PageArtifact } from './page-artifact.js';
 
 // Escape on a toast's own controls belongs to the toast.
@@ -62,7 +61,10 @@ export interface ArtifactRef {
 export function useActiveArtifact(): ArtifactRef | null {
   const { live } = useLiveData();
   const { target } = useArtifactPanel();
-  const artifactQ = useArtifactOf(attachmentIdFromKey(target?.key ?? ''), live && target !== null);
+  const artifactQ = useArtifactOf(
+    attachmentIdFromKey(target?.key ?? ''),
+    live && target !== null && isStoredAttachmentKey(target.key),
+  );
   const artifact = target === null ? null : (artifactQ.data ?? null);
   return artifact === null ? null : { todoId: artifact.todoId, fileName: artifact.fileName };
 }
@@ -123,11 +125,11 @@ export function ArtifactFocusSwitch({
 
 function ArtifactTab({ target }: { target: FileTarget }) {
   const { live } = useLiveData();
-  const inline = isInlineArtifactKey(target.key);
-  const artifactQ = useArtifactOf(attachmentIdFromKey(target.key), live && !inline);
-  const artifact = inline ? null : (artifactQ.data ?? null);
+  const stored = isStoredAttachmentKey(target.key);
+  const artifactQ = useArtifactOf(attachmentIdFromKey(target.key), live && stored);
+  const artifact = stored ? (artifactQ.data ?? null) : null;
   const todoArtifact = artifact !== null && artifact.todoId !== '' ? artifact : null;
-  if (live && !inline && artifactQ.isPending) {
+  if (live && stored && artifactQ.isPending) {
     return <DelayedArtifactFrame testId="artifact-loading" mode="panel" />;
   }
   if (todoArtifact?.kind === 'page') {

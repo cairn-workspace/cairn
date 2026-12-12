@@ -2,10 +2,15 @@ import { type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { fetchWithSession } from '../api/auth.js';
 import { useLiveData } from '../api/provider.js';
+import {
+  readWorkspaceFileText,
+  workspaceFileOfKey,
+  workspaceFileRawUrl,
+} from '../api/workspace-file.js';
 import { attachmentIdFromKey } from '../detail/attachment-chip.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { isInlineArtifactKey } from './artifact/inline-artifact.js';
-import { type FileViewerKind, kindFor } from './artifact/viewers/file-kind.js';
+import { type FileViewerKind, fileExtOf, kindFor } from './artifact/viewers/file-kind.js';
 import { attachmentUrl } from './file-pane.js';
 
 export interface DocumentPreview {
@@ -39,6 +44,11 @@ async function fetchAttachmentSize(url: string): Promise<number | null> {
   return Number.isFinite(length) && length > 0 ? length : null;
 }
 
+/** The prefix of a file's text query: resetting it makes the next view read the file again. */
+export function fileTextQueryKey(key: string): readonly unknown[] {
+  return ['attachment-text', key];
+}
+
 export interface AttachmentFiles {
   kind: FileViewerKind;
   live: boolean;
@@ -64,20 +74,33 @@ export function useAttachmentFiles(
   const { live } = useLiveData();
   const { search } = useLocation();
   const inline = isInlineArtifactKey(key);
+  const workspace = workspaceFileOfKey(key);
   const keyKind = kindFor(key);
-  const kind = keyKind === 'binary' && name !== undefined ? kindFor(name) : keyKind;
-  const fixture = live
-    ? undefined
-    : resolveScenario(new URLSearchParams(search)).attachments?.[attachmentIdFromKey(key)];
-  const url = attachmentUrl(key);
+  const kind =
+    keyKind === 'binary' && name !== undefined
+      ? kindFor(name)
+      : // A runner file without an extension (Makefile, bin/setup) is read as text, and says so when it is not.
+        workspace !== null && keyKind === 'binary' && fileExtOf(workspace.path) === ''
+        ? 'text'
+        : keyKind;
+  const fixture =
+    live || workspace !== null
+      ? undefined
+      : resolveScenario(new URLSearchParams(search)).attachments?.[attachmentIdFromKey(key)];
+  const url = workspace !== null ? workspaceFileRawUrl(workspace) : attachmentUrl(key);
   const fixtureText = fixture?.text;
   const readsText =
     (kind === 'markdown' || kind === 'text' || (kind === 'svg' && !tile)) &&
     (!tile || live || fixtureText !== undefined);
   const text = useQuery({
-    queryKey: ['attachment-text', key, fixtureText ?? null, inline ? (fallbackText ?? null) : null],
-    queryFn: () => {
+    queryKey: [
+      ...fileTextQueryKey(key),
+      fixtureText ?? null,
+      inline ? (fallbackText ?? null) : null,
+    ],
+    queryFn: ({ signal }) => {
       if (fixtureText !== undefined) return Promise.resolve(fixtureText);
+      if (workspace !== null) return readWorkspaceFileText(workspace, signal);
       if (inline) {
         return fallbackText !== undefined
           ? Promise.resolve(fallbackText)
@@ -103,7 +126,7 @@ export function useAttachmentFiles(
   const sizeQ = useQuery({
     queryKey: ['attachment-size', key],
     queryFn: () => fetchAttachmentSize(url),
-    enabled: size && live && !inline,
+    enabled: size && live && !inline && workspace === null,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
@@ -114,7 +137,9 @@ export function useAttachmentFiles(
       ? `data:text/plain;charset=utf-8,${encodeURIComponent(inlineText)}`
       : inline
         ? ''
-        : `${url}?download=1`);
+        : workspace !== null
+          ? url
+          : `${url}?download=1`);
   return {
     kind,
     live,

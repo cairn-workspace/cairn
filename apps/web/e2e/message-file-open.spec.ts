@@ -57,15 +57,6 @@ const reply = (id: string, text: string, at: number, flagged = true): FlaggedRow
   createdAt: at,
   ...(flagged ? { workspaceFileLinks: true as const, workspaceFilePaths: text === MAIN_TEXT ? ['report.md', 'notes/summary.md', 'docs/q3_report.md', 'build.log', 'notes/list.md'] : [...text.matchAll(/[\w-]+(?:\/[\w.-]+)*\.[\w-]+/g)].map((match) => match[0]) } : {}),
 });
-const toolRow = (id: string, at: number): Row => ({
-  id,
-  role: 'assistant',
-  createdAt: at,
-  content: {
-    kind: 'toolcall',
-    call: { id: `c-${id}`, name: 'Bash', arguments: { command: 'ls' }, result: 'a.txt', startedAt: at, endedAt: at + 5 },
-  },
-});
 
 function gate<T>() {
   let release!: (value: T) => void;
@@ -132,7 +123,10 @@ const links = (scope: Locator) => scope.getByTestId('message-file-link');
 const fileView = (scope: Locator) =>
   scope.locator('[data-testid="file-preview-markdown"], [data-testid="file-preview-text"]');
 const link = (scope: Locator, name: string) => scope.getByRole('button', { name, exact: true });
-const preview = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
+// The file panel, showing the file named `name`.
+const preview = (page: Page, name: string) =>
+  page.getByTestId('artifact-panel').filter({ has: page.locator(`[data-testid="artifact-name"][data-name="${name}"]`) });
+const notice = (scope: Locator) => scope.getByTestId('workspace-file-notice').getByRole('heading');
 const rectOf = (locator: Locator) =>
   locator.evaluate((el) => {
     const box = el.getBoundingClientRect();
@@ -140,7 +134,7 @@ const rectOf = (locator: Locator) =>
   });
 
 for (const surface of SURFACES) {
-  test.describe(`${surface.name}: a file named in a reply opens a read-only preview`, () => {
+  test.describe(`${surface.name}: a file named in a reply opens in the file panel`, () => {
     test('links the relative file mentions of the stamped reply, in text, inline code and Markdown targets, and nothing else', async ({ page }) => {
       const owner: FlaggedRow = { id: 'owner', role: 'user', content: 'Please keep report.md', createdAt: 5, workspaceFileLinks: true };
       const w = await world(page, surface.seed([owner, reply('reply', MAIN_TEXT, 10)]));
@@ -181,7 +175,7 @@ for (const surface of SURFACES) {
       expect(w.calls).toEqual([]);
     });
 
-    test('a click posts the conversation, the exact row and the relative path, and shows the file without moving the reply', async ({ page }) => {
+    test('a click posts the conversation, the exact row and the relative path, and opens the file in the panel beside the chat', async ({ page }) => {
       const w = await world(page, surface.seed([reply('reply', MAIN_TEXT, 10)]));
       const pending = gate<Reply>();
       w.answer.current = () => pending.promise;
@@ -189,54 +183,55 @@ for (const surface of SURFACES) {
       const message = surface.message(surface.root(page));
       const trigger = link(message, 'report.md');
       await expect(trigger).toBeVisible();
-      const before = await rectOf(message);
 
       await trigger.click();
-      const dialog = preview(page, 'report.md');
-      await expect(dialog).toContainText('Opening file…');
-      expect(w.calls).toEqual([
+      const panel = preview(page, 'report.md');
+      await expect(panel).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page).toHaveURL(/artifact=workspace%3A/);
+      await expect(fileView(panel)).toHaveCount(0);
+      await expect.poll(() => w.calls).toEqual([
         { conversation: surface.conversation, message: 'reply', method: 'POST', body: { path: 'report.md' } },
       ]);
-      expect(Math.max(...(await rectOf(message)).map((value, i) => Math.abs(value - (before[i] ?? value))))).toBeLessThanOrEqual(1);
+      await expect(page.getByTestId('chief-composer-input')).toBeVisible();
+      await expect(message).toBeVisible();
 
       pending.release(ok(REPORT_TEXT));
-      await expect(fileView(dialog)).toContainText('Quarterly report');
-      await expect(dialog).not.toContainText('Opening file…');
-      expect(Math.max(...(await rectOf(message)).map((value, i) => Math.abs(value - (before[i] ?? value))))).toBeLessThanOrEqual(1);
+      await expect(fileView(panel)).toContainText('Quarterly report');
 
       await page.keyboard.press('Escape');
-      await expect(dialog).toHaveCount(0);
-      await expect(trigger).toBeFocused();
-      expect(Math.max(...(await rectOf(message)).map((value, i) => Math.abs(value - (before[i] ?? value))))).toBeLessThanOrEqual(1);
+      await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
+      await expect(page).not.toHaveURL(/artifact=/);
+      expect(w.calls).toHaveLength(1);
     });
 
-    test('C57: a Markdown file opens rendered as in the file panel, Source shows the Markdown and Preview brings the document back', async ({ page }) => {
+    test('C57: a Markdown file opens rendered, Source shows the Markdown and Preview brings the document back', async ({ page }) => {
       await world(page, surface.seed([reply('reply', MAIN_TEXT, 10)]));
       await page.goto(surface.url);
       const message = surface.message(surface.root(page));
       await link(message, 'report.md').click();
-      const dialog = preview(page, 'report.md');
-      const rendered = dialog.getByTestId('file-preview-markdown');
-      const source = dialog.getByTestId('file-preview-text');
+      const panel = preview(page, 'report.md');
+      const rendered = panel.getByTestId('file-preview-markdown');
+      const source = panel.getByTestId('file-preview-text');
 
       await expect(rendered.getByRole('heading', { name: 'Quarterly report', level: 1 })).toBeVisible();
       await expect(rendered.locator('strong')).toHaveText('12%');
       await expect(rendered).not.toContainText('#');
       await expect(rendered).not.toContainText('**');
-      await expect(dialog.locator('img')).toHaveCount(0);
+      await expect(rendered.locator('img')).toHaveCount(0);
       await expect(source).toHaveCount(0);
 
-      await dialog.getByTestId('artifact-mode-source').click();
+      await panel.getByTestId('artifact-mode-source').click();
       await expect(rendered).toHaveCount(0);
       await expect(source).toContainText('# Quarterly report');
       await expect(source).toContainText('Adoption grew **12%** this quarter.');
-      await dialog.getByTestId('artifact-mode-preview').click();
+      await panel.getByTestId('artifact-mode-preview').click();
       await expect(rendered.getByRole('heading', { name: 'Quarterly report', level: 1 })).toBeVisible();
       await expect(source).toHaveCount(0);
 
-      await dialog.getByTestId('artifact-mode-source').click();
+      await panel.getByTestId('artifact-mode-source').click();
       await page.keyboard.press('Escape');
-      await expect(dialog).toHaveCount(0);
+      await expect(panel).toHaveCount(0);
       await link(message, 'report.md').click();
       await expect(rendered.getByRole('heading', { name: 'Quarterly report', level: 1 })).toBeVisible();
       await page.keyboard.press('Escape');
@@ -262,11 +257,22 @@ for (const surface of SURFACES) {
       version = 2;
       await link(message, 'Q3 numbers').click();
       await expect(fileView(preview(page, 'docs/q3_report.md'))).toHaveText('version 2');
-      await page.keyboard.press('Escape');
-      await expect(preview(page, 'docs/q3_report.md')).toHaveCount(0);
+      version = 3;
+      await link(message, 'Q3 numbers').click();
+      await expect(fileView(preview(page, 'docs/q3_report.md'))).toHaveText('version 3');
+      // The file left the workspace: opening it again never shows the text read before.
+      const pending = gate<Reply>();
+      w.answer.current = () => pending.promise;
+      await link(message, 'Q3 numbers').click();
+      await expect(fileView(preview(page, 'docs/q3_report.md'))).toHaveCount(0);
+      pending.release({ status: 410, body: { status: 'gone' } });
+      await expect(notice(preview(page, 'docs/q3_report.md'))).toHaveText('This file is no longer in the step’s workspace');
+      w.answer.current = () => ok('log\n');
       await link(message, 'build.log').click();
       await expect(preview(page, 'build.log')).toBeVisible();
-      expect(w.calls.map((call) => call.body)).toEqual([{ path: 'docs/q3_report.md' }, { path: 'docs/q3_report.md' }, { path: 'build.log' }]);
+      await expect
+        .poll(() => w.calls.map((call) => call.body))
+        .toEqual([...Array.from({ length: 4 }, () => ({ path: 'docs/q3_report.md' })), { path: 'build.log' }]);
     });
 
     test('the latest click wins: a slow earlier answer never replaces the file last opened', async ({ page }) => {
@@ -277,9 +283,7 @@ for (const surface of SURFACES) {
       const message = surface.message(surface.root(page));
 
       await link(message, 'report.md').click();
-      await expect(preview(page, 'report.md')).toContainText('Opening file…');
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(preview(page, 'report.md')).toBeVisible();
       await link(message, 'notes/summary.md').click();
       const summary = preview(page, 'notes/summary.md');
       await expect(fileView(summary)).toHaveText('SUMMARY TEXT');
@@ -290,28 +294,41 @@ for (const surface of SURFACES) {
       await expect(page.getByText('STALE REPORT')).toHaveCount(0);
     });
 
-    for (const notice of [
-      { status: 'gone', http: 410, copy: 'This file is no longer in the step’s workspace' },
-      { status: 'offline', http: 503, copy: 'The runner is offline' },
-      { status: 'unsupported', http: 422, copy: 'This file cannot be previewed' },
-      { status: 'unavailable', http: 404, copy: 'This file is unavailable right now' },
+    for (const entry of [
+      { status: 'gone', http: 410, copy: 'This file is no longer in the step’s workspace', action: [] },
+      { status: 'offline', http: 503, copy: 'The runner is offline', action: ['Retry'] },
+      { status: 'unsupported', http: 422, copy: 'This file cannot be previewed', action: ['Download'] },
+      { status: 'unavailable', http: 404, copy: 'This file is unavailable right now', action: ['Retry'] },
     ] as const) {
-      test(`${notice.status} shows its own notice and no file text, and a retry works`, async ({ page }) => {
+      test(`${entry.status} shows its own notice and no file text, and opening it again reads it again`, async ({ page }) => {
         const w = await world(page, surface.seed([reply('reply', MAIN_TEXT, 10)]));
-        w.answer.current = () => ({ status: notice.http, body: { status: notice.status } });
+        w.answer.current = () => ({ status: entry.http, body: { status: entry.status } });
         await page.goto(surface.url);
         const message = surface.message(surface.root(page));
         await link(message, 'report.md').click();
-        const dialog = preview(page, 'report.md');
-        await expect(dialog.getByTestId('workspace-file-notice')).toHaveText(notice.copy);
-        await expect(fileView(dialog)).toHaveCount(0);
+        const panel = preview(page, 'report.md');
+        await expect(notice(panel)).toHaveText(entry.copy);
+        await expect(panel.getByTestId('workspace-file-notice').getByRole('button')).toHaveText([...entry.action]);
+        await expect(fileView(panel)).toHaveCount(0);
 
         w.answer.current = () => ok('back online\n');
-        await page.keyboard.press('Escape');
         await link(message, 'report.md').click();
         await expect(fileView(preview(page, 'report.md'))).toHaveText('back online');
       });
     }
+
+    test('Retry on an offline runner reads the file again in place', async ({ page }) => {
+      const w = await world(page, surface.seed([reply('reply', MAIN_TEXT, 10)]));
+      w.answer.current = () => ({ status: 503, body: { status: 'offline' } });
+      await page.goto(surface.url);
+      await link(surface.message(surface.root(page)), 'report.md').click();
+      const panel = preview(page, 'report.md');
+      await expect(notice(panel)).toHaveText('The runner is offline');
+      w.answer.current = () => ok('back online\n');
+      await panel.getByRole('button', { name: 'Retry', exact: true }).click();
+      await expect(fileView(panel)).toHaveText('back online');
+      expect(w.calls).toHaveLength(2);
+    });
 
     test('a failed request or an invalid file answer reads as unavailable without leaking raw errors', async ({ page }) => {
       const w = await world(page, surface.seed([reply('reply', MAIN_TEXT, 10)]));
@@ -319,47 +336,77 @@ for (const surface of SURFACES) {
       await page.goto(surface.url);
       const message = surface.message(surface.root(page));
       await link(message, 'report.md').click();
-      await expect(preview(page, 'report.md').getByTestId('workspace-file-notice')).toHaveText('This file is unavailable right now');
+      await expect(notice(preview(page, 'report.md'))).toHaveText('This file is unavailable right now');
       await expect(page.getByText('ECONNRESET')).toHaveCount(0);
 
       w.answer.current = () => ok('a\u0000b');
       await page.keyboard.press('Escape');
       await link(message, 'report.md').click();
-      await expect(preview(page, 'report.md').getByTestId('workspace-file-notice')).toHaveText('This file is unavailable right now');
+      await expect(notice(preview(page, 'report.md'))).toHaveText('This file is unavailable right now');
+    });
+
+    test('a web page, a CSV and a PDF named in a reply open in the file panel', async ({ page }) => {
+      const w = await world(page, surface.seed([reply('reply', 'Built site/index.html, data/q3.csv and docs/brief.pdf', 10)]));
+      w.answer.current = (call) =>
+        (call.body as { path: string }).path === 'site/index.html'
+          ? ok('<!doctype html><h1>Launch page</h1>')
+          : ok('region,growth\nnorth,12\nsouth,8\n');
+      const raw: string[] = [];
+      await page.route((url) => url.pathname.endsWith('/file/raw'), (route) => {
+        raw.push(new URL(route.request().url()).search);
+        return route.fulfill({ status: 404, body: '' });
+      });
+      await page.goto(surface.url);
+      const message = surface.root(page).getByTestId('chief-msg').filter({ hasText: 'Built site' });
+
+      await link(message, 'site/index.html').click();
+      const site = preview(page, 'site/index.html');
+      await expect(site.getByTestId('artifact-html-preview')).toBeVisible();
+      await expect(site.getByTestId('design-frame').contentFrame().getByRole('heading', { name: 'Launch page' })).toBeVisible();
+      await site.getByTestId('artifact-mode-source').click();
+      await expect(site.getByTestId('file-preview-text')).toContainText('<h1>Launch page</h1>');
+
+      await link(message, 'data/q3.csv').click();
+      await expect(preview(page, 'data/q3.csv').getByTestId('artifact-sheet')).toContainText('north');
+
+      await link(message, 'docs/brief.pdf').click();
+      const pdf = preview(page, 'docs/brief.pdf');
+      await expect(pdf.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'pdf');
+      await expect.poll(() => raw).toContain('?path=docs%2Fbrief.pdf');
+      await expect(page.getByTestId('media-lightbox')).toHaveCount(0);
+      expect(w.calls.map((call) => (call.body as { path: string }).path)).toEqual(['site/index.html', 'data/q3.csv']);
+    });
+
+    test('a file with no preview, such as a zip, says so and offers its download without asking the runner', async ({ page }) => {
+      const w = await world(page, surface.seed([reply('reply', 'Packed the build as dist/app.zip', 10)]));
+      await page.goto(surface.url);
+      await link(surface.root(page).getByTestId('chief-msg').filter({ hasText: 'Packed the build' }), 'dist/app.zip').click();
+      const panel = preview(page, 'dist/app.zip');
+      const unsupported = panel.getByTestId('file-preview-unsupported');
+      await expect(unsupported).toContainText('No preview. Download to view');
+      await expect(unsupported.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+      await panel.getByTestId('artifact-name').click();
+      await expect(page.getByTestId('artifact-download')).toHaveAttribute(
+        'href',
+        `/api/conversations/${surface.conversation}/messages/reply/file/raw?path=dist%2Fapp.zip`,
+      );
+      await expect(page.getByTestId('artifact-download')).toHaveAttribute('download', 'app.zip');
+      expect(w.calls).toEqual([]);
     });
 
     test('adjacent replies link only their own genuine row', async ({ page }) => {
-      const p = surface.name === 'task' ? 't' : 'c';
-      const rows =
-        surface.name === 'task'
-          ? [
-              toolRow('t0', 9),
-              reply('t-first', 'Saved the write-up as first.md', 10),
-              reply('t-plain', 'Saved the write-up as shared.md', 11, false),
-              reply('t-second', 'Saved the write-up as shared.md and second.md', 12),
-              toolRow('t1', 13),
-              reply('t-last', 'Saved the write-up as final.md', 14),
-            ]
-          : [
-              reply('c-first', 'Saved the write-up as first.md', 10),
-              reply('c-plain', 'Saved the write-up as shared.md', 11, false),
-              reply('c-second', 'Saved the write-up as shared.md and second.md', 12),
-            ];
+      const rows = [
+        reply('c-first', 'Saved the write-up as first.md', 10),
+        reply('c-plain', 'Saved the write-up as shared.md', 11, false),
+        reply('c-second', 'Saved the write-up as shared.md and second.md', 12),
+      ];
       const w = await world(page, surface.seed(rows));
       await page.goto(surface.url);
       const root = surface.root(page);
-      if (surface.name === 'task') {
-        const summary = root.getByTestId('work-summary');
-        if ((await summary.getAttribute('aria-expanded')) !== 'true') await summary.click();
-      }
-      const holder = (text: string) =>
-        surface.name === 'Coordinator'
-          ? root.getByTestId('chief-reply').filter({ hasText: text })
-          : root.locator('[data-slot="work-say"], [data-testid="agent-text"]').filter({ hasText: text });
+      const holder = (text: string) => root.getByTestId('chief-reply').filter({ hasText: text });
 
       await link(holder('as first.md').first(), 'first.md').click();
-      expect(w.calls.at(-1)).toMatchObject({ conversation: surface.conversation, message: `${p}-first`, body: { path: 'first.md' } });
-      await page.keyboard.press('Escape');
+      await expect.poll(() => w.calls.at(-1)).toMatchObject({ conversation: surface.conversation, message: 'c-first', body: { path: 'first.md' } });
 
       const plain = holder('as shared.md').filter({ hasNotText: 'second.md' });
       await expect(plain).toContainText('shared.md');
@@ -368,33 +415,26 @@ for (const surface of SURFACES) {
       const second = holder('second.md');
       await expect(links(second)).toHaveText(['shared.md', 'second.md']);
       await link(second, 'shared.md').click();
-      expect(w.calls.at(-1)).toMatchObject({ message: `${p}-second`, body: { path: 'shared.md' } });
-      await page.keyboard.press('Escape');
+      await expect.poll(() => w.calls.at(-1)).toMatchObject({ message: 'c-second', body: { path: 'shared.md' } });
       await link(second, 'second.md').click();
-      expect(w.calls.at(-1)).toMatchObject({ message: `${p}-second`, body: { path: 'second.md' } });
-      await page.keyboard.press('Escape');
-
-      if (surface.name === 'task') {
-        await link(root.getByTestId('agent-text'), 'final.md').click();
-        expect(w.calls.at(-1)).toMatchObject({ message: 't-last', body: { path: 'final.md' } });
-      }
+      await expect.poll(() => w.calls.at(-1)).toMatchObject({ message: 'c-second', body: { path: 'second.md' } });
       expect(w.calls.every((call) => call.conversation === surface.conversation)).toBe(true);
     });
 
-    test('at 390px a long path and long lines stay inside the screen', async ({ page }) => {
+    test('at 390px the file fills the screen as the panel does there, and long lines stay inside it', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 800 });
       const longName = 'docs/quarterly-adoption-report-for-new-installations-2026-11-28-final-final.md';
       const w = await world(page, surface.seed([reply('reply', `Saved the write-up as ${longName}`, 10)]));
       w.answer.current = () => ok(`${'x'.repeat(400)}\n${Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\n')}\n`);
       await page.goto(surface.url);
       await link(page, longName).click();
-      const dialog = preview(page, longName);
-      await expect(fileView(dialog)).toContainText('line 79');
-      const box = await dialog.boundingBox();
-      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
-      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+      const panel = preview(page, longName);
+      await expect(fileView(panel)).toContainText('line 79');
+      await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(390);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await page.getByTestId('artifact-focus-chat').click();
+      await expect(panel).toBeHidden();
+      await expect(page.getByTestId('chief-composer-input')).toBeVisible();
     });
   });
 }
@@ -412,10 +452,10 @@ test('a Coordinator reply that arrives live links once its row carries the flag'
   await page.evaluate(([u, ev]) => window.__es.find((es) => es.url.includes(u as string))?.emit(ev), [stream, { type: 'message', message: live }] as const);
   await link(home, 'live.md').click();
   await expect(preview(page, 'live.md')).toBeVisible();
-  expect(w.calls.at(-1)).toMatchObject({ conversation: THREAD.id, message: 'live-reply', body: { path: 'live.md' } });
+  await expect.poll(() => w.calls.at(-1)).toMatchObject({ conversation: THREAD.id, message: 'live-reply', body: { path: 'live.md' } });
 });
 
-test('the Coordinator keeps its composer draft and pending question in place while a file opens', async ({ page }) => {
+test('the Coordinator keeps its composer draft and pending question while a file opens and closes', async ({ page }) => {
   const question: Row = {
     id: 'row-ask-0000000a',
     role: 'assistant',
@@ -432,7 +472,7 @@ test('the Coordinator keeps its composer draft and pending question in place whi
   const w = await world(page, { coordinator: [reply('reply', MAIN_TEXT, 10), question] });
   await page.goto('/app');
   const home = page.getByTestId('home-c');
-  const message = SURFACES[1]?.message(home) ?? home;
+  const message = SURFACES[0]?.message(home) ?? home;
   const asked = home.getByText('Publish the report now?');
   await expect(asked).toBeVisible();
   const input = home.getByTestId('chief-composer-input');
@@ -441,39 +481,29 @@ test('the Coordinator keeps its composer draft and pending question in place whi
 
   await link(message, 'report.md').click();
   await expect(fileView(preview(page, 'report.md'))).toBeVisible();
-  expect([await rectOf(message), await rectOf(asked)]).toEqual(before);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(asked).toBeVisible();
+  await expectDraft(input).toBe('half-written follow-up');
+  await preview(page, 'report.md').getByTestId('artifact-close').click();
+  await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
   await expectDraft(input).toBe('half-written follow-up');
   expect([await rectOf(message), await rectOf(asked)]).toEqual(before);
   expect(w.calls).toHaveLength(1);
 });
 
-test('the preview and its notices are localized in Chinese', async ({ page }) => {
+test('the notices are localized in Chinese', async ({ page }) => {
   const w = await world(page, { locale: 'zh', coordinator: [reply('reply', MAIN_TEXT, 10)] });
-  const pending = gate<Reply>();
-  w.answer.current = () => pending.promise;
   await page.goto('/app');
   const message = page.getByTestId('home-c').getByTestId('chief-msg').filter({ hasText: 'Saved the write-up' });
-  await link(message, 'report.md').click();
-  const dialog = preview(page, 'report.md');
-  await expect(dialog).toContainText('正在打开文件…');
-  pending.release({ status: 503, body: { status: 'offline' } });
   const seen = new Set<string>();
-  const copies = [
+  for (const entry of [
     { status: 'offline', http: 503, copy: '这台执行机已离线' },
     { status: 'gone', http: 410, copy: '这个文件已不在该步骤的工作区中' },
     { status: 'unsupported', http: 422, copy: '这个文件无法预览' },
     { status: 'unavailable', http: 404, copy: '暂时无法打开这个文件' },
-  ];
-  for (const [index, entry] of copies.entries()) {
-    if (index > 0) {
-      w.answer.current = () => ({ status: entry.http, body: { status: entry.status } });
-      await page.keyboard.press('Escape');
-      await expect(dialog).toHaveCount(0);
-      await link(message, 'report.md').click();
-    }
-    await expect(preview(page, 'report.md').getByTestId('workspace-file-notice')).toHaveText(entry.copy);
+  ]) {
+    w.answer.current = () => ({ status: entry.http, body: { status: entry.status } });
+    await link(message, 'report.md').click();
+    await expect(notice(preview(page, 'report.md'))).toHaveText(entry.copy);
     seen.add(entry.copy);
   }
   expect(seen.size).toBe(4);

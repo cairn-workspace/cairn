@@ -164,10 +164,13 @@ export function ZoomControl({
   zoom,
   fitScale,
   onChange,
+  keys = true,
 }: {
   zoom: Zoom;
   fitScale: number;
   onChange: (next: Zoom) => void;
+  /** Whether the page's zoom keys reach this control; an overlay's controls answer clicks only. */
+  keys?: boolean;
 }) {
   const { t } = useI18n();
   const scale = zoom === 'fit' ? fitScale : zoom;
@@ -181,7 +184,7 @@ export function ZoomControl({
             variant="ghost"
             size="icon-sm"
             data-testid="artifact-zoom-out"
-            aria-keyshortcuts="Meta+Minus Control+Minus"
+            aria-keyshortcuts={keys ? 'Meta+Minus Control+Minus' : undefined}
             onClick={() => onChange(stepZoom(scale, -1))}
             className={`${TOOL_BUTTON} w-7 px-0`}
           />
@@ -193,7 +196,7 @@ export function ZoomControl({
         variant="ghost"
         size="sm"
         data-testid="artifact-zoom-fit"
-        aria-keyshortcuts="Meta+0 Control+0"
+        aria-keyshortcuts={keys ? 'Meta+0 Control+0' : undefined}
         aria-pressed={zoom === 'fit'}
         onClick={() => onChange(zoom === 'fit' ? 1 : 'fit')}
         className={`${TOOL_BUTTON} min-w-14 justify-center tabular-nums`}
@@ -208,7 +211,7 @@ export function ZoomControl({
             variant="ghost"
             size="icon-sm"
             data-testid="artifact-zoom-in"
-            aria-keyshortcuts="Meta+Equal Control+Equal"
+            aria-keyshortcuts={keys ? 'Meta+Equal Control+Equal' : undefined}
             onClick={() => onChange(stepZoom(scale, 1))}
             className={`${TOOL_BUTTON} w-7 px-0`}
           />

@@ -270,7 +270,7 @@ function VideoAttachment({
       </video>
       {open !== undefined && (
         <IconTooltip
-          label={t('在面板打开')}
+          label={t('放大查看')}
           side="top"
           trigger={
             <Button
@@ -315,7 +315,7 @@ export function ArtifactAttachment({
       <Button
         variant="ghost"
         data-testid="chat-artifact-image"
-        aria-label={t('在面板打开 {name}', { name })}
+        aria-label={t('打开 {name}', { name })}
         disabled={open === undefined}
         onClick={open}
         className="block h-auto max-w-full cursor-zoom-in rounded-(--radius-tile) p-0 hover:bg-transparent disabled:cursor-default disabled:opacity-100 dark:hover:bg-transparent"

@@ -1,12 +1,18 @@
 import type { ArtifactOfAttachment } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useCallback } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { artifactOfQuery } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { attachmentIdFromKey } from '../../detail/attachment-chip.js';
-import { type OpenFile, OpenFileContext } from '../file-pane.js';
+import {
+  type FileTarget,
+  isStoredAttachmentKey,
+  mediaKindOf,
+  type OpenFile,
+  OpenFileContext,
+} from '../file-pane.js';
 import { useArtifactPanel } from './artifact-route.js';
-import { isInlineArtifactKey } from './inline-artifact.js';
+import { MediaLightbox } from './viewers/media-lightbox.js';
 
 function sameArtifact(a: ArtifactOfAttachment | null | undefined, b: ArtifactOfAttachment | null) {
   return a != null && b !== null && a.todoId === b.todoId && a.fileName === b.fileName;
@@ -16,9 +22,15 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
   const { live } = useLiveData();
   const qc = useQueryClient();
   const { open, tabs } = useArtifactPanel();
+  const [media, setMedia] = useState<FileTarget | null>(null);
+  const closeMedia = useCallback(() => setMedia(null), []);
   const openFile = useCallback<OpenFile>(
     (target, fromThreadId = null) => {
-      if (!live || isInlineArtifactKey(target.key)) {
+      if (mediaKindOf(target) !== null) {
+        setMedia(target);
+        return;
+      }
+      if (!live || !isStoredAttachmentKey(target.key)) {
         open(target, null, fromThreadId);
         return;
       }
@@ -39,5 +51,10 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
     },
     [live, qc, open, tabs],
   );
-  return <OpenFileContext.Provider value={openFile}>{children}</OpenFileContext.Provider>;
+  return (
+    <OpenFileContext.Provider value={openFile}>
+      {children}
+      <MediaLightbox target={media} onClose={closeMedia} />
+    </OpenFileContext.Provider>
+  );
 }

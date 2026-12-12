@@ -7,9 +7,13 @@ async function fetchBytes(src: string): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
+export function fileBytesQueryKey(src: string): readonly unknown[] {
+  return ['attachment-bytes', src];
+}
+
 export function useFileBytes(src: string) {
   return useQuery({
-    queryKey: ['attachment-bytes', src],
+    queryKey: fileBytesQueryKey(src),
     queryFn: () => fetchBytes(src),
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,

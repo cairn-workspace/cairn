@@ -1,6 +1,7 @@
 import { type ArtifactOfAttachment, artifactKindOf } from '@cairn/shared';
 import { Check, Copy, Download, FileText, Globe } from 'lucide-react';
 import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { WorkspaceFileProblem } from '../../api/workspace-file.js';
 import { CopyIconButton } from '../../components/copy-icon-button.js';
 import { EmptyState } from '../../components/empty-state.js';
 import { IconTooltip } from '../../components/icon-tooltip.js';
@@ -27,6 +28,7 @@ import { AudioViewer } from './viewers/audio-viewer.js';
 import { BinaryViewer } from './viewers/binary-viewer.js';
 import { DeckPager, useFullscreen } from './viewers/deck-pager.js';
 import { DocxViewer } from './viewers/docx-viewer.js';
+import { FileNotice } from './viewers/file-notice.js';
 import { MarkdownViewer } from './viewers/markdown-viewer.js';
 import { type PdfPosition, PdfViewer } from './viewers/pdf-viewer.js';
 import { SheetViewer } from './viewers/sheet-viewer.js';
@@ -233,7 +235,7 @@ function FileView({
   const textQ = files.text;
   const downloadName =
     inlineMeta === null
-      ? name
+      ? name.slice(name.lastIndexOf('/') + 1)
       : name.toLowerCase().endsWith('.md')
         ? name
         : `${inlineMeta.title}.md`;
@@ -261,19 +263,26 @@ function FileView({
     onChange: setZoom,
   });
   const text = readsText ? textQ.data : undefined;
-  const withText = (render: (value: string) => ReactNode) => (
-    <QueryBoundary
-      query={textQ}
-      isEmpty={false}
-      errorWins
-      empty={null}
-      loadingLabel={t('正在加载文件')}
-      errorTitle={t('文件未能加载')}
-      className="px-2"
-    >
-      {render(text ?? '')}
-    </QueryBoundary>
-  );
+  const withText = (render: (value: string) => ReactNode) =>
+    textQ.error instanceof WorkspaceFileProblem ? (
+      <FileNotice
+        notice={textQ.error.notice}
+        onDownload={download}
+        onRetry={() => void textQ.refetch()}
+      />
+    ) : (
+      <QueryBoundary
+        query={textQ}
+        isEmpty={false}
+        errorWins
+        empty={null}
+        loadingLabel={t('正在加载文件')}
+        errorTitle={t('文件未能加载')}
+        className="px-2"
+      >
+        {render(text ?? '')}
+      </QueryBoundary>
+    );
   const binary = <BinaryViewer size={size} onDownload={download} />;
   const source = withText((value) => <TextViewer name={fileKey} text={value} />);
   const body =

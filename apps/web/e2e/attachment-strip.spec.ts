@@ -200,7 +200,7 @@ async function openChief(page: Page, art: TestArt) {
   return { coordinator, input };
 }
 
-test('chief face: placeholder → settled chip → artifact panel preview', async ({ page }) => {
+test('chief face: placeholder → settled chip → in-place image preview', async ({ page }) => {
   const deferred = await deferUploads(page);
   const art: TestArt = { b64: PNG_1PX };
   const { coordinator, input } = await openChief(page, art);
@@ -223,14 +223,15 @@ test('chief face: placeholder → settled chip → artifact panel preview', asyn
   const chip = strip.getByRole('button', { name: 'pasted-image-1.png', exact: true });
   await expect(chip).toBeVisible();
   await chip.click();
-  const panel = page.getByTestId('artifact-panel');
-  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'pasted-image-1.png');
-  const view = panel.getByRole('img', { name: 'pasted-image-1.png' });
+  const lightbox = page.getByTestId('media-lightbox');
+  await expect(lightbox.getByTestId('media-lightbox-name')).toHaveText('pasted-image-1.png');
+  const view = lightbox.getByRole('img', { name: 'pasted-image-1.png' });
   await expect.poll(() => view.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(
     CARD_W,
   );
+  await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
   await evidenceShot(page, 'strip-chief-preview.png');
-  await panel.getByTestId('artifact-close').click();
-  await expect(panel).toHaveCount(0);
+  await lightbox.getByTestId('media-lightbox-close').click();
+  await expect(lightbox).toHaveCount(0);
 });
 
