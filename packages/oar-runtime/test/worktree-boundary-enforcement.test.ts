@@ -91,7 +91,7 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
 
   test('runOarWorkerSession records a boundary violation and steers the live worker back to its worktree', async () => {
     const { worktreeDir, foreignCheckout } = makeTempFixture();
-    const delivered: Array<{ input: string; mode?: string }> = [];
+    const delivered: Array<{ input: string; when?: string }> = [];
     const appended: StreamRecordInput[] = [];
     let emitParts!: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void;
 
@@ -137,7 +137,7 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
           return { kind: 'accepted' };
         },
         deliver: async (input, opts) => {
-          delivered.push({ input, ...(opts?.mode !== undefined ? { mode: opts.mode } : {}) });
+          delivered.push({ input, ...(opts?.when !== undefined ? { when: opts.when } : {}) });
           return {
             landed: 'steered',
             inputId: `steer-${delivered.length}`,
@@ -179,7 +179,7 @@ describe('worktree boundary runtime enforcement (s115 root cause)', () => {
 
     expect(result.status).toBe('completed');
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]?.mode).toBe('now');
+    expect(delivered[0]?.when).toBe('now');
     expect(delivered[0]?.input).toContain(foreignCheckout);
     expect(delivered[0]?.input).toContain(worktreeDir);
     expect(

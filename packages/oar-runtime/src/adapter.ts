@@ -1211,7 +1211,7 @@ export async function runOarWorkerSession(
           },
         ]);
         void session
-          .deliver(formatWorktreeBoundarySteer(violation), { mode: 'now' })
+          .deliver(formatWorktreeBoundarySteer(violation), { when: 'now' })
           .catch(() => {});
       }
     };
