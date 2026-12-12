@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 import type { MachineTool } from '@cairn/shared';
 
 export interface CuaDriverToolSpec {
@@ -649,8 +650,12 @@ export class CuaDriverMcpClient {
   private connecting: Promise<void> | null = null;
   private nextId = 1;
   private readBuf = '';
+  private readDecoder = new StringDecoder('utf8');
+  private initialized = false;
   private readonly pending = new Map<number, PendingRpc>();
   private readonly schemas = new Map<string, RemoteSchemaInfo>();
+
+  private static readonly MAX_READ_BUF_CHARS = 32 * 1024 * 1024;
 
   private specKey(spec: CuaDriverMcpLaunchSpec): string {
     return `${spec.platform}:${spec.binary}:${spec.embeddedSocket ?? ''}`;
@@ -668,8 +673,19 @@ export class CuaDriverMcpClient {
   private async ensureConnected(spec: CuaDriverMcpLaunchSpec): Promise<void> {
     const key = this.specKey(spec);
     if (this.child !== null && this.child.exitCode === null && this.activeKey === key) {
-      if (this.connecting !== null) await this.connecting;
-      return;
+      if (this.connecting !== null) {
+        await this.connecting;
+        if (
+          this.initialized &&
+          this.child !== null &&
+          this.child.exitCode === null &&
+          this.activeKey === key
+        ) {
+          return;
+        }
+      } else if (this.initialized) {
+        return;
+      }
     }
     await this.close();
     this.activeKey = key;
@@ -693,66 +709,98 @@ export class CuaDriverMcpClient {
       shell: false,
     });
     this.child = child;
+    this.initialized = false;
     this.readBuf = '';
+    this.readDecoder = new StringDecoder('utf8');
     this.schemas.clear();
+    child.stdin?.on('error', () => {});
 
-    await new Promise<void>((resolve, reject) => {
-      const onError = (err: Error) => reject(err);
-      child.once('error', onError);
-      child.once('spawn', () => {
-        child.removeListener('error', onError);
-        resolve();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onError = (err: Error) => reject(err);
+        child.once('error', onError);
+        child.once('spawn', () => {
+          child.removeListener('error', onError);
+          resolve();
+        });
       });
-    });
 
-    child.stdout?.on('data', (chunk: Buffer) => {
-      this.readBuf += chunk.toString('utf8');
-      let idx = this.readBuf.indexOf('\n');
-      while (idx >= 0) {
-        const line = this.readBuf.slice(0, idx).trim();
-        this.readBuf = this.readBuf.slice(idx + 1);
-        if (line !== '') this.handleLine(line);
-        idx = this.readBuf.indexOf('\n');
-      }
-    });
+      child.stdout?.on('data', (chunk: Buffer) => {
+        if (this.child !== child) return;
+        this.readBuf += this.readDecoder.write(chunk);
+        let idx = this.readBuf.indexOf('\n');
+        while (idx >= 0) {
+          const line = this.readBuf.slice(0, idx).trim();
+          this.readBuf = this.readBuf.slice(idx + 1);
+          if (line !== '') this.handleLine(line);
+          idx = this.readBuf.indexOf('\n');
+        }
+        if (this.readBuf.length > CuaDriverMcpClient.MAX_READ_BUF_CHARS) {
+          void this.close();
+        }
+      });
 
-    const onExit = () => {
-      if (this.child === child) {
+      const onExit = () => {
+        if (this.child !== child) return;
+        const tail = (this.readBuf + this.readDecoder.end()).trim();
+        this.readBuf = '';
+        if (tail !== '') this.handleLine(tail);
         this.child = null;
         this.activeKey = null;
-      }
-      this.rejectAll(new Error('cua-driver mcp process exited'));
-    };
-    child.once('close', onExit);
-    child.once('error', (err) => {
-      this.rejectAll(err instanceof Error ? err : new Error(String(err)));
-    });
+        this.initialized = false;
+        this.rejectAll(new Error('cua-driver mcp process exited'));
+      };
+      child.once('close', onExit);
+      child.once('error', (err) => {
+        if (this.child !== child) return;
+        this.child = null;
+        this.activeKey = null;
+        this.initialized = false;
+        this.rejectAll(err instanceof Error ? err : new Error(String(err)));
+      });
 
-    await this.sendRpc(
-      'initialize',
-      {
-        protocolVersion: '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: 'cairn-runner', version: '0.2.3' },
-      },
-      MCP_INIT_TIMEOUT_MS,
-    );
-    this.sendNotification('notifications/initialized', {});
+      await this.sendRpc(
+        'initialize',
+        {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'cairn-runner', version: '0.2.3' },
+        },
+        MCP_INIT_TIMEOUT_MS,
+      );
+      this.sendNotification('notifications/initialized', {});
 
-    const listed = await this.sendRpc('tools/list', {}, MCP_INIT_TIMEOUT_MS);
-    if (isRecord(listed) && Array.isArray(listed.tools)) {
-      for (const item of listed.tools) {
-        if (!isRecord(item) || typeof item.name !== 'string') continue;
-        const inputSchema = isRecord(item.inputSchema) ? item.inputSchema : null;
-        const props =
-          inputSchema !== null && isRecord(inputSchema.properties)
-            ? new Set(Object.keys(inputSchema.properties))
-            : null;
-        this.schemas.set(item.name, {
-          properties: props,
-          strict: inputSchema?.additionalProperties === false,
-        });
+      const listed = await this.sendRpc('tools/list', {}, MCP_INIT_TIMEOUT_MS);
+      if (isRecord(listed) && Array.isArray(listed.tools)) {
+        for (const item of listed.tools) {
+          if (!isRecord(item) || typeof item.name !== 'string') continue;
+          const inputSchema = isRecord(item.inputSchema) ? item.inputSchema : null;
+          const props =
+            inputSchema !== null && isRecord(inputSchema.properties)
+              ? new Set(Object.keys(inputSchema.properties))
+              : null;
+          this.schemas.set(item.name, {
+            properties: props,
+            strict: inputSchema?.additionalProperties === false,
+          });
+        }
       }
+      if (this.child !== child) {
+        throw new Error('cua-driver mcp session replaced during initialization');
+      }
+      this.initialized = true;
+    } catch (err) {
+      if (this.child === child) {
+        await this.close();
+      } else if (child.exitCode === null) {
+        try {
+          child.stdin?.end();
+        } catch {}
+        try {
+          child.kill('SIGTERM');
+        } catch {}
+      }
+      throw err;
     }
   }
 
@@ -768,9 +816,12 @@ export class CuaDriverMcpClient {
     if (entry === undefined) return;
     this.pending.delete(parsed.id);
     clearTimeout(entry.timer);
-    if (isRecord(parsed.error)) {
-      const msg =
-        typeof parsed.error.message === 'string' ? parsed.error.message : 'cua-driver RPC error';
+    if (parsed.error !== undefined && parsed.error !== null) {
+      const msg = isRecord(parsed.error)
+        ? typeof parsed.error.message === 'string'
+          ? parsed.error.message
+          : 'cua-driver RPC error'
+        : String(parsed.error);
       entry.reject(new Error(msg));
       return;
     }
@@ -920,6 +971,9 @@ export class CuaDriverMcpClient {
     this.child = null;
     this.activeKey = null;
     this.connecting = null;
+    this.initialized = false;
+    this.readBuf = '';
+    this.readDecoder = new StringDecoder('utf8');
     this.schemas.clear();
     this.rejectAll(new Error('cua-driver mcp client closed'));
     if (child !== null && child.exitCode === null) {
