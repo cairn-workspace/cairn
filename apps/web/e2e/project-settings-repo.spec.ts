@@ -120,3 +120,42 @@ test('settings: a project without a repository says so in one row and has only t
   await expect(page.getByText('目标分支', { exact: true })).toHaveCount(0);
   await expect(page.getByText('没有仓库，可让 Coordinator 连接')).toBeVisible();
 });
+
+const RUNNERS = [
+  { id: 'm-host', teamId: TEAM_ID, name: 'tw-dev', kind: 'local', online: true, lastSeenAt: 1, enabledRuntimes: ['pi'] },
+  { id: 'm-mini', teamId: TEAM_ID, name: 'Ians-Mac-mini', kind: 'remote', online: true, lastSeenAt: 1, enabledRuntimes: ['pi'] },
+];
+
+function localProject(id: string, localMachineId?: string): WireProject & { localPath: string; localMachineId?: string } {
+  return {
+    id,
+    name: `local-${id}`,
+    teamId: TEAM_ID,
+    repoKind: 'local',
+    githubRepo: null,
+    localPath: '/home/xmon/Code/demo',
+    ...(localMachineId !== undefined ? { localMachineId } : {}),
+  };
+}
+
+test('settings: a local project names the runner its folder is on under the path (s121)', async ({ page }) => {
+  await stubWorld(page, [
+    localProject('proj-local-host', 'm-host'),
+    localProject('proj-local-gone', 'm-retired'),
+    localProject('proj-local-none'),
+  ]);
+  await page.route(`**/api/teams/${TEAM_ID}/machines`, (route) => route.fulfill({ json: RUNNERS }));
+
+  await page.goto('/app/project/proj-local-host/settings');
+  await expect(page.getByText('/home/xmon/Code/demo')).toBeVisible();
+  const row = page.getByTestId('project-local-machine');
+  await expect(row).toContainText('所在执行机');
+  await expect(row).toContainText('tw-dev');
+
+  await page.goto('/app/project/proj-local-gone/settings');
+  await expect(page.getByTestId('project-local-machine')).toContainText('已不存在');
+
+  await page.goto('/app/project/proj-local-none/settings');
+  await expect(page.getByText('/home/xmon/Code/demo')).toBeVisible();
+  await expect(page.getByTestId('project-local-machine')).toHaveCount(0);
+});

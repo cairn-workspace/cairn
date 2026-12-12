@@ -19,6 +19,7 @@ import {
   useCapabilities,
   useGithubConnection,
   useGithubRepos,
+  useMachines,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { projectCreationBlocked, setupOpenStep } from '../board/first-run-checklist-model.js';
@@ -48,6 +49,7 @@ import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import { DirBrowser } from './dir-browser.js';
 import { GithubConnectionDeviceDialog } from './github-connection-device-dialog.js';
+import { type LocalProjectMachine, serverHostRunnerId } from './project-machine.js';
 
 const REPO_TRIGGER_CLS = `${FORM_CONTROL_CLS} flex-1 justify-between px-2.5 font-normal`;
 
@@ -146,6 +148,8 @@ export function ProjectNewPage() {
   const githubSelected = repoSel === 'github';
   const connectionQ = useGithubConnection(teamId, live && githubSelected);
   const capabilitiesQ = useCapabilities(live && (githubSelected || repoSel === 'local'));
+  const machinesQ = useMachines(teamId, live && repoSel === 'local');
+  const localMachineId = serverHostRunnerId(machinesQ.data);
   const connectionPending =
     live && githubSelected && (connectionQ.isPending || capabilitiesQ.isPending);
   const connected = live
@@ -283,7 +287,7 @@ export function ProjectNewPage() {
 
   const submit = () => {
     if (blockDemoWrite()) return;
-    const body: CreateProjectBody =
+    const body: CreateProjectBody & LocalProjectMachine =
       repoSel === 'github'
         ? {
             name: name.trim(),
@@ -291,7 +295,12 @@ export function ProjectNewPage() {
             githubRepo: githubRepoInputToRef(githubRepo.trim()) ?? githubRepo.trim(),
           }
         : repoSel === 'local'
-          ? { name: name.trim(), kind: 'local', localPath: localPath.trim() }
+          ? {
+              name: name.trim(),
+              kind: 'local',
+              localPath: localPath.trim(),
+              ...(localMachineId !== null ? { localMachineId } : {}),
+            }
           : { name: name.trim() };
     if (repoSel === 'local') setSubmittedPath(localPath.trim());
     mutations.createProject.mutate(body, {

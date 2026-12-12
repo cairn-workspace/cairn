@@ -289,6 +289,8 @@ export const EN: Record<string, string> = {
     'The Runner returned an untrusted sign-in URL; sign-in stopped.',
   '执行机登录超时，请重试。': 'Remote Antigravity sign-in timed out; please retry.',
   '执行机已离线或连接断开，请重试。': 'Runner went offline or disconnected; please retry.',
+  所在执行机: 'Runner',
+  已不存在: 'No longer exists',
   '授权验证未通过，请确认使用最新的授权码后重试。':
     'Authorization failed; retry with a fresh authorization code.',
   '执行机上没有可用的 Antigravity 登录。请在任意在线执行机上登录 Antigravity，或改用 API key。':

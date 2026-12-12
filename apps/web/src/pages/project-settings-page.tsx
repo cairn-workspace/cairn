@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { type To, useNavigate, useParams, useSearchParams } from 'react-router';
-import { useApiMutations, useModelSources, useProjects } from '../api/hooks.js';
+import { useApiMutations, useMachines, useModelSources, useProjects } from '../api/hooks.js';
 import { toModelOptions } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
@@ -29,6 +29,7 @@ import { MemoryPanel } from '../chief/memory-panel.js';
 import { EmptyState } from '../components/empty-state.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { ICON_BTN } from '../components/icon-tooltip.js';
+import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import {
   SettingsNav,
@@ -57,6 +58,7 @@ import { useI18n } from '../i18n/provider.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import { RuleRow } from '../resources/routing-settings-page.js';
 import { ProjectBaseBranchSelect } from './project-base-branch-select.js';
+import { localProjectMachineId } from './project-machine.js';
 
 const SECTIONS = [
   { id: 'general', label: '通用', Icon: Settings2 },
@@ -73,6 +75,33 @@ const NARROW_ROWS_CLS =
   'max-sm:[&_.settings-row]:flex-wrap max-sm:[&_.settings-row]:py-3 max-sm:[&_.settings-row>span]:w-full max-sm:[&_.settings-row>span]:max-w-full';
 
 const EMPTY_ROUTING: TeamRoutingSettings = { rules: [], policies: [] };
+
+// The runner a local project's folder is on (s121), under the folder's path. A project that records no runner shows
+// no row; one whose runner was removed says so.
+function LocalProjectMachineRow({
+  machineId,
+  teamId,
+}: {
+  machineId: string;
+  teamId: string | undefined;
+}) {
+  const { t } = useI18n();
+  const machinesQ = useMachines(teamId, true);
+  if (machinesQ.data === undefined) return null;
+  const machine = machinesQ.data.find((row) => row.id === machineId);
+  return (
+    <SettingsRow label={t('所在执行机')} testId="project-local-machine">
+      {machine === undefined ? (
+        <span className="text-content-secondary">{t('已不存在')}</span>
+      ) : (
+        <span className="flex min-w-0 items-center gap-1.5">
+          <MachineIcon machine={machine} className="size-4 flex-none" />
+          <span className="truncate">{machineDisplayName(machine)}</span>
+        </span>
+      )}
+    </SettingsRow>
+  );
+}
 
 // A titled group, as Settings draws them: the group-title voice over its card.
 function Section({ title, children }: { title?: string; children: ReactNode }) {
@@ -390,6 +419,12 @@ export function ProjectSettingsPage() {
               <SettingsRow label={t('仓库')} valueClassName="font-mono">
                 {project?.repoName ?? ''}
               </SettingsRow>
+            )}
+            {live && localProjectMachineId(wireProject) !== null && (
+              <LocalProjectMachineRow
+                machineId={localProjectMachineId(wireProject) ?? ''}
+                teamId={teamId}
+              />
             )}
             <SettingsRow
               label={t('目标分支')}

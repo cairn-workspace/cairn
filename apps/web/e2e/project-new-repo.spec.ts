@@ -321,6 +321,42 @@ test('local and github submits carry kind + their wire field', async ({ page }) 
   ]);
 });
 
+test('a local project records the runner on the server\'s computer, where its path was checked (s121)', async ({
+  page,
+}) => {
+  await stubBoot(page);
+  let runners: { id: string; name: string; kind: 'local' | 'remote' }[] = [
+    { id: 'm-mini', name: 'Ians-Mac-mini', kind: 'remote' },
+    { id: 'm-host', name: 'tw-dev', kind: 'local' },
+  ];
+  await page.route('**/api/teams/team-1/machines', (route) =>
+    route.fulfill({
+      json: runners.map((runner) => ({ ...runner, teamId: 'team-1', online: true, lastSeenAt: 1, enabledRuntimes: ['pi'] })),
+    }),
+  );
+  const bodies = await stubCreateProject(page, () => ({ json: okProject }));
+
+  const listed = page.waitForResponse((r) => r.url().endsWith('/api/teams/team-1/machines'));
+  await page.goto(NEW_PROJECT_LIVE);
+  await fillLiveForm(page, { kind: 'local', value: '/home/xmon/Code/demo' });
+  await listed;
+  await page.getByRole('button', { name: '创建项目' }).click();
+  await expect(page).toHaveURL(/\/app\?project=proj-1&chat=1$/);
+
+  runners = [{ id: 'm-mini', name: 'Ians-Mac-mini', kind: 'remote' }];
+  const relisted = page.waitForResponse((r) => r.url().endsWith('/api/teams/team-1/machines'));
+  await page.goto(NEW_PROJECT_LIVE);
+  await fillLiveForm(page, { kind: 'local', value: '/home/xmon/Code/demo' });
+  await relisted;
+  await page.getByRole('button', { name: '创建项目' }).click();
+  await expect(page).toHaveURL(/\/app\?project=proj-1&chat=1$/);
+
+  expect(bodies).toEqual([
+    { name: 'demo', teamId: 'team-1', kind: 'local', localPath: '/home/xmon/Code/demo', localMachineId: 'm-host' },
+    { name: 'demo', teamId: 'team-1', kind: 'local', localPath: '/home/xmon/Code/demo' },
+  ]);
+});
+
 test('empty local path / invalid github ref keep `创建项目` disabled', async ({ page }) => {
   await stubBoot(page);
   await stubCreateProject(page, () => ({ json: okProject }));
