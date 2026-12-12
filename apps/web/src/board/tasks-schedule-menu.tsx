@@ -76,8 +76,8 @@ export function ScheduleRowMenu({
       return;
     }
     mutations.deleteSchedule.mutate(schedule.id, {
-      onSuccess: () => setConfirmingDelete(false),
       onError: (error) => toastError(t('删除定时失败，请重试。'), error),
+      onSettled: () => setConfirmingDelete(false),
     });
   };
   return (

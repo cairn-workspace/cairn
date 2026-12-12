@@ -446,6 +446,7 @@ test('a refused clipboard never shows Copied and says the copy failed', async ({
       document.documentElement.dataset.loginOpened = 'yes';
       return null;
     };
+    document.execCommand = () => false;
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: () => {

@@ -13,6 +13,7 @@ test.beforeEach(async ({ page }) => {
 test('L9: top row, Coordinator, projects and footer stack top to bottom in a --sidebar-w (240px) sidebar', async ({ page }) => {
   await page.goto('/app?scenario=01');
   const aside = sidebar(page);
+  await expect(aside).toBeVisible();
   expect(await aside.evaluate((el) => el.getBoundingClientRect().width)).toBe(240);
 
   const team = page.getByTestId('team-row');
@@ -165,7 +166,9 @@ test('L2 L3: project rows carry a neutral glyph, no colored tile and no count', 
 // the 25px corner line the traffic lights sit on.
 test('V14 OWN-1: top-row glyphs draw 11–12px tall with one stroke, centred on the corner line', async ({ page }) => {
   await page.goto('/app?scenario=sidebar-ref');
-  const glyphs = await page.getByTestId('team-row').locator('svg').evaluateAll((svgs) =>
+  const glyphsLocator = page.getByTestId('team-row').locator('svg');
+  await expect(glyphsLocator).toHaveCount(4);
+  const glyphs = await glyphsLocator.evaluateAll((svgs) =>
     svgs.map((svg) => {
       const scale = svg.getBoundingClientRect().height / 24;
       let top = Infinity;
@@ -260,8 +263,9 @@ test('OWN-3: sheet-head controls are the sidebar plates and capsules, centred on
 
 // OWN-2: a row draws its icon as the bare glyph in the row's ink. Every box between the glyph and the row it sits in
 // paints nothing: no fill, no edge, no shadow (a tile there reads as a shell inside a shell).
-const platesAroundGlyphs = (page: Page, rowSelector: string) =>
-  page.locator(rowSelector).evaluateAll((rows) =>
+const platesAroundGlyphs = async (page: Page, rowSelector: string) => {
+  await expect(page.locator(rowSelector).first()).toBeVisible();
+  return page.locator(rowSelector).evaluateAll((rows) =>
     rows.flatMap((row) =>
       [...row.querySelectorAll('svg')].flatMap((svg) => {
         const plates: string[] = [];
@@ -275,6 +279,7 @@ const platesAroundGlyphs = (page: Page, rowSelector: string) =>
       }),
     ),
   );
+};
 
 test('V14 OWN-2: row icons are bare glyphs, with no tile around them in the sidebar, the rail, the runner menu or the settings nav', async ({
   page,
@@ -303,9 +308,9 @@ test('V14 OWN-2: row icons are bare glyphs, with no tile around them in the side
 
 test('long project names truncate to one line without growing the row', async ({ page }) => {
   await page.goto('/app?scenario=board-repos');
-  const m = await page
-    .locator('[data-slot="sidebar-project-row"]')
-    .first()
+  const firstRow = page.locator('[data-slot="sidebar-project-row"]').first();
+  await expect(firstRow).toBeVisible();
+  const m = await firstRow
     .evaluate((row) => {
       const label = row.querySelector('span.truncate') as HTMLElement;
       const before = row.getBoundingClientRect().height;

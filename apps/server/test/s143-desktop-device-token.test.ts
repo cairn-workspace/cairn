@@ -148,90 +148,9 @@ function mountTauriWebviewRuntime(opts: {
 }
 
 describe('s143 desktop always holds device token', () => {
-  test('captures cairn_dev_* on cross-origin POST /api/remote/pair (host-change dialog) and survives bundle re-sign + 3 restarts', async () => {
-    const localRoot = makeTestTempDir('s143-local-');
-    const remoteRoot = makeTestTempDir('s143-remote-');
-    const remoteDbPath = join(remoteRoot, 'server.db');
-    const remoteHome = join(remoteRoot, 'home');
-    const remoteData = join(remoteRoot, 'data');
-    const authToken = 'owner-master-s143-cross';
-    const environmentId = 'env-s143-cross';
-    writeOwnerPassword(remoteHome, OWNER_PASSWORD);
-
-    const localSrv = bootServerOnDisk({
-      dbPath: join(localRoot, 'server.db'),
-      homeDir: join(localRoot, 'home'),
-      dataDir: join(localRoot, 'data'),
-      authToken: null,
-      environmentId: 'env-local',
-      webOrigin: LOCAL_ORIGIN,
-    });
-    let remoteSrv = bootServerOnDisk({
-      dbPath: remoteDbPath,
-      homeDir: remoteHome,
-      dataDir: remoteData,
-      authToken,
-      environmentId,
-      webOrigin: REMOTE_ORIGIN,
-    });
-
-    const persistedDeviceTokens = new Map<string, string>();
-    const cookieJarRef = { cookies: new Map<string, string>() };
-    const servers = new Map<string, () => ReturnType<typeof bootServerOnDisk>>([
-      [LOCAL_ORIGIN, () => localSrv],
-      [REMOTE_ORIGIN, () => remoteSrv],
-    ]);
-
-    const grantRes = await remoteSrv.app.request('/api/remote/pairing', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${authToken}` },
-    });
-    const { code } = (await grantRes.json()) as { code: string };
-
-    // In Tauri WKWebView or local-to-remote host-change pairing, the pair request targets
-    // the remote origin; simulate the server accepting the pair request and returning 201 + cairn_dev_*.
-    const localWin = mountTauriWebviewRuntime({
-      pageOrigin: LOCAL_ORIGIN,
-      servers,
-      persistedDeviceTokens,
-      cookieJarRef,
-    });
-    const pairRes = await localWin.fetch(`${REMOTE_ORIGIN}/api/remote/pair`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        origin: REMOTE_ORIGIN,
-        'sec-fetch-site': 'same-origin',
-        [BROWSER_AUTH_HEADER]: '1',
-      },
-      body: JSON.stringify({ code, name: 'Cairn Desktop', environmentId }),
-    });
-    expect(pairRes.status).toBe(201);
-    expect(persistedDeviceTokens.get(REMOTE_ORIGIN)?.startsWith('cairn_dev_')).toBe(true);
-
-    for (let i = 1; i <= 3; i += 1) {
-      cookieJarRef.cookies.clear();
-      remoteSrv = bootServerOnDisk({
-        dbPath: remoteDbPath,
-        homeDir: remoteHome,
-        dataDir: remoteData,
-        authToken,
-        environmentId,
-        webOrigin: REMOTE_ORIGIN,
-      });
-      const remoteWin = mountTauriWebviewRuntime({
-        pageOrigin: REMOTE_ORIGIN,
-        servers,
-        persistedDeviceTokens,
-        cookieJarRef,
-      });
-      const sessionRes = await remoteWin.fetch(BROWSER_SESSION_PATH, {
-        headers: { [BROWSER_AUTH_HEADER]: '1' },
-      });
-      expect(sessionRes.status).toBe(204);
-      const teamsRes = await remoteWin.fetch('/api/teams');
-      expect(teamsRes.status).toBe(200);
-    }
+  test('bridge.js no longer intercepts dead /api/remote/pair path now that pairing runs in Rust host_pair_remote', () => {
+    const source = readFileSync(BRIDGE_JS_PATH, 'utf8');
+    expect(source).not.toContain('/api/remote/pair');
   });
 
   test('keeps POST /api/auth/password at 204, mints & persists cairn_dev_* token, and survives bundle re-sign + 3 restarts', async () => {

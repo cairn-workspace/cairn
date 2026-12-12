@@ -984,10 +984,7 @@ export function TeamProviderEditor({
         }}
         onConfirm={() => {
           if (actions.removing) return;
-          void Promise.resolve(actions.remove?.()).then(
-            () => setConfirming(false),
-            () => {},
-          );
+          void Promise.resolve(actions.remove?.()).finally(() => setConfirming(false));
         }}
       />
     </>

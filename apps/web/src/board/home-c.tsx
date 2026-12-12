@@ -696,6 +696,8 @@ export function HomeC({
       p.delete('run');
       p.delete('step');
       p.delete('jump');
+      p.delete(MESSAGE_PARAM);
+      p.delete('chief');
       return p.toString();
     };
     if (
@@ -883,7 +885,18 @@ export function HomeC({
   const scopedTasks = useMemo(() => scopeTasks(tasks, projectId), [tasks, projectId]);
   const badge = needsYouBadge(scopedTasks.entries, scopedTasks.questions);
   const openQuestion = (question: QuestionTarget) => {
-    navigate(questionHitHref(question, location.search, { keepPane: !narrow }));
+    const baseSearch = new URLSearchParams(location.search);
+    if (!narrow && sidePanelVisible && activePane !== null && !baseSearch.has('pane')) {
+      baseSearch.set('pane', activePane);
+    }
+    const target: QuestionTarget =
+      question.projectId === null && question.threadId === chiefThreadId
+        ? { ...question, threadId: null }
+        : question;
+    const serialized = baseSearch.toString();
+    navigate(
+      questionHitHref(target, serialized === '' ? '' : `?${serialized}`, { keepPane: !narrow }),
+    );
   };
   const loadEarlier = surface.earlier?.onLoad;
 
@@ -907,10 +920,16 @@ export function HomeC({
   const jumpKind = jumpStep.kind;
   const jumpFocusId = jumpStep.kind === 'focus' ? jumpStep.messageId : '';
   const clearJumpParam = useCallback(() => {
-    const next = new URLSearchParams(searchParams);
-    next.delete(MESSAGE_PARAM);
-    setSearchParams(next, { replace: true, state: location.state });
-  }, [searchParams, setSearchParams, location.state]);
+    setSearchParams(
+      (prev) => {
+        if (!prev.has(MESSAGE_PARAM)) return prev;
+        const next = new URLSearchParams(prev);
+        next.delete(MESSAGE_PARAM);
+        return next;
+      },
+      { replace: true, state: location.state },
+    );
+  }, [setSearchParams, location.state]);
   const handleFocusMessage = useCallback(
     (found: boolean) => {
       if (!found) toastError(t('未能定位到这条消息'), null);

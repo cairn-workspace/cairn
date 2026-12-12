@@ -565,6 +565,14 @@ export function SettingsDialog({
         {!tabs && (
           <div
             onClickCapture={(event) => {
+              if (
+                event.target instanceof Element &&
+                event.target.closest(
+                  '[data-testid="settings-search"], [data-testid="settings-search-results"]',
+                ) !== null
+              ) {
+                return;
+              }
               setMatchLabel(null);
               storePickedSection(event.target);
             }}
@@ -594,6 +602,14 @@ export function SettingsDialog({
             <>
               <div
                 onClickCapture={(event) => {
+                  if (
+                    event.target instanceof Element &&
+                    event.target.closest(
+                      '[data-testid="settings-search"], [data-testid="settings-search-results"]',
+                    ) !== null
+                  ) {
+                    return;
+                  }
                   setMatchLabel(null);
                   storePickedSection(event.target);
                 }}

@@ -26,7 +26,6 @@
     '/api/auth/access',
     '/api/auth/password',
     '/api/auth/signout',
-    '/api/remote/pair',
     DEVICE_TOKEN_MINT_PATH,
   ]);
   let cachedOrigin = null;
@@ -170,21 +169,6 @@
           (typeof input === 'object' && input !== null ? input.method : 'GET') ??
           'GET',
       ).toUpperCase();
-
-      if (pathname === '/api/remote/pair' && method === 'POST') {
-        const res = await rawFetch(input, init);
-        if (res.ok) {
-          try {
-            const body = await res.clone().json();
-            if (typeof body?.token === 'string' && body.token.startsWith(DEVICE_TOKEN_PREFIX)) {
-              await saveOriginDeviceToken(parsedUrl.origin, body.token);
-            }
-          } catch {
-            // ignore non-JSON responses
-          }
-        }
-        return res;
-      }
 
       if (parsedUrl.origin !== pageOrigin) {
         return rawFetch(input, init);

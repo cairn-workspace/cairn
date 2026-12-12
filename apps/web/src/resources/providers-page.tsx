@@ -139,8 +139,12 @@ export function ProvidersSection() {
   const routingQ = useModelRouting(teamId, live);
   const mutations = useApiMutations(teamId);
   const client = useQueryClient();
-  const [addView, setAddView] = useState<AddProviderView>('closed');
-  const [connectError, setConnectError] = useState<string | null>(null);
+  const [addView, setAddView] = useState<AddProviderView>(() =>
+    searchParams.get('oauth') === 'error' ? 'picker' : 'closed',
+  );
+  const [connectError, setConnectError] = useState<string | null>(() =>
+    searchParams.get('oauth') === 'error' ? oauthReasonCopy(searchParams.get('reason'), t) : null,
+  );
   const saveOrder = useSaveProviderOrder(teamId);
   const [fixtureOrder, setFixtureOrder] = useState<string[] | null>(null);
   const [providerChecks, setProviderChecks] = useState<ProviderRowChecks>({});
@@ -171,11 +175,16 @@ export function ProvidersSection() {
     ) {
       toastSuccess(t('已连接服务商'));
     }
-    const next = new URLSearchParams(searchParams);
-    if (oauth === 'connected') next.delete('provider');
-    next.delete('oauth');
-    next.delete('reason');
-    setSearchParams(next, { replace: true });
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (oauth === 'connected') next.delete('provider');
+        next.delete('oauth');
+        next.delete('reason');
+        return next;
+      },
+      { replace: true },
+    );
   }, [live, providersQ.data, providersQ.isPending, searchParams, setSearchParams, t]);
 
   const setParams = (patch: Record<string, string | null>) => {

@@ -140,9 +140,14 @@ export function ChiefRoot({
       threadId: onHome ? chiefParam : null,
       onConsumed: () => {
         if (!onHome || chiefParam === null) return;
-        const rest = new URLSearchParams(searchParams);
+        const liveSearch =
+          typeof window !== 'undefined' && window.location.pathname === '/app'
+            ? window.location.search
+            : search;
+        const rest = new URLSearchParams(liveSearch);
         rest.delete('chief');
-        navigate(`?${rest.toString()}`, { replace: true });
+        const next = rest.toString();
+        navigate(next === '' ? '/app' : `?${next}`, { replace: true });
       },
     }),
     [onHome, chiefParam, searchParams, navigate],

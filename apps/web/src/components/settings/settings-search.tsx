@@ -162,7 +162,7 @@ export function SettingsSearch({
               setActive((index) => (index + step + results.length) % results.length);
               return;
             }
-            if (event.key === 'Enter' && current !== undefined && showPopover) {
+            if (event.key === 'Enter' && current !== undefined && needle !== '') {
               event.preventDefault();
               choose(current);
             }
