@@ -23,6 +23,7 @@ import {
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { safeDecodeURIComponent } from '../../lib/safe-uri.js';
 import { tidyText } from '../../lib/tidy-text.js';
 import { emitLangfuseScore } from '../../runtime-otel.js';
 import { deadEndBlocker } from '../blockers.js';
@@ -500,14 +501,17 @@ export function recoverGateWake(
     failedStep.prompt ?? '',
   );
   if (!match?.[1] || match[2] === undefined) return;
-  const record = getTodo(deps, decodeURIComponent(match[1]));
+  const todoId = safeDecodeURIComponent(match[1]);
+  const buildId = safeDecodeURIComponent(match[2]);
+  if (todoId === null || buildId === null) return;
+  const record = getTodo(deps, todoId);
   const thread = getChiefThread(deps, failedStep.buildId);
   const report = reportRefOfPrompt(failedStep.prompt);
   if (
     !record ||
     !thread ||
     record.teamId !== thread.teamId ||
-    record.latestBuildId !== decodeURIComponent(match[2]) ||
+    record.latestBuildId !== buildId ||
     record.phase !== match[3] ||
     (turnProvenance(failedStep.prompt) === reportProvenance(record.id) &&
       (report === null || !reportRefCurrent(deps.db, report)))

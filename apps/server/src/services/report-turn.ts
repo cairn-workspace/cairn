@@ -15,6 +15,7 @@ import type { Db } from '../db/client.js';
 import { actionProposal, build, chiefMessage, chiefThread, message, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { safeDecodeURIComponent } from '../lib/safe-uri.js';
 import { resolveToolAttachmentId } from './attachments.js';
 import { insertChiefMessageOnce, isPersonTurn } from './chief-store.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
@@ -104,14 +105,21 @@ export function reportRefOfPrompt(prompt: string | null): ReportRef | null {
   if (!isReportTurn(prompt)) return null;
   const match = REPORT_LINE_RE.exec(prompt ?? '');
   if (!match?.[1] || !match[2] || !match[3] || !match[4] || !match[5]) return null;
-  const ref = {
-    todoId: decodeURIComponent(match[1]),
-    buildId: decodeURIComponent(match[2]),
-    attachmentId: decodeURIComponent(match[3]),
-    threadId: decodeURIComponent(match[4]),
-    originThreadId:
-      match[5] === 'none' ? null : decodeURIComponent(match[5].slice('thread:'.length)),
-  };
+  const todoId = safeDecodeURIComponent(match[1]);
+  const buildId = safeDecodeURIComponent(match[2]);
+  const attachmentId = safeDecodeURIComponent(match[3]);
+  const threadId = safeDecodeURIComponent(match[4]);
+  const originThreadId =
+    match[5] === 'none' ? null : safeDecodeURIComponent(match[5].slice('thread:'.length));
+  if (
+    todoId === null ||
+    buildId === null ||
+    attachmentId === null ||
+    threadId === null ||
+    (match[5] !== 'none' && originThreadId === null)
+  )
+    return null;
+  const ref = { todoId, buildId, attachmentId, threadId, originThreadId };
   return turnProvenance(prompt) === reportProvenance(ref.todoId) ? ref : null;
 }
 

@@ -24,6 +24,7 @@ import {
   user,
 } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { safeDecodeURIComponent } from '../lib/safe-uri.js';
 import {
   drainEffects,
   effectDedupeKey,
@@ -313,10 +314,15 @@ function webPushPayload(payload: unknown): WebPushPayload | null {
 
 function pushScopeOf(href: string): { kind: 'todo' | 'chiefThread'; id: string } | null {
   const todoMatch = /^\/app\/todo\/([^/?#]+)/.exec(href);
-  if (todoMatch?.[1] !== undefined) return { kind: 'todo', id: todoMatch[1] };
+  if (todoMatch?.[1] !== undefined) {
+    const id = safeDecodeURIComponent(todoMatch[1]);
+    return id === null ? null : { kind: 'todo', id };
+  }
   const chiefMatch = /[?&]chief=([^&]+)/.exec(href);
-  if (chiefMatch?.[1] !== undefined)
-    return { kind: 'chiefThread', id: decodeURIComponent(chiefMatch[1]) };
+  if (chiefMatch?.[1] !== undefined) {
+    const id = safeDecodeURIComponent(chiefMatch[1]);
+    return id === null ? null : { kind: 'chiefThread', id };
+  }
   return null;
 }
 
