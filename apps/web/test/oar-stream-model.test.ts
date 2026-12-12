@@ -439,15 +439,16 @@ describe('coalesceStreamDisplayItems', () => {
     ]);
   });
 
-  it('shows a follow-up recorded with its client message id once, not again when the runtime echoes it', () => {
+  it('shows a follow-up recorded with its client message id once, not again as the resumed runtime\'s prompt or echo', () => {
     const items = coalesceStreamDisplayItems(
       [
         record('user', { event: 'user_message', frameType: 'message_start', input: '修好它' }, 1),
         record('assistant', { text: '已修好' }, 2),
-        // the server records the owner's follow-up at the settled epoch; the resumed runtime echoes it
+        // as a verify stack records it: the server's copy at the settled epoch, then the resumed runtime's prompt and echo
         record('user', { text: '再加个测试', clientMessageId: 'cm-2' }, 3),
-        record('user', { event: 'user_message', frameType: 'message_start', input: '再加个测试' }, 4),
-        record('assistant', { text: '已加上' }, 5),
+        record('user', { requestId: 'r2', control: 'prompt', input: '再加个测试', inputId: 'i2' }, 4),
+        record('user', { event: 'user_message', frameType: 'message_start', input: '再加个测试' }, 5),
+        record('assistant', { text: '已加上' }, 6),
       ].map(displayItemOfStreamRecord),
     );
     expect(items.filter((item) => item.kind === 'user').map((item) => item.text)).toEqual([

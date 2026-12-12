@@ -913,17 +913,21 @@ function mergeToolCall(left: OarToolDisplay, right: OarToolDisplay): OarToolDisp
  * interleaved `usage_update` never splits a reply. Only real conversation
  * boundaries (user, tool, question, approval, error) end a run.
  */
-/**
- * The text sent to the runtime: a prompt, steer or queue request, or a follow-up recorded with its client message id
- * (the server writes one at the settled epoch before resuming, the runner one before prompting a live turn).
- */
+/** The text a prompt, steer or queue request sent to the runtime. */
 function sentUserInput(item: OarStreamDisplayItem): string | null {
   if (item.kind !== 'user' || !isObject(item.payload)) return null;
-  if (nonEmptyString(safeGet(item.payload, 'control')) !== null)
-    return nonEmptyString(safeGet(item.payload, 'input'));
-  if (nonEmptyString(safeGet(item.payload, 'clientMessageId')) !== null)
-    return nonEmptyString(safeGet(item.payload, 'text'));
-  return null;
+  if (nonEmptyString(safeGet(item.payload, 'control')) === null) return null;
+  return nonEmptyString(safeGet(item.payload, 'input'));
+}
+
+/**
+ * The text of a message recorded with its client message id: the server writes the owner's follow-up (or 「合并」's
+ * instruction) at the settled epoch before resuming, and the resumed runtime then records its own prompt of it.
+ */
+function recordedUserInput(item: OarStreamDisplayItem): string | null {
+  if (item.kind !== 'user' || !isObject(item.payload)) return null;
+  if (nonEmptyString(safeGet(item.payload, 'clientMessageId')) === null) return null;
+  return nonEmptyString(safeGet(item.payload, 'text'));
 }
 
 /** The text of the runtime's own `user_message` frame, which repeats a sent request once it runs. */
@@ -939,18 +943,29 @@ export function coalesceStreamDisplayItems(
   const coalesced: OarStreamDisplayItem[] = [];
   // Sent inputs still waiting for the runtime's echo: the echo is the same message, shown once.
   const awaitingEcho = new Map<string, number>();
+  // Messages recorded with their client message id, until the runtime's own copy of them arrives.
+  const awaitingRuntime = new Map<string, number>();
+  const take = (counts: Map<string, number>, text: string | null) => {
+    const count = text === null ? 0 : (counts.get(text) ?? 0);
+    if (text === null || count === 0) return false;
+    counts.set(text, count - 1);
+    return true;
+  };
+  const add = (counts: Map<string, number>, text: string) =>
+    counts.set(text, (counts.get(text) ?? 0) + 1);
   for (const raw of items) {
     if (typeof raw !== 'object' || raw === null) continue;
     const item = raw;
     if (isNonVisibleDisplay(item)) continue;
     const echoed = echoedUserInput(item);
-    const waiting = echoed === null ? 0 : (awaitingEcho.get(echoed) ?? 0);
-    if (echoed !== null && waiting > 0) {
-      awaitingEcho.set(echoed, waiting - 1);
-      continue;
-    }
+    if (take(awaitingEcho, echoed) || take(awaitingRuntime, echoed)) continue;
     const sent = sentUserInput(item);
-    if (sent !== null) awaitingEcho.set(sent, (awaitingEcho.get(sent) ?? 0) + 1);
+    if (sent !== null) {
+      add(awaitingEcho, sent);
+      if (take(awaitingRuntime, sent)) continue;
+    }
+    const recorded = recordedUserInput(item);
+    if (recorded !== null) add(awaitingRuntime, recorded);
     const last = coalesced.at(-1);
     if (last !== undefined) {
       if (item.kind === 'assistant' && last.kind === 'assistant' && sameTurnChunk(last, item)) {

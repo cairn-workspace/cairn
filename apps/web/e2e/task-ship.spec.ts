@@ -179,10 +179,11 @@ test('the ship turn reads as 开始合并, not as a message the owner wrote', as
     records: [
       ...FINISHED_RECORDS,
       record(5, 'user', { text: prompt, clientMessageId: 'ship-ship_1' }, 1),
-      // the resumed runtime echoes the instruction it was given
-      record(6, 'user', { event: 'user_message', frameType: 'message_start', input: prompt, evidence: 'acknowledged' }, 2),
-      record(7, 'assistant', { text: '已推送到 main。', messageId: 'reply-2' }, 2),
-      record(8, 'lifecycle', { event: 'turn_ended' }, 2),
+      // the resumed runtime records its own prompt of the instruction, then echoes it
+      record(6, 'user', { requestId: 'r-ship', control: 'prompt', input: prompt }, 2),
+      record(7, 'user', { event: 'user_message', frameType: 'message_start', input: prompt, evidence: 'acknowledged' }, 2),
+      record(8, 'assistant', { text: '已推送到 main。', messageId: 'reply-2' }, 2),
+      record(9, 'lifecycle', { event: 'turn_ended' }, 2),
     ],
   });
   await openTask(page);
