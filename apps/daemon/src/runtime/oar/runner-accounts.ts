@@ -1135,7 +1135,7 @@ export class RunnerAccountsManager {
         const cur = this.vendors[vendor];
         const runtime = this.runtimes[vendor];
         const inst =
-          typeof runtime.installation === 'function'
+          !this.disableHostProbes && typeof runtime.installation === 'function'
             ? await withTimeout(
                 (runtime.installation as unknown as () => Promise<unknown>)(),
                 this.probeTimeoutMs,
