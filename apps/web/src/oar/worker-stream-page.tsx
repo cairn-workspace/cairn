@@ -75,7 +75,7 @@ interface OarWorkerInspectorProps {
 }
 
 /**
- * The six-tab inspector, a column beside the conversation while 详情 in the page head has it open. Closed, it takes no
+ * The four-tab inspector, a column beside the conversation while 详情 in the page head has it open. Closed, it takes no
  * space, so the conversation is the page's only column.
  */
 function OarWorkerInspector({ id }: OarWorkerInspectorProps) {
@@ -93,12 +93,10 @@ function OarWorkerInspector({ id }: OarWorkerInspectorProps) {
           tablist: t('工具'),
           loading: t('加载中…'),
           tabs: {
-            tasks: t('任务'),
             diff: t('变更'),
             preview: t('预览'),
             shell: t('终端'),
             viewport: t('视口'),
-            memory: t('记忆'),
           },
         }}
       />

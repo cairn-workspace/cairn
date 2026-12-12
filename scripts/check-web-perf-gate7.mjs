@@ -152,7 +152,7 @@ body{margin:0;font:13px sans-serif}button{padding:6px 10px}#panel{min-height:200
 </style></head><body>
 <div id="tabs"></div><div id="panel"></div>
 <script>
-var names = ['tasks','diff','preview','shell','viewport','memory'];
+var names = ['diff','preview','shell','viewport'];
 var tabs = document.getElementById('tabs');
 var panel = document.getElementById('panel');
 names.forEach(function (name, i) {

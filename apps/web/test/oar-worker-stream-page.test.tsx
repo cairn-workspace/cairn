@@ -222,7 +222,7 @@ describe('OarWorkerStreamPageView inspector disclosure', () => {
 
     expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
     expect(toggle()?.getAttribute('aria-controls')).toBe(section()?.getAttribute('id'));
-    expect(tabs()).toHaveLength(6);
+    expect(tabs()).toHaveLength(4);
     for (const tab of OAR_INSPECTOR_TAB_ORDER) {
       expect(
         descendants(host).some(
@@ -231,7 +231,7 @@ describe('OarWorkerStreamPageView inspector disclosure', () => {
       ).toBe(true);
     }
     const labels = tabs().map((node) => node.textContent);
-    expect(labels).toEqual(['任务', '变更', '预览', '终端', '视口', '记忆']);
+    expect(labels).toEqual(['变更', '预览', '终端', '视口']);
 
     await act(async () => {
       flushSync(() => toggle()?.dispatchEvent(new TestEvent('click')));

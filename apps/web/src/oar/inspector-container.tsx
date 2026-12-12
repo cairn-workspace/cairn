@@ -2,20 +2,17 @@ import { cn } from 'cn';
 import { createElement, lazy, type ReactNode, Suspense, useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.js';
 import type { OarInspectorDiffPanelProps } from './inspector-diff-panel.js';
-import type { OarInspectorMemoryTasksPanelProps } from './inspector-memory-tasks-panel.js';
 import type { OarInspectorPreviewPanelProps } from './inspector-preview-panel.js';
 import type { OarInspectorShellPanelProps } from './inspector-shell-panel.js';
 import type { OarInspectorViewportPanelProps } from './inspector-viewport-panel.js';
 
-export type OarInspectorTabId = 'tasks' | 'diff' | 'preview' | 'shell' | 'viewport' | 'memory';
+export type OarInspectorTabId = 'diff' | 'preview' | 'shell' | 'viewport';
 
 export const OAR_INSPECTOR_TAB_ORDER = [
-  'tasks',
   'diff',
   'preview',
   'shell',
   'viewport',
-  'memory',
 ] as const satisfies readonly OarInspectorTabId[];
 
 /** A tab panel supplied by the caller: an already-built node (which may be a
@@ -32,14 +29,11 @@ export interface OarInspectorContainerLabels {
 export interface OarInspectorContainerProps {
   /** Controlled active tab. Omit to let the container track its own state. */
   activeTab?: OarInspectorTabId;
-  /** Initial tab when uncontrolled. Defaults to the first tab (`tasks`). */
+  /** Initial tab when uncontrolled. Defaults to the first tab (`diff`). */
   defaultTab?: OarInspectorTabId;
   onTabChange?: (tab: OarInspectorTabId) => void;
   /** Per-tab panels. A supplied slot overrides the default lazy panel. */
   slots?: Partial<Record<OarInspectorTabId, OarInspectorTabSlot>>;
-  /** Props for the default lazy `tasks` panel (the memory/tasks surface; used
-   *  when `slots.tasks` is absent). */
-  tasksPanelProps?: Omit<OarInspectorMemoryTasksPanelProps, 'className'>;
   /** Props for the default lazy `diff` panel (used when `slots.diff` is absent). */
   diffPanelProps?: Omit<OarInspectorDiffPanelProps, 'className'>;
   /** Props for the default lazy `preview` panel (used when `slots.preview` is absent). */
@@ -48,8 +42,6 @@ export interface OarInspectorContainerProps {
   shellPanelProps?: Omit<OarInspectorShellPanelProps, 'className'>;
   /** Props for the default lazy `viewport` panel (used when `slots.viewport` is absent). */
   viewportPanelProps?: Omit<OarInspectorViewportPanelProps, 'className'>;
-  /** Props for the default lazy `memory` panel (the memory/tasks surface). */
-  memoryPanelProps?: Omit<OarInspectorMemoryTasksPanelProps, 'className'>;
   labels?: Partial<OarInspectorContainerLabels>;
   className?: string;
 }
@@ -58,19 +50,16 @@ const DEFAULT_LABELS: OarInspectorContainerLabels = {
   tablist: 'Inspector',
   loading: 'Loading panel',
   tabs: {
-    tasks: 'Tasks',
     diff: 'Diff & files',
     preview: 'Preview',
     shell: 'Shell',
     viewport: 'Viewport',
-    memory: 'Memory',
   },
 };
 
 // Every heavy panel is split out of the entry bundle: the type imports above
 // are erased, and each module (with its dependencies) enters only when its tab
-// is first opened. The `tasks` and `memory` tabs share the memory/tasks module.
-const LazyTasksMemoryPanel = lazy(() => import('./inspector-memory-tasks-panel.js'));
+// is first opened.
 const LazyDiffPanel = lazy(() => import('./inspector-diff-panel.js'));
 const LazyPreviewPanel = lazy(() => import('./inspector-preview-panel.js'));
 const LazyShellPanel = lazy(() => import('./inspector-shell-panel.js'));
@@ -83,10 +72,6 @@ const DEFAULT_PREVIEW_PROPS: Omit<OarInspectorPreviewPanelProps, 'className'> = 
 const DEFAULT_SHELL_PROPS: Omit<OarInspectorShellPanelProps, 'className'> = { runners: [] };
 const DEFAULT_VIEWPORT_PROPS: Omit<OarInspectorViewportPanelProps, 'className'> = {
   viewport: null,
-};
-const DEFAULT_MEMORY_TASKS_PROPS: Omit<OarInspectorMemoryTasksPanelProps, 'className'> = {
-  memories: [],
-  tasks: [],
 };
 
 function mergeLabels(
@@ -120,11 +105,6 @@ function PanelLoading({ label }: { label: string }) {
  *  defaults so an unsupplied tab still mounts something usable. */
 function defaultPanel(tab: OarInspectorTabId, props: OarInspectorContainerProps): ReactNode {
   switch (tab) {
-    case 'tasks':
-      return createElement(
-        LazyTasksMemoryPanel,
-        props.tasksPanelProps ?? DEFAULT_MEMORY_TASKS_PROPS,
-      );
     case 'diff':
       return createElement(LazyDiffPanel, props.diffPanelProps ?? DEFAULT_DIFF_PROPS);
     case 'preview':
@@ -133,11 +113,6 @@ function defaultPanel(tab: OarInspectorTabId, props: OarInspectorContainerProps)
       return createElement(LazyShellPanel, props.shellPanelProps ?? DEFAULT_SHELL_PROPS);
     case 'viewport':
       return createElement(LazyViewportPanel, props.viewportPanelProps ?? DEFAULT_VIEWPORT_PROPS);
-    case 'memory':
-      return createElement(
-        LazyTasksMemoryPanel,
-        props.memoryPanelProps ?? DEFAULT_MEMORY_TASKS_PROPS,
-      );
   }
 }
 
@@ -164,7 +139,7 @@ function PanelBody({ tab, props, labels }: PanelBodyProps) {
 }
 
 export function OarInspectorContainer(props: OarInspectorContainerProps) {
-  const { activeTab, defaultTab = 'tasks', onTabChange, labels: labelOverrides, className } = props;
+  const { activeTab, defaultTab = 'diff', onTabChange, labels: labelOverrides, className } = props;
   const labels = mergeLabels(labelOverrides);
   const [internalTab, setInternalTab] = useState<OarInspectorTabId>(defaultTab);
   const current = activeTab ?? internalTab;

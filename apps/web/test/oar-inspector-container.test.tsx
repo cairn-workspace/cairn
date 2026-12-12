@@ -64,23 +64,18 @@ const pending: Promise<{ default: () => ReactElement }> = new Promise(() => {});
 const NeverResolves = lazy(() => pending);
 
 const DEFAULT_TABS = {
-  tasks: 'Tasks',
   diff: 'Diff & files',
   preview: 'Preview',
   shell: 'Shell',
   viewport: 'Viewport',
-  memory: 'Memory',
 } as const;
 
-/** The default lazy panel each tab mounts when no caller slot is supplied.
- *  `tasks` and `memory` share the memory/tasks module. */
+/** The default lazy panel each tab mounts when no caller slot is supplied. */
 const DEFAULT_PANEL_TESTID: Record<OarInspectorTabId, string> = {
-  tasks: 'oar-inspector-memory-tasks-panel',
   diff: 'oar-inspector-diff-panel',
   preview: 'oar-inspector-preview-panel',
   shell: 'oar-inspector-shell-panel',
   viewport: 'oar-inspector-viewport-panel',
-  memory: 'oar-inspector-memory-tasks-panel',
 };
 
 function slotsWithMarkers(calls: Record<OarInspectorTabId, number>) {
@@ -95,13 +90,13 @@ function slotsWithMarkers(calls: Record<OarInspectorTabId, number>) {
   ) as NonNullable<OarInspectorContainerProps['slots']>;
 }
 
-describe('OarInspectorContainer six-tab tablist', () => {
-  test('renders all six tabs in order with the tablist and active panel roles', () => {
-    const html = render({ defaultTab: 'tasks' });
+describe('OarInspectorContainer four-tab tablist', () => {
+  test('renders all four tabs in order with the tablist and active panel roles', () => {
+    const html = render({ defaultTab: 'diff' });
 
     expect(html).toContain('data-testid="oar-inspector"');
     expect(html).toContain('role="tablist"');
-    expect(count(html, 'role="tab"')).toBe(6);
+    expect(count(html, 'role="tab"')).toBe(4);
     expect(count(html, 'role="tabpanel"')).toBe(1);
 
     let cursor = -1;
@@ -126,7 +121,7 @@ describe('OarInspectorContainer six-tab tablist', () => {
 
     expect(html).toContain('aria-label="Inspector"');
     expect(html).toContain('data-testid="oar-inspector-panel-viewport"');
-    expect(html).not.toContain('data-testid="oar-inspector-panel-tasks"');
+    expect(html).not.toContain('data-testid="oar-inspector-panel-diff"');
   });
 
   test('keeps every tab at a 44px touch target under a coarse pointer', () => {
@@ -140,16 +135,16 @@ describe('OarInspectorContainer six-tab tablist', () => {
   });
 
   test('honours the controlled tab over the default tab', () => {
-    const html = render({ activeTab: 'preview', defaultTab: 'memory' });
+    const html = render({ activeTab: 'preview', defaultTab: 'shell' });
 
     expect(tagOf(html, 'data-testid="oar-inspector-tab-preview"')).toContain('aria-selected="true"');
-    expect(tagOf(html, 'data-testid="oar-inspector-tab-memory"')).toContain(
+    expect(tagOf(html, 'data-testid="oar-inspector-tab-shell"')).toContain(
       'aria-selected="false"',
     );
     expect(html).toContain('data-active-tab="preview"');
   });
 
-  test('shows exactly the active tab panel when switching across all six tabs', () => {
+  test('shows exactly the active tab panel when switching across all four tabs', () => {
     for (const tab of OAR_INSPECTOR_TAB_ORDER) {
       const html = render({ activeTab: tab });
 
@@ -199,16 +194,16 @@ describe('OarInspectorContainer instant, per-tab switching', () => {
 
   test('keeps the tablist and every tab painted while a lazy panel is pending', () => {
     const html = render({
-      defaultTab: 'tasks',
-      slots: { tasks: createElement(NeverResolves) },
+      defaultTab: 'diff',
+      slots: { diff: createElement(NeverResolves) },
     });
 
     expect(html).toContain('role="tablist"');
-    expect(count(html, 'role="tab"')).toBe(6);
+    expect(count(html, 'role="tab"')).toBe(4);
     expect(html).toContain('data-testid="oar-inspector-panel-loading"');
     expect(html).toContain('Loading panel');
 
-    const panelAt = html.indexOf('data-testid="oar-inspector-panel-tasks"');
+    const panelAt = html.indexOf('data-testid="oar-inspector-panel-diff"');
     const fallbackAt = html.indexOf('data-testid="oar-inspector-panel-loading"');
     expect(panelAt).toBeGreaterThan(-1);
     expect(fallbackAt).toBeGreaterThan(panelAt);
@@ -220,13 +215,13 @@ describe('OarInspectorContainer instant, per-tab switching', () => {
     }));
     const html = await renderStream(
       createElement(OarInspectorContainer, {
-        defaultTab: 'memory',
-        slots: { memory: createElement(LazyReady) },
+        defaultTab: 'diff',
+        slots: { diff: createElement(LazyReady) },
       }),
     );
 
     expect(html).toContain('data-testid="marker-ready"');
-    expect(html).toContain('data-testid="oar-inspector-panel-memory"');
+    expect(html).toContain('data-testid="oar-inspector-panel-diff"');
   });
 });
 
@@ -336,36 +331,6 @@ describe('OarInspectorContainer default lazy panels for every tab', () => {
     expect(html).toContain('data-testid="oar-inspector-viewport-panel"');
     expect(html).toContain('data-testid="oar-viewport-frame"');
   });
-
-  test('passes tasksPanelProps through to the default tasks panel', async () => {
-    const html = await renderStream(
-      createElement(OarInspectorContainer, {
-        defaultTab: 'tasks',
-        tasksPanelProps: {
-          memories: [],
-          tasks: [{ id: 't1', title: 'Do the thing', phase: 'building' }],
-        },
-      }),
-    );
-
-    expect(html).toContain('data-testid="oar-inspector-memory-tasks-panel"');
-    expect(html).toContain('Do the thing');
-  });
-
-  test('passes memoryPanelProps through to the default memory panel', async () => {
-    const html = await renderStream(
-      createElement(OarInspectorContainer, {
-        defaultTab: 'memory',
-        memoryPanelProps: {
-          memories: [{ id: 'm1', title: 'Remember me', content: 'from the memory index' }],
-          tasks: [],
-        },
-      }),
-    );
-
-    expect(html).toContain('data-testid="oar-inspector-memory-tasks-panel"');
-    expect(html).toContain('Remember me');
-  });
 });
 
 describe('OarInspectorContainer caller labels', () => {
@@ -406,5 +371,16 @@ describe('i18n-coverage and unslop-signs compatibility', () => {
     ]) {
       expect(source).not.toMatch(pattern);
     }
+  });
+});
+
+describe('OarInspectorContainer has no memory or tasks tab', () => {
+  test('opens on the diff tab and renders no tasks or memory tab or panel', () => {
+    const html = render();
+
+    expect(html).toContain('data-active-tab="diff"');
+    expect(html).not.toContain('oar-inspector-tab-tasks');
+    expect(html).not.toContain('oar-inspector-tab-memory');
+    expect(html).not.toContain('oar-inspector-memory-tasks-panel');
   });
 });
