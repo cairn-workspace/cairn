@@ -719,6 +719,7 @@ export function MemoryPanel({
       </DialogShell>
       <AlertDialogShell
         open={dialogLayer === 'confirm'}
+        busy={deleting.isPending}
         title={t('删除这条记忆？')}
         ariaLabel={t('删除这条记忆')}
         finalFocus={() => {
@@ -735,7 +736,7 @@ export function MemoryPanel({
           <AlertDialogActions
             cancelLabel={t('取消')}
             confirmLabel={deleting.isPending ? t('正在删除…') : t('删除记忆')}
-            confirmDisabled={deleting.isPending}
+            busy={deleting.isPending}
             onCancel={() => {
               if (!deleting.isPending) setConfirming(false);
             }}

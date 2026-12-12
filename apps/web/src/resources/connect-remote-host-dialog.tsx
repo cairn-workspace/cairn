@@ -64,6 +64,7 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
   return (
     <DialogShell
       open={open}
+      busy={busy}
       onClose={() => {
         if (!busy) onClose();
       }}

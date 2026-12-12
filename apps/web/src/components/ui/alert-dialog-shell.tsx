@@ -32,6 +32,7 @@ interface AlertDialogShellProps {
   className?: string;
   size?: DialogSize;
   dismissible?: boolean;
+  busy?: boolean;
   finalFocus?: AlertDialogPrimitive.Popup.Props['finalFocus'];
 }
 
@@ -47,16 +48,18 @@ export function AlertDialogShell({
   className,
   size = 's',
   dismissible = true,
+  busy = false,
   finalFocus,
 }: AlertDialogShellProps) {
   const { t } = useI18n();
-  useEscClose(onClose, open && dismissible);
+  const canDismiss = dismissible && !busy;
+  useEscClose(onClose, open && canDismiss);
 
   return (
     <AlertDialogPrimitive.Root
       open={open}
       onOpenChange={(next: boolean) => {
-        if (!next && dismissible) onClose();
+        if (!next && canDismiss) onClose();
       }}
     >
       <AlertDialogPrimitive.Portal>
@@ -64,13 +67,14 @@ export function AlertDialogShell({
           forceRender
           data-slot="alert-dialog-overlay"
           className="overlay-backdrop fixed inset-0 duration-200 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
-          onClick={dismissible ? onClose : undefined}
+          onClick={canDismiss ? onClose : undefined}
         />
         <AlertDialogPrimitive.Popup
           finalFocus={finalFocus}
           role="alertdialog"
           data-slot="alert-dialog-content"
           data-size={size}
+          aria-busy={busy || undefined}
           className={cn(
             'delete-confirm fixed top-1/2 left-1/2 z-(--z-dialog) grid-rows-[auto_minmax(0,1fr)_auto] -translate-x-1/2 -translate-y-1/2 outline-none [transition:visibility_0s_linear_var(--dur-overlay)] duration-200 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-[ending-style]:invisible',
             DIALOG_PANEL_CLS,
@@ -99,8 +103,16 @@ export function AlertDialogShell({
               side="bottom"
               trigger={
                 <AlertDialogPrimitive.Close
-                  render={<Button variant="ghost" size="icon-sm" className={DIALOG_CLOSE_CLS} />}
-                  onClick={onClose}
+                  disabled={busy}
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={busy}
+                      className={DIALOG_CLOSE_CLS}
+                    />
+                  }
+                  onClick={canDismiss ? onClose : undefined}
                 />
               }
             >
@@ -119,6 +131,7 @@ export function AlertDialogActions({
   onCancel,
   onConfirm,
   confirmDisabled = false,
+  busy = false,
   confirmClassName,
 }: {
   cancelLabel: string;
@@ -126,6 +139,7 @@ export function AlertDialogActions({
   onCancel: () => void;
   onConfirm: () => void;
   confirmDisabled?: boolean;
+  busy?: boolean;
   confirmClassName?: string;
 }) {
   return (
@@ -133,6 +147,7 @@ export function AlertDialogActions({
       <Button
         variant="ghost"
         className={`delete-confirm-cancel ${DIALOG_TEXT_BUTTON}`}
+        disabled={busy}
         onClick={onCancel}
       >
         {cancelLabel}
@@ -141,7 +156,7 @@ export function AlertDialogActions({
         variant="destructive"
         size="default"
         className={`${confirmClassName ?? 'delete-confirm-delete'} ${DIALOG_PRIMARY_BUTTON} bg-destructive text-(--text-on-veil) hover:bg-destructive/90 dark:bg-destructive dark:text-(--text-on-accent) dark:hover:bg-destructive/90`}
-        disabled={confirmDisabled}
+        disabled={confirmDisabled || busy}
         onClick={onConfirm}
       >
         {confirmLabel}

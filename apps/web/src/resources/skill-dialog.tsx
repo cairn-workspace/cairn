@@ -62,6 +62,7 @@ export function SkillDialog({ open, onClose }: { open: boolean; onClose: () => v
     <DialogShell
       title={t('新建技能')}
       open={open}
+      busy={pending}
       onClose={close}
       size="m"
       footer={

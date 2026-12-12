@@ -100,6 +100,7 @@ export function ComposioKeyDialog({
       title={t('配置 Composio 密钥')}
       info={t('填写团队的 Composio API 密钥后，即可一键接入目录中的各类应用。')}
       size="s"
+      busy={busy}
       onClose={close}
       footer={
         <div className="flex w-full items-center justify-end gap-2">

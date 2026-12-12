@@ -414,6 +414,7 @@ export function SkillImportDialog({
       <DialogShell
         title={t('导入技能')}
         open={open}
+        busy={busy}
         onClose={close}
         size="m"
         footer={

@@ -1119,12 +1119,17 @@ export function ProvidersSection() {
         title={t('移除「{name}」？', { name: removingSubscription?.label ?? '' })}
         ariaLabel={t('移除订阅')}
         open={removingSubscription !== null}
+        busy={
+          deleteSubscription.isPending ||
+          deleteDevinSubscription.isPending ||
+          deleteAntigravitySubscription.isPending
+        }
         onClose={() => setRemovingSubscription(null)}
         footer={
           <AlertDialogActions
             cancelLabel={t('取消')}
             confirmLabel={t('移除')}
-            confirmDisabled={
+            busy={
               deleteSubscription.isPending ||
               deleteDevinSubscription.isPending ||
               deleteAntigravitySubscription.isPending

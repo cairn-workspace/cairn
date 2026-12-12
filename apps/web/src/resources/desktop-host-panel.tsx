@@ -305,6 +305,7 @@ export function DesktopHostPanel() {
       </div>
       <AlertDialogShell
         open={switchCopy !== null}
+        busy={busy}
         title={switchCopy?.title ?? ''}
         ariaLabel={t('切换主机')}
         onClose={() => {
@@ -314,7 +315,7 @@ export function DesktopHostPanel() {
           <AlertDialogActions
             cancelLabel={t('取消')}
             confirmLabel={switchCopy?.confirmLabel ?? t('切换并重启')}
-            confirmDisabled={busy}
+            busy={busy}
             onCancel={() => {
               if (!busy) setSwitching(null);
             }}
@@ -331,6 +332,7 @@ export function DesktopHostPanel() {
       </AlertDialogShell>
       <AlertDialogShell
         open={removeCopy !== null}
+        busy={busy}
         title={removeCopy?.title ?? ''}
         ariaLabel={t('移除 {name}', { name: removing?.label ?? '' })}
         onClose={() => {
@@ -340,7 +342,7 @@ export function DesktopHostPanel() {
           <AlertDialogActions
             cancelLabel={t('取消')}
             confirmLabel={removeCopy?.confirmLabel ?? t('移除')}
-            confirmDisabled={busy}
+            busy={busy}
             onCancel={() => {
               if (!busy) setRemoving(null);
             }}
