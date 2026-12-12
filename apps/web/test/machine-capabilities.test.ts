@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import {
-  desktopControlInstalled,
-  desktopControlOnline,
-} from '../src/board/machine-capabilities.js';
-import type { MachineRow } from '../src/fixtures/records.js';
+import { desktopControlOnline } from '../src/board/machine-capabilities.js';
+import type { MachineRow, MachineTool } from '../src/fixtures/records.js';
 
-const machine = (patch: Partial<MachineRow> = {}): MachineRow => ({
+const navigate = (ready: boolean): MachineTool => ({
+  name: 'browser_navigate',
+  inputSchema: { type: 'object' },
+  ready,
+});
+
+const machine = (patch: Partial<MachineRow> = {}, machineTools?: MachineTool[]): MachineRow => ({
   id: 'm1',
   name: 'omarchy',
   online: true,
+  capabilities: { mcpServers: [], skills: [], ...(machineTools ? { machineTools } : {}) },
   ...patch,
 });
 
@@ -24,29 +28,25 @@ const computer = (online = true, state: 'running' | 'stopped' | 'failed' = 'runn
   activity: null,
 });
 
-describe('machine computer capability badges', () => {
-  it('desktop control is installed from ownComputer or a computer row', () => {
-    expect(desktopControlInstalled(machine(), null)).toBe(false);
-    expect(
-      desktopControlInstalled(
-        machine({ capabilities: { mcpServers: [], skills: [], ownComputer: true } }),
-        null,
-      ),
-    ).toBe(true);
-    expect(desktopControlInstalled(machine(), computer())).toBe(true);
+describe('desktop control follows the runner-hosted browser tool (s89)', () => {
+  it('a runner reporting a ready browser_navigate is online for control, with or without a computer row', () => {
+    expect(desktopControlOnline(machine({}, [navigate(true)]), null)).toBe(true);
+    expect(desktopControlOnline(machine({}, [navigate(true)]), computer())).toBe(true);
   });
 
-  it('desktop control is online only while the machine and computer can show a screen', () => {
-    expect(desktopControlOnline(machine({ online: false }), computer())).toBe(false);
-    expect(desktopControlOnline(machine(), computer(false))).toBe(false);
-    expect(desktopControlOnline(machine(), computer(true, 'failed'))).toBe(false);
-    expect(desktopControlOnline(machine(), computer())).toBe(true);
-    expect(
-      desktopControlOnline(
-        machine({ capabilities: { mcpServers: [], skills: [], ownComputer: true } }),
-        null,
-      ),
-    ).toBe(true);
-    expect(desktopControlOnline(machine(), null)).toBe(false);
+  it('a runner without a ready browser_navigate is not, even when its computer row is up', () => {
+    expect(desktopControlOnline(machine(), computer())).toBe(false);
+    expect(desktopControlOnline(machine({}, [navigate(false)]), computer())).toBe(false);
+    expect(desktopControlOnline(machine({}, []), null)).toBe(false);
+  });
+
+  it('an offline runner or a failed computer is never online for control', () => {
+    expect(desktopControlOnline(machine({ online: false }, [navigate(true)]), computer())).toBe(
+      false,
+    );
+    expect(desktopControlOnline(machine({}, [navigate(true)]), computer(false))).toBe(false);
+    expect(desktopControlOnline(machine({}, [navigate(true)]), computer(true, 'failed'))).toBe(
+      false,
+    );
   });
 });

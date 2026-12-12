@@ -313,10 +313,7 @@ export interface MachineRow {
     hardware?: MachineHardware;
     executor?: MachineExecutor;
     osPlatform?: MachineOsPlatform;
-    computer?: true;
-    ownComputer?: true;
-    ownComputerShell?: true;
-    agentBrowser?: true;
+    machineTools?: MachineTool[];
     computerName?: string;
     hostname?: string;
     hostPermissions?: {
@@ -329,6 +326,16 @@ export interface MachineRow {
   } | null;
   claudeLogin?: ClaudeLogin;
   providers?: MachineProvider[];
+}
+
+// A tool the runner hosts for the Coordinator (`browser_navigate`, …): the web half of s89, which replaced the boolean
+// capability flags. The shared schema that carries it lands when this branch takes integration/local.
+export interface MachineTool {
+  name: string;
+  description?: string;
+  inputSchema: Record<string, unknown>;
+  ready: boolean;
+  unavailableReason?: string;
 }
 
 // A runner's own report of its desktop: the web half of the s112/s113 contract (BACKEND-LEAD.md). The shared schema
