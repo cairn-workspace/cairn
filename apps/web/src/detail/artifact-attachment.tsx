@@ -20,6 +20,7 @@ import {
   attachmentIdFromKey,
   isImageAttachmentKey,
 } from './attachment-chip.js';
+import { ChatImage, MEDIA_FRAME } from './chat-image.js';
 
 const HTML_EXTS = new Set(['html', 'htm']);
 const INLINE_HTML_MIN_HEIGHT = 320;
@@ -108,9 +109,6 @@ function writeCachedInlineHtmlDoc(attachmentKey: string, html: string): void {
     console.debug('cairn: recoverable operation failed', error);
   }
 }
-
-const MEDIA_FRAME =
-  'block max-h-[min(28rem,60dvh)] max-w-full rounded-(--radius-tile) shadow-(--e1) bg-(--surface-1)';
 
 export function isVideoAttachmentKey(key: string, name = ''): boolean {
   return isVideoExt(attachmentDisplayExt(key, name));
@@ -303,7 +301,6 @@ export function ArtifactAttachment({
   name: string;
   attachmentKey: string;
 }) {
-  const { t } = useI18n();
   const openFile = useContext(OpenFileContext);
   const { search } = useLocation();
   const active = artifactTargetOf(new URLSearchParams(search))?.key === attachmentKey;
@@ -311,16 +308,7 @@ export function ArtifactAttachment({
   const src = attachmentUrl(attachmentKey);
   if (isImageAttachmentKey(attachmentKey, name)) {
     return (
-      <Button
-        variant="ghost"
-        data-testid="chat-artifact-image"
-        aria-label={t('打开 {name}', { name })}
-        disabled={open === undefined}
-        onClick={open}
-        className="block h-auto max-w-full cursor-zoom-in rounded-(--radius-tile) p-0 hover:bg-transparent disabled:cursor-default disabled:opacity-100 dark:hover:bg-transparent"
-      >
-        <img src={src} alt={name} className={MEDIA_FRAME} />
-      </Button>
+      <ChatImage src={src} alt={name} name={name} onOpen={open} testId="chat-artifact-image" />
     );
   }
   if (isVideoAttachmentKey(attachmentKey, name)) {

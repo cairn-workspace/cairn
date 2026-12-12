@@ -370,7 +370,8 @@ export interface DocSegment {
   del?: boolean;
   mentionKind?: 'todo' | 'skill' | 'agent' | 'project' | 'machine';
   mentionId?: string;
-  workspaceFile?: { path: string; label: string };
+  /** A file the reply names; `image` when the reply writes it as a Markdown image of a picture file. */
+  workspaceFile?: { path: string; label: string; image?: true };
   genuiTag?: string;
   genuiProps?: Record<string, unknown>;
   genuiText?: string;
