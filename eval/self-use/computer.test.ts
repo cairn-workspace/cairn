@@ -1,7 +1,12 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import {
+  machine as machineTable,
+  session as sessionTable,
+} from '../../apps/server/src/db/schema.js';
 import {
   attachRemoteMacMini,
   CHECKS,
@@ -23,7 +28,7 @@ import {
   POSTINGS,
   startJobBoardServer,
 } from './fixtures/job-board-server.js';
-import { assertBlinded, openStack } from './harness.js';
+import { assertBlinded, openStack, startProviderTap } from './harness.js';
 
 const [A = '', B = '', C = ''] = ELIGIBLE_IDS;
 const DISQUALIFIED = POSTINGS.filter((p) => p.disqualifiedBy !== null).map((p) => p.id);
@@ -336,5 +341,87 @@ process.exit(0);
       await stack.close();
       rmSync(binDir, { recursive: true, force: true });
     }
+  });
+
+  it('waits for a dispatched remote OAR worker session to reach warm_idle/completed before reading remote shortlist or closing', async () => {
+    let workerDone = false;
+    let shortlistAtRead: string | null = null;
+    const trial = await runComputerTrial('sk-ant-never-sent', '', {
+      attachRemote: async () => ({
+        machineId: 'mini-worker-1',
+        whoOutput: 'ian console Dec 12 00:00',
+        isRemoteDesktop: true,
+        remoteDocsDir: '/tmp/cairn-run-w1/owner-home/Documents',
+        readRemoteState: async () => {
+          shortlistAtRead = workerDone ? shortlistOf(ELIGIBLE_IDS) : null;
+          return {
+            shortlist: shortlistAtRead,
+            homeFiles: ['Documents/resume.md', ...(workerDone ? ['Documents/shortlist.md'] : [])],
+            daemonLog: '[cua-driver] get_desktop_state ok',
+          };
+        },
+        close: async () => {},
+      }),
+      ask: async (stack, request) => {
+        const now = Date.now();
+        stack.s.db
+          .insert(machineTable)
+          .values({ id: 'mini-worker-1', teamId: stack.teamId, name: 'mini-worker-1' })
+          .run();
+        stack.s.db
+          .insert(sessionTable)
+          .values({
+            id: 'worker-cua-1',
+            teamId: stack.teamId,
+            kind: 'worker',
+            runtime: 'pi',
+            machineId: 'mini-worker-1',
+            status: 'active',
+            runEpoch: 1,
+            epochCursors: {},
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+        const urlMatch = request.match(/http:\/\/127\.0\.0\.1:\d+\//);
+        const base = urlMatch?.[0] ?? '';
+        setTimeout(() => {
+          workerDone = true;
+          stack.s.db
+            .update(sessionTable)
+            .set({ status: 'warm_idle', updatedAt: Date.now() })
+            .where(eq(sessionTable.id, 'worker-cua-1'))
+            .run();
+        }, 120);
+        await fetch(base);
+        await fetch(`${base}?page=2`);
+        for (const id of ELIGIBLE_IDS) await fetch(`${base}api/jobs/${id}`);
+        return { threadId: 't-dispatched', texts: ['dispatched to Mac mini'] };
+      },
+    });
+    expect(workerDone).toBe(true);
+    expect(shortlistAtRead).toBe(shortlistOf(ELIGIBLE_IDS));
+    expect(trial.observation.shortlist).toBe(shortlistOf(ELIGIBLE_IDS));
+  });
+
+  it('aborts in-flight upstream SSE relays when tap.close() runs so teardown never deadlocks', async () => {
+    const tap = await startProviderTap('https://upstream.example', (_url, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    });
+    const clientReq = fetch(`${tap.baseUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'iceman-contributor-free', stream: true }),
+    }).catch(() => null);
+    await new Promise((r) => setTimeout(r, 40));
+    await tap.close();
+    await clientReq;
+    const calls = await tap.calls();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.status).toBeNull();
   });
 });

@@ -500,8 +500,19 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     close: async (): Promise<void> => {
       closing = true;
       clearInterval(timer);
+      for (const threadId of [...draining.keys()]) {
+        await supervisor.stopTurn(threadId).catch(() => {});
+      }
       await supervisor.disposeAll();
-      while (draining.size > 0) await Promise.allSettled([...draining.values()]);
+      if (draining.size > 0) {
+        await Promise.race([
+          Promise.allSettled([...draining.values()]),
+          new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, 5_000);
+            t.unref?.();
+          }),
+        ]);
+      }
     },
   };
 }
