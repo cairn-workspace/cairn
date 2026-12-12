@@ -415,7 +415,7 @@ export const DIR_RULES = [
   { prefix: 'apps/web/src/search/', specs: ['search-'] },
   {
     prefix: 'apps/web/src/board/artifact/',
-    specs: ['artifact-', 'design-view', 'card-corner-clipping'],
+    specs: ['artifact-', 'design-view', 'card-corner-clipping', 'chief-files', 'message-file-open'],
   },
   { prefix: 'apps/web/src/board/design/', specs: ['design-view'] },
   { prefix: 'apps/web/src/board/', specs: BOARD },

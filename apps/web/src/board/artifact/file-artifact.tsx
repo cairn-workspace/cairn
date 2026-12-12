@@ -6,7 +6,6 @@ import { EmptyState } from '../../components/empty-state.js';
 import { IconTooltip } from '../../components/icon-tooltip.js';
 import { KeyedMenuItem } from '../../components/menu-keys.js';
 import { QueryBoundary } from '../../components/query-state.js';
-import { SegmentedTabs } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
 import { DiagramView } from '../../detail/mermaid-block.js';
 import { useI18n } from '../../i18n/provider.js';
@@ -34,13 +33,12 @@ import { SheetViewer } from './viewers/sheet-viewer.js';
 import { SvgViewer } from './viewers/svg-viewer.js';
 import { TextViewer } from './viewers/text-viewer.js';
 import { VideoViewer } from './viewers/video-viewer.js';
+import { OPEN_VIEW_MODE, type ViewMode, ViewModeSwitch } from './viewers/view-mode.js';
 import { useZoomShortcuts, type Zoom, ZoomControl } from './viewers/zoom.js';
 import { ZoomImage } from './viewers/zoom-image.js';
 
 const INLINE_KINDS = new Set(['image', 'svg', 'video', 'audio', 'pdf']);
 const SOURCE_KINDS = new Set(['sheet', 'diagram', 'page']);
-
-type Mode = 'preview' | 'source';
 
 export function FileArtifact({
   target,
@@ -248,7 +246,7 @@ function FileView({
   const download = () => downloadFile(downloadHref, downloadName);
   const artifactKind = artifactKindOf(name);
   const { active: panelActive } = useArtifactPanelControl();
-  const [mode, setMode] = useState<Mode>('preview');
+  const [mode, setMode] = useState<ViewMode>(OPEN_VIEW_MODE);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [fitScale, setFitScale] = useState(1);
   const [pdfPosition, setPdfPosition] = useState<PdfPosition | null>(null);
@@ -371,23 +369,7 @@ function FileView({
         </span>
       )}
       {(kind === 'markdown' || kind === 'svg' || SOURCE_KINDS.has(artifactKind)) && (
-        <SegmentedTabs
-          value={mode}
-          label={t('显示方式')}
-          onChange={setMode}
-          options={[
-            {
-              value: 'preview',
-              label: t('预览'),
-              testId: 'artifact-mode-preview',
-            },
-            {
-              value: 'source',
-              label: t('源码'),
-              testId: 'artifact-mode-source',
-            },
-          ]}
-        />
+        <ViewModeSwitch value={mode} onChange={setMode} />
       )}
       {readsText && (
         <CopyIconButton

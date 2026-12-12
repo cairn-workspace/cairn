@@ -5,6 +5,14 @@ import {
   type WorkspaceFileOutcome,
   type WorkspaceFileSource,
 } from '../api/workspace-file.js';
+import { kindFor } from '../board/artifact/viewers/file-kind.js';
+import { MarkdownViewer } from '../board/artifact/viewers/markdown-viewer.js';
+import { TextViewer } from '../board/artifact/viewers/text-viewer.js';
+import {
+  OPEN_VIEW_MODE,
+  type ViewMode,
+  ViewModeSwitch,
+} from '../board/artifact/viewers/view-mode.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { useI18n } from '../i18n/provider.js';
@@ -27,6 +35,7 @@ const NOTICE = {
 interface Opened {
   open: boolean;
   outcome: WorkspaceFileOutcome | null;
+  mode: ViewMode;
 }
 
 export function WorkspaceFileLink({
@@ -41,7 +50,11 @@ export function WorkspaceFileLink({
   children: ReactNode;
 }) {
   const { t } = useI18n();
-  const [opened, setOpened] = useState<Opened>({ open: false, outcome: null });
+  const [opened, setOpened] = useState<Opened>({
+    open: false,
+    outcome: null,
+    mode: OPEN_VIEW_MODE,
+  });
   const latest = useRef<AbortController | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -50,9 +63,9 @@ export function WorkspaceFileLink({
     latest.current?.abort();
     const request = new AbortController();
     latest.current = request;
-    setOpened({ open: true, outcome: null });
+    setOpened({ open: true, outcome: null, mode: OPEN_VIEW_MODE });
     void readWorkspaceFile(source, path, request.signal).then((outcome) => {
-      if (latest.current === request) setOpened({ open: true, outcome });
+      if (latest.current === request) setOpened((current) => ({ ...current, outcome }));
     });
   };
   const close = () => {
@@ -60,7 +73,8 @@ export function WorkspaceFileLink({
     latest.current = null;
     setOpened((current) => ({ ...current, open: false }));
   };
-  const { outcome } = opened;
+  const { outcome, mode } = opened;
+  const markdown = kindFor(path) === 'markdown';
   return (
     <>
       <Button
@@ -82,6 +96,14 @@ export function WorkspaceFileLink({
           close();
         }}
         title={path}
+        headerAction={
+          markdown && (outcome === null || outcome.status === 'ok') ? (
+            <ViewModeSwitch
+              value={mode}
+              onChange={(next) => setOpened((current) => ({ ...current, mode: next }))}
+            />
+          ) : null
+        }
         size="l"
         initialFocus={content}
         {...(button.current === null ? {} : { returnFocusTo: button.current })}
@@ -97,13 +119,13 @@ export function WorkspaceFileLink({
               {t('正在打开文件…')}
             </p>
           ) : outcome.status === 'ok' ? (
-            <pre
-              translate="no"
-              className="m-0 font-mono text-code whitespace-pre-wrap text-(--foreground) [overflow-wrap:anywhere]"
-              data-testid="workspace-file-text"
-            >
-              {outcome.text}
-            </pre>
+            <div className="-mx-5 -mt-4 -mb-6">
+              {markdown ? (
+                <MarkdownViewer text={outcome.text} mode={mode} />
+              ) : (
+                <TextViewer name={path} text={outcome.text} />
+              )}
+            </div>
           ) : (
             <p className="m-0 text-ui text-(--text-secondary)" data-testid="workspace-file-notice">
               {t(NOTICE[outcome.status])}

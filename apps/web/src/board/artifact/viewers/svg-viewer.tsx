@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0. Modified by Cairn from nexu-io/open-design@07258801 apps/web/src/components/FileViewer.tsx
 import { CodeWithLines } from './code-with-lines.js';
 import { ImageViewer } from './image-viewer.js';
-
-export type SvgViewerMode = 'preview' | 'source';
+import type { ViewMode } from './view-mode.js';
 
 export function SvgViewer({
   name,
@@ -13,7 +12,7 @@ export function SvgViewer({
 }: {
   name: string;
   src: string;
-  mode: SvgViewerMode;
+  mode: ViewMode;
   source: string;
   onDownload: () => void;
 }) {

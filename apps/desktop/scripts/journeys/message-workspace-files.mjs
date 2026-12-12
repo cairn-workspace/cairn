@@ -19,7 +19,7 @@ import { startStubProvider, useAsCoordinatorModel } from '../coordinator-journey
 //     shapes routes-message-files.ts returns. Server-side behaviour is covered
 //     by apps/server/test/message-file-open.test.ts.
 const FILE = 'report.md';
-const FILE_TEXT = '<b>Quarterly</b> adoption report\n# Not a heading\n';
+const FILE_TEXT = '# Quarterly report\n\nAdoption grew **12%** this quarter.\n';
 const REPLY = `Saved the write-up as ${FILE} in the step workspace.`;
 const MESSAGES = /^\/api\/conversations\/[^/]+\/messages$/;
 const FILE_ROUTE = /^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/file$/;
@@ -109,13 +109,23 @@ export default async function messageWorkspaceFiles({ window, mode, evidenceDir 
 
     const dialog = window.getByRole('dialog', { name: FILE, exact: true });
     await window.getByTestId('message-file-link').click();
-    const text = dialog.getByTestId('workspace-file-text');
-    await text.waitFor({ timeout: 30_000 });
-    assert.equal((await text.innerText()).trim(), FILE_TEXT.trim(), 'preview shows the raw file');
-    assert.equal(await dialog.locator('b, h1').count(), 0, 'the preview must not render markup');
+    const rendered = dialog.getByTestId('file-preview-markdown');
+    await rendered
+      .getByRole('heading', { name: 'Quarterly report', level: 1 })
+      .waitFor({ timeout: 30_000 });
+    assert.equal(
+      await rendered.locator('strong').innerText(),
+      '12%',
+      'the Markdown file opens rendered',
+    );
     assert.equal(calls.length, 1, 'one click makes one file read');
     assert.equal(calls[0].body.path, FILE);
     await window.screenshot({ path: join(evidenceDir, `${mode}-message-file-preview.png`) });
+    await dialog.getByTestId('artifact-mode-source').click();
+    const source = dialog.getByTestId('file-preview-text');
+    await source.waitFor({ timeout: 15_000 });
+    assert.match(await source.innerText(), /# Quarterly report/, 'Source shows the Markdown');
+    assert.equal(calls.length, 1, 'switching to the source reads nothing again');
 
     await window.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached', timeout: 15_000 });
@@ -125,7 +135,9 @@ export default async function messageWorkspaceFiles({ window, mode, evidenceDir 
     await window.getByTestId('message-file-link').click();
     await dialog.getByTestId('workspace-file-notice').waitFor({ timeout: 30_000 });
     assert.equal(
-      await dialog.getByTestId('workspace-file-text').count(),
+      await dialog
+        .locator('[data-testid="file-preview-markdown"], [data-testid="file-preview-text"]')
+        .count(),
       0,
       'gone file shows text',
     );

@@ -23,6 +23,7 @@ Scope: `apps/web/src/chief/`, `apps/web/src/detail/`, `apps/web/src/components/c
 | C54 | Chat body text, in both bubbles and in the composer, is 14px on a 22px line (`chat` in the frontmatter, `CHAT_BODY_CLS`). | M `test/design-vocabulary-rules.test.ts` (C54), `e2e/chat-text-column.spec.ts` |
 | C55 | A bare web link in a reply reads as a short citation, its host and last path part cut in the middle at 40 characters, with the full URL as its `title`. | M `test/design-vocabulary-rules.test.ts` |
 | C56 | Reply text and typing dots start 16px in; composer text starts 10px after the +, set 14px in; a bubble or composer list hangs, nothing under its markers; every mirror glyph sits on its caret; the typing bubble is a one-line reply's size; the send control is one 28px box centred on the last text line. | M `e2e/chat-text-column.spec.ts` (C56) |
+| C57 | A file named in a reply opens in the file panel's viewer, never a renderer of its own: a Markdown file reads rendered, with the panel's `预览 / 源码` switch in the dialog head beside close, and any other text file shows the panel's numbered line view. Every opening starts at `预览` (owner decision 2026-12-12). | M `e2e/message-file-open.spec.ts` (C57) |
 
 ## Shell and top bar
 

@@ -3,8 +3,7 @@ import { type ReactNode, type Ref, useMemo } from 'react';
 import { ChatMarkdown } from '../../../detail/chat-markdown.js';
 import { useI18n } from '../../../i18n/provider.js';
 import { CODE_VIEWER_MAX_LINES, CodeWithLines, codeLines } from './code-with-lines.js';
-
-export type MarkdownViewerMode = 'preview' | 'source';
+import type { ViewMode } from './view-mode.js';
 
 export function MarkdownViewer({
   text,
@@ -16,7 +15,7 @@ export function MarkdownViewer({
   children,
 }: {
   text: string;
-  mode: MarkdownViewerMode;
+  mode: ViewMode;
   articleRef?: Ref<HTMLElement>;
   header?: ReactNode;
   docTestId?: string;

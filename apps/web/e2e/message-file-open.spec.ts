@@ -13,7 +13,7 @@ interface FileCall {
 const NOW = Date.UTC(2026, 10, 28, 8);
 const BUILD = 'build-1';
 const FILE_ROUTE = /^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/file$/;
-const REPORT_TEXT = '<b>Quarterly</b> adoption report\n# Not a heading\n[not a link](https://example.com)\n';
+const REPORT_TEXT = '# Quarterly report\n\nAdoption grew **12%** this quarter. <img src="x" alt="raw">\n';
 
 const TASK_DONE = {
   ...TASK,
@@ -128,6 +128,9 @@ const SURFACES: Surface[] = [
 ];
 
 const links = (scope: Locator) => scope.getByTestId('message-file-link');
+// The file panel's viewer: the rendered Markdown document or the numbered line view.
+const fileView = (scope: Locator) =>
+  scope.locator('[data-testid="file-preview-markdown"], [data-testid="file-preview-text"]');
 const link = (scope: Locator, name: string) => scope.getByRole('button', { name, exact: true });
 const preview = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
 const rectOf = (locator: Locator) =>
@@ -178,7 +181,7 @@ for (const surface of SURFACES) {
       expect(w.calls).toEqual([]);
     });
 
-    test('a click posts the conversation, the exact row and the relative path, and shows the file as raw text without moving the reply', async ({ page }) => {
+    test('a click posts the conversation, the exact row and the relative path, and shows the file without moving the reply', async ({ page }) => {
       const w = await world(page, surface.seed([reply('reply', MAIN_TEXT, 10)]));
       const pending = gate<Reply>();
       w.answer.current = () => pending.promise;
@@ -197,11 +200,7 @@ for (const surface of SURFACES) {
       expect(Math.max(...(await rectOf(message)).map((value, i) => Math.abs(value - (before[i] ?? value))))).toBeLessThanOrEqual(1);
 
       pending.release(ok(REPORT_TEXT));
-      const text = dialog.getByTestId('workspace-file-text');
-      await expect(text).toHaveText(REPORT_TEXT.trim());
-      await expect(text).toHaveAttribute('translate', 'no');
-      await expect(text).toHaveCSS('white-space', /^pre/);
-      await expect(dialog.locator('b, h1, a, img')).toHaveCount(0);
+      await expect(fileView(dialog)).toContainText('Quarterly report');
       await expect(dialog).not.toContainText('Opening file…');
       expect(Math.max(...(await rectOf(message)).map((value, i) => Math.abs(value - (before[i] ?? value))))).toBeLessThanOrEqual(1);
 
@@ -209,6 +208,44 @@ for (const surface of SURFACES) {
       await expect(dialog).toHaveCount(0);
       await expect(trigger).toBeFocused();
       expect(Math.max(...(await rectOf(message)).map((value, i) => Math.abs(value - (before[i] ?? value))))).toBeLessThanOrEqual(1);
+    });
+
+    test('C57: a Markdown file opens rendered as in the file panel, Source shows the Markdown and Preview brings the document back', async ({ page }) => {
+      await world(page, surface.seed([reply('reply', MAIN_TEXT, 10)]));
+      await page.goto(surface.url);
+      const message = surface.message(surface.root(page));
+      await link(message, 'report.md').click();
+      const dialog = preview(page, 'report.md');
+      const rendered = dialog.getByTestId('file-preview-markdown');
+      const source = dialog.getByTestId('file-preview-text');
+
+      await expect(rendered.getByRole('heading', { name: 'Quarterly report', level: 1 })).toBeVisible();
+      await expect(rendered.locator('strong')).toHaveText('12%');
+      await expect(rendered).not.toContainText('#');
+      await expect(rendered).not.toContainText('**');
+      await expect(dialog.locator('img')).toHaveCount(0);
+      await expect(source).toHaveCount(0);
+
+      await dialog.getByTestId('artifact-mode-source').click();
+      await expect(rendered).toHaveCount(0);
+      await expect(source).toContainText('# Quarterly report');
+      await expect(source).toContainText('Adoption grew **12%** this quarter.');
+      await dialog.getByTestId('artifact-mode-preview').click();
+      await expect(rendered.getByRole('heading', { name: 'Quarterly report', level: 1 })).toBeVisible();
+      await expect(source).toHaveCount(0);
+
+      await dialog.getByTestId('artifact-mode-source').click();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await link(message, 'report.md').click();
+      await expect(rendered.getByRole('heading', { name: 'Quarterly report', level: 1 })).toBeVisible();
+      await page.keyboard.press('Escape');
+
+      await link(message, 'build.log').click();
+      const log = preview(page, 'build.log');
+      await expect(log.getByTestId('file-preview-text')).toContainText('Adoption grew **12%** this quarter.');
+      await expect(log.getByTestId('file-preview-markdown')).toHaveCount(0);
+      await expect(log.getByTestId('artifact-mode-source')).toHaveCount(0);
     });
 
     test('a Markdown target and an inline-code name open their own paths, and reopening reads the current file', async ({ page }) => {
@@ -219,12 +256,12 @@ for (const surface of SURFACES) {
       const message = surface.message(surface.root(page));
 
       await link(message, 'Q3 numbers').click();
-      await expect(preview(page, 'docs/q3_report.md').getByTestId('workspace-file-text')).toHaveText('version 1');
+      await expect(fileView(preview(page, 'docs/q3_report.md'))).toHaveText('version 1');
       await page.keyboard.press('Escape');
       await expect(preview(page, 'docs/q3_report.md')).toHaveCount(0);
       version = 2;
       await link(message, 'Q3 numbers').click();
-      await expect(preview(page, 'docs/q3_report.md').getByTestId('workspace-file-text')).toHaveText('version 2');
+      await expect(fileView(preview(page, 'docs/q3_report.md'))).toHaveText('version 2');
       await page.keyboard.press('Escape');
       await expect(preview(page, 'docs/q3_report.md')).toHaveCount(0);
       await link(message, 'build.log').click();
@@ -245,11 +282,11 @@ for (const surface of SURFACES) {
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await link(message, 'notes/summary.md').click();
       const summary = preview(page, 'notes/summary.md');
-      await expect(summary.getByTestId('workspace-file-text')).toHaveText('SUMMARY TEXT');
+      await expect(fileView(summary)).toHaveText('SUMMARY TEXT');
 
       slow.release(ok('STALE REPORT\n'));
       await page.waitForTimeout(150);
-      await expect(summary.getByTestId('workspace-file-text')).toHaveText('SUMMARY TEXT');
+      await expect(fileView(summary)).toHaveText('SUMMARY TEXT');
       await expect(page.getByText('STALE REPORT')).toHaveCount(0);
     });
 
@@ -267,12 +304,12 @@ for (const surface of SURFACES) {
         await link(message, 'report.md').click();
         const dialog = preview(page, 'report.md');
         await expect(dialog.getByTestId('workspace-file-notice')).toHaveText(notice.copy);
-        await expect(dialog.getByTestId('workspace-file-text')).toHaveCount(0);
+        await expect(fileView(dialog)).toHaveCount(0);
 
         w.answer.current = () => ok('back online\n');
         await page.keyboard.press('Escape');
         await link(message, 'report.md').click();
-        await expect(preview(page, 'report.md').getByTestId('workspace-file-text')).toHaveText('back online');
+        await expect(fileView(preview(page, 'report.md'))).toHaveText('back online');
       });
     }
 
@@ -352,7 +389,7 @@ for (const surface of SURFACES) {
       await page.goto(surface.url);
       await link(page, longName).click();
       const dialog = preview(page, longName);
-      await expect(dialog.getByTestId('workspace-file-text')).toContainText('line 79');
+      await expect(fileView(dialog)).toContainText('line 79');
       const box = await dialog.boundingBox();
       expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
       expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
@@ -403,7 +440,7 @@ test('the Coordinator keeps its composer draft and pending question in place whi
   const before = [await rectOf(message), await rectOf(asked)];
 
   await link(message, 'report.md').click();
-  await expect(preview(page, 'report.md').getByTestId('workspace-file-text')).toBeVisible();
+  await expect(fileView(preview(page, 'report.md'))).toBeVisible();
   expect([await rectOf(message), await rectOf(asked)]).toEqual(before);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
