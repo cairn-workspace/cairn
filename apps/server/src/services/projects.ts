@@ -787,7 +787,7 @@ export async function updateProject(
       // the reachability probe above suspends the conversion for a network
       // round-trip, and a worker session inserted in that window is invisible
       // to any check performed outside the transaction.
-      if (conversion !== undefined) assertNoInFlightBuilds(tx, id);
+      if (conversion !== undefined) assertNoRunningWork(tx, id);
       tx.update(project).set(values).where(eq(project.id, id)).run();
     },
     { behavior: 'immediate' },
@@ -834,47 +834,12 @@ function mergedModelOverrides(
   return Object.keys(next).length > 0 ? next : null;
 }
 
-function assertNoInFlightBuilds(tx: ProjectTx, projectId: string): void {
-  // OAR worker sessions are linked back to their task through `latestBuildId`.
-  // `disposed` is not terminal in the OAR lifecycle (a runner may resume or a
-  // native turn may still be finishing), so an unclosed runner session is live
-  // work even when its last status heartbeat is stale.
-  const inflight = tx
-    .select({ sessionId: session.id, status: session.status })
-    .from(session)
-    .innerJoin(todo, eq(todo.latestBuildId, session.id))
-    .where(
-      and(
-        eq(todo.projectId, projectId),
-        eq(session.kind, 'worker'),
-        sql`${session.status} in ('opening', 'active', 'stopping', 'warm_idle', 'waiting_approval', 'waiting_question', 'needs_attention', 'rate_limited', 'parked_offline')`,
-      ),
-    )
-    .all();
-  const liveRunnerWork = tx
-    .select({ sessionId: session.id, status: session.status })
-    .from(session)
-    .innerJoin(todo, eq(todo.latestBuildId, session.id))
-    .innerJoin(machine, eq(machine.id, session.machineId))
-    .where(
-      and(
-        eq(todo.projectId, projectId),
-        eq(session.kind, 'worker'),
-        eq(session.status, 'disposed'),
-        eq(machine.online, true),
-      ),
-    )
-    .all();
-  const seen = new Set<string>();
-  const blocked = [...inflight, ...liveRunnerWork].filter((row) => {
-    if (seen.has(row.sessionId)) return false;
-    seen.add(row.sessionId);
-    return true;
-  });
-  if (blocked.length > 0) {
+function assertNoRunningWork(tx: ProjectTx, projectId: string): void {
+  const running = projectRunningWork(tx, projectId);
+  if (running.length > 0) {
     throw new HttpError(
       409,
-      `kind conversion blocked: project has in-flight builds (${blocked.length} active OAR session${blocked.length > 1 ? 's' : ''}); wait for runs to finish or stop them first`,
+      `kind conversion blocked: project has running work (${running.join('; ')}); wait for runs to finish or stop them first`,
     );
   }
 }

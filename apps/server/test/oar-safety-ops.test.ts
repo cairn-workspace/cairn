@@ -3,7 +3,17 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { apiKey, build, buildFeedback, machine, project, session, todo } from '../src/db/schema.js';
+import {
+  apiKey,
+  autonomousMergeAdmission,
+  build,
+  buildFeedback,
+  chiefThread,
+  machine,
+  project,
+  session,
+  todo,
+} from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { sweepStepSessions } from '../src/services/attachment-gc.js';
@@ -152,6 +162,82 @@ describe('OAR session safety guards', () => {
     expect(s.db.select().from(buildFeedback).get()?.stepId).toBe(sessionId);
   });
 
+  test.each(['chief-thread', 'autonomous-merge'] as const)(
+    'github to local conversion is blocked by %s work and allowed after it finishes',
+    async (kind) => {
+      const s = bootServer();
+      disposables.push(() => s.dispose());
+      s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
+      const { todoId, projectId } = insertTodo(s);
+      s.db
+        .update(project)
+        .set({ repoKind: 'github', githubRepo: 'octo/conv', localPath: null })
+        .where(eq(project.id, projectId))
+        .run();
+
+      if (kind === 'chief-thread') {
+        s.db
+          .insert(chiefThread)
+          .values({
+            id: `thread-${kind}`,
+            chiefId: `chief-${kind}`,
+            userId: s.user.id,
+            teamId: s.team.id,
+            projectId,
+            title: 'project thread',
+            createdAt: 1,
+            updatedAt: 1,
+            sessionId: `coordinator-${kind}`,
+            sessionOpenedAt: 1,
+            activeRun: { phase: 'chief' },
+          })
+          .run();
+      } else {
+        s.db
+          .insert(build)
+          .values({
+            id: `build-${kind}`,
+            todoId,
+            withPlan: false,
+            triggerSource: 'user',
+            createdAt: 1,
+          })
+          .run();
+        s.db
+          .insert(autonomousMergeAdmission)
+          .values({ buildId: `build-${kind}`, teamId: s.team.id, state: 'pending', createdAt: 1 })
+          .run();
+      }
+
+      const patch = () =>
+        req(s.app, 'PATCH', `/api/projects/${projectId}`, {
+          repoKind: 'local',
+          localPath: '/tmp/project',
+          localMachineId: 'runner',
+        });
+      const blocked = await patch();
+      expect(blocked.status).toBe(409);
+      expect(await blocked.text()).toContain(
+        kind === 'chief-thread' ? 'chief-thread' : 'autonomous-merge',
+      );
+
+      if (kind === 'chief-thread') {
+        s.db
+          .update(chiefThread)
+          .set({ activeRun: null })
+          .where(eq(chiefThread.id, `thread-${kind}`))
+          .run();
+      } else {
+        s.db
+          .update(autonomousMergeAdmission)
+          .set({ state: 'merged' })
+          .where(eq(autonomousMergeAdmission.buildId, `build-${kind}`))
+          .run();
+      }
+      expect((await patch()).status).toBe(200);
+    },
+  );
+
   test('github to local conversion is blocked by active OAR worker sessions and allowed after they finish', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
@@ -171,7 +257,7 @@ describe('OAR session safety guards', () => {
       localMachineId: 'runner',
     });
     expect(blocked.status).toBe(409);
-    expect(await blocked.text()).toMatch(/in-flight builds/);
+    expect(await blocked.text()).toMatch(/running work/);
 
     s.db
       .update(session)
@@ -230,7 +316,7 @@ describe('OAR session safety guards', () => {
     queueMicrotask(() => {
       insertWorkerSession(s, { id: newRecordId(), status: 'active', todoId });
     });
-    await expect(promise).rejects.toThrow(/in-flight builds/);
+    await expect(promise).rejects.toThrow(/running work/);
     const row = s.db.select().from(project).where(eq(project.id, projectId)).get();
     expect(row?.repoKind).toBe('github');
     expect(row?.githubRepo).toBe('octo/conv');
@@ -268,7 +354,7 @@ describe('OAR session safety guards', () => {
     queueMicrotask(() => {
       insertWorkerSession(s, { id: newRecordId(), status: 'active', todoId });
     });
-    await expect(promise).rejects.toThrow(/in-flight builds/);
+    await expect(promise).rejects.toThrow(/running work/);
     const row = s.db.select().from(project).where(eq(project.id, projectId)).get();
     expect(row?.repoKind).toBe('local');
     expect(row?.githubRepo).toBeNull();
@@ -304,7 +390,7 @@ describe('OAR session safety guards', () => {
       githubRepo: 'octo/conv',
     });
     expect(blocked.status).toBe(409);
-    expect(await blocked.text()).toMatch(/in-flight builds/);
+    expect(await blocked.text()).toMatch(/running work/);
 
     s.db
       .update(session)
