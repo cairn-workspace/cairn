@@ -14,6 +14,7 @@ export class HttpError extends Error {
       expectedSeq?: number;
       actualSeq?: number;
       machineId?: string;
+      vendor?: string;
     },
   ) {
     super(message);

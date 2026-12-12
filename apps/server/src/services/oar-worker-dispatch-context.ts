@@ -7,11 +7,12 @@ import {
 } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
+import { nowMs } from '../lib/ids.js';
 import type { TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
-import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
+import { applyOarQuotaWait, releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 
 export interface OarWorkerDispatchContext {
   db: Db;
@@ -51,6 +52,25 @@ export function oarWorkerDispatchOf(ctx: OarWorkerDispatchContext): OarWorkerDis
       ? {
           releaseQuotaWait: (sessionId: string) =>
             releaseOarQuotaWaitForHandoff({ db: ctx.db, hub, user }, sessionId),
+          applyQuotaWait: (input) => {
+            const retryAfterMs =
+              input.limitedUntil !== null ? Math.max(0, input.limitedUntil - nowMs()) : null;
+            applyOarQuotaWait(
+              { db: ctx.db, hub, user, store: oarStreamStoreOf(ctx) },
+              {
+                sessionId: input.sessionId,
+                teamId: input.teamId,
+                resetsAt: input.limitedUntil,
+                block: {
+                  kind: 'quota',
+                  providerId: input.vendor,
+                  label: input.vendor,
+                  reason: `All online runners signed in to ${input.vendor} are currently rate limited.`,
+                  ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+                },
+              },
+            );
+          },
         }
       : {}),
   };

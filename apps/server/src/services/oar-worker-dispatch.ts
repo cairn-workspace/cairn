@@ -18,6 +18,7 @@ import {
   PROVIDER_OAUTH_PRESET_IDS,
   projectMergeConfigSchema,
   type RequiredCapabilities,
+  type AccountVendor,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
   runnerProtocolOf,
@@ -71,6 +72,15 @@ export interface OarWorkerDispatchDeps {
   commitIdentity?: GitIdentity | undefined;
   /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */
   releaseQuotaWait?: ((sessionId: string) => boolean) | undefined;
+  /** Parks a session behind a Gate 3 quota wait when all eligible runners are rate limited. */
+  applyQuotaWait?:
+    | ((input: {
+        sessionId: string;
+        teamId: string;
+        vendor: AccountVendor;
+        limitedUntil: number | null;
+      }) => void)
+    | undefined;
 }
 
 export interface ResolvedWorkerRoute {
@@ -379,6 +389,75 @@ export interface WorkerRunnerSelectionOptions {
 
 type FullMachineRow = typeof machine.$inferSelect;
 
+const VENDOR_DISPLAY_NAMES: Record<AccountVendor, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  devin: 'Devin',
+  opencode: 'OpenCode',
+  antigravity: 'Antigravity',
+  xai: 'xAI',
+  copilot: 'Copilot',
+};
+
+function vendorDisplayName(vendor: AccountVendor): string {
+  return VENDOR_DISPLAY_NAMES[vendor];
+}
+
+function accountVendorForRuntime(runtime: HarnessRuntime): AccountVendor | null {
+  if (
+    runtime === 'claude' ||
+    runtime === 'codex' ||
+    runtime === 'devin' ||
+    runtime === 'antigravity'
+  ) {
+    return runtime;
+  }
+  return null;
+}
+
+type RunnerAccountEligibility =
+  | { readonly kind: 'eligible' }
+  | { readonly kind: 'limited'; readonly vendor: AccountVendor; readonly limitedUntil: number | null }
+  | { readonly kind: 'not_signed_in'; readonly vendor: AccountVendor };
+
+function runnerAccountEligibility(
+  runner: FullMachineRow,
+  runtime: HarnessRuntime | undefined,
+): RunnerAccountEligibility {
+  if (runtime === undefined) return { kind: 'eligible' };
+  const vendor = accountVendorForRuntime(runtime);
+  if (vendor === null) return { kind: 'eligible' };
+  const accountsMap = runner.capabilities?.accounts;
+  // Runners that have not reported an `accounts` map (legacy fixtures) fall back to install checks.
+  if (accountsMap === undefined) return { kind: 'eligible' };
+  const vendorState = accountsMap[vendor];
+  const active = vendorState?.accounts.find((entry) => entry.id === vendorState.activeAccountId);
+  if (active === undefined) {
+    return { kind: 'not_signed_in', vendor };
+  }
+  const now = nowMs();
+  const limitedUntil =
+    typeof active.limitedUntil === 'number' && Number.isFinite(active.limitedUntil)
+      ? active.limitedUntil
+      : null;
+  if (active.state === 'limited' || (limitedUntil !== null && limitedUntil > now)) {
+    return { kind: 'limited', vendor, limitedUntil };
+  }
+  if (active.state === 'signed-in') {
+    return { kind: 'eligible' };
+  }
+  return { kind: 'not_signed_in', vendor };
+}
+
+type WorkerRunnerSelectionResult =
+  | { readonly kind: 'selected'; readonly runner: FullMachineRow }
+  | { readonly kind: 'offline' }
+  | {
+      readonly kind: 'rate_limited';
+      readonly vendor: AccountVendor;
+      readonly limitedUntil: number | null;
+    };
+
 function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntime): string | null {
   const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
   if (matrix !== undefined) {
@@ -462,7 +541,7 @@ function tryWorkerDispatchRunner(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   requestedMachineId: string | undefined,
   options?: WorkerRunnerSelectionOptions,
-) {
+): WorkerRunnerSelectionResult {
   const required =
     options?.requiredCapabilities !== undefined
       ? options.requiredCapabilities
@@ -491,7 +570,20 @@ function tryWorkerDispatchRunner(
         'capability_mismatch',
       );
     }
-    return runner;
+    const account = runnerAccountEligibility(runner, runtime);
+    if (account.kind === 'limited') {
+      return { kind: 'rate_limited', vendor: account.vendor, limitedUntil: account.limitedUntil };
+    }
+    if (account.kind === 'not_signed_in') {
+      const label = vendorDisplayName(account.vendor);
+      throw new HttpError(
+        409,
+        `Runner "${runner.name}" is not signed in to ${label}. Ask the owner to sign in to ${label} on "${runner.name}" before retrying.`,
+        'no-signed-in-runner',
+        { vendor: account.vendor },
+      );
+    }
+    return { kind: 'selected', runner };
   }
   const connected = runnersInProtocolWindow(
     deps.db
@@ -504,11 +596,11 @@ function tryWorkerDispatchRunner(
       .all()
       .filter((row) => deps.machineHub.isConnected(row.id)),
   );
-  if (connected.length === 0) return null;
+  if (connected.length === 0) return { kind: 'offline' };
 
   const runtimeReasons: string[] = [];
   const capabilityReasons: string[] = [];
-  const eligible = connected.filter((row) => {
+  const capable = connected.filter((row) => {
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(row, runtime);
       if (unsupported !== null) {
@@ -524,7 +616,7 @@ function tryWorkerDispatchRunner(
     return true;
   });
 
-  if (eligible.length === 0) {
+  if (capable.length === 0) {
     if (runtimeReasons.length > 0 && capabilityReasons.length === 0) {
       throw new HttpError(409, runtimeReasons.join(' '), 'runtime_unsupported');
     }
@@ -536,6 +628,44 @@ function tryWorkerDispatchRunner(
       `No online runner satisfies required capabilities (${capabilityReasons.join('; ')}).`,
       'capability_mismatch',
     );
+  }
+
+  const eligible: FullMachineRow[] = [];
+  const limited: Array<{ vendor: AccountVendor; limitedUntil: number | null }> = [];
+  let unsignedVendor: AccountVendor | null = null;
+  for (const row of capable) {
+    const account = runnerAccountEligibility(row, runtime);
+    if (account.kind === 'eligible') {
+      eligible.push(row);
+    } else if (account.kind === 'limited') {
+      limited.push({ vendor: account.vendor, limitedUntil: account.limitedUntil });
+    } else {
+      unsignedVendor = account.vendor;
+    }
+  }
+
+  if (eligible.length === 0) {
+    if (limited.length > 0) {
+      const firstLimited = limited[0]!;
+      const finite = limited
+        .map((entry) => entry.limitedUntil)
+        .filter((ts): ts is number => ts !== null && Number.isFinite(ts));
+      const earliestLimitedUntil = finite.length > 0 ? Math.min(...finite) : null;
+      return {
+        kind: 'rate_limited',
+        vendor: firstLimited.vendor,
+        limitedUntil: earliestLimitedUntil,
+      };
+    }
+    if (unsignedVendor !== null) {
+      const label = vendorDisplayName(unsignedVendor);
+      throw new HttpError(
+        409,
+        `No online runner is signed in to ${label}. Ask the owner to sign in to ${label} on a runner before retrying.`,
+        'no-signed-in-runner',
+        { vendor: unsignedVendor },
+      );
+    }
   }
 
   const preferred =
@@ -550,8 +680,11 @@ function tryWorkerDispatchRunner(
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
       ?.id ?? null;
   const first = preferred[0];
-  if (first === undefined) return null;
-  return preferred.find((row) => row.id === defaultMachineId) ?? first;
+  if (first === undefined) return { kind: 'offline' };
+  return {
+    kind: 'selected',
+    runner: preferred.find((row) => row.id === defaultMachineId) ?? first,
+  };
 }
 
 function isRunnerEligibleForDispatch(
@@ -563,6 +696,7 @@ function isRunnerEligibleForDispatch(
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime) !== null) return false;
+  if (runnerAccountEligibility(runner, runtime).kind !== 'eligible') return false;
   const required =
     options?.requiredCapabilities !== undefined
       ? options.requiredCapabilities
@@ -575,9 +709,18 @@ function workerDispatchRunner(
   requestedMachineId: string | undefined,
   options?: WorkerRunnerSelectionOptions,
 ) {
-  const runner = tryWorkerDispatchRunner(deps, requestedMachineId, options);
-  if (runner === null) throw new HttpError(409, 'No online runner is connected.');
-  return runner;
+  const selection = tryWorkerDispatchRunner(deps, requestedMachineId, options);
+  if (selection.kind === 'offline') throw new HttpError(409, 'No online runner is connected.');
+  if (selection.kind === 'rate_limited') {
+    const label = vendorDisplayName(selection.vendor);
+    throw new HttpError(
+      409,
+      `All online runners signed in to ${label} are currently rate limited.`,
+      'rate_limited',
+      { vendor: selection.vendor },
+    );
+  }
+  return selection.runner;
 }
 
 /**
@@ -950,13 +1093,24 @@ async function resolveLocalProjectDispatchTarget(
 ): Promise<{
   runner: FullMachineRow | null;
   workspaceOverride?: OarWorkerWorkspace | undefined;
+  rateLimited?: { vendor: AccountVendor; limitedUntil: number | null } | undefined;
 }> {
   const runnerOptions: WorkerRunnerSelectionOptions = {
     runtime: input.runtime,
     requiredCapabilities: input.requiredCapabilities,
   };
+  const unwrapSelection = (selection: WorkerRunnerSelectionResult) => {
+    if (selection.kind === 'selected') return { runner: selection.runner };
+    if (selection.kind === 'rate_limited') {
+      return {
+        runner: null,
+        rateLimited: { vendor: selection.vendor, limitedUntil: selection.limitedUntil },
+      };
+    }
+    return { runner: null };
+  };
   if (input.projectId === null) {
-    return { runner: tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions) };
+    return unwrapSelection(tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions));
   }
   const freshPlacement = resolveFreshProjectPlacement(deps.db, input.projectId);
   const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
@@ -967,7 +1121,7 @@ async function resolveLocalProjectDispatchTarget(
     freshPlacement.kind !== 'repo-worktree' ||
     freshPlacement.workspace.repoKind !== 'local'
   ) {
-    return { runner: tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions) };
+    return unwrapSelection(tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions));
   }
 
   const ownerMachineId = projectRow.localMachineId;
@@ -984,17 +1138,21 @@ async function resolveLocalProjectDispatchTarget(
     .get();
   const ownerName = ownerRow?.name ?? ownerMachineId;
 
-  let runner: FullMachineRow | null;
+  let selection: WorkerRunnerSelectionResult;
   if (input.requestedMachineId === undefined) {
     if (ownerRow !== undefined && isRunnerEligibleForDispatch(deps, ownerRow, runnerOptions)) {
       return { runner: ownerRow };
     }
-    runner = tryWorkerDispatchRunner(deps, undefined, runnerOptions);
+    selection = tryWorkerDispatchRunner(deps, undefined, runnerOptions);
   } else {
-    runner = tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions);
+    selection = tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions);
   }
 
-  if (runner === null || runner.id === ownerMachineId) {
+  if (selection.kind !== 'selected') {
+    return unwrapSelection(selection);
+  }
+  const runner = selection.runner;
+  if (runner.id === ownerMachineId) {
     return { runner };
   }
 
@@ -1043,7 +1201,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         explicitRuntime: body.runtime,
         overrideModel: body.routeOverrideModel ?? null,
       });
-      const { runner, workspaceOverride } = await resolveLocalProjectDispatchTarget(deps, {
+      const { runner, workspaceOverride, rateLimited } = await resolveLocalProjectDispatchTarget(deps, {
         projectId,
         requestedMachineId: body.machineId,
         runtime: route.runtime,
@@ -1084,6 +1242,23 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         model: route.model,
         accountId: route.accountId,
       });
+      if (rateLimited !== undefined) {
+        if (deps.applyQuotaWait !== undefined) {
+          deps.applyQuotaWait({
+            sessionId: row.id,
+            teamId: deps.teamId,
+            vendor: rateLimited.vendor,
+            limitedUntil: rateLimited.limitedUntil,
+          });
+          const refreshed = sessionRow(deps.db, row.id) ?? { ...row, status: 'rate_limited' as const };
+          return { row: refreshed, created: true };
+        }
+        const parked = await deps.store.updateSessionStatus({
+          sessionId: row.id,
+          status: 'rate_limited',
+        });
+        return { row: parked, created: true };
+      }
       if (runner === null) {
         const parked = await deps.store.updateSessionStatus({
           sessionId: row.id,
@@ -1099,7 +1274,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     },
   );
   const row = dispatch.row;
-  if (row.machineId === null && row.status !== 'parked_offline') {
+  if (row.machineId === null && row.status !== 'parked_offline' && row.status !== 'rate_limited') {
     throw new Error(`OAR worker session ${row.id} has no runner`);
   }
   return oarWorkerDispatchResponseSchema.parse({

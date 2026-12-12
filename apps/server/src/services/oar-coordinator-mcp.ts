@@ -780,7 +780,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           prompt,
           title,
           projectId,
-          parked: dispatched.status === 'parked_offline',
+          parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
         });
         const todoResult =
           linkedTodo !== null
