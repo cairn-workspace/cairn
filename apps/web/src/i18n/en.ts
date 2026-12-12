@@ -418,6 +418,11 @@ export const EN: Record<string, string> = {
   '建项目前要先把模型配好，还差第 2 步：确认设置。':
     'Set up your models before creating a project. Step 2 is still open: confirm settings.',
   '保存中…': 'Saving…',
+  '提交中…': 'Submitting…',
+  '删除中…': 'Deleting…',
+  '添加中…': 'Adding…',
+  '更新中…': 'Updating…',
+  '轮换中…': 'Rotating…',
   '{label}（{use} 的模型）': '{label} ({use} model)',
   接入模型: 'Connect models',
   确认模型: 'Confirm models',
@@ -1438,7 +1443,6 @@ export const EN: Record<string, string> = {
   '4. 仍然失败时运行 `cairn logs -f`，把最后几行发给 Coordinator 分析':
     '4. If it still fails, run `cairn logs -f` and send the last lines to the Coordinator',
   移除: 'Remove',
-  '移除中…': 'Removing…',
   排队中的消息: 'Queued messages',
   '继续说，会直接打断': 'Keep typing to interrupt',
   撤回: 'Withdraw',
