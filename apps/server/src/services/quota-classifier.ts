@@ -28,8 +28,8 @@ export function readWaitingQuotaWait(db: Db, sessionId: string): QuotaWait | nul
       q === undefined ||
       (q.kind !== 'quota' && q.kind !== 'capacity') ||
       typeof q.providerId !== 'string' ||
-      typeof q.label !== 'string' ||
-      typeof q.retryAfterMs !== 'number' ||
+      (q.label !== null && typeof q.label !== 'string') ||
+      (q.retryAfterMs !== null && typeof q.retryAfterMs !== 'number') ||
       typeof q.probeAt !== 'number'
     ) {
       return null;
