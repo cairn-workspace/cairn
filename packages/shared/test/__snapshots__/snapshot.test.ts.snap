@@ -3690,30 +3690,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "sessionId": {
           "type": "string",
         },
-        "ship": {
-          "additionalProperties": false,
-          "properties": {
-            "customInstruction": {
-              "type": "boolean",
-            },
-            "shipId": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string",
-            },
-            "targetBranch": {
-              "maxLength": 256,
-              "minLength": 1,
-              "type": "string",
-            },
-          },
-          "required": [
-            "shipId",
-            "targetBranch",
-            "customInstruction",
-          ],
-          "type": "object",
-        },
         "text": {
           "maxLength": 100000,
           "minLength": 1,

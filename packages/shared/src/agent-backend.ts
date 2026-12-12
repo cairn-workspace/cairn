@@ -89,6 +89,16 @@ export const toolSpecSchema = z.object({
 });
 export type ToolSpec = z.infer<typeof toolSpecSchema>;
 
+export const remoteToolDefSchema = z.object({
+  name: z.string(),
+  label: z.string().optional(),
+  description: z.string(),
+  parameters: z.unknown().optional(),
+  replaySafe: z.boolean().optional(),
+  deferred: z.boolean().optional(),
+});
+export type RemoteToolDef = z.infer<typeof remoteToolDefSchema>;
+
 export interface LocalToolDef {
   name: string;
   label?: string;
@@ -197,7 +207,7 @@ export interface SessionOpts {
   systemPrompt?: string;
   systemPromptOnNewSession?: boolean;
   tools?: ToolSpec[];
-  remoteTools?: import('./protocol/chief-tools.js').RemoteToolDef[];
+  remoteTools?: RemoteToolDef[];
   executeRemoteTool?: (
     name: string,
     params: Record<string, unknown>,

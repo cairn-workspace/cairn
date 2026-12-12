@@ -538,7 +538,7 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
 
   test('resuming a once schedule whose time passed fires it once at the next tick', async () => {
     const s = await withTodo();
-    const at = new Date('2026-09-24T14:30:00+08:00').getTime();
+    const at = Math.ceil((Date.now() + 2 * DAY) / 900_000) * 900_000;
     const created = scheduleRecordSchema.parse(
       await (
         await req(s.app, 'POST', '/api/schedules', {

@@ -77,16 +77,13 @@ describe('s123 RunnerAccountsManager login relay', () => {
     expect(capturedConfigDir).toBeDefined();
     expect(existsSync(capturedConfigDir!)).toBe(true);
     expect(capturedCode).toBe('CODE-FROM-BROWSER');
-    expect(events.map((e) => e.state)).toEqual([
-      'starting',
-      'open-url',
-      'enter-code',
-      'completed',
-    ]);
+    expect(events.map((e) => e.state)).toEqual(['starting', 'open-url', 'enter-code', 'completed']);
     const completedEv = events[events.length - 1]!;
     const newAccountId = completedEv.accountId as string;
     expect(typeof newAccountId).toBe('string');
-    expect(mgr.listVendorAccounts('claude').some((a) => a.id === newAccountId && a.label === 'Work')).toBe(true);
+    expect(
+      mgr.listVendorAccounts('claude').some((a) => a.id === newAccountId && a.label === 'Work'),
+    ).toBe(true);
     expect(capturedConfigDir).toBe(accountDirFor(home, 'claude', newAccountId));
   });
 
@@ -138,18 +135,13 @@ describe('s123 RunnerAccountsManager login relay', () => {
       },
     });
 
-    expect(events.map((e) => e.state)).toEqual([
-      'starting',
-      'open-url',
-      'enter-code',
-      'cancelled',
-    ]);
+    expect(events.map((e) => e.state)).toEqual(['starting', 'open-url', 'enter-code', 'cancelled']);
     expect(freshDir).toBeDefined();
     expect(existsSync(freshDir!)).toBe(false);
     expect(mgr.listVendorAccounts('codex').map((a) => a.id)).toEqual(['system']);
     const codexRoot = join(home, 'accounts', 'codex');
     if (existsSync(codexRoot)) {
-      expect(readdirSync(codexRoot)).toEqual([]);
+      expect(readdirSync(codexRoot).filter((entry) => entry !== '_shared')).toEqual([]);
     }
   });
 });

@@ -181,9 +181,20 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
 
     // Route session tasks to claude-code so Coordinator dispatch_task targets Claude.
     s.db
-      .update(routingRule)
-      .set({ provider: 'claude-code', modelId: 'claude-sonnet-4-6' })
-      .where(and(eq(routingRule.teamId, s.team.id), eq(routingRule.use, 'session')))
+      .insert(routingRule)
+      .values({
+        id: 'rr-s124-session',
+        teamId: s.team.id,
+        use: 'session',
+        provider: 'claude-code',
+        modelId: 'claude-sonnet-4-6',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .onConflictDoUpdate({
+        target: [routingRule.teamId, routingRule.use],
+        set: { provider: 'claude-code', modelId: 'claude-sonnet-4-6', updatedAt: Date.now() },
+      })
       .run();
 
     const tools = buildCoordinatorMcpTools({

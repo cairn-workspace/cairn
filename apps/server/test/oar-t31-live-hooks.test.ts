@@ -112,23 +112,30 @@ async function appendRecords(
 }
 
 describe('OAR T3.1 live control-plane hooks', () => {
-  test('a persisted question record reaches the owner thread and Needs You inbox exactly once', async () => {
+  test('a host-tool question reaches the owner thread and Needs You inbox exactly once and resolves on owner answer', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 't31-question' });
     const token = machineToken(s, machineId);
     const session = await createSession(s, token, machineId);
-    const record = {
-      oarSeq: 0,
-      at: 1,
-      kind: 'question',
-      payload: { requestId: 'oar-live-q-1', kind: 'ask_user', questions: QUESTIONS },
-    };
 
-    const first = await appendRecords(s, token, session.id, [record]);
-    expect(first.status).toBe(200);
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId: session.id,
+        runEpoch: 1,
+        requestId: 'oar-live-q-1',
+        questions: QUESTIONS,
+      }),
+    });
 
-    const cards = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'oar-live-q-1')).all();
+    let cards: Array<typeof chiefMessage.$inferSelect> = [];
+    for (let i = 0; i < 40; i += 1) {
+      cards = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'oar-live-q-1')).all();
+      if (cards.length > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     expect(cards).toHaveLength(1);
     const card = askQuestionContentOf(cards[0]?.content);
     expect(card?.status).toBe('pending');
@@ -144,18 +151,20 @@ describe('OAR T3.1 live control-plane hooks', () => {
     expect(notices[0]?.type).toBe('chief_message');
     expect(notices[0]?.readAt).toBeNull();
 
-    const replay = await appendRecords(s, token, session.id, [record]);
-    expect(replay.status).toBe(200);
-    expect(
-      s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'oar-live-q-1')).all(),
-    ).toHaveLength(1);
-    expect(
-      s.db
-        .select()
-        .from(notification)
-        .where(eq(notification.entityId, cards[0]?.threadId ?? ''))
-        .all(),
-    ).toHaveLength(1);
+    const answer = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${cards[0]?.threadId}/questions/oar-live-q-1/answer`,
+      {
+        method: 'POST',
+        headers: { ...ownerHeaders(), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          answers: [{ header: QUESTIONS[0]!.header, text: 'staging' }],
+        }),
+      },
+    );
+    expect(answer.status).toBe(200);
+    const resolved = await pending;
+    expect(resolved.status).toBe(200);
+    expect(await resolved.json()).toMatchObject({ requestId: 'oar-live-q-1' });
   });
 
   test.each(['completed', 'failed'] as const)(
@@ -294,31 +303,33 @@ describe('OAR T3.1 live control-plane hooks', () => {
     const token = machineToken(s, machineId);
     const session = await createSession(s, token, machineId);
 
-    const response = await appendRecords(s, token, session.id, [
-      {
-        oarSeq: 0,
-        at: 1,
-        kind: 'question',
-        payload: {
-          requestId: 'oar-live-secret-q',
-          kind: 'ask_user',
-          questions: [
-            {
-              header: 'Credentials',
-              question: `Run the probe with ${SECRET} before answering`,
-              options: [],
-            },
-          ],
-        },
-      },
-    ]);
-    expect(response.status).toBe(200);
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId: session.id,
+        runEpoch: 1,
+        requestId: 'oar-live-secret-q',
+        questions: [
+          {
+            header: 'Credentials',
+            question: `Run the probe with ${SECRET} before answering`,
+            options: [],
+          },
+        ],
+      }),
+    });
 
-    const cards = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, 'oar-live-secret-q'))
-      .all();
+    let cards: Array<typeof chiefMessage.$inferSelect> = [];
+    for (let i = 0; i < 40; i += 1) {
+      cards = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, 'oar-live-secret-q'))
+        .all();
+      if (cards.length > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     expect(cards).toHaveLength(1);
     expect(cards[0]?.content).not.toContain(SECRET);
     expect(cards[0]?.content).toContain('[REDACTED]');
@@ -330,9 +341,15 @@ describe('OAR T3.1 live control-plane hooks', () => {
       .all();
     expect(notices).toHaveLength(1);
     expect(JSON.stringify(notices)).not.toContain(SECRET);
+
+    await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${cards[0]?.threadId}/questions/oar-live-secret-q/cancel`,
+      { method: 'POST', headers: ownerHeaders(), body: JSON.stringify({}) },
+    );
+    expect((await pending).status).toBe(200);
   });
 
-  test('a throwing forwardOarQuestion cannot turn a committed append into HTTP 500', async () => {
+  test('appending a question stream record commits cleanly without side-effect forwarding', async () => {
     const { logger, warnings } = captureLogger();
     const s = bootServer({ authToken: OWNER_TOKEN, logger });
     disposables.push(() => s.dispose());
@@ -366,16 +383,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
     };
     expect(records.records).toHaveLength(1);
     expect(records.records[0]?.payload.requestId).toBe('oar-live-fault-q');
-
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.msg).toBe('OAR question forward failed after append committed');
-    expect(warnings[0]?.obj).toMatchObject({
-      component: 'oar-control-plane',
-      event: 'question_forward_failed',
-      sessionId: session.id,
-      requestId: 'oar-live-fault-q',
-    });
-    expect(warnings[0]?.obj.err).toBeInstanceOf(Error);
+    expect(warnings).toHaveLength(0);
   });
 
   test.each(['completed', 'failed'] as const)(

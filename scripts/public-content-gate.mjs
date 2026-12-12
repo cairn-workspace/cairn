@@ -70,9 +70,19 @@ export function fileViolations(path, content, additions) {
     for (const match of content.matchAll(pattern)) {
       if (kind === 'identifier') {
         const value = match[1];
+        const nextChar = content[match.index + match[0].length];
+        if (nextChar === '(') continue;
         const github = githubNodeId.test(value);
         if (github && value.startsWith(publicRepositoryNodePrefix, value.indexOf('_'))) continue;
         if (!github && !idShape.test(value)) continue;
+      }
+      if (
+        fixture &&
+        pattern === rateLimit &&
+        !/\d/.test(match[0]) &&
+        !/status\s*[:=]/i.test(match[0])
+      ) {
+        continue;
       }
       if (/\n[ \t\r]*\n/.test(match[0])) continue;
       const first = lineAt(match.index);

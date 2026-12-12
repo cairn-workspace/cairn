@@ -237,7 +237,7 @@ describe('OAR worker cards follow the task, not the conversation', () => {
     }
   });
 
-  test('the question-cancel endpoint refuses a worker card', async () => {
+  test('the question-cancel endpoint cancels a worker card so its blocking tool call resolves', async () => {
     const machineId = insertMachine(H.s, { name: 'worker-cards-manual-cancel' });
     const sessionId = insertWorker(machineId);
     const cards = workerCards(sessionId);
@@ -249,8 +249,8 @@ describe('OAR worker cards follow the task, not the conversation', () => {
       {},
     );
 
-    expect(cancelled.status).toBe(409);
-    expect(cardOf(cards.question.requestId)?.status).toBe('pending');
+    expect(cancelled.status).toBe(200);
+    expect(cardOf(cards.question.requestId)?.status).toBe('cancelled');
   });
 
   test('a worker cannot bind its card to a session marker it chose', async () => {

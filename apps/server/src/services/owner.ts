@@ -120,7 +120,11 @@ function wakeTurnIntact(db: Db, row: TodoRow, workKey: string): boolean {
   );
 }
 
-function reconcileRow(deps: OwnerDeps, row: TodoRow): void {
+function reconcileRow(
+  deps: OwnerDeps,
+  row: TodoRow,
+  options?: { adoptedWakeStepId?: string },
+): void {
   const ownership = ownershipOf(deps.db, row);
   const owner = ownership?.owner ?? NOBODY;
   const workKey = ownership?.workKey ?? '';
@@ -135,7 +139,10 @@ function reconcileRow(deps: OwnerDeps, row: TodoRow): void {
       deps.db.transaction((tx) => {
         if (!claimCheckpoint(deps.db, row, owner, workKey)) return tx.rollback();
         const adopted = checkpointMatch ? adoptWakeStepId(deps.db, row, ownership.reason) : null;
-        const stepId = adopted ?? enqueueOwnershipWake(deps, row, ownership.reason);
+        const stepId =
+          options?.adoptedWakeStepId ??
+          adopted ??
+          enqueueOwnershipWake(deps, row, ownership.reason);
         if (stepId === null) return tx.rollback();
         deps.db
           .update(todo)
@@ -227,7 +234,11 @@ export function seedOwnerCheckpoints(db: Db): number {
   return rows.length;
 }
 
-export function reconcileOwners(deps: OwnerDeps, todoIds?: readonly string[]): void {
+export function reconcileOwners(
+  deps: OwnerDeps,
+  todoIds?: readonly string[],
+  options?: { adoptedWakeStepId?: string },
+): void {
   const rows = deps.db
     .select()
     .from(todo)
@@ -240,5 +251,5 @@ export function reconcileOwners(deps: OwnerDeps, todoIds?: readonly string[]): v
         : inArray(todo.id, [...todoIds]),
     )
     .all();
-  for (const row of rows) reconcileRow(deps, row);
+  for (const row of rows) reconcileRow(deps, row, options);
 }

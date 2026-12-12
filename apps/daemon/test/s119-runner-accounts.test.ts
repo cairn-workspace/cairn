@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { SYSTEM_ACCOUNT_ID, SYSTEM_ACCOUNT_LABEL } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
-import { CLAUDE_STRIPPED_ENV_KEYS, RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import {
+  CLAUDE_STRIPPED_ENV_KEYS,
+  RunnerAccountsManager,
+} from '../src/runtime/oar/runner-accounts.js';
 
 const temps: string[] = [];
 function makeTempHome(): string {
@@ -93,9 +96,15 @@ describe('s119 RunnerAccountsManager', () => {
 
     const opencodeLaunch = mgr.resolveLaunchEnv('opencode');
     expect(opencodeLaunch.accountId).toBe('oc-2');
-    expect(opencodeLaunch.env.XDG_DATA_HOME).toBe(join(home, 'accounts', 'opencode', 'oc-2', 'data'));
-    expect(opencodeLaunch.env.XDG_STATE_HOME).toBe(join(home, 'accounts', 'opencode', 'oc-2', 'state'));
-    expect(opencodeLaunch.env.XDG_CONFIG_HOME).toBe(join(home, 'accounts', 'opencode', 'oc-2', 'config'));
+    expect(opencodeLaunch.env.XDG_DATA_HOME).toBe(
+      join(home, 'accounts', 'opencode', 'oc-2', 'data'),
+    );
+    expect(opencodeLaunch.env.XDG_STATE_HOME).toBe(
+      join(home, 'accounts', 'opencode', 'oc-2', 'state'),
+    );
+    expect(opencodeLaunch.env.XDG_CONFIG_HOME).toBe(
+      join(home, 'accounts', 'opencode', 'oc-2', 'config'),
+    );
   });
 
   it('switching active account routes next worker /proc/<pid>/environ to new dir while running worker keeps old dir', async () => {

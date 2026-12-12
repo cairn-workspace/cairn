@@ -315,7 +315,7 @@ export function triggerChiefWakes(
     // instead of opening its own turn.
     const alreadyWokenThreadId = ownershipWakeThread(deps, todoRecord);
     for (const threadId of watchedThreadIds(chiefs, deps, todoRecord.id)) {
-      if (threadId === alreadyWokenThreadId) continue;
+      if (threadId === alreadyWokenThreadId || threadId === options.silentSettleThreadId) continue;
       enqueueCoalescedWorkerWake(deps, threadId, {
         todoId: todoRecord.id,
         sessionId: todoRecord.latestBuildId ?? '',

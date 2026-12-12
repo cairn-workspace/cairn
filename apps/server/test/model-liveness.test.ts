@@ -65,28 +65,22 @@ describe('refreshRelayCatalog probes the models list under the base URL', () => 
   });
 });
 
-test('a subscription provider is probed with its access token, never the stored OAuth secret', async () => {
+test('a static API key provider is probed with its stored bearer key', async () => {
   const s = bootServer();
   try {
-    const providerId = 'probe-subscription';
-    const secret = JSON.stringify({
-      kind: 'xai-oauth',
-      refresh: 'refresh-fixture',
-      access: 'access-fixture',
-      expires: Date.now() + 3_600_000,
-    });
+    const providerId = 'probe-api-key';
     const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/providers`, {
       providerId,
-      label: 'Subscription',
+      label: 'Relay API Key',
       baseUrl: `${origin}/v1`,
       api: 'openai-completions',
-      apiKey: secret,
+      apiKey: 'api-key-fixture',
       models: [{ id: 'listed-model', name: 'Listed' }],
     });
     expect(res.status).toBe(201);
     authorizations.length = 0;
     await refreshRelayCatalog({ db: s.db, box: s.secretBox }, s.team.id, providerId);
-    expect(authorizations).toEqual(['Bearer access-fixture']);
+    expect(authorizations).toEqual(['Bearer api-key-fixture']);
   } finally {
     s.dispose();
   }

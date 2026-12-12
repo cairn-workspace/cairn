@@ -3,12 +3,12 @@ import { RETRY_FAILURE_CLASSES, RETRY_REASON_CODES } from '../task-failure.js';
 import { CHIEF_THREAD_ID_PREFIX } from './chief.js';
 import { epochMs, phaseSchema, recordId } from './common.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
-import { parseGithubRepoRef } from './project.js';
+import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
 import { deliverablesMessageSchema } from './report.js';
 import { routeOverrideSchema } from './routing-rule.js';
 import { quotaWaitSchema } from './step.js';
 import { taskShipSchema } from './stream.js';
-import { taskRequestSchema } from './task-request.js';
+import { type TaskDecision, taskDecisionSchema, taskRequestSchema } from './task-request.js';
 import { contextCacheSchema } from './token-usage.js';
 
 export const buildHistoryEntrySchema = z.object({
@@ -30,19 +30,7 @@ export const TASK_SOURCE_KINDS = [
 export const todoSourceKindSchema = z.enum(TASK_SOURCE_KINDS);
 export type TodoSourceKind = z.infer<typeof todoSourceKindSchema>;
 
-export function githubIssueSourceRef(owner: string, repo: string, issueNumber: number): string {
-  return `github:${owner}/${repo}#${issueNumber}`;
-}
-
-export function parseGithubIssueSourceRef(
-  ref: string,
-): { owner: string; repo: string; issueNumber: number } | null {
-  const m = /^github:([^/#]+\/[^/#]+)#(\d+)$/.exec(ref);
-  if (m === null) return null;
-  const repoRef = parseGithubRepoRef(m[1] as string);
-  if (repoRef === null) return null;
-  return { ...repoRef, issueNumber: Number(m[2]) };
-}
+export { githubIssueSourceRef, parseGithubIssueSourceRef };
 
 export function orchestrationSourceRef(threadId: string): string {
   if (!threadId.startsWith(CHIEF_THREAD_ID_PREFIX)) {
@@ -76,14 +64,7 @@ export const usageCostSchema = z.object({
 });
 export type UsageCost = z.infer<typeof usageCostSchema>;
 
-export const taskDecisionSchema = z.object({
-  requestId: z.string(),
-  question: z.string(),
-  answer: z.string(),
-  by: z.enum(['person', 'coordinator']),
-  at: epochMs,
-});
-export type TaskDecision = z.infer<typeof taskDecisionSchema>;
+export { type TaskDecision, taskDecisionSchema };
 
 export const THREAD_OWNERS = ['owner', 'coordinator'] as const;
 

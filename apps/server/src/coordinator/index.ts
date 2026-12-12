@@ -5,8 +5,14 @@ import {
   type PromptCacheAuditSummary,
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { chiefThread, coordinatorInput } from '../db/schema.js';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import {
+  chiefThread,
+  coordinatorInput,
+  type MessageFileSource,
+  session,
+  todo,
+} from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { settleCoordinatorTurn } from '../services/agent-turn-kernel.js';
 import { parseChiefTrigger } from '../services/chief-store.js';
@@ -38,6 +44,7 @@ import {
   hydrateMissingConnectorTools,
   mcpConnectorDepsOf,
 } from '../services/mcp-servers.js';
+import { messageFileReferences } from '../services/message-file-references.js';
 import {
   type CoordinatorRuntimeRegistry,
   createCoordinatorRuntimeRegistry,
@@ -92,6 +99,72 @@ export interface Coordinator {
   tick(): void;
   idle(): Promise<void>;
   close(): Promise<void>;
+}
+
+function resolveCoordinatorReplyFileSource(
+  db: MachineDeps['db'],
+  store: OarStreamStore,
+  row: StepRow,
+  assistantText: string,
+): MessageFileSource | null {
+  const fromSession = (sessionId: string): MessageFileSource | null => {
+    const s = db
+      .select({ id: session.id, machineId: session.machineId })
+      .from(session)
+      .where(eq(session.id, sessionId))
+      .get();
+    if (s === undefined || s.machineId === null) return null;
+    const workspace = store.readSessionMetadata(s.id)?.workspaceFileInstance;
+    if (workspace === undefined) return null;
+    return {
+      stepId: s.id,
+      machineId: s.machineId,
+      generation: null,
+      workspace,
+    };
+  };
+
+  if (typeof row.provenance === 'string' && row.provenance.startsWith('watch:')) {
+    const todoId = row.provenance.slice('watch:'.length);
+    const linked = db
+      .select({ latestBuildId: todo.latestBuildId })
+      .from(todo)
+      .where(eq(todo.id, todoId))
+      .get();
+    if (linked?.latestBuildId != null) {
+      const source = fromSession(linked.latestBuildId);
+      if (source !== null) return source;
+    }
+  }
+
+  if (messageFileReferences(assistantText).length > 0) {
+    const scopeProjectId = stepScopeProjectId(row);
+    const candidates = db
+      .select({ id: session.id, machineId: session.machineId, projectId: session.projectId })
+      .from(session)
+      .where(eq(session.kind, 'worker'))
+      .orderBy(desc(session.updatedAt))
+      .limit(20)
+      .all();
+    const scoped =
+      scopeProjectId !== null
+        ? candidates.filter((c) => c.projectId === scopeProjectId)
+        : candidates;
+    for (const candidate of scoped.length > 0 ? scoped : candidates) {
+      if (candidate.machineId === null) continue;
+      const workspace = store.readSessionMetadata(candidate.id)?.workspaceFileInstance;
+      if (workspace !== undefined) {
+        return {
+          stepId: candidate.id,
+          machineId: candidate.machineId,
+          generation: null,
+          workspace,
+        };
+      }
+    }
+  }
+
+  return null;
 }
 
 function turnKindForStep(row: StepRow): CoordinatorTurnKind {
@@ -277,6 +350,12 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       withFencedTransaction(machine, (txDeps) => {
         consumeCoordinatorInput(txDeps.db, row.id);
         if (!noop.suppress && result.status === 'completed' && result.assistantText.trim() !== '') {
+          const fileSource = resolveCoordinatorReplyFileSource(
+            txDeps.db,
+            store,
+            row,
+            result.assistantText,
+          );
           upsertChiefRow(txDeps, {
             id: `chief-msg-${row.id}`,
             threadId: row.buildId,
@@ -284,6 +363,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             content: [{ type: 'text', text: result.assistantText }],
             createdAt: nowMs(),
             projectId: stepScopeProjectId(row),
+            ...(fileSource !== null ? { fileSource } : {}),
           });
         }
         settleCoordinatorTurn(

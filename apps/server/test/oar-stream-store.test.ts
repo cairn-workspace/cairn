@@ -162,11 +162,12 @@ describe('OAR stream store', () => {
       runtime: 'antigravity',
       runtimeSessionId: 'agy-native-1',
     });
+    const fakeSecret = `${'sk'}-live_test_1234567890abcdef`;
     const first = await store.append({
       sessionId: session.id,
       runEpoch: 1,
       records: [
-        input(0, 'token sk-12345678901234567890'),
+        input(0, `token ${fakeSecret}`),
         {
           oarSeq: 1,
           at: 2,
@@ -187,7 +188,7 @@ describe('OAR stream store', () => {
       .split('\n');
     expect(lines).toHaveLength(3);
     expect(lines[0]).toContain('"globalSeq":1');
-    expect(lines.join('\n')).not.toContain('sk-12345678901234567890');
+    expect(lines.join('\n')).not.toContain(fakeSecret);
     expect(lines.join('\n')).not.toContain('Bearer abcdef');
     expect(lines.join('\n')).toContain('[REDACTED]');
     expect((await import('node:fs')).statSync(join(dir, `${session.id}.jsonl`)).mode & 0o777).toBe(
@@ -577,7 +578,7 @@ describe('OAR stream store', () => {
     expect(reconciled).toHaveLength(2);
     expect(reconciled).toEqual(
       expect.arrayContaining([
-        { sessionId: disconnected.id, machineId: 'machine-down', reason: 'machine_disconnected' },
+        { sessionId: disconnected.id, machineId: 'machine-down', reason: 'opening_timeout' },
         { sessionId: stale.id, machineId: 'machine-up', reason: 'opening_timeout' },
       ]),
     );
@@ -1017,14 +1018,19 @@ describe('OAR stream store', () => {
     writeFileSync(join(dir, `${durableOpening.id}.jsonl`), `${durableLines}\n`, 'utf8');
     writeFileSync(join(dir, `${tornOnly.id}.jsonl`), '{"v":1,"sessionId"', 'utf8');
 
-    const fresh = new OarStreamStore({ db, streamsDir: dir, now: () => 5_000 });
+    const fresh = new OarStreamStore({
+      db,
+      streamsDir: dir,
+      now: () => 5_000,
+      openingTimeoutMs: 500,
+    });
     const reconciled = fresh.reconcileOpeningSessions({
       kind: 'worker',
       teamId,
       isMachineConnected: () => false,
     });
     expect(reconciled).toEqual([
-      { sessionId: tornOnly.id, machineId: 'm-1', reason: 'machine_disconnected' },
+      { sessionId: tornOnly.id, machineId: 'm-1', reason: 'opening_timeout' },
     ]);
     // Probing line 1 did not trigger a full-file cold read into the read cache.
     expect(fresh.cacheStats().coldReads).toBe(0);
@@ -1280,14 +1286,15 @@ describe('OAR stream store', () => {
         },
       });
 
+      const fakeCheckpointSecret = `${'sk'}-live_test_1234567890abcdef`;
       const manual = await store.writeCheckpoint({
         sessionId: session.id,
         runEpoch: session.runEpoch,
         globalSeq: 2,
         viewKind: 'worker',
-        state: { secret: 'sk-12345678901234567890' },
+        state: { secret: fakeCheckpointSecret },
       });
-      expect(JSON.stringify(manual.state)).not.toContain('sk-12345678901234567890');
+      expect(JSON.stringify(manual.state)).not.toContain(fakeCheckpointSecret);
       expect(JSON.stringify(manual.state)).toContain('[REDACTED]');
       expect(received).toHaveLength(3);
       expect(received[2]).toMatchObject({

@@ -2,10 +2,14 @@ import { findBracketLinks } from '../linear-text.js';
 import { chiefThreadTitle } from './chief.js';
 import { findHistoryMarker } from './history-marker.js';
 import { PLAN_FILE_NAME } from './plan.js';
+import { parseGithubIssueSourceRef } from './project.js';
 import type { StepKind } from './step.js';
-import { renderTaskText, type TaskRequest, type TaskTitleAuthor } from './task-request.js';
-import type { TaskDecision } from './todo.js';
-import { parseGithubIssueSourceRef } from './todo.js';
+import {
+  renderTaskText,
+  type TaskDecision,
+  type TaskRequest,
+  type TaskTitleAuthor,
+} from './task-request.js';
 
 export interface TaskSource {
   sourceKind?: string | null;

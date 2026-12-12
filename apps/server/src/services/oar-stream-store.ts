@@ -50,6 +50,7 @@ import {
   streamReadRequestSchema,
   streamReadResponseSchema,
   streamWriteCheckpointRequestSchema,
+  workspaceFileInstanceSchema,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -480,6 +481,7 @@ export interface ListOarSessionsInput {
 export const oarSessionStreamMetadataSchema = z.object({
   prompt: z.string().optional(),
   workspace: oarWorkerWorkspaceSchema.optional(),
+  workspaceFileInstance: workspaceFileInstanceSchema.optional(),
   projectId: z.string().nullable().optional(),
   model: z.string().optional(),
   accountId: z.string().optional(),

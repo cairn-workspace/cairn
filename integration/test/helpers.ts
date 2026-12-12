@@ -164,8 +164,6 @@ export async function bootRealServer(opts: {
       streamTickets: createStreamTicketBook(),
       enrollments: new Map(),
       oauthStates: new Map(),
-      xaiDeviceStates: new Map(),
-      codexDeviceStates: new Map(),
       githubConnectionDeviceStates: new Map(),
       mcpOAuthState: newMcpOAuthState(),
       oauthClient: null,

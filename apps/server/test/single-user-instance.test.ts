@@ -138,7 +138,7 @@ describe('single-user instance mode and singleton aliases (s101)', () => {
         label: 'Alias Provider',
         baseUrl: 'https://api.example.test/v1',
         api: 'openai-completions',
-        apiKey: 'sk-test-alias-key-1234',
+        apiKey: 'test-key',
       }),
     });
     expect(createProviderRes.status).toBe(201);

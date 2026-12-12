@@ -69,13 +69,23 @@ function notifyPhaseEntry(
   record: TodoRecord,
   from: Phase,
   to: Phase,
-  options: { silentSettleThreadId?: string; silentNotification?: boolean } = {},
+  options: {
+    silentSettleThreadId?: string;
+    silentNotification?: boolean;
+    adoptedWakeStepId?: string;
+  } = {},
 ): void {
   if (from === to) return;
   if (to === 'done' && options.silentNotification !== true) {
     notifyTodo(deps, record, 'todo_done');
   }
-  reconcileOwners(deps, [record.id]);
+  reconcileOwners(
+    deps,
+    [record.id],
+    options.adoptedWakeStepId !== undefined
+      ? { adoptedWakeStepId: options.adoptedWakeStepId }
+      : undefined,
+  );
   triggerChiefWakes(deps, record, to, options);
 }
 
@@ -489,6 +499,7 @@ export function setTodoPhase(
     landedMerge?: true;
     silentSettleThreadId?: string;
     silentNotification?: boolean;
+    adoptedWakeStepId?: string;
     cause?: 'stop';
   } = {},
 ): TodoRecord | null {
@@ -546,6 +557,9 @@ export function setTodoPhase(
           : {}),
         ...(options.silentNotification !== undefined
           ? { silentNotification: options.silentNotification }
+          : {}),
+        ...(options.adoptedWakeStepId !== undefined
+          ? { adoptedWakeStepId: options.adoptedWakeStepId }
           : {}),
       });
     if (to === 'done') settleSplitOnDone(txDeps, id);

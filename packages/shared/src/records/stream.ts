@@ -108,8 +108,18 @@ export const GIT_RECEIPT_STREAM_TYPE = 'git_receipt';
 export function formatGitReceiptLine(receipt: GitReceipt): string {
   const files = receipt.files.join(',');
   const omitted = receipt.omittedFiles === undefined ? '' : ` omittedFiles=${receipt.omittedFiles}`;
-  const base = `Git receipt: branch=${receipt.branch} headSha=${receipt.headSha ?? 'none'} ahead=${receipt.ahead} files=${files}${omitted} pushed=${receipt.pushed}`;
-  return receipt.reason === null ? base : `${base} reason=${receipt.reason}`;
+  const parts = [
+    `Git receipt: branch=${receipt.branch} headSha=${receipt.headSha ?? 'none'} ahead=${receipt.ahead} files=${files}${omitted} pushed=${receipt.pushed}`,
+  ];
+  if (receipt.reason !== null) parts.push(`reason=${receipt.reason}`);
+  if (receipt.ship !== undefined) {
+    parts.push(`ship=${receipt.ship.state}`);
+    if (receipt.ship.target !== undefined) parts.push(`shipTarget=${receipt.ship.target}`);
+    if (receipt.ship.headSha !== undefined) parts.push(`shipHeadSha=${receipt.ship.headSha}`);
+    if (receipt.ship.prUrl !== undefined) parts.push(`shipPrUrl=${receipt.ship.prUrl}`);
+    if (receipt.ship.reason !== undefined) parts.push(`shipReason=${receipt.ship.reason}`);
+  }
+  return parts.join(' ');
 }
 
 /** Payload shape intentionally uses the existing visible `tool` stream kind. */

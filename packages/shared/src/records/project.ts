@@ -371,6 +371,7 @@ export const patchProjectBodySchema = z
     maxConcurrent: z.number().int().min(1).max(PROJECT_MAX_CONCURRENT).nullable().optional(),
     repoKind: projectRepoKindSchema.optional(),
     githubRepo: z.string().optional(),
+    localMachineId: recordId.nullable().optional(),
     icon: projectIconSchema.nullable().optional(),
     color: projectColorSchema.nullable().optional(),
     landingMode: projectLandingModeSchema.optional(),
@@ -458,3 +459,17 @@ export const projectBranchesResponseSchema = z.object({
   ),
 });
 export type ProjectBranchesResponse = z.infer<typeof projectBranchesResponseSchema>;
+
+export function githubIssueSourceRef(owner: string, repo: string, issueNumber: number): string {
+  return `github:${owner}/${repo}#${issueNumber}`;
+}
+
+export function parseGithubIssueSourceRef(
+  ref: string,
+): { owner: string; repo: string; issueNumber: number } | null {
+  const m = /^github:([^/#]+\/[^/#]+)#(\d+)$/.exec(ref);
+  if (m === null) return null;
+  const repoRef = parseGithubRepoRef(m[1] as string);
+  if (repoRef === null) return null;
+  return { ...repoRef, issueNumber: Number(m[2]) };
+}

@@ -348,11 +348,13 @@ describe('project deletion running guard', () => {
     const reader = new Database(file);
     registerStepWriterGeneration(reader);
     let attempts = 0;
+    let checking = false;
     const db = drizzle(reader, {
       schema,
       logger: {
         logQuery(query) {
-          if (!/^(select|delete)/.test(query) || !query.includes('from "project"')) return;
+          if (!checking || !/^(select|delete)/.test(query) || !query.includes('from "project"'))
+            return;
           attempts++;
           expect(() => writer.exec('BEGIN IMMEDIATE')).toThrow(/locked/);
         },
@@ -362,6 +364,7 @@ describe('project deletion running guard', () => {
     const projectId = 'lock-project';
     db.insert(projectTable).values({ id: projectId, teamId: s.team.id, name: 'lock' }).run();
     attempts = 0;
+    checking = true;
     try {
       expect(deleteProject(s, projectId)).toBe(true);
       expect(attempts).toBe(2);

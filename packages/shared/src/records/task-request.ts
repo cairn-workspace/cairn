@@ -1,7 +1,17 @@
 import { z } from 'zod';
 import { renderAttachmentTokensToLabels } from '../attachment-token.js';
 import { parseReplyQuotes, replyQuoteSources } from '../reply-quote.js';
+import { epochMs } from './common.js';
 import { fenceIssueText, neutralizeIssueAttachmentTokens } from './prompts.js';
+
+export const taskDecisionSchema = z.object({
+  requestId: z.string(),
+  question: z.string(),
+  answer: z.string(),
+  by: z.enum(['person', 'coordinator']),
+  at: epochMs,
+});
+export type TaskDecision = z.infer<typeof taskDecisionSchema>;
 
 export const TASK_REQUEST_DIFFICULTIES = ['easy', 'standard', 'hard'] as const;
 export const TASK_REQUEST_PRIORITIES = ['first', 'normal'] as const;

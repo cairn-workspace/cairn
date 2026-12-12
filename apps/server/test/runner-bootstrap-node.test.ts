@@ -84,7 +84,10 @@ exit 22
 function runEnsure(root: string, path: string) {
   return spawnSync(
     'sh',
-    ['-c', `${ensureNodeScript()}\nensure_node\necho "RESOLVED=$(command -v node)"\nnode -v`],
+    [
+      '-c',
+      `set -e\n${ensureNodeScript()}\nensure_node\necho "RESOLVED=$(command -v node)"\nnode -v`,
+    ],
     {
       env: { HOME: root, PATH: path, platform: 'linux-x64' },
       encoding: 'utf8',

@@ -625,7 +625,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       );
       expect(event?.sessionId).toBe(newBuildId);
       expect('cwd' in (event ?? {})).toBe(false);
-      expect('workspace' in (event ?? {})).toBe(false);
+      expect(event?.workspace).toMatchObject({ repoKind: 'github' });
       const metadata = oarStreamStoreOf(s.ctx).readSessionMetadata(newBuildId);
       expect(metadata).not.toBeNull();
       expect(metadata?.projectId).toBe(task.projectId);
@@ -1283,7 +1283,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         expect(refusedAttach.status).toBe(409);
       }
 
-      const approvalRes = await s.app.request('/api/machine/oar/approvals', {
+      const approvalPromise = s.app.request('/api/machine/oar/approvals', {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -1293,9 +1293,30 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           text: 'Allow?',
         }),
       });
+      const cardId = 'oar-approval-worker-f4-live-req-f4-approval';
+      let cardRow: typeof chiefMessage.$inferSelect | undefined;
+      for (let i = 0; i < 40; i += 1) {
+        cardRow = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get();
+        if (cardRow !== undefined) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(cardRow).toBeDefined();
+      const answerRes = await s.app.request(
+        `/api/teams/${s.team.id}/chief/threads/${cardRow?.threadId}/questions/${cardId}/answer`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            answers: [{ header: 'Sensitive approval', choices: ['Approve'] }],
+          }),
+        },
+      );
+      expect(answerRes.status).toBe(200);
+      const approvalRes = await approvalPromise;
       expect(approvalRes.status).toBe(200);
       expect(await approvalRes.json()).toMatchObject({
-        cardId: 'oar-approval-worker-f4-live-req-f4-approval',
+        requestId: 'req-f4-approval',
+        approved: true,
       });
 
       const attachRes = await s.app.request('/api/machine/oar/attachments', {

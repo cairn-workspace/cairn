@@ -232,7 +232,12 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
       .update(machineTable)
       .set({
         online: true,
-        claudeCodeReport: { installed: true, hostname: 'runner-route', models: [] },
+        claudeCodeReport: {
+          installed: true,
+          hostname: 'runner-route',
+          models: [],
+          auth: { state: 'logged-in' },
+        },
         capabilities: { mcpServers: [], skills: [], devin: { installed: true } },
       })
       .where(eq(machineTable.id, machineId))

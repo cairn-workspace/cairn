@@ -59,7 +59,6 @@ import {
 
 const HEX_40 = 'a'.repeat(40);
 const HEX_64 = 'b'.repeat(64);
-const UUID_V4 = '550e8400-e29b-41d4-a716-446655440000';
 
 describe('machine-wire helper functions & branch boundaries', () => {
   it('enrollDisplayName validates undefined, blank, >253 length, and Unicode control characters', () => {
@@ -597,7 +596,6 @@ describe('machine-wire & claim-payload behavioral schema contracts', () => {
       { type: 'wake' },
       { type: 'hello', connectionId: 'conn_1' },
       { type: 'shutdown' },
-      { type: 'provider.model-test', requestId: UUID_V4 },
       { type: 'machine.account.login.start', loginId: 'l1', vendor: 'codex' },
       { type: 'machine.account.login.code', loginId: 'l1', code: '1234' },
       { type: 'machine.account.login.cancel', loginId: 'l1' },
@@ -609,12 +607,6 @@ describe('machine-wire & claim-payload behavioral schema contracts', () => {
     ]) {
       expect(machineStreamEventSchema.safeParse(event).success).toBe(true);
     }
-    expect(
-      machineStreamEventSchema.safeParse({
-        type: 'provider.model-test',
-        requestId: 'not-a-uuid',
-      }).success,
-    ).toBe(false);
 
     const wireRoutes = new Set<string>();
     for (const route of MACHINE_WIRE) {

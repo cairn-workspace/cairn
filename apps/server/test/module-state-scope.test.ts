@@ -92,6 +92,14 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/mcp-paste-parser.ts:FORBIDDEN_SHELL_FLAGS': 'constant lookup table',
   'apps/server/src/services/mcp-paste-parser.ts:SENSITIVE_HEADER_KEYS': 'constant lookup table',
   'apps/server/src/services/mcp-paste-parser.ts:SENSITIVE_QUERY_KEYS': 'constant lookup table',
+  'apps/server/src/routes-message-files.ts:SANDBOXED_EXTS': 'constant lookup table',
+  'apps/server/src/services/task-ship.ts:RUNNING_STATUSES': 'constant lookup table',
+  'apps/server/src/services/automatic-account-switch.ts:pendingAutomaticSwitches':
+    'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',
+  'apps/server/src/services/automatic-account-switch.ts:manualSelectionSeqByScope':
+    'monotonic manual account selection counters keyed on unique teamId:machineId:vendor',
+  'apps/server/src/services/automatic-account-switch.ts:settingDisableSeqByTeam':
+    'monotonic automatic-switch disable counters keyed on unique teamId',
 };
 
 function sources(dir: string): string[] {

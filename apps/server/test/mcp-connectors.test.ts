@@ -137,7 +137,7 @@ describe('MCP connectors', () => {
   });
 
   test('a pasted bearer can be hydrated from parse-paste secretValues and create probes the real token', async () => {
-    const token = 'sk-abc12345678901234567890';
+    const token = 'test-token';
     const mcp = fakeMcp({ token });
     const { s, base } = boot(mcp.fetch);
     const paste = JSON.stringify({

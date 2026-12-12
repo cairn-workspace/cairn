@@ -211,27 +211,6 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
     }
   });
 
-  test('9. provider family regression: provider state still lands on the providers page (two families do not cross)', async () => {
-    const { s, gh } = boot();
-    try {
-      const res = await s.app.request(
-        `/api/teams/${s.team.id}/providers/oauth/github-copilot/authorize`,
-        { method: 'POST', headers: { origin: ORIGIN } },
-      );
-      const body = (await res.json()) as { authorizationUrl: string };
-      const state = new URL(body.authorizationUrl).searchParams.get('state');
-      const code = gh.issueAuthCode();
-      const landed = await callback(s, `code=${encodeURIComponent(code)}&state=${state}`);
-      expect(landed.status).toBe(302);
-      expect(landed.headers.get('location')).toBe(
-        `${ORIGIN}/app/resources/providers?oauth=connected&provider=github-copilot`,
-      );
-      expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBeNull();
-    } finally {
-      s.dispose();
-    }
-  });
-
   test('10. reauth = overwrite: second happy new token/login -> single row new value effective', async () => {
     const { s, gh } = boot();
     try {

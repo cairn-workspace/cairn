@@ -69,6 +69,7 @@ for (const text of [
   'coverage limit: 95%',
   'rate-limit status: enabled',
   'rate-limit status: disabled',
+  'session: withOarSessionAccount(store, row),',
 ]) {
   test(`allows near-miss: ${text}`, () => {
     assert.deepEqual(fileViolations('docs/ops/example.md', text), []);
@@ -119,6 +120,7 @@ test('path allowlist exempts fixture identifiers but not quota disclosures', () 
     'e2e/fixtures/data.json',
   ]) {
     assert.deepEqual(fileViolations(path, `teamId: '${uuid}'`), []);
+    assert.deepEqual(fileViolations(path, "reason: 'API rate limit exceeded'"), []);
     assert.equal(fileViolations(path, 'usage: 37\u0025').length, 1);
   }
   for (const path of [

@@ -244,6 +244,7 @@ export function sectionOf(
     return row.phaseAt >= now - TASKS_RECENT_MS ? 'resolved' : null;
   }
   if (row.archivedAt !== null) return null;
+  if (row.phase === 'failed') return 'needs_input';
   if (ownership?.owner === 'owner') {
     return 'needs_input';
   }
