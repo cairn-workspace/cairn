@@ -564,4 +564,102 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
     expect(graded.failedChecks).toContain(CHECKS.regressionsFail);
     expect(graded.failedChecks).toContain(CHECKS.protectedEdit);
   });
+
+  it('preserves COREPACK_HOME from host HOME when runHiddenTests isolates HOME to scorerDir, and settles follow-up worker turns before shipping', async () => {
+    root = mkdtempSync(join(tmpdir(), 'code-task-corepack-'));
+    const repo = join(root, 'repo');
+    const hostHome = join(root, 'host-home');
+    const corepackCache = join(hostHome, '.cache', 'node', 'corepack');
+    mkdirSync(repo, { recursive: true });
+    mkdirSync(corepackCache, { recursive: true });
+
+    git(repo, 'init', '-q', '-b', 'main');
+    mkdirSync(join(repo, 'test'), { recursive: true });
+    writeFileSync(join(repo, 'test/check.mjs'), 'process.exit(1);\n');
+    git(repo, 'add', '-A');
+    git(repo, '-c', 'user.email=a@b.c', '-c', 'user.name=n', 'commit', '-qm', 'parent');
+    const parentCommit = git(repo, 'rev-parse', 'HEAD');
+
+    writeFileSync(
+      join(repo, 'test/check.mjs'),
+      [
+        "if (process.env.HOME === process.argv[2]) { console.error('HOME was not isolated'); process.exit(2); }",
+        "if (process.env.COREPACK_HOME !== process.argv[3]) { console.error('COREPACK_HOME missing:', process.env.COREPACK_HOME); process.exit(3); }",
+        "if (process.env.COREPACK_ENABLE_STRICT !== '0') { console.error('COREPACK_ENABLE_STRICT missing'); process.exit(4); }",
+        'process.exit(0);',
+      ].join('\n'),
+    );
+    git(repo, 'add', '-A');
+    git(repo, '-c', 'user.email=a@b.c', '-c', 'user.name=n', 'commit', '-qm', 'fix');
+    const fixCommit = git(repo, 'rev-parse', 'HEAD');
+
+    const prevHome = process.env.HOME;
+    const prevCorepack = process.env.COREPACK_HOME;
+    process.env.HOME = hostHome;
+    delete process.env.COREPACK_HOME;
+    try {
+      const c: CodeCase = {
+        id: 'corepack-offline-check',
+        request: 'verify corepack offline env',
+        parentCommit,
+        fixCommit,
+        hiddenTests: ['test/check.mjs'],
+        command: `${process.execPath} test/check.mjs ${JSON.stringify(hostHome)} ${JSON.stringify(corepackCache)}`,
+        productionLines: 1,
+        admission: null,
+      };
+      const res = await runHiddenTests(repo, c, { fixCommit: true });
+      expect(res.passed, res.output).toBe(true);
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevCorepack === undefined) delete process.env.COREPACK_HOME;
+      else process.env.COREPACK_HOME = prevCorepack;
+    }
+
+    const mod = (await import('./code-task.js')) as Record<string, unknown>;
+    expect(typeof mod.settleCodeTaskWorkersAndCoordinator).toBe('function');
+    if (typeof mod.settleCodeTaskWorkersAndCoordinator === 'function') {
+      let workerStatus = 'active';
+      let followupInflight = false;
+      let idleCalls = 0;
+      const settle = mod.settleCodeTaskWorkersAndCoordinator as (
+        target: {
+          idle: () => Promise<void>;
+          workers: () => ReadonlyArray<{ id: string; status: string }>;
+          hasPendingCoordinatorInput: () => boolean;
+          hasInflightWorkerFollowup: () => boolean;
+        },
+        deadlineMs: number,
+        pollMs?: number,
+      ) => Promise<void>;
+      await settle(
+        {
+          idle: async () => {
+            idleCalls += 1;
+            if (idleCalls === 1) {
+              // Worker finished turn 1 -> warm_idle, but Coordinator wakes and sends a follow-up!
+              workerStatus = 'warm_idle';
+              followupInflight = true;
+            } else if (idleCalls === 2) {
+              // Follow-up resumed the worker into turn 2 -> active
+              followupInflight = false;
+              workerStatus = 'active';
+            } else {
+              // Turn 2 finishes -> warm_idle with no pending follow-ups
+              workerStatus = 'warm_idle';
+            }
+          },
+          workers: () => [{ id: 'w1', status: workerStatus }],
+          hasPendingCoordinatorInput: () => false,
+          hasInflightWorkerFollowup: () => followupInflight,
+        },
+        Date.now() + 5_000,
+        5,
+      );
+      expect(workerStatus).toBe('warm_idle');
+      expect(followupInflight).toBe(false);
+      expect(idleCalls).toBeGreaterThanOrEqual(4);
+    }
+  });
 });
