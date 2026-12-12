@@ -178,6 +178,25 @@ test('a Settings search result is the grey menu tint, never the accent', async (
   await expect.poll(() => bg(current)).toBe(await tokenColor(page, '--menu-hover'));
 });
 
+test('the picked day in the calendar is the press plate and a hovered day the hover plate, never the accent', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=home-c&pane=tasks&tab=scheduled');
+  await page.getByTestId('schedule-new').first().click();
+  const dialog = page.getByRole('dialog', { name: '新建定时' });
+  await dialog.getByRole('combobox', { name: '频率' }).click();
+  await page.getByRole('option', { name: '单次', exact: true }).click();
+  await dialog.getByRole('button', { name: /^日期/ }).click();
+  const calendar = page.getByTestId('date-picker');
+  const picked = calendar.locator('[data-day][aria-pressed="true"]');
+  await expect(picked).toHaveCount(1);
+  const other = calendar.locator('[data-day][aria-pressed="false"]:not([aria-disabled])').nth(3);
+  await other.hover();
+  await expect.poll(() => bg(other)).toBe(await tokenColor(page, '--menu-hover'));
+  await expect.poll(() => bg(picked)).toBe(await tokenColor(page, '--menu-press'));
+  expect(await bg(picked)).not.toBe(await tokenColor(page, '--primary'));
+});
+
 test('the toolbar 新建 is a pill beside the pill search field and sort button', async ({ page }) => {
   await page.goto('/app/settings/skills?scenario=06');
   const add = page.getByTestId('resource-new');

@@ -66,7 +66,7 @@ export function dayLabel(day: string, today: string, locale: string): string {
 
 /**
  * The app's own date field: a Select-looking trigger that opens a month calendar in a popover. Days before `today`
- * cannot be picked; the picked day is the pressed one. Arrow keys move a day or a week, Home and End go to the week's ends, Page Up and Page Down
+ * cannot be picked; the picked day is the pressed one, on the press plate. Arrow keys move a day or a week, Home and End go to the week's ends, Page Up and Page Down
  * change the month, Enter or Space picks.
  */
 export function DatePicker({
@@ -212,7 +212,7 @@ export function DatePicker({
                     <td key={day} className="p-0">
                       <Button
                         ref={day === focused ? focusedRef : undefined}
-                        variant={selected ? 'primary' : 'ghost'}
+                        variant="ghost"
                         size="icon"
                         tabIndex={day === focused ? 0 : -1}
                         aria-label={format(tag, toMs(day), DAY_NAME)}
@@ -222,6 +222,9 @@ export function DatePicker({
                         data-day={day}
                         className={cn(
                           'text-ui font-normal tabular-nums focus-visible:ring-3 focus-visible:ring-ring/50',
+                          // The picked day is a toggled-on ghost button, the 15% press plate (app.css plates);
+                          // a hovered day is the 8% hover plate, never the accent (V40).
+                          selected && 'font-medium text-foreground',
                           day === today && 'font-semibold',
                           past && 'cursor-default text-content-faint hover:bg-transparent',
                         )}

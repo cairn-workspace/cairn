@@ -273,6 +273,16 @@ describe('V40 one highlight', () => {
     'src/components/thread/task-row.tsx', // the open task in the tasks panel
   ]);
 
+  test('the accent never marks a chosen value: a pressed, selected or checked control never turns primary', () => {
+    expect(openingTag("<Button\n  variant={on ? 'primary' : 'ghost'}\n  aria-pressed={on}\n>", 12)).toContain('aria-pressed');
+    const hits = sources.flatMap(({ path, text }) =>
+      [...text.matchAll(/variant=\{[^}]*\?\s*'primary'/g)]
+        .filter((m) => /\baria-(?:pressed|selected|checked)=/.test(openingTag(text, m.index ?? 0)))
+        .map((m) => `${path}:${lineOf(text, m.index ?? 0)}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
   test('the selection capsule marks only tabs, segmented thumbs and nav rows, never a row in a card or dialog', () => {
     const users = sources
       .filter(({ path }) => !path.startsWith('src/styles/') && !path.startsWith('src/design/'))
@@ -296,6 +306,25 @@ function ownerTag(text: string, index: number): string {
     }
   }
   return '';
+}
+
+/** The opening tag whose props hold `index`, from its `<` to its closing `>` outside any `{...}` prop expression. */
+function openingTag(text: string, index: number): string {
+  let start = index;
+  for (let depth = 0; start >= 0; start--) {
+    const ch = text[start];
+    if (ch === '}') depth++;
+    else if (ch === '{') depth--;
+    else if (ch === '<' && depth <= 0 && /^<[A-Za-z]/.test(text.slice(start))) break;
+  }
+  let end = index;
+  for (let depth = 0; end < text.length; end++) {
+    const ch = text[end];
+    if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+    else if (ch === '>' && depth <= 0) break;
+  }
+  return text.slice(Math.max(start, 0), end + 1);
 }
 
 const INPUT_TAGS = new Set(['input', 'Input', 'InputGroupInput', 'Combobox.Input', 'Textarea']);
