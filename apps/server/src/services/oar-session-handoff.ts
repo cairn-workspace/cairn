@@ -21,7 +21,12 @@ import { fairSectionBudgets, HANDOFF_SECTION_BUDGETS, historyExcerpt } from './h
 import { createLightweightModels, summarizerFor } from './lightweight-model.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
-import { buildOarWorkerEvent, resolveOarWorkerRunner } from './oar-worker-dispatch.js';
+import {
+  buildOarWorkerEvent,
+  markShipEpochRestarted,
+  resolveOarWorkerRunner,
+  shipEpochRestartFor,
+} from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 
 export const oarHandoffRequestSchema = z.object({
@@ -369,13 +374,15 @@ export async function handoffOarSession(
   if (brief === null) brief = deterministicHandoffBrief(facts);
 
   const nextEpoch = row.runEpoch + 1;
+  const shipRestart = shipEpochRestartFor(deps, input.sessionId, row.runEpoch);
   const event = buildOarWorkerEvent(deps, {
     sessionId: input.sessionId,
     runtime: row.runtime,
-    prompt: brief,
+    prompt: shipRestart?.prompt ?? brief,
     runEpoch: nextEpoch,
-    clientMessageId: `oar-handoff-${input.sessionId}-${nextEpoch}`,
+    clientMessageId: shipRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
     projectId,
+    ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
   });
   if (!deps.machineHub.sendToMachine(runner.id, event))
     throw new HttpError(409, 'Runner is offline.');
@@ -392,6 +399,7 @@ export async function handoffOarSession(
       })
       .where(eq(session.id, input.sessionId))
       .run();
+    if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, nextEpoch);
     releaseOarQuotaWaitForHandoff({ db: deps.db, hub: deps.hub, user: deps.user }, input.sessionId);
   });
   deps.hub.publish(deps.teamId, () => ({ type: 'session.updated' }));

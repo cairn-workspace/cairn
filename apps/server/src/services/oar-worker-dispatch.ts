@@ -1434,14 +1434,16 @@ export function redispatchMeteredWorker(
   const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
   const runEpoch = row.runEpoch + 1;
   const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const shipRestart = shipEpochRestartFor(deps, row.id, row.runEpoch);
   const event = buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: plan.runtime,
-    prompt: plan.prompt,
+    prompt: shipRestart?.prompt ?? plan.prompt,
     runEpoch,
-    clientMessageId: `oar-metered-${row.id}-${runEpoch}`,
+    clientMessageId: shipRestart?.clientMessageId ?? `oar-metered-${row.id}-${runEpoch}`,
     projectId: plan.projectId ?? null,
     model: plan.runtime === 'pi' ? `${plan.provider}/${plan.modelId}` : plan.modelId,
+    ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
   });
   if (!deps.machineHub.sendToMachine(runner.id, event)) {
     // buildOarWorkerEvent already rewrote the sidecar to the metered model; a send that
@@ -1462,6 +1464,7 @@ export function redispatchMeteredWorker(
     })
     .where(eq(session.id, row.id))
     .run();
+  if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
   return { runEpoch };
 }
 
@@ -1825,15 +1828,17 @@ export function redispatchQuotaParkedWorker(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
+  const shipRestart = shipEpochRestartFor(deps, row.id, row.runEpoch);
   const event = buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: row.runtime,
-    prompt: input.prompt,
+    prompt: shipRestart?.prompt ?? input.prompt,
     runEpoch,
-    clientMessageId: input.clientMessageId,
+    clientMessageId: shipRestart?.clientMessageId ?? input.clientMessageId,
     projectId,
     ...(typeof priorMetadata?.model === 'string' ? { model: priorMetadata.model } : {}),
     ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
+    ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
   });
   if (!deps.machineHub.sendToMachine(row.machineId, event)) {
     if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
@@ -1849,6 +1854,7 @@ export function redispatchQuotaParkedWorker(
     })
     .where(eq(session.id, row.id))
     .run();
+  if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
   return { runEpoch };
 }
 
@@ -2170,6 +2176,59 @@ function shipSpecForClientMessage(
     targetBranch: pendingShip.targetBranch,
     customInstruction: pendingShip.customInstruction,
   };
+}
+
+export type OarShipEpochRestart = {
+  followupId: string;
+  clientMessageId: string;
+  prompt: string;
+  ship: OarWorkerShipSpec;
+};
+
+/**
+ * Resolve the logical ship input that owns an epoch which infrastructure is about
+ * to restart. Account switches, quota release, handoff and metered fallback all
+ * create `epoch+1`; the ship must remain the same durable follow-up instead of
+ * becoming an anonymous continuation.
+ */
+export function shipEpochRestartFor(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  sessionId: string,
+  runEpoch: number,
+): OarShipEpochRestart | undefined {
+  const meta = deps.store.readSessionMetadata(sessionId);
+  const pendingShip = meta?.pendingShip;
+  if (pendingShip == null) return undefined;
+  const clientMessageId = `ship-${pendingShip.shipId}`;
+  const followup = followupByClientMessage(deps.db, sessionId, clientMessageId);
+  if (
+    followup === undefined ||
+    followup.targetEpoch !== runEpoch ||
+    (followup.state !== 'resuming' && followup.state !== 'delivered')
+  ) {
+    return undefined;
+  }
+  const ship = shipSpecForClientMessage(meta, clientMessageId);
+  if (ship === undefined) return undefined;
+  return {
+    followupId: followup.id,
+    clientMessageId,
+    prompt: followup.text,
+    ship,
+  };
+}
+
+/** Move the durable ship input onto the replacement epoch after that epoch was dispatched. */
+export function markShipEpochRestarted(
+  db: Db,
+  restart: OarShipEpochRestart,
+  nextEpoch: number,
+): void {
+  updateFollowup(db, restart.followupId, {
+    state: 'resuming',
+    targetEpoch: nextEpoch,
+    userRecordEmitted: 1,
+  });
 }
 
 function followupByClientMessage(

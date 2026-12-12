@@ -13,7 +13,11 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { oarWorkerDispatchOf } from '../routes-oar-streams.js';
 import { noteManualAccountSelection } from './automatic-account-switch.js';
-import { buildOarWorkerEvent } from './oar-worker-dispatch.js';
+import {
+  buildOarWorkerEvent,
+  markShipEpochRestarted,
+  shipEpochRestartFor,
+} from './oar-worker-dispatch.js';
 
 export interface RunningVendorSession {
   readonly sessionId: string;
@@ -214,15 +218,17 @@ export function moveMachineVendorSessions(
       .where(eq(todo.latestBuildId, s.id))
       .get();
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
+    const shipRestart = shipEpochRestartFor(dispatchDeps, s.id, s.runEpoch);
     const event = buildOarWorkerEvent(dispatchDeps, {
       sessionId: s.id,
       runtime: s.runtime,
-      prompt: 'Continue on the newly selected account.',
+      prompt: shipRestart?.prompt ?? 'Continue on the newly selected account.',
       runEpoch: nextEpoch,
-      clientMessageId: newRecordId(),
+      clientMessageId: shipRestart?.clientMessageId ?? newRecordId(),
       projectId,
       ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
       ...(activeAccountId !== undefined ? { accountId: activeAccountId } : {}),
+      ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
     });
     if (priorMeta?.prompt !== undefined) {
       const latestMeta = dispatchDeps.store.readSessionMetadata(s.id) ?? {};
@@ -246,6 +252,7 @@ export function moveMachineVendorSessions(
       })
       .where(eq(session.id, s.id))
       .run();
+    if (shipRestart !== undefined) markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
     moved.push(sessionId);
   }
 

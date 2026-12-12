@@ -2,9 +2,15 @@ import { createHash } from 'node:crypto';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { machine, oarSessionFollowup, project, session, todo } from '../src/db/schema.js';
+import { machine, oarSessionFollowup, project, session, team, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { moveMachineVendorSessions } from '../src/services/machine-accounts.js';
+import { handoffOarSession } from '../src/services/oar-session-handoff.js';
+import {
+  redispatchMeteredWorker,
+  redispatchQuotaParkedWorker,
+} from '../src/services/oar-worker-dispatch.js';
 import { bootServer } from './helpers.js';
 
 const SCHEME = ['ht', 'tps://'].join('');
@@ -204,6 +210,69 @@ async function seedFinishedRepoTask(
       runtimeSessionId: `rt_${opts.sessionId}`,
     });
   }
+}
+
+type WorkerFrame = {
+  type?: string;
+  sessionId?: string;
+  runEpoch?: number;
+  prompt?: string;
+  clientMessageId?: string;
+  ship?: { shipId?: string; targetBranch?: string };
+};
+
+function workerFrameAtEpoch(
+  sent: unknown[],
+  sessionId: string,
+  runEpoch: number,
+): WorkerFrame | undefined {
+  return sent.find(
+    (ev) =>
+      (ev as WorkerFrame).type === 'oar.worker' &&
+      (ev as WorkerFrame).sessionId === sessionId &&
+      (ev as WorkerFrame).runEpoch === runEpoch,
+  ) as WorkerFrame | undefined;
+}
+
+async function seedShipInEpoch2(
+  srv: TestServer,
+  input: { machineId: string; sessionId: string; projectId: string; todoId: string },
+) {
+  await seedFinishedRepoTask(srv, {
+    projectId: input.projectId,
+    todoId: input.todoId,
+    sessionId: input.sessionId,
+    machineId: input.machineId,
+  });
+  const shipRes = await srv.app.request(`/api/oar/sessions/${input.sessionId}/ship`, {
+    method: 'POST',
+  });
+  expect(shipRes.status).toBe(202);
+  return ((await shipRes.json()) as { shipId: string }).shipId;
+}
+
+async function parkShipEpochAsRateLimited(srv: TestServer, sessionId: string) {
+  await oarStreamStoreOf(srv.ctx).updateSessionStatus({ sessionId, status: 'rate_limited' });
+}
+
+function expectShipLedgerAtEpoch(srv: TestServer, shipId: string, targetEpoch: number) {
+  const row = srv.db
+    .select()
+    .from(oarSessionFollowup)
+    .where(eq(oarSessionFollowup.clientMessageId, `ship-${shipId}`))
+    .get();
+  expect(row).toMatchObject({ state: 'resuming', targetEpoch });
+}
+
+function expectEpoch3KeepsShipIdentity(sent: unknown[], sessionId: string, shipId: string) {
+  const epoch2 = workerFrameAtEpoch(sent, sessionId, 2);
+  const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
+  expect(epoch2?.clientMessageId).toBe(`ship-${shipId}`);
+  expect(epoch2?.ship?.shipId).toBe(shipId);
+  expect(epoch3?.clientMessageId).toBe(`ship-${shipId}`);
+  expect(epoch3?.ship?.shipId).toBe(shipId);
+  expect(epoch3?.ship?.targetBranch).toBe(epoch2?.ship?.targetBranch);
+  expect(epoch3?.prompt).toBe(epoch2?.prompt);
 }
 
 describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () => {
@@ -709,6 +778,244 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       expect(redispatched?.clientMessageId).toBe(`ship-${shipId}`);
       expect(redispatched?.ship?.shipId).toBe(shipId);
       expect(redispatched?.ship?.targetBranch).toBe('main');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('automatic account switching keeps ship prompt, client id, and ship metadata on the replacement epoch', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_ship_autoswitch');
+    const sessionId = 'sess_ship_autoswitch_01';
+    try {
+      srv.db
+        .update(team)
+        .set({ automaticAccountSwitching: true })
+        .where(eq(team.id, srv.team.id))
+        .run();
+      srv.db
+        .update(machine)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+            accounts: {
+              opencode: {
+                activeAccountId: 'acct-1',
+                accounts: [
+                  { id: 'acct-1', label: 'OpenCode 1', state: 'signed-in', paused: false },
+                  { id: 'acct-2', label: 'OpenCode 2', state: 'signed-in', paused: false },
+                ],
+              },
+            },
+          },
+        })
+        .where(eq(machine.id, machineId))
+        .run();
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_autoswitch',
+        todoId: 'todo_ship_autoswitch',
+      });
+      srv.db.update(session).set({ runtime: 'opencode' }).where(eq(session.id, sessionId)).run();
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const activeRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({ sessionId, runEpoch: 2, status: 'active' }),
+      });
+      expect(activeRes.status).toBe(200);
+      const appendRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({
+          sessionId,
+          runEpoch: 2,
+          records: [
+            {
+              oarSeq: 0,
+              at: nowMs(),
+              kind: 'error',
+              payload: {
+                event: 'turn_ended',
+                outcome: 'failed',
+                failure: 'quota',
+                status: 429,
+                reason: '429 Too Many Requests: usage limit reached',
+              },
+            },
+          ],
+        }),
+      });
+      expect(appendRes.status).toBe(200);
+      const failedRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({ sessionId, runEpoch: 2, status: 'failed' }),
+      });
+      expect(failedRes.status).toBe(200);
+
+      expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
+      expectShipLedgerAtEpoch(srv, shipId, 3);
+      const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
+      expect(epoch3?.clientMessageId?.startsWith('oar-autoswitch-')).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('quota resume keeps ship prompt, client id, and ship metadata on the replacement epoch', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_quota_resume');
+    const sessionId = 'sess_ship_quota_resume1';
+    try {
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_quota_resume',
+        todoId: 'todo_ship_quota_resume',
+      });
+      await parkShipEpochAsRateLimited(srv, sessionId);
+
+      const dispatched = redispatchQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
+        sessionId,
+        prompt: 'The quota wait is over. Resume the work you paused.',
+        clientMessageId: 'quota-resume-test',
+      });
+      expect(dispatched).toEqual({ runEpoch: 3 });
+      expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
+      expectShipLedgerAtEpoch(srv, shipId, 3);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('metered fallback keeps ship prompt, client id, and ship metadata on the replacement epoch', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_metered');
+    const sessionId = 'sess_ship_metered_0001';
+    try {
+      srv.db
+        .update(machine)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          },
+        })
+        .where(eq(machine.id, machineId))
+        .run();
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_metered',
+        todoId: 'todo_ship_metered',
+      });
+      await parkShipEpochAsRateLimited(srv, sessionId);
+
+      const dispatched = redispatchMeteredWorker(oarWorkerDispatchOf(srv.ctx), {
+        sessionId,
+        runtime: 'opencode',
+        provider: 'opencode',
+        modelId: 'metered-test-model',
+        prompt: 'Continue on the approved metered provider.',
+        projectId: 'proj_ship_metered',
+      });
+      expect(dispatched).toEqual({ runEpoch: 3 });
+      expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
+      expectShipLedgerAtEpoch(srv, shipId, 3);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('handoff keeps ship prompt, client id, and ship metadata on the replacement epoch', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_handoff');
+    const sessionId = 'sess_ship_handoff_00001';
+    try {
+      srv.db
+        .update(machine)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          },
+        })
+        .where(eq(machine.id, machineId))
+        .run();
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_handoff',
+        todoId: 'todo_ship_handoff',
+      });
+      await parkShipEpochAsRateLimited(srv, sessionId);
+
+      const dispatchDeps = oarWorkerDispatchOf(srv.ctx);
+      const handedOff = await handoffOarSession(
+        {
+          ...dispatchDeps,
+          hub: srv.ctx.hub,
+          user: srv.ctx.user,
+        },
+        { sessionId },
+      );
+      expect(handedOff.runEpoch).toBe(3);
+      expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
+      expectShipLedgerAtEpoch(srv, shipId, 3);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('manual account movement keeps ship prompt, client id, and ship metadata on the replacement epoch', async () => {
+    const srv = bootServer();
+    const { machineId, sent, unsubscribe } = seedMachine(srv, 'mach_ship_manual_move');
+    const sessionId = 'sess_ship_manual_move01';
+    try {
+      srv.db
+        .update(machine)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+            accounts: {
+              opencode: {
+                activeAccountId: 'acct-2',
+                accounts: [
+                  { id: 'acct-1', label: 'OpenCode 1', state: 'signed-in', paused: false },
+                  { id: 'acct-2', label: 'OpenCode 2', state: 'signed-in', paused: false },
+                ],
+              },
+            },
+          },
+        })
+        .where(eq(machine.id, machineId))
+        .run();
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_manual_move',
+        todoId: 'todo_ship_manual_move',
+      });
+      srv.db.update(session).set({ runtime: 'opencode' }).where(eq(session.id, sessionId)).run();
+
+      const moved = moveMachineVendorSessions(srv.ctx, {
+        teamId: srv.team.id,
+        machineId,
+        vendor: 'opencode',
+        sessionIds: [sessionId],
+      });
+      expect(moved.moved).toEqual([sessionId]);
+      expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
+      expectShipLedgerAtEpoch(srv, shipId, 3);
     } finally {
       unsubscribe();
     }
