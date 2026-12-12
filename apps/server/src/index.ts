@@ -31,6 +31,7 @@ import { createClerkVerifier } from './lib/clerk-auth.js';
 import { createAccessVerifier } from './lib/cloudflare-access.js';
 import { installEnvProxy } from './lib/env-proxy.js';
 import { environmentIdPathOf, loadOrCreateEnvironmentId } from './lib/environment-id.js';
+import { applyServerHttpTimeouts } from './lib/http-timeouts.js';
 import { createServerLogger } from './lib/logger.js';
 import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js';
 import { createKeyfileSecretBox } from './lib/secret-box.js';
@@ -45,7 +46,6 @@ import {
   ownerPasswordStartupRefusal,
   writeLaunchdServerOwner,
 } from './server-owner.js';
-
 import { browserScreensOf } from './services/browser-screen.js';
 import {
   createStreamTicketBook,
@@ -527,6 +527,7 @@ const server = serve(
   },
 );
 
+applyServerHttpTimeouts(server);
 const drainHttp = createHttpDrain(server);
 const browserScreens = browserScreensOf({
   db,
