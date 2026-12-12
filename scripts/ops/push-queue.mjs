@@ -163,6 +163,10 @@ export function stampUnownedCommits({
   if (unownedCommits(commits).length === 0) {
     return { ok: true, stamped: false, sha: git(['rev-parse', 'HEAD']) };
   }
+  const mergeCount = Number(git(['rev-list', '--merges', '--count', `${upstream}..HEAD`]));
+  if (mergeCount > 0) {
+    return { ok: true, stamped: false, sha: git(['rev-parse', 'HEAD']) };
+  }
   console.log(`${prefix} stamping the commits that have no owner trailer with Lane: ${lane}`);
   const stamp = spawnSync('git', ['rebase', '--exec', stampCommand(lane), upstream], spawnOpts);
   if (stamp.status !== 0) {

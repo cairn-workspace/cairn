@@ -47,6 +47,7 @@ import {
   pushToMain,
   resolveRebaseOnlyEvidence,
   stampCommand,
+  stampUnownedCommits,
   unownedCommits,
 } from './push-queue.mjs';
 import { pollRunToCompletion, RUN_POLL_SECONDS, RUN_READ_FAILURES_MAX } from './run-poll.mjs';
@@ -247,6 +248,7 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
       ['scripts/lessons-freeze-gate.mjs', ''],
       ['scripts/import-cycle-gate.mjs', ''],
       ['scripts/type-escape-ratchet.mjs', ''],
+      ['scripts/file-lines-ratchet.mjs', ''],
     ]) {
       mkdirSync(dirname(join(work, file)), { recursive: true });
       writeFileSync(join(work, file), text);
@@ -2175,4 +2177,48 @@ test('no ops script waits on a run with gh run watch, which refetches annotation
       /['"]run['"],\s*['"]watch['"]/.test(readFileSync(join(import.meta.dirname, name), 'utf8')),
     );
   assert.deepEqual(offenders, []);
+});
+
+test('stampUnownedCommits preserves merge-containing history without rebasing or rewriting SHAs', () => {
+  const dir = makeTestTempDir('stamp-merge-');
+  const bare = join(dir, 'origin.git');
+  const work = join(dir, 'work');
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.com',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.com',
+  };
+  try {
+    const git = (args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', env }).trim();
+    execFileSync('git', ['init', '--bare', '-b', 'main', bare], { encoding: 'utf8' });
+    execFileSync('git', ['clone', bare, work], { encoding: 'utf8' });
+    writeFileSync(join(work, 'base.txt'), 'base\n');
+    git(['add', 'base.txt']);
+    git(['commit', '-qm', 'chore: base']);
+    git(['push', '-qu', 'origin', 'main']);
+
+    git(['checkout', '-qb', 'side']);
+    writeFileSync(join(work, 'side.txt'), 'side\n');
+    git(['add', 'side.txt']);
+    git(['commit', '-qm', 'feat: side']);
+
+    git(['checkout', '-q', 'main']);
+    writeFileSync(join(work, 'main.txt'), 'main\n');
+    git(['add', 'main.txt']);
+    git(['commit', '-qm', 'feat: main']);
+    git(['merge', '--no-ff', '-q', '-m', 'Merge side into main', 'side']);
+
+    const headBefore = git(['rev-parse', 'HEAD']);
+    const result = stampUnownedCommits({
+      lane: 'm-12345678/wt',
+      upstream: 'origin/main',
+      cwd: work,
+    });
+    assert.deepEqual(result, { ok: true, stamped: false, sha: headBefore });
+    assert.equal(git(['rev-parse', 'HEAD']), headBefore);
+  } finally {
+    releaseTestTempDir(dir);
+  }
 });
