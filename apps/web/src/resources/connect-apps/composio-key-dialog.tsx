@@ -1,6 +1,6 @@
 import type { ComposioAuthorizeResponse } from '@cairn/shared';
 import { ExternalLink } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError } from '../../api/client.js';
 import { useApiMutations } from '../../api/hooks.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../../components/form-layout.js';
@@ -40,11 +40,21 @@ export function ComposioKeyDialog({
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) {
+      setApiKey('');
+      setError(null);
+    }
+  }, [open]);
+
   if (!open) return null;
 
   const trimmed = apiKey.trim();
   const valid = trimmed.length >= 8;
   const busy = mutations.saveComposioKey.isPending || mutations.connectComposioApp.isPending;
+  const close = () => {
+    if (!busy) onClose();
+  };
 
   const submit = async () => {
     if (!valid || busy) return;
@@ -69,6 +79,7 @@ export function ComposioKeyDialog({
       } else {
         toast.success(t('Composio 密钥已保存'));
       }
+      setApiKey('');
       onClose();
     } catch (err) {
       if (err instanceof ApiError && err.status === 400) {
@@ -89,10 +100,10 @@ export function ComposioKeyDialog({
       title={t('配置 Composio 密钥')}
       info={t('填写团队的 Composio API 密钥后，即可一键接入目录中的各类应用。')}
       size="s"
-      onClose={onClose}
+      onClose={close}
       footer={
         <div className="flex w-full items-center justify-end gap-2">
-          <Button variant="ghost" className={DIALOG_TEXT_BUTTON} onClick={onClose}>
+          <Button variant="ghost" className={DIALOG_TEXT_BUTTON} disabled={busy} onClick={close}>
             {t('取消')}
           </Button>
           <Button
@@ -131,6 +142,7 @@ export function ComposioKeyDialog({
               type="password"
               autoComplete="off"
               spellCheck={false}
+              disabled={busy}
               className={FORM_CONTROL_CLS}
               value={apiKey}
               placeholder={t('例如：ak_…')}
