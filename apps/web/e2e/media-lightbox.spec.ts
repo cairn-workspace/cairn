@@ -332,6 +332,35 @@ test('a video fills the window at 1440 and 390, and its controls step aside whil
   await expect(trigger).toBeFocused();
 });
 
+// Measured 2026-12-12 in the Mac app (WKWebView): once a chat tile has drawn an image, every element on that URL reports
+// the tile's drawn size as its natural size while the image stays cached (a 1600px PNG read 122). Chromium does not, so
+// this page reports an attachment URL the same way.
+test('an image a chat tile has drawn small still fills the window from the file itself', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const [prop, drawn] of [
+      ['naturalWidth', 122],
+      ['naturalHeight', 76],
+    ] as const) {
+      const real = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, prop);
+      Object.defineProperty(HTMLImageElement.prototype, prop, {
+        configurable: true,
+        get(this: HTMLImageElement) {
+          return this.src.includes('/api/attachments/') ? drawn : real?.get?.call(this);
+        },
+      });
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await world(page, [sent('m9', '![shot.png](attachment:team-files/att-shot.png)\nlook')], {
+    '/api/attachments/att-shot': svg,
+  });
+  await page.goto('/app');
+  await tile(page, 'shot.png').click();
+  const image = lightbox(page).getByTestId('media-lightbox-image');
+  await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(1000);
+  expectFills(await image.boundingBox(), 1440, 900);
+});
+
 test('a small image is scaled up to fill the window', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await world(page, [sent('m9', '![small.png](attachment:team-files/att-small.png)\nlook')], {
@@ -386,10 +415,9 @@ test('an image a reply names opens in the overlay from the runner and says why w
   await box.getByRole('button', { name: 'Retry', exact: true }).click();
   const image = box.getByTestId('media-lightbox-image');
   await expect.poll(() => naturalWidth(image)).toBe(1600);
-  await expect(image).toHaveAttribute(
-    'src',
-    `/api/conversations/${THREAD.id}/messages/r-shot/file/raw?path=shots%2Fhome.png`,
-  );
+  // The overlay reads the bytes from the runner's raw route and shows its own copy of them.
+  expect(w.raw.calls.filter((call) => call === '?path=shots%2Fhome.png').length).toBeGreaterThanOrEqual(2);
+  await expect(image).toHaveAttribute('src', /^blob:/);
   await expect(panel(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
 

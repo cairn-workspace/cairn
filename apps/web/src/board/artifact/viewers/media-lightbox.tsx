@@ -379,6 +379,38 @@ function useFitScale(stage: HTMLElement | null, natural: Size | null, max: numbe
   return scale;
 }
 
+/**
+ * The file as this overlay's own object URL, or null while it loads. WKWebView reports a cached image's natural size as
+ * the size a chat tile drew it at (a 1600px PNG read 122 in the Mac app), so the overlay never shares the tiles' image:
+ * it reads the bytes once, from the HTTP cache the tile filled, and measures its own copy.
+ */
+function useOwnImage(src: string, onError: () => void): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  const fail = useRef(onError);
+  fail.current = onError;
+  useEffect(() => {
+    const abort = new AbortController();
+    let own: string | null = null;
+    fetch(src, { credentials: 'same-origin', signal: abort.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`image ${response.status}`);
+        return response.blob();
+      })
+      .then((blob) => {
+        own = URL.createObjectURL(blob);
+        setUrl(own);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) fail.current();
+      });
+    return () => {
+      abort.abort();
+      if (own !== null) URL.revokeObjectURL(own);
+    };
+  }, [src]);
+  return url;
+}
+
 function LightboxImage({
   name,
   src,
@@ -399,6 +431,7 @@ function LightboxImage({
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [natural, setNatural] = useState<Size | null>(null);
+  const own = useOwnImage(src, onError);
   // Fitting scales a small image up as far as the zoom range goes.
   const fitScale = useFitScale(stage, natural, MAX_ZOOM) ?? 1;
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -453,7 +486,7 @@ function LightboxImage({
       <img
         ref={setImage}
         data-testid="media-lightbox-image"
-        src={src}
+        src={own ?? undefined}
         alt={name}
         draggable={false}
         onLoad={onLoad}
