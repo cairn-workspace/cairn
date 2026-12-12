@@ -354,6 +354,8 @@ export function scorerCommandEnv(
     ...(corepackHome !== undefined ? { COREPACK_HOME: corepackHome } : {}),
     COREPACK_ENABLE_STRICT: '0',
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
+    COREPACK_ENABLE_NETWORK: '0',
+    pnpm_config_verify_deps_before_run: 'false',
     LANG: 'C.UTF-8',
     NO_COLOR: '1',
     CAIRN_LOCAL_HEAVY: '1',

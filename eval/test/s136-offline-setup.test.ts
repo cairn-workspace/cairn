@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createProjectBodySchema } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
-import { prepareProjectRepo } from '../self-use/code-task.js';
+import { prepareProjectRepo, scorerCommandEnv } from '../self-use/code-task.js';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const WECHAT_FILE = resolve(THIS_DIR, '../self-use/wechat.ts');
@@ -208,5 +208,15 @@ describe('s136 offline setup hook & wechat local repo seeding', () => {
       expect(parts).toHaveLength(2);
       expect(parts[1]).toBe('s.db');
     }
+  });
+
+  it('scorerCommandEnv disables pnpm v12 online verify-deps-before-run and corepack network fetches', () => {
+    const env = scorerCommandEnv('/tmp/scorer-offline', {
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      HOME: '/home/xmon/cairn-eval/work/home',
+    });
+    expect(env.COREPACK_HOME).toBe('/home/xmon/cairn-eval/work/home/.cache/node/corepack');
+    expect(env.COREPACK_ENABLE_NETWORK).toBe('0');
+    expect(env.pnpm_config_verify_deps_before_run).toBe('false');
   });
 });
