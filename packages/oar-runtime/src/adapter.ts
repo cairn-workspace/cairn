@@ -932,6 +932,31 @@ export async function runOarWorkerSession(
     }
   }
 
+  const ensurePump = (initialPending?: readonly StreamRecordInput[]): OarStreamRecordPump => {
+    if (pump !== undefined) return pump;
+    pump = new OarStreamRecordPump({
+      sessionId: input.sessionId,
+      runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+      initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
+      ...(initialPending !== undefined && initialPending.length > 0 ? { initialPending } : {}),
+      append: (appendInput) =>
+        options.append(appendInput).then((response) => {
+          // Durable immediately: the server accepted these records, so a restart must not
+          // replay them from a stale watermark.
+          const lastRecord = appendInput.records.at(-1);
+          const ackedNextOarSeq = lastRecord ? lastRecord.oarSeq + 1 : undefined;
+          lifecycle?.ack(response.lastGlobalSeq, ackedNextOarSeq);
+          return response;
+        }),
+      ...(options.appendBatchSize !== undefined ? { batchSize: options.appendBatchSize } : {}),
+      ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
+      ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
+      ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
+      onTerminalFailure: (appendError) => failRun(`stream append failed: ${appendError.message}`),
+    });
+    return pump;
+  };
+
   const emitTerminalStreamRecords = async (
     status: 'completed' | 'failed',
     error?: string,
@@ -943,24 +968,7 @@ export async function runOarWorkerSession(
       ...(error !== undefined ? { error } : {}),
     });
     if (parts.length === 0) return;
-    const receiptPump =
-      pump ??
-      new OarStreamRecordPump({
-        sessionId: input.sessionId,
-        runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
-        initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
-        append: (appendInput) =>
-          options.append(appendInput).then((response) => {
-            const lastRecord = appendInput.records.at(-1);
-            lifecycle?.ack(response.lastGlobalSeq, lastRecord ? lastRecord.oarSeq + 1 : undefined);
-            return response;
-          }),
-        ...(options.appendBatchSize !== undefined ? { batchSize: options.appendBatchSize } : {}),
-        ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
-        ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
-        ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
-        onTerminalFailure: (appendError) => failRun(`stream append failed: ${appendError.message}`),
-      });
+    const receiptPump = ensurePump();
     receiptPump.enqueue(parts);
     await receiptPump.waitForIdle();
   };
@@ -1170,28 +1178,7 @@ export async function runOarWorkerSession(
     const pendingReplay = lifecycle?.unackedBuffer
       .filter((record) => record.runEpoch === lifecycle?.runEpoch)
       .map(({ oarSeq, at, kind, payload }) => ({ oarSeq, at, kind, payload }));
-    pump = new OarStreamRecordPump({
-      sessionId: input.sessionId,
-      runEpoch: lifecycle?.runEpoch,
-      initialOarSeq: lifecycle?.snapshot().nextOarSeq,
-      ...(pendingReplay.length > 0 ? { initialPending: pendingReplay } : {}),
-      append: (appendInput) =>
-        options.append(appendInput).then((response) => {
-          // Durable immediately: the server accepted these records, so a restart must not
-          // replay them from a stale watermark.
-          const lastRecord = appendInput.records.at(-1);
-          const ackedNextOarSeq = lastRecord ? lastRecord.oarSeq + 1 : undefined;
-          lifecycle?.ack(response.lastGlobalSeq, ackedNextOarSeq);
-          return response;
-        }),
-      ...(options.appendBatchSize !== undefined ? { batchSize: options.appendBatchSize } : {}),
-      ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
-      ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
-      ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
-      onTerminalFailure: (error) => {
-        failRun(`stream append failed: ${error.message}`);
-      },
-    });
+    pump = ensurePump(pendingReplay);
 
     if (resolvedInput.model) {
       enqueueParts([
@@ -1371,13 +1358,12 @@ export async function runOarWorkerSession(
       if (pump !== undefined && lifecycle !== undefined) {
         enqueueParts([errorRecord]);
       } else {
-        // Open failed before pump/lifecycle creation: append directly so the failure is durable.
+        // Open failed before pump/lifecycle creation: route through the single epoch pump so the
+        // failure record and any later terminalStreamRecords share one monotonic oarSeq sequence.
         try {
-          await options.append({
-            sessionId: input.sessionId,
-            runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
-            records: [{ ...errorRecord, oarSeq: lifecycle?.snapshot().nextOarSeq ?? 0 }],
-          });
+          const failurePump = ensurePump();
+          failurePump.enqueue([errorRecord]);
+          await failurePump.waitForIdle();
         } catch {
           // Best effort; status report below will still carry the failure.
         }
