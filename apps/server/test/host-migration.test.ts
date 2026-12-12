@@ -4,7 +4,6 @@ import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import {
-  claudeSubscription,
   mcpConnector,
   project,
   provider,
@@ -312,18 +311,6 @@ describe('host migration', () => {
         `INSERT INTO machine (id, teamId, name, online, tokenHash, kind) VALUES (?, ?, ?, 0, ?, 'local')`,
       )
       .run(newRecordId(), source.team.id, 'source-local', 'hash123');
-
-    source.db
-      .insert(claudeSubscription)
-      .values({
-        id: newRecordId(),
-        teamId: source.team.id,
-        label: 'Claude',
-        tokenCipher: source.secretBox.seal('claude-token'),
-        createdAt: Date.now(),
-        // biome-ignore lint/suspicious/noExplicitAny: test fixture
-      } as any)
-      .run();
 
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (input: unknown, init?: unknown) => {

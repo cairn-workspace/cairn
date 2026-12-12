@@ -1,11 +1,11 @@
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { claudeSubscription, machine as machineTable } from '../src/db/schema.js';
+import { machine as machineTable } from '../src/db/schema.js';
 import { bootServer } from './helpers.js';
 import { seedScrubbedRealShapedWorld } from './scrubbed-real-shaped-fixture.js';
 
 describe('the scrubbed real-shaped server fixture', () => {
-  test('carries two active runners, one retired row, and an expired subscription', () => {
+  test('carries two active runners, one retired row, and an expired runner account', () => {
     const s = bootServer();
     try {
       const seeded = seedScrubbedRealShapedWorld(s);
@@ -19,15 +19,13 @@ describe('the scrubbed real-shaped server fixture', () => {
         .from(machineTable)
         .where(eq(machineTable.id, seeded.retiredRunnerId))
         .get();
-      const expired = s.db
-        .select()
-        .from(claudeSubscription)
-        .where(eq(claudeSubscription.id, seeded.expiredSubscriptionId))
-        .get();
+      const expiredAccount = active[0]?.capabilities?.accounts?.claude?.accounts.find(
+        (entry) => entry.id === seeded.expiredSubscriptionId,
+      );
       expect(active.map((row) => row.id).sort()).toEqual(seeded.activeRunnerIds.sort());
       expect(retired?.retiredAt).not.toBeNull();
       expect(retired?.tokenHash).toBeNull();
-      expect(expired?.expiresAt).toBeLessThan(Date.now());
+      expect(expiredAccount?.state).toBe('expired');
       expect(s.app).toBeDefined();
     } finally {
       s.dispose();

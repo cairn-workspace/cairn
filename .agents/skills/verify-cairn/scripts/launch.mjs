@@ -32,6 +32,11 @@ try {
 }
 const ROOT = CALLER.root;
 const WORKTREE = CALLER.worktree;
+const WEB_ROOT = process.env.VERIFY_WEB_ROOT ? physicalPath(process.env.VERIFY_WEB_ROOT) : ROOT;
+if (!existsSync(join(WEB_ROOT, 'apps', 'web', 'package.json'))) {
+  console.error(`VERIFY_WEB_ROOT=${WEB_ROOT} has no apps/web/package.json`);
+  process.exit(1);
+}
 const RUN_DIR = runDirOf(ROOT, process.env);
 const HOME_DIR = join(RUN_DIR, 'home');
 const DAEMON_HOME = join(RUN_DIR, 'daemon-home');
@@ -188,7 +193,7 @@ async function main() {
     ],
     {
       name: 'verify-web',
-      cwd: join(ROOT, 'apps', 'web'),
+      cwd: join(WEB_ROOT, 'apps', 'web'),
       env: {
         ...process.env,
         CAIRN_DEV_SERVER_PORT: String(SERVER_PORT),
@@ -395,6 +400,7 @@ async function main() {
         teamId,
         worktree: WORKTREE,
         root: ROOT,
+        webRoot: WEB_ROOT,
         runDir: RUN_DIR,
         serverPort: SERVER_PORT,
         webPort: WEB_PORT,
@@ -413,6 +419,7 @@ async function main() {
 
   console.log('verify stack ready');
   console.log(`  worktree       ${ROOT}`);
+  console.log(`  web worktree   ${WEB_ROOT}`);
   console.log(`  web(驱动入口)  http://127.0.0.1:${WEB_PORT}/app`);
   console.log(`  api(server)     http://127.0.0.1:${SERVER_PORT}`);
   console.log(`  stack id       ${stackId}`);

@@ -15,7 +15,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createProjectBodySchema } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
-import { prepareProjectRepo } from '../self-use/code-task.js';
+import { linkDependencyDirs } from '../harness/snapshot.js';
+import { prepareProjectRepo, scorerCommandEnv } from '../self-use/code-task.js';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
 const WECHAT_FILE = resolve(THIS_DIR, '../self-use/wechat.ts');
@@ -208,5 +209,64 @@ describe('s136 offline setup hook & wechat local repo seeding', () => {
       expect(parts).toHaveLength(2);
       expect(parts[1]).toBe('s.db');
     }
+  });
+
+  it('scorerCommandEnv disables pnpm v12 online verify-deps-before-run and corepack network fetches', () => {
+    const env = scorerCommandEnv('/tmp/scorer-offline', {
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      HOME: '/home/xmon/cairn-eval/work/home',
+    });
+    expect(env.COREPACK_HOME).toBe('/home/xmon/cairn-eval/work/home/.cache/node/corepack');
+    expect(env.COREPACK_ENABLE_NETWORK).toBe('0');
+    expect(env.pnpm_config_verify_deps_before_run).toBe('false');
+    expect(env.TMPDIR).toBe('/tmp/scorer-offline');
+  });
+
+  it('linkDependencyDirs skips mutable Vite/Vitest cache dirs so read-only repoRoot never causes EROFS', () => {
+    const srcRoot = makeTempDir('s136-ro-src-');
+    const dstRoot = makeTempDir('s136-rw-dst-');
+    mkdirSync(join(srcRoot, 'node_modules', '.vite-temp'), { recursive: true });
+    mkdirSync(join(srcRoot, 'node_modules', '.vite'), { recursive: true });
+    mkdirSync(join(srcRoot, 'node_modules', '.vitest-cache'), { recursive: true });
+    mkdirSync(join(srcRoot, 'node_modules', 'vitest'), { recursive: true });
+    linkDependencyDirs(srcRoot, dstRoot);
+    expect(existsSync(join(dstRoot, 'node_modules', 'vitest'))).toBe(true);
+    expect(existsSync(join(dstRoot, 'node_modules', '.vite-temp'))).toBe(false);
+    expect(existsSync(join(dstRoot, 'node_modules', '.vite'))).toBe(false);
+    expect(existsSync(join(dstRoot, 'node_modules', '.vitest-cache'))).toBe(false);
+  });
+
+  it('linkDependencyDirs backfills historical package.json deps from repoRoot node_modules/.pnpm', () => {
+    const srcRoot = makeTempDir('s136-pnpm-src-');
+    const dstRoot = makeTempDir('s136-pnpm-dst-');
+    mkdirSync(join(srcRoot, 'apps', 'server', 'node_modules'), { recursive: true });
+    mkdirSync(
+      join(srcRoot, 'node_modules', '.pnpm', '@acme+moved@1.0.0', 'node_modules', '@acme', 'moved'),
+      { recursive: true },
+    );
+    writeFileSync(
+      join(
+        srcRoot,
+        'node_modules',
+        '.pnpm',
+        '@acme+moved@1.0.0',
+        'node_modules',
+        '@acme',
+        'moved',
+        'index.js',
+      ),
+      'export const ok = true;\n',
+      'utf8',
+    );
+    mkdirSync(join(dstRoot, 'apps', 'server'), { recursive: true });
+    writeFileSync(
+      join(dstRoot, 'apps', 'server', 'package.json'),
+      JSON.stringify({ name: '@fixture/server', dependencies: { '@acme/moved': '^1.0.0' } }),
+      'utf8',
+    );
+    linkDependencyDirs(srcRoot, dstRoot);
+    expect(
+      existsSync(join(dstRoot, 'apps', 'server', 'node_modules', '@acme', 'moved', 'index.js')),
+    ).toBe(true);
   });
 });

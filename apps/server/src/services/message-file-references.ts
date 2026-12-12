@@ -10,13 +10,12 @@ import { gfm } from 'micromark-extension-gfm';
 export function messageFileReferences(content: unknown): string[] {
   const paths = new Set<string>();
   const visit = (node: { type: string; value?: string; url?: string; children?: unknown[] }) => {
-    if (node.type === 'link') {
+    if (node.type === 'link' || node.type === 'image') {
       const result = workspaceFilePathSchema.safeParse(node.url);
       if (result.success) paths.add(result.data);
       return;
     }
     if (
-      node.type === 'image' ||
       node.type === 'code' ||
       node.type === 'html' ||
       node.type === 'definition' ||

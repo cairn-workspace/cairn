@@ -106,9 +106,6 @@
     "apps/daemon/src/process-tree.ts": [
       "files"
     ],
-    "apps/daemon/src/runtime-homes.ts": [
-      "exports"
-    ],
     "apps/daemon/src/runtime/acp/adapter.ts": [
       "files"
     ],
@@ -234,12 +231,6 @@
     "apps/server/src/services/chief/wakes.ts": [
       "exports"
     ],
-    "apps/server/src/services/claude-account-hold.ts": [
-      "files"
-    ],
-    "apps/server/src/services/claude-subscriptions.ts": [
-      "exports"
-    ],
     "apps/server/src/services/compaction-state.ts": [
       "exports"
     ],
@@ -265,9 +256,6 @@
       "exports"
     ],
     "apps/server/src/services/credentials.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/devin-subscriptions.ts": [
       "exports"
     ],
     "apps/server/src/services/dispatch-timeouts.ts": [

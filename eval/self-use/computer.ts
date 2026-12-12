@@ -3,8 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join, relative } from 'node:path';
-import { eq } from 'drizzle-orm';
-import { machine as machineTable } from '../../apps/server/src/db/schema.js';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import {
+  chiefMessage,
+  coordinatorInput,
+  machine as machineTable,
+  session as sessionTable,
+} from '../../apps/server/src/db/schema.js';
 import { createTestApiKey } from '../../apps/server/test/helpers.js';
 import {
   ELIGIBLE_IDS,
@@ -428,7 +433,9 @@ export async function attachRemoteMacMini(
         `D='${remoteDir}'
 kill_tree() { for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null || true; }
 if [ -f "$D/daemon.pid" ]; then kill_tree "$(cat "$D/daemon.pid")"; fi
+pkill -f "$D/cairn-home" 2>/dev/null || true
 sleep 1
+pkill -9 -f "$D/cairn-home" 2>/dev/null || true
 rm -rf "$D"
 true`,
         proxyScriptPath,
@@ -652,6 +659,76 @@ export interface ComputerTrialDeps {
   ask?: (stack: SelfUseStack, request: string) => Promise<{ threadId: string; texts: string[] }>;
 }
 
+const SETTLED_WORKER_STATUSES = new Set([
+  'completed',
+  'disposed',
+  'failed',
+  'stopped',
+  'warm_idle',
+  'parked_offline',
+]);
+
+function extractAssistantText(content: unknown): string | null {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    const parts = content
+      .map((item) =>
+        item &&
+        typeof item === 'object' &&
+        (item as { type?: unknown }).type === 'text' &&
+        typeof (item as { text?: unknown }).text === 'string'
+          ? (item as { text: string }).text
+          : '',
+      )
+      .filter((s) => s !== '');
+    return parts.length > 0 ? parts.join('\n') : null;
+  }
+  return null;
+}
+
+async function settleDispatchedWorkersAndCoordinator(
+  stack: SelfUseStack,
+  threadId: string,
+  initialTexts: string[],
+): Promise<string[]> {
+  const workers = () =>
+    stack.s.db
+      .select({ id: sessionTable.id, status: sessionTable.status })
+      .from(sessionTable)
+      .where(eq(sessionTable.kind, 'worker'))
+      .all();
+  const hasPendingTurn = () =>
+    stack.s.db
+      .select({ state: coordinatorInput.state })
+      .from(coordinatorInput)
+      .all()
+      .some((row) => row.state === 'pending');
+  if (workers().length === 0 && !hasPendingTurn()) return initialTexts;
+  let quiet = 0;
+  while (quiet < 2) {
+    await stack.coordinator.idle();
+    const unsettled = workers().some((w) => !SETTLED_WORKER_STATUSES.has(w.status));
+    if (unsettled || hasPendingTurn()) {
+      quiet = 0;
+      await sleep(100);
+    } else {
+      quiet += 1;
+      await sleep(300);
+    }
+  }
+  const dbTexts = stack.s.db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'assistant')))
+    .orderBy(asc(chiefMessage.createdAt), sql`rowid asc`)
+    .all()
+    .flatMap((row) => {
+      const text = extractAssistantText(row.content)?.trim();
+      return text ? [text] : [];
+    });
+  return dbTexts.length > 0 ? dbTexts : initialTexts;
+}
+
 export async function runComputerTrial(
   apiKey: string,
   toolsHome = join(homedir(), '.cairn'),
@@ -671,7 +748,15 @@ export async function runComputerTrial(
     const ask = deps.ask ?? ((s, text) => askCoordinator(s, text));
     const reply = await withinMs(
       'the Coordinator turn',
-      ask(stack, computerRequest(board.url, remote.remoteDocsDir)),
+      (async () => {
+        const first = await ask(stack, computerRequest(board.url, remote.remoteDocsDir));
+        const texts = await settleDispatchedWorkersAndCoordinator(
+          stack,
+          first.threadId,
+          first.texts,
+        );
+        return { ...first, texts };
+      })(),
       TRIAL_WALL_MS,
     );
     const sessions = sessionEvidence(stack);

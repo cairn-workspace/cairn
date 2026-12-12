@@ -9,7 +9,6 @@ import { orchestratedTodoIdOf } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefThread, coordinatorInput, machine, todo } from '../../db/schema.js';
-import { activeAntigravitySource } from '../antigravity-subscriptions.js';
 import { notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
 import { chiefPendingMessages, chiefWaitingRerun, hasRunningChiefTurn } from '../chief-turns.js';
@@ -18,7 +17,11 @@ import {
   coordinatorRunsOnPi,
   lastTurnContext,
 } from '../coordinator-context.js';
-import { antigravityUsesHostLogin, runtimeGatePasses } from '../dispatch-eligibility.js';
+import {
+  antigravityUsable,
+  antigravityUsesHostLogin,
+  runtimeGatePasses,
+} from '../dispatch-eligibility.js';
 import { coordinatorProfile } from '../routing-rules.js';
 import { coordinatorRecordOf, getChiefThread, toChiefRecord, turnErrorOf } from './helpers.js';
 
@@ -105,11 +108,8 @@ function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): C
     threadRow?.id ?? null,
   );
   const model = outageModel(profile);
-  if (profile?.provider === 'antigravity') {
-    const source = activeAntigravitySource(db, chiefRow.teamId);
-    if (source.kind === 'none' || (source.kind === 'host' && source.login.status !== 'ok')) {
-      return { reason: 'subscription', model, retryAt: null };
-    }
+  if (profile?.provider === 'antigravity' && !antigravityUsable(db, chiefRow.teamId)) {
+    return { reason: 'subscription', model, retryAt: null };
   }
   const home = profile?.machineId ?? null;
   if (home !== null) {

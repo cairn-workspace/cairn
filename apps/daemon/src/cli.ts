@@ -57,7 +57,6 @@ import {
   type MachineToolServiceOptions,
 } from './machine-tools/service.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
-import { RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
@@ -66,6 +65,7 @@ import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js'
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
+import { RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
   createOarRuntimeClientFor,
   type OarWorkerAdapterOptions,
@@ -658,6 +658,7 @@ export function foregroundRunnerOptions(
   const acpRuntime = createHomeAcpRuntime(input.paths.home);
   const accounts = new RunnerAccountsManager({
     home: input.paths.home,
+    ...(input.probeCapabilities !== undefined ? { disableHostProbes: true } : {}),
   });
   return {
     config: input.config,

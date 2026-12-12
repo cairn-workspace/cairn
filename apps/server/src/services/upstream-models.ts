@@ -1,10 +1,4 @@
-import {
-  PROVIDER_CODEX_PRESET,
-  type ProviderApi,
-  type ProviderFailure,
-  redactSecrets,
-  replaceTags,
-} from '@cairn/shared';
+import { type ProviderApi, type ProviderFailure, redactSecrets, replaceTags } from '@cairn/shared';
 
 const ANTHROPIC_VERSION = '2023-06-01';
 const MAX_MODELS = 2000;
@@ -99,37 +93,6 @@ export function fetchUpstreamModels(
   },
 ): Promise<UpstreamModelList> {
   return fetchCatalog(input, modelsUrl(input.baseUrl, input.api), authHeaders(input), parseModels);
-}
-
-export function fetchCodexModels(
-  input: FetchOptions & {
-    apiKey: string;
-    accountId: string;
-  },
-): Promise<UpstreamModelList> {
-  return fetchCatalog(
-    input,
-    PROVIDER_CODEX_PRESET.modelsUrl,
-    { Authorization: `Bearer ${input.apiKey}`, 'ChatGPT-Account-Id': input.accountId },
-    (raw) => {
-      if (
-        typeof raw !== 'object' ||
-        raw === null ||
-        !('models' in raw) ||
-        !Array.isArray(raw.models)
-      ) {
-        return null;
-      }
-      return parseModels(
-        raw.models.flatMap((model: unknown) => {
-          if (typeof model !== 'object' || model === null) return [];
-          const { slug, display_name, visibility } = model as Record<string, unknown>;
-          return visibility === 'list' ? [{ id: slug, display_name }] : [];
-        }),
-      );
-    },
-    'error',
-  );
 }
 
 async function fetchCatalog(

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { OWNER_ENV, spawnOwned } from '../owned-process.mjs';
 
 const execFileAsync = promisify(execFile);
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -116,12 +117,40 @@ async function git(args) {
  * when idle that `node` process has no children, whereas an active busy step
  * spawns worker/agent/tool subprocesses beneath it.
  */
-async function isRunnerBusy(rootPid) {
-  if (!rootPid) return false;
+function procMatchesOwner(pid, ownerId, unit) {
+  if (process.platform !== 'linux') return false;
+  if (unit) {
+    try {
+      if (readFileSync(`/proc/${pid}/cgroup`, 'utf8').includes(`${unit}.scope`)) return true;
+    } catch {}
+  }
+  if (ownerId) {
+    try {
+      const prefix = `${OWNER_ENV}=`;
+      for (const entry of readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0')) {
+        if (entry.startsWith(prefix) && entry.slice(prefix.length).split(',').includes(ownerId)) {
+          return true;
+        }
+      }
+    } catch {}
+  }
+  return false;
+}
+
+/**
+ * Cross-platform (macOS + Linux scope/group) check for whether the owned runner
+ * tree has active worker/agent/tool child processes beyond `tsx` + idle `esbuild --ping`.
+ */
+export async function isRunnerBusy(target) {
+  const rootPid = typeof target === 'number' ? target : (target?.child?.pid ?? null);
+  const ownerId = typeof target === 'object' && target !== null ? (target.id ?? null) : null;
+  const unit = typeof target === 'object' && target !== null ? (target.unit ?? null) : null;
+  if (!rootPid && !ownerId && !unit) return false;
   try {
-    const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,ppid=,comm='], {
+    const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,ppid=,args='], {
       encoding: 'utf8',
     });
+    const byPid = new Map();
     const childrenByPpid = new Map();
     for (const rawLine of stdout.split('\n')) {
       const line = rawLine.trim();
@@ -130,18 +159,55 @@ async function isRunnerBusy(rootPid) {
       if (!match) continue;
       const pid = Number(match[1]);
       const ppid = Number(match[2]);
-      const comm = match[3].trim();
+      const args = match[3].trim();
+      if (pid === process.pid) continue;
+      byPid.set(pid, { pid, ppid, args });
       if (!childrenByPpid.has(ppid)) childrenByPpid.set(ppid, []);
-      childrenByPpid.get(ppid).push({ pid, comm });
+      childrenByPpid.get(ppid).push(pid);
     }
 
-    const directChildren = childrenByPpid.get(rootPid) || [];
-    if (directChildren.length > 1) return true;
-    for (const child of directChildren) {
-      const baseComm = child.comm.split('/').pop() || child.comm;
-      if (!baseComm.startsWith('node')) return true;
-      const grandChildren = childrenByPpid.get(child.pid) || [];
-      if (grandChildren.length > 0) return true;
+    const memberPids = new Set();
+    const visit = (startPid) => {
+      const queue = [startPid];
+      while (queue.length > 0) {
+        const cur = queue.shift();
+        if (memberPids.has(cur)) continue;
+        const info = byPid.get(cur);
+        if (!info || (info.args.includes('owned-process.mjs') && info.args.includes('--sentinel')))
+          continue;
+        memberPids.add(cur);
+        for (const childPid of childrenByPpid.get(cur) ?? []) queue.push(childPid);
+      }
+    };
+    if (rootPid && byPid.has(rootPid)) visit(rootPid);
+    if (ownerId || unit) {
+      for (const pid of byPid.keys()) {
+        if (!memberPids.has(pid) && procMatchesOwner(pid, ownerId, unit)) visit(pid);
+      }
+    }
+    if (memberPids.size === 0) return false;
+
+    const isEsbuildPing = (args) => /\besbuild\b/.test(args) && args.includes('--ping');
+    const isWrapper = (args) => /^(?:\S*\/)?(?:systemd-run|setpriv|env)\b/.test(args);
+    const cliPids = [...memberPids].filter((pid) => {
+      const info = byPid.get(pid);
+      return Boolean(info && !isWrapper(info.args) && /\bsrc\/cli\.ts\b/.test(info.args));
+    });
+    const cliSet = new Set(cliPids);
+    const leafDaemons = cliPids.filter(
+      (pid) => !(childrenByPpid.get(pid) ?? []).some((c) => cliSet.has(c)),
+    );
+    const rootsToCheck = leafDaemons.length > 0 ? leafDaemons : [...memberPids];
+    for (const daemonPid of rootsToCheck) {
+      for (const childPid of childrenByPpid.get(daemonPid) ?? []) {
+        if (leafDaemons.length === 0 && cliSet.has(childPid)) continue;
+        const childInfo = byPid.get(childPid);
+        if (!childInfo) continue;
+        if (childInfo.args.includes('owned-process.mjs') && childInfo.args.includes('--sentinel'))
+          continue;
+        if (isEsbuildPing(childInfo.args)) continue;
+        if (leafDaemons.length > 0) return true;
+      }
     }
     return false;
   } catch (err) {
@@ -152,39 +218,9 @@ async function isRunnerBusy(rootPid) {
   }
 }
 
-function killProcessGroup(child, signal) {
-  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
-  try {
-    process.kill(-child.pid, signal);
-  } catch {
-    try {
-      child.kill(signal);
-    } catch {
-      // Ignore already exited child.
-    }
-  }
-}
-
-function stopRunnerChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve();
-  }
-  return new Promise((resolvePromise) => {
-    let settled = false;
-    const done = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(forceTimer);
-      resolvePromise();
-    };
-    child.once('exit', done);
-    killProcessGroup(child, 'SIGTERM');
-    const forceTimer = setTimeout(() => {
-      killProcessGroup(child, 'SIGKILL');
-      done();
-    }, STOP_TIMEOUT_MS);
-    forceTimer.unref?.();
-  });
+async function stopRunnerChild(owned) {
+  if (!owned) return;
+  await owned.stop();
 }
 
 async function main() {
@@ -204,7 +240,7 @@ async function main() {
   if (opts.name) runnerArgs.push('--name', opts.name);
   if (opts.team) runnerArgs.push('--team', opts.team);
 
-  let runnerChild = null;
+  let runnerOwned = null;
   let shuttingDown = false;
   let intentionalStop = false;
   let pollInFlight = false;
@@ -216,18 +252,20 @@ async function main() {
     const env = { ...process.env };
     if (opts.cairnHome) env.CAIRN_HOME = opts.cairnHome;
     console.log(`[dev-runner-sync] starting runner: tsx ${runnerArgs.join(' ')}`);
-    const child = spawn(tsxBin, runnerArgs, {
+    const owned = spawnOwned(tsxBin, runnerArgs, {
       cwd: REPO_ROOT,
       env,
       stdio: 'inherit',
-      detached: true,
+      name: 'dev-runner-sync',
+      graceMs: STOP_TIMEOUT_MS,
     });
-    runnerChild = child;
-    child.on('exit', (code, signal) => {
-      if (runnerChild === child) runnerChild = null;
+    runnerOwned = owned;
+    owned.exited.then(({ code, signal, error }) => {
+      if (runnerOwned === owned) runnerOwned = null;
       if (shuttingDown || intentionalStop) return;
+      const reason = error ? error.message : (signal ?? `code ${code}`);
       console.warn(
-        `[dev-runner-sync] runner exited unexpectedly (${signal ?? `code ${code}`}); restarting in ${CRASH_RESTART_DELAY_MS / 1000}s`,
+        `[dev-runner-sync] runner exited unexpectedly (${reason}); restarting in ${CRASH_RESTART_DELAY_MS / 1000}s`,
       );
       restartTimer = setTimeout(() => {
         restartTimer = null;
@@ -248,7 +286,7 @@ async function main() {
       const shortLocal = localHead.slice(0, 8);
       const shortRemote = remoteHead.slice(0, 8);
 
-      if (runnerChild && (await isRunnerBusy(runnerChild.pid))) {
+      if (runnerOwned && (await isRunnerBusy(runnerOwned))) {
         console.log(
           `[dev-runner-sync] ${trackingRef} updated (${shortLocal} -> ${shortRemote}), runner busy; deferring restart`,
         );
@@ -262,9 +300,9 @@ async function main() {
         clearTimeout(restartTimer);
         restartTimer = null;
       }
-      if (runnerChild) {
+      if (runnerOwned) {
         intentionalStop = true;
-        await stopRunnerChild(runnerChild);
+        await stopRunnerChild(runnerOwned);
       }
 
       try {
@@ -293,9 +331,9 @@ async function main() {
       clearTimeout(restartTimer);
       restartTimer = null;
     }
-    if (runnerChild) {
+    if (runnerOwned) {
       intentionalStop = true;
-      await stopRunnerChild(runnerChild);
+      await stopRunnerChild(runnerOwned);
     }
     process.exit(0);
   };
@@ -311,7 +349,9 @@ async function main() {
   pollTimer.unref?.();
 }
 
-main().catch((err) => {
-  console.error(`[dev-runner-sync] error: ${err instanceof Error ? err.message : String(err)}`);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(`[dev-runner-sync] error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
+}

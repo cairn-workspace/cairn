@@ -1920,20 +1920,21 @@ export function useApiMutations(teamId: string | undefined) {
     startProviderOAuth: useMutation({
       meta: { action: '发起登录' },
       mutationFn: (presetId: string) =>
-        unwrapRpc(
-          rpcClient.api.teams[':id'].providers.oauth[':preset'].authorize.$post({
-            param: { id: teamId ?? '', preset: presetId },
-          }),
+        api.post<{ authorizationUrl: string }>(
+          `/api/teams/${teamId ?? ''}/providers/oauth/${encodeURIComponent(presetId)}/authorize`,
+          {},
         ),
     }),
     startXaiDevice: useMutation({
       meta: { action: '登录 xAI' },
       mutationFn: () =>
-        unwrapRpc(
-          rpcClient.api.teams[':id'].providers.oauth.xai.device.$post({
-            param: { id: teamId ?? '' },
-          }),
-        ),
+        api.post<{
+          state: string;
+          userCode: string;
+          verificationUri: string;
+          intervalSeconds: number;
+          expiresAt: number;
+        }>(`/api/teams/${teamId ?? ''}/providers/oauth/xai/device`, {}),
     }),
     pollXaiDevice: useMutation({
       meta: { action: '登录 xAI' },
@@ -1948,11 +1949,13 @@ export function useApiMutations(teamId: string | undefined) {
     startCodexDevice: useMutation({
       meta: { action: '登录 ChatGPT 订阅' },
       mutationFn: () =>
-        unwrapRpc(
-          rpcClient.api.teams[':id'].providers.oauth['openai-codex'].device.$post({
-            param: { id: teamId ?? '' },
-          }),
-        ),
+        api.post<{
+          state: string;
+          userCode: string;
+          verificationUri: string;
+          intervalSeconds: number;
+          expiresAt: number;
+        }>(`/api/teams/${teamId ?? ''}/providers/oauth/openai-codex/device`, {}),
     }),
     pollCodexDevice: useMutation({
       meta: { action: '登录 ChatGPT 订阅' },

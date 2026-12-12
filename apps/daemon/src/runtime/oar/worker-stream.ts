@@ -349,12 +349,6 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onWorkspaceFileRaw?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
   ) => void | Promise<void>;
-  readonly onAntigravityUsage?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.usage' }>,
-  ) => void | Promise<void>;
-  readonly onAntigravityVerify?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.verify' }>,
-  ) => void | Promise<void>;
   readonly onAccountLoginStart?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.login.start' }>,
   ) => void | Promise<void>;
@@ -363,9 +357,6 @@ export interface OarWorkerStreamEventHandlerOptions {
   ) => void | Promise<void>;
   readonly onAccountLoginCancel?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.login.cancel' }>,
-  ) => void | Promise<void>;
-  readonly onProviderModelTest?: (
-    event: Extract<MachineStreamEvent, { type: 'provider.model-test' }>,
   ) => void | Promise<void>;
   readonly onRuntimeUpdate?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.update' }>,
@@ -456,12 +447,6 @@ export function createOarWorkerStreamEventHandler(
       case 'workspace.file.raw':
         runAsync(() => options.onWorkspaceFileRaw?.(event));
         return;
-      case 'antigravity.usage':
-        runAsync(() => options.onAntigravityUsage?.(event));
-        return;
-      case 'antigravity.verify':
-        runAsync(() => options.onAntigravityVerify?.(event));
-        return;
       case 'machine.account.login.start':
         runAsync(() => options.onAccountLoginStart?.(event));
         return;
@@ -470,9 +455,6 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.account.login.cancel':
         runAsync(() => options.onAccountLoginCancel?.(event));
-        return;
-      case 'provider.model-test':
-        runAsync(() => options.onProviderModelTest?.(event));
         return;
       case 'runtime.update':
         runAsync(() => options.onRuntimeUpdate?.(event));
@@ -568,12 +550,6 @@ export interface OarWorkerMachineStreamOptions {
   readonly onWorkspaceFileRaw?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
   ) => void | Promise<void>;
-  readonly onAntigravityUsage?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.usage' }>,
-  ) => void | Promise<void>;
-  readonly onAntigravityVerify?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.verify' }>,
-  ) => void | Promise<void>;
   readonly onAccountLoginStart?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.login.start' }>,
   ) => void | Promise<void>;
@@ -582,9 +558,6 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onAccountLoginCancel?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.login.cancel' }>,
-  ) => void | Promise<void>;
-  readonly onProviderModelTest?: (
-    event: Extract<MachineStreamEvent, { type: 'provider.model-test' }>,
   ) => void | Promise<void>;
   readonly onRuntimeUpdate?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.update' }>,
@@ -736,12 +709,6 @@ export function startOarWorkerMachineStream(
       ? { onWorkspaceFileRaw: options.onWorkspaceFileRaw }
       : {}),
     ...(options.onWorkerInput !== undefined ? { onWorkerInput: options.onWorkerInput } : {}),
-    ...(options.onAntigravityUsage !== undefined
-      ? { onAntigravityUsage: options.onAntigravityUsage }
-      : {}),
-    ...(options.onAntigravityVerify !== undefined
-      ? { onAntigravityVerify: options.onAntigravityVerify }
-      : {}),
     ...(options.onAccountLoginStart !== undefined
       ? { onAccountLoginStart: options.onAccountLoginStart }
       : {}),
@@ -750,9 +717,6 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onAccountLoginCancel !== undefined
       ? { onAccountLoginCancel: options.onAccountLoginCancel }
-      : {}),
-    ...(options.onProviderModelTest !== undefined
-      ? { onProviderModelTest: options.onProviderModelTest }
       : {}),
     ...(options.onRuntimeUpdate !== undefined ? { onRuntimeUpdate: options.onRuntimeUpdate } : {}),
     ...(options.onRuntimeCheckUpdates !== undefined

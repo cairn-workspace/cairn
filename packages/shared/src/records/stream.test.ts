@@ -34,11 +34,29 @@ describe('OAR stream contracts', () => {
     expect(
       streamWriteCheckpointRequestSchema.parse({
         sessionId: 'session-1',
+        runEpoch: 2,
         globalSeq: 41,
         viewKind: 'worker',
         state: { folded: true },
       }).globalSeq,
     ).toBe(41);
+    expect(
+      streamWriteCheckpointRequestSchema.safeParse({
+        sessionId: 'session-1',
+        globalSeq: 41,
+        viewKind: 'worker',
+        state: { folded: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      streamWriteCheckpointRequestSchema.safeParse({
+        sessionId: 'session-1',
+        runEpoch: 0,
+        globalSeq: 41,
+        viewKind: 'worker',
+        state: { folded: true },
+      }).success,
+    ).toBe(false);
     expect(OAR_STREAM_HTTP_ROUTES.records).toBe('/api/oar/sessions/:id/records');
     expect(OAR_STREAM_HTTP_ROUTES.machineAppend).toBe('/api/machine/oar/sessions/:id/append');
     expect(

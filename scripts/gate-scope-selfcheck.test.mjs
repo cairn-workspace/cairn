@@ -68,6 +68,36 @@ test('resolveRepoGateMin enforces repoMin in repoRoot, fixtureMin in temp dirs, 
   );
 });
 
+test('resolveRepoGateMin treats a copied-scripts temp checkout without pnpm-workspace.yaml as a fixture', (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'cairn-gate-copied-scripts-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+
+  assert.equal(
+    resolveRepoGateMin({
+      targetDir: tmp,
+      repoRoot: tmp,
+      envVar: 'TEST_GATE_MIN',
+      repoMin: 500,
+      fixtureMin: 1,
+      env: {},
+    }),
+    1,
+  );
+
+  writeFileSync(join(tmp, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n', 'utf8');
+  assert.equal(
+    resolveRepoGateMin({
+      targetDir: tmp,
+      repoRoot: tmp,
+      envVar: 'TEST_GATE_MIN',
+      repoMin: 500,
+      fixtureMin: 1,
+      env: {},
+    }),
+    500,
+  );
+});
+
 test('drizzle-drift-gate prints scanned count on real repo and exits 2 when scope shrinks below threshold', (t) => {
   const realRun = runGate('drizzle-drift-gate.mjs');
   assert.equal(realRun.status, 0, realRun.stderr);

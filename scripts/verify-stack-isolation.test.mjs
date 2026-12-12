@@ -139,13 +139,13 @@ function physical(path) {
   }
 }
 
-function startStack(worktree, slots) {
+function startStack(worktree, slots, extraEnv = {}) {
   const child = spawn(
     process.execPath,
     [join(worktree.root, '.claude', 'skills', 'verify-cairn', 'scripts', 'launch.mjs')],
     {
       cwd: worktree.root,
-      env: launchEnv(worktree, slots),
+      env: { ...launchEnv(worktree, slots), ...extraEnv },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -315,4 +315,34 @@ test('two stacks from two worktrees get different ports and a foreign drive fail
   }
   assert.match(firstStack.output, /hc terminals: reaped 0\/0/);
   assert.doesNotMatch(firstStack.output, /hc terminals: reap skipped/);
+});
+
+test('VERIFY_WEB_ROOT serves the web process from a split checkout while the stack stays owned by the server worktree', async () => {
+  const slots = join(sandbox(), 'slots');
+  const serverWorktree = fakeWorktree('split-server');
+  const webWorktree = fakeWorktree('split-web');
+  writeFileSync(
+    join(webWorktree.root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js'),
+    `const http = require('node:http');
+const args = process.argv.slice(2);
+const port = Number(args[args.indexOf('--port') + 1]);
+http
+  .createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<html><body>split-web-marker</body></html>');
+  })
+  .listen(port, '127.0.0.1');
+`,
+  );
+  const stack = startStack(serverWorktree, slots, { VERIFY_WEB_ROOT: webWorktree.root });
+  try {
+    const record = await waitForRecord(serverWorktree);
+    assert.equal(record.worktree, physical(serverWorktree.root));
+    assert.equal(record.webRoot, physical(webWorktree.root));
+    const html = await fetch(`http://127.0.0.1:${record.webPort}/app`).then((res) => res.text());
+    assert.match(html, /split-web-marker/);
+  } finally {
+    stack.kill('SIGTERM');
+    await new Promise((done) => stack.once('exit', done));
+  }
 });

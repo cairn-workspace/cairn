@@ -1,15 +1,11 @@
 import type {
-  AntigravitySubscriptionModel,
   ClaudeCodeReport,
   ClaudeRateLimitWindow,
-  ClaudeSubscriptionModel,
-  ClaudeSubscriptionQuotaWindow,
   ComputerCallState,
   ComputerControlHolder,
   ComputerImage,
   ComputerState,
   ComputerTool,
-  DevinSubscriptionModel,
   MachineCapabilities,
   McpConnectorAuthKind,
   McpConnectorOAuthMeta,
@@ -22,7 +18,6 @@ import type {
   RequiredCapabilities,
   RouteUse,
   SecretDelivery,
-  SubscriptionCheck,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
@@ -352,78 +347,6 @@ export const workPolicy = sqliteTable(
     updatedAt: epochMs('updatedAt').notNull(),
   },
   (t) => [uniqueIndex('work_policy_team_use_unique').on(t.teamId, t.use)],
-);
-
-export const claudeSubscription = sqliteTable(
-  'claude_subscription',
-  {
-    id: text('id').primaryKey(),
-    teamId: text('teamId')
-      .notNull()
-      .references(() => team.id, { onDelete: 'cascade' }),
-    label: text('label').notNull(),
-    accountName: text('accountName'),
-    tokenCipher: text('tokenCipher').notNull(),
-    expiresAt: epochMs('expiresAt'),
-    enabledAt: epochMs('enabledAt'),
-    quotaWindows: json<ClaudeRateLimitWindow[] | null>('quotaWindows'),
-    models: json<ClaudeSubscriptionModel[] | null>('models'),
-    lastCheck: json<SubscriptionCheck | null>('lastCheck'),
-    createdAt: epochMs('createdAt').notNull(),
-  },
-  (t) => [
-    uniqueIndex('claude_subscription_one_enabled')
-      .on(t.teamId)
-      .where(sql`${t.enabledAt} is not null`),
-  ],
-);
-
-export const devinSubscription = sqliteTable(
-  'devin_subscription',
-  {
-    id: text('id').primaryKey(),
-    teamId: text('teamId')
-      .notNull()
-      .references(() => team.id, { onDelete: 'cascade' }),
-    label: text('label').notNull(),
-    accountName: text('accountName'),
-    tokenCipher: text('tokenCipher').notNull(),
-    expiresAt: epochMs('expiresAt'),
-    enabledAt: epochMs('enabledAt'),
-    models: json<DevinSubscriptionModel[]>('models').notNull().default(sql`'[]'`),
-    lastCheck: json<SubscriptionCheck | null>('lastCheck'),
-    createdAt: epochMs('createdAt').notNull(),
-  },
-  (t) => [
-    uniqueIndex('devin_subscription_one_enabled')
-      .on(t.teamId)
-      .where(sql`${t.enabledAt} is not null`),
-  ],
-);
-
-export const antigravitySubscription = sqliteTable(
-  'antigravity_subscription',
-  {
-    id: text('id').primaryKey(),
-    teamId: text('teamId')
-      .notNull()
-      .references(() => team.id, { onDelete: 'cascade' }),
-    label: text('label').notNull(),
-    accountName: text('accountName'),
-    tokenCipher: text('tokenCipher'),
-    runnerId: text('runnerId'),
-    expiresAt: epochMs('expiresAt'),
-    enabledAt: epochMs('enabledAt'),
-    quotaWindows: json<ClaudeSubscriptionQuotaWindow[] | null>('quotaWindows'),
-    models: json<AntigravitySubscriptionModel[]>('models').notNull().default(sql`'[]'`),
-    lastCheck: json<SubscriptionCheck | null>('lastCheck'),
-    createdAt: epochMs('createdAt').notNull(),
-  },
-  (t) => [
-    uniqueIndex('antigravity_subscription_one_enabled')
-      .on(t.teamId)
-      .where(sql`${t.enabledAt} is not null`),
-  ],
 );
 
 export const mcpConnector = sqliteTable(

@@ -1,5 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   HarnessRuntime,
@@ -21,18 +20,6 @@ export interface RuntimeEnvResolverOptions {
   readonly userHome?: string;
   readonly fetchCredential: FetchOarWorkerCredential;
   readonly accounts?: RunnerAccountsManager;
-}
-
-function readJsonRecord(filePath: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Ignore missing or unreadable local Pi config files.
-  }
-  return {};
 }
 
 function isLoopbackUrl(rawUrl: string): boolean {
@@ -70,70 +57,6 @@ function writePrivateJsonAtomic(filePath: string, value: unknown): void {
   writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   chmodSync(tmpPath, 0o600);
   renameSync(tmpPath, filePath);
-}
-
-function mergeProviderRecords(
-  base: Record<string, unknown>,
-  overlay: Record<string, unknown>,
-): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...base };
-  for (const [providerId, value] of Object.entries(overlay)) {
-    const existing = merged[providerId];
-    if (
-      existing !== null &&
-      typeof existing === 'object' &&
-      !Array.isArray(existing) &&
-      value !== null &&
-      typeof value === 'object' &&
-      !Array.isArray(value)
-    ) {
-      merged[providerId] = {
-        ...(existing as Record<string, unknown>),
-        ...(value as Record<string, unknown>),
-      };
-    } else {
-      merged[providerId] = value;
-    }
-  }
-  return merged;
-}
-
-function sanitizeAuth(
-  auth: Record<string, unknown>,
-  allowedProviderIds: ReadonlySet<string>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [providerId, entry] of Object.entries(auth)) {
-    const isApiKey =
-      entry !== null &&
-      typeof entry === 'object' &&
-      (entry as { type?: unknown }).type === 'api_key';
-    // Keep local OAuth entries; strip disallowed api_key entries.
-    if (isApiKey && !allowedProviderIds.has(providerId)) continue;
-    out[providerId] = entry;
-  }
-  return out;
-}
-
-function stripDisallowedProviderApiKeys(
-  providers: Record<string, unknown>,
-  allowedProviderIds: ReadonlySet<string>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [providerId, value] of Object.entries(providers)) {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-      out[providerId] = value;
-      continue;
-    }
-    const record = value as Record<string, unknown>;
-    if (!allowedProviderIds.has(providerId) && 'apiKey' in record) {
-      const { apiKey: _key, ...rest } = record;
-      out[providerId] = rest;
-    } else {
-      out[providerId] = record;
-    }
-  }
-  return out;
 }
 
 export function cleanupPiAgentDir(home: string, sessionId: string): void {
@@ -198,49 +121,22 @@ export function createRuntimeEnvResolver(
     const piAgent = credential.piAgent;
     if (piAgent === undefined) return {};
 
-    const allowed = new Set(piAgent.allowedProviderIds);
-    const userHome = options.userHome ?? homedir();
-    const localDirs = [join(options.home, 'homes', 'pi'), join(userHome, '.pi', 'agent')];
-
-    let mergedModels: Record<string, unknown> = {};
-    let mergedProviders: Record<string, unknown> = {};
-    let mergedAuth: Record<string, unknown> = {};
-
-    for (const dir of localDirs) {
-      const models = readJsonRecord(join(dir, 'models.json'));
-      const providers =
-        models.providers !== null &&
-        typeof models.providers === 'object' &&
-        !Array.isArray(models.providers)
-          ? (models.providers as Record<string, unknown>)
-          : {};
-      mergedModels = { ...mergedModels, ...models };
-      mergedProviders = mergeProviderRecords(mergedProviders, providers);
-      const auth = readJsonRecord(join(dir, 'auth.json'));
-      mergedAuth = { ...mergedAuth, ...auth };
-    }
-
-    mergedAuth = sanitizeAuth(mergedAuth, allowed);
-    mergedProviders = stripDisallowedProviderApiKeys(mergedProviders, allowed);
-
-    // Apply DB-provided credential material (authoritative for allowed keys).
-    mergedProviders = mergeProviderRecords(mergedProviders, piAgent.providers);
-    mergedAuth = { ...mergedAuth, ...piAgent.auth };
+    const providers = { ...piAgent.providers };
+    const auth = { ...piAgent.auth };
 
     const sessionDir = join(options.home, 'pi-agent', input.sessionId);
     mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
     chmodSync(sessionDir, 0o700);
     writePrivateJsonAtomic(join(sessionDir, 'models.json'), {
-      ...mergedModels,
-      providers: mergedProviders,
+      providers,
     });
-    writePrivateJsonAtomic(join(sessionDir, 'auth.json'), mergedAuth);
+    writePrivateJsonAtomic(join(sessionDir, 'auth.json'), auth);
 
     const env: Record<string, string> = {
       PI_CODING_AGENT_DIR: sessionDir,
       OAR_PI_AGENT_DIR: sessionDir,
     };
-    if (hasLoopbackProvider(mergedProviders)) {
+    if (hasLoopbackProvider(providers)) {
       env.NO_PROXY = mergeNoProxy(process.env.NO_PROXY);
     }
     return env;

@@ -5,7 +5,6 @@ import {
   type McpOAuthRelayResult,
   type McpOAuthRelayStartResponse,
   type McpOAuthRelayStatusResponse,
-  OAUTH_FAMILIES,
   registerSecretValue,
   type SecretBox,
   type StartMcpConnectorOAuthBody,
@@ -29,7 +28,6 @@ import {
   type McpOAuthPending,
   prepareMcpConnectorOAuth,
 } from './mcp-servers.js';
-import { createProvider, openProviderKey, updateProvider } from './providers.js';
 
 export const OAUTH_STATE_TTL_MS = 30 * 60 * 1000;
 export const MCP_OAUTH_RELAY_TTL_MS = 10 * 60 * 1000;
@@ -50,16 +48,9 @@ export interface McpOAuthRelayFlow {
   result: McpOAuthRelayResult | null;
 }
 
-export type OAuthStateKind = 'provider' | 'github-connection' | 'mcp-connector';
+export type OAuthStateKind = 'github-connection' | 'mcp-connector';
 
 export type OAuthStateEntry =
-  | {
-      kind: 'provider';
-      teamId: string;
-      presetId: string;
-      origin: string;
-      createdAt: number;
-    }
   | {
       kind: 'github-connection';
       teamId: string;
@@ -105,10 +96,6 @@ export class OAuthFlowError extends Error {
   }
 }
 
-function familyOf(presetId: string) {
-  return OAUTH_FAMILIES.find((f) => f.presetId === presetId);
-}
-
 function sweep(states: Map<string, OAuthStateEntry>): void {
   const now = Date.now();
   for (const [state, entry] of states) {
@@ -138,29 +125,6 @@ function issueAuthorize(
   url.searchParams.set('scope', target.scope);
   url.searchParams.set('state', state);
   return { authorizationUrl: url.toString() };
-}
-
-export function startOAuthAuthorize(
-  deps: OAuthDeps,
-  input: { teamId: string; presetId: string; origin: string },
-): { authorizationUrl: string } {
-  const family = familyOf(input.presetId);
-  if (!family) {
-    throw new OAuthFlowError('unknown-family', `oauth family ${input.presetId} not found`);
-  }
-  if (!deps.client) throw notConfigured();
-  return issueAuthorize(
-    deps,
-    deps.client,
-    {
-      kind: 'provider',
-      teamId: input.teamId,
-      presetId: input.presetId,
-      origin: input.origin,
-      createdAt: Date.now(),
-    },
-    family,
-  );
 }
 
 export function startGithubConnectionAuthorize(
@@ -244,7 +208,6 @@ async function exchangeToken(
 }
 
 export type OAuthCallbackOutcome =
-  | { kind: 'provider'; origin: string; presetId: string }
   | { kind: 'github-connection'; origin: string }
   | { kind: 'mcp-connector'; origin: string; connectorId: string };
 
@@ -310,37 +273,7 @@ export async function completeOAuthCallback(
     );
     return { kind: 'github-connection', origin: entry.origin };
   }
-  const family = familyOf(entry.presetId);
-  if (!family) {
-    throw new OAuthFlowError('exchange-failed', 'oauth family missing', entry.origin, entry.kind);
-  }
-  const { accessToken } = await exchangeToken(
-    deps,
-    deps.client,
-    family.tokenUrl,
-    entry,
-    input.code,
-  );
-  const keyDeps = { db: deps.db, box: deps.box };
-  const existing = openProviderKey(keyDeps, entry.teamId, family.presetId);
-  if (existing) {
-    updateProvider(keyDeps, entry.teamId, existing.row.id, { apiKey: accessToken });
-  } else {
-    createProvider(keyDeps, {
-      teamId: entry.teamId,
-      createdBy: input.createdBy,
-      body: {
-        providerId: family.presetId,
-        label: family.providerLabel,
-        baseUrl: family.providerBaseUrl,
-        api: family.providerApi,
-        authHeader: true,
-        models: [],
-        apiKey: accessToken,
-      },
-    });
-  }
-  return { kind: 'provider', origin: entry.origin, presetId: entry.presetId };
+  throw new OAuthFlowError('bad-state', 'unsupported oauth state kind');
 }
 
 function sweepRelayFlows(

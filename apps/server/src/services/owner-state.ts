@@ -9,7 +9,15 @@ import {
 } from '@cairn/shared';
 import { and, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefThread, coordinatorInput, dueEvent, message, todo } from '../db/schema.js';
+import {
+  build,
+  chiefThread,
+  coordinatorInput,
+  dueEvent,
+  message,
+  session,
+  todo,
+} from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { parseChiefTrigger } from './chief-store.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
@@ -69,10 +77,31 @@ function phaseWork(row: TodoRow): string {
   return `${row.latestBuildId ?? ''}:${row.phaseAt}`;
 }
 
+const SETTLED_FAILED_OAR_SESSION_STATUSES: ReadonlySet<string> = new Set([
+  'failed',
+  'interrupted',
+  'disposed',
+]);
+
 function failedOwnership(db: Db, row: TodoRow): Ownership | null {
   if (row.latestBuildId === null) return null;
+  const workerSession = db
+    .select({ status: session.status })
+    .from(session)
+    .where(and(eq(session.id, row.latestBuildId), eq(session.kind, 'worker')))
+    .get();
+  if (
+    workerSession !== undefined &&
+    !SETTLED_FAILED_OAR_SESSION_STATUSES.has(workerSession.status)
+  ) {
+    return null;
+  }
   const buildRow = db.select().from(build).where(eq(build.id, row.latestBuildId)).get();
-  if (buildRow === undefined || automaticRetryOwed(db, buildRow)) return null;
+  if (buildRow !== undefined) {
+    if (automaticRetryOwed(db, buildRow)) return null;
+  } else if (workerSession === undefined) {
+    return null;
+  }
   return { owner: 'coordinator', reason: 'failed', workKey: `failed:${phaseWork(row)}` };
 }
 

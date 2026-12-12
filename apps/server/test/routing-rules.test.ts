@@ -1,15 +1,9 @@
 import type { ClaudeCodeReport } from '@cairn/shared';
 import { AGENT_TOOL_DEFAULTS } from '@cairn/shared';
-import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import * as schema from '../src/db/schema.js';
 import {
-  antigravitySubscription,
-  devinSubscription,
   machine as machineTable,
   provider as providerTable,
   routingRule,
@@ -18,7 +12,6 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
 import { builtinModelIds } from '../src/services/provider-catalog.js';
@@ -47,30 +40,11 @@ import {
   seedRoute,
   type TestServer,
 } from './helpers.js';
-import { migrateUpTo } from './migrate-helpers.js';
 
 const servers: TestServer[] = [];
-const legacyDbs: Database.Database[] = [];
-let legacyImage: Buffer | null = null;
 afterAll(() => {
   for (const s of servers) s.dispose();
-  for (const db of legacyDbs) db.close();
 });
-
-// The routing readers under test still join step/step_usage, so build this file's DB
-// on the schema before the step-table retirement migration.
-function legacyDb() {
-  if (legacyImage === null) {
-    const dir = makeTestTempDir('cairn-routing-migrations-');
-    const sqlite = new Database(':memory:');
-    migrateUpTo(sqlite, dir, '0309_many_puff_adder');
-    legacyImage = sqlite.serialize();
-    sqlite.close();
-  }
-  const sqlite = new Database(legacyImage);
-  legacyDbs.push(sqlite);
-  return drizzle(sqlite, { schema });
-}
 
 interface World {
   s: TestServer;
@@ -79,7 +53,7 @@ interface World {
 }
 
 async function setupWorld(): Promise<World> {
-  const s = bootServer({ db: legacyDb(), claimHoldMs: 50 });
+  const s = bootServer({ claimHoldMs: 50 });
   servers.push(s);
   const key = await issueApiKey(s);
   const res = await s.app.request('/api/machine/enroll', {
@@ -438,7 +412,7 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
 
 describe('rules store provider ids, with a read-time default for Session', () => {
   function bare(): TestServer {
-    const s = bootServer({ db: legacyDb() });
+    const s = bootServer();
     servers.push(s);
     return s;
   }
@@ -563,9 +537,9 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     expect(session(s)).toMatchObject({ provider: 'vani', modelId: 'm1' });
   });
 
-  test('a Runner signed in to Claude Code without a stored subscription is no Session or Coordinator default', () => {
+  test('a Runner with Claude Code logged out is no Session or Coordinator default, while a signed-in Runner is', () => {
     const s = bare();
-    claudeRunner(s, true, { state: 'logged-in', method: 'claude.ai', provider: 'firstParty' });
+    claudeRunner(s, true, { state: 'not-logged-in' });
     const settings = () => listRoutingSettings(s.db, s.team.id, true);
     expect(settings().sessionDefault).toEqual({ reason: 'none', provider: null, modelId: null });
     expect(settings().coordinatorDefault).toEqual({
@@ -719,19 +693,14 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     expect(coordinatorDefault()).toBeUndefined();
   });
 
-  test('a Claude subscription with Claude Code installed is the Coordinator default when nothing else can run it', () => {
+  test('a signed-in Claude Code Runner is the Coordinator default when nothing else can run it', () => {
     const s = bare();
     const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id, true).coordinatorDefault;
-    const subscribe = (expiresAt: number | null = null) =>
-      createClaudeSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-        label: 'mine',
-        token: 'sk-ant-oat01-first-run',
-        ...(expiresAt === null ? {} : { expiresAt }),
-      });
     const none = { reason: 'none', provider: null, modelId: null };
-    subscribe();
     expect(coordinatorDefault()).toEqual(none);
     const machineId = claudeRunner(s);
+    expect(coordinatorDefault()).toEqual(none);
+    insertClaudeSubscription(s, { label: 'mine' });
     expect(coordinatorDefault()).toEqual({
       reason: 'claude-code',
       provider: 'claude-code',
@@ -755,69 +724,18 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     expect(coordinatorDefault()).toEqual(none);
   });
 
-  test('with several Runners the seeded Coordinator rule is pinned to the one that has Claude Code', async () => {
-    const s = bare();
-    piOnlyRunner(s);
-    const withClaude = claudeRunner(s);
-    await req(s.app, 'POST', `/api/teams/${s.team.id}/claude-subscriptions`, {
-      label: 'mine',
-      token: `sk-ant-oat01-pin-${'x'.repeat(60)}`,
-    });
-    const rule = listRoutingSettings(s.db, s.team.id, true).rules.find(
-      (r) => r.use === 'coordinator',
-    );
-    expect(rule).toMatchObject({ provider: 'claude-code', machineId: withClaude });
-  });
-
-  test('an expired subscription is no Coordinator default, and a provider key still comes first', () => {
+  test('an expired runner account is no Coordinator default, and a provider key still comes first', () => {
     const s = bare();
     const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id, true).coordinatorDefault;
     claudeRunner(s);
-    createClaudeSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
+    insertClaudeSubscription(s, {
       label: 'old',
-      token: 'sk-ant-oat01-expired',
       expiresAt: Date.now() - 1_000,
     });
     expect(coordinatorDefault()).toEqual({ reason: 'none', provider: null, modelId: null });
-    createClaudeSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-      label: 'live',
-      token: 'sk-ant-oat01-live',
-    });
+    insertClaudeSubscription(s, { label: 'live' });
     addProvider(s, 'vani', { models: ['m1'] });
     expect(coordinatorDefault()).toEqual({ reason: 'provider', provider: 'vani', modelId: 'm1' });
-  });
-
-  test('signing in a first Claude subscription saves only the Coordinator rule, tasks follow it, and another source is left alone', async () => {
-    const s = bare();
-    claudeRunner(s);
-    const subscribe = (label: string) =>
-      req(s.app, 'POST', `/api/teams/${s.team.id}/claude-subscriptions`, {
-        label,
-        token: `sk-ant-oat01-${label}-${'x'.repeat(60)}`,
-      });
-    expect((await subscribe('first')).status).toBe(201);
-    const rules = () =>
-      Object.fromEntries(
-        listRoutingSettings(s.db, s.team.id, true).rules.map((r) => [
-          r.use,
-          [r.provider, r.modelId],
-        ]),
-      );
-    expect(rules()).toEqual({ coordinator: ['claude-code', 'claude-sonnet-5-5'] });
-    expect(session(s)).toMatchObject({ provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
-    s.db.delete(routingRule).run();
-    expect((await subscribe('second')).status).toBe(201);
-    expect(rules()).toEqual({});
-
-    const other = bare();
-    claudeRunner(other);
-    addProvider(other, 'vani', { models: ['m1'] });
-    await req(other.app, 'POST', `/api/teams/${other.team.id}/claude-subscriptions`, {
-      label: 'mine',
-      token: `sk-ant-oat01-mine-${'x'.repeat(60)}`,
-    });
-    expect(listRoutingSettings(other.db, other.team.id, true).rules).toEqual([]);
-    expect(session(other)).toMatchObject({ provider: 'claude-code' });
   });
 
   test('memory ownership stays on the stored rule, not the read-time default', () => {
@@ -826,7 +744,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     expect(memoryOwnerOf(s.db, s.team.id, 'verify')).toBe(`${s.team.id}:verify`);
   });
 
-  test('an enabled Antigravity or Devin subscription is the Coordinator default when no API key or Claude subscription can run it', () => {
+  test('a signed-in Antigravity or Devin Runner is the Coordinator default when no API key or Claude Runner can run it', () => {
     const s = bare();
     const coordinatorDefault = () => listRoutingSettings(s.db, s.team.id, true).coordinatorDefault;
     const none = { reason: 'none', provider: null, modelId: null };
@@ -845,24 +763,10 @@ describe('rules store provider ids, with a read-time default for Session', () =>
               { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
             ],
           },
-          devin: { installed: true, authenticated: true },
+          devin: { installed: true },
         },
       }),
     );
-
-    s.db
-      .insert(antigravitySubscription)
-      .values({
-        id: 'agy-sub-1',
-        teamId: s.team.id,
-        label: 'Antigravity',
-        tokenCipher: null,
-        runnerId,
-        models: [],
-        enabledAt: Date.now(),
-        createdAt: Date.now(),
-      })
-      .run();
 
     expect(coordinatorDefault()).toEqual({
       reason: 'antigravity',
@@ -880,9 +784,20 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     }
 
     s.db
-      .update(antigravitySubscription)
-      .set({ models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }] })
-      .where(eq(antigravitySubscription.id, 'agy-sub-1'))
+      .update(machineTable)
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          antigravity: {
+            installed: true,
+            authenticated: true,
+            models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+          },
+          devin: { installed: true },
+        },
+      })
+      .where(eq(machineTable.id, runnerId))
       .run();
     expect(coordinatorDefault()).toEqual({
       reason: 'antigravity',
@@ -890,19 +805,32 @@ describe('rules store provider ids, with a read-time default for Session', () =>
       modelId: 'gemini-4-neon',
     });
 
-    s.db.delete(antigravitySubscription).where(eq(antigravitySubscription.id, 'agy-sub-1')).run();
     s.db
-      .insert(devinSubscription)
-      .values({
-        id: 'devin-sub-1',
-        teamId: s.team.id,
-        label: 'Devin',
-        tokenCipher: s.secretBox.seal('wsk-test-token'),
-        models: [{ id: 'swe-2-high', name: 'SWE-2 High' }],
-        enabledAt: Date.now(),
-        createdAt: Date.now(),
+      .update(machineTable)
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          devin: { installed: true },
+        },
       })
+      .where(eq(machineTable.id, runnerId))
       .run();
+    createProvider(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        createdBy: s.user.id,
+        body: {
+          providerId: 'devin',
+          label: 'Devin',
+          baseUrl: 'https://api.cognition.ai/v1',
+          api: 'openai-completions',
+          apiKey: 'cog-test-token',
+          models: [{ id: 'swe-2-high', name: 'SWE-2 High' }],
+        },
+      },
+    );
     expect(coordinatorDefault()).toEqual({
       reason: 'devin',
       provider: 'devin',

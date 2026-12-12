@@ -92,8 +92,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'delete retained local host data after confirmed move',
   },
   { method: 'GET', path: '/api/teams/{id}/providers', note: 'presets[] 38 项原样（r3 §2）' },
-  { method: 'POST', path: '/api/teams/{id}/devin-subscriptions/{cid}/test' },
-  { method: 'POST', path: '/api/teams/{id}/antigravity-subscriptions/{cid}/test' },
   { method: 'GET', path: '/api/teams/{id}/mcp-servers' },
   {
     method: 'GET',

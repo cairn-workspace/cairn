@@ -15,6 +15,7 @@ export const PAIR_FRAGMENT_ENVIRONMENT_KEY = 'env';
 export const PAIR_FRAGMENT_SIGNAL_KEY = 'signal';
 export const PAIR_FRAGMENT_SIGNAL_TOKEN_KEY = 'sig';
 export const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
+export const DEVICE_TOKEN_PATH = '/api/auth/device-token';
 export const BROWSER_AUTH_HEADER = 'x-cairn-browser-auth';
 export const BROWSER_SESSION_PATH = '/api/auth/session';
 export const LOCAL_PROOF_PATH = '/api/remote/local-proof';
@@ -62,6 +63,13 @@ export const ownerPasswordSetBodySchema = z
   .object({ password: z.string().min(OWNER_PASSWORD_MIN_CHARS).max(OWNER_PASSWORD_MAX_CHARS) })
   .strict();
 export type OwnerPasswordSetBody = z.infer<typeof ownerPasswordSetBodySchema>;
+
+export const mintDeviceTokenBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(DEVICE_NAME_MAX_CHARS).optional(),
+  })
+  .strict();
+export type MintDeviceTokenBody = z.infer<typeof mintDeviceTokenBodySchema>;
 
 export interface OwnerPasswordState {
   available: boolean;

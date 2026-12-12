@@ -302,7 +302,17 @@ describe('owner channel gate', () => {
       ['POST', `/api/teams/${team}/secrets`, { name: 'x', value: 'y' }],
       ['PUT', `/api/teams/${team}/top-models`, { models: [] }],
       ['PATCH', '/api/user/me', { displayName: 'forged' }],
-      ['POST', `/api/teams/${team}/devin-subscriptions`, { label: 'x', token: 'y' }],
+      [
+        'POST',
+        `/api/teams/${team}/providers`,
+        {
+          providerId: 'openai',
+          label: 'x',
+          baseUrl: 'https://api.openai.com/v1',
+          api: 'openai-completions',
+          models: [],
+        },
+      ],
       [
         'POST',
         '/api/uploads/grant',

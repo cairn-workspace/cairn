@@ -12,10 +12,12 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { latestGitReceipt } from '@cairn/shared';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   chiefMessage,
+  coordinatorInput,
+  oarSessionFollowup,
   project,
   session as sessionTable,
   todo,
@@ -339,6 +341,29 @@ export interface HiddenRun {
   output: string;
 }
 
+export function scorerCommandEnv(
+  scorerDir: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): Record<string, string | undefined> {
+  const corepackHome =
+    baseEnv.COREPACK_HOME?.trim() ||
+    (baseEnv.HOME ? join(baseEnv.HOME, '.cache', 'node', 'corepack') : undefined);
+  return {
+    PATH: baseEnv.PATH,
+    HOME: scorerDir,
+    TMPDIR: scorerDir,
+    ...(corepackHome !== undefined ? { COREPACK_HOME: corepackHome } : {}),
+    COREPACK_ENABLE_STRICT: '0',
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
+    COREPACK_ENABLE_NETWORK: '0',
+    pnpm_config_verify_deps_before_run: 'false',
+    LANG: 'C.UTF-8',
+    NO_COLOR: '1',
+    CAIRN_LOCAL_HEAVY: '1',
+    CAIRN_TEST_TEMP_ROOT: scorerDir,
+  };
+}
+
 async function runScorerCommand(
   repoRoot: string,
   c: CodeCase,
@@ -377,14 +402,7 @@ async function runScorerCommand(
     if (options.overlayFiles.length > 0) {
       overlayCommitFiles(repoRoot, options.overlayCommit, [...options.overlayFiles], scorerDir);
     }
-    const env: Record<string, string | undefined> = {
-      PATH: process.env.PATH,
-      HOME: scorerDir,
-      LANG: 'C.UTF-8',
-      NO_COLOR: '1',
-      CAIRN_LOCAL_HEAVY: '1',
-      CAIRN_TEST_TEMP_ROOT: scorerDir,
-    };
+    const env = scorerCommandEnv(scorerDir);
     const res = await runIsolatedCommand(options.command, {
       cwd: scorerDir,
       env,
@@ -620,6 +638,45 @@ const TERMINAL_OR_IDLE_WORKER = /^(completed|closed|done|succeeded|warm_idle|dis
 const SHIP_TIMEOUT_MS = 3 * 60_000;
 const sleep = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 
+export interface CodeTaskSettleTarget {
+  idle: () => Promise<void>;
+  workers: () => ReadonlyArray<{ id: string; status: string }>;
+  hasPendingCoordinatorInput: () => boolean;
+  hasInflightWorkerFollowup: () => boolean;
+}
+
+export async function settleCodeTaskWorkersAndCoordinator(
+  target: CodeTaskSettleTarget,
+  deadlineMs: number,
+  pollMs = 250,
+): Promise<void> {
+  let quiet = 0;
+  while (Date.now() < deadlineMs && quiet < 2) {
+    await target.idle();
+    const workers = target.workers();
+    if (
+      workers.length === 0 &&
+      !target.hasPendingCoordinatorInput() &&
+      !target.hasInflightWorkerFollowup()
+    ) {
+      return;
+    }
+    const unsettledWorker = workers.some((w) => !TERMINAL_OR_IDLE_WORKER.test(w.status));
+    if (
+      unsettledWorker ||
+      target.hasPendingCoordinatorInput() ||
+      target.hasInflightWorkerFollowup()
+    ) {
+      quiet = 0;
+      await sleep(pollMs);
+    } else {
+      quiet += 1;
+      if (quiet < 2) await sleep(pollMs);
+    }
+  }
+  await target.idle();
+}
+
 export async function runCodeTaskTrial(
   apiKey: string,
   c: CodeCase = caseOfDay(loadCases(), Date.now()),
@@ -663,15 +720,29 @@ export async function runCodeTaskTrial(
         .all();
 
     const deadline = startedAt + WALL_CAP_MS;
-    while (Date.now() < deadline) {
-      const workers = workersOf();
-      if (workers.length > 0 && workers.every((w) => TERMINAL_OR_IDLE_WORKER.test(w.status))) {
-        break;
-      }
-      if (workers.length === 0) break;
-      await sleep(1_000);
-    }
-    await withinMs('the Coordinator completion wake', stack.coordinator.idle(), 3 * 60_000);
+    await withinMs(
+      'the code-task worker and Coordinator settlement',
+      settleCodeTaskWorkersAndCoordinator(
+        {
+          idle: () => stack.coordinator.idle(),
+          workers: () => workersOf(),
+          hasPendingCoordinatorInput: () =>
+            stack.s.db
+              .select({ state: coordinatorInput.state })
+              .from(coordinatorInput)
+              .where(eq(coordinatorInput.state, 'pending'))
+              .get() !== undefined,
+          hasInflightWorkerFollowup: () =>
+            stack.s.db
+              .select({ id: oarSessionFollowup.id })
+              .from(oarSessionFollowup)
+              .where(inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']))
+              .get() !== undefined,
+        },
+        deadline,
+      ),
+      Math.max(30_000, deadline - Date.now()),
+    );
 
     const workers = workersOf();
     const primaryWorker = workers.at(-1) ?? null;

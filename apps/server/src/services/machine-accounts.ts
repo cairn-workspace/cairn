@@ -2,6 +2,7 @@ import {
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   accountVendorSchema,
+  type MachineAccountsCapabilities,
   type MachineCapabilities,
   parseStoredCapabilities,
   SYSTEM_ACCOUNT_ID,
@@ -13,7 +14,12 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { oarWorkerDispatchOf } from '../routes-oar-streams.js';
 import { noteManualAccountSelection } from './automatic-account-switch.js';
-import { buildOarWorkerEvent } from './oar-worker-dispatch.js';
+import {
+  buildOarWorkerEvent,
+  markShipEpochRestarted,
+  shipEpochRestartFor,
+} from './oar-worker-dispatch.js';
+import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
 
 export interface RunningVendorSession {
   readonly sessionId: string;
@@ -98,10 +104,27 @@ export function listRunningVendorSessions(
   }));
 }
 
+export async function getMachineAccountsSnapshot(
+  ctx: AppContext,
+  teamId: string,
+  machineId: string,
+): Promise<MachineAccountsCapabilities> {
+  if (isServerHostMachineId(machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.snapshot();
+  }
+  const row = requireActiveMachine(ctx, teamId, machineId);
+  return parseStoredCapabilities(row.capabilities)?.accounts ?? {};
+}
+
 export function setMachineVendorActiveAccount(
   ctx: AppContext,
   input: { teamId: string; machineId: string; vendor: AccountVendor; accountId: string },
 ): { ok: true; runningSessions: RunningVendorSession[] } {
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.setActive(input.teamId, input.vendor, input.accountId);
+  }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {
     type: 'machine.account.set_active',
@@ -162,6 +185,11 @@ export function moveMachineVendorSessions(
     sessionIds: readonly string[];
   },
 ): { ok: true; moved: string[]; skipped: string[] } {
+  if (isServerHostMachineId(input.machineId)) {
+    requireServerHostVendor(input.vendor);
+    void ctx.oarCoordinatorSupervisor?.disposeAll();
+    return { ok: true, moved: [], skipped: [...input.sessionIds] };
+  }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   if (!ctx.machineHub.isConnected(row.id)) {
     throw new HttpError(409, 'Runner is offline.');
@@ -214,15 +242,17 @@ export function moveMachineVendorSessions(
       .where(eq(todo.latestBuildId, s.id))
       .get();
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
+    const shipRestart = shipEpochRestartFor(dispatchDeps, s.id, s.runEpoch);
     const event = buildOarWorkerEvent(dispatchDeps, {
       sessionId: s.id,
       runtime: s.runtime,
-      prompt: 'Continue on the newly selected account.',
+      prompt: shipRestart?.prompt ?? 'Continue on the newly selected account.',
       runEpoch: nextEpoch,
-      clientMessageId: newRecordId(),
+      clientMessageId: shipRestart?.clientMessageId ?? newRecordId(),
       projectId,
       ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
       ...(activeAccountId !== undefined ? { accountId: activeAccountId } : {}),
+      ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
     });
     if (priorMeta?.prompt !== undefined) {
       const latestMeta = dispatchDeps.store.readSessionMetadata(s.id) ?? {};
@@ -233,19 +263,26 @@ export function moveMachineVendorSessions(
       });
     }
     if (!ctx.machineHub.sendToMachine(row.id, event)) {
+      if (priorMeta !== null) dispatchDeps.store.writeSessionMetadata(s.id, priorMeta);
       skipped.push(sessionId);
       continue;
     }
-    ctx.db
-      .update(session)
-      .set({
-        status: 'opening',
-        runEpoch: nextEpoch,
-        closedAt: null,
-        updatedAt: nowMs(),
-      })
-      .where(eq(session.id, s.id))
-      .run();
+    ctx.db.transaction(
+      () => {
+        ctx.db
+          .update(session)
+          .set({
+            status: 'opening',
+            runEpoch: nextEpoch,
+            closedAt: null,
+            updatedAt: nowMs(),
+          })
+          .where(eq(session.id, s.id))
+          .run();
+        if (shipRestart !== undefined) markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
+      },
+      { behavior: 'immediate' },
+    );
     moved.push(sessionId);
   }
 
@@ -263,6 +300,13 @@ export function patchMachineVendorAccount(
     paused?: boolean;
   },
 ): { ok: true } {
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.patchAccount(input.teamId, input.vendor, input.accountId, {
+      ...(input.label !== undefined ? { label: input.label } : {}),
+      ...(input.paused !== undefined ? { paused: input.paused } : {}),
+    });
+  }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {
     type: 'machine.account.patch',
@@ -307,6 +351,10 @@ export function reorderMachineVendorAccounts(
     accountIds: readonly string[];
   },
 ): { ok: true } {
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.setOrder(input.teamId, input.vendor, input.accountIds);
+  }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {
     type: 'machine.account.order',
@@ -348,6 +396,10 @@ export function deleteMachineVendorAccount(
 ): { ok: true } {
   if (input.accountId === SYSTEM_ACCOUNT_ID) {
     throw new HttpError(400, 'Cannot delete the system default account.');
+  }
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.deleteAccount(input.teamId, input.vendor, input.accountId);
   }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {

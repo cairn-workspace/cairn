@@ -65,6 +65,7 @@ import type { OarStreamStore } from './oar-stream-store.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from './oar-worker-dispatch.js';
 import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
 import { turnForcesOutboundApproval } from './report-turn.js';
+import { activeServerPiProviders } from './server-host-accounts.js';
 import { scanLocalSkills } from './skills.js';
 
 export type CoordinatorTurnKind =
@@ -463,6 +464,10 @@ export class OarCoordinatorSupervisor {
         : '',
       coordinatorToolNames(this.deps.db, input.teamId)
         .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
+        .sort()
+        .join(','),
+      activeServerPiProviders(this.deps.db)
+        .map((s) => `${s.providerId}:${s.credentialFingerprint}`)
         .sort()
         .join(','),
     ].join('##');

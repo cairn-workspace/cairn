@@ -10,6 +10,7 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import { isServerHostMachineId, type ServerAccountsManager } from './server-host-accounts.js';
 
 const SESSION_TTL_MS = 300_000;
 const TERMINAL_RETENTION_MS = 300_000;
@@ -115,7 +116,12 @@ function claimStartRateWindow(book: HubLoginBook, key: string, now: number): voi
 }
 
 export function startMachineAccountLogin(
-  deps: { db: Pick<Db, 'select'>; machineHub: MachineWakeHub; hub?: TeamStreamHub },
+  deps: {
+    db: Pick<Db, 'select'>;
+    machineHub: MachineWakeHub;
+    hub?: TeamStreamHub;
+    serverAccounts?: ServerAccountsManager;
+  },
   params: {
     teamId: string;
     machineId: string;
@@ -125,6 +131,16 @@ export function startMachineAccountLogin(
     sessionTtlMs?: number;
   },
 ): { loginId: string } {
+  if (isServerHostMachineId(params.machineId)) {
+    if (deps.serverAccounts === undefined) throw notFound('Server accounts manager');
+    return deps.serverAccounts.startLogin({
+      teamId: params.teamId,
+      vendor: params.vendor,
+      ...(params.label !== undefined ? { label: params.label } : {}),
+      ...(params.accountId !== undefined ? { accountId: params.accountId } : {}),
+      ...(params.sessionTtlMs !== undefined ? { sessionTtlMs: params.sessionTtlMs } : {}),
+    });
+  }
   const runner = requireTeamRunner(deps.db, params.teamId, params.machineId);
   if (!runner.online || !deps.machineHub.isConnected(params.machineId)) {
     throw new HttpError(409, 'Runner is offline.');
@@ -174,9 +190,20 @@ export function startMachineAccountLogin(
 }
 
 export function getMachineAccountLogin(
-  deps: { db: Pick<Db, 'select'>; machineHub: MachineWakeHub },
+  deps: {
+    db: Pick<Db, 'select'>;
+    machineHub: MachineWakeHub;
+    serverAccounts?: ServerAccountsManager;
+  },
   params: { teamId: string; machineId: string; loginId: string },
 ): AccountLoginPayload {
+  if (isServerHostMachineId(params.machineId)) {
+    if (deps.serverAccounts === undefined) throw notFound('Server accounts manager');
+    return deps.serverAccounts.getLogin({
+      teamId: params.teamId,
+      loginId: params.loginId,
+    });
+  }
   requireTeamRunner(deps.db, params.teamId, params.machineId);
   const book = bookOf(deps.machineHub);
   const session = book.sessionsById.get(params.loginId);
@@ -191,9 +218,21 @@ export function getMachineAccountLogin(
 }
 
 export function submitMachineAccountLoginCode(
-  deps: { db: Pick<Db, 'select'>; machineHub: MachineWakeHub },
+  deps: {
+    db: Pick<Db, 'select'>;
+    machineHub: MachineWakeHub;
+    serverAccounts?: ServerAccountsManager;
+  },
   params: { teamId: string; machineId: string; loginId: string; code: string },
 ): { ok: true; loginId: string } {
+  if (isServerHostMachineId(params.machineId)) {
+    if (deps.serverAccounts === undefined) throw notFound('Server accounts manager');
+    return deps.serverAccounts.submitLoginCode({
+      teamId: params.teamId,
+      loginId: params.loginId,
+      code: params.code,
+    });
+  }
   requireTeamRunner(deps.db, params.teamId, params.machineId);
   const book = bookOf(deps.machineHub);
   const session = book.sessionsById.get(params.loginId);
@@ -214,9 +253,21 @@ export function submitMachineAccountLoginCode(
 }
 
 export function cancelMachineAccountLogin(
-  deps: { db: Pick<Db, 'select'>; machineHub: MachineWakeHub; hub?: TeamStreamHub },
+  deps: {
+    db: Pick<Db, 'select'>;
+    machineHub: MachineWakeHub;
+    hub?: TeamStreamHub;
+    serverAccounts?: ServerAccountsManager;
+  },
   params: { teamId: string; machineId: string; loginId: string },
 ): { ok: true; loginId: string; state: AccountLoginPayload['state'] } {
+  if (isServerHostMachineId(params.machineId)) {
+    if (deps.serverAccounts === undefined) throw notFound('Server accounts manager');
+    return deps.serverAccounts.cancelLogin({
+      teamId: params.teamId,
+      loginId: params.loginId,
+    });
+  }
   requireTeamRunner(deps.db, params.teamId, params.machineId);
   const book = bookOf(deps.machineHub, deps.hub);
   const session = book.sessionsById.get(params.loginId);

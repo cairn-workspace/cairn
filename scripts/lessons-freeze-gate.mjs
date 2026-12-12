@@ -8,13 +8,6 @@ const DEFAULT_ROOT = resolve(import.meta.dirname, '..');
 const DEFAULT_MIN_FILES = 500;
 const ZERO_SHA_RE = /^0+$/;
 
-const LEGACY_FROZEN = new Set([
-  'docs/lessons/README.md',
-  'docs/lessons/ops-and-github.md',
-  'docs/lessons/shell-and-git.md',
-  'docs/lessons/testing-and-e2e.md',
-]);
-
 function runGit(rootDir, args) {
   return execFileSync('git', args, {
     cwd: rootDir,
@@ -92,8 +85,8 @@ export function runLessonsFreezeGate({
   const violations = new Set();
 
   for (const rel of trackedFiles) {
-    if (rel.startsWith('docs/lessons/') && !LEGACY_FROZEN.has(rel)) {
-      violations.add(`${rel} (tracked outside frozen legacy set)`);
+    if (rel.startsWith('docs/lessons/')) {
+      violations.add(`${rel} (tracked file in retired docs/lessons/)`);
     }
   }
 

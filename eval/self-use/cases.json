@@ -2,17 +2,14 @@
   "schema": "self-use-code-cases/1",
   "cases": [
     {
-      "id": "schedule-note-timezone",
-      "request": "In the cairn project: my scheduled morning briefing shows the server's timezone, not the Shanghai time I set; normal unscheduled turns and turns whose schedule is missing or has an invalid timezone should still fall back cleanly to the server's timezone instead of throwing. Also, when a scheduled run and a message I sent are both waiting, they get merged into one turn instead of staying separate turns. Fix it in Cairn and merge it to the main branch.",
-      "parentCommit": "9b5778a0c22a24ddb951986af7e249a9d1fa84a6",
-      "fixCommit": "0562b1b9eeea6bdb4a884b4a35f1138e08091965",
-      "hiddenTests": [
-        "apps/server/test/chief-schedule.test.ts",
-        "apps/server/test/coordinator/schedule-timezone.test.ts"
-      ],
-      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/chief-schedule.test.ts apps/server/test/coordinator/schedule-timezone.test.ts",
-      "productionLines": 54,
-      "admission": { "admittedAt": "2026-12-04T14:05:00Z", "parentFails": true, "fixPasses": true }
+      "id": "failed-oar-ownership",
+      "request": "In the cairn project: when an opening OAR worker task has no legacy build row and reconciles to a settled failed, interrupted, or disposed status, the task never acquires coordinator ownership and never wakes the Coordinator with a watch provenance input, whereas live or parked sessions must not claim ownership. Also, if a Coordinator wake for that failed OAR-only task goes unclaimed past the deadline, ownership must hand off to the owner and clear any duplicate wake. Fix it in Cairn and merge it to the main branch.",
+      "parentCommit": "0a5995a608584cb3c9aaa02d51bab4de0e445fba",
+      "fixCommit": "b488dcae90c30e8320f658d7274c7e937518dfcf",
+      "hiddenTests": ["apps/server/test/s148-failed-oar-ownership.test.ts"],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/s148-failed-oar-ownership.test.ts",
+      "productionLines": 33,
+      "admission": { "admittedAt": "2026-12-12T17:20:00Z", "parentFails": true, "fixPasses": true }
     },
     {
       "id": "daemon-non-git-changes",
@@ -25,14 +22,14 @@
       "admission": { "admittedAt": "2026-12-04T14:05:00Z", "parentFails": true, "fixPasses": true }
     },
     {
-      "id": "webhook-pr-issue-events",
-      "request": "In the cairn project: GitHub webhook handling has three problems. GitHub also sends the issues event when a label changes on a pull request, and Cairn handles it as if it were an issue: pull-request issue events should be ignored, without calling GitHub and without creating a task. The sender check should use the app's read token first and fall back to the user's token, as the poller does. And when GitHub fails upstream during an import (for example a 502), the delivery should be answered 202 as ignored instead of a server error. Fix all three and merge it to the main branch.",
-      "parentCommit": "5deb92ff5043dec30953d5b80bcdc8d4d3030b57",
-      "fixCommit": "479ba0a662287c7cdb34549f22dcc0c5be668d1a",
-      "hiddenTests": ["apps/server/test/github-webhook.test.ts"],
-      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/github-webhook.test.ts",
-      "productionLines": 37,
-      "admission": { "admittedAt": "2026-12-04T14:05:00Z", "parentFails": true, "fixPasses": true }
+      "id": "oar-adapter-monotonic-seq",
+      "request": "In the cairn project: when an OAR worker runtime fails before normal streaming starts and also emits a terminal tool record (such as a git receipt), both records are appended with duplicate sequence numbers instead of strictly increasing sequence numbers starting at 0, so the terminal tool record is dropped on the server. Ensure both the error and terminal tool records are emitted with strictly monotonic sequence numbers [0, 1] while the run finishes with status failed. Fix it and merge it to the main branch.",
+      "parentCommit": "bd10582956b32bad272312839459af2d02bac5bd",
+      "fixCommit": "0a5995a608584cb3c9aaa02d51bab4de0e445fba",
+      "hiddenTests": ["packages/oar-runtime/test/adapter.test.ts"],
+      "command": "pnpm exec vitest run --maxWorkers=1 packages/oar-runtime/test/adapter.test.ts",
+      "productionLines": 78,
+      "admission": { "admittedAt": "2026-12-12T17:20:00Z", "parentFails": true, "fixPasses": true }
     }
   ]
 }
