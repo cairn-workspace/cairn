@@ -585,7 +585,7 @@ export function ProvidersSection() {
             models: record.models.map((model) => ({ id: model.id, name: model.name })),
           }),
         ...(needsOAuthSignIn ? { onSignInAgain: () => setAddView('picker') } : {}),
-        remove: () => undefined,
+        remove: () => Promise.resolve(undefined),
       };
     }
     return {

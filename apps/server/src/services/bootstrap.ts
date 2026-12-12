@@ -1,4 +1,5 @@
 import {
+  type MachineRecord,
   type MachineRunningThread,
   machineStrain,
   prPanelListSchema,
@@ -119,7 +120,7 @@ export function listTeamMachines(ctx: AppContext, teamId: string) {
       ...record,
       starting: !r.online && ctx.machineHub.isStarting(r.id, now),
       running: running.get(r.id) ?? [],
-      queued: [],
+      queued: [] as NonNullable<MachineRecord['queued']>,
       strain: machineStrain(record.capabilities?.hardware),
     };
   });

@@ -264,6 +264,7 @@ export const GALLERY_PROJECT: ProjectRecord = {
   repoKind: 'github',
   githubRepo: 'xiechimon/cairn',
   baseBranch: 'release',
+  landingMode: 'branch',
 };
 
 export const FS_ROOT = '/Users/you/code';

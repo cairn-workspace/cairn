@@ -9,7 +9,6 @@ import {
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
-import type { OarStreamRecordPart } from '../../apps/daemon/src/runtime/oar/stream-mapper.js';
 import type {
   OarRuntimeClient,
   OarRuntimeSession,
@@ -35,20 +34,19 @@ import type {
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import { startOarWorkerMachineStream } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import type { AppContext } from '../../apps/server/src/context.js';
-
 import {
   chiefMessage,
   notification,
   session as sessionTable,
 } from '../../apps/server/src/db/schema.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes-oar-streams.js';
-
 import { askQuestionContentOf } from '../../apps/server/src/services/chief-question-store.js';
 import {
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../../apps/server/src/services/oar-worker-dispatch.js';
+import type { OarStreamRecordPart } from '../../packages/oar-runtime/src/stream-mapper.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 

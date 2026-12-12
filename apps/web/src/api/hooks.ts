@@ -429,7 +429,7 @@ export function useComputers(
 const serverBackupQuery = () => ({
   queryKey: ['server-backup'] as const,
   queryFn: async (): Promise<BackupHealth | null> =>
-    backupHealthSchema.safeParse(await unwrapRpc(rpcClient.api.server.backup.$get())).data ?? null,
+    backupHealthSchema.safeParse(await api.get<unknown>('/api/server/backup')).data ?? null,
   staleTime: STREAM_KEPT_FRESH_MS,
   refetchInterval: BACKUP_HEALTH_POLL_MS,
 });
@@ -457,7 +457,7 @@ export function useBackupMutations() {
   return {
     runNow: useMutation({
       meta: { action: '立即备份' },
-      mutationFn: () => unwrapRpc(rpcClient.api.server.backup.run.$post()),
+      mutationFn: () => api.post<{ health: BackupHealth }>('/api/server/backup/run'),
       onSuccess: (data) => {
         qc.setQueryData(['server-backup'], data.health);
       },
@@ -466,7 +466,9 @@ export function useBackupMutations() {
     restore: useMutation({
       meta: { action: '恢复备份' },
       mutationFn: (snapshotId: string) =>
-        unwrapRpc(rpcClient.api.server.backup[':id'].restore.$post({ param: { id: snapshotId } })),
+        api.post<{ restarting?: boolean }>(
+          `/api/server/backup/${encodeURIComponent(snapshotId)}/restore`,
+        ),
       onSettled: invalidate,
     }),
     importArchive: useMutation({
