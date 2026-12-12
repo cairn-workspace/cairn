@@ -487,8 +487,10 @@ test.describe('in the Mac desktop window', () => {
     userAgent:
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/136.0.0.0 Safari/537.36 CairnDesktop/mac',
   });
+  // The traffic lights end at x 72 and their band at y 40 (app.css, --titlebar-inset-left and --titlebar-inset-top).
+  const BAND = 40;
 
-  test('the file name starts after the traffic lights', async ({ page }) => {
+  test('the file name starts after the traffic lights and the image below them', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 820 });
     await world(page, [sent('m9', '![wallpaper.png](attachment:team-files/att-shot.png)\nlook')], {
       '/api/attachments/att-shot': svg,
@@ -498,7 +500,25 @@ test.describe('in the Mac desktop window', () => {
     await tile(page, 'wallpaper.png').click();
     const name = lightbox(page).getByTestId('media-lightbox-name');
     await expect(name).toHaveText('wallpaper.png');
-    // The traffic lights end at x 72 (app.css, --titlebar-inset-left).
     expect((await name.boundingBox())?.x ?? 0).toBeGreaterThanOrEqual(80);
+    const image = lightbox(page).getByTestId('media-lightbox-image');
+    await expect.poll(() => naturalWidth(image)).toBe(1600);
+    expect((await image.boundingBox())?.y ?? 0).toBeGreaterThanOrEqual(BAND);
+  });
+
+  test('a video plays below the traffic lights, so its own controls stay clear of them', async ({ page }) => {
+    // Short enough that the clip fills the height, as a 3:2 clip does in an 820-tall window.
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto('about:blank');
+    const clip = await recordClip(page);
+    await world(page, [sent('m9', '![clip.webm](attachment:team-files/att-clip.webm)\nwatch')], {
+      '/api/attachments/att-clip': { status: 200, contentType: 'video/webm', body: clip },
+    });
+    await page.goto('/app');
+    await tile(page, 'clip.webm').click();
+    const video = lightbox(page).getByTestId('media-lightbox-video');
+    await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(1);
+    await expect.poll(async () => (await videoFrame(video)).frame.width).toBeGreaterThan(600);
+    expect((await videoFrame(video)).frame.y).toBeGreaterThanOrEqual(BAND);
   });
 });

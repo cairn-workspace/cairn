@@ -27,9 +27,11 @@ const DRAG_SLOP = 4;
 /** How long the controls wait for a still pointer before they step aside. */
 const CONTROLS_IDLE_MS = 2500;
 const NO_DRAG = '[-webkit-user-drag:none] select-none';
-// The whole window is the stage; the medium keeps an 8px edge, or the device's safe area where that is larger.
+// The whole window is the stage; the medium keeps an 8px edge, or the device's safe area where that is larger. In the
+// Mac desktop window it starts below the traffic lights' band (--titlebar-safe-top), so a video's own controls stay
+// clear of them.
 const STAGE =
-  'absolute inset-0 flex p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))]';
+  'absolute inset-0 flex p-2 pt-[max(0.5rem,var(--titlebar-safe-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))]';
 // A name or the tools float on a patch of the scrim: invisible on the scrim, a dark plate where they cross the medium.
 const PLATE = 'pointer-events-auto rounded-(--radius-control) bg-(--lightbox-scrim)';
 
