@@ -9,7 +9,6 @@ import {
   filterAgentTools,
   isDeprecatedPresetModel,
   isInternalAntigravityModelId,
-  isRegisteredMachine,
   isSessionStepKind,
   type PatchRoutingRuleBody,
   type PatchWorkPolicyBody,
@@ -42,7 +41,6 @@ import {
   project,
   provider,
   routingRule,
-  team,
   todo,
   workPolicy,
 } from '../db/schema.js';
@@ -55,7 +53,6 @@ import {
   antigravityUsable,
   claudeCodeUsable,
   devinUsable,
-  machineRuntimeAvailable,
   runnerVendorSignedIn,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
@@ -308,6 +305,7 @@ export function defaultCoordinatorChoice(
     .orderBy(asc(provider.createdAt), asc(provider.id))
     .all();
   for (const row of rows) {
+    if (stepRuntimeFor(row.providerId) !== 'pi') continue;
     if (row.keyed !== 1 && !keylessEndpoint(row.providerId)) continue;
     const model = row.models.find(
       (m) =>

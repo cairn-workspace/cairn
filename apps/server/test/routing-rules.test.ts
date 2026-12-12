@@ -1,12 +1,8 @@
 import type { ClaudeCodeReport } from '@cairn/shared';
 import { AGENT_TOOL_DEFAULTS } from '@cairn/shared';
-import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import * as schema from '../src/db/schema.js';
 import {
   machine as machineTable,
   provider as providerTable,
@@ -44,30 +40,11 @@ import {
   seedRoute,
   type TestServer,
 } from './helpers.js';
-import { migrateUpTo } from './migrate-helpers.js';
 
 const servers: TestServer[] = [];
-const legacyDbs: Database.Database[] = [];
-let legacyImage: Buffer | null = null;
 afterAll(() => {
   for (const s of servers) s.dispose();
-  for (const db of legacyDbs) db.close();
 });
-
-// The routing readers under test still join step/step_usage, so build this file's DB
-// on the schema before the step-table retirement migration.
-function legacyDb() {
-  if (legacyImage === null) {
-    const dir = makeTestTempDir('cairn-routing-migrations-');
-    const sqlite = new Database(':memory:');
-    migrateUpTo(sqlite, dir, '0309_many_puff_adder');
-    legacyImage = sqlite.serialize();
-    sqlite.close();
-  }
-  const sqlite = new Database(legacyImage);
-  legacyDbs.push(sqlite);
-  return drizzle(sqlite, { schema });
-}
 
 interface World {
   s: TestServer;
@@ -76,7 +53,7 @@ interface World {
 }
 
 async function setupWorld(): Promise<World> {
-  const s = bootServer({ db: legacyDb(), claimHoldMs: 50 });
+  const s = bootServer({ claimHoldMs: 50 });
   servers.push(s);
   const key = await issueApiKey(s);
   const res = await s.app.request('/api/machine/enroll', {
@@ -435,7 +412,7 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
 
 describe('rules store provider ids, with a read-time default for Session', () => {
   function bare(): TestServer {
-    const s = bootServer({ db: legacyDb() });
+    const s = bootServer();
     servers.push(s);
     return s;
   }

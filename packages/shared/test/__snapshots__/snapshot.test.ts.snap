@@ -3848,44 +3848,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
-        "requestId": {
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-          "type": "string",
-        },
-        "type": {
-          "const": "provider.model-test",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-        "requestId",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "requestId": {
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-          "type": "string",
-        },
-        "type": {
-          "const": "antigravity.usage",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-        "requestId",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
         "path": {
           "maxLength": 1024,
           "minLength": 1,
@@ -3997,26 +3959,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "tool",
         "args",
         "scopeKey",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "checkId": {
-          "maxLength": 64,
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9_-]+$",
-          "type": "string",
-        },
-        "type": {
-          "const": "antigravity.verify",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-        "checkId",
       ],
       "type": "object",
     },

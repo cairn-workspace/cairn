@@ -1079,6 +1079,24 @@ describe('foreground OAR machine presence heartbeat', () => {
       onDesktopStartDriver: () => {
         handled.push('machine.desktop.start_driver');
       },
+      onPtyOpen: () => {
+        handled.push('machine.pty.open');
+      },
+      onPtyClose: () => {
+        handled.push('machine.pty.close');
+      },
+      onAccountSetActive: () => {
+        handled.push('machine.account.set_active');
+      },
+      onAccountPatch: () => {
+        handled.push('machine.account.patch');
+      },
+      onAccountOrder: () => {
+        handled.push('machine.account.order');
+      },
+      onAccountDelete: () => {
+        handled.push('machine.account.delete');
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {
@@ -1164,6 +1182,40 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       'machine.desktop.start_driver': {
         type: 'machine.desktop.start_driver',
+      },
+      'machine.pty.open': {
+        type: 'machine.pty.open',
+        channel: {
+          id: 'a'.repeat(64),
+          machineId: 'm1',
+          sessionKey: 'sess-1',
+          cols: 80,
+          rows: 24,
+          warmIdleMs: 1000,
+          expiresAt: 9_000_000_000_000,
+        },
+      },
+      'machine.pty.close': { type: 'machine.pty.close', sessionKey: 'sess-1' },
+      'machine.account.set_active': {
+        type: 'machine.account.set_active',
+        vendor: 'claude',
+        accountId: 'acc-1',
+      },
+      'machine.account.patch': {
+        type: 'machine.account.patch',
+        vendor: 'claude',
+        accountId: 'acc-1',
+        paused: true,
+      },
+      'machine.account.order': {
+        type: 'machine.account.order',
+        vendor: 'claude',
+        accountIds: ['acc-1'],
+      },
+      'machine.account.delete': {
+        type: 'machine.account.delete',
+        vendor: 'claude',
+        accountId: 'acc-1',
       },
     };
 

@@ -192,13 +192,6 @@ function resealAndStripExportDb(
       for (const col of present) {
         const val = row[col];
         if (typeof val !== 'string' || !val) continue;
-        // For antigravity_subscription: only move key-mode (no runnerId). host-mode stays local.
-        if (spec.table === 'antigravity_subscription' && col === 'tokenCipher') {
-          const r = sqlite
-            .prepare(`SELECT runnerId FROM antigravity_subscription WHERE id=?`)
-            .get(rowId) as { runnerId?: string | null } | undefined;
-          if (r?.runnerId) continue; // local runner-bound, skip
-        }
         const plain = sourceBox.open(val);
         let tableCreds = creds[spec.table];
         if (!tableCreds) {
@@ -217,23 +210,6 @@ function resealAndStripExportDb(
       }
     }
   }
-
-  // Strip local-runner-bound subscription rows (stay on this computer's runner)
-  if (hasTable(sqlite, 'claude_subscription')) {
-    sqlite.exec('DELETE FROM claude_subscription');
-  }
-  if (hasTable(sqlite, 'devin_subscription')) {
-    sqlite.exec('DELETE FROM devin_subscription');
-  }
-  if (hasTable(sqlite, 'antigravity_subscription')) {
-    // keep key-mode rows (runnerId IS NULL) - they were resealed; drop host-mode rows
-    sqlite.exec(
-      'DELETE FROM antigravity_subscription WHERE runnerId IS NOT NULL OR tokenCipher IS NULL AND runnerId IS NOT NULL',
-    );
-    // more explicitly drop runner-bound ones
-    sqlite.exec('DELETE FROM antigravity_subscription WHERE runnerId IS NOT NULL');
-  }
-  // Also remove codex/xai? not specified; keep unless runner-local. codex_subscription/xai not in schema shown.
 
   // Strip machine identity/tokens to avoid collision; target will mint fresh enrollment.
   if (hasTable(sqlite, 'machine')) {

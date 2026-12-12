@@ -48,7 +48,6 @@ import {
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
 import { activeTeamGithubRepos } from './services/git.js';
 import { receiveMachineAccountLoginEvent } from './services/machine-account-login.js';
-import { openProviderKey } from './services/providers.js';
 import {
   findMachineByBearer,
   isDevicePublicKey,
@@ -82,6 +81,7 @@ import {
   resendUnconfirmedOarWorkerInputsForMachine,
   resumeParkedOarWorkersForMachine,
 } from './services/oar-worker-dispatch.js';
+import { openProviderKey } from './services/providers.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import { localeOfTeam } from './services/user-locale.js';

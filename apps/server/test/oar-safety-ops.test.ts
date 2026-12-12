@@ -2,15 +2,7 @@ import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  apiKey,
-  build,
-  buildFeedback,
-  machine,
-  project,
-  session,
-  todo,
-} from '../src/db/schema.js';
+import { apiKey, build, buildFeedback, machine, project, session, todo } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { sweepStepSessions } from '../src/services/attachment-gc.js';

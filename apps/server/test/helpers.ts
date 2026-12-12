@@ -630,11 +630,7 @@ export function insertClaudeSubscription(
 ): string {
   const signedIn =
     opts.expiresAt === undefined || opts.expiresAt === null || opts.expiresAt > nowMs();
-  const rows = s.db
-    .select()
-    .from(machineTable)
-    .where(eq(machineTable.teamId, s.team.id))
-    .all();
+  const rows = s.db.select().from(machineTable).where(eq(machineTable.teamId, s.team.id)).all();
   const accountId = `acct-${randomUUID().slice(0, 8)}`;
   if (rows.length === 0) {
     const id = `machine-claude-${randomUUID().slice(0, 8)}`;

@@ -1,8 +1,4 @@
-import type {
-  SecretBox,
-  SubscriptionQuota,
-  SubscriptionQuotaBalance,
-} from '@cairn/shared';
+import type { SecretBox, SubscriptionQuota, SubscriptionQuotaBalance } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';

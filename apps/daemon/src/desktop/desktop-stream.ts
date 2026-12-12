@@ -37,6 +37,7 @@ import { ensurePrivateDir } from '../private-fs.js';
 function toolInstallRoot(cairnHome: string, name: string): string {
   return join(cairnHome, 'tools', name);
 }
+
 import { CuaDriverMcpClient } from './cua-driver-mcp.js';
 import {
   createLinuxDesktopController,

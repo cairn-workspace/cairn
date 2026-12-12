@@ -61,9 +61,7 @@ describe('s126: delete server-side subscription tables, routes, and credential l
       sqlite
         .prepare('INSERT INTO team (id, name, createdAt) VALUES (?, ?, ?)')
         .run('team-1', 'Team One', 1);
-      sqlite
-        .prepare('INSERT INTO user (id, displayName) VALUES (?, ?)')
-        .run('user-1', 'Owner');
+      sqlite.prepare('INSERT INTO user (id, displayName) VALUES (?, ?)').run('user-1', 'Owner');
       sqlite
         .prepare(
           'INSERT INTO claude_subscription (id, teamId, label, tokenCipher, createdAt) VALUES (?, ?, ?, ?, ?)',
@@ -153,7 +151,9 @@ describe('s126: delete server-side subscription tables, routes, and credential l
     const sqlite = (s.db as unknown as { $client: Database.Database }).$client;
     const hasLegacyClaudeTable = Boolean(
       sqlite
-        .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'claude_subscription'")
+        .prepare(
+          "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'claude_subscription'",
+        )
         .get(),
     );
     if (hasLegacyClaudeTable) {

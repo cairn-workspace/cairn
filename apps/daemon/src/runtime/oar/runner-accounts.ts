@@ -78,6 +78,7 @@ interface PersistedAccountsFile {
 export interface RunnerAccountsManagerOptions {
   readonly home: string;
   readonly runtimes?: Partial<Record<RunnerAccountVendor, RunnerAccountRuntime>>;
+  readonly disableHostProbes?: boolean;
   readonly probeTimeoutMs?: number;
   readonly now?: () => number;
   readonly onChange?: () => void;
@@ -475,6 +476,7 @@ export class RunnerAccountsManager {
   private readonly home: string;
   private readonly statePath: string;
   private readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
+  private readonly disableHostProbes: boolean;
   private readonly probeTimeoutMs: number;
   private readonly now: () => number;
   private readonly onChange?: () => void;
@@ -484,6 +486,7 @@ export class RunnerAccountsManager {
   constructor(options: RunnerAccountsManagerOptions) {
     this.home = options.home;
     this.statePath = join(options.home, 'accounts', 'state.json');
+    this.disableHostProbes = options.disableHostProbes === true;
     this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
     this.now = options.now ?? (() => Date.now());
     this.onChange = options.onChange;
@@ -747,8 +750,12 @@ export class RunnerAccountsManager {
         ? { ...stripClaudeAuthEnv(process.env), ...extraEnv }
         : { ...(process.env as Record<string, string>), ...extraEnv };
 
-    let inst = installation;
-    if (inst === undefined && typeof runtime.installation === 'function') {
+    let inst = this.disableHostProbes ? null : installation;
+    if (
+      !this.disableHostProbes &&
+      inst === undefined &&
+      typeof runtime.installation === 'function'
+    ) {
       inst = await withTimeout(
         (runtime.installation as unknown as () => Promise<unknown>)(),
         this.probeTimeoutMs,

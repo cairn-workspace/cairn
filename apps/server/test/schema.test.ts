@@ -46,7 +46,9 @@ const SCHEMA_TABLES = [
   'runner_bootstrap_job',
   'automation_run',
   'memory_fts_meta',
+  'oar_session_followup',
   'provider_credential_state',
+  'secret_audit',
   'session',
   'stream_checkpoint',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
@@ -159,9 +161,9 @@ describe('the schema and migration journal (the 01 §6 list)', () => {
           .select()
           .from(schema.provider)
           .all()
-          .find((p) => p.id === 'legacy-agy-key'),
+          .find((p) => p.id === 's126-google-legacy-agy-key'),
       ).toMatchObject({
-        id: 'legacy-agy-key',
+        id: 's126-google-legacy-agy-key',
         teamId: 'legacy',
         providerId: 'google',
         apiKeyCipher: 'v1:sealed',

@@ -28,9 +28,9 @@ describe('s126: RunnerAccountsManager static Devin token seeding', () => {
     expect(typeof manager.seedDevinStaticToken).toBe('function');
     const changed = manager.seedDevinStaticToken('cog_migrated_static_secret_99', 'Devin Migrated');
     expect(changed).toBe(true);
-    expect(
-      manager.seedDevinStaticToken('cog_migrated_static_secret_99', 'Devin Migrated'),
-    ).toBe(false);
+    expect(manager.seedDevinStaticToken('cog_migrated_static_secret_99', 'Devin Migrated')).toBe(
+      false,
+    );
 
     const credPath = join(
       home,

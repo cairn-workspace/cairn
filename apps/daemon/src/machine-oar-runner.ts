@@ -441,6 +441,7 @@ export async function connectOarMachineRunner(
     options.accounts ??
     new RunnerAccountsManager({
       home: options.paths.home,
+      disableHostProbes: true,
       onChange: () => {
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       },

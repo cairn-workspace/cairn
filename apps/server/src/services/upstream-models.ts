@@ -1,9 +1,4 @@
-import {
-  type ProviderApi,
-  type ProviderFailure,
-  redactSecrets,
-  replaceTags,
-} from '@cairn/shared';
+import { type ProviderApi, type ProviderFailure, redactSecrets, replaceTags } from '@cairn/shared';
 
 const ANTHROPIC_VERSION = '2023-06-01';
 const MAX_MODELS = 2000;
