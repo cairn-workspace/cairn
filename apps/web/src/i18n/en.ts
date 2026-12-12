@@ -2232,8 +2232,6 @@ export const EN: Record<string, string> = {
   中价: 'Med cost',
   高价: 'High cost',
   免费: 'Free',
-  'Devin 原生': 'Devin native',
-  'Fusion 组合': 'Fusion combos',
   '上游拒绝了 API key。请检查 API key 后重试。':
     'The upstream refused the API key. Check the key and retry.',
   '上游没有提供模型清单。': 'The upstream does not offer a model list.',
