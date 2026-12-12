@@ -70,6 +70,8 @@ for (const text of [
   'rate-limit status: enabled',
   'rate-limit status: disabled',
   'session: withOarSessionAccount(store, row),',
+  'session: AccountRunningSession;',
+  'project: LocalProjectWorkspace;',
 ]) {
   test(`allows near-miss: ${text}`, () => {
     assert.deepEqual(fileViolations('docs/ops/example.md', text), []);

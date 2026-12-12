@@ -33,6 +33,7 @@ const identifier =
   /\b(?:team|project|machine|thread|build|trace|session)(?:[_ -]?id)?\b(?:["'`\s]*[:=]["'`\s]*|\s+["'`]?)([A-Za-z0-9_-]+)(?![A-Za-z0-9_-])/gi;
 const idShape =
   /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-7][0-9A-HJKMNP-TV-Z]{25}|[A-Za-z0-9_-]{21})$/i;
+const codeSymbolShape = /^(?:[A-Z][a-z]{2,}){2,}$|^[a-z]{2,}(?:[A-Z][a-z]{2,})+$/;
 const githubNodeId = /^(?:PRRT|PRR|PRRC|IC|PR|I|D|DC)_kwDO[A-Za-z0-9_-]+$/;
 const publicRepositoryNodePrefix = '_kwDOUSKs6c';
 const rules = [
@@ -74,7 +75,7 @@ export function fileViolations(path, content, additions) {
         if (nextChar === '(') continue;
         const github = githubNodeId.test(value);
         if (github && value.startsWith(publicRepositoryNodePrefix, value.indexOf('_'))) continue;
-        if (!github && !idShape.test(value)) continue;
+        if (!github && (!idShape.test(value) || codeSymbolShape.test(value))) continue;
       }
       if (
         fixture &&
