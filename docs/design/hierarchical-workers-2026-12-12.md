@@ -1,6 +1,6 @@
 # 分层 Worker：Coordinator 只路由，Worker 负责实现，助手由 Worker 调用（2026-12-12）
 
-> **Status**：设计记录，待 owner 对第 9 节的编号决定拍板；未拍板前不写产品代码。本文是记录，不是当前行为。当前行为以 `docs/oar-vnext.md` 与代码为准。
+> **Status**：approved by owner 12-12（第 10 节全部决定同意，并附 5 项改动，已并入正文）。实现排在主路径（board 行 s153）收口之后，是冻结后的第一个功能。本文是记录，不是当前行为；当前行为以 `docs/oar-vnext.md` 与代码为准。
 > **Scope**：Coordinator → Worker → 助手 三层的概念、数据、流程、失败行为、界面、分期。不含实现。
 > **Evidence labels**：每条事实标 **实测**（读过代码或源码）或 **推断**（由实测事实推出，未亲手验证）。
 > **Reference**：Paseo（`getpaseo/paseo` @ `49c2dcf`），owner 12-12 指示「直接跟 Paseo，不跟 OpenBot」。
@@ -13,6 +13,8 @@
 | 为什么不把 (c) 留成子任务（子 todo） | 子 todo 要进 owner 的任务列表、要走 ship、要 Coordinator 路由。助手的产出由 Worker 合并，owner 不逐个验收。`task_dag` 已于 12-08 被 owner 否决（1B），子任务只会把它换个名字带回来。 |
 | Coordinator 还做什么 | 选人（profile、执行机）、派 `dispatch_task`、`steer_task` / `stop_task` / `inspect_task` 只作用于 Worker、把结果转述给 owner。不再看助手、不合并分支、不被助手唤醒。 |
 | Worker 怎么选助手 | 调 `list_helper_options` 看 team 的 profile 与本机可用项，再 `call_helper`。profile 只是推荐，不是白名单，任何已安装且已登录的 harness 与模型都可用。 |
+| 限额 | 深度 1；每台 Runner 同时运行数按机器规格定；超出的助手排队，不拒绝；卡住的助手由 OAR 停顿检测发现并停掉，通知 Worker。大任务由 Coordinator 拆成跨机的多个顶层任务。 |
+| 助手能用哪些 harness | Cairn 支持的任意 runtime：OAR 的每个 runtime 加任意 ACP agent；不假定只有今天的 6 个。ACP 助手另列一行跟踪（第 3.4 节、P0、P2）。 |
 | 谁托管助手进程 | Runner 自己托管 `@botiverse/oar/agents` 的 `createSubagents`，经 HostTools 暴露给 Worker。不让 Worker 的 harness 自己起 `oar mcp`（会让助手脱离 Cairn 的记录流、账号、worktree 与限额）。 |
 
 ## 1. 事实基线
@@ -33,6 +35,9 @@
 | F12 | owner 12-08 决定 1B：删除 `task_dag / task_dag_node`，编排留给模型与扁平的 `dispatch_task / steer_task / stop_task / inspect_task`，并发 Worker 的完成合并为一次 Coordinator 唤醒。`create_subtask` 在 §3.2 仍作为 HostTool 占位名出现。 | 实测 `docs/oar-vnext.md` §9.1 |
 | F13 | `ask_user` 由 Worker 直通 owner；Worker 向 owner 汇报只经 Coordinator。 | 实测 `docs/oar-vnext.md` |
 | F14 | Runner 已有账号层：`runner-accounts.ts`，各 vendor 用隔离的 config 目录经 `SessionOptions.env` 注入（决定 6A）。订阅间自动换号，换到按量付费 API key 前要 owner 确认（决定 4A）。 | 实测 `runner-accounts.ts`、`docs/oar-vnext.md` §9 |
+| F16 | `@botiverse/oar/observe` 导出 `reduceStatus`（折叠记录得到 `AgentStatus`）与 `observeStalls(session, {stallAfterMs, onStall})`：运行中的一轮静默超过阈值时每个静默期触发一次，下一条记录重新武装；「停顿意味着什么」由宿主决定。`AgentStatus` 的 running 带阶段（`waiting_model / thinking / responding / compacting` 或打开中的工具调用）。 | 实测 `dist/observe/stall-observer.d.ts`、`agent-status.d.ts`、`contracts/status.d.ts` |
+| F17 | `@botiverse/oar/brands` 导出 `runtimeBrandIcon(brand, theme)`（`light/dark`，离线 data URI）与 `runtimeBrands`；资源在包内 `assets/brands`。 | 实测 `dist/brands.d.ts` |
+| F18 | `HarnessRuntime` 现为 `claude, codex, antigravity, devin, opencode, pi, acp`，即 6 个 OAR runtime 加一个通用 `acp`。OAR 刻意不带通用 ACP runtime，ACP agent 走 Cairn 自己的适配器（`apps/daemon/src/runtime/acp/`，配置 `~/.cairn/acp.json`）。`createSubagents` 的 `runtimes` 选项只要求 `get(id): Runtime`。 | 实测 `records/stream.ts`、`docs/oar-vnext.md` §2.1、`dist/agents/types.d.ts` |
 | F15 | CONTEXT 已把 `Agent` 列为退役词；「来源 orchestration」是 Coordinator 拆出的同级 todo，不是父子。 | 实测 `CONTEXT.md` |
 
 ### Paseo 里取用的做法
@@ -57,6 +62,7 @@
 
 - **Detach（让子 agent 变成顶层）**。Cairn 的助手永远挂在父下，一条路径，不留「脱离」状态。
 - **子 agent 之间互发消息（`send_agent_prompt` 任意 id）**。助手只与父对话，Cairn 不开横向通道。
+- **OAR `fork`（从某一步重试）**：owner 12-12 已取消，本设计全程不使用 `SessionOptions.fork`，助手失败后只有 `resume` 或另派新助手两条路。
 - **Paseo 没有 Coordinator**，顶层 agent 同时是编排者。Cairn 保留 Coordinator 只路由，这是 owner 的形状，不是 Paseo 的。
 - **深度**：Paseo **没有深度上限**（实测：对 `packages/server/src`、`packages/protocol/src`、`docs`、`public-docs`、`skills` 搜 `maxDepth / depth limit / spawnDepth` 等，只命中无关的目录遍历与 Claude 重放排序用的 `spawnDepth`；`resolveAgentLineage` 沿父链上行时只用 visited 集合防环，不限层数）。它靠两样东西止住无限派活：按 provider 去掉 `create_agent` 工具（`paseoTools.disabledTools`），以及归档级联。Cairn 用 OAR 的 `maxDepth` 加「助手不给 `call_helper`」，比 Paseo 多一道数字保证。
 
@@ -96,11 +102,11 @@
 
 | 层 | 做 | 不做 |
 |---|---|---|
-| Coordinator | 选 profile 与执行机；`dispatch_task`；对 Worker 的 `steer_task / stop_task / inspect_task`；转述结果给 owner | 选助手、读助手报告、合并分支、被助手唤醒、替 Worker 回答 `ask_user` |
+| Coordinator | 选 profile 与执行机；**把大任务拆成跨机器的多个顶层任务**；`dispatch_task`；对 Worker 的 `steer_task / stop_task / inspect_task`；转述结果给 owner | 选助手、读助手报告、合并分支、被助手唤醒、替 Worker 回答 `ask_user` |
 | Worker | 实现；决定要不要助手、选哪个 harness/模型、给什么任务、读报告、合并、验收、写最终汇报 | 往 owner 直接汇报（只经 Coordinator）；派第二层助手 |
 | 助手 | 完成 Worker 给的一块活，每轮回一份报告 | 与 owner 或 Coordinator 对话；再派助手；ship |
 
-Coordinator 一个新增：`dispatch_task` 加可选参数 `profile`，另加 `list_profiles`。理由：owner 要的是「Coordinator 决定谁来干」，而现在 F9 里 Coordinator 无法选 harness 与模型。profile 与助手共用同一张表（`roles` 标 `worker` / `helper`）。
+Coordinator 的两个新增：一是拆大任务（见 3.5、3.6），二是`dispatch_task` 加可选参数 `profile`，另加 `list_profiles`。理由：owner 要的是「Coordinator 决定谁来干」，而现在 F9 里 Coordinator 无法选 harness 与模型。profile 与助手共用同一张表（`roles` 标 `worker` / `helper`）。
 
 ### 3.2 谁托管、怎么调
 
@@ -146,27 +152,31 @@ Worker 的 harness ──HostTools (loopback, 每会话 bearer)──▶ Runner
 
 ### 3.4 选 harness、模型、账号
 
+- **任意 harness、任意模型可用。** 助手的 harness 是 Cairn 支持的任一 runtime：OAR 的每个 runtime 加任意 ACP agent（F18），文档与代码都不写死「今天这 6 个」；新增的 OAR runtime 靠 `list_helper_options` 自动出现，不改设计。**ACP 助手另列跟踪**：Cairn 的 ACP 适配器不在 OAR 的 runtime 注册表里，要让 `createSubagents` 能起它，需要一层包成 OAR `Runtime` 形状的适配并放进传给 `runtimes` 的注册表（**推断**，P0 探测可行性，P2 实现）；做不到的 ACP agent 在 `list_helper_options` 里显示为不可用并写明原因，不静默缺席。
 - **任意模型可用。** `agent_profile` 是推荐，不是白名单。`call_helper` 也接受裸 `runtime + model`；唯一的门是「本机已安装且已登录」，由 Runner 返回 `not_installed` 或 `needs_login`。
 - profile 字段：`name, runtime, model, effort, accountId?, notes（何时用）, roles（worker/helper）, meteredApproved`。
 - 账号：默认取 Worker 同 vendor 的当前账号，不同 vendor 取该 vendor 在本机的默认账号（`runner-accounts`）；config 目录经 `SessionOptions.env` 注入，与 Worker 隔离（6A）。
 - 金额闸：落到按量付费 API key 的助手，要么 profile 已被 owner 标 `meteredApproved`，要么 `call_helper` 返回 `needs_owner` 并走现有「需要你」确认（4A）。订阅账号之间的自动换号沿用现有逻辑，不为助手另写一套。
 - Coordinator 的 profile 选择与 Worker 的选择读同一张表同一份备注（Paseo 同款）。
 
-### 3.5 限额
+### 3.5 限额、排队与卡住
 
-| 项 | 值 | 谁执行 | 依据 |
+| 项 | 规则 | 谁执行 | 依据 |
 |---|---|---|---|
 | 深度 | 1：助手不能再派助手 | 不给工具（主）加 `OAR_SUBAGENT_DEPTH`（备） | F3，Paseo「disabledTools」做法 |
-| 每个 Worker 同时运行的助手 | 3 | 服务端 admission（权威），OAR `maxRunning` 同值（备） | 默认 4 偏高，Runner 内存有限，**推断**，owner 可改 |
-| 每台 Runner 同时运行的助手 | 6 | 服务端 admission（OAR 的上限只管一个 crew，管不了整机） | F3 |
-| 每个任务累计派出 | 12 | 服务端 | 防循环派活；**推断** |
-| 单轮墙钟 | 45 分钟 | Runner，超时 interrupt 并出 `failed(timeout)` 报告 | 防助手悬挂；**推断**，可配置 |
+| 每台 Runner 同时运行的助手 | **按机器规格定**，用该 Runner 已上报的 CPU 核数与内存折算（初始公式 `max(2, min(⌊核数/2⌋, ⌊总内存/2GiB⌋))`，P2 用真实负载实测后定稿）；Worker 本体不占这份名额 | 服务端 admission（权威）；该 Runner 的 crew `maxRunning` 设成同值，保证 OAR 自己的 `running_limit` 不会先触发 | F3；公式为**推断** |
+| 超出上限 | **排队，不拒绝**。`call_helper` 立即返回 `{helperId, state:'queued', position}`；名额空出时按「各 Worker 轮流」出队，所以一个 Worker 的 30 个助手不会饿死别的 Worker；排队中的助手只有 `session` 行（`status='opening'`、`queuedAt`），没有进程 | 服务端 | 新增 |
+| 每个任务的助手总数、单轮墙钟 | **不设上限**（owner 12-12 删除） | — | — |
+| 卡住 | Runner 对每个运行中的助手用 `observeStalls` 加 `reduceStatus` 监控（F16）：当前一轮静默超过阈值才算卡住。阈值按阶段分：模型等待、思考、输出阶段用较短值；有工具调用打开时用较长值，避免误杀长时间的构建。初始值 10 分钟与 30 分钟（**推断**，P0 与 P2 用真实 runtime 的静默分布校准）。触发后 Runner 先 `interrupt`，再向父投递一份 `failed(stalled)` 报告，带 `silentForMs`、`lastRecordKind`、卡在哪个阶段；父决定 `resume`、另派或自己做 | Runner | F16 |
+| 实时花费 | 每个助手行与任务行实时显示 token（按量账号显示金额）；不设额度闸，owner 看得见，需要时手动停 | 记录流折叠，网页 | 3.8 |
+| API key 助手 | 须批准（3.4 的 `meteredApproved` 或逐次确认） | 服务端 | 决定 4A |
+| 大任务 | 不靠加助手数硬扛：由 Coordinator 拆成多个顶层任务，分到不同机器，每个任务有自己的 Worker 与 Runner 名额 | Coordinator | 3.6 |
 
-拒绝都是 OAR 同款带类型值（`depth_limit / running_limit`），Worker 自行决定等、换、或自己做。
+排队不吞消息：父停止时排队中的助手一并取消（行标 `interrupted`，`reason=parent_stopped`）；server 重启后排队状态从库里恢复。
 
 ### 3.6 放置
 
-助手永远与父在同一台 Runner：它们要共享同一个文件系统（共享助手要读父的 worktree，独立助手要从父的仓库建 worktree）。跨机的助手需要把 worktree 搬过去，那正是 12-08 被否决的跨机 WIP 打包与扇入。想要另一台机的算力或登录态时，Worker 在报告里提出，由 Coordinator 另派一个**同级任务**。这是一条明确的边界，不是遗留。
+助手永远与父在同一台 Runner：它们要共享同一个文件系统（共享助手要读父的 worktree，独立助手要从父的仓库建 worktree）。跨机的助手需要把 worktree 搬过去，那正是 12-08 被否决的跨机 WIP 打包与扇入。想要另一台机的算力或登录态时，Worker 在报告里提出，由 Coordinator 另派一个**同级任务**。这是一条明确的边界，不是遗留。「大任务」同理：不是给一个 Worker 派几十个助手，而是 Coordinator 拆成若干顶层任务落到多台机器（那是它本来的路由职责，沿用 1B 的扁平 `dispatch_task`，不引入 DAG）。
 
 ### 3.7 停止与转向的级联
 
@@ -187,6 +197,7 @@ Worker 的 harness ──HostTools (loopback, 每会话 bearer)──▶ Runner
 - 任务总量 = Worker + Σ 助手；内置子智能体只在 `attributed / nested` 时拆分，否则界面写「内置子智能体未拆分」，不编造数字。
 - 订阅账号只显示 token 与账号名；按量账号才显示金额。
 - 金额闸见 3.4。
+- 实时：用量随记录流逐条折叠，助手行与任务行在运行中就显示在涨的 token（P4 沿用现有流更新，不轮询）。
 
 ### 3.9 `ask_user`
 
@@ -206,7 +217,7 @@ owner 在 Coordinator 对话里说：「给设置页加深色模式开关，让 
 | 2 | Server | `dispatchOarWorker` 写 `todo`（#57「设置页深色模式开关」）与 `session`（W，`kind=worker`，runtime claude）。任务列表出现顶层行。 | 现有路径 |
 | 3 | Runner | 建 Worker worktree 与分支，起 Claude，挂 HostTools（含助手工具）。 | 现有加新增工具 |
 | 4 | Worker | 实现开关，提交一次。调 `list_helper_options`，看到 `复审 · Codex`（备注：独立复审）与 `测试 · Claude`。 | P2/P3 |
-| 5 | Worker → Runner → Server | `call_helper({profile:'复审 · Codex', workspace:'shared', task:'只读复审 HEAD 的差异，不改文件'})`。Runner 向 server 申请：深度 0→1 通过；Worker 1/3、Runner 1/6、任务 1/12；该 profile 为订阅账号，无需确认。Server 写 `session` H1（`kind=helper`、`parentSessionId=W`、`workspaceMode=shared`）。Runner `spawn({runtime:'codex', cwd: W 的 worktree, env:{OAR_SUBAGENT_DEPTH:'1', CODEX_HOME:…}})`，立即返回。 | 第 3.2 节 |
+| 5 | Worker → Runner → Server | `call_helper({profile:'复审 · Codex', workspace:'shared', task:'只读复审 HEAD 的差异，不改文件'})`。Runner 向 server 申请：深度 0→1 通过；Runner 有空名额，直接起（否则返回 `queued`）；该 profile 为订阅账号，无需确认。Server 写 `session` H1（`kind=helper`、`parentSessionId=W`、`workspaceMode=shared`）。Runner `spawn({runtime:'codex', cwd: W 的 worktree, env:{OAR_SUBAGENT_DEPTH:'1', CODEX_HOME:…}})`，立即返回。 | 第 3.2 节 |
 | 6 | Worker | 再调 `call_helper({profile:'测试 · Claude', workspace:'own', task:'为开关补测试，只提交到你的分支'})`。H2：建 worktree 与分支 `…-h2`，起点为 W 的 HEAD。 | 3.3 |
 | 7 | Worker（harness 内） | 另用 Claude 自带 `Agent` 工具做一次代码检索。这是内置子智能体：无 `session` 行，记录带 `agentPath`。 | F8 |
 | 8 | Worker | 本轮结束，等助手。Server 不把任务标终态；任务行显示「运行中 · 2 个助手」；Coordinator 未被唤醒。 | 3.7 |
@@ -232,7 +243,7 @@ owner 在 Coordinator 对话里说：「给设置页加深色模式开关，让 
 | E5 | 父被停，助手在跑 | 先停全部助手再停父；迟到的报告落库标 `undelivered_parent_stopped`，不唤醒父；独立助手 worktree 保留到任务回收 | `停止任务后所有助手一并停止且任务页不再有运行中助手` | R、W |
 | E6 | owner 单停一个助手 | 该助手停，父收到 `aborted` 报告，父与其他助手继续 | `停掉一个助手不影响任务和其余助手` | W |
 | E7 | 助手想再派助手 | `call_helper` 对助手不存在；若借 harness 内置工具派，则是内置子智能体，只读展示；OAR `depth_limit` 兜底 | `助手无法派出第二层助手` | R |
-| E8 | 并发或总数超限 | 返回 `running_limit`，不排队，父自己选择；超出 12 个报总数上限 | `超出并发上限时父拿到拒绝而不是被静默排队` | S |
+| E8 | 超出 Runner 名额 | 助手进入 `queued` 并显示排队位置，名额空出后按 Worker 轮流启动；不拒绝；父停止则排队中的一并取消 | `超出名额的助手排队等待而不是被拒绝，父停止后排队的也消失` | S |
 | E9 | 共享助手改了 Worker 文件 | 报告首行警告并列文件；`sharedWrite` 标记；文件不被回滚 | `共享助手改动文件时父收到警告且文件原样保留` | R |
 | E10 | 独立助手合并冲突 | 默认中止并返回冲突文件；`resolveInPlace` 保留标记由父解决；Coordinator 与 Runner 不自动解决 | `独立助手与父改同一处时父看到冲突文件列表` | R |
 | E11 | Worker 工作区有未提交改动时派独立助手 | 默认拒绝并提示先提交；`includeUncommitted` 用快照提交，Worker 的 index 不变 | `未提交改动不会丢也不会被助手看不到：拒绝或带快照二选一` | R |
@@ -241,11 +252,14 @@ owner 在 Coordinator 对话里说：「给设置页加深色模式开关，让 
 | E14 | 父限流停放，助手仍在跑 | 助手的报告存入 `helper_report` 排队，父恢复后按序投递 | `父限流恢复后收到停放期间的助手报告` | S |
 | E15 | Worker 一轮结束但助手未完 | 任务不标终态，Coordinator 无唤醒；全部结束且报告投递完后才合并唤醒 | `助手未完成时 Coordinator 不会被提前唤醒` | S |
 | E16 | 多个助手同时结束 | 一次 Coordinator 唤醒（沿用 1B），助手报告按到达序进父 | `三个助手同时结束只唤醒父一次` | S |
-| E17 | 助手单轮超时 45 分钟 | Runner interrupt，`failed(timeout)` 报告 | `悬挂的助手超时后变成失败报告` | R |
+| E17 | 助手卡住（运行中的一轮长时间无任何记录） | `observeStalls` 触发；阈值按阶段区分，有工具调用打开时用较长值；Runner interrupt 并向父投递 `failed(stalled)`，带静默时长与卡住阶段；一次长时间构建（有输出或工具调用打开）不被误杀 | `真正卡住的助手被停掉并通知父，正在跑长构建的助手不被停` | R |
 | E18 | 助手 harness 未安装或未登录 | `not_installed / needs_login` 类型拒绝；界面不出现这个 profile 的可选标记 | `未登录的 harness 在 list_helper_options 里标为不可用` | S |
 | E19 | owner 归档或删除任务 | 级联：停助手、删 worktree 与分支、删助手 `session` 行与报告 | `删除任务会连带清掉助手与它们的分支` | S |
 | E20 | 内置子智能体与助手同时存在 | 两个区分开显示；内置区只读；花费各自标注，内置未拆分时写明 | `Worker 页分开显示助手与内置子智能体` | W |
 | E21 | 老任务（无助手） | 页面与列表与迁移前逐像素一致，无「助手」区 | `没有助手的任务页面不出现助手区` | W |
+| E23 | 大任务含 30 个助手的需求 | Worker 一次派 30 个：全部接受，按 Runner 名额只起若干个，其余显示「排队中」；各 Worker 轮流出队，同机别的任务不被饿死；任务页与列表实时显示用量；若 Coordinator 已把需求拆成多个顶层任务则各自独立运行 | `一个任务派出 30 个助手时全部排队接受、同机其他任务照常推进` | S、R |
+| E24 | 助手的 harness 是 ACP agent 或新增 OAR runtime | 与其他助手同一流程；ACP agent 若不能被 crew 起动，则在 `list_helper_options` 里标不可用并写明原因，不静默缺席 | `配置的 ACP agent 出现在助手可选项里，起不来的显示不可用及原因` | S |
+| E25 | 失败的助手想「从某一步重试」 | 没有这个入口（OAR `fork` 已取消）：父只能 `resume` 同一会话或另派新助手 | `助手失败后界面只提供继续与另派，不出现从某一步重试` | W |
 | E22 | 真实模型主路径 | Claude Worker 起 Codex 共享复审与 Claude 独立写测试，合并并 ship，Coordinator 一句话转述 | `场景 4 节在验证栈上经真实界面走通` | L |
 
 ## 6. 数据模型与迁移
@@ -277,21 +291,25 @@ owner 在 Coordinator 对话里说：「给设置页加深色模式开关，让 
 2. **Worker 页的助手区**。取 Paseo 的 subagents track 做法：输入框上方一枚药丸「助手 2 · 内置 3」，点开是面板，分两区：「助手」（完整会话，可打开、可停、可对话）与「内置子智能体」（只读，来自 `agentPath`，标「只读」）。trace 中助手调用出现为 WorkTrace 卡片（C14）。助手页本身就是 Worker 页，标题栏加「属于：<父任务标题>」。
 3. Coordinator 汇报里助手只占一个从句，细节靠 `inspect_task`（Coordinator 默认不读）。
 
+**品牌图标**：任务列表里每个 Worker 行与助手行、Worker 页里每个助手，都在状态点旁显示其 harness 的品牌图标，来自 `@botiverse/oar/brands` 的 `runtimeBrandIcon(brand, theme)`（F17，随浅色/深色主题取值，离线，不另引图标库）。拿不到图标的 runtime（含部分 ACP agent）用 runtime 名首字的中性字形，不用彩色。图标是行首裸字形，不放在色块上（V14）。
+
 文案进 `CONTEXT.md` 词表：`助手`（Helper，内部 `helper`）、`内置子智能体`（Native subagent，内部 `agentPath`）、`共享`、`独立`。T4：界面不写「因为」。
 
 ## 8. 分期（全部做完才算收口，没有「第一版」）
+
+**开工时点**：主路径（board 行 s153）收口之后开工，是冻结后的第一个功能；P0 的探测脚本虽不碰产品代码，也排在 s153 之后。
 
 依赖：P0 → P1 → P2 → {P3, P5} → P4 → P6。P4 先过原型确认（P2 规则：主界面改动先出可选原型，owner 点头后写）。
 
 | 期 | 做什么 | 退出条件（全部满足才进下一期） |
 |---|---|---|
-| **P0 探测与契约** | 在 Runner 同款环境对 claude、codex、devin、pi、antigravity 逐个探测：能否作为 `createSubagents` 的子 runtime（`spawnable`）、`env` 是否生效、`cwd` 是否被遵守、作为父时 `Session.deliver` 是否叫醒、`steer` 能力、是否有只读模式选项、`stopTask`、用量能否独立读出。产出探测矩阵。 | 矩阵写入 `docs/research/`，每格是真实调用的结果；每个有缺口的 runtime 在界面与 `list_helper_options` 里如何降级已写明（降级是显式不可用，不是静默退化）；探测脚本入库。 |
-| **P1 数据与服务端** | 迁移（6.1）；`machine-wire` 往返；admission（深度、三档限额、金额闸）；`helper_report` 入库与幂等投递；父 `stop` 级联；唤醒合并加助手条件；`inspect_task` 增助手摘要；删除级联。 | E4、E5（服务端部分）、E8、E12（服务端部分）、E14、E15、E16、E18、E19 绿；所有读 `session.kind` 的调用点逐个核对并列表附在 PR；迁移在现网 DB 副本上跑过无变化的旧任务查询结果。 |
-| **P2 Runner** | 每个 Worker 会话挂一个 crew；助手 HostTools；独立助手的 worktree、快照、`merge_helper`、GC 钉住；共享区哈希检测；子流推送；`deliver` 唤醒；超时；级联停止；`OAR_SUBAGENT_DEPTH` 与不给工具的深度保证。 | E1、E3、E5（Runner 部分）、E7、E9、E10、E11、E13、E17 在伪 runtime 下绿；用真实 claude 作父、codex 作助手在验证栈（tw-dev）上跑一次共享、一次独立，worktree 与分支按 3.3 回收。 |
-| **P3 profile 与选择** | `agent_profile` 表与设置页；`list_helper_options`、`list_profiles`；`dispatch_task.profile`；账号 env 注入；`meteredApproved` 与 `needs_owner` 路径。 | E2、E18 绿；Coordinator 能用 profile 选 Worker 的 harness，未传 profile 时行为与迁移前完全一致；金额闸在验证栈上经真实界面走过一次。 |
+| **P0 探测与契约** | 在 Runner 同款环境对 Cairn 当前支持的每个 OAR runtime（claude、codex、antigravity、devin、opencode、pi）逐个探测，并探测通用 ACP 适配器能否包成 OAR `Runtime` 放进 `runtimes` 注册表；另测各 runtime 的静默分布以校准停顿阈值，对每个：能否作为 `createSubagents` 的子 runtime（`spawnable`）、`env` 是否生效、`cwd` 是否被遵守、作为父时 `Session.deliver` 是否叫醒、`steer` 能力、是否有只读模式选项、`stopTask`、用量能否独立读出。产出探测矩阵。 | 矩阵写入 `docs/research/`，每格是真实调用的结果；每个有缺口的 runtime（含 ACP）在界面与 `list_helper_options` 里如何降级已写明（降级是显式不可用，不是静默退化）；探测脚本入库。 |
+| **P1 数据与服务端** | 迁移（6.1）；`machine-wire` 往返；admission（深度、三档限额、金额闸）；`helper_report` 入库与幂等投递；父 `stop` 级联；唤醒合并加助手条件；`inspect_task` 增助手摘要；删除级联。 | E4、E5（服务端部分）、E8、E12（服务端部分）、E14、E15、E16、E18、E19、E23（服务端部分）绿；所有读 `session.kind` 的调用点逐个核对并列表附在 PR；迁移在现网 DB 副本上跑过无变化的旧任务查询结果。 |
+| **P2 Runner** | 每个 Worker 会话挂一个 crew；助手 HostTools；独立助手的 worktree、快照、`merge_helper`、GC 钉住；共享区哈希检测；子流推送；`deliver` 唤醒；超时；级联停止；`OAR_SUBAGENT_DEPTH` 与不给工具的深度保证。 | E1、E3、E5（Runner 部分）、E7、E9、E10、E11、E13、E17、E23（Runner 部分）在伪 runtime 下绿；按机器规格折算的名额在 tw-dev 与 Mac mini 上各实测一次并定稿公式；用真实 claude 作父、codex 作助手在验证栈（tw-dev）上跑一次共享、一次独立，worktree 与分支按 3.3 回收。 |
+| **P3 profile 与选择** | `agent_profile` 表与设置页；`list_helper_options`、`list_profiles`；`dispatch_task.profile`；账号 env 注入；`meteredApproved` 与 `needs_owner` 路径。 | E2、E18、E24 绿；Coordinator 能用 profile 选 Worker 的 harness，未传 profile 时行为与迁移前完全一致；金额闸在验证栈上经真实界面走过一次。 |
 | **P5 指令** | Worker 的系统提示（何时用助手、共享只读、报告格式、先提交再派独立助手、不要把助手当 Coordinator）；Coordinator 提示（不管助手、不转述助手细节）；任务级 `helperPolicy: inherit \| none` 与 team 开关。 | 用 Iceman 等测试模型在验证栈走 3 个真实任务，Worker 的助手调用符合提示；Coordinator 对话里无助手噪声。 |
-| **P4 网页** | 原型获 owner 确认后实现：任务列表子行、助手药丸与面板、内置子智能体区、助手页的「属于」栏、停止与对话入口、花费合计、词表。 | P3 规则下每个状态（空、加载、失败、离线、限流、长内容、待回答、390px、深色）有前后对比图（P7，复查页）；E6、E12（网页）、E20、E21 绿；`pnpm exec biome check` 通过；C23（实时更新不抖动）与 C34（CLS=0）的现有 e2e 仍绿。 |
-| **P6 收口** | 全部边界行在验证栈走真实界面；E22 用真实模型；上线；owner 自用；更新 `docs/oar-vnext.md` 并把本文状态改为已落地。 | E1–E22 每行均有一次通过记录；E22 的前后截图与请求响应在复查页；生产 health 的 SHA 与落地 SHA 一致；owner 用真实任务（含 Cairn 开发 Cairn）使用一周无回退；`create_subtask` 占位已从 `docs/oar-vnext.md` 删除。 |
+| **P4 网页** | 原型获 owner 确认后实现：任务列表子行、助手药丸与面板、内置子智能体区、助手页的「属于」栏、停止与对话入口、花费合计、词表。 | P3 规则下每个状态（空、加载、失败、离线、限流、长内容、待回答、390px、深色）有前后对比图（P7，复查页）；E6、E12（网页）、E20、E21、E25 绿；`pnpm exec biome check` 通过；C23（实时更新不抖动）与 C34（CLS=0）的现有 e2e 仍绿。 |
+| **P6 收口** | 全部边界行在验证栈走真实界面；E22 用真实模型；上线；owner 自用；更新 `docs/oar-vnext.md` 并把本文状态改为已落地。 | E1–E25 每行均有一次通过记录；E22 的前后截图与请求响应在复查页；生产 health 的 SHA 与落地 SHA 一致；owner 用真实任务（含 Cairn 开发 Cairn）使用一周无回退；`create_subtask` 占位已从 `docs/oar-vnext.md` 删除。 |
 
 ## 9. OAR 白送的与 Cairn 要建的
 
@@ -308,15 +326,21 @@ owner 在 Coordinator 对话里说：「给设置页加深色模式开关，让 
 | 恢复 | `SpawnOptions.resume` | 失败后由父决定是否 `resume` |
 | — | — | worktree、分支、快照、合并、GC 钉住；共享区检测；金额闸；profile；级联停止顺序；任务唤醒门；`ask_user` 路由；花费汇总；全部界面 |
 
-## 10. 需要 owner 拍板（每条带建议）
+## 10. owner 决定（12-12，全部同意）
 
-1. **合并 (b) 与 (c) 为「助手」，以 `共享 / 独立` 为唯一差别；内置子智能体仅展示。** 建议：同意。备选：把 (c) 留作子 todo（会带回 DAG，不建议）。
-2. **共享助手一律约定只读，要改文件就用独立助手。** 建议：同意。备选：允许共享写并加租约（要互锁，不建议）。
-3. **限额：深度 1；每 Worker 并发 3；每 Runner 并发 6；每任务累计 12；单轮 45 分钟。** 建议：同意，数字可事后调。
-4. **助手永远与父同机，要别的机器就由 Coordinator 另派同级任务。** 建议：同意。备选：跨机助手（要重做被否决的跨机打包，不建议）。
-5. **助手的 `ask_user` 进父，不直通 owner。** 建议：同意。备选：直通 owner（owner 会被陌生会话打扰）。
-6. **owner 可以在助手页直接对话。** 建议：同意，父在下次读取时被告知。
-7. **按量 API key 的助手：profile 由 owner 一次性标 `meteredApproved`，未标的在 `call_helper` 时逐次确认。** 建议：同意。
-8. **Coordinator 的 `dispatch_task` 加 `profile` 参数并有 `list_profiles`。** 建议：同意，这是「Coordinator 决定谁来干」的实现；不传则行为不变。
-9. **以 `call_helper` 集合替换 vNext 里 `create_subtask` 占位，并确认 `task_dag` 不复活。** 建议：同意。
-10. **界面用词：「助手」与「内置子智能体」，标签「共享」「独立」。** 建议：同意；在 P4 先进 `CONTEXT.md`。
+| # | 决定 | owner 12-12 的改动 |
+|---|---|---|
+| 1 | 合并 (b)(c) 为「助手」，以共享/独立为唯一差别；内置子智能体仅展示 | — |
+| 2 | 共享助手一律约定只读，要改文件就用独立助手 | — |
+| 3 | 限额 | 保留深度 1 与按机器规格定的每 Runner 并发；超出排队不拒绝；**删除**每任务 12 个与单轮 45 分钟；改用 OAR 停顿检测停掉卡住的助手并通知 Worker；实时显示花费；API key 助手须批准；大任务由 Coordinator 拆成跨机的多个顶层任务。因此也不再设「每 Worker 并发 3」，只剩 Runner 名额加轮流出队 |
+| 4 | 助手永远与父同机，要别的机器就由 Coordinator 另派同级任务 | — |
+| 5 | 助手的 `ask_user` 进父，不直通 owner | — |
+| 6 | owner 可在助手页直接对话 | — |
+| 7 | 按量 API key 的助手：profile 一次性批准，未批准的逐次确认 | — |
+| 8 | `dispatch_task` 加 `profile`，并有 `list_profiles` | — |
+| 9 | 以 `call_helper` 集合替换 `create_subtask`，`task_dag` 不复活 | — |
+| 10 | 用词：「助手」「内置子智能体」「共享」「独立」 | — |
+| 11（新） | 每个 Worker 行、助手行都显示 harness 品牌图标（OAR `/brands`） | owner 12-12 |
+| 12（新） | 取消 OAR `fork`，全文不使用 | owner 12-12 |
+| 13（新） | 实现排在主路径（board 行 s153）收口之后，是冻结后的第一个功能 | owner 12-12 |
+| 14（新） | 助手的 harness 为 Cairn 支持的任意 runtime：OAR 全部加任意 ACP agent，ACP 另列跟踪 | owner 12-12 |
