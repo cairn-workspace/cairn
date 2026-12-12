@@ -2480,8 +2480,13 @@ export const EN: Record<string, string> = {
   '正在登录…': 'Signing in…',
   主机连接与常驻: 'Host connection and resident service',
   更换主机: 'Change host',
-  '应用会重启并打开所选主机，项目和对话留在各自的主机上。':
-    'The app restarts on the chosen host. Projects and conversations stay on their own host.',
+  '应用会打开所选主机，项目和对话留在各自的主机上。':
+    'The app opens the chosen host. Projects and conversations stay on their own host.',
+  '正在更换到 {name}': 'Changing to {name}',
+  '更换到 {name}': 'Change to {name}',
+  '配对 {name}': 'Pair with {name}',
+  '把本机数据搬到 {name}': "Move this computer's data to {name}",
+  '{n} 秒': '{n} s',
   新地址: 'New address',
   '更换主机失败，请重试。': 'Could not change host. Try again.',
   '新主机尚无数据时，本机的项目和对话会搬到新主机，这台电脑改为它的执行机。':

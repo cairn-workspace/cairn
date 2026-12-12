@@ -16,18 +16,46 @@ const MINI = 'http://100.64.0.9:8787';
 interface ShellOptions {
   activeId?: string;
   bootError?: { message: string; hostUrl: string } | null;
+  transition?: HostTransition | null;
+}
+
+// What the shell reports while it changes or opens the host (apps/tauri/src-tauri/src/host_switch.rs), in its words
+// (locale.rs).
+interface HostTransition {
+  switching: boolean;
+  title: string;
+  hostName: string;
+  hostOrigin: string | null;
+  steps: { key: string; label: string; waiting: string }[];
+  current: number;
+  startedAtMs: number;
+  stepStartedAtMs: number;
 }
 
 // The desktop shell's own bridge (apps/tauri/src-tauri/src/bridge.js) over a stand-in for Tauri's IPC, so the pages
 // here meet the same window.cairnDesktop the Mac app gives them; every command that would restart the app lands in
-// window.hostCalls.
+// window.hostCalls, and window.shellSays(transition) sends the shell's progress event.
 const BRIDGE = resolve(import.meta.dirname, '..', '..', 'tauri', 'src-tauri', 'src', 'bridge.js');
 
-async function fakeShell(page: Page, { activeId = 'remote-ian', bootError = null }: ShellOptions = {}) {
+async function fakeShell(
+  page: Page,
+  { activeId = 'remote-ian', bootError = null, transition = null }: ShellOptions = {},
+) {
   await page.addInitScript(
-    ({ link, mini, active, error }) => {
+    ({ link, mini, active, error, progress }) => {
       const calls: string[] = [];
-      (window as unknown as { hostCalls: string[] }).hostCalls = calls;
+      const shell = window as unknown as {
+        hostCalls: string[];
+        shellTransition: unknown;
+        shellSays: (next: unknown) => void;
+      };
+      shell.hostCalls = calls;
+      shell.shellTransition = progress;
+      const listeners: Record<string, ((event: { payload: unknown }) => void)[]> = {};
+      shell.shellSays = (next) => {
+        shell.shellTransition = next;
+        for (const listener of listeners['cairn:host-transition'] ?? []) listener({ payload: next });
+      };
       const status = {
         activeId: active,
         connections: [
@@ -39,7 +67,7 @@ async function fakeShell(page: Page, { activeId = 'remote-ian', bootError = null
         residentInstalled: false,
         attachedToResident: false,
       };
-      // The shell's answers (apps/tauri/src-tauri/src/lib.rs, locale.rs); a command not listed answers null.
+      // The shell's answers (apps/tauri/src-tauri/src/lib.rs, host.rs, locale.rs); a command not listed answers null.
       const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
         host_status: () => status,
         host_add_remote: (args) => {
@@ -52,25 +80,63 @@ async function fakeShell(page: Page, { activeId = 'remote-ian', bootError = null
           return new Promise(() => {});
         },
         host_set_resident: () => status,
+        host_transition: () => shell.shellTransition,
+        retry_boot: () => {
+          calls.push('retry');
+          return new Promise(() => {});
+        },
         get_boot_error: () => error,
         get_boot_copy: () => ({
-          lang: 'en',
-          starting: 'Starting Cairn…',
-          title: 'Cannot connect to the Cairn host',
-          connect: 'Connect',
-          retry: 'Retry',
-          useLocal: 'Use this computer',
+          lang: 'zh-CN',
+          starting: '正在启动 Cairn…',
+          title: '无法连接 Cairn 主机',
+          retry: '重试',
+          changeHost: '更换主机',
+          change: '更换',
+          cancel: '取消',
+          local: '本机',
+          newAddress: '新地址',
+          addressLabel: '主机地址',
+          seconds: '{n} 秒',
         }),
       };
       (window as unknown as { __TAURI__: unknown }).__TAURI__ = {
         core: { invoke: async (cmd: string, args: Record<string, unknown> = {}) => (answers[cmd] ?? (() => null))(args) },
-        event: { listen: async () => () => {} },
+        event: {
+          listen: async (name: string, listener: (event: { payload: unknown }) => void) => {
+            (listeners[name] ??= []).push(listener);
+            return () => {};
+          },
+        },
       };
     },
-    { link: PAIRING_LINK, mini: MINI, active: activeId, error: bootError },
+    { link: PAIRING_LINK, mini: MINI, active: activeId, error: bootError, progress: transition },
   );
   await page.addInitScript({ path: BRIDGE });
 }
+
+const shellSays = (page: Page, transition: HostTransition) =>
+  page.evaluate((next) => (window as unknown as { shellSays: (t: unknown) => void }).shellSays(next), transition);
+
+// The shell's steps from this computer to the owner's remote host, as locale.rs words them: the host is reached before
+// anything stops, then the choice is saved, this computer's service stops, and the host's page opens.
+const toRemote = (startedAtMs: number, current: number, stepStartedAtMs: number): HostTransition => ({
+  switching: true,
+  title: '正在更换到 Cairn 最新界面',
+  hostName: 'Cairn 最新界面',
+  hostOrigin: ORIGIN,
+  steps: [
+    { key: 'probe', label: '连接 Cairn 最新界面', waiting: '仍在等待 Cairn 最新界面 应答' },
+    { key: 'save', label: '保存所选主机', waiting: '仍在保存所选主机' },
+    { key: 'stop', label: '停止本机服务', waiting: '仍在等待本机服务停止' },
+    { key: 'open', label: '打开 Cairn 最新界面', waiting: '仍在等待 Cairn 最新界面 的页面' },
+  ],
+  current,
+  startedAtMs,
+  stepStartedAtMs,
+});
+
+const secondsIn = async (text: Promise<string | null>) => Number(/(\d+) 秒/.exec((await text) ?? '')?.[1] ?? NaN);
 
 const hostCalls = (page: Page) =>
   page.evaluate(() => (window as unknown as { hostCalls: string[] }).hostCalls);
@@ -93,12 +159,134 @@ test('the desktop shell’s boot error shows the origin only', async ({ page }) 
     },
   });
   await page.goto(TAURI_PAGE);
-  await expect(page.locator('#error-title')).toHaveText('Cannot connect to the Cairn host');
+  await expect(page.locator('#error-title')).toHaveText('无法连接 Cairn 主机');
   await expect(page.locator('#error-msg')).toHaveText(
     `Cannot reach remote host ${ORIGIN}: connection refused`,
   );
-  await expect(page.locator('#remote-url')).toHaveValue(ORIGIN);
   await expect(page.locator('body')).not.toContainText('pair=');
+});
+
+// 12-12: the owner pressed 更换, saw only a disabled button for a long time, quit and reopened, and the startup page sat
+// still; the change had in fact gone through.
+test('更换 answers at once, then shows each step of the change and the seconds since the press', async ({ page }) => {
+  await fakeShell(page, { activeId: 'local' });
+  await page.goto('/app/settings/machines?scenario=06');
+  await page.getByTestId('desktop-host-change').click();
+  const dialog = page.getByTestId('host-change-dialog');
+  await dialog.getByText('Cairn 最新界面', { exact: true }).click();
+  await page.getByTestId('host-change-confirm').click();
+
+  // Before the shell says anything, the dialog already says what is happening.
+  const status = dialog.getByTestId('host-change-status');
+  await expect(status).toHaveText('正在更换到 Cairn 最新界面 · 0 秒');
+  await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
+
+  // The shell's steps: two done, the third under way, the last to come; the seconds count from the press.
+  const now = Date.now();
+  await shellSays(page, toRemote(now - 3000, 2, now - 1000));
+  const steps = dialog.getByTestId('host-change-step');
+  await expect(steps).toHaveText(['连接 Cairn 最新界面', '保存所选主机', '停止本机服务', '打开 Cairn 最新界面']);
+  expect(await steps.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-state')))).toEqual([
+    'done',
+    'done',
+    'current',
+    'pending',
+  ]);
+  await expect(status).toHaveText(/^正在更换到 Cairn 最新界面 · [3-5] 秒$/);
+  const shown = await secondsIn(status.textContent());
+  await expect.poll(() => secondsIn(status.textContent())).toBeGreaterThan(shown);
+
+  // A step with no progress for 20 s says what it waits for.
+  await shellSays(page, toRemote(now - 25_000, 3, now - 21_000));
+  await expect(status).toHaveText(/^仍在等待 Cairn 最新界面 的页面 · 2[5-7] 秒$/);
+  await expect(steps.nth(3)).toHaveAttribute('data-state', 'current');
+  expect(await hostCalls(page)).toEqual(['switch remote-ian']);
+});
+
+test('the startup page shows the change it is finishing, where it connects and the seconds since 更换', async ({
+  page,
+}) => {
+  const now = Date.now();
+  await fakeShell(page, { transition: toRemote(now - 5000, 3, now - 2000) });
+  await page.goto(TAURI_PAGE);
+  await expect(page.locator('#transition-title')).toHaveText('正在更换到 Cairn 最新界面');
+  await expect(page.locator('#transition-origin')).toHaveText(ORIGIN);
+  const step = page.locator('#transition-step');
+  await expect(step).toHaveText(/^打开 Cairn 最新界面 · [5-7] 秒$/);
+  const shown = await secondsIn(step.textContent());
+  await expect.poll(() => secondsIn(step.textContent())).toBeGreaterThan(shown);
+  await expect(page.getByRole('button', { name: '重试' })).toBeHidden();
+  await expect(page.getByRole('button', { name: '更换主机' })).toBeHidden();
+
+  // A plain launch of a host reads the same way, without the change's title.
+  await shellSays(page, { ...toRemote(now, 0, now), switching: false, title: '正在打开 Cairn 最新界面' });
+  await expect(page.locator('#transition-title')).toHaveText('正在打开 Cairn 最新界面');
+  await expect(step).toHaveText(/^连接 Cairn 最新界面 · [0-2] 秒$/);
+});
+
+test('past 20 s without progress the startup page says what it waits for and offers 重试 and the 更换主机 confirm', async ({
+  page,
+}) => {
+  const now = Date.now();
+  await fakeShell(page, { transition: toRemote(now - 30_000, 3, now - 21_000) });
+  await page.goto(TAURI_PAGE);
+  await expect(page.locator('#stall-msg')).toHaveText('仍在等待 Cairn 最新界面 的页面');
+
+  await page.getByRole('button', { name: '重试' }).click();
+  await expect.poll(() => hostCalls(page)).toEqual(['retry']);
+
+  // 更换主机 opens the confirm; from a remote host it offers this computer only, and only 更换 switches.
+  await page.getByRole('button', { name: '更换主机' }).click();
+  const panel = page.locator('#change-panel');
+  await expect(panel.locator('[data-host-id]')).toHaveText(['本机']);
+  expect(await hostCalls(page)).toEqual(['retry']);
+  await panel.getByRole('button', { name: '取消' }).click();
+  await expect(panel).toBeHidden();
+  expect(await hostCalls(page)).toEqual(['retry']);
+
+  await page.getByRole('button', { name: '更换主机' }).click();
+  await panel.getByRole('button', { name: '更换' }).click();
+  await expect.poll(() => hostCalls(page)).toEqual(['retry', 'switch local']);
+});
+
+test('from this computer the startup page’s 更换主机 offers every saved host and a new address', async ({ page }) => {
+  await fakeShell(page, {
+    activeId: 'local',
+    bootError: { message: '本机的 Cairn 服务没有响应。', hostUrl: '' },
+  });
+  await page.goto(TAURI_PAGE);
+  await page.getByRole('button', { name: '更换主机' }).click();
+  const panel = page.locator('#change-panel');
+  await expect(panel.locator('[data-host-id]')).toHaveText([/Mac mini/, /Cairn 最新界面/, /新地址/]);
+  await expect(panel).toContainText(ORIGIN);
+  await expect(panel).not.toContainText('pair=');
+  await panel.getByText('新地址', { exact: true }).click();
+  await panel.getByRole('textbox', { name: '主机地址' }).fill('https://studio-mac.tail4c2a.ts.net');
+  expect(await hostCalls(page)).toEqual([]);
+  await panel.getByRole('button', { name: '更换' }).click();
+  await expect.poll(() => hostCalls(page)).toEqual(['add https://studio-mac.tail4c2a.ts.net']);
+});
+
+// 12-12, measured in the Mac app on a slow link: the new host's page answered 3 s after 更换, but its boot screen waited
+// for its own script and the app's stylesheet, so the window kept the previous page's last frame, its seconds frozen.
+test('while the new host’s page loads, its boot screen paints the shell’s step and seconds from the page alone', async ({
+  page,
+}) => {
+  const now = Date.now();
+  await fakeShell(page, { transition: toRemote(now - 6000, 3, now - 1000) });
+  // Nothing but the page itself arrives, as on a slow link.
+  await page.route(
+    (url) => url.pathname !== '/app',
+    () => {},
+  );
+  await page.goto('/app', { waitUntil: 'commit' });
+  const boot = page.locator('#boot');
+  await expect(boot).toContainText('正在更换到 Cairn 最新界面');
+  await expect(boot).toContainText(ORIGIN);
+  await expect(boot).toContainText(/打开 Cairn 最新界面 · [6-8] 秒/);
+  await expect
+    .poll(() => page.evaluate(() => performance.getEntriesByName('first-contentful-paint').length))
+    .toBe(1);
 });
 
 test('a click in the host settings never changes the host; only 更换 in the 更换主机 dialog does', async ({
@@ -229,7 +417,7 @@ test('at 390px the 更换主机 list fits the dialog: a long address truncates a
 const NEW_HOST = 'https://studio-mac.tail4c2a.ts.net';
 const NEW_HOST_LINK = `${NEW_HOST}/app#pair=one-time-code&env=env-studio`;
 const NEW_HOST_TOKEN = 'cairn_dev_studio';
-const NOTE_CONNECT = '应用会重启并打开所选主机，项目和对话留在各自的主机上。';
+const NOTE_CONNECT = '应用会打开所选主机，项目和对话留在各自的主机上。';
 const NOTE_MOVE = '新主机尚无数据时，本机的项目和对话会搬到新主机，这台电脑改为它的执行机。';
 const EMPTY_COUNTS = {
   projects: 0,
@@ -308,6 +496,33 @@ test('from this computer, a new host by its pairing link gets this computer’s 
   expect(seen.moves).toEqual([
     { targetOrigin: NEW_HOST, targetAuthToken: NEW_HOST_TOKEN, enrollLocalRunner: true },
   ]);
+});
+
+test('from this computer to a new host by its pairing link, pairing and the data move show as the first steps', async ({
+  page,
+}) => {
+  await newHostStandIns(page, [{ status: 200, body: { moved: true, counts: EMPTY_COUNTS } }]);
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route('**/api/server/host-migration/move', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const dialog = await openNewAddress(page);
+  await page.getByTestId('host-change-address').fill(NEW_HOST_LINK);
+  await page.getByTestId('host-change-confirm').click();
+
+  const steps = dialog.getByTestId('host-change-step');
+  await expect(steps).toHaveText(['配对 studio-mac', '把本机数据搬到 studio-mac', '更换到 studio-mac']);
+  await expect(steps.nth(1)).toHaveAttribute('data-state', 'current');
+  await expect(steps.nth(0)).toHaveAttribute('data-state', 'done');
+  await expect(dialog.getByTestId('host-change-status')).toHaveText(/^正在更换到 studio-mac · \d+ 秒$/);
+  expect(await hostCalls(page)).toEqual([]);
+
+  release();
+  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
 });
 
 test('a new host that already has data gets nothing: the dialog says so, and the next 更换 only connects', async ({

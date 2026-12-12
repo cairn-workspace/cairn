@@ -1,12 +1,11 @@
-use serde::{Deserialize, Serialize};
+use crate::host_switch::{self, HostFile, Step, Transition, TransitionStep};
 use crate::locale::HostProblem;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
 use url::{Host, Url};
 
-const STORE_FILE: &str = "cairn-host.json";
-const HOSTS_KEY: &str = "hosts";
-const LOCAL_ID: &str = "local";
+pub const LOCAL_ID: &str = "local";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -117,27 +116,10 @@ fn slug_for_remote(url: &str, existing: &[RemoteHost]) -> String {
     candidate
 }
 
-pub fn load_persisted(app: &AppHandle) -> PersistedHosts {
-    let Ok(store) = app.store(STORE_FILE) else {
-        return PersistedHosts::default();
-    };
-    let mut persisted = store
-        .get(HOSTS_KEY)
-        .and_then(|val| serde_json::from_value::<PersistedHosts>(val).ok())
-        .unwrap_or_default();
-    if persisted.active_id != LOCAL_ID
-        && !persisted.remotes.iter().any(|r| r.id == persisted.active_id)
-    {
-        persisted.active_id = LOCAL_ID.to_string();
-    }
-    persisted
-}
-
-pub fn save_persisted(app: &AppHandle, hosts: &PersistedHosts) -> Result<(), String> {
-    let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
-    let value = serde_json::to_value(hosts).map_err(|e| e.to_string())?;
-    store.set(HOSTS_KEY, value);
-    store.save().map_err(|e| e.to_string())
+fn load_hosts(app: &AppHandle) -> Result<(PathBuf, HostFile), String> {
+    let path = host_switch::host_file_path(app)?;
+    let file = host_switch::load(&path);
+    Ok((path, file))
 }
 
 pub fn status_from_persisted(hosts: &PersistedHosts) -> DesktopHostStatus {
@@ -176,15 +158,160 @@ pub fn resolve_target(hosts: &PersistedHosts) -> BootTarget {
     BootTarget::Local
 }
 
-pub fn resolve_startup_target(app: &AppHandle) -> BootTarget {
-    let hosts = load_persisted(app);
-    resolve_target(&hosts)
+impl BootTarget {
+    fn is_local(&self) -> bool {
+        matches!(self, BootTarget::Local)
+    }
+
+    fn origin(&self) -> Option<String> {
+        match self {
+            BootTarget::Local => None,
+            BootTarget::Remote { url, .. } => normalize_origin(url).ok(),
+        }
+    }
+}
+
+fn display_name(app: &AppHandle, hosts: &PersistedHosts, id: &str) -> String {
+    match hosts.remotes.iter().find(|r| r.id == id) {
+        Some(remote) => remote.name.clone(),
+        None => crate::locale::copy(crate::locale::current(app)).boot_local.to_string(),
+    }
+}
+
+fn transition_view(
+    app: &AppHandle,
+    hosts: &PersistedHosts,
+    from_id: &str,
+    target: &BootTarget,
+    switching: bool,
+    plan: &[Step],
+    started_at_ms: u64,
+) -> Transition {
+    let locale = crate::locale::current(app);
+    let to_id = match target {
+        BootTarget::Local => LOCAL_ID,
+        BootTarget::Remote { id, .. } => id.as_str(),
+    };
+    let host_name = display_name(app, hosts, to_id);
+    let from_name = display_name(app, hosts, from_id);
+    let steps = plan
+        .iter()
+        .map(|step| {
+            let (label, waiting) =
+                crate::locale::step_words(locale, *step, &host_name, &from_name, from_id == LOCAL_ID);
+            TransitionStep { key: step.key(), label, waiting }
+        })
+        .collect();
+    Transition {
+        switching,
+        title: crate::locale::transition_title(locale, switching, &host_name),
+        host_name,
+        host_origin: target.origin(),
+        steps,
+        current: 0,
+        started_at_ms,
+        step_started_at_ms: host_switch::now_ms(),
+    }
+}
+
+/// Runs `plan` toward `target`. While a change is under way its step is written to the host file before the step runs.
+/// Returns the step that failed and why.
+async fn run_steps(
+    app: &AppHandle,
+    path: &Path,
+    file: &mut HostFile,
+    target: &BootTarget,
+    plan: &[Step],
+) -> Result<(), (Step, HostProblem)> {
+    for &step in plan {
+        if file.journal.is_some() {
+            file.advance(step);
+            host_switch::save(path, file).map_err(|err| {
+                eprintln!("[cairn-tauri] saving the host change: {err}");
+                (step, HostProblem::NotOpened(target.origin().unwrap_or_default()))
+            })?;
+        }
+        host_switch::step(app, step);
+        match step {
+            Step::Probe => {
+                let origin = target.origin().ok_or((step, HostProblem::LocalDidNotStart))?;
+                crate::sidecar::probe_remote_host(&origin).await.map_err(|p| (step, p))?;
+            }
+            Step::Save => {}
+            Step::Stop => {
+                crate::sidecar::shutdown_all(app);
+                if let Err(err) = host_switch::show_shell_page(app).await {
+                    eprintln!("[cairn-tauri] {err}");
+                }
+            }
+            Step::Start => {
+                let origin = crate::sidecar::start_local(app).await.map_err(|p| (step, p))?;
+                host_switch::set_origin(app, &origin);
+            }
+            Step::Open => crate::sidecar::open_host(app, target).await.map_err(|p| (step, p))?,
+        }
+    }
+    Ok(())
+}
+
+fn record_problem(app: &AppHandle, target: &BootTarget, problem: &HostProblem) -> String {
+    let message = problem.say(app);
+    let (active_id, host_url) = match target {
+        BootTarget::Local => (LOCAL_ID.to_string(), None),
+        BootTarget::Remote { id, url } => (id.clone(), Some(url.clone())),
+    };
+    crate::sidecar::record_boot_error(
+        app,
+        crate::sidecar::BootErrorPayload { message: message.clone(), active_id, host_url },
+    );
+    message
+}
+
+/// Opens the active host: at launch and on 重试. A change the last run left unfinished is finished here, its seconds
+/// still counted from the press of 更换.
+pub async fn boot_active(app: &AppHandle) -> Result<(), String> {
+    let (path, mut file) = load_hosts(app)?;
+    let resumed = file.resume();
+    if resumed.is_some() {
+        host_switch::save(&path, &file)?;
+    }
+    let target = resolve_target(&file.hosts);
+    let plan = host_switch::boot_steps(target.is_local());
+    let from = file.hosts.active_id.clone();
+    let started_at_ms = resumed.unwrap_or_else(host_switch::now_ms);
+    let view = transition_view(app, &file.hosts, &from, &target, resumed.is_some(), &plan, started_at_ms);
+    crate::sidecar::clear_boot_error(app);
+    crate::sidecar::shutdown_all(app);
+    host_switch::begin(app, view, plan.clone());
+    match run_steps(app, &path, &mut file, &target, &plan).await {
+        Ok(()) => Ok(()),
+        Err((_, problem)) => {
+            host_switch::end(app);
+            Err(record_problem(app, &target, &problem))
+        }
+    }
+}
+
+/// The host's page has loaded: the change that brought it there is done.
+pub fn finish_change(app: &AppHandle) {
+    let Ok((path, mut file)) = load_hosts(app) else { return };
+    if file.journal.is_some() {
+        file.finish();
+        if let Err(err) = host_switch::save(&path, &file) {
+            eprintln!("[cairn-tauri] finishing the host change: {err}");
+        }
+    }
 }
 
 #[tauri::command]
-pub fn host_status(app: AppHandle) -> DesktopHostStatus {
-    let hosts = load_persisted(&app);
-    status_from_persisted(&hosts)
+pub fn host_transition(app: AppHandle) -> Option<Transition> {
+    host_switch::current(&app)
+}
+
+#[tauri::command]
+pub fn host_status(app: AppHandle) -> Result<DesktopHostStatus, String> {
+    let (_, file) = load_hosts(&app)?;
+    Ok(status_from_persisted(&file.hosts))
 }
 
 #[tauri::command]
@@ -194,7 +321,7 @@ pub fn host_add_remote(
     url: String,
 ) -> Result<DesktopHostStatus, String> {
     let origin = normalize_origin(&url).map_err(|refusal| HostProblem::Address(refusal).say(&app))?;
-    let mut hosts = load_persisted(&app);
+    let (path, mut file) = load_hosts(&app)?;
     let display_name = if name.trim().is_empty() {
         Url::parse(&origin)
             .ok()
@@ -204,18 +331,19 @@ pub fn host_add_remote(
         name.trim().to_string()
     };
 
-    if let Some(existing) = hosts.remotes.iter_mut().find(|r| r.url == origin) {
+    let remotes = &mut file.hosts.remotes;
+    if let Some(existing) = remotes.iter_mut().find(|r| r.url == origin) {
         existing.name = display_name;
     } else {
-        let id = slug_for_remote(&origin, &hosts.remotes);
-        hosts.remotes.push(RemoteHost {
+        let id = slug_for_remote(&origin, remotes);
+        remotes.push(RemoteHost {
             id,
             name: display_name,
             url: origin,
         });
     }
-    save_persisted(&app, &hosts)?;
-    Ok(status_from_persisted(&hosts))
+    host_switch::save(&path, &file)?;
+    Ok(status_from_persisted(&file.hosts))
 }
 
 #[tauri::command]
@@ -226,61 +354,71 @@ pub async fn host_remove_remote(
     if id == LOCAL_ID {
         return Err("Cannot remove the local host.".into());
     }
-    let mut hosts = load_persisted(&app);
-    let was_active = hosts.active_id == id;
-    hosts.remotes.retain(|r| r.id != id);
+    let (path, mut file) = load_hosts(&app)?;
+    let was_active = file.hosts.active_id == id;
+    file.hosts.remotes.retain(|r| r.id != id);
     if was_active {
-        hosts.active_id = LOCAL_ID.to_string();
+        file.hosts.active_id = LOCAL_ID.to_string();
     }
-    save_persisted(&app, &hosts)?;
+    host_switch::save(&path, &file)?;
     if was_active {
-        crate::sidecar::shutdown_all(&app);
-        crate::sidecar::boot_host(&app, &BootTarget::Local).await?;
+        boot_active(&app).await?;
     }
-    Ok(status_from_persisted(&hosts))
+    Ok(status_from_persisted(&file.hosts))
 }
 
+/// 更换: the steps of `host_switch::switch_steps`, each shown and written to disk before it runs. A remote host that
+/// cannot be reached leaves the app where it was; a failure after the old host stopped shows on the startup page,
+/// where 重试 finishes the change. `pressed_at_ms`: when the owner pressed 更换 (before pairing or moving data in the
+/// dialog), so the seconds shown and the times logged start there.
 #[tauri::command]
-pub async fn host_switch(app: AppHandle, id: String) -> Result<DesktopHostStatus, String> {
-    let mut hosts = load_persisted(&app);
+pub async fn host_switch(
+    app: AppHandle,
+    id: String,
+    pressed_at_ms: Option<u64>,
+) -> Result<DesktopHostStatus, String> {
+    let (path, mut file) = load_hosts(&app)?;
     let target = if id == LOCAL_ID {
-        hosts.active_id = LOCAL_ID.to_string();
         BootTarget::Local
     } else {
-        let remote = hosts
+        let remote = file
+            .hosts
             .remotes
             .iter()
             .find(|r| r.id == id)
             .cloned()
             .ok_or_else(|| format!("Unknown host id '{id}'."))?;
-        let origin =
-            normalize_origin(&remote.url).map_err(|refusal| HostProblem::Address(refusal).say(&app))?;
-        crate::sidecar::probe_remote_host(&origin)
-            .await
-            .map_err(|problem| problem.say(&app))?;
-        hosts.active_id = remote.id.clone();
-        BootTarget::Remote {
-            id: remote.id,
-            url: remote.url,
-        }
+        validate_remote_url(&remote.url).map_err(|refusal| HostProblem::Address(refusal).say(&app))?;
+        BootTarget::Remote { id: remote.id, url: remote.url }
     };
-    save_persisted(&app, &hosts)?;
-    crate::sidecar::shutdown_all(&app);
-    crate::sidecar::boot_host(&app, &target).await?;
-    Ok(status_from_persisted(&hosts))
+    let plan = host_switch::switch_steps(target.is_local());
+    let now = host_switch::now_ms();
+    let started_at_ms = pressed_at_ms.filter(|at| *at <= now).unwrap_or(now);
+    if started_at_ms < now {
+        eprintln!("[cairn-tauri] host change reached the shell {} ms after 更换", now - started_at_ms);
+    }
+    let from = file.hosts.active_id.clone();
+    let view = transition_view(&app, &file.hosts, &from, &target, true, &plan, started_at_ms);
+    file.begin(&id, plan[0], started_at_ms);
+    host_switch::save(&path, &file)?;
+    host_switch::begin(&app, view, plan.clone());
+    match run_steps(&app, &path, &mut file, &target, &plan).await {
+        Ok(()) => Ok(status_from_persisted(&file.hosts)),
+        Err((step, problem)) => {
+            host_switch::end(&app);
+            if step == Step::Probe {
+                file.abandon();
+                host_switch::save(&path, &file)?;
+                return Err(problem.say(&app));
+            }
+            Err(record_problem(&app, &target, &problem))
+        }
+    }
 }
 
 #[tauri::command]
-pub fn host_set_resident(app: AppHandle, _enabled: bool) -> DesktopHostStatus {
-    let hosts = load_persisted(&app);
-    status_from_persisted(&hosts)
-}
-
-#[tauri::command]
-pub fn relaunch_app(app: AppHandle) {
-    crate::sidecar::shutdown_all(&app);
-    crate::awake::stop_awake(&app);
-    app.restart();
+pub fn host_set_resident(app: AppHandle, _enabled: bool) -> Result<DesktopHostStatus, String> {
+    host_status(app)
 }
 
 #[cfg(test)]

@@ -5,109 +5,302 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cairn</title>
     <style>
-      html, body {
+      /* Cairn's tokens (apps/web/src/styles/shadcn.css), dark then light; the spiral and its layout match the web boot
+         screen (apps/web/public/boot-skeleton.js), so the new host's page takes over without a jump. */
+      :root {
+        color-scheme: dark light;
+        --canvas: #292c2f;
+        --ink: #e6edf3;
+        --ink-2: #b7bbc0;
+        --spiral: #bbbab7;
+        --popover: #373c41;
+        --popover-edge: 0 0 0 0.5px #050607, inset 0 -0.5px 0 #70757b, inset 0 0 0 0.5px #54585c,
+          0 12px 32px rgb(0 0 0 / 0.5);
+        --menu-hover: rgb(255 255 255 / 0.08);
+        --tonal: rgb(255 255 255 / 0.05);
+        --tonal-hover: rgb(255 255 255 / 0.1);
+        --field: rgb(255 255 255 / 0.05);
+        --primary: #1c63c7;
+        --on-primary: #ffffff;
+        --focus-ring: #4cabff;
+        --destructive: #ffa39c;
+        --radius-control: 8px;
+        --radius-card: 12px;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --canvas: #f4f4f4;
+          --ink: #1f2328;
+          --ink-2: #5f6165;
+          --spiral: #343633;
+          --popover: #ffffff;
+          --popover-edge: 0 0 0 0.5px rgb(0 0 0 / 0.34), inset 0 0 0 0.5px #ffffff, 0 10px 30px rgb(0 0 0 / 0.14);
+          --menu-hover: rgb(0 0 0 / 0.08);
+          --tonal: rgb(0 0 0 / 0.07);
+          --tonal-hover: rgb(0 0 0 / 0.12);
+          --field: rgb(0 0 0 / 0.04);
+          --primary: #0062f6;
+          --focus-ring: #0062f6;
+          --destructive: #c41e2a;
+        }
+      }
+      html,
+      body {
         margin: 0;
         height: 100%;
-        display: grid;
-        place-items: center;
-        background: #0d0f12;
-        color: #e6e8ec;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+        background: var(--canvas);
+        color: var(--ink);
+        font: 14px/20px -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+        -webkit-user-select: none;
+        user-select: none;
       }
-      .boot {
-        text-align: center;
-        font-size: 14px;
-        opacity: 0.85;
-      }
-      .card {
-        display: none;
-        width: 440px;
-        max-width: calc(100vw - 32px);
-        padding: 20px 24px;
-        border-radius: 12px;
-        background: #171a20;
-        border: 1px solid #2b303a;
-        text-align: left;
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 32px;
+        padding: 24px;
         box-sizing: border-box;
       }
-      .card.visible {
-        display: block;
+      [hidden] {
+        display: none !important;
       }
-      .card-title {
-        font-size: 15px;
-        font-weight: 600;
+      #mark {
+        overflow: visible;
+        color: var(--spiral);
+      }
+      #mark .path {
+        stroke-dasharray: 1 1;
+        animation: draw 1.6s cubic-bezier(0.45, 0.05, 0.3, 1) both;
+      }
+      @keyframes draw {
+        from {
+          stroke-dashoffset: 1;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #mark .path {
+          animation: none;
+          stroke-dashoffset: 0;
+        }
+      }
+      .words {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        max-width: min(520px, 100%);
+        text-align: center;
+      }
+      .words p {
         margin: 0;
+        overflow-wrap: anywhere;
       }
-      .muted {
+      .meta {
         font-size: 13px;
-        color: #a6adbb;
-        margin: 0 0 14px;
-        word-break: break-word;
+        line-height: 18px;
+        color: var(--ink-2);
+      }
+      /* Out of the flow, so the stall line and its actions never move the spiral or the lines above. */
+      #actions {
+        position: absolute;
+        top: calc(100% + 16px);
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        width: max-content;
+        max-width: min(520px, calc(100vw - 48px));
       }
       .row {
         display: flex;
         gap: 8px;
-        margin-top: 10px;
-      }
-      input {
-        flex: 1;
-        padding: 7px 10px;
-        border-radius: 7px;
-        border: 1px solid #2e3440;
-        background: #0d0f12;
-        color: #e6e8ec;
-        font-size: 13px;
-        box-sizing: border-box;
+        justify-content: center;
       }
       button {
-        padding: 7px 12px;
-        border-radius: 7px;
-        border: 1px solid #353b47;
-        background: #222630;
-        color: #e6e8ec;
-        font-size: 13px;
+        height: 32px;
+        padding: 0 14px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--tonal);
+        color: var(--ink);
+        font: inherit;
         cursor: pointer;
       }
+      button:hover {
+        background: var(--tonal-hover);
+      }
       button.primary {
-        background: #e6e8ec;
-        color: #0d0f12;
-        border-color: #e6e8ec;
+        background: var(--primary);
+        color: var(--on-primary);
         font-weight: 500;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      label:has(input[type='radio']:focus-visible) {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+      #change-panel {
+        width: min(400px, 100%);
+        box-sizing: border-box;
+        padding: 16px;
+        border-radius: var(--radius-card);
+        background: var(--popover);
+        box-shadow: var(--popover-edge);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        text-align: left;
+      }
+      #change-panel h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      #change-panel fieldset {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .target {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: var(--radius-control);
+        cursor: pointer;
+      }
+      .target:has(input:checked) {
+        background: var(--menu-hover);
+      }
+      .target input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .target span {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .target .name {
+        flex: 1;
+        min-width: 0;
+      }
+      .target .check {
+        visibility: hidden;
+        flex: none;
+      }
+      .target:has(input:checked) .check {
+        visibility: visible;
+      }
+      #change-address {
+        height: 32px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: var(--radius-control);
+        background: var(--field);
+        color: var(--ink);
+        font: inherit;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      #change-error {
+        margin: 0;
+        color: var(--destructive);
+      }
+      #change-panel .row {
+        justify-content: flex-end;
       }
     </style>
   </head>
   <body>
-    <div id="boot" class="boot"></div>
+    <svg id="mark" aria-hidden="true" viewBox="-105 -105 210 210">
+      <defs>
+        <filter id="ink" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="7" result="warp" />
+          <feDisplacementMap in="SourceGraphic" in2="warp" scale="1.6" xChannelSelector="R" yChannelSelector="G" result="rough" />
+          <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="2" result="grain" />
+          <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3.2 2.55" result="holes" />
+          <feComposite in="rough" in2="holes" operator="in" />
+        </filter>
+      </defs>
+      <g filter="url(#ink)">
+        <path
+          class="path"
+          d="M-7 0 A7 7 0 0 1 7 0 A22 22 0 0 1 -37 0 A37 37 0 0 1 37 0 A52 52 0 0 1 -67 0 A67 67 0 0 1 67 0 A82 82 0 0 1 47.816 52.709"
+          pathLength="1"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="9"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </g>
+    </svg>
 
-    <div id="error-box" class="card">
-      <p id="error-title" class="card-title" style="margin-bottom: 8px;"></p>
-      <p id="error-msg" class="muted"></p>
-      <div class="row">
-        <input id="remote-url" type="url" placeholder="https://studio-mac.tail4c2a.ts.net" />
-        <button id="connect-btn" class="primary"></button>
-      </div>
-      <div class="row">
-        <button id="retry-btn"></button>
-        <button id="local-btn"></button>
+    <div id="words" class="words" aria-live="polite">
+      <p id="transition-title"></p>
+      <p id="transition-origin" class="meta"></p>
+      <p id="transition-step" class="meta"></p>
+      <p id="error-title" hidden></p>
+      <p id="error-msg" class="meta" hidden></p>
+      <div id="actions" hidden>
+        <p id="stall-msg" class="meta"></p>
+        <div class="row">
+          <button id="retry-btn" type="button"></button>
+          <button id="change-host-btn" type="button"></button>
+        </div>
       </div>
     </div>
 
-    <script>
-      const bootEl = document.getElementById('boot');
-      const boxEl = document.getElementById('error-box');
-      const msgEl = document.getElementById('error-msg');
-      const urlEl = document.getElementById('remote-url');
+    <form id="change-panel" role="dialog" aria-labelledby="change-title" hidden>
+      <h1 id="change-title"></h1>
+      <fieldset id="change-targets"></fieldset>
+      <input id="change-address" type="url" autocomplete="off" spellcheck="false" hidden />
+      <p id="change-error" role="alert" hidden></p>
+      <div class="row">
+        <button id="change-cancel" type="button"></button>
+        <button id="change-confirm" class="primary" type="submit"></button>
+      </div>
+    </form>
 
-      // Every word here comes from the shell in the app language (the page's last-reported one, else the system's),
-      // as do the error sentences.
-      window.cairnDesktop?.boot?.copy().then((copy) => {
-        document.documentElement.lang = copy.lang;
-        bootEl.textContent = copy.starting;
-        document.getElementById('error-title').textContent = copy.title;
-        document.getElementById('connect-btn').textContent = copy.connect;
-        document.getElementById('retry-btn').textContent = copy.retry;
-        document.getElementById('local-btn').textContent = copy.useLocal;
-      });
+    <script>
+      // This page is the window's own: it shows while Cairn opens its host, carries a host change once the old host has
+      // stopped, and says why a host did not open. Every word comes from the shell in the app language (locale.rs).
+      const STALL_MS = 20_000;
+      const NEW_ADDRESS = 'new-address';
+      const desktop = window.cairnDesktop;
+      const $ = (id) => document.getElementById(id);
+      const mark = $('mark');
+      const words = $('words');
+      const panel = $('change-panel');
+      let copy = null;
+      let transition = null;
+      let failure = null;
+
+      // The spiral sits where the web boot screen draws it.
+      function sizeMark() {
+        const shrunk = !panel.hidden;
+        const size = shrunk ? 96 : Math.max(160, Math.min(300, innerWidth - 96, innerHeight - 220));
+        mark.setAttribute('width', String(size));
+        mark.setAttribute('height', String(size));
+      }
+      sizeMark();
+      addEventListener('resize', sizeMark);
 
       // A host's address as people read it: its origin, never the page path or pairing link it was saved from.
       function originOf(url) {
@@ -123,49 +316,180 @@
       // CJK punctuation (。，；：）…) ends an address too.
       const withOrigins = (text) =>
         String(text).replace(
-          /https?:\/\/[^\s'"\u3000-\u303f\uff00-\uffef]*[^\s'":,.;)\u3000-\u303f\uff00-\uffef]/g,
+          /https?:\/\/[^\s'"　-〿＀-￯]*[^\s'":,.;)　-〿＀-￯]/g,
           (url) => originOf(url) ?? url,
         );
 
+      const seconds = (since) =>
+        (copy?.seconds ?? '{n}').replace('{n}', String(Math.max(0, Math.floor((Date.now() - since) / 1000))));
+      const setText = (id, text) => {
+        if ($(id).textContent !== text) $(id).textContent = text;
+      };
+
+      function render() {
+        const showing = panel.hidden;
+        words.hidden = !showing;
+        const step = transition?.steps?.[transition.current] ?? null;
+        const stalled = !failure && step !== null && Date.now() - transition.stepStartedAtMs > STALL_MS;
+        for (const id of ['transition-title', 'transition-origin', 'transition-step']) $(id).hidden = failure !== null;
+        $('error-title').hidden = failure === null;
+        $('error-msg').hidden = failure === null;
+        if (failure) {
+          setText('error-title', copy?.title ?? '');
+          setText('error-msg', withOrigins(failure.message));
+        } else if (step) {
+          setText('transition-title', transition.title);
+          setText('transition-origin', transition.hostOrigin ?? '');
+          setText('transition-step', `${step.label} · ${seconds(transition.startedAtMs)}`);
+        } else {
+          setText('transition-step', copy?.starting ?? '');
+        }
+        $('actions').hidden = !(failure || stalled);
+        $('stall-msg').hidden = !stalled;
+        if (stalled) setText('stall-msg', step.waiting);
+      }
+      setInterval(render, 250);
+
+      desktop?.boot?.copy().then((words) => {
+        copy = words;
+        document.documentElement.lang = words.lang;
+        $('retry-btn').textContent = words.retry;
+        $('change-host-btn').textContent = words.changeHost;
+        $('change-title').textContent = words.changeHost;
+        $('change-cancel').textContent = words.cancel;
+        $('change-confirm').textContent = words.change;
+        $('change-address').setAttribute('aria-label', words.addressLabel);
+        $('change-address').placeholder = 'https://studio-mac.tail4c2a.ts.net';
+        render();
+      });
+
+      const showTransition = (next) => {
+        transition = next ?? null;
+        if (transition) failure = null;
+        render();
+      };
+      desktop?.host?.onTransition?.(showTransition);
+      desktop?.host?.transition?.().then((now) => {
+        if (now) showTransition(now);
+      });
+
       function showError(payload) {
         if (!payload || !payload.message) return;
-        bootEl.style.display = 'none';
-        boxEl.classList.add('visible');
-        msgEl.textContent = withOrigins(payload.message);
-        const hostOrigin = payload.hostUrl ? originOf(payload.hostUrl) : null;
-        if (hostOrigin && !urlEl.value) urlEl.value = hostOrigin;
+        failure = payload;
+        render();
+      }
+      desktop?.boot?.onError(showError);
+      desktop?.boot?.getError().then(showError).catch(() => {});
+
+      $('retry-btn').addEventListener('click', () => {
+        failure = null;
+        render();
+        desktop?.boot?.retry().catch((err) => showError({ message: String(err) }));
+      });
+
+      // 更换主机 is the confirm, as in the app's 更换主机 dialog: pick this computer, a saved host or a new address, then
+      // 更换. From this computer any saved host or a new address; from a remote host, this computer only.
+      function targetRow(id, name, origin, checked) {
+        const row = document.createElement('label');
+        row.className = 'target';
+        row.dataset.hostId = id;
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'target';
+        radio.value = id;
+        radio.checked = checked;
+        radio.addEventListener('change', pickTarget);
+        const text = document.createElement('span');
+        text.className = 'name';
+        const title = document.createElement('span');
+        title.textContent = name;
+        text.append(title);
+        if (origin) {
+          const sub = document.createElement('span');
+          sub.className = 'meta';
+          sub.textContent = origin;
+          text.append(sub);
+        }
+        // The chosen host is a chosen value: the grey highlight and a check, as in every Select (DESIGN.md V40).
+        const check = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        check.setAttribute('class', 'check');
+        check.setAttribute('aria-hidden', 'true');
+        check.setAttribute('viewBox', '0 0 24 24');
+        check.setAttribute('width', '16');
+        check.setAttribute('height', '16');
+        check.innerHTML =
+          '<path d="M20 6 9 17l-5-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>';
+        row.append(radio, text, check);
+        return row;
       }
 
-      document.getElementById('connect-btn').addEventListener('click', async () => {
-        const url = urlEl.value.trim();
-        if (!url || !window.cairnDesktop?.host) return;
-        try {
-          const status = await window.cairnDesktop.host.addRemote({ name: '', url });
-          const target = status?.connections?.find((c) => c.kind === 'remote' && c.url === url.replace(/\/+$/, ''));
-          if (target) await window.cairnDesktop.host.switch(target.id);
-        } catch (err) {
-          showError({ message: String(err), hostUrl: url });
-        }
+      const chosen = () => panel.querySelector('input[name="target"]:checked')?.value ?? null;
+      function pickTarget() {
+        $('change-address').hidden = chosen() !== NEW_ADDRESS;
+        $('change-error').hidden = true;
+      }
+
+      $('change-host-btn').addEventListener('click', async () => {
+        const status = await desktop?.host?.status();
+        if (!status) return;
+        const current = status.connections.find((conn) => conn.id === status.activeId);
+        const onRemote = current?.kind === 'remote';
+        const targets = status.connections.filter(
+          (conn) => conn.id !== status.activeId && (!onRemote || conn.kind === 'local'),
+        );
+        const list = $('change-targets');
+        list.replaceChildren(
+          ...targets.map((conn, i) =>
+            targetRow(conn.id, conn.kind === 'local' ? copy.local : conn.name, originOf(conn.url ?? ''), i === 0),
+          ),
+        );
+        if (!onRemote) list.append(targetRow(NEW_ADDRESS, copy.newAddress, null, targets.length === 0));
+        $('change-address').value = '';
+        pickTarget();
+        panel.hidden = false;
+        sizeMark();
+        render();
+        panel.querySelector('input:checked')?.focus();
       });
 
-      document.getElementById('retry-btn').addEventListener('click', async () => {
-        try {
-          await window.cairnDesktop?.boot?.retry();
-        } catch (err) {
-          showError({ message: String(err) });
-        }
+      function closePanel() {
+        panel.hidden = true;
+        sizeMark();
+        render();
+      }
+      $('change-cancel').addEventListener('click', closePanel);
+      panel.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closePanel();
       });
 
-      document.getElementById('local-btn').addEventListener('click', async () => {
+      panel.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const pressedAt = Date.now();
+        const id = chosen();
+        if (!id || !desktop?.host) return;
+        $('change-confirm').disabled = true;
         try {
-          await window.cairnDesktop?.host?.switch('local');
+          let targetId = id;
+          if (id === NEW_ADDRESS) {
+            const url = $('change-address').value.trim();
+            const status = await desktop.host.addRemote({ name: '', url });
+            targetId =
+              status?.connections?.find((conn) => conn.kind === 'remote' && conn.url === originOf(url))?.id ?? null;
+          }
+          if (targetId) {
+            closePanel();
+            await desktop.host.switch(targetId, pressedAt);
+          }
         } catch (err) {
-          showError({ message: String(err) });
+          panel.hidden = false;
+          sizeMark();
+          $('change-error').textContent = withOrigins(String(err));
+          $('change-error').hidden = false;
+          render();
+        } finally {
+          $('change-confirm').disabled = false;
         }
       });
-
-      window.cairnDesktop?.boot?.onError(showError);
-      window.cairnDesktop?.boot?.getError().then(showError).catch(() => {});
     </script>
   </body>
 </html>

@@ -182,10 +182,25 @@ export interface DesktopHostBridge {
   setResident: (enabled: boolean) => Promise<DesktopHostStatus | null>;
 }
 
+// What the Mac shell reports while it opens or changes the host (apps/tauri/src-tauri/src/host_switch.rs): its steps
+// in the app language, the one under way, and when the change and that step began.
+export interface DesktopHostTransition {
+  switching: boolean;
+  title: string;
+  hostName: string;
+  hostOrigin: string | null;
+  steps: { key: string; label: string; waiting: string }[];
+  current: number;
+  startedAtMs: number;
+  stepStartedAtMs: number;
+}
+
 // The shell's host bridge also restarts the app on another host. Only switchDesktopHost reads that, and only
-// HostChangeDialog's 更换 calls it (biome plugin scripts/biome-plugins/no-host-switch.grit).
+// HostChangeDialog's 更换 calls it (biome plugin scripts/biome-plugins/no-host-switch.grit). `pressedAtMs`: when 更换
+// was pressed, so the shell counts the seconds from there. A shell without `onTransition` reports no steps.
 interface DesktopHostShell extends DesktopHostBridge {
-  switch: (id: string) => Promise<DesktopHostStatus | null>;
+  switch: (id: string, pressedAtMs?: number) => Promise<DesktopHostStatus | null>;
+  onTransition?: (listener: (transition: DesktopHostTransition | null) => void) => () => void;
 }
 
 function desktopHostShell(): DesktopHostShell | null {
@@ -199,10 +214,19 @@ export function desktopHost(): DesktopHostBridge | null {
   return desktopHostShell();
 }
 
-export function switchDesktopHost(id: string): Promise<DesktopHostStatus | null> {
+export function switchDesktopHost(
+  id: string,
+  pressedAtMs: number,
+): Promise<DesktopHostStatus | null> {
   const shell = desktopHostShell();
   if (shell === null) return Promise.reject(new Error('desktop host bridge unavailable'));
-  return shell.switch(id);
+  return shell.switch(id, pressedAtMs);
+}
+
+export function onDesktopHostTransition(
+  listener: (transition: DesktopHostTransition | null) => void,
+): () => void {
+  return desktopHostShell()?.onTransition?.(listener) ?? (() => {});
 }
 
 export type DesktopCapabilityState = 'allowed' | 'needs-update' | 'hidden';

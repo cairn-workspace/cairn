@@ -1,8 +1,9 @@
 import { cn } from 'cn';
 import { CheckIcon } from 'lucide-react';
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, useEffect, useState } from 'react';
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { BrandGlyph } from '../components/brand-glyph.js';
 import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
@@ -12,6 +13,8 @@ import {
   type DesktopHostBridge,
   type DesktopHostConnection,
   type DesktopHostStatus,
+  type DesktopHostTransition,
+  onDesktopHostTransition,
   switchDesktopHost,
 } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
@@ -57,9 +60,54 @@ export function hostChangeTargets(status: DesktopHostStatus): {
 }
 
 // Restarts the app on a saved host. 更换 below is the only caller (biome plugin no-host-switch).
-const switchTo = async (id: string | null) => {
-  if (id !== null) await switchDesktopHost(id);
+const switchTo = async (id: string | null, pressedAtMs: number) => {
+  if (id !== null) await switchDesktopHost(id, pressedAtMs);
 };
+
+// From the press of 更换 until the new host's page is up: the dialog's own steps (pairing, moving this computer's data),
+// `ownDone` of them finished, then the shell's steps as it reports them.
+interface Progress {
+  name: string;
+  pressedAtMs: number;
+  own: string[];
+  ownDone: number;
+}
+
+// A step with no progress for this long says what it waits for, as the startup page does.
+const STALL_MS = 20_000;
+
+type StepState = 'done' | 'current' | 'pending';
+
+function ProgressSteps({ labels, current }: { labels: string[]; current: number }) {
+  const stateOf = (i: number): StepState =>
+    i < current ? 'done' : i === current ? 'current' : 'pending';
+  return (
+    <ol
+      data-testid="host-change-progress"
+      className="m-0 flex min-w-0 list-none flex-col gap-1 p-0"
+    >
+      {labels.map((label, i) => (
+        <li
+          // A step's place is its identity: the list only ever grows at its end.
+          key={i}
+          data-testid="host-change-step"
+          data-state={stateOf(i)}
+          aria-current={stateOf(i) === 'current' ? 'step' : undefined}
+          className={cn(
+            'flex min-w-0 items-center gap-2 px-3 py-1 text-ui',
+            stateOf(i) === 'current' ? 'text-foreground' : 'text-content-secondary',
+          )}
+        >
+          <span aria-hidden="true" className="flex size-4 flex-none items-center justify-center">
+            {stateOf(i) === 'done' && <CheckIcon className="size-4" strokeWidth={1.75} />}
+            {stateOf(i) === 'current' && <BrandGlyph className="size-4" />}
+          </span>
+          <span className="min-w-0 truncate">{label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 /**
  * The one way the desktop app moves to another host: pick a saved host, this computer or a new address, then 更换.
@@ -90,6 +138,9 @@ export function HostChangeDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [moveStep, setMoveStep] = useState<MoveStep | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [shellSteps, setShellSteps] = useState<DesktopHostTransition | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const choice = picked !== null && options.includes(picked) ? picked : (options[0] ?? null);
   const labelOf = (conn: DesktopHostConnection) => (conn.kind === 'local' ? t('本机') : conn.name);
 
@@ -104,6 +155,27 @@ export function HostChangeDialog({
   const runnerName = machinesQ.data?.find((machine) => machine.kind === 'local')?.name;
   const note =
     pairing === null ? copy.note : step?.outcome === 'has-data' ? copy.hasDataNote : copy.moveNote;
+
+  // The shell reports each step of the change; the seconds tick from the press.
+  useEffect(() => {
+    if (!open) return;
+    return onDesktopHostTransition((next) => {
+      if (next !== null) setShellSteps(next);
+    });
+  }, [open]);
+  useEffect(() => {
+    if (progress === null) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [progress]);
+
+  const begin = (name: string, own: string[], ownDone = 0) => {
+    const pressedAtMs = Date.now();
+    setShellSteps(null);
+    setNow(pressedAtMs);
+    setProgress({ name, pressedAtMs, own, ownDone });
+    return pressedAtMs;
+  };
 
   const close = () => {
     if (busy) return;
@@ -121,6 +193,14 @@ export function HostChangeDialog({
     link: NonNullable<typeof pairing>,
   ) => {
     let current: MoveStep = step ?? { address: address.trim(), token: null, outcome: null };
+    const name = parsed.defaultName;
+    const pressedAtMs = begin(
+      name,
+      current.outcome === null
+        ? [t('配对 {name}', { name }), t('把本机数据搬到 {name}', { name })]
+        : [],
+      current.token === null ? 0 : 1,
+    );
     let failure = t('连接远程主机失败，请检查地址后重试。');
     try {
       if (current.outcome === null) {
@@ -128,6 +208,7 @@ export function HostChangeDialog({
           current.token ?? (await pairRemoteHost({ ...parsed, pairing: link }, parsed.defaultName));
         current = { ...current, token };
         setMoveStep(current);
+        setProgress((shown) => shown && { ...shown, ownDone: 1 });
         failure = t('数据未能搬到新主机，请重试。');
         const result = await moveDataToHost({
           targetOrigin: parsed.origin,
@@ -137,14 +218,20 @@ export function HostChangeDialog({
         current = { ...current, outcome: result.moved ? 'moved' : 'has-data' };
         setMoveStep(current);
         if (!result.moved) {
+          setProgress(null);
           setBusy(false);
           return;
         }
+        setProgress((shown) => shown && { ...shown, ownDone: 2 });
       }
       failure = t('更换主机失败，请重试。');
-      await switchTo(await addRemoteHost(bridge, { url: parsed.origin, name: parsed.defaultName }));
+      await switchTo(
+        await addRemoteHost(bridge, { url: parsed.origin, name: parsed.defaultName }),
+        pressedAtMs,
+      );
     } catch (err) {
       toastError(failure, err);
+      setProgress(null);
       setBusy(false);
     }
   };
@@ -164,9 +251,17 @@ export function HostChangeDialog({
       await moveThenConnect(parsedAddress, pairing);
       return;
     }
+    const savedTarget = saved.find((conn) => conn.id === choice);
+    const pressedAtMs = begin(
+      savedTarget === undefined
+        ? (parsedAddress?.defaultName ?? address.trim())
+        : labelOf(savedTarget),
+      [],
+    );
     try {
       await switchTo(
         choice === NEW_ADDRESS ? await pairAndAddRemoteHost(bridge, { url: address }) : choice,
+        pressedAtMs,
       );
     } catch (err) {
       toastError(
@@ -175,6 +270,7 @@ export function HostChangeDialog({
           : t('更换主机失败，请重试。'),
         err,
       );
+      setProgress(null);
       setBusy(false);
     }
   };
@@ -190,6 +286,17 @@ export function HostChangeDialog({
     } finally {
       setBusy(false);
     }
+  };
+
+  // What is happening, with the seconds since 更换; a shell step with no progress for 20 s says what it waits for.
+  const statusLine = ({ name, pressedAtMs, own, ownDone }: Progress) => {
+    const shell = ownDone >= own.length ? shellSteps : null;
+    const seconds = t('{n} 秒', {
+      n: Math.max(0, Math.floor((now - (shell?.startedAtMs ?? pressedAtMs)) / 1000)),
+    });
+    const step = shell?.steps[shell.current];
+    const stalled = shell !== null && step !== undefined && now - shell.stepStartedAtMs > STALL_MS;
+    return `${stalled ? step.waiting : t('正在更换到 {name}', { name })} · ${seconds}`;
   };
 
   const pick = (id: string) => {
@@ -285,8 +392,31 @@ export function HostChangeDialog({
       }
     >
       <div data-testid="host-change-dialog" className="flex min-w-0 flex-col gap-3">
-        <p className="m-0 text-ui text-content-secondary">{note}</p>
-        {options.length > 1 ? (
+        {progress === null ? (
+          <p className="m-0 text-ui text-content-secondary">{note}</p>
+        ) : (
+          <p
+            data-testid="host-change-status"
+            className="m-0 truncate text-ui text-content-secondary"
+          >
+            {statusLine(progress)}
+          </p>
+        )}
+        {progress !== null ? (
+          <ProgressSteps
+            labels={[
+              ...progress.own,
+              ...(shellSteps?.steps.map((s) => s.label) ?? [
+                t('更换到 {name}', { name: progress.name }),
+              ]),
+            ]}
+            current={
+              progress.ownDone < progress.own.length
+                ? progress.ownDone
+                : progress.own.length + (shellSteps?.current ?? 0)
+            }
+          />
+        ) : options.length > 1 ? (
           <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
             <legend className="sr-only">{copy.title}</legend>
             {saved.map((conn) =>
@@ -313,7 +443,7 @@ export function HostChangeDialog({
             </div>
           )
         )}
-        {(choice === NEW_ADDRESS || error !== null) && (
+        {progress === null && (choice === NEW_ADDRESS || error !== null) && (
           <div className="flex flex-col gap-1">
             {choice === NEW_ADDRESS && (
               <Input

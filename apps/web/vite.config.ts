@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -29,8 +30,42 @@ function previewApiReject(): Plugin {
   };
 }
 
+// On a slow link the desktop app's window kept the previous page's last frame for the whole load of the new host's page
+// (12-12, changing hosts, measured on the Mac mini): WebKit paints a new page once it has something to show, and the
+// boot screen had to wait for its own script, queued behind the app's preloads, and for the app's stylesheet in the
+// head, which holds back every script and paint until it arrives. So the built page carries the boot screen's script
+// inline, and the app's stylesheets go at the end of the body. The app's module script still runs only after they
+// have loaded, as scripts wait for the document's pending stylesheets, so the app never paints unstyled.
+function bootScreenFirst(): Plugin {
+  const bootScript = '<script src="/boot-skeleton.js"></script>';
+  return {
+    name: 'boot-screen-first',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, { path }) {
+        if (path !== '/index.html') return html;
+        if (!html.includes(bootScript)) throw new Error(`index.html no longer loads ${bootScript}`);
+        const source = readFileSync(
+          fileURLToPath(new URL('public/boot-skeleton.js', import.meta.url)),
+          'utf8',
+        );
+        const sheets = html.match(/[ \t]*<link rel="stylesheet"[^>]*>\n?/g) ?? [];
+        const rest = sheets.reduce((out, sheet) => out.replace(sheet, ''), html);
+        const moved = sheets.map((sheet) => `  ${sheet.trim()}\n`).join('');
+        return rest
+          .replace(
+            bootScript,
+            () => `<script>\n${source.replaceAll('</script', '<\\/script')}</script>`,
+          )
+          .replace('</body>', () => `${moved}  </body>`);
+      },
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), previewApiReject()],
+  plugins: [react(), previewApiReject(), bootScreenFirst()],
   build: {
     rollupOptions: {
       output: {

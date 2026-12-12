@@ -101,9 +101,12 @@
       status: () => invoke('host_status'),
       addRemote: ({ name, url }) => invoke('host_add_remote', { name, url }),
       removeRemote: (id) => invoke('host_remove_remote', { id }),
-      switch: (id) => invoke('host_switch', { id }),
+      switch: (id, pressedAtMs) => invoke('host_switch', { id, pressedAtMs: pressedAtMs ?? null }),
       setResident: (enabled) => invoke('host_set_resident', { enabled }),
-      relaunch: () => invoke('relaunch_app'),
+      // The steps of opening or changing the host, with the seconds since they began (host_switch.rs); null when
+      // nothing is under way.
+      transition: () => invoke('host_transition'),
+      onTransition: (listener) => listen('cairn:host-transition', listener),
     },
     update: {
       state: () => invoke('get_update_state'),

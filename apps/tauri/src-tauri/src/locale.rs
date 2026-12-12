@@ -1,4 +1,5 @@
 use crate::host::AddressRefusal;
+use crate::host_switch::Step;
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
@@ -146,9 +147,28 @@ pub struct Copy {
     pub boot_lang: &'static str,
     pub boot_starting: &'static str,
     pub boot_title: &'static str,
-    pub boot_connect: &'static str,
     pub boot_retry: &'static str,
-    pub boot_use_local: &'static str,
+    pub boot_change_host: &'static str,
+    pub boot_change: &'static str,
+    pub boot_cancel: &'static str,
+    pub boot_local: &'static str,
+    pub boot_new_address: &'static str,
+    pub boot_address_label: &'static str,
+    pub boot_seconds: &'static str,
+    pub title_switching: &'static str,
+    pub title_opening: &'static str,
+    pub step_probe: &'static str,
+    pub wait_probe: &'static str,
+    pub step_save: &'static str,
+    pub wait_save: &'static str,
+    pub step_stop_local: &'static str,
+    pub wait_stop_local: &'static str,
+    pub step_stop_remote: &'static str,
+    pub wait_stop_remote: &'static str,
+    pub step_start: &'static str,
+    pub wait_start: &'static str,
+    pub step_open: &'static str,
+    pub wait_open: &'static str,
     pub local_did_not_start: &'static str,
     pub local_no_answer: &'static str,
     pub unreachable: &'static str,
@@ -205,9 +225,28 @@ const ZH: Copy = Copy {
     boot_lang: "zh-CN",
     boot_starting: "正在启动 Cairn…",
     boot_title: "无法连接 Cairn 主机",
-    boot_connect: "连接",
     boot_retry: "重试",
-    boot_use_local: "改用本机",
+    boot_change_host: "更换主机",
+    boot_change: "更换",
+    boot_cancel: "取消",
+    boot_local: "本机",
+    boot_new_address: "新地址",
+    boot_address_label: "主机地址",
+    boot_seconds: "{n} 秒",
+    title_switching: "正在更换到 {name}",
+    title_opening: "正在打开 {name}",
+    step_probe: "连接 {name}",
+    wait_probe: "仍在等待 {name} 应答",
+    step_save: "保存所选主机",
+    wait_save: "仍在保存所选主机",
+    step_stop_local: "停止本机服务",
+    wait_stop_local: "仍在等待本机服务停止",
+    step_stop_remote: "断开 {name}",
+    wait_stop_remote: "仍在断开 {name}",
+    step_start: "启动本机服务",
+    wait_start: "仍在等待本机服务启动",
+    step_open: "打开 {name}",
+    wait_open: "仍在等待 {name} 的页面",
     local_did_not_start: "本机的 Cairn 服务没有启动。",
     local_no_answer: "本机的 Cairn 服务没有响应。",
     unreachable: "无法连接 {origin}。",
@@ -264,9 +303,28 @@ const EN: Copy = Copy {
     boot_lang: "en",
     boot_starting: "Starting Cairn…",
     boot_title: "Cannot connect to the Cairn host",
-    boot_connect: "Connect",
     boot_retry: "Retry",
-    boot_use_local: "Use this computer",
+    boot_change_host: "Change host",
+    boot_change: "Change",
+    boot_cancel: "Cancel",
+    boot_local: "This computer",
+    boot_new_address: "New address",
+    boot_address_label: "Host address",
+    boot_seconds: "{n} s",
+    title_switching: "Changing to {name}",
+    title_opening: "Opening {name}",
+    step_probe: "Connect to {name}",
+    wait_probe: "Still waiting for {name} to answer",
+    step_save: "Save the chosen host",
+    wait_save: "Still saving the chosen host",
+    step_stop_local: "Stop this computer's service",
+    wait_stop_local: "Still waiting for this computer's service to stop",
+    step_stop_remote: "Disconnect from {name}",
+    wait_stop_remote: "Still disconnecting from {name}",
+    step_start: "Start this computer's service",
+    wait_start: "Still waiting for this computer's service to start",
+    step_open: "Open {name}",
+    wait_open: "Still waiting for {name}'s page",
     local_did_not_start: "Cairn's server on this computer did not start.",
     local_no_answer: "Cairn's server on this computer does not respond.",
     unreachable: "Cannot reach {origin}.",
@@ -283,16 +341,22 @@ pub fn copy(locale: Locale) -> &'static Copy {
     }
 }
 
-/// Every word on the page the window shows while Cairn opens its host, and when it cannot (apps/tauri/dist/index.html).
+/// Every word on the page the window shows while Cairn opens or changes its host, and when it cannot
+/// (apps/tauri/dist/index.html). The steps' own words come with each step (`step_words`).
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BootPageCopy {
     pub lang: &'static str,
     pub starting: &'static str,
     pub title: &'static str,
-    pub connect: &'static str,
     pub retry: &'static str,
-    pub use_local: &'static str,
+    pub change_host: &'static str,
+    pub change: &'static str,
+    pub cancel: &'static str,
+    pub local: &'static str,
+    pub new_address: &'static str,
+    pub address_label: &'static str,
+    pub seconds: &'static str,
 }
 
 pub fn boot_page_copy(locale: Locale) -> BootPageCopy {
@@ -301,10 +365,37 @@ pub fn boot_page_copy(locale: Locale) -> BootPageCopy {
         lang: c.boot_lang,
         starting: c.boot_starting,
         title: c.boot_title,
-        connect: c.boot_connect,
         retry: c.boot_retry,
-        use_local: c.boot_use_local,
+        change_host: c.boot_change_host,
+        change: c.boot_change,
+        cancel: c.boot_cancel,
+        local: c.boot_local,
+        new_address: c.boot_new_address,
+        address_label: c.boot_address_label,
+        seconds: c.boot_seconds,
     }
+}
+
+/// A step of opening or changing the host, and what it waits for when it makes no progress. `host` is where the app is
+/// going, `from` where it is (`from_local`: this computer).
+pub fn step_words(locale: Locale, step: Step, host: &str, from: &str, from_local: bool) -> (String, String) {
+    let c = copy(locale);
+    let (label, waiting) = match step {
+        Step::Probe => (c.step_probe, c.wait_probe),
+        Step::Save => (c.step_save, c.wait_save),
+        Step::Stop if from_local => (c.step_stop_local, c.wait_stop_local),
+        Step::Stop => (c.step_stop_remote, c.wait_stop_remote),
+        Step::Start => (c.step_start, c.wait_start),
+        Step::Open => (c.step_open, c.wait_open),
+    };
+    let name = if step == Step::Stop { from } else { host };
+    (label.replace("{name}", name), waiting.replace("{name}", name))
+}
+
+pub fn transition_title(locale: Locale, switching: bool, host: &str) -> String {
+    let c = copy(locale);
+    let title = if switching { c.title_switching } else { c.title_opening };
+    title.replace("{name}", host)
 }
 
 /// The boot page's words in the app language: the page's last-reported one, else the system's, as the menu bar.
@@ -356,13 +447,23 @@ mod tests {
     fn the_startup_failure_page_speaks_the_app_language() {
         let zh = boot_page_copy(Locale::Zh);
         assert_eq!(
-            [zh.lang, zh.starting, zh.title, zh.connect, zh.retry, zh.use_local],
-            ["zh-CN", "正在启动 Cairn…", "无法连接 Cairn 主机", "连接", "重试", "改用本机"]
+            [zh.lang, zh.starting, zh.title, zh.retry, zh.change_host, zh.change, zh.cancel, zh.local, zh.seconds],
+            ["zh-CN", "正在启动 Cairn…", "无法连接 Cairn 主机", "重试", "更换主机", "更换", "取消", "本机", "{n} 秒"]
         );
         let en = boot_page_copy(Locale::En);
         assert_eq!(
-            [en.lang, en.starting, en.title, en.connect, en.retry, en.use_local],
-            ["en", "Starting Cairn…", "Cannot connect to the Cairn host", "Connect", "Retry", "Use this computer"]
+            [en.lang, en.starting, en.title, en.retry, en.change_host, en.change, en.cancel, en.local, en.seconds],
+            [
+                "en",
+                "Starting Cairn…",
+                "Cannot connect to the Cairn host",
+                "Retry",
+                "Change host",
+                "Change",
+                "Cancel",
+                "This computer",
+                "{n} s"
+            ]
         );
 
         let mini = || "https://mini.example.ts.net".to_string();
@@ -403,11 +504,34 @@ mod tests {
         );
     }
 
+    // The steps of a change from this computer to a remote host read the same in the 更换主机 dialog, on the startup
+    // page and on the new host's boot screen (apps/web/e2e/desktop-host.spec.ts quotes these words).
+    #[test]
+    fn each_step_of_a_host_change_says_what_it_does_and_what_it_waits_for() {
+        let words = |locale, step, from_local| step_words(locale, step, "Cairn 最新界面", "Mac mini", from_local);
+        assert_eq!(
+            crate::host_switch::switch_steps(false)
+                .into_iter()
+                .map(|step| words(Locale::Zh, step, true))
+                .collect::<Vec<_>>(),
+            [
+                ("连接 Cairn 最新界面".into(), "仍在等待 Cairn 最新界面 应答".into()),
+                ("保存所选主机".into(), "仍在保存所选主机".into()),
+                ("停止本机服务".into(), "仍在等待本机服务停止".into()),
+                ("打开 Cairn 最新界面".into(), "仍在等待 Cairn 最新界面 的页面".into()),
+            ]
+        );
+        assert_eq!(words(Locale::Zh, Step::Stop, false).0, "断开 Mac mini");
+        assert_eq!(words(Locale::En, Step::Start, false).0, "Start this computer's service");
+        assert_eq!(transition_title(Locale::Zh, true, "Cairn 最新界面"), "正在更换到 Cairn 最新界面");
+        assert_eq!(transition_title(Locale::En, false, "This computer"), "Opening This computer");
+    }
+
     // Every word on that page comes from the shell in the app language; the page carries none of its own.
     #[test]
     fn the_startup_failure_page_has_no_words_of_its_own() {
         let page = include_str!("../../dist/index.html");
-        for english in ["Starting Cairn", "Unable to connect", ">Connect<", ">Retry<", "Switch to Local"] {
+        for english in ["Starting Cairn", "Unable to connect", ">Connect<", ">Retry<", "Switch to Local", "Change host"] {
             assert!(!page.contains(english), "the boot page still says {english}");
         }
         assert!(page.contains("boot?.copy()"), "the boot page asks the shell for its words");

@@ -279,7 +279,7 @@ fn grant_remote_capability(app: &AppHandle, origin: &Url) -> Result<(), String> 
         .map_err(|e| format!("Failed to register remote capability: {e}"))
 }
 
-fn record_boot_error(app: &AppHandle, payload: BootErrorPayload) {
+pub fn record_boot_error(app: &AppHandle, payload: BootErrorPayload) {
     {
         let state = app.state::<SidecarState>();
         let mut guard = state.0.lock().expect("sidecar mutex poisoned");
@@ -288,7 +288,7 @@ fn record_boot_error(app: &AppHandle, payload: BootErrorPayload) {
     let _ = app.emit("cairn:boot-error", payload);
 }
 
-fn clear_boot_error(app: &AppHandle) {
+pub fn clear_boot_error(app: &AppHandle) {
     let state = app.state::<SidecarState>();
     let mut guard = state.0.lock().expect("sidecar mutex poisoned");
     guard.last_boot_error = None;
@@ -300,168 +300,173 @@ pub fn last_boot_error(app: &AppHandle) -> Option<BootErrorPayload> {
     guard.last_boot_error.clone()
 }
 
-/// Opens the host. When it does not open, the boot page says why, in the app language, and the error is that sentence.
-pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, String> {
-    clear_boot_error(app);
-    match open_host(app, target).await {
-        Ok(origin) => Ok(origin),
-        Err(problem) => {
-            let message = problem.say(app);
-            let (active_id, host_url) = match target {
-                BootTarget::Local => ("local".to_string(), None),
-                BootTarget::Remote { id, url } => (id.clone(), Some(url.clone())),
-            };
-            record_boot_error(
-                app,
-                BootErrorPayload {
-                    message: message.clone(),
-                    active_id,
-                    host_url,
-                },
-            );
-            Err(message)
-        }
-    }
+struct Paths {
+    res: PathBuf,
+    home: PathBuf,
+    node: PathBuf,
+    runner_entry: PathBuf,
 }
 
-async fn open_host(app: &AppHandle, target: &BootTarget) -> Result<String, HostProblem> {
-    // The shell's own failures (no port, no resources, the window) read as the host not opening; the detail is logged.
-    let failed = |detail: String| {
+fn paths(app: &AppHandle) -> Result<Paths, String> {
+    let res = resources_root(app)?;
+    let home = app_home_dir(app)?;
+    Ok(Paths {
+        node: res.join("node"),
+        runner_entry: res.join("runner").join("dist").join("cli.mjs"),
+        res,
+        home,
+    })
+}
+
+// The shell's own failures (no port, no resources, the window) read as the host not opening; the detail is logged.
+fn failed(target: &BootTarget) -> impl Fn(String) -> HostProblem + '_ {
+    move |detail: String| {
         eprintln!("[cairn-tauri] opening the host failed: {detail}");
         match target {
             BootTarget::Local => HostProblem::LocalDidNotStart,
             BootTarget::Remote { url, .. } => HostProblem::NotOpened(url.clone()),
         }
-    };
-    let res = resources_root(app).map_err(failed)?;
-    let home_dir = app_home_dir(app).map_err(failed)?;
-    let node_bin = res.join("node");
-    let runner_entry = res.join("runner").join("dist").join("cli.mjs");
+    }
+}
+
+fn otel_file(home: &Path) -> Option<String> {
+    let file = home.join("otel.env");
+    file.exists().then(|| file.to_string_lossy().to_string())
+}
+
+/// Starts this computer's Cairn service and waits until it answers. Returns its address.
+pub async fn start_local(app: &AppHandle) -> Result<String, HostProblem> {
+    let local = BootTarget::Local;
+    let failed = failed(&local);
+    let p = paths(app).map_err(&failed)?;
+    let port = allocate_loopback_port().map_err(&failed)?;
+    let origin = format!("http://127.0.0.1:{port}");
+    let server_dir = p.res.join("server");
+    let server_entry = server_dir.join("dist").join("index.mjs");
+    let port_str = port.to_string();
+    let web_str = server_dir.join("web").to_string_lossy().to_string();
+    let home_str = p.home.to_string_lossy().to_string();
+    let otel = otel_file(&p.home);
     let parent_pid = std::process::id().to_string();
 
+    let mut envs = vec![
+        ("HOST", "127.0.0.1"),
+        ("PORT", port_str.as_str()),
+        ("CAIRN_HOME", home_str.as_str()),
+        ("CAIRN_AUTH", "off"),
+        ("CAIRN_WEB_DIR", web_str.as_str()),
+        ("CAIRN_DESKTOP_BUNDLED", "1"),
+        ("CAIRN_PARENT_PID", parent_pid.as_str()),
+    ];
+    if let Some(otel) = otel.as_deref() {
+        envs.push(("CAIRN_OTEL_ENV_FILE", otel));
+    }
+    let server = spawn_node_process(&p.node, &server_entry, &[], &envs, &server_dir).map_err(&failed)?;
+    {
+        let state = app.state::<SidecarState>();
+        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+        guard.server = Some(server);
+        guard.origin = Some(origin.clone());
+    }
+    if let Err(err) = wait_for_server_health(&origin).await {
+        eprintln!("[cairn-tauri] {err}");
+        return Err(HostProblem::LocalNoAnswer);
+    }
+    Ok(origin)
+}
+
+// This computer's runner joins its own service. It starts after the page opens: the page does not wait on it.
+async fn start_local_runner(app: AppHandle, origin: String) {
+    let Ok(p) = paths(&app) else { return };
+    if !p.runner_entry.exists() {
+        return;
+    }
+    if let Err(err) = ensure_local_runner_enrolled(&origin, &p.home).await {
+        eprintln!("[cairn-tauri] local runner auto-enroll warning: {err}");
+        return;
+    }
+    let home_str = p.home.to_string_lossy().to_string();
+    let otel = otel_file(&p.home);
+    let parent_pid = std::process::id().to_string();
+    let mut envs = vec![
+        ("CAIRN_HOME", home_str.as_str()),
+        ("CAIRN_SERVER", origin.as_str()),
+        ("CAIRN_DESKTOP_BUNDLED", "1"),
+        ("CAIRN_PARENT_PID", parent_pid.as_str()),
+    ];
+    if let Some(otel) = otel.as_deref() {
+        envs.push(("CAIRN_OTEL_ENV_FILE", otel));
+    }
+    let args = ["start", "--foreground", "--server", origin.as_str()];
+    if let Ok(runner) = spawn_node_process(&p.node, &p.runner_entry, &args, &envs, &p.res.join("runner")) {
+        let state = app.state::<SidecarState>();
+        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+        // The host changed again while the runner enrolled: this one is not wanted.
+        if guard.origin.as_deref() == Some(origin.as_str()) {
+            guard.runner = Some(runner);
+        } else {
+            runner.terminate();
+        }
+    }
+}
+
+/// Opens the host's page in the window: this computer's service once `start_local` has it up, or a remote host
+/// `probe_remote_host` has reached.
+pub async fn open_host(app: &AppHandle, target: &BootTarget) -> Result<(), HostProblem> {
+    let failed = failed(target);
     match target {
         BootTarget::Local => {
-            let port = allocate_loopback_port().map_err(failed)?;
-            let origin = format!("http://127.0.0.1:{port}");
-            let parsed_origin = Url::parse(&origin).map_err(|e| failed(e.to_string()))?;
-            let server_dir = res.join("server");
-            let server_entry = server_dir.join("dist").join("index.mjs");
-            let web_dir = server_dir.join("web");
-            let port_str = port.to_string();
-            let web_str = web_dir.to_string_lossy().to_string();
-            let home_str = home_dir.to_string_lossy().to_string();
-            let otel_file = home_dir.join("otel.env");
-            let otel_str = otel_file.to_string_lossy().to_string();
-
-            let mut envs = vec![
-                ("HOST", "127.0.0.1"),
-                ("PORT", port_str.as_str()),
-                ("CAIRN_HOME", home_str.as_str()),
-                ("CAIRN_AUTH", "off"),
-                ("CAIRN_WEB_DIR", web_str.as_str()),
-                ("CAIRN_DESKTOP_BUNDLED", "1"),
-                ("CAIRN_PARENT_PID", parent_pid.as_str()),
-            ];
-            if otel_file.exists() {
-                envs.push(("CAIRN_OTEL_ENV_FILE", otel_str.as_str()));
+            let origin = {
+                let state = app.state::<SidecarState>();
+                let guard = state.0.lock().expect("sidecar mutex poisoned");
+                guard.origin.clone()
             }
-
-            let server = spawn_node_process(
-                &node_bin,
-                &server_entry,
-                &[],
-                &envs,
-                &server_dir,
-            )
-            .map_err(failed)?;
-
+            .ok_or_else(|| failed("this computer's service is not running".into()))?;
+            let parsed_origin = Url::parse(&origin).map_err(|e| failed(e.to_string()))?;
+            grant_remote_capability(app, &parsed_origin).map_err(&failed)?;
+            navigate_main_window(app, &origin).map_err(&failed)?;
+            crate::tray::sync_host_mode(app, true, None);
+            tauri::async_runtime::spawn(start_local_runner(app.clone(), origin));
+            Ok(())
+        }
+        BootTarget::Remote { url, .. } => {
+            // A saved address the shell no longer accepts (plain http to another computer) shows on the startup page,
+            // where 更换主机 takes the owner to another host.
+            let parsed = validate_remote_url(url).map_err(HostProblem::Address)?;
+            let origin = parsed.to_string().trim_end_matches('/').to_string();
+            grant_remote_capability(app, &parsed).map_err(&failed)?;
             {
                 let state = app.state::<SidecarState>();
                 let mut guard = state.0.lock().expect("sidecar mutex poisoned");
-                guard.server = Some(server);
                 guard.origin = Some(origin.clone());
             }
-
-            if let Err(err) = wait_for_server_health(&origin).await {
-                eprintln!("[cairn-tauri] {err}");
-                return Err(HostProblem::LocalNoAnswer);
-            }
-
-            if runner_entry.exists() {
-                if let Err(err) = ensure_local_runner_enrolled(&origin, &home_dir).await {
-                    eprintln!("[cairn-tauri] local runner auto-enroll warning: {err}");
-                } else {
-                    let mut runner_envs = vec![
-                        ("CAIRN_HOME", home_str.as_str()),
+            let p = paths(app).map_err(&failed)?;
+            let remote_runner_home = p.home.join("remote-runner");
+            let _ = fs::create_dir_all(&remote_runner_home);
+            if p.runner_entry.exists() && remote_runner_home.join("machine.json").exists() {
+                let remote_home_str = remote_runner_home.to_string_lossy().to_string();
+                let parent_pid = std::process::id().to_string();
+                if let Ok(runner) = spawn_node_process(
+                    &p.node,
+                    &p.runner_entry,
+                    &["start", "--foreground", "--server", &origin],
+                    &[
+                        ("CAIRN_HOME", remote_home_str.as_str()),
                         ("CAIRN_SERVER", origin.as_str()),
                         ("CAIRN_DESKTOP_BUNDLED", "1"),
                         ("CAIRN_PARENT_PID", parent_pid.as_str()),
-                    ];
-                    if otel_file.exists() {
-                        runner_envs.push(("CAIRN_OTEL_ENV_FILE", otel_str.as_str()));
-                    }
-                    if let Ok(runner) = spawn_node_process(
-                        &node_bin,
-                        &runner_entry,
-                        &["start", "--foreground", "--server", &origin],
-                        &runner_envs,
-                        &res.join("runner"),
-                    ) {
-                        let state = app.state::<SidecarState>();
-                        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
-                        guard.runner = Some(runner);
-                    }
+                    ],
+                    &p.res.join("runner"),
+                ) {
+                    let state = app.state::<SidecarState>();
+                    let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+                    guard.runner = Some(runner);
                 }
             }
-
-            grant_remote_capability(app, &parsed_origin).map_err(failed)?;
-            navigate_main_window(app, &origin).map_err(failed)?;
-            crate::tray::sync_host_mode(app, true, None);
-            Ok(origin)
-        }
-        BootTarget::Remote { url, .. } => {
-            // A saved address the shell no longer accepts (plain http to another computer) shows on the boot error
-            // page, where the user enters the host's https address or goes back to this computer.
-            let parsed = validate_remote_url(url).map_err(HostProblem::Address)?;
-            let origin = parsed.to_string().trim_end_matches('/').to_string();
-
-            probe_remote_host(&origin).await?;
-
-            grant_remote_capability(app, &parsed).map_err(failed)?;
-            {
-                let state = app.state::<SidecarState>();
-                let mut guard = state.0.lock().expect("sidecar mutex poisoned");
-                guard.origin = Some(origin.clone());
-            }
-
-            if runner_entry.exists() {
-                let remote_runner_home = home_dir.join("remote-runner");
-                let _ = fs::create_dir_all(&remote_runner_home);
-                let remote_home_str = remote_runner_home.to_string_lossy().to_string();
-                if remote_runner_home.join("machine.json").exists() {
-                    if let Ok(runner) = spawn_node_process(
-                        &node_bin,
-                        &runner_entry,
-                        &["start", "--foreground", "--server", &origin],
-                        &[
-                            ("CAIRN_HOME", remote_home_str.as_str()),
-                            ("CAIRN_SERVER", origin.as_str()),
-                            ("CAIRN_DESKTOP_BUNDLED", "1"),
-                            ("CAIRN_PARENT_PID", parent_pid.as_str()),
-                        ],
-                        &res.join("runner"),
-                    ) {
-                        let state = app.state::<SidecarState>();
-                        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
-                        guard.runner = Some(runner);
-                    }
-                }
-            }
-
-            navigate_main_window(app, &origin).map_err(failed)?;
+            navigate_main_window(app, &origin).map_err(&failed)?;
             let host_label = parsed.host_str().map(|s| s.to_string());
             crate::tray::sync_host_mode(app, false, host_label.as_deref());
-            Ok(origin)
+            Ok(())
         }
     }
 }

@@ -1,5 +1,6 @@
 mod awake;
 mod host;
+mod host_switch;
 mod locale;
 mod menu;
 mod presence;
@@ -7,6 +8,7 @@ mod sidecar;
 mod tray;
 mod updater;
 
+use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
@@ -37,10 +39,8 @@ fn get_boot_error(app: tauri::AppHandle) -> Option<sidecar::BootErrorPayload> {
 }
 
 #[tauri::command]
-async fn retry_boot(app: tauri::AppHandle) -> Result<String, String> {
-    let target = host::resolve_startup_target(&app);
-    sidecar::shutdown_all(&app);
-    sidecar::boot_host(&app, &target).await
+async fn retry_boot(app: tauri::AppHandle) -> Result<(), String> {
+    host::boot_active(&app).await
 }
 
 pub fn run() {
@@ -63,6 +63,7 @@ pub fn run() {
         .enable_macos_default_menu(false)
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .manage(sidecar::SidecarState::default())
+        .manage(host_switch::TransitionState::default())
         .manage(awake::AwakeState::default())
         .manage(presence::PresenceState::default())
         .manage(tray::TrayState::default())
@@ -74,7 +75,7 @@ pub fn run() {
             host::host_remove_remote,
             host::host_switch,
             host::host_set_resident,
-            host::relaunch_app,
+            host::host_transition,
             locale::set_app_locale,
             locale::get_boot_copy,
             awake::toggle_keep_awake,
@@ -98,7 +99,14 @@ pub fn run() {
             .inner_size(1280.0, 820.0)
             .min_inner_size(800.0, 600.0)
             .user_agent(DESKTOP_USER_AGENT)
-            .initialization_script(include_str!("bridge.js"));
+            .initialization_script(include_str!("bridge.js"))
+            // The window's page loads carry a host change through its last step (host_switch.rs).
+            .on_page_load(|window, payload| {
+                let finished = matches!(payload.event(), PageLoadEvent::Finished);
+                if host_switch::page_loaded(window.app_handle(), payload.url(), finished) {
+                    host::finish_change(window.app_handle());
+                }
+            });
 
             // The traffic lights centre on the web toolbar's corner line, 25pt from the window's top and left edge
             // (Rex, --corner-line). tao's inset keeps the close button 9pt above its 14pt-taller titlebar, so its
@@ -120,9 +128,8 @@ pub fn run() {
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let target = host::resolve_startup_target(&handle);
-                if let Err(err) = sidecar::boot_host(&handle, &target).await {
-                    eprintln!("[cairn-tauri] boot_host error: {err}");
+                if let Err(err) = host::boot_active(&handle).await {
+                    eprintln!("[cairn-tauri] opening the host: {err}");
                 }
             });
 
