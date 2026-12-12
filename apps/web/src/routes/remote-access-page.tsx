@@ -283,6 +283,7 @@ function SignInPasswordDialog({ onClose }: { onClose: () => void }) {
   return (
     <DialogShell
       title={t('设置登录密码')}
+      busy={setSignInPassword.isPending}
       onClose={onClose}
       footer={
         <Button

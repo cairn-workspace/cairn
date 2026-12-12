@@ -882,13 +882,14 @@ export function AntigravityRemoteLoginDialog({
     <DialogShell
       title={t('在 {machine} 登录 Antigravity', { machine: runner.name })}
       open
+      busy={phase === 'submitting'}
       onClose={handleClose}
       size="s"
       footer={
         <FormActions
           className="pt-0"
           {...(primaryAction !== undefined ? { primary: primaryAction } : {})}
-          secondary={{ label: t('取消'), onClick: handleClose }}
+          secondary={{ label: t('取消'), onClick: handleClose, disabled: phase === 'submitting' }}
         />
       }
     >
