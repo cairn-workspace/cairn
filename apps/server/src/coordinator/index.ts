@@ -101,7 +101,7 @@ export interface Coordinator {
   close(): Promise<void>;
 }
 
-function resolveCoordinatorReplyFileSource(
+export function resolveCoordinatorReplyFileSource(
   db: MachineDeps['db'],
   store: OarStreamStore,
   row: StepRow,
@@ -124,24 +124,28 @@ function resolveCoordinatorReplyFileSource(
     };
   };
 
-  if (typeof row.provenance === 'string' && row.provenance.startsWith('watch:')) {
-    const todoId = row.provenance.slice('watch:'.length);
-    const linked = db
-      .select({ latestBuildId: todo.latestBuildId })
-      .from(todo)
-      .where(eq(todo.id, todoId))
-      .get();
-    if (linked?.latestBuildId != null) {
-      const source = fromSession(linked.latestBuildId);
-      if (source !== null) return source;
-    }
+  const threadWorkers = db
+    .select({ id: session.id, machineId: session.machineId })
+    .from(session)
+    .where(and(eq(session.kind, 'worker'), eq(session.parentChiefThreadId, row.buildId)))
+    .orderBy(desc(session.updatedAt))
+    .limit(10)
+    .all();
+  for (const worker of threadWorkers) {
+    const source = fromSession(worker.id);
+    if (source !== null) return source;
   }
 
   if (messageFileReferences(assistantText).length > 0) {
     const scopeProjectId = stepScopeProjectId(row);
     const candidates = db
-      .select({ id: session.id, machineId: session.machineId, projectId: session.projectId })
+      .select({
+        id: session.id,
+        machineId: session.machineId,
+        projectId: todo.projectId,
+      })
       .from(session)
+      .leftJoin(todo, eq(todo.latestBuildId, session.id))
       .where(eq(session.kind, 'worker'))
       .orderBy(desc(session.updatedAt))
       .limit(20)
