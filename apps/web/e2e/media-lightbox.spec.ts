@@ -2,10 +2,17 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { HISTORY, mockLive, type Row, THREAD } from './chief-home-mock';
 
 // Owner decision 2026-12-12 (C58): an image, video or audio file opened from a conversation opens in place in one
-// overlay over the whole window; documents keep the file panel (message-file-open, chief-files).
+// overlay over the whole window; documents keep the file panel (message-file-open, chief-files). Owner verdict the same
+// day: the medium fills the window and the controls float over it, stepping aside while the owner looks.
 
 const SHOT_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000"><rect width="1600" height="1000" fill="#d9d4c7"/><circle cx="800" cy="500" r="300" fill="#5379a0"/></svg>';
+const SMALL_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300"><rect width="480" height="300" fill="#d9d4c7"/><circle cx="240" cy="150" r="90" fill="#5379a0"/></svg>';
+/** How far a fitted medium may stay from the window's edges, per side. */
+const EDGE = 16;
+/** Longer than the controls wait for a still pointer before they step aside. */
+const IDLE = 4000;
 const RAW_ROUTE = /^\/api\/conversations\/([^/]+)\/messages\/([^/]+)\/file\/raw$/;
 
 type Answer = { status: number; contentType?: string; body: string | Buffer };
@@ -99,6 +106,35 @@ const tile = (page: Page, name: string) =>
   page.getByTestId('chief-sent-attachment').getByRole('button', { name, exact: true });
 const naturalWidth = (image: Locator) =>
   image.evaluate((el) => (el as HTMLImageElement).naturalWidth);
+const controls = (page: Page) => lightbox(page).getByTestId('media-lightbox-controls');
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** The element's box and the frame a video paints inside it, fitted with its aspect kept. */
+function videoFrame(video: Locator): Promise<{ box: Rect; frame: Rect }> {
+  return video.evaluate((el) => {
+    const v = el as HTMLVideoElement;
+    const r = v.getBoundingClientRect();
+    const ratio = v.videoWidth / v.videoHeight;
+    const width = Math.min(r.width, r.height * ratio);
+    const height = width / ratio;
+    return {
+      box: { x: r.x, y: r.y, width: r.width, height: r.height },
+      frame: { x: r.x + (r.width - width) / 2, y: r.y + (r.height - height) / 2, width, height },
+    };
+  });
+}
+
+/** The medium lies inside the window and reaches its edges on one axis, within EDGE on each side. */
+function expectFills(rect: Rect | null, width: number, height: number) {
+  expect(rect).not.toBeNull();
+  const r = rect as Rect;
+  expect(r.x).toBeGreaterThanOrEqual(0);
+  expect(r.y).toBeGreaterThanOrEqual(0);
+  expect(r.x + r.width).toBeLessThanOrEqual(width + 0.5);
+  expect(r.y + r.height).toBeLessThanOrEqual(height + 0.5);
+  expect(Math.min(width - r.width, height - r.height)).toBeLessThanOrEqual(2 * EDGE);
+}
 
 test('a sent image opens in place over the whole window, zooms, pans, goes full screen and closes', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -117,9 +153,8 @@ test('a sent image opens in place over the whole window, zooms, pans, goes full 
   await expect(box.getByTestId('media-lightbox-name')).toHaveText('shot.png');
   const image = box.getByTestId('media-lightbox-image');
   await expect.poll(() => naturalWidth(image)).toBe(1600);
-  const fitted = await image.boundingBox();
-  expect(fitted?.width ?? 0).toBeLessThan(1440);
-  expect((fitted?.y ?? 0) + (fitted?.height ?? 0)).toBeLessThanOrEqual(900);
+  await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(1000);
+  expectFills(await image.boundingBox(), 1440, 900);
   await image.click();
   await expect(box).toBeVisible();
 
@@ -164,7 +199,8 @@ test('a sent image opens in place over the whole window, zooms, pans, goes full 
 
   await trigger.click();
   await expect(fit).toHaveText('Fit');
-  await page.mouse.click(24, 450);
+  // The image nearly fills the window; the bare scrim left is its edge.
+  await page.mouse.click(2, 450);
   await expect(box).toHaveCount(0);
   await trigger.click();
   await box.getByTestId('media-lightbox-close').click();
@@ -194,6 +230,75 @@ test('a sent video opens in the same overlay and plays with the browser’s own 
 
   await page.keyboard.press('Escape');
   await expect(box).toHaveCount(0);
+});
+
+test('a video fills the window at 1440 and 390, and its controls step aside while the owner watches', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('about:blank');
+  const clip = await recordClip(page);
+  await world(page, [sent('m9', '![clip.webm](attachment:team-files/att-clip.webm)\nwatch')], {
+    '/api/attachments/att-clip': { status: 200, contentType: 'video/webm', body: clip },
+  });
+  await page.clock.install();
+  await page.goto('/app');
+  const trigger = tile(page, 'clip.webm');
+  await trigger.click();
+
+  const box = lightbox(page);
+  const video = box.getByTestId('media-lightbox-video');
+  await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).videoWidth)).toBe(320);
+  // The 320×180 clip is scaled up to the window, and its own controls run the width of the picture, not the window's.
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => (await videoFrame(video)).frame.width).toBeGreaterThan(width - 2 * EDGE);
+    const { box: element, frame } = await videoFrame(video);
+    expectFills(frame, width, height);
+    expect(Math.abs(element.width - frame.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(element.height - frame.height)).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Shown on opening; gone once the pointer rests; back on a pointer move and on Tab, and kept while a control has focus.
+  const bar = controls(page);
+  await page.mouse.move(700, 450);
+  await expect(bar).toHaveCSS('opacity', '1');
+  await page.clock.runFor(IDLE);
+  await expect(bar).toHaveCSS('opacity', '0');
+  await page.mouse.move(720, 470);
+  await expect(bar).toHaveCSS('opacity', '1');
+  await page.clock.runFor(IDLE);
+  await expect(bar).toHaveCSS('opacity', '0');
+  await page.keyboard.press('Tab');
+  await expect(bar).toHaveCSS('opacity', '1');
+  await expect.poll(() => bar.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.clock.runFor(IDLE);
+  await expect(bar).toHaveCSS('opacity', '1');
+
+  // The focused control's tooltip takes the first Escape, the overlay the next.
+  const tip = page.locator('[data-slot="tooltip-content"]');
+  await expect(tip).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+  await expect(box).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
+test('a small image is scaled up to fill the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await world(page, [sent('m9', '![small.png](attachment:team-files/att-small.png)\nlook')], {
+    '/api/attachments/att-small': { status: 200, contentType: 'image/svg+xml', body: SMALL_SVG },
+  });
+  await page.goto('/app');
+  await tile(page, 'small.png').click();
+  const image = lightbox(page).getByTestId('media-lightbox-image');
+  await expect.poll(() => naturalWidth(image)).toBe(480);
+  await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(480);
+  expectFills(await image.boundingBox(), 1440, 900);
 });
 
 test('a reply’s Markdown image opens in the overlay, not the file panel', async ({ page }) => {
@@ -284,8 +389,8 @@ test('at 390px the overlay fills the screen and its controls stay on it', async 
   expect(await box.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
   const image = box.getByTestId('media-lightbox-image');
   await expect.poll(() => naturalWidth(image)).toBe(1600);
-  const fitted = await image.boundingBox();
-  expect((fitted?.x ?? -1) >= 0 && (fitted?.x ?? 0) + (fitted?.width ?? 0) <= 390).toBe(true);
+  await expect.poll(async () => (await image.boundingBox())?.width ?? 0).toBeGreaterThan(300);
+  expectFills(await image.boundingBox(), 390, 844);
   const tools = await box.getByTestId('media-lightbox-tools').boundingBox();
   expect((tools?.x ?? -1) >= 0 && (tools?.x ?? 0) + (tools?.width ?? 0) <= 390).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

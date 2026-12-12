@@ -732,6 +732,16 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   background-color: var(--menu-press);
 }
 
+/* The media lightbox's controls float on its dark scrim in both themes (C58): their glyphs and the name take the
+   lightbox ink, and their plates the lightbox's white hover and press steps. */
+[data-slot="lightbox-controls"] {
+  --foreground: var(--lightbox-ink);
+  --text-secondary: var(--lightbox-ink);
+  --menu-hover: var(--lightbox-hover);
+  --menu-press: var(--lightbox-press);
+  --hover-1: var(--lightbox-hover);
+}
+
 /* A face drawn on an inner span (the narrow composer's round buttons) takes the press on that span; an accent face
    (send with a draft) takes the accent's veil instead. */
 [class*="group/round"]:is(:active, [data-popup-open]) > span:not(.bg-primary) {

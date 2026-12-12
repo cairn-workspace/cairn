@@ -92,7 +92,6 @@ export function ComposerAttachmentTile({
           muted
           playsInline
           preload="metadata"
-          tabIndex={-1}
           aria-hidden
           className="size-full rounded-(--radius-tile) bg-(--surface-tertiary) object-cover"
         >

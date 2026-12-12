@@ -300,8 +300,11 @@
   --brand-huggingface: #ffd21e;
   --brand-qq: #4d9cff;
   --brand-gmail: #f26b5e;
-  --lightbox-scrim: rgb(12 12 11 / 0.88);
+  /* The media lightbox is a dark room in both themes: the scrim hides the app behind the medium. */
+  --lightbox-scrim: rgb(12 12 11);
   --lightbox-ink: rgb(255 255 255 / 0.92);
+  --lightbox-hover: rgb(255 255 255 / 0.08);
+  --lightbox-press: rgb(255 255 255 / 0.15);
   --text-on-veil: #ffffff;
   --qr-light: #ffffff;
   --page-preview: #ffffff;

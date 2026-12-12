@@ -1,7 +1,15 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { cn } from 'cn';
 import { AudioLines, Download, ImageOff, Maximize, Minimize, VideoOff, X } from 'lucide-react';
-import { type PointerEvent, type SyntheticEvent, useEffect, useRef, useState } from 'react';
+import {
+  type FocusEvent,
+  type PointerEvent,
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { mediaFileProblem, type WorkspaceFileNotice } from '../../../api/workspace-file.js';
 import { IconTooltip } from '../../../components/icon-tooltip.js';
 import { Button } from '../../../components/ui/button.js';
@@ -12,19 +20,28 @@ import { useAttachmentFiles } from '../../file-data.js';
 import { downloadFile, type FileTarget, type MediaKind, mediaKindOf } from '../../file-pane.js';
 import { useFullscreen } from './deck-pager.js';
 import { FILE_NOTICE, noticeAction } from './file-notice.js';
-import { MIN_ZOOM, usePinchZoom, type Zoom, ZoomControl } from './zoom.js';
+import { MAX_ZOOM, MIN_ZOOM, usePinchZoom, type Zoom, ZoomControl } from './zoom.js';
 
 const NAME_MAX = 48;
 const DRAG_SLOP = 4;
-const MEDIA_FIT = 'm-auto block max-h-full max-w-full rounded-(--radius-tile)';
+/** How long the controls wait for a still pointer before they step aside. */
+const CONTROLS_IDLE_MS = 2500;
 const NO_DRAG = '[-webkit-user-drag:none] select-none';
+// The whole window is the stage; the medium keeps an 8px edge, or the device's safe area where that is larger.
+const STAGE =
+  'absolute inset-0 flex p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))]';
+// A name or the tools float on a patch of the scrim: invisible on the scrim, a dark plate where they cross the medium.
+const PLATE = 'pointer-events-auto rounded-(--radius-control) bg-(--lightbox-scrim)';
 
 type Problem = WorkspaceFileNotice | 'checking' | null;
+type Size = { width: number; height: number };
 
 /**
- * An image, video or audio file opened from a conversation: in place, over the whole window on the lightbox scrim
- * (reference: Paseo's attachment lightbox). Escape, the close button or a click on the scrim closes it; an image
- * zooms, pans and fits, a video or audio file plays with the browser's own controls.
+ * An image, video or audio file opened from a conversation: in place, the medium filling the window on the lightbox
+ * scrim, with its name and tools floating over it (reference: Orca's chat media viewer, a full-window canvas under a
+ * floating top bar). The controls step aside while the pointer rests and come back on a pointer move, a tap or
+ * keyboard focus. Escape, the close button or a click on the scrim closes it; an image zooms, pans and fits, a video
+ * or audio file plays with the browser's own controls.
  */
 export function MediaLightbox({
   target,
@@ -65,15 +82,25 @@ function LightboxBody({
   // A media view reads no text, as a preview tile does not.
   const { src, downloadHref } = useAttachmentFiles(target.key, { tile: true, name: target.name });
   const downloadName = target.name.slice(target.name.lastIndexOf('/') + 1);
+  const popupRef = useRef<HTMLDivElement | null>(null);
   const [popup, setPopup] = useState<HTMLDivElement | null>(null);
   const presenting = useFullscreen(popup);
   const [problem, setProblem] = useState<Problem>(null);
   const [attempt, setAttempt] = useState(0);
+  const [ready, setReady] = useState(false);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [fitScale, setFitScale] = useState(1);
   const press = useRef<{ x: number; y: number } | null>(null);
+  // The controls step aside only while there is a picture to look at.
+  const controls = useIdleControls(ready && problem === null && kind !== 'audio');
+  const onReady = useCallback(() => setReady(true), []);
+  const popupNode = useCallback((node: HTMLDivElement | null) => {
+    popupRef.current = node;
+    setPopup(node);
+  }, []);
 
   const failed = () => {
+    setReady(false);
     setProblem('checking');
     void mediaFileProblem(src).then(setProblem);
   };
@@ -83,6 +110,7 @@ function LightboxBody({
   const onScrim = (event: PointerEvent<HTMLElement>) =>
     event.target instanceof HTMLElement && event.target.hasAttribute('data-lightbox-scrim');
   const onScrimDown = (event: PointerEvent<HTMLElement>) => {
+    controls.wake();
     press.current = onScrim(event) ? { x: event.clientX, y: event.clientY } : null;
   };
   const onScrimUp = (event: PointerEvent<HTMLElement>) => {
@@ -118,31 +146,45 @@ function LightboxBody({
         className="fixed inset-0 z-(--z-dialog) bg-(--lightbox-scrim)"
       />
       <DialogPrimitive.Popup
-        ref={setPopup}
+        ref={popupNode}
+        // Opening lands on the overlay itself, so the controls can step aside; Tab reaches them.
+        initialFocus={popupRef}
         data-slot="lightbox"
         data-testid="media-lightbox"
         data-kind={kind}
+        // A dark room in both themes: the browser's own player and scrollbars take their dark face too.
         className={cn(
-          'fixed inset-0 z-(--z-dialog) flex flex-col text-(--lightbox-ink) outline-none',
+          'fixed inset-0 z-(--z-dialog) text-(--lightbox-ink) outline-none scheme-dark',
           presenting && 'bg-(--lightbox-scrim)',
         )}
         onPointerDown={onScrimDown}
+        onPointerMove={controls.wake}
         onPointerUp={onScrimUp}
       >
         <div
-          data-lightbox-scrim
-          className="flex h-14 flex-none items-center gap-3 pr-3 pl-4 pt-[env(safe-area-inset-top)]"
+          data-slot="lightbox-controls"
+          data-testid="media-lightbox-controls"
+          className={cn(
+            'pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] text-content-secondary',
+            !controls.shown &&
+              'opacity-0 transition-opacity duration-(--dur-overlay) ease-(--ease-out-strong)',
+          )}
+          {...controls.focusProps}
         >
-          <DialogPrimitive.Title
-            data-testid="media-lightbox-name"
-            title={target.name}
-            className="m-0 min-w-0 flex-1 truncate text-ui font-normal"
-          >
-            {truncateMiddle(target.name, NAME_MAX)}
-          </DialogPrimitive.Title>
+          <div className="flex min-w-0 flex-1">
+            <DialogPrimitive.Title
+              data-testid="media-lightbox-name"
+              title={target.name}
+              className={cn(PLATE, 'm-0 min-w-0 truncate px-2 text-ui leading-8 font-normal')}
+              {...controls.holdProps}
+            >
+              {truncateMiddle(target.name, NAME_MAX)}
+            </DialogPrimitive.Title>
+          </div>
           <div
             data-testid="media-lightbox-tools"
-            className="flex flex-none items-center gap-0.5 rounded-(--radius-control) bg-popover p-0.5 text-popover-foreground shadow-(--e1)"
+            className={cn(PLATE, 'flex flex-none items-center gap-0.5 p-0.5')}
+            {...controls.holdProps}
           >
             {kind === 'image' && problem === null && (
               <ZoomControl zoom={zoom} fitScale={fitScale} onChange={setZoom} keys={false} />
@@ -200,7 +242,7 @@ function LightboxBody({
         {problem !== null ? (
           <div
             data-lightbox-scrim
-            className="grid min-h-0 flex-1 place-items-center px-6 pb-14 text-center text-ui"
+            className={cn(STAGE, 'items-center justify-center text-center text-ui')}
           >
             {problem !== 'checking' && (
               <span
@@ -229,51 +271,109 @@ function LightboxBody({
             zoom={zoom}
             onZoom={setZoom}
             onFitScale={setFitScale}
+            onReady={onReady}
+            onError={failed}
+          />
+        ) : kind === 'video' ? (
+          <LightboxVideo
+            key={attempt}
+            name={target.name}
+            src={src}
+            onReady={onReady}
             onError={failed}
           />
         ) : (
-          <div
-            data-lightbox-scrim
-            className="flex min-h-0 flex-1 overflow-hidden px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
-          >
-            {kind === 'video' ? (
-              <video
+          <div data-lightbox-scrim className={STAGE}>
+            <div className="m-auto flex w-full max-w-chat flex-col items-center gap-3">
+              <AudioLines aria-hidden className="size-5.5 opacity-60" strokeWidth={1.75} />
+              <audio
                 key={attempt}
-                data-testid="media-lightbox-video"
+                data-testid="media-lightbox-audio"
                 src={src}
                 title={target.name}
                 controls
                 autoPlay
-                playsInline
                 preload="metadata"
                 onError={failed}
-                className={cn(MEDIA_FIT, 'bg-(--screen-letterbox)')}
+                className="w-full"
               >
                 <track kind="captions" />
-              </video>
-            ) : (
-              <div className="m-auto flex w-full max-w-chat flex-col items-center gap-3">
-                <AudioLines aria-hidden className="size-5.5 opacity-60" strokeWidth={1.75} />
-                <audio
-                  key={attempt}
-                  data-testid="media-lightbox-audio"
-                  src={src}
-                  title={target.name}
-                  controls
-                  autoPlay
-                  preload="metadata"
-                  onError={failed}
-                  className="w-full"
-                >
-                  <track kind="captions" />
-                </audio>
-              </div>
-            )}
+              </audio>
+            </div>
           </div>
         )}
       </DialogPrimitive.Popup>
     </DialogPrimitive.Portal>
   );
+}
+
+/**
+ * Whether the overlay's controls show: always while `active` is false; otherwise until the pointer has rested for
+ * CONTROLS_IDLE_MS, and again from the next pointer move, press or keyboard focus. A pointer over the controls or
+ * keyboard focus inside them keeps them.
+ */
+function useIdleControls(active: boolean) {
+  const [shown, setShown] = useState(true);
+  const timer = useRef<number | undefined>(undefined);
+  const held = useRef({ pointer: false, focus: false });
+  const arm = useCallback(() => {
+    window.clearTimeout(timer.current);
+    if (!active || held.current.pointer || held.current.focus) return;
+    timer.current = window.setTimeout(() => setShown(false), CONTROLS_IDLE_MS);
+  }, [active]);
+  const wake = useCallback(() => {
+    setShown(true);
+    arm();
+  }, [arm]);
+  useEffect(() => {
+    wake();
+    return () => window.clearTimeout(timer.current);
+  }, [wake]);
+  const hold = (what: 'pointer' | 'focus', on: boolean) => {
+    held.current[what] = on;
+    wake();
+  };
+  return {
+    shown: shown || !active,
+    wake,
+    holdProps: {
+      onPointerEnter: () => hold('pointer', true),
+      onPointerLeave: () => hold('pointer', false),
+    },
+    focusProps: {
+      onFocus: (event: FocusEvent<HTMLElement>) => {
+        if (event.target.matches(':focus-visible')) hold('focus', true);
+      },
+      onBlur: (event: FocusEvent<HTMLElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) hold('focus', false);
+      },
+    },
+  };
+}
+
+/** The scale that fits a medium of this natural size inside the stage's padding box, aspect kept, at most `max`. */
+function useFitScale(stage: HTMLElement | null, natural: Size | null, max: number): number | null {
+  const [scale, setScale] = useState<number | null>(null);
+  useEffect(() => {
+    if (stage === null || natural === null) return;
+    const measure = () => {
+      const style = getComputedStyle(stage);
+      const width =
+        stage.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      const height =
+        stage.clientHeight -
+        Number.parseFloat(style.paddingTop) -
+        Number.parseFloat(style.paddingBottom);
+      setScale(Math.max(MIN_ZOOM, Math.min(max, width / natural.width, height / natural.height)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [stage, natural, max]);
+  return scale;
 }
 
 function LightboxImage({
@@ -282,6 +382,7 @@ function LightboxImage({
   zoom,
   onZoom,
   onFitScale,
+  onReady,
   onError,
 }: {
   name: string;
@@ -289,33 +390,18 @@ function LightboxImage({
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
   onFitScale: (scale: number) => void;
+  onReady: () => void;
   onError: () => void;
 }) {
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
-  const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-  const [fitScale, setFit] = useState(1);
+  const [natural, setNatural] = useState<Size | null>(null);
+  // Fitting scales a small image up as far as the zoom range goes.
+  const fitScale = useFitScale(stage, natural, MAX_ZOOM) ?? 1;
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  useEffect(() => {
-    if (stage === null || natural === null) return;
-    const measure = () => {
-      const style = getComputedStyle(stage);
-      const width = stage.clientWidth - Number.parseFloat(style.paddingLeft) * 2;
-      const height =
-        stage.clientHeight -
-        Number.parseFloat(style.paddingTop) -
-        Number.parseFloat(style.paddingBottom);
-      const next = Math.max(MIN_ZOOM, Math.min(1, width / natural.width, height / natural.height));
-      setFit(next);
-      onFitScale(next);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, [stage, natural, onFitScale]);
+  useEffect(() => onFitScale(fitScale), [fitScale, onFitScale]);
 
   const scale = zoom === 'fit' ? fitScale : zoom;
   usePinchZoom({ stage, content: image, scale, onChange: onZoom });
@@ -330,6 +416,7 @@ function LightboxImage({
     const el = event.currentTarget;
     if (el.naturalWidth > 0 && el.naturalHeight > 0)
       setNatural({ width: el.naturalWidth, height: el.naturalHeight });
+    onReady();
   };
   const onPointerDown = (event: PointerEvent<HTMLImageElement>) => {
     if (!pannable || stage === null || event.button !== 0) return;
@@ -358,7 +445,7 @@ function LightboxImage({
       ref={setStage}
       data-lightbox-scrim
       data-testid="media-lightbox-stage"
-      className="relative flex min-h-0 flex-1 overflow-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      className={cn(STAGE, 'overscroll-contain', fit ? 'overflow-hidden' : 'overflow-auto')}
     >
       <img
         ref={setImage}
@@ -368,17 +455,22 @@ function LightboxImage({
         draggable={false}
         onLoad={onLoad}
         onError={onError}
-        onDoubleClick={() => onZoom(zoom === 'fit' ? Math.max(1, fitScale * 2) : 'fit')}
+        onDoubleClick={() =>
+          onZoom(zoom === 'fit' ? Math.min(MAX_ZOOM, Math.max(1, fitScale * 2)) : 'fit')
+        }
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         style={
-          fit || natural === null ? undefined : { width: natural.width * scale, maxWidth: 'none' }
+          natural === null
+            ? undefined
+            : { width: natural.width * scale, height: natural.height * scale }
         }
         className={cn(
           NO_DRAG,
-          fit ? `${MEDIA_FIT} object-contain` : 'm-auto block max-h-none flex-none',
+          'm-auto block max-w-none flex-none',
+          fit && 'rounded-(--radius-tile)',
           natural === null && 'invisible',
           pannable
             ? dragging
@@ -389,6 +481,56 @@ function LightboxImage({
               : 'cursor-zoom-out',
         )}
       />
+    </div>
+  );
+}
+
+/** A video fitted to the window, scaled up when smaller, so the browser's own controls run the width of the picture. */
+function LightboxVideo({
+  name,
+  src,
+  onReady,
+  onError,
+}: {
+  name: string;
+  src: string;
+  onReady: () => void;
+  onError: () => void;
+}) {
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const [natural, setNatural] = useState<Size | null>(null);
+  const scale = useFitScale(stage, natural, Number.POSITIVE_INFINITY);
+  const onMetadata = (event: SyntheticEvent<HTMLVideoElement>) => {
+    const el = event.currentTarget;
+    if (el.videoWidth > 0 && el.videoHeight > 0)
+      setNatural({ width: el.videoWidth, height: el.videoHeight });
+    onReady();
+  };
+  const size =
+    natural === null || scale === null
+      ? null
+      : { width: natural.width * scale, height: natural.height * scale };
+
+  return (
+    <div ref={setStage} data-lightbox-scrim className={cn(STAGE, 'overflow-hidden')}>
+      <video
+        data-testid="media-lightbox-video"
+        src={src}
+        title={name}
+        controls
+        autoPlay
+        playsInline
+        preload="metadata"
+        onLoadedMetadata={onMetadata}
+        onError={onError}
+        style={size ?? undefined}
+        className={cn(
+          'm-auto block flex-none rounded-(--radius-tile)',
+          size === null && 'size-full',
+        )}
+      >
+        <track kind="captions" />
+      </video>
     </div>
   );
 }
