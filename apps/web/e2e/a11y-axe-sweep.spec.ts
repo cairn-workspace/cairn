@@ -80,7 +80,7 @@ for (const theme of ['light', 'dark'] as const) {
 
   test(`${theme}: provider removal text meets AA contrast at rest and on hover`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
-    await page.goto('/app/settings/routing?scenario=model-routing');
+    await page.goto('/app/settings/routing?scenario=model-routing&item=provider:prov-anthropic');
     const trigger = page.getByTestId('provider-editor').getByTestId('provider-more-actions');
     await expect(trigger).toBeVisible();
     await trigger.click();

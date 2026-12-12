@@ -68,7 +68,7 @@ test('archived projects live in the sidebar only: settings has no Projects secti
 });
 
 test('Escape inside a text field is the field\'s; the window stays open', async ({ page }) => {
-  await page.goto(`/app/settings/routing?${FLEET}`);
+  await page.goto(`/app/settings/routing?${FLEET}&item=provider:prov-anthropic`);
   const address = settings(page).getByLabel('地址');
   await address.fill('draft');
   await address.press('Escape');
@@ -108,7 +108,7 @@ test('sections switch in place, keep their own params, and close goes back to wh
   await page.getByTestId('sidebar-settings').click();
   await navItem(page, 'routing').click();
   await expect(page).toHaveURL(/\/app\/settings\/routing\?scenario=providers-fleet/);
-  await expect(settings(page).getByTestId('provider-instance')).toHaveCount(3);
+  await expect(settings(page).locator('[data-testid="provider-instance"][data-instance-id^="provider:"]')).toHaveCount(3);
   await navItem(page, 'machines').click();
   await expect(navItem(page, 'machines')).toHaveAttribute('aria-current', 'page');
   await expect(navItem(page, 'machines')).toHaveAttribute('aria-description', '4/5 台执行机在线');

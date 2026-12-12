@@ -83,7 +83,7 @@ test('C23: a retry that makes the dialog body scroll keeps both row edges and th
   const retry = Promise.withResolvers<void>();
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+    if (path === '/api/teams/t1/providers') return json({ presets: [], canTestConnection: true, providers: [provider] });
     if (path !== UPSTREAM_PATH) return;
     if (++calls === 1) {
       return json({ status: 'fallback', failure: 'auth', httpStatus: 401, models: [model] });
@@ -144,7 +144,7 @@ for (const anchor of ['visible row', 'pressed row with the manual field visible'
     const retry = Promise.withResolvers<void>();
     await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
       if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-      if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+      if (path === '/api/teams/t1/providers') return json({ presets: [], canTestConnection: true, providers: [provider] });
       if (path !== UPSTREAM_PATH) return;
       if (++calls === 1) {
         return json({ status: 'fallback', failure: 'auth', httpStatus: 401, models });
@@ -212,7 +212,7 @@ test('C23: retry does not anchor to a focused manual field when new models appen
   const retry = Promise.withResolvers<void>();
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+    if (path === '/api/teams/t1/providers') return json({ presets: [], canTestConnection: true, providers: [provider] });
     if (path !== UPSTREAM_PATH) return;
     if (++calls === 1) {
       return json({ status: 'fallback', failure: 'auth', httpStatus: 401, models });
@@ -261,7 +261,7 @@ for (const opening of ['mouse', 'keyboard'] as const) {
       const response = Promise.withResolvers<void>();
       await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
         if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-        if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+        if (path === '/api/teams/t1/providers') return json({ presets: [], canTestConnection: true, providers: [provider] });
         if (path !== UPSTREAM_PATH) return;
         requested.resolve();
         return response.promise.then(() => json({ status: 'ok', models }));
@@ -323,7 +323,7 @@ async function openNarrowUpstreamPicker(
   const provider = upstreamProvider(selected);
   await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [provider] });
+    if (path === '/api/teams/t1/providers') return json({ presets: [], canTestConnection: true, providers: [provider] });
     if (path !== UPSTREAM_PATH) return;
     return models.then((result) => json({ status: 'ok', models: result }));
   });

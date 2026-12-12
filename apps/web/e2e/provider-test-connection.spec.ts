@@ -19,6 +19,8 @@ const RECORD = {
   updatedAt: 1,
   configurationFingerprint: 'a'.repeat(32),
 };
+// The list opens on the subscription vendors; every case here is about the relay's own editor.
+const PAGE = '/app/resources/providers?item=provider:prov-relay';
 const CHANGED_FINGERPRINT = 'b'.repeat(32);
 
 const OK = {
@@ -52,7 +54,7 @@ for (const canTestConnection of [false, undefined]) {
       if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
       return undefined;
     });
-    await page.goto('/app/resources/providers');
+    await page.goto(PAGE);
     await expect(editor(page).getByTestId('provider-rename')).toHaveText('Relay connection');
     await expect(editor(page).getByTestId('provider-test-all')).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: /^测试 / })).toHaveCount(0);
@@ -68,7 +70,7 @@ test('an OAuth provider shows the same pick and test buttons', async ({ page }) 
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PAGE);
   await expect(editor(page).getByRole('button', { name: '从上游选择' })).toBeVisible();
   await expect(editor(page).getByTestId('provider-test-all')).toBeEnabled();
   await expect(editor(page).getByRole('button', { name: '测试 small-model' })).toBeVisible();
@@ -89,7 +91,7 @@ for (const [width, colorScheme] of [[1440, 'light'], [1440, 'dark'], [390, 'ligh
       if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
       return undefined;
     });
-    await page.goto('/app/resources/providers');
+    await page.goto(PAGE);
     await chip(page, model).scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('model-chip-actions.png') });
     const play = chip(page, model).getByRole('button', { name: `测试 ${model}` });
@@ -128,7 +130,7 @@ test('test all pops its result up from the button, never reflows the editor, and
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PAGE);
   const modelsSection = editor(page).getByTestId('provider-models');
   const protocolField = editor(page).getByTestId('provider-protocol');
   const top = async () =>
@@ -182,7 +184,7 @@ test('C22: dismissed model test report stays closed when the result arrives', as
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PAGE);
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(chip(page, 'small-model')).toHaveAttribute('data-check', 'running');
   await expect(report(page)).toHaveAttribute('data-phase', 'checking');
@@ -213,7 +215,7 @@ test('editing the address drops results, including a test still running', async 
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PAGE);
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
   await expect(row.getByRole('button').first()).toHaveAccessibleName(/未检查/);
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
@@ -238,7 +240,7 @@ test('a transport error reads as not finished', async ({ page }) => {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PAGE);
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(report(page)).toContainText('small-model 未能连接：测试未能完成，请重试。');
   await expect(page.getByTestId('model-test-detail').locator('dt:text-is("small-model") + dd')).toContainText('测试未完成');
@@ -260,7 +262,7 @@ test('C1: a Cairn 429 retest keeps the last success and only the detail says not
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PAGE);
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(report(page)).toHaveAttribute('data-phase', 'passed');
@@ -299,7 +301,7 @@ test('C1: save-and-test after a model change shows the provider failure in both 
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PAGE);
   const row = page.getByTestId('provider-instance').filter({ hasText: RECORD.label });
   await editor(page).getByRole('button', { name: '测试 small-model' }).click();
   await expect(report(page)).toHaveAttribute('data-phase', 'passed');
@@ -339,7 +341,7 @@ test('an empty provider offers the upstream list; a failed list falls back to ad
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/resources/providers');
+  await page.goto(PAGE);
   await expect(editor(page)).toContainText('尚未选择模型');
   await expect(editor(page).getByTestId('provider-test-all')).toBeDisabled();
   await editor(page).getByRole('button', { name: '从上游选择' }).click();

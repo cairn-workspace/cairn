@@ -180,7 +180,7 @@ test('Esc during IME composition leaves the search query and focus alone', async
 });
 
 test('typing inside another settings field does not steal focus', async ({ page }) => {
-  await page.goto('/app/settings/routing?scenario=providers-fleet');
+  await page.goto('/app/settings/routing?scenario=providers-fleet&item=provider:prov-anthropic');
   const address = settings(page).getByLabel('地址');
   await address.fill('');
   await page.keyboard.type('a/b');

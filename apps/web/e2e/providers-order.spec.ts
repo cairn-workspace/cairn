@@ -1,6 +1,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
 
+// The subscription vendors sit above the API key rows; a taller window keeps the dragged rows on screen.
+test.use({ viewport: { width: 1440, height: 1000 } });
+
 const provider = (id: string, label: string, models = [{ id: 'glm', name: 'glm' }]) => ({
   id,
   providerId: label,
