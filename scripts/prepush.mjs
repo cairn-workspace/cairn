@@ -35,6 +35,7 @@ export function prepushPlan(paths, mode = 'local') {
     ['pnpm', 'typecheck'],
     ['pnpm', 'build'],
     ['node', 'scripts/import-cycle-gate.mjs'],
+    ['node', 'scripts/type-escape-ratchet.mjs'],
     ['pnpm', 'test:changed'],
     ['pnpm', '--filter', '@xiechimon/cairn', 'db:check'],
     [
