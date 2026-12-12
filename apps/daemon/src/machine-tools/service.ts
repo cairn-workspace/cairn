@@ -313,6 +313,7 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
       controller?.retryNow(false);
     },
     async close() {
+      controller?.stop();
       if (ownedMcp) await mcpClient.close();
     },
   };

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { redactSecrets } from '@cairn/shared';
 import type { AgentBrowserInstall } from '../browser/agent-browser.js';
 import {
@@ -39,6 +40,8 @@ export interface AgentBrowserProvisionerOptions {
   readonly retryMaxMs?: number;
   readonly platform?: string;
   readonly arch?: string;
+  readonly homeDir?: string;
+  readonly pathExists?: (path: string) => boolean;
   readonly systemChromePath?: string | null;
   readonly browserBaseUrl?: string;
   readonly chromeBaseUrl?: string;
@@ -52,6 +55,28 @@ export interface AgentBrowserProvisioner {
   resolve(): AgentBrowserResolution;
   start(options?: AgentBrowserProvisionStartOptions): void;
   retryNow(respectCooldown?: boolean): void;
+  stop(): void;
+}
+
+export function defaultSystemChromeCandidates(
+  platform: string,
+  homeDir: string = homedir(),
+): readonly string[] {
+  if (platform === 'darwin') {
+    return [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      join(homeDir, 'Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'),
+    ];
+  }
+  if (platform === 'linux') {
+    return [
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+    ];
+  }
+  return [];
 }
 
 function nonEmptyEnv(value: string | undefined): string | undefined {
@@ -109,6 +134,8 @@ export function createAgentBrowserProvisioner(
   const cairnHome = options.cairnHome ?? dirname(options.profilesRoot);
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
+  const homeDir = options.homeDir ?? homedir();
+  const pathExists = options.pathExists ?? existsSync;
   const platformKey = `${platform}-${arch}`;
   const browserTargets = options.browserTargets ?? AGENT_BROWSER_TARGETS;
   const chromeTargets = options.chromeTargets ?? CHROME_TARGETS;
@@ -159,20 +186,21 @@ export function createAgentBrowserProvisioner(
   let stopped = false;
   let lastSignature: string | undefined;
 
-  const fallbackChromePath = (): string =>
-    options.systemChromePath !== undefined
-      ? (options.systemChromePath ?? '')
-      : existsSync('/usr/bin/google-chrome')
-        ? '/usr/bin/google-chrome'
-        : '';
+  const fallbackChromePath = (): string => {
+    if (options.systemChromePath !== undefined) return options.systemChromePath ?? '';
+    for (const candidate of defaultSystemChromeCandidates(platform, homeDir)) {
+      if (pathExists(candidate)) return candidate;
+    }
+    return '';
+  };
 
   const resolve = (): AgentBrowserResolution => {
     const envBinary = nonEmptyEnv(process.env.AGENT_BROWSER_BINARY);
     const binary = envBinary ?? browserManaged.current()?.binPath;
     const envChrome = nonEmptyEnv(process.env.AGENT_BROWSER_EXECUTABLE_PATH);
     const chrome = envChrome ?? chromeManaged.current()?.binPath ?? fallbackChromePath();
-    const browserReady = binary !== undefined && binary !== '' && existsSync(binary);
-    const chromeReady = chrome !== '' && existsSync(chrome);
+    const browserReady = binary !== undefined && binary !== '' && pathExists(binary);
+    const chromeReady = chrome !== '' && pathExists(chrome);
     if (browserReady && chromeReady) {
       return {
         install: { binary, chrome, profilesRoot: options.profilesRoot },
@@ -297,7 +325,7 @@ export function createAgentBrowserProvisioner(
       const envChrome = nonEmptyEnv(process.env.AGENT_BROWSER_EXECUTABLE_PATH);
       if (envChrome === undefined) {
         const fallbackChrome = fallbackChromePath();
-        const hasSystemChrome = fallbackChrome !== '' && existsSync(fallbackChrome);
+        const hasSystemChrome = fallbackChrome !== '' && pathExists(fallbackChrome);
         if (!chromeTargetSupported) {
           installingTarget = null;
           if (!hasSystemChrome) {
@@ -380,6 +408,11 @@ export function createAgentBrowserProvisioner(
       if (!autoInstallEnabled || stopped || attemptInFlight) return;
       if (respectCooldown && Date.now() - lastAttemptFinishedAt < CALL_RETRY_COOLDOWN_MS) return;
       void runAttempt();
+    },
+    stop() {
+      stopped = true;
+      clearRetryTimer();
+      listeners.clear();
     },
   };
 }
