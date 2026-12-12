@@ -267,4 +267,137 @@ describe('OAR worker worktree boundary & shell env isolation', () => {
       }
     }
   });
+
+  test('attaches live worktreeBoundary to scratch workers without a workspace repo', async () => {
+    const sessionId = '01a0b880-bbbb-7000-8000-000000000022';
+    const paths = statePaths(home, workspacesRoot);
+    saveMachineJson(paths, {
+      machineId: 'm-scratch-boundary-test',
+      token: 'b'.repeat(64),
+      teamId: 'team-1',
+      serverUrl: 'http://127.0.0.1:1',
+    });
+
+    let capturedEvent: OarWorkerRunInput | undefined;
+    const ac = new AbortController();
+    let resolveDone!: () => void;
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+
+    const frame = {
+      type: 'oar.worker',
+      sessionId,
+      runtime: 'pi',
+      prompt: 'Inspect the scratch directory',
+      runEpoch: 1,
+      clientMessageId: `cm-${sessionId}`,
+    };
+
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
+      if (url.includes('/workspaces/reclaimable')) {
+        return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
+      }
+      if (url.includes('/api/machine/stream')) {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ type: 'hello', connectionId: 'conn-scratch-1' })}\n\n`,
+              ),
+            );
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+            ac.signal.addEventListener('abort', () => {
+              try {
+                controller.close();
+              } catch {}
+            });
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/status')) {
+        return new Response(
+          JSON.stringify({
+            session: {
+              id: sessionId,
+              teamId: 'team-1',
+              kind: 'worker',
+              runtime: 'pi',
+              machineId: 'm-scratch-boundary-test',
+              status: 'completed',
+              runEpoch: 1,
+              nextGlobalSeq: 1,
+              epochCursors: {},
+              checkpointEveryRecords: 100,
+              disposeAfterIdleMs: null,
+              createdAt: 0,
+              updatedAt: 0,
+              closedAt: null,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith('/api/machine/offline')) {
+        return new Response(JSON.stringify({ applied: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const runner = await connectOarMachineRunner({
+      machineTools: createMachineToolService({
+        serverUrl: 'http://127.0.0.1:1',
+        profilesRoot: join(home, 'browser-profiles'),
+      }),
+      config: {
+        home,
+        workspacesDir: workspacesRoot,
+        serverUrl: 'http://127.0.0.1:1',
+        name: 'wt-scratch-runner',
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 5_000,
+      },
+      paths,
+      logger: fakeLogger(),
+      signal: ac.signal,
+      release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+      probeCapabilities: async () => ({}),
+      fetchImpl,
+      freeDiskMb: () => 50_000,
+      worker: {
+        initialBackoffMs: 10,
+        maxBackoffMs: 20,
+        runSession: async (event) => {
+          capturedEvent = event;
+          resolveDone();
+          return {
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+            unackedRecords: [],
+          };
+        },
+      },
+    });
+
+    await done;
+    ac.abort();
+    await runner.done.catch(() => {});
+    await runner.dispose();
+
+    expect(capturedEvent).toBeDefined();
+    const scratchCwd = capturedEvent!.cwd as string;
+    expect(scratchCwd).toContain(sessionId);
+    expect(capturedEvent!.worktreeBoundary).toEqual({ worktreeCwd: scratchCwd });
+  });
 });

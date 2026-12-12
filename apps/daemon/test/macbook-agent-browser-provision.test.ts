@@ -283,7 +283,9 @@ describe('s111: MacBook runner agent-browser provisioning & workspaceDisk free s
 
       await vi.waitFor(
         () => {
-          const latest = presenceBodies.at(-1)?.capabilities?.machineTools;
+          const latest = presenceBodies
+            .at(-1)
+            ?.capabilities?.machineTools?.filter((t) => t.name.startsWith('browser_'));
           expect(latest?.map((t) => [t.name, t.ready])).toEqual([
             ['browser_navigate', true],
             ['browser_snapshot', true],
@@ -295,7 +297,9 @@ describe('s111: MacBook runner agent-browser provisioning & workspaceDisk free s
 
       const latestCaps = presenceBodies.at(-1)?.capabilities;
       expect(machineCapabilitiesSchema.safeParse(latestCaps).success).toBe(true);
-      for (const tool of latestCaps?.machineTools ?? []) {
+      for (const tool of (latestCaps?.machineTools ?? []).filter((t) =>
+        t.name.startsWith('browser_'),
+      )) {
         expect(tool.unavailableReason).toBeUndefined();
       }
       expect(
@@ -402,10 +406,12 @@ describe('s111: MacBook runner agent-browser provisioning & workspaceDisk free s
         { timeout: 5_000, interval: 10 },
       );
 
-      // Third attempt (after retry): both succeed and tools flip to ready: true!
+      // Third attempt (after retry): both succeed and browser tools flip to ready: true!
       await vi.waitFor(
         () => {
-          expect(service.list().every((tool) => tool.ready)).toBe(true);
+          const browserTools = service.list().filter((tool) => tool.name.startsWith('browser_'));
+          expect(browserTools.length).toBe(3);
+          expect(browserTools.every((tool) => tool.ready)).toBe(true);
         },
         { timeout: 10_000, interval: 20 },
       );
@@ -503,7 +509,9 @@ describe('s111: MacBook runner agent-browser provisioning & workspaceDisk free s
     try {
       await vi.waitFor(
         () => {
-          expect(service.list().every((tool) => tool.ready)).toBe(true);
+          const browserTools = service.list().filter((tool) => tool.name.startsWith('browser_'));
+          expect(browserTools.length).toBe(3);
+          expect(browserTools.every((tool) => tool.ready)).toBe(true);
         },
         { timeout: 10_000, interval: 20 },
       );

@@ -694,7 +694,12 @@ export async function connectOarMachineRunner(
           eventWithoutWorkspace.appendSystemPrompt === undefined
             ? SCRATCH_NO_REPO_WORKER_NOTE
             : `${eventWithoutWorkspace.appendSystemPrompt}\n\n${SCRATCH_NO_REPO_WORKER_NOTE}`;
-        resolvedEvent = { ...eventWithoutWorkspace, cwd: sessionDir, appendSystemPrompt };
+        resolvedEvent = {
+          ...eventWithoutWorkspace,
+          cwd: sessionDir,
+          appendSystemPrompt,
+          worktreeBoundary: { worktreeCwd: sessionDir },
+        };
       }
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
