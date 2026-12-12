@@ -310,4 +310,56 @@ describe('AGY sessionless inventory reporting', () => {
       }),
     ).rejects.toThrow('401');
   });
+
+  test('preserves window id, durationMs, and scope in accountUsage summaries', async () => {
+    const ops = createAgySessionlessOperations(
+      fakeRuntime({
+        accountUsage: async () => ({
+          kind: 'available',
+          rateLimited: false,
+          windows: [
+            {
+              id: 'gemini-5h',
+              label: 'Gemini · 5 hours',
+              usedRatio: 0.4,
+              durationMs: 18_000_000,
+              scope: { kind: 'account' },
+            },
+            {
+              id: '3p-weekly',
+              label: 'Claude Sonnet · Weekly',
+              usedRatio: 0.75,
+              durationMs: 604_800_000,
+              scope: { kind: 'models', name: 'Claude Sonnet' },
+            },
+          ],
+        }),
+      }),
+    );
+
+    const usage = await ops.accountUsage();
+    expect(usage).toEqual({
+      kind: 'ok',
+      value: {
+        kind: 'available',
+        rateLimited: false,
+        windows: [
+          {
+            id: 'gemini-5h',
+            label: 'Gemini · 5 hours',
+            usedRatio: 0.4,
+            durationMs: 18_000_000,
+            scope: { kind: 'account' },
+          },
+          {
+            id: '3p-weekly',
+            label: 'Claude Sonnet · Weekly',
+            usedRatio: 0.75,
+            durationMs: 604_800_000,
+            scope: { kind: 'models', name: 'Claude Sonnet' },
+          },
+        ],
+      },
+    });
+  });
 });

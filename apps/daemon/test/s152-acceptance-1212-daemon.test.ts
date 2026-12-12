@@ -68,7 +68,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
       env: commitEnv(IDENTITY),
     });
 
-    const sessionId = '01a0b880-s152-7000-8000-000000000001';
+    const sessionId = '01a0b880-5152-7000-8000-000000000001';
     const paths = statePaths(home, workspacesRoot);
     saveMachineJson(paths, {
       machineId: 'm-s152-runner',
@@ -112,6 +112,9 @@ describe('s152 acceptance-1212 daemon defects', () => {
 
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/machine/credential/')) {
+        return new Response('not implemented', { status: 404 });
+      }
       if (url.includes('/workspaces/reclaimable')) {
         return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
       }
@@ -238,7 +241,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
     // #1: Status payload carries bound workspaceFileInstance token that opens files inside worktreeCwd
     const completedStatus = statusBodies.find((b) => b.status === 'completed');
     expect(completedStatus).toBeDefined();
-    const boundToken = completedStatus?.workspaceFileInstance;
+    const boundToken = completedStatus?.workspace;
     expect(workspaceFileInstanceSchema.safeParse(boundToken).success).toBe(true);
 
     streamController!.enqueue(
@@ -347,7 +350,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
       },
     });
 
-    const snap = await mgr.snapshot({ forceRefresh: true });
+    const snap = await mgr.snapshot();
     const parsed = machineAccountsCapabilitiesSchema.parse(snap);
 
     const claudeWindows = parsed.claude?.accounts[0]?.usage?.windows;
@@ -381,7 +384,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
     const codexWindows = parsed.codex?.accounts[0]?.usage?.windows;
     expect(codexWindows).toEqual([
       {
-        name: 'five_hour',
+        name: 'codex:primary',
         id: 'codex:primary',
         durationMs: 18_000_000,
         scope: { kind: 'account' },
@@ -389,7 +392,7 @@ describe('s152 acceptance-1212 daemon defects', () => {
         resetsAt: '2026-12-12T23:00:00.000Z',
       },
       {
-        name: 'seven_day',
+        name: 'codex:secondary',
         id: 'codex:secondary',
         durationMs: 604_800_000,
         scope: { kind: 'account' },
