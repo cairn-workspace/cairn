@@ -47,6 +47,10 @@ export const UI_SHARED = {
     zh: '项目形态已从 local 转换为 GitHub（{githubRepo}）。',
     en: 'The project moved from local to GitHub ({githubRepo}).',
   },
+  'message.project_converted_local': {
+    zh: '项目形态已从 GitHub 转换为 local。',
+    en: 'The project moved from GitHub to local.',
+  },
 
   'gate.merge_refusal.info_card': {
     zh: '信息卡的产出是报告附件，不进合并：要把内容落进仓库，请建下游代码卡走正常流程',

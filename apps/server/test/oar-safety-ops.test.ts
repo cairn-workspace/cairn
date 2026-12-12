@@ -149,6 +149,40 @@ describe('OAR session safety guards', () => {
     expect(s.db.select().from(buildFeedback).get()?.stepId).toBe(sessionId);
   });
 
+  test('github to local conversion is blocked by active OAR worker sessions and allowed after they finish', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
+    const { todoId, projectId } = insertTodo(s);
+    s.db
+      .update(project)
+      .set({ repoKind: 'github', githubRepo: 'octo/conv', localPath: null })
+      .where(eq(project.id, projectId))
+      .run();
+    const sessionId = newRecordId();
+    insertWorkerSession(s, { id: sessionId, status: 'active', todoId });
+
+    const blocked = await req(s.app, 'PATCH', `/api/projects/${projectId}`, {
+      repoKind: 'local',
+      localPath: '/tmp/project',
+      localMachineId: 'runner',
+    });
+    expect(blocked.status).toBe(409);
+    expect(await blocked.text()).toMatch(/in-flight builds/);
+
+    s.db
+      .update(session)
+      .set({ status: 'completed', closedAt: Date.now() })
+      .where(eq(session.id, sessionId))
+      .run();
+    const allowed = await req(s.app, 'PATCH', `/api/projects/${projectId}`, {
+      repoKind: 'local',
+      localPath: '/tmp/project',
+      localMachineId: 'runner',
+    });
+    expect(allowed.status).toBe(200);
+  });
+
   test('project kind conversion is blocked by active OAR worker sessions and allowed after they finish', async () => {
     const githubFetch = async () => ({
       ok: true,
