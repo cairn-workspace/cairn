@@ -165,6 +165,10 @@ jobs:
         run: node scripts/ops/secret-scan.mjs
       - name: Public content leak scan
         run: node scripts/public-content-gate.mjs
+      - name: Allowlist separate-commit gate
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+        run: node scripts/allowlist-commit-gate.mjs
       - name: Drizzle migration check
         if: needs.changes.outputs.has-code != 'false'
         run: pnpm --filter @xiechimon/cairn db:check
@@ -200,7 +204,7 @@ jobs:
       - name: Production operations tests
         run: node --test scripts/ops/backup-server-db.test.mjs scripts/ops/push-test.test.mjs scripts/ops/push-worker.test.mjs scripts/ops/deploy-self.test.mjs scripts/ops/restore-drill.test.mjs scripts/ops/restore-drill-service.test.mjs scripts/ops/secret-scan.test.mjs scripts/ops/secret-redaction.test.mjs scripts/ops/agent-passage.test.mjs scripts/ops/self-use-scorecard.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/heavy-slots.test.mjs scripts/owned-process.test.mjs scripts/test-admission.test.mjs scripts/test-changed.test.mjs scripts/e2e-affected.test.mjs scripts/gate-scope-selfcheck.test.mjs scripts/import-cycle-gate.test.mjs scripts/type-escape-ratchet.test.mjs
+        run: node --test scripts/heavy-slots.test.mjs scripts/owned-process.test.mjs scripts/test-admission.test.mjs scripts/test-changed.test.mjs scripts/e2e-affected.test.mjs scripts/gate-scope-selfcheck.test.mjs scripts/import-cycle-gate.test.mjs scripts/type-escape-ratchet.test.mjs scripts/allowlist-commit-gate.test.mjs
 
   vitest-light:
     needs: changes

@@ -28,6 +28,7 @@ export function prepushPlan(paths, mode = 'local') {
   const steps = [
     ['node', 'scripts/ops/secret-scan.mjs'],
     ['node', 'scripts/public-content-gate.mjs'],
+    ['node', 'scripts/allowlist-commit-gate.mjs'],
     ['pnpm', 'lint'],
   ];
   if (!hasCode(paths) && mode !== 'ci') return steps;
