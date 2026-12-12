@@ -124,9 +124,9 @@ test('a finished switch leaves a note, names the new account and ends the limit'
   await openTask(page, accountsServer(), [...BASE, LIMITED, sw(4, { state: 'switched', toAccountId: 'work' })]);
   await expect(page.getByText('个人 额度用完，已自动切换到 工作，接着原来的对话继续')).toBeVisible();
   await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude · 工作');
-  // The task restarts on 工作: no notice says it is out of quota, and the head no longer reads 额度用完.
+  // The task restarts on 工作: no notice says it is out of quota, and the head neither reads 额度用完 nor 失败.
   await expect(notice(page)).toHaveCount(0);
-  await expect(page.getByTestId('task-stream-status')).not.toHaveText('额度用完');
+  await expect(page.getByTestId('task-stream-status')).not.toHaveText(/额度用完|失败/);
 });
 
 test('a task that goes on after its quota comes back drops the limit notice', async ({ page }) => {
@@ -137,7 +137,7 @@ test('a task that goes on after its quota comes back drops the limit notice', as
   ]);
   await expect(page.getByText('额度恢复了，继续改计数。')).toBeVisible();
   await expect(notice(page)).toHaveCount(0);
-  await expect(page.getByTestId('task-stream-status')).not.toHaveText('额度用完');
+  await expect(page.getByTestId('task-stream-status')).not.toHaveText(/额度用完|失败/);
 });
 
 test('an OpenCode task names its runner, vendor and account', async ({ page }) => {
