@@ -459,7 +459,7 @@ test('a video a reply names plays from the runner and seeks with byte ranges', a
   expect(w.fileReads).toEqual([]);
 
   // Drag the playhead to 4.5 s, as the scrubber does: the player asks for bytes past the first chunk and plays on there.
-  const before = w.raw.ranges.length;
+  // (Preload may already have asked for them before the seek, so every request counts.)
   const landed = await video.evaluate(
     (el) =>
       new Promise<number>((resolve) => {
@@ -469,7 +469,7 @@ test('a video a reply names plays from the runner and seeks with byte ranges', a
       }),
   );
   expect(landed).toBeCloseTo(4.5, 0);
-  const starts = w.raw.ranges.slice(before).map((range) => Number(/^bytes=(\d+)-/.exec(range ?? '')?.[1] ?? -1));
+  const starts = w.raw.ranges.map((range) => Number(/^bytes=(\d+)-/.exec(range ?? '')?.[1] ?? -1));
   expect(Math.max(...starts)).toBeGreaterThan(32 * 1024);
   await expect.poll(() => video.evaluate((el) => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(4.5);
   await expect(box.getByTestId('media-lightbox-notice')).toHaveCount(0);

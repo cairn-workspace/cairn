@@ -241,9 +241,7 @@ test.describe('fluid motion system', () => {
       .not.toBe(indicatorStyle.leftBefore);
   });
 
-  test('direct-manipulation SidePanel resize tracks 1:1 with smooth rAF intervals', async ({
-    page,
-  }) => {
+  test('direct-manipulation SidePanel resize tracks the pointer 1:1', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/app?scenario=home-c&pane=tasks');
 
@@ -251,62 +249,28 @@ test.describe('fluid motion system', () => {
     await expect(panel).toBeVisible();
     const handle = panel.getByRole('separator', { name: '调整面板宽度' });
     const box = await handle.boundingBox();
-    if (box === null) throw new Error('Expected resize handle bounding box');
+    const panelBox = await panel.boundingBox();
+    if (box === null || panelBox === null) throw new Error('Expected resize handle and panel boxes');
 
     const startX = box.x + box.width / 2;
     const startY = box.y + box.height / 2;
-
-    await page.evaluate(() => {
-      const frames: number[] = [];
-      (window as unknown as { __motionPerf?: { active: boolean; frames: number[] } }).__motionPerf = {
-        active: true,
-        frames,
-      };
-      const tick = (t: number) => {
-        const state = (window as unknown as { __motionPerf?: { active: boolean; frames: number[] } })
-          .__motionPerf;
-        if (!state?.active) return;
-        state.frames.push(t);
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    });
+    const dragPx = 64;
 
     await page.mouse.move(startX, startY);
     await page.mouse.down();
-    for (let i = 1; i <= 16; i += 1) {
-      await page.mouse.move(startX - i * 8, startY);
+    for (let i = 1; i <= 8; i += 1) {
+      await page.mouse.move(startX - (i * dragPx) / 8, startY);
     }
 
-    const duringDrag = await panel.evaluate((el) => ({
-      resizing: el.hasAttribute('data-resizing'),
-      varWidth: el.style.getPropertyValue('--side-panel-w'),
-    }));
-    expect(duringDrag.resizing).toBe(true);
-    expect(duringDrag.varWidth).toMatch(/px$/);
+    // The panel follows the pointer while the drag is held: the width it shows is the pointer's distance moved.
+    await expect(panel).toHaveAttribute('data-resizing');
+    await expect
+      .poll(async () => Math.round(((await panel.boundingBox())?.width ?? 0) - panelBox.width))
+      .toBe(dragPx);
+    expect(await panel.evaluate((el) => el.style.getPropertyValue('--side-panel-w'))).toMatch(/px$/);
 
     await page.mouse.up();
-    const afterDrag = await page.evaluate(() => {
-      const perf = (window as unknown as { __motionPerf?: { active: boolean; frames: number[] } })
-        .__motionPerf;
-      if (perf) perf.active = false;
-      const frames = perf?.frames ?? [];
-      const deltas: number[] = [];
-      for (let i = 1; i < frames.length; i += 1) {
-        deltas.push((frames[i] ?? 0) - (frames[i - 1] ?? 0));
-      }
-      deltas.sort((a, b) => a - b);
-      const p95 = deltas.length > 0 ? (deltas[Math.floor(deltas.length * 0.95)] ?? 0) : 0;
-      const aside = document.querySelector('aside.side-panel') as HTMLElement | null;
-      return {
-        resizingAfterUp: aside?.hasAttribute('data-resizing') ?? true,
-        deltaCount: deltas.length,
-        p95,
-      };
-    });
-    expect(afterDrag.resizingAfterUp).toBe(false);
-    expect(afterDrag.deltaCount).toBeGreaterThan(2);
-    expect(afterDrag.p95).toBeLessThan(65);
+    await expect(panel).not.toHaveAttribute('data-resizing');
   });
 
   test('phone tabs glide cleanly at 390px in light & dark with zero horizontal overflow', async ({

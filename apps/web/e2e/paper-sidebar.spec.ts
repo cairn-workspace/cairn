@@ -205,9 +205,9 @@ test.describe('in the mac desktop window', () => {
   // x 107, then the runner, search and + glyphs at x 156, 186 and 216 (Rex 106.75, 156, 186, 215.75).
   test('V14 OWN-1: top-row glyphs sit on Rex\'s x positions past the traffic lights', async ({ page }) => {
     await page.goto('/app?scenario=sidebar-ref');
-    const centres = await page
-      .getByTestId('team-row')
-      .locator('svg')
+    const glyphs = page.getByTestId('team-row').locator('svg');
+    await expect(glyphs).toHaveCount(4);
+    const centres = await glyphs
       .evaluateAll((svgs) => svgs.map((svg) => svg.getBoundingClientRect().left + svg.getBoundingClientRect().width / 2));
     expect(centres).toHaveLength(4);
     for (const [index, x] of [107, 156, 186, 216].entries()) expect(Math.abs((centres[index] ?? 0) - x)).toBeLessThanOrEqual(1);
