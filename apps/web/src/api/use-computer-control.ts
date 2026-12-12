@@ -8,7 +8,8 @@ import {
 } from './computer-screen.js';
 import { refreshQueries } from './invalidate.js';
 
-const RENEW_MS = 10 * 60_000;
+// The server holds a control lease for 60 s from each renewal (`CONTROL_LEASE_TTL_MS`), so renew well inside it.
+const RENEW_MS = 15_000;
 
 export function useComputerControl({
   teamId,

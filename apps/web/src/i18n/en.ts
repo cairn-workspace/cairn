@@ -2908,6 +2908,7 @@ export const EN: Record<string, string> = {
   关闭手动终端: 'Close manual terminal',
   '{name} 的屏幕': "{name}'s screen",
   已休眠: 'Asleep',
+  连接已断开: 'Disconnected',
   暂无执行机: 'No runners',
   'primary · 主操作': 'primary · main action',
   'secondary · 次操作': 'secondary · second action',

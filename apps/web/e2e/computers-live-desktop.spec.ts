@@ -1,0 +1,195 @@
+import type { AddressInfo } from 'node:net';
+import { expect, type Page, test } from '@playwright/test';
+import { type WebSocket, WebSocketServer } from 'ws';
+import { mockLive, THREAD } from './chief-home-mock.js';
+
+// A runner whose desktop is ready streams it live in the 电脑 tab (12-12): the page opens the computer-screen channel
+// and draws the runner's RFB stream. These mocks play the server and the runner: the channel answer, then a real
+// WebSocket server speaking minimal RFB 3.8 (no security, one solid frame), which the page's VNC client talks to as it
+// would to x11vnc or the cua-driver stream through the relay.
+
+const FB = { width: 64, height: 40 };
+
+const runner = {
+  id: 'm-tw',
+  kind: 'remote',
+  name: 'tw-dev',
+  online: true,
+  capabilities: { mcpServers: [], skills: [], osPlatform: 'linux', desktop: { ready: true } },
+};
+
+const desktopComputer = {
+  id: 'comp-desk',
+  kind: 'desktop',
+  scopeKey: 'desktop:m-tw',
+  state: 'running',
+  controlHolder: 'none',
+  handoffReason: null,
+  machine: { id: 'm-tw', name: 'tw-dev', online: true },
+  activity: null,
+};
+
+const panel = (page: Page) => page.getByRole('complementary', { name: '执行机' });
+const screen = (page: Page) => panel(page).getByTestId('computer-screen');
+
+function u16(value: number): number[] {
+  return [(value >> 8) & 0xff, value & 0xff];
+}
+
+function u32(value: number): number[] {
+  return [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
+}
+
+// 32 bpp, depth 24, little-endian true colour with red in the low byte: the format noVNC asks for itself.
+const PIXEL_FORMAT = [32, 24, 0, 1, ...u16(255), ...u16(255), ...u16(255), 0, 8, 16, 0, 0, 0];
+
+function serverInit(): Buffer {
+  const name = Buffer.from('tw-dev');
+  return Buffer.from([...u16(FB.width), ...u16(FB.height), ...PIXEL_FORMAT, ...u32(name.length), ...name]);
+}
+
+function solidFrame(): Buffer {
+  const pixels = Buffer.alloc(FB.width * FB.height * 4);
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels[i] = 0x2a;
+    pixels[i + 1] = 0x6f;
+    pixels[i + 2] = 0xdb;
+  }
+  const head = [0, 0, ...u16(1), ...u16(0), ...u16(0), ...u16(FB.width), ...u16(FB.height), ...u32(0)];
+  return Buffer.concat([Buffer.from(head), pixels]);
+}
+
+// Byte length of one client-to-server message at the head of `buf`, or null while it is incomplete.
+function clientMessageLength(buf: Buffer): number | null {
+  const type = buf[0];
+  const known: Record<number, number> = { 0: 20, 3: 10, 4: 8, 5: 6 };
+  if (type === undefined) return null;
+  if (known[type] !== undefined) return buf.length >= known[type] ? known[type] : null;
+  if (type === 2) return buf.length >= 4 ? 4 + 4 * buf.readUInt16BE(2) : null;
+  if (type === 6) return buf.length >= 8 ? 8 + buf.readUInt32BE(4) : null;
+  return buf.length;
+}
+
+// One RFB server session per WebSocket. `hold` keeps the handshake back until the test lets it go.
+function playRfb(ws: WebSocket, hold: Promise<void>) {
+  let stage: 'version' | 'security' | 'init' | 'normal' = 'version';
+  let pending = Buffer.alloc(0);
+  let framed = false;
+  ws.on('message', (message: Buffer) => {
+    pending = Buffer.concat([pending, message]);
+    for (;;) {
+      if (stage === 'version') {
+        if (pending.length < 12) return;
+        pending = pending.subarray(12);
+        stage = 'security';
+        ws.send(Buffer.from([1, 1]));
+      } else if (stage === 'security') {
+        if (pending.length < 1) return;
+        pending = pending.subarray(1);
+        stage = 'init';
+        ws.send(Buffer.from(u32(0)));
+      } else if (stage === 'init') {
+        if (pending.length < 1) return;
+        pending = pending.subarray(1);
+        stage = 'normal';
+        ws.send(serverInit());
+      } else {
+        const length = clientMessageLength(pending);
+        if (length === null) return;
+        const type = pending[0];
+        pending = pending.subarray(length);
+        if (type === 3 && !framed) {
+          framed = true;
+          ws.send(solidFrame());
+        }
+      }
+    }
+  });
+  void hold.then(() => ws.send(Buffer.from('RFB 003.008\n', 'ascii')));
+}
+
+async function setup(page: Page) {
+  const sockets: WebSocket[] = [];
+  const opened: unknown[] = [];
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let releaseAgain!: () => void;
+  const holdAgain = new Promise<void>((resolve) => {
+    releaseAgain = resolve;
+  });
+  const relay = new WebSocketServer({
+    host: '127.0.0.1',
+    port: 0,
+    handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false),
+  });
+  relay.on('connection', (ws) => {
+    sockets.push(ws);
+    // The first stream waits for `release`, every later one (a retry) for `releaseAgain`.
+    playRfb(ws, sockets.length === 1 ? hold : holdAgain);
+  });
+  await new Promise<void>((resolve) => relay.once('listening', () => resolve()));
+  page.once('close', () => relay.close());
+  const screenUrl = `ws://127.0.0.1:${(relay.address() as AddressInfo).port}/desktop-stream`;
+  await mockLive(page, { threads: [THREAD], messages: [], machines: [runner] }, (path, route, json) => {
+    if (path === '/api/computers' && route.request().method() === 'GET') {
+      return json({ computers: [desktopComputer] });
+    }
+    if (path === '/api/teams/t1/computers/comp-desk/screen' && route.request().method() === 'POST') {
+      opened.push(route.request().postDataJSON());
+      return json({
+        path: screenUrl,
+        wsProtocols: ['binary'],
+        kind: 'view',
+        expiresAt: Date.now() + 60_000,
+        generation: 1,
+      });
+    }
+    return undefined;
+  });
+  return { sockets, opened, release, releaseAgain };
+}
+
+test('a ready desktop streams live: 正在连接 while the stream opens, then the runner’s screen with 接管', async ({
+  page,
+}) => {
+  const env = await setup(page);
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'connecting');
+  await expect(screen(page).getByTestId('desktop-live-notice')).toHaveText('正在连接');
+  await expect.poll(() => env.opened).toEqual([{ kind: 'view' }]);
+  await expect(panel(page).getByTestId('machine-take-over')).toHaveCount(0);
+
+  env.release();
+  await expect(screen(page)).toHaveAttribute('data-state', 'live');
+  const live = screen(page).getByRole('img', { name: 'tw-dev 的屏幕' });
+  await expect(live).toBeVisible();
+  await expect(live.locator('canvas')).toHaveJSProperty('width', FB.width);
+  await expect(screen(page).getByTestId('desktop-live-notice')).toHaveCount(0);
+  await expect(panel(page).getByTestId('machine-take-over')).toHaveText('接管');
+  await expect(panel(page).getByTestId('computer-status')).toContainText('只看画面，Coordinator 照常工作');
+});
+
+test('a stream that drops says 连接已断开 over its last frame, and 重新连接 brings the desktop back', async ({ page }) => {
+  const env = await setup(page);
+  env.release();
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'live');
+
+  env.sockets[0]?.close();
+  await expect(screen(page)).toHaveAttribute('data-state', 'lost');
+  const notice = screen(page).getByTestId('desktop-live-notice');
+  await expect(notice).toContainText('连接已断开');
+  await expect(screen(page).getByTestId('desktop-live-last-frame')).toBeVisible();
+  await expect(panel(page).getByTestId('machine-take-over')).toHaveCount(0);
+
+  // 重新连接 opens the channel again at once and says 正在连接 until the runner answers.
+  const before = env.opened.length;
+  await notice.getByRole('button', { name: '重新连接' }).click();
+  await expect(screen(page)).toHaveAttribute('data-state', 'connecting');
+  await expect.poll(() => env.opened.length).toBeGreaterThan(before);
+  env.releaseAgain();
+  await expect(screen(page)).toHaveAttribute('data-state', 'live');
+  await expect(panel(page).getByTestId('machine-take-over')).toHaveText('接管');
+});

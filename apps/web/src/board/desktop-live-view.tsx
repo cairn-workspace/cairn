@@ -1,0 +1,200 @@
+import type { ComputerRecord } from '@cairn/shared';
+import { cn } from 'cn';
+import { useEffect, useRef, useState } from 'react';
+import { computerScreenWsUrl, openComputerScreen } from '../api/computer-screen.js';
+import { Button } from '../components/ui/button.js';
+import { RingSpinner } from '../components/ui/ring-spinner.js';
+import { useI18n } from '../i18n/provider.js';
+
+type Rfb = import('@novnc/novnc').default;
+
+// What the stream itself says: opening the channel and the RFB handshake, frames arriving, or the stream gone.
+export type DesktopLiveStatus = 'connecting' | 'live' | 'lost';
+
+// A dropped stream comes back by itself, sooner for a blip than for a runner that stays away.
+const RETRY_MS = [2_000, 5_000, 10_000, 30_000] as const;
+
+function frameOf(canvas: HTMLCanvasElement | null): string | null {
+  if (canvas === null || canvas.width === 0 || canvas.height === 0) return null;
+  try {
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A runner's own desktop, live in the 电脑 tab: the computer-screen channel the browser view opens, carrying the
+ * runner's RFB stream (x11vnc on Linux, cua-driver captures on a Mac), drawn by noVNC. Watching is view-only; a held
+ * control lease reopens the channel for control. A stream that drops keeps its last frame, dimmed, and reconnects by
+ * itself; 重新连接 tries at once.
+ */
+export function DesktopLiveView({
+  teamId,
+  computer,
+  leaseId,
+  name,
+  onStatus,
+}: {
+  teamId: string;
+  computer: ComputerRecord;
+  leaseId: string | null;
+  name: string;
+  onStatus: (status: DesktopLiveStatus) => void;
+}) {
+  const { t } = useI18n();
+  const host = useRef<HTMLDivElement>(null);
+  const [status, setStatus] = useState<DesktopLiveStatus>('connecting');
+  const [everLive, setEverLive] = useState(false);
+  const [lastFrame, setLastFrame] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const failures = useRef(0);
+  // A retry the view schedules itself keeps 已断开 on screen; one the user asks for, or a new lease, says 正在连接.
+  const quietRetry = useRef(false);
+  const reportStatus = useRef(onStatus);
+  reportStatus.current = onStatus;
+  const interactive = leaseId !== null;
+
+  useEffect(() => {
+    reportStatus.current(status);
+  }, [status]);
+
+  // A view that comes back starts from 正在连接, not from where the last one left off.
+  useEffect(() => () => reportStatus.current('connecting'), []);
+
+  useEffect(() => {
+    const target = host.current;
+    if (target === null) return;
+    let cancelled = false;
+    let rfb: Rfb | null = null;
+    let canvas: HTMLCanvasElement | null = null;
+    let retry: number | undefined;
+    if (!quietRetry.current) setStatus('connecting');
+    quietRetry.current = false;
+    const keepFrame = () => {
+      const frame = frameOf(canvas);
+      if (frame !== null) setLastFrame(frame);
+    };
+    const lose = () => {
+      if (cancelled) return;
+      setStatus('lost');
+      const delay = RETRY_MS[Math.min(failures.current, RETRY_MS.length - 1)];
+      failures.current += 1;
+      retry = window.setTimeout(() => {
+        quietRetry.current = true;
+        setAttempt((n) => n + 1);
+      }, delay);
+    };
+    const connect = async () => {
+      try {
+        const opened = await openComputerScreen(
+          teamId,
+          computer.id,
+          leaseId !== null ? { kind: 'control', leaseId } : { kind: 'view' },
+        );
+        if (cancelled) return;
+        const { default: RFB } = await import('@novnc/novnc');
+        if (cancelled) return;
+        const next = new RFB(target, computerScreenWsUrl(opened.path), {
+          wsProtocols: opened.wsProtocols,
+        });
+        rfb = next;
+        next.viewOnly = leaseId === null;
+        next.focusOnClick = leaseId !== null;
+        next.showDotCursor = leaseId !== null;
+        next.clipViewport = false;
+        next.resizeSession = false;
+        next.scaleViewport = true;
+        next.background = 'transparent';
+        next.addEventListener('connect', () => {
+          if (cancelled) return;
+          failures.current = 0;
+          canvas = target.querySelector('canvas');
+          setEverLive(true);
+          setStatus('live');
+          if (leaseId !== null) next.focus({ preventScroll: true });
+        });
+        next.addEventListener('disconnect', () => {
+          if (cancelled) return;
+          keepFrame();
+          rfb = null;
+          lose();
+        });
+      } catch {
+        lose();
+      }
+    };
+    void connect();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retry);
+      keepFrame();
+      rfb?.disconnect();
+    };
+  }, [teamId, computer.id, leaseId, attempt]);
+
+  const reconnect = () => {
+    failures.current = 0;
+    setAttempt((n) => n + 1);
+  };
+
+  return (
+    <div
+      data-testid="desktop-live"
+      data-status={status}
+      data-interactive={interactive ? 'true' : 'false'}
+      className={cn(
+        'absolute inset-0 overflow-hidden bg-(--screen-letterbox)',
+        interactive && 'ring-2 ring-foreground ring-inset',
+      )}
+    >
+      {lastFrame !== null && status !== 'live' && (
+        <img
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          data-testid="desktop-live-last-frame"
+          src={lastFrame}
+          className="absolute inset-0 size-full object-contain opacity-35"
+        />
+      )}
+      <div
+        ref={host}
+        role="img"
+        aria-label={t('{name} 的屏幕', { name })}
+        data-testid="desktop-live-screen"
+        className={cn(
+          'absolute inset-0 [&_canvas]:outline-none',
+          status !== 'live' && 'invisible',
+          interactive ? 'cursor-none touch-none' : 'pointer-events-none',
+        )}
+      />
+      {status !== 'live' && (
+        <div
+          data-testid="desktop-live-notice"
+          className="absolute inset-0 grid place-items-center px-6 text-center text-ui text-(--lightbox-ink)"
+        >
+          {status === 'connecting' ? (
+            <span className="flex items-center gap-2">
+              <RingSpinner aria-hidden="true" className="size-4" />
+              {t('正在连接')}
+            </span>
+          ) : (
+            <span className="flex flex-col items-center gap-3">
+              <span>{everLive ? t('连接已断开') : t('无法连接')}</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="desktop-live-reconnect"
+                className="px-3 pointer-coarse:h-11"
+                onClick={reconnect}
+              >
+                {t('重新连接')}
+              </Button>
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

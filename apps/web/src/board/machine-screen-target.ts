@@ -13,6 +13,18 @@ export function machineScreenComputer(
   );
 }
 
+// The runner's own desktop, which the 电脑 tab streams live once the runner reports it ready.
+export function machineDesktopComputer(
+  computers: readonly ComputerRecord[],
+  machineId: string | undefined,
+): ComputerRecord | null {
+  return (
+    computers.find(
+      (computer) => computer.kind === 'desktop' && computer.machine.id === machineId,
+    ) ?? null
+  );
+}
+
 export function takeoverComputer(computers: readonly ComputerRecord[]): ComputerRecord | null {
   const own = computers.filter((computer) => computer.kind !== 'machine');
   return (

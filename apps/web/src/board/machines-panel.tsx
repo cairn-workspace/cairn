@@ -22,6 +22,7 @@ import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { BrowserAction, BrowserPane, BrowserStatus, useBrowserPane } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
+import { type DesktopLiveStatus, DesktopLiveView } from './desktop-live-view.js';
 import {
   DesktopSetup,
   type DesktopSetupState,
@@ -30,7 +31,7 @@ import {
 } from './desktop-setup.js';
 import { DRAWER_ROW, DRAWER_ROW_CURRENT, DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { desktopControlOnline } from './machine-capabilities.js';
-import { machineScreenComputer } from './machine-screen-target.js';
+import { machineDesktopComputer, machineScreenComputer } from './machine-screen-target.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import { screenControlStatus, useScreenControl } from './screen-control.js';
 import { ThreadLink } from './thread-link.js';
@@ -202,14 +203,16 @@ function RunnerLine({
 // What the tab shows for the selected runner (DuskBot's computer tab). Every state is about the selected runner, and
 // every runner is treated alike, the one this page is open on included (ian 12-11, equal devices). `browser` is the
 // Coordinator's browser on the 浏览器 side of a runner where it is open (`ComputerView`); every other state is the 桌面
-// side: a desktop that is not ready says why and offers its fix (`DesktopSetupState`), a ready one shows the desktop,
-// and so does a runner that reports no desktop at all (one from before s112). The desktop stream is a backend lane, so
-// live data yields offline, connecting or not-streamed; live and asleep come from fixtures until the stream ships.
+// side: a desktop that is not ready says why and offers its fix (`DesktopSetupState`), and a ready one streams live
+// (`DesktopLiveView`): connecting, live, or lost when the stream drops. A runner that reports no desktop at all (one
+// from before s112) has nothing to stream (not-streamed). Asleep comes only from fixtures: no runner reports a sleeping
+// display.
 export type ScreenState =
   | 'browser'
   | 'live'
   | 'asleep'
   | 'connecting'
+  | 'lost'
   | 'offline'
   | 'not-streamed'
   | DesktopSetupState;
@@ -220,15 +223,19 @@ export function screenStateOf({
   machine,
   computer,
   fixture,
+  stream,
 }: {
   machine: MachineRow;
   computer: ComputerRecord | null;
   fixture: FixtureScreen | undefined;
+  // The live desktop stream's own state, when the runner has a desktop to stream.
+  stream: DesktopLiveStatus | null;
 }): DesktopScreenState {
   if (machine.online !== true) return 'offline';
   const setup = desktopSetupState(machine.capabilities?.desktop);
   if (setup !== null) return setup;
   if (fixture !== undefined) return fixture.state;
+  if (stream !== null) return stream;
   if (computer?.state === 'starting') return 'connecting';
   return 'not-streamed';
 }
@@ -282,12 +289,21 @@ function runnerRole(machine: MachineRow, here: boolean, t: (key: string) => stri
   return facts.length === 0 ? t('执行机在线') : facts.join(t('，'));
 }
 
+// The live desktop a ready runner streams: its computer, the lease 接管 holds, and where the stream reports its state.
+interface LiveDesktop {
+  teamId: string;
+  computer: ComputerRecord;
+  leaseId: string | null;
+  onStatus: (status: DesktopLiveStatus) => void;
+}
+
 function ScreenFrame({
   state,
   machine,
   name,
   here,
   fixture,
+  live,
   onWake,
 }: {
   state: DesktopScreenState;
@@ -296,11 +312,26 @@ function ScreenFrame({
   // The runner is on the computer this page is open on: its empty frame names it 本机.
   here: boolean;
   fixture: FixtureScreen | undefined;
+  live: LiveDesktop | null;
   onWake: () => void;
 }) {
   const { t } = useI18n();
   const seen = machine.lastSeenAt ?? 0;
   const desktop = machine.capabilities?.desktop;
+  if (live !== null && (state === 'connecting' || state === 'live' || state === 'lost')) {
+    return (
+      <div data-testid="computer-screen-frame" className={SCREEN_FRAME}>
+        <DesktopLiveView
+          key={live.computer.id}
+          teamId={live.teamId}
+          computer={live.computer}
+          leaseId={live.leaseId}
+          name={name}
+          onStatus={live.onStatus}
+        />
+      </div>
+    );
+  }
   if (isDesktopSetupState(state) && desktop !== undefined) {
     return (
       <div data-testid="computer-screen-frame" className={SETUP_FRAME}>
@@ -466,7 +497,13 @@ export function ComputersTab({
 
   const computers = (computersQ.data ?? []).filter((computer) => computer.kind !== 'browser');
   const computer = selected === null ? null : machineScreenComputer(computers, selected.id);
-  const control = useComputerControl({ teamId, computer });
+  const desktopComputer = selected === null ? null : machineDesktopComputer(computers, selected.id);
+  // 接管 on a runner with a desktop holds that desktop, so the live stream reopens for control.
+  const control = useComputerControl({ teamId, computer: desktopComputer ?? computer });
+  const [desktopStream, setDesktopStream] = useState<{
+    computerId: string;
+    status: DesktopLiveStatus;
+  } | null>(null);
   const screen = useScreenControl(control);
   const loadShellAdapter = useMemo(
     () =>
@@ -485,7 +522,23 @@ export function ComputersTab({
       agentBrowser !== null && agentBrowser.machine.id === selected.id && selected.online === true
         ? agentBrowser
         : null;
-    const derived = screenStateOf({ machine: selected, computer, fixture });
+    // A ready runner's desktop streams live; until its stream reports, it is connecting.
+    const live: LiveDesktop | null =
+      desktopComputer !== null && fixture === undefined && teamId !== undefined
+        ? {
+            teamId,
+            computer: desktopComputer,
+            leaseId: control.leaseId,
+            onStatus: (status) => setDesktopStream({ computerId: desktopComputer.id, status }),
+          }
+        : null;
+    const stream =
+      live === null
+        ? null
+        : desktopStream?.computerId === live.computer.id
+          ? desktopStream.status
+          : 'connecting';
+    const derived = screenStateOf({ machine: selected, computer, fixture, stream });
     const desktopState = derived === 'asleep' && waking === key ? 'connecting' : derived;
     const view: ComputerView =
       browser === null
@@ -600,6 +653,7 @@ export function ComputersTab({
               name={name}
               here={isHere}
               fixture={fixture}
+              live={live}
               onWake={() => setWaking(key)}
             />
           )}
