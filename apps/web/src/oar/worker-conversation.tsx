@@ -50,6 +50,8 @@ export function workerChiefStream(
       const createdAt = item.at;
       switch (item.kind) {
         case 'user':
+          // 「合并」 relays the ship instruction as the task's next input: it reads as the event, not as the owner's words.
+          if (isShipInput(item.payload)) return [{ kind: 'note', id: item.id, text: '开始合并' }];
           return [{ kind: 'user', id: item.id, text: item.markdown || item.text, createdAt }];
         case 'assistant':
           return [{ kind: 'robot', id: item.id, markdown: item.markdown, seconds: '', createdAt }];
@@ -68,6 +70,14 @@ export function workerChiefStream(
       }
     },
   );
+}
+
+/** The input 「合并」 relays carries the client message id `ship-<shipId>` (server `shipClientMessageId`). */
+function isShipInput(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null || !('clientMessageId' in payload))
+    return false;
+  const id = payload.clientMessageId;
+  return typeof id === 'string' && id.startsWith('ship-');
 }
 
 interface WorkerSend {

@@ -150,6 +150,23 @@ test('a ship that fell back to a pull request links the PR and says why', async 
   await expect(ship(page).getByTestId('task-ship-reason')).toHaveText('分支 main 开启了分支保护，拒绝直接合并。');
 });
 
+test('the ship turn reads as 开始合并, not as a message the owner wrote', async ({ page }) => {
+  const prompt = 'Ship the changes on branch cairn/task-x into main: commit, rebase onto origin/main, rerun the tests.';
+  await mount(page, {
+    todo: { ...FINISHED, ship: { state: 'shipped', target: BRANCH, headSha: HEAD, at: Date.now() } },
+    records: [
+      ...FINISHED_RECORDS,
+      record(5, 'user', { text: prompt, clientMessageId: 'ship-ship_1' }, 2),
+      record(6, 'assistant', { text: '已推送到 main。', messageId: 'reply-2' }, 2),
+      record(7, 'lifecycle', { event: 'turn_ended' }, 2),
+    ],
+  });
+  await openTask(page);
+  await expect(page.getByText('已推送到 main。')).toBeVisible();
+  await expect(page.getByText(prompt)).toHaveCount(0);
+  await expect(page.getByTestId('chief-note').filter({ hasText: '开始合并' })).toBeVisible();
+});
+
 test('a failed ship says why in plain words and 重试 ships again', async ({ page }) => {
   const server = await mount(page, {
     todo: {

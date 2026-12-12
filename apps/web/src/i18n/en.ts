@@ -3283,4 +3283,5 @@ export const EN: Record<string, string> = {
   '点击任务的「合并」时，这段文字原样发给该任务；留空时按默认方式合并。':
     "When you click a task's Merge, this text is sent to that task as written; empty uses the default method.",
   'PR 链接': 'PR link',
+  开始合并: 'Shipping started',
 };
