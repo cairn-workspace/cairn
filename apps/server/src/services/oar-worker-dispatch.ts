@@ -12,6 +12,7 @@ import {
   machineOarWorkerInputEventSchema,
   type OarWorkerDispatchRequest,
   type OarWorkerInputRequest,
+  type OarWorkerShipSpec,
   type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
   PROVIDER_OAUTH_PRESET_IDS,
@@ -706,6 +707,7 @@ function recordDispatchMetadata(
         ? { grantedAttachmentIds: existing.grantedAttachmentIds }
         : {}),
       ...(existing?.ownerInputs !== undefined ? { ownerInputs: existing.ownerInputs } : {}),
+      ...(existing?.pendingShip !== undefined ? { pendingShip: existing.pendingShip } : {}),
       prompt: input.prompt,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       projectId: input.projectId,
@@ -852,6 +854,7 @@ export function buildOarWorkerEvent(
     workspaceOverride?: OarWorkerWorkspace | undefined;
     model?: string | undefined;
     accountId?: string | undefined;
+    ship?: OarWorkerShipSpec | undefined;
   },
 ): MachineOarWorkerEvent {
   const row = deps.db
@@ -920,6 +923,7 @@ export function buildOarWorkerEvent(
     ...(resolved.model !== undefined ? { model: resolved.model } : {}),
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
     ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
+    ...(input.ship !== undefined ? { ship: input.ship } : {}),
   });
   recordDispatchMetadata(deps, {
     sessionId: input.sessionId,
@@ -1473,6 +1477,14 @@ export function reconcileOarWorkerPresence(
         }
         continue;
       }
+      const pendingShip =
+        meta?.pendingShip != null
+          ? {
+              shipId: meta.pendingShip.shipId,
+              targetBranch: meta.pendingShip.targetBranch,
+              customInstruction: meta.pendingShip.customInstruction,
+            }
+          : undefined;
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
@@ -1485,6 +1497,7 @@ export function reconcileOarWorkerPresence(
         projectId: meta?.projectId ?? null,
         ...(meta?.model !== undefined ? { model: meta.model } : {}),
         ...(meta?.accountId !== undefined ? { accountId: meta.accountId } : {}),
+        ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
       });
       if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
       continue;
@@ -2184,6 +2197,15 @@ function followupStartEvent(
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
+  const pendingShip =
+    priorMetadata?.pendingShip != null &&
+    input.followup.clientMessageId === `ship-${priorMetadata.pendingShip.shipId}`
+      ? {
+          shipId: priorMetadata.pendingShip.shipId,
+          targetBranch: priorMetadata.pendingShip.targetBranch,
+          customInstruction: priorMetadata.pendingShip.customInstruction,
+        }
+      : undefined;
   return buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: row.runtime,
@@ -2193,6 +2215,7 @@ function followupStartEvent(
     projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
     ...(priorMetadata?.model !== undefined ? { model: priorMetadata.model } : {}),
     ...(priorMetadata?.accountId !== undefined ? { accountId: priorMetadata.accountId } : {}),
+    ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
   });
 }
 
@@ -2227,7 +2250,13 @@ async function resumeSettledSessionWithFollowup(
     updateFollowup(deps.db, followup.id, { userRecordEmitted: 1 });
   }
   if (fresh.status === 'rate_limited') deps.releaseQuotaWait?.(fresh.id);
-  await reopenTodoForFollowup(deps, fresh.id);
+  const priorMetaForShip = deps.store.readSessionMetadata(fresh.id);
+  const isShipFollowup =
+    priorMetaForShip?.pendingShip != null &&
+    followup.clientMessageId === `ship-${priorMetaForShip.pendingShip.shipId}`;
+  if (!isShipFollowup) {
+    await reopenTodoForFollowup(deps, fresh.id);
+  }
 
   const nextEpoch = fresh.runEpoch + 1;
   const claimed = deps.db
@@ -2304,12 +2333,22 @@ async function relayFollowupToLiveSession(
     targetEpoch: row.runEpoch,
     machineId,
   });
+  const meta = deps.store.readSessionMetadata(row.id);
+  const pendingShip =
+    meta?.pendingShip != null && followup.clientMessageId === `ship-${meta.pendingShip.shipId}`
+      ? {
+          shipId: meta.pendingShip.shipId,
+          targetBranch: meta.pendingShip.targetBranch,
+          customInstruction: meta.pendingShip.customInstruction,
+        }
+      : undefined;
   const event = machineOarWorkerInputEventSchema.parse({
     type: 'oar.worker.input',
     sessionId: row.id,
     runEpoch: row.runEpoch,
     text: followup.text,
     clientMessageId: followup.clientMessageId,
+    ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
   });
   if (!deps.machineHub.sendToMachine(machineId, event)) {
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });

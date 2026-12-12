@@ -25,6 +25,7 @@ import {
   gitReceiptSchema,
   type OarSessionKind,
   type OarSessionStatus,
+  oarWorkerShipSpecSchema,
   oarWorkerWorkspaceSchema,
   type RecordStream,
   type RunUsage,
@@ -505,6 +506,10 @@ export const oarSessionStreamMetadataSchema = z.object({
   ownerInputs: z
     .array(z.object({ text: z.string(), at: z.number().int().nonnegative() }))
     .optional(),
+  pendingShip: oarWorkerShipSpecSchema
+    .extend({ startedAt: z.number().int().nonnegative() })
+    .nullable()
+    .optional(),
 });
 export type OarSessionStreamMetadata = z.infer<typeof oarSessionStreamMetadataSchema>;
 
@@ -681,6 +686,7 @@ export class OarStreamStore implements RecordStream {
       createdAt: now,
       updatedAt: now,
       closedAt: null,
+      ship: null,
     };
     const inserted = this.deps.db
       .insert(session)

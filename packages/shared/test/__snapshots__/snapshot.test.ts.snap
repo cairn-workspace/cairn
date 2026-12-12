@@ -3528,6 +3528,30 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "sessionId": {
           "type": "string",
         },
+        "ship": {
+          "additionalProperties": false,
+          "properties": {
+            "customInstruction": {
+              "type": "boolean",
+            },
+            "shipId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
+            "targetBranch": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "shipId",
+            "targetBranch",
+            "customInstruction",
+          ],
+          "type": "object",
+        },
         "type": {
           "const": "oar.worker",
           "type": "string",
@@ -3645,6 +3669,30 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         },
         "sessionId": {
           "type": "string",
+        },
+        "ship": {
+          "additionalProperties": false,
+          "properties": {
+            "customInstruction": {
+              "type": "boolean",
+            },
+            "shipId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
+            "targetBranch": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "shipId",
+            "targetBranch",
+            "customInstruction",
+          ],
+          "type": "object",
         },
         "text": {
           "maxLength": 100000,
@@ -10589,6 +10637,55 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               "minimum": -9007199254740991,
               "type": "integer",
             },
+            "ship": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "headSha": {
+                      "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
+                      "type": "string",
+                    },
+                    "prUrl": {
+                      "maxLength": 2048,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "reason": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "state": {
+                      "enum": [
+                        "shipping",
+                        "shipped",
+                        "failed",
+                      ],
+                      "type": "string",
+                    },
+                    "target": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "state",
+                    "at",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
             "sourceBuildId": {
               "type": [
                 "string",
@@ -13711,6 +13808,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/machines/{id}/pty/{sessionKey}",
   },
   {
+    "method": "POST",
+    "note": "s133 (Amp Ship): resumes a finished project task session in its own worktree and branch with the project shipInstruction (or default rebase+push prompt) -> 202 {shipId} or 409 {reason}",
+    "path": "/api/oar/sessions/{id}/ship",
+  },
+  {
     "method": "GET",
     "note": "#231 [设计]：收码 → token 密封落 provider 行（02 §8）→ 302 回 providers 页",
     "path": "/api/oauth/callback",
@@ -16370,6 +16472,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "repoName": {
       "type": "string",
     },
+    "shipInstruction": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "teamId": {
       "type": "string",
     },
@@ -18040,6 +18148,55 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       "maximum": 9007199254740991,
       "minimum": -9007199254740991,
       "type": "integer",
+    },
+    "ship": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "headSha": {
+              "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
+              "type": "string",
+            },
+            "prUrl": {
+              "maxLength": 2048,
+              "minLength": 1,
+              "type": "string",
+            },
+            "reason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string",
+            },
+            "state": {
+              "enum": [
+                "shipping",
+                "shipped",
+                "failed",
+              ],
+              "type": "string",
+            },
+            "target": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "state",
+            "at",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
     "sourceBuildId": {
       "type": [

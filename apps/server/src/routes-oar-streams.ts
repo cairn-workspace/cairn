@@ -104,6 +104,7 @@ import {
 } from './services/schedules.js';
 import { openGrantedSecretValue, recordSecretAudit } from './services/secrets.js';
 import { listSkillFiles, readSkillFile, resolveLocalSkill } from './services/skills.js';
+import { settleOarSessionShipIfPending, startOarSessionShip } from './services/task-ship.js';
 
 export { oarStreamStoreOf, oarWorkerDispatchOf };
 
@@ -1174,6 +1175,14 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
       });
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), stopped.id);
+      settleOarSessionShipIfPending({
+        db: ctx.db,
+        store: oarStreamStoreOf(ctx),
+        hub: ctx.hub,
+        sessionId: stopped.id,
+        runEpoch: body.runEpoch,
+        terminalStatus: 'disposed',
+      });
       settleOarWorkerTodoStopped(
         {
           db: ctx.db,
@@ -1219,6 +1228,14 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         updated.status === 'disposed')
     ) {
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id);
+      settleOarSessionShipIfPending({
+        db: ctx.db,
+        store: oarStreamStoreOf(ctx),
+        hub: ctx.hub,
+        sessionId: updated.id,
+        runEpoch: body.runEpoch,
+        terminalStatus: updated.status,
+      });
     }
     let automationQuiet = false;
     let scheduledFailureRecorded = false;
@@ -1454,6 +1471,12 @@ export function createOarStreamRoutes(ctx: AppContext) {
       const sessionId = c.req.param('id');
       const body = parseWith(oarWorkerInputRequestSchema, await jsonBody(c), 'body');
       return c.json(await relayOarWorkerInput(oarWorkerDispatchOf(ctx), sessionId, body));
+    })
+
+    .post('/api/oar/sessions/:id/ship', async (c) => {
+      const sessionId = c.req.param('id');
+      const result = await startOarSessionShip(oarWorkerDispatchOf(ctx), sessionId);
+      return c.json(result, 202);
     })
 
     .post('/api/oar/sessions/:id/stop', async (c) => {

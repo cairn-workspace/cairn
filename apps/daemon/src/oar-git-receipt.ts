@@ -1,15 +1,28 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   type CommitIdentity,
   GIT_RECEIPT_MAX_FILES,
   type GitReceipt,
   gitReceiptSchema,
   localCommitIdentity,
+  type OarWorkerShipSpec,
   type ProjectLandingMode,
   type StreamAppendRequest,
   type StreamRecordInput,
+  type TaskShip,
 } from '@cairn/shared';
 import { machineGitEnv } from '@cairn/shared/git';
-import { gitFailureMessage, gitPrim, runGit, runGitOk, withGitNetRetries } from './git.js';
+import {
+  commitEnv,
+  gitFailureMessage,
+  gitPrim,
+  landGitSquash,
+  runGit,
+  runGitOk,
+  withGitNetRetries,
+} from './git.js';
 import { landLocalMerge } from './local-merge.js';
 import { MachineApiError } from './machine-client.js';
 import type { WorkspaceManager } from './workspace.js';
@@ -81,6 +94,7 @@ function receiptOf(input: {
   pushed: boolean;
   reason: GitReceipt['reason'];
   detail?: string | undefined;
+  ship?: TaskShip | undefined;
 }): GitReceipt {
   return gitReceiptSchema.parse({
     branch: input.branch,
@@ -90,7 +104,103 @@ function receiptOf(input: {
     pushed: input.pushed,
     reason: input.reason,
     ...(input.detail !== undefined ? { detail: input.detail.slice(0, 2000) } : {}),
+    ...(input.ship !== undefined ? { ship: input.ship } : {}),
   });
+}
+
+export interface ActiveWorkspaceShipContext {
+  readonly spec: OarWorkerShipSpec;
+  readonly beforeRefs: ReadonlyMap<string, string>;
+}
+
+export async function listRemoteHeadRefs(cwd: string): Promise<Map<string, string>> {
+  const result = await runGit(['ls-remote', '--heads', 'origin'], {
+    cwd,
+    env: machineGitEnv(),
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  const map = new Map<string, string>();
+  if (result.code !== 0) return map;
+  for (const line of result.stdout.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === '') continue;
+    const match = /^([0-9a-f]{40})\s+refs\/heads\/(.+)$/.exec(trimmed);
+    if (match?.[1] && match[2]) {
+      map.set(match[2], match[1]);
+    }
+  }
+  return map;
+}
+
+async function isWorktreeClean(dir: string): Promise<boolean> {
+  const res = await runGit(['status', '--porcelain', '--untracked-files=all'], {
+    cwd: dir,
+    env: { GIT_OPTIONAL_LOCKS: '0' },
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  return res.code === 0 && res.stdout.trim() === '';
+}
+
+async function isAncestorInRepo(
+  cwd: string,
+  ancestor: string,
+  descendant: string,
+): Promise<boolean> {
+  const res = await runGit(['merge-base', '--is-ancestor', ancestor, descendant], {
+    cwd,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  return res.code === 0;
+}
+
+async function buildLocalMergeCommitIfNeeded(input: {
+  localPath: string;
+  baseSha: string;
+  headSha: string;
+  message: string;
+  identity: CommitIdentity;
+}): Promise<{ commit: string } | { reason: string }> {
+  if (input.baseSha === input.headSha) return { commit: input.baseSha };
+  if (await isAncestorInRepo(input.localPath, input.baseSha, input.headSha)) {
+    return { commit: input.headSha };
+  }
+  if (await isAncestorInRepo(input.localPath, input.headSha, input.baseSha)) {
+    return { commit: input.baseSha };
+  }
+  const temp = mkdtempSync(join(tmpdir(), 'cairn-local-ship-'));
+  const candidate = join(temp, 'candidate');
+  let added = false;
+  try {
+    await runGitOk(['worktree', 'add', '--detach', candidate, input.baseSha], {
+      cwd: input.localPath,
+    });
+    added = true;
+    const merged = await runGit(['merge', '--no-ff', '--no-commit', input.headSha], {
+      cwd: candidate,
+      env: commitEnv(input.identity),
+    });
+    if (merged.code !== 0) {
+      const unmerged = await runGit(['diff', '--name-only', '--diff-filter=U'], {
+        cwd: candidate,
+      });
+      const files = unmerged.stdout
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l !== '');
+      return {
+        reason: files.length > 0 ? `合并冲突：${files.join('、')}` : '本地分支合并存在冲突',
+      };
+    }
+    const tree = await runGitOk(['write-tree'], { cwd: candidate });
+    const commit = await runGitOk(
+      ['commit-tree', tree, '-p', input.baseSha, '-p', input.headSha, '-m', input.message],
+      { cwd: input.localPath, env: commitEnv(input.identity) },
+    );
+    return { commit };
+  } finally {
+    if (added) await gitPrim.worktreeRemoveForce(input.localPath, candidate);
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 async function isProtectedBranch(localPath: string, branch: string): Promise<boolean> {
@@ -117,8 +227,35 @@ async function buildWorkspaceGitReceipt(input: {
   prompt: string;
   commitIdentity: CommitIdentity | undefined;
   workspaces: WorkspaceManager;
+  ship?: ActiveWorkspaceShipContext | undefined;
 }): Promise<GitReceipt> {
   const identity = input.commitIdentity ?? localCommitIdentity('Cairn');
+  if (
+    input.ship !== undefined &&
+    input.localPath !== undefined &&
+    !input.ship.spec.customInstruction &&
+    !(await isWorktreeClean(input.localPath))
+  ) {
+    // Dirty local owner checkout: refuse and leave owner tree and refs byte-identical.
+    const headSha = await gitPrim.head(input.cwd);
+    const ahead = await gitPrim.countAhead(input.cwd, input.baseBranch);
+    return receiptOf({
+      branch: input.branch,
+      headSha,
+      ahead,
+      files: [],
+      pushed: false,
+      reason: null,
+      detail: 'owner local checkout is dirty; refused merge without changes',
+      ship: {
+        state: 'failed',
+        target: input.ship.spec.targetBranch,
+        ...(headSha !== null ? { headSha } : {}),
+        reason: '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。',
+        at: Date.now(),
+      },
+    });
+  }
   let commitError: string | null = null;
   try {
     await input.workspaces.commitAll(
@@ -141,7 +278,7 @@ async function buildWorkspaceGitReceipt(input: {
     }
   };
 
-  if (ahead === 0) {
+  if (ahead === 0 && input.ship === undefined) {
     return receiptOf({
       branch: input.branch,
       headSha,
@@ -160,6 +297,253 @@ async function buildWorkspaceGitReceipt(input: {
     await runGit(['update-ref', `refs/heads/${input.branch}`, headSha], {
       cwd: input.cwd,
       timeoutMs: META_TIMEOUT_MS,
+    });
+  }
+
+  if (input.ship !== undefined) {
+    const targetBranch = input.ship.spec.targetBranch;
+    const at = Date.now();
+    // 1. Local project default ship: atomically land into clean owner checkout.
+    if (input.localPath !== undefined && !input.ship.spec.customInstruction) {
+      if (headSha === null) {
+        return receiptOf({
+          branch: input.branch,
+          headSha: null,
+          ahead: 0,
+          files: [],
+          pushed: false,
+          reason: 'commit_failed',
+          ship: { state: 'failed', target: targetBranch, reason: '未找到可合并的提交。', at },
+        });
+      }
+      if (!(await isWorktreeClean(input.localPath))) {
+        return receiptOf({
+          branch: input.branch,
+          headSha,
+          ahead,
+          files: [],
+          pushed: false,
+          reason: null,
+          ship: {
+            state: 'failed',
+            target: targetBranch,
+            headSha,
+            reason: '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。',
+            at,
+          },
+        });
+      }
+      if (await isProtectedBranch(input.localPath, targetBranch)) {
+        return receiptOf({
+          branch: input.branch,
+          headSha,
+          ahead,
+          files: [],
+          pushed: false,
+          reason: null,
+          ship: {
+            state: 'failed',
+            target: targetBranch,
+            headSha,
+            reason: `分支 ${targetBranch} 开启了分支保护，拒绝直接合并。`,
+            at,
+          },
+        });
+      }
+      const { files } = await readFiles();
+      const stagingRef = `refs/cairn/ship-objects/${input.ship.spec.shipId}`;
+      const staged = await runGit(['push', '--no-force', 'origin', `${headSha}:${stagingRef}`], {
+        cwd: input.cwd,
+        env: machineGitEnv(),
+        timeoutMs: PUSH_TIMEOUT_MS,
+      });
+      if (staged.code !== 0) {
+        return receiptOf({
+          branch: input.branch,
+          headSha,
+          ahead,
+          files,
+          pushed: false,
+          reason: 'push_refused',
+          ship: {
+            state: 'failed',
+            target: targetBranch,
+            headSha,
+            reason: gitFailureMessage('push', staged, PUSH_TIMEOUT_MS),
+            at,
+          },
+        });
+      }
+      try {
+        const baseSha = await runGitOk(['rev-parse', `refs/heads/${targetBranch}`], {
+          cwd: input.localPath,
+          timeoutMs: META_TIMEOUT_MS,
+        });
+        const built = await buildLocalMergeCommitIfNeeded({
+          localPath: input.localPath,
+          baseSha,
+          headSha,
+          message: firstPromptLine(input.prompt, input.sessionId),
+          identity,
+        });
+        if (!('commit' in built)) {
+          return receiptOf({
+            branch: input.branch,
+            headSha,
+            ahead,
+            files,
+            pushed: false,
+            reason: null,
+            ship: { state: 'failed', target: targetBranch, headSha, reason: built.reason, at },
+          });
+        }
+        const currentBranch = (await gitPrim.currentBranch(input.localPath)) ?? '';
+        const landed = await landGitSquash({
+          dir: input.localPath,
+          branch: targetBranch,
+          currentBranch,
+          base: baseSha,
+          commit: built.commit,
+          receipt: `refs/cairn/local-merges/${input.ship.spec.shipId}`,
+        });
+        if (landed !== 'landed') {
+          return receiptOf({
+            branch: input.branch,
+            headSha,
+            ahead,
+            files,
+            pushed: false,
+            reason: null,
+            ship: {
+              state: 'failed',
+              target: targetBranch,
+              headSha,
+              reason:
+                landed === 'dirty'
+                  ? '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。'
+                  : '目标分支在合并时发生变化，请重试。',
+              at,
+            },
+          });
+        }
+        return receiptOf({
+          branch: targetBranch,
+          headSha: built.commit,
+          ahead: 0,
+          files,
+          pushed: true,
+          reason: null,
+          detail: `merged into ${targetBranch}`,
+          ship: {
+            state: 'shipped',
+            target: targetBranch,
+            headSha: built.commit,
+            at,
+          },
+        });
+      } finally {
+        await runGit(['update-ref', '-d', stagingRef], {
+          cwd: input.localPath,
+          timeoutMs: META_TIMEOUT_MS,
+        }).catch(() => {});
+      }
+    }
+
+    // 2. Remote / GitHub or custom shipInstruction: inspect actual remote branch movement.
+    const { files } = await readFiles();
+    const afterRefs = await listRemoteHeadRefs(input.cwd);
+    if (input.ship.spec.customInstruction) {
+      let movedBranch: string | null = null;
+      for (const [branchName, sha] of afterRefs.entries()) {
+        if (branchName === input.branch) continue;
+        if (input.ship.beforeRefs.get(branchName) !== sha) {
+          movedBranch = branchName;
+          break;
+        }
+      }
+      if (movedBranch === null && headSha !== null) {
+        for (const [branchName, sha] of afterRefs.entries()) {
+          if (branchName !== input.branch && sha === headSha) {
+            movedBranch = branchName;
+            break;
+          }
+        }
+      }
+      if (movedBranch !== null) {
+        const landedSha = afterRefs.get(movedBranch) ?? headSha;
+        return receiptOf({
+          branch: movedBranch,
+          headSha: landedSha,
+          ahead: 0,
+          files,
+          pushed: true,
+          reason: null,
+          ship: {
+            state: 'shipped',
+            target: movedBranch,
+            ...(landedSha !== null ? { headSha: landedSha } : {}),
+            at,
+          },
+        });
+      }
+    } else {
+      const afterBase = afterRefs.get(targetBranch);
+      const beforeBase = input.ship.beforeRefs.get(targetBranch);
+      const baseLanded =
+        headSha !== null &&
+        afterBase !== undefined &&
+        (afterBase === headSha ||
+          (afterBase !== beforeBase && (await isAncestorInRepo(input.cwd, headSha, afterBase))));
+      if (baseLanded && afterBase !== undefined) {
+        return receiptOf({
+          branch: targetBranch,
+          headSha: afterBase,
+          ahead: 0,
+          files,
+          pushed: true,
+          reason: null,
+          ship: {
+            state: 'shipped',
+            target: targetBranch,
+            headSha: afterBase,
+            at,
+          },
+        });
+      }
+    }
+
+    // Target branch was not updated on origin (e.g. protected branch rejected push): ensure task
+    // branch is pushed without force when possible and report failed ship state with reason.
+    let taskPushError: string | null = null;
+    if (headSha !== null && afterRefs.get(input.branch) !== headSha) {
+      try {
+        await pushBranchNoForce(input.cwd, input.branch);
+      } catch (error) {
+        taskPushError = errorDetail(error);
+      }
+    }
+    const finalRefs = await listRemoteHeadRefs(input.cwd);
+    const remoteTaskSha = finalRefs.get(input.branch) ?? null;
+    const finalHeadSha = headSha ?? remoteTaskSha;
+    const taskPushed = remoteTaskSha !== null;
+    const failReason = input.ship.spec.customInstruction
+      ? '自定义合并指令执行后远端目标分支未更新。'
+      : `未能直接推送到 ${targetBranch}，已推送任务分支 ${input.branch}。`;
+    return receiptOf({
+      branch: input.branch,
+      headSha: headSha ?? remoteTaskSha,
+      ahead: Math.max(ahead, 1),
+      files,
+      pushed: taskPushed,
+      reason: taskPushed ? null : 'push_refused',
+      ...(taskPushError !== null ? { detail: `push failed: ${taskPushError}` } : {}),
+      ship: {
+        state: 'failed',
+        target: taskPushed ? input.branch : targetBranch,
+        ...(finalHeadSha !== null ? { headSha: finalHeadSha } : {}),
+        reason: failReason,
+        at,
+      },
     });
   }
 
@@ -280,6 +664,7 @@ export async function workspaceGitReceipt(input: {
   prompt: string;
   commitIdentity: CommitIdentity | undefined;
   workspaces: WorkspaceManager;
+  ship?: ActiveWorkspaceShipContext | undefined;
 }): Promise<GitReceipt> {
   try {
     return await buildWorkspaceGitReceipt(input);

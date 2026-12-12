@@ -548,13 +548,14 @@ export async function updateProject(
     body.githubRepo !== undefined ||
     body.baseBranch !== undefined ||
     body.landingMode !== undefined ||
+    body.shipInstruction !== undefined ||
     body.icon !== undefined ||
     body.color !== undefined ||
     body.modelOverrides !== undefined;
   if (!carriesKey) {
     throw new HttpError(
       400,
-      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/maxConcurrent/repoKind/githubRepo/baseBranch/landingMode/icon/color/modelOverrides)',
+      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/baseBranch/landingMode/icon/color/modelOverrides)',
     );
   }
 
@@ -650,6 +651,12 @@ export async function updateProject(
         : body.instructions === null || body.instructions.trim() === ''
           ? null
           : body.instructions,
+    shipInstruction:
+      body.shipInstruction === undefined
+        ? row.shipInstruction
+        : body.shipInstruction === null || body.shipInstruction.trim() === ''
+          ? null
+          : body.shipInstruction,
     maxConcurrent: body.maxConcurrent !== undefined ? body.maxConcurrent : row.maxConcurrent,
     baseBranch: body.baseBranch !== undefined ? body.baseBranch : row.baseBranch,
     autonomy:

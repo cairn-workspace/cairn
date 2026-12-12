@@ -1,4 +1,4 @@
-import type { HarnessRuntime, StreamViewCheckpoint } from '@cairn/shared';
+import type { HarnessRuntime, StreamViewCheckpoint, TaskShip } from '@cairn/shared';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { team } from './core.js';
 import { epochMs, json } from './helpers.js';
@@ -44,6 +44,7 @@ export const session = sqliteTable(
     createdAt: epochMs('createdAt').notNull(),
     updatedAt: epochMs('updatedAt').notNull(),
     closedAt: epochMs('closedAt'),
+    ship: json<TaskShip | null>('ship'),
   },
   (t) => [
     index('session_team_kind_status_idx').on(t.teamId, t.kind, t.status),

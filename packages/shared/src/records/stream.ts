@@ -40,6 +40,38 @@ export const streamFileRecordSchema = streamRecordSchema.extend({
 });
 export type StreamFileRecord = z.infer<typeof streamFileRecordSchema>;
 
+export const TASK_SHIP_STATES = ['shipping', 'shipped', 'failed'] as const;
+export const taskShipStateSchema = z.enum(TASK_SHIP_STATES);
+export type TaskShipState = z.infer<typeof taskShipStateSchema>;
+
+export const TASK_SHIP_CONFLICT_REASONS = [
+  'not-a-project-task',
+  'no-git-workspace',
+  'nothing-to-ship',
+  'already-shipping',
+  'session-running',
+] as const;
+export const taskShipConflictReasonSchema = z.enum(TASK_SHIP_CONFLICT_REASONS);
+export type TaskShipConflictReason = z.infer<typeof taskShipConflictReasonSchema>;
+
+export const taskShipSchema = z.object({
+  state: taskShipStateSchema,
+  target: z.string().min(1).max(256).optional(),
+  headSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
+    .optional(),
+  prUrl: z.string().min(1).max(2048).optional(),
+  reason: z.string().min(1).max(2000).optional(),
+  at: epochMs,
+});
+export type TaskShip = z.infer<typeof taskShipSchema>;
+
+export const taskShipResponseSchema = z.object({
+  shipId: z.string().min(1).max(128),
+});
+export type TaskShipResponse = z.infer<typeof taskShipResponseSchema>;
+
 export const gitReceiptReasonSchema = z.enum([
   'no_changes',
   'push_refused',
@@ -65,6 +97,7 @@ export const gitReceiptSchema = z.object({
   pushed: z.boolean(),
   reason: gitReceiptReasonSchema.nullable(),
   detail: z.string().max(2000).optional(),
+  ship: taskShipSchema.optional(),
 });
 export type GitReceipt = z.infer<typeof gitReceiptSchema>;
 
@@ -313,6 +346,7 @@ export const oarSessionSchema = z.object({
   createdAt: epochMs,
   updatedAt: epochMs,
   closedAt: epochMs.nullable(),
+  ship: taskShipSchema.nullable().optional(),
 });
 export type OarSession = z.infer<typeof oarSessionSchema>;
 

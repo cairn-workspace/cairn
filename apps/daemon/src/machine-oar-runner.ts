@@ -8,6 +8,7 @@ import {
   gitReceiptStreamPayload,
   type MachineCapabilities,
   type MachineWorkspaceDisk,
+  type OarWorkerShipSpec,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
   type RunnerAutoUpdateReport,
@@ -30,7 +31,9 @@ import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
 import type { MachineToolService } from './machine-tools/service.js';
 import {
+  type ActiveWorkspaceShipContext,
   appendAtNextOarSeq,
+  listRemoteHeadRefs,
   repoMissingGitReceipt,
   workspaceGitReceipt,
 } from './oar-git-receipt.js';
@@ -524,6 +527,16 @@ export async function connectOarMachineRunner(
   };
 
   let runnerDisposeStarted = false;
+  const liveCwdBySession = new Map<string, string>();
+  const activeShipsBySession = new Map<string, Promise<ActiveWorkspaceShipContext>>();
+  const registerActiveShip = (sessionId: string, cwd: string, spec: OarWorkerShipSpec): void => {
+    activeShipsBySession.set(
+      sessionId,
+      listRemoteHeadRefs(cwd)
+        .catch(() => new Map<string, string>())
+        .then((beforeRefs) => ({ spec, beforeRefs })),
+    );
+  };
   const disposedWorkerResult = {
     status: 'failed' as const,
     runtimeSessionId: null,
@@ -574,14 +587,15 @@ export async function connectOarMachineRunner(
       readonly prompt: string;
       readonly commitIdentity: OarWorkerRunInput['commitIdentity'];
     } | null = null;
-    let receiptPart: Promise<OarStreamRecordPart> | null = null;
-
-    const gitReceiptPart = (): Promise<OarStreamRecordPart> => {
+    const gitReceiptPart = async (): Promise<OarStreamRecordPart> => {
       const landing = repoLanding;
       if (landing === null) {
-        return Promise.reject(new Error('git receipt requires a repo workspace'));
+        throw new Error('git receipt requires a repo workspace');
       }
-      receiptPart ??= workspaceGitReceipt({
+      const pendingShipPromise = activeShipsBySession.get(event.sessionId);
+      activeShipsBySession.delete(event.sessionId);
+      const activeShip = pendingShipPromise !== undefined ? await pendingShipPromise : undefined;
+      const receipt = await workspaceGitReceipt({
         cwd: landing.cwd,
         branch: landing.branch,
         baseBranch: landing.baseBranch,
@@ -592,12 +606,13 @@ export async function connectOarMachineRunner(
         prompt: landing.prompt,
         commitIdentity: landing.commitIdentity,
         workspaces,
-      }).then((receipt) => ({
+        ...(activeShip !== undefined ? { ship: activeShip } : {}),
+      });
+      return {
         at: Date.now(),
         kind: 'tool' as const,
         payload: gitReceiptStreamPayload(receipt),
-      }));
-      return receiptPart;
+      };
     };
 
     // The adapter owns the epoch-local stream pump: it enqueues this receipt with the same
@@ -649,6 +664,10 @@ export async function connectOarMachineRunner(
             prompt: event.prompt,
             commitIdentity: event.commitIdentity,
           };
+          liveCwdBySession.set(event.sessionId, prepared.cwd);
+          if (event.ship !== undefined) {
+            registerActiveShip(event.sessionId, prepared.cwd, event.ship);
+          }
           const worktreeBoundaryNote = [
             `[Workspace] Your only working copy for this task is the git worktree at ${prepared.cwd} (branch ${prepared.branch}).`,
             `Run all file reads, edits, git commands, and shell commands inside ${prepared.cwd}.`,
@@ -715,6 +734,8 @@ export async function connectOarMachineRunner(
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
       activeSessionIds.delete(event.sessionId);
+      liveCwdBySession.delete(event.sessionId);
+      activeShipsBySession.delete(event.sessionId);
       keepAwake.sync();
       await reclaimFinishedWorkspaces();
     }
@@ -756,6 +777,13 @@ export async function connectOarMachineRunner(
     },
     onDisconnected: () => {
       stopPresenceTimer();
+    },
+    onWorkerInput: (inputEvent) => {
+      if (inputEvent.ship === undefined) return;
+      const cwd = liveCwdBySession.get(inputEvent.sessionId);
+      if (cwd !== undefined) {
+        registerActiveShip(inputEvent.sessionId, cwd, inputEvent.ship);
+      }
     },
     onComputerScreen: async (channel) => {
       activeScreenRelays += 1;

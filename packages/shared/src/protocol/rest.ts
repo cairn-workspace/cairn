@@ -472,6 +472,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'explicitly closes a manual shell PTY session and tears down its process tree',
   },
   {
+    method: 'POST',
+    path: '/api/oar/sessions/{id}/ship',
+    note: 's133 (Amp Ship): resumes a finished project task session in its own worktree and branch with the project shipInstruction (or default rebase+push prompt) -> 202 {shipId} or 409 {reason}',
+  },
+  {
     method: 'GET',
     path: '/api/oauth/callback',
     query: ['code', 'state', 'error'],

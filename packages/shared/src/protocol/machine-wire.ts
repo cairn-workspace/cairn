@@ -503,6 +503,13 @@ export const oarWorkerWorkspaceSchema = z.discriminatedUnion('repoKind', [
 ]);
 export type OarWorkerWorkspace = z.infer<typeof oarWorkerWorkspaceSchema>;
 
+export const oarWorkerShipSpecSchema = z.object({
+  shipId: z.string().min(1).max(128),
+  targetBranch: z.string().min(1).max(256),
+  customInstruction: z.boolean(),
+});
+export type OarWorkerShipSpec = z.infer<typeof oarWorkerShipSpecSchema>;
+
 export const machineOarWorkerEventSchema = z.object({
   type: z.literal('oar.worker'),
   sessionId: recordId,
@@ -519,6 +526,7 @@ export const machineOarWorkerEventSchema = z.object({
   commitIdentity: z
     .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
     .optional(),
+  ship: oarWorkerShipSpecSchema.optional(),
 });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
 
@@ -563,6 +571,7 @@ export const machineOarWorkerInputEventSchema = z.object({
   runEpoch: z.number().int().positive(),
   text: oarWorkerInputRequestSchema.shape.text,
   clientMessageId: oarWorkerInputRequestSchema.shape.clientMessageId,
+  ship: oarWorkerShipSpecSchema.optional(),
 });
 export type MachineOarWorkerInputEvent = z.infer<typeof machineOarWorkerInputEventSchema>;
 

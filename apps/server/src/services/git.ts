@@ -265,6 +265,7 @@ export function toProjectRecord(row: ProjectRow, origin: string | undefined): Pr
     teamId: row.teamId,
     evidenceStore: row.evidenceStore,
     baseBranch: row.baseBranch,
+    shipInstruction: row.shipInstruction ?? null,
     ...(row.icon !== null ? { icon: row.icon } : {}),
     ...(row.color !== null ? { color: row.color } : {}),
     archivedAt: row.archivedAt,

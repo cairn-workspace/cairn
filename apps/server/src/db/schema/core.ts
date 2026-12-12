@@ -62,6 +62,7 @@ export const project = sqliteTable('project', {
   localPath: text('localPath'),
   localMachineId: text('localMachineId'),
   baseBranch: text('baseBranch'),
+  shipInstruction: text('shipInstruction'),
   icon: text('icon').$type<ProjectIcon>(),
   color: text('color').$type<ProjectColor>(),
   archivedAt: epochMs('archivedAt'),

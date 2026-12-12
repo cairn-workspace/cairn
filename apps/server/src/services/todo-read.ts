@@ -7,6 +7,7 @@ import type {
   Phase,
   QuotaWait,
   SecretBox,
+  TaskShip,
   TodoDeliverables,
   TodoRecord,
   TodoSection,
@@ -397,11 +398,11 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
           .all()
           .map((row) => [row.id, row]),
   );
-  const oarSessionIds = new Set(
+  const oarSessionRows =
     latestBuildIds.length === 0
       ? []
       : db
-          .select({ id: session.id })
+          .select({ id: session.id, ship: session.ship })
           .from(session)
           .where(
             and(
@@ -413,8 +414,12 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
               ),
             ),
           )
-          .all()
-          .map((row) => row.id),
+          .all();
+  const oarSessionIds = new Set(oarSessionRows.map((row) => row.id));
+  const sessionShips = new Map<string, TaskShip>(
+    oarSessionRows.flatMap((row): [string, TaskShip][] =>
+      row.ship != null ? [[row.id, row.ship]] : [],
+    ),
   );
   const quotaWaits = new Map<string, QuotaWait>();
   for (const sid of oarSessionIds) {
@@ -432,6 +437,10 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
     oarSessionId:
       row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
         ? row.latestBuildId
+        : undefined,
+    ship:
+      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
+        ? sessionShips.get(row.latestBuildId)
         : undefined,
     quotaWait:
       row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
@@ -515,6 +524,7 @@ function todoRecordOf(
     githubLabelIds,
     history,
     oarSessionId,
+    ship,
     quotaWait,
     latestBuild,
     missingCommand,
@@ -575,6 +585,7 @@ function todoRecordOf(
         }
       : {}),
     ...(deliverables !== undefined ? { deliverables } : {}),
+    ...(ship !== undefined ? { ship } : {}),
     ...(row.routeOverride != null ? { routeOverride: row.routeOverride } : {}),
     ...(row.request != null ? { request: row.request } : {}),
   };

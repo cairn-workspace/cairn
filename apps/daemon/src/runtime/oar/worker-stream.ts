@@ -385,6 +385,9 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onPtyClose?: (
     event: Extract<MachineStreamEvent, { type: 'machine.pty.close' }>,
   ) => void | Promise<void>;
+  readonly onWorkerInput?: (
+    event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
+  ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   /** Receives normalized computer calls; malformed calls are reported through `onError`. */
@@ -478,6 +481,7 @@ export function createOarWorkerStreamEventHandler(
         options.dispatcher.enqueue(event);
         return;
       case 'oar.worker.input':
+        runAsync(() => options.onWorkerInput?.(event));
         options.dispatcher.input(event);
         return;
       case 'oar.worker.abort':
@@ -569,6 +573,9 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onPtyClose?: (
     event: Extract<MachineStreamEvent, { type: 'machine.pty.close' }>,
+  ) => void | Promise<void>;
+  readonly onWorkerInput?: (
+    event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
   ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -683,6 +690,7 @@ export function startOarWorkerMachineStream(
     ...(options.onWorkspaceFileRaw !== undefined
       ? { onWorkspaceFileRaw: options.onWorkspaceFileRaw }
       : {}),
+    ...(options.onWorkerInput !== undefined ? { onWorkerInput: options.onWorkerInput } : {}),
     ...(options.onAntigravityUsage !== undefined
       ? { onAntigravityUsage: options.onAntigravityUsage }
       : {}),

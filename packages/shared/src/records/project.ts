@@ -282,6 +282,7 @@ export const projectRecordSchema = z.object({
   localPath: z.string().optional(),
   localMachineId: recordId.nullable().optional(),
   baseBranch: z.string().nullable().optional(),
+  shipInstruction: z.string().nullable().optional(),
   landingMode: projectLandingModeSchema.default('branch'),
   icon: projectIconSchema.nullable().optional(),
   color: projectColorSchema.nullable().optional(),
@@ -360,6 +361,7 @@ export const patchProjectBodySchema = z
     evidenceStore: evidenceStoreSchema.optional(),
     description: z.string().max(PROJECT_GOAL_MAX).nullish(),
     instructions: workerBriefTextSchema.nullish(),
+    shipInstruction: workerBriefTextSchema.nullish(),
     modelOverrides: z
       .object({
         coordinator: projectModelChoiceSchema.nullable().optional(),
