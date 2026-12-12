@@ -109,7 +109,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
           { baseUrl: string; apiKey?: string; models: Array<{ id: string }> }
         >;
       };
-      expect(models.providers['host-existing']?.baseUrl).toBe('https://host.example.test/v1');
+      expect(models.providers['host-existing']).toBeUndefined();
       expect(models.providers['journey-gateway']?.baseUrl).toBe('http://127.0.0.1:41234/v1');
       expect(models.providers['journey-gateway']?.apiKey).toBe(plainKey);
       expect(models.providers['journey-gateway']?.models[0]?.id).toBe('journey-model');
@@ -118,7 +118,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
         string,
         { type: string; key?: string; access?: string }
       >;
-      expect(auth.anthropic?.access).toBe('host-oauth');
+      expect(auth.anthropic).toBeUndefined();
       expect(auth['journey-gateway']).toEqual({ type: 'api_key', key: plainKey });
       expect(existsSync(join(agentDir, 'extensions', 'cairn-turn-lock.js'))).toBe(true);
     } finally {
@@ -173,11 +173,11 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
       const models = JSON.parse(readFileSync(join(agentDir, 'models.json'), 'utf8')) as {
         providers: Record<string, { baseUrl: string }>;
       };
-      expect(models.providers['host-only']?.baseUrl).toBe('https://host-only.example.test/v1');
+      expect(models.providers['host-only']).toBeUndefined();
       const auth = JSON.parse(readFileSync(join(agentDir, 'auth.json'), 'utf8')) as {
         openai?: { key?: string };
       };
-      expect(auth.openai?.key).toBe('host-key');
+      expect(auth.openai).toBeUndefined();
     } finally {
       if (prevHostDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = prevHostDir;

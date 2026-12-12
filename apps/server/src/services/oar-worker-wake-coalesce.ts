@@ -219,6 +219,7 @@ export function enqueueCoalescedWorkerWake(
   let stepId = '';
   let folded = false;
   let wasIdle = false;
+  let hasActiveClaimedTurn = false;
   let siblingsActive = false;
 
   deps.db.transaction((tx) => {
@@ -239,6 +240,7 @@ export function enqueueCoalescedWorkerWake(
         ? (activeRunValue as { stepId?: unknown }).stepId
         : null;
     const activeStepIdStr = typeof activeStepId === 'string' ? activeStepId : null;
+    hasActiveClaimedTurn = activeStepIdStr !== null;
 
     const candidates = tx
       .select()
@@ -254,19 +256,12 @@ export function enqueueCoalescedWorkerWake(
       .orderBy(desc(coordinatorInput.createdAt))
       .all();
 
-    const oldestCandidate = candidates[candidates.length - 1];
-    const oldestCandidateId = oldestCandidate ? oldestCandidate.id : null;
-    const legacyUntaggedActiveRun = activeRunValue != null && activeStepIdStr === null;
-
     for (const candidate of candidates) {
       if (candidate.conversationId !== null) continue;
       if (
         activeStepIdStr !== null &&
         (candidate.stepId === activeStepIdStr || candidate.id === activeStepIdStr)
       ) {
-        continue;
-      }
-      if (legacyUntaggedActiveRun && candidate.id === oldestCandidateId) {
         continue;
       }
       const parsed = parseExistingWatchWake(candidate.content);
@@ -371,7 +366,7 @@ export function enqueueCoalescedWorkerWake(
         pendingCoalesceTimers.set(threadId, timer);
       });
     }
-    if (!wasIdle) {
+    if (hasActiveClaimedTurn) {
       // A turn is running: mark dirty now so drain re-runs immediately when it finishes.
       runAfterCommit(deps, 'wakeCoordinator', () => wakeCoordinator(threadId));
     }

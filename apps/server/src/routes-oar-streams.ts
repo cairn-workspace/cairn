@@ -727,6 +727,20 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       sessionId: bound.id,
       status: 'waiting_approval',
     });
+    if (forwarded.created) {
+      try {
+        routeOarLifecycleOutcome(
+          oarControlPlaneDepsOf(ctx),
+          oarLifecycleTargetOf(ctx.db, { sessionId: bound.id, teamId: runner.teamId }),
+          'waiting_approval',
+        );
+      } catch (error) {
+        ctx.logger?.warn(
+          { err: error, sessionId: bound.id, requestId: body.requestId },
+          'OAR approval presence notification failed',
+        );
+      }
+    }
     for (;;) {
       const content = readQuestion(ctx.db, forwarded.threadId, forwarded.cardId);
       if (content?.status === 'answered' && content.answers !== null) {

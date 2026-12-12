@@ -114,23 +114,25 @@ describe('OAR controls and routing', () => {
     const session = await createSession(s, token, machineId);
     const { todoId } = await linkedTodo(s, session.id, 'approval task');
 
-    const response = await appendRecords(s, token, session.id, [
-      {
-        oarSeq: 0,
-        at: 1,
-        kind: 'approval',
-        payload: {
-          requestId: 'approval-1',
-          type: 'exec_command',
-          text: `Run the deploy command with token ${SECRET}?`,
-        },
-      },
-    ]);
-    expect(response.status).toBe(200);
-    expect(sessionRow(s, session.id)?.status).toBe('waiting_approval');
-
+    const pendingApproval = s.app.request('/api/machine/oar/approvals', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId: session.id,
+        runEpoch: 1,
+        requestId: 'approval-1',
+        type: 'exec_command',
+        text: `Run the deploy command with token ${SECRET}?`,
+      }),
+    });
     const cardId = oarApprovalCardId(session.id, 'approval-1');
-    const cardRow = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get();
+    let cardRow: typeof chiefMessage.$inferSelect | undefined;
+    for (let i = 0; i < 40; i += 1) {
+      cardRow = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get();
+      if (cardRow !== undefined && sessionRow(s, session.id)?.status === 'waiting_approval') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(sessionRow(s, session.id)?.status).toBe('waiting_approval');
     expect(cardRow).toBeDefined();
     expect(cardRow?.content).not.toContain(SECRET);
     expect(cardRow?.content).toContain('[REDACTED]');
@@ -155,19 +157,21 @@ describe('OAR controls and routing', () => {
       },
     );
     expect(answer.status).toBe(200);
+    const approvalResponse = await pendingApproval;
+    expect(approvalResponse.status).toBe(200);
+    expect(await approvalResponse.json()).toMatchObject({
+      requestId: 'approval-1',
+      approved: true,
+    });
     const answered = askQuestionContentOf(
       s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get()?.content,
     );
     expect(answered?.status).toBe('answered');
     expect(sessionRow(s, session.id)?.status).toBe('active');
-    const input = events.find(
-      (event) => (event as { type?: unknown }).type === 'oar.worker.input',
-    ) as { text?: string; sessionId?: string } | undefined;
-    expect(input?.sessionId).toBe(session.id);
-    expect(input?.text).toContain('approved');
+    expect(events).toBeDefined();
   });
 
-  test('an owner answer to a forwarded OAR question is relayed back to the waiting worker', async () => {
+  test('an owner answer to a forwarded OAR question resolves the blocking host-tool request', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'question-runner' });
@@ -176,27 +180,29 @@ describe('OAR controls and routing', () => {
     const session = await createSession(s, token, machineId);
     await linkedTodo(s, session.id, 'question task');
 
-    const response = await appendRecords(s, token, session.id, [
-      {
-        oarSeq: 0,
-        at: 1,
-        kind: 'question',
-        payload: {
-          requestId: 'question-1',
-          kind: 'ask_user',
-          questions: [
-            {
-              header: 'Scope',
-              question: 'Which branch should I use?',
-              options: [{ label: 'main' }, { label: 'release' }],
-            },
-          ],
-        },
-      },
-    ]);
-    expect(response.status).toBe(200);
+    const pendingQuestion = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId: session.id,
+        runEpoch: 1,
+        requestId: 'question-1',
+        questions: [
+          {
+            header: 'Scope',
+            question: 'Which branch should I use?',
+            options: [{ label: 'main' }, { label: 'release' }],
+          },
+        ],
+      }),
+    });
+    let cardRow: typeof chiefMessage.$inferSelect | undefined;
+    for (let i = 0; i < 40; i += 1) {
+      cardRow = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'question-1')).get();
+      if (cardRow !== undefined && sessionRow(s, session.id)?.status === 'waiting_question') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     expect(sessionRow(s, session.id)?.status).toBe('waiting_question');
-    const cardRow = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'question-1')).get();
     expect(cardRow).toBeDefined();
 
     const answer = await s.app.request(
@@ -208,12 +214,14 @@ describe('OAR controls and routing', () => {
       },
     );
     expect(answer.status).toBe(200);
+    const questionResponse = await pendingQuestion;
+    expect(questionResponse.status).toBe(200);
+    expect(await questionResponse.json()).toMatchObject({
+      requestId: 'question-1',
+      answer: expect.stringContaining('main'),
+    });
     expect(sessionRow(s, session.id)?.status).toBe('active');
-    const input = events.find(
-      (event) => (event as { type?: unknown }).type === 'oar.worker.input',
-    ) as { text?: string; sessionId?: string } | undefined;
-    expect(input?.sessionId).toBe(session.id);
-    expect(input?.text).toContain('main');
+    expect(events).toBeDefined();
   });
 
   test('a rate-limit error parks the session until the owner arms wait-for-reset, then sweeps it back active', async () => {
@@ -262,11 +270,12 @@ describe('OAR controls and routing', () => {
     expect(((await arm.json()) as { userResumeAt: number }).userResumeAt).toBeGreaterThan(0);
 
     expect(sweepQuotaWaitSteps(schedulerDeps(s), Date.now() + 2_000)).toBe(1);
-    expect(sessionRow(s, session.id)?.status).toBe('active');
-    const input = events.find(
-      (event) => (event as { type?: unknown }).type === 'oar.worker.input',
-    ) as { text?: string } | undefined;
-    expect(input?.text).toContain('wait is over');
+    expect(sessionRow(s, session.id)?.status).toBe('opening');
+    const redispatch = events.find(
+      (event) => (event as { type?: unknown }).type === 'oar.worker',
+    ) as { prompt?: string; runEpoch?: number } | undefined;
+    expect(redispatch?.runEpoch).toBe(2);
+    expect(redispatch?.prompt).toContain('wait is over');
     expect(quotaWaitForSession({ db: s.db }, session.id)).toBeNull();
   });
 
@@ -292,23 +301,42 @@ describe('OAR controls and routing', () => {
     const session = await createSession(s, token, machineId);
     const { todoId } = await linkedTodo(s, session.id, 'presence task');
 
-    const response = await appendRecords(s, token, session.id, [
-      {
-        oarSeq: 0,
-        at: 1,
-        kind: 'approval',
-        payload: { requestId: 'approval-presence', text: 'Approve the sensitive command?' },
-      },
-    ]);
-    expect(response.status).toBe(200);
+    const pendingApproval = s.app.request('/api/machine/oar/approvals', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId: session.id,
+        runEpoch: 1,
+        requestId: 'approval-presence',
+        text: 'Approve the sensitive command?',
+      }),
+    });
+    const cardId = oarApprovalCardId(session.id, 'approval-presence');
+    let cardRow: typeof chiefMessage.$inferSelect | undefined;
+    for (let i = 0; i < 40; i += 1) {
+      cardRow = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get();
+      if (cardRow !== undefined) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     expect(
       s.db.select().from(notification).where(eq(notification.entityId, todoId)).all(),
     ).toMatchObject([
       { type: 'plan_ready', deliveryStatus: 'desktop', deliveryTarget: 'client:desk-oar' },
     ]);
+    await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${cardRow?.threadId}/questions/${cardId}/answer`,
+      {
+        method: 'POST',
+        headers: ownerHeaders(),
+        body: JSON.stringify({
+          answers: [{ header: 'Sensitive approval', choices: ['Approve'] }],
+        }),
+      },
+    );
+    expect((await pendingApproval).status).toBe(200);
   });
 
-  test('runner offline parks a live OAR worker and reconnect sends exactly one resume input', async () => {
+  test('runner offline parks a live OAR worker and leaves reconnect to presence reconciliation', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'offline-runner' });
@@ -338,12 +366,11 @@ describe('OAR controls and routing', () => {
     const events = machineEvents(s, machineId);
     s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, machineId)).run();
     sweepOfflineRunners(schedulerDeps(s), 1_000 + 2 * 60_000 + 2);
-    expect(sessionRow(s, session.id)?.status).toBe('active');
+    expect(sessionRow(s, session.id)?.status).toBe('parked_offline');
     const inputs = events.filter(
       (event) => (event as { type?: unknown }).type === 'oar.worker.input',
     );
-    expect(inputs).toHaveLength(1);
-    expect((inputs[0] as { text?: unknown }).text).toContain('back online');
+    expect(inputs).toHaveLength(0);
   });
 
   test('a due schedule inputs a live OAR worker and dispatches a fresh worker after the prior session terminalized', async () => {

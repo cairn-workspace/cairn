@@ -427,18 +427,24 @@ export async function syncOarWorkerTodoStatus(
   }
 
   const failure = failureTextOf(records, sessionRow.id, targetEpoch);
-  if (canTransitionPhase(record.phase, 'failed')) {
-    setTodoPhase(deps, record.id, 'failed', { lastRunAt: nowMs() }, { silentNotification: true });
-  } else {
-    directTerminalPhase(deps, record, 'failed');
-  }
-  enqueueCoalescedWorkerWake(deps, threadId, {
+  const { stepId: wakeStepId } = enqueueCoalescedWorkerWake(deps, threadId, {
     todoId: record.id,
     sessionId: sessionRow.id,
     status: 'failed',
     body: failedWakePrompt(record, failure, gitReceipt),
     scopeProjectId: record.projectId,
   });
+  if (canTransitionPhase(record.phase, 'failed')) {
+    setTodoPhase(
+      deps,
+      record.id,
+      'failed',
+      { lastRunAt: nowMs() },
+      { silentNotification: true, silentSettleThreadId: threadId, adoptedWakeStepId: wakeStepId },
+    );
+  } else {
+    directTerminalPhase(deps, record, 'failed');
+  }
   return getTodo(deps, record.id);
 }
 

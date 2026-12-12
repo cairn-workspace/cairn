@@ -520,6 +520,7 @@ describe('Gate 2 — extreme resilience', () => {
       store: {
         updateSessionStatus: async () => {},
         append: async () => ({ accepted: 0, duplicates: 0, lastGlobalSeq: 0, acceptedRecords: [] }),
+        readSessionMetadata: () => null,
       },
       teamId,
       secretBox: { seal: async () => '', open: async () => '' },

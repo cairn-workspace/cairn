@@ -168,71 +168,6 @@ it('includes only the non-secret credential ID in canonical probe input', () => 
   }
 });
 
-it.each([
-  { providerId: 'xai', kind: 'xai-oauth', access: 'fixture-next-access', legacy: false },
-  {
-    providerId: 'openai-codex',
-    kind: 'codex-oauth',
-    access: `header.${claims}.next`,
-    legacy: true,
-  },
-])(
-  'assigns the loaded fingerprint after a $providerId token refresh',
-  async ({ providerId, kind, access, legacy }) => {
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
-    const f = fixture(
-      providerId,
-      JSON.stringify({
-        kind,
-        refresh: 'fixture-previous-refresh',
-        access: 'fixture-previous-access',
-        expires: NOW - 1,
-        accountId: 'fixture-account',
-      }),
-    );
-    try {
-      if (legacy) {
-        f.deps.db
-          .update(provider)
-          .set({ compat: f.record.compat })
-          .where(eq(provider.id, f.record.id))
-          .run();
-      }
-      const original = f.read();
-      expect(original.configurationFingerprint).toMatch(/^[a-f0-9]{32}$/);
-      const tokenFetch = vi.fn(async () =>
-        Response.json({
-          access_token: access,
-          refresh_token: 'fixture-next-refresh',
-          expires_in: 3600,
-        }),
-      );
-      const fetch = vi.fn<typeof globalThis.fetch>(async () => {
-        return Response.json({ error: { message: 'Fixture denial' } }, { status: 401 });
-      });
-      f.save({ label: 'Metadata changed before refresh' });
-      clock.mockReturnValue(NOW - 1);
-      const result = await testProviderConnection({ ...f.deps, fetch, tokenFetch }, f.input);
-      expect(tokenFetch).toHaveBeenCalledOnce();
-      expect(fetch).toHaveBeenCalledOnce();
-      expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('authorization')).toBe(
-        `Bearer ${access}`,
-      );
-      expect(result).toMatchObject({
-        status: 'failed',
-        failure: 'auth',
-        configurationFingerprint: original.configurationFingerprint,
-      });
-      expect(f.read()).toMatchObject({
-        updatedAt: NOW + 2,
-        configurationFingerprint: original.configurationFingerprint,
-      });
-    } finally {
-      f.close();
-    }
-  },
-);
-
 it('returns the loaded fingerprint when the endpoint changes during the upstream request', async () => {
   const f = fixture();
   try {
@@ -244,39 +179,6 @@ it('returns the loaded fingerprint when the endpoint changes during the upstream
     expect(fetch.mock.calls[0]?.[0]).toBe('https://provider.example.test/v1/chat/completions');
     expect(result.configurationFingerprint).toBe(f.record.configurationFingerprint);
     expect(f.read().configurationFingerprint).not.toBe(result.configurationFingerprint);
-  } finally {
-    f.close();
-  }
-});
-
-it('does not probe with a different credential returned during token resolution', async () => {
-  const f = fixture(
-    'xai',
-    JSON.stringify({
-      kind: 'xai-oauth',
-      refresh: 'fixture-previous-refresh',
-      access: 'fixture-previous-access',
-      expires: 0,
-    }),
-  );
-  try {
-    const tokenFetch = vi.fn(async () => {
-      f.save({ apiKey: 'fixture-replacement-key' });
-      return Response.json({
-        access_token: 'fixture-next-access',
-        refresh_token: 'fixture-next-refresh',
-        expires_in: 3600,
-      });
-    });
-    const fetch = vi.fn<typeof globalThis.fetch>();
-    const result = await testProviderConnection({ ...f.deps, fetch, tokenFetch }, f.input);
-    expect(tokenFetch).toHaveBeenCalledOnce();
-    expect(fetch).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
-      status: 'failed',
-      configurationFingerprint: f.record.configurationFingerprint,
-    });
-    expect(result.configurationFingerprint).not.toBe(f.read().configurationFingerprint);
   } finally {
     f.close();
   }

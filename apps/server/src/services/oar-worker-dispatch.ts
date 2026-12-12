@@ -2703,6 +2703,14 @@ async function relayFollowupToLiveSession(
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
     return { ok: true, queued: true };
   }
+  trackPendingOarWorkerInput({
+    sessionId: row.id,
+    teamId: row.teamId,
+    machineId,
+    runEpoch: row.runEpoch,
+    clientMessageId: followup.clientMessageId,
+    text: followup.text,
+  });
   if (row.status !== 'active' && row.status !== 'opening') {
     await deps.store.updateSessionStatus({ sessionId: row.id, status: 'active' }).catch(() => {});
   }

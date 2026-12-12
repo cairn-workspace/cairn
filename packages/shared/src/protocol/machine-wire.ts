@@ -1121,8 +1121,28 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/connectors',
+    reason: '[design] OAR runner host-tool connector list lookup for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/connectors/call',
+    reason: '[design] OAR runner host-tool connector invocation for its owned session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/credential',
     reason: '[design] OAR runner worker-scoped runtime credential request for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/attachments/read',
+    reason: '[design] OAR runner host-tool attachment read for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/mentions/read',
+    reason: '[design] OAR runner host-tool mention read for its owned session',
   },
   {
     method: 'POST',
@@ -1163,36 +1183,20 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/provider/model-test/{requestId}',
-    reason:
-      '[design] Claim and complete a one-turn model diagnostic on its assigned Runner connection',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/antigravity/usage/{requestId}/claim',
-    reason: '[design] Claim an Antigravity usage probe on its assigned connection',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/antigravity/usage/{requestId}/result',
-    reason: '[design] Report the result of an Antigravity usage probe on its assigned connection',
-  },
-  {
-    method: 'POST',
     path: '/api/machine/workspace-file/{requestId}',
     reason:
       '[design] Correlated runner response for a bounded read in the producing step workspace',
   },
   {
     method: 'POST',
-    path: '/api/machine/tool/{requestId}',
-    reason: '[design] Correlated runner response for a machine tool call the server dispatched',
+    path: '/api/machine/workspace-file-raw/{requestId}',
+    reason:
+      '[design] Correlated runner response for a raw binary read in the producing step workspace',
   },
   {
     method: 'POST',
-    path: '/api/machine/antigravity/verify',
-    reason:
-      '[design] live Antigravity Runner sign-in probe reply correlated by checkId and scoped to the authenticated machine',
+    path: '/api/machine/tool/{requestId}',
+    reason: '[design] Correlated runner response for a machine tool call the server dispatched',
   },
   {
     method: 'POST',

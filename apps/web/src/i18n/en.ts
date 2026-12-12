@@ -576,6 +576,9 @@ export const EN: Record<string, string> = {
   '建项目前要先把模型配好，还差第 2 步：确认设置。':
     'Set up your models before creating a project. Step 2 is still open: confirm settings.',
   '保存中…': 'Saving…',
+  '删除中…': 'Deleting…',
+  '添加中…': 'Adding…',
+  '轮换中…': 'Rotating…',
   '{label}（{use} 的模型）': '{label} ({use} model)',
   接入模型: 'Connect models',
   确认模型: 'Confirm models',
