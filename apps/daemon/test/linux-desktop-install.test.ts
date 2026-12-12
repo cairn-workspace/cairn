@@ -1,13 +1,18 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { MachineDesktop } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import {
   CAIRN_DESKTOP_PICOM_CONF,
   CAIRN_DESKTOP_SESSION_SCRIPT,
+  cleanStaleX11Lock,
   createLinuxDesktopController,
   desktopDisplayUnit,
   desktopSessionUnit,
   distroLabel,
   isDebianLike,
+  isX11SocketLive,
   LINUX_DESKTOP_INSTALL_COMMAND,
   LINUX_DESKTOP_INSTALL_PACKAGES,
   LINUX_DESKTOP_OPTIONAL_PACKAGES,
@@ -396,4 +401,29 @@ test('the manual install command is one line and covers every required package',
   }
   expect(LINUX_DESKTOP_INSTALL_COMMAND).toContain('systemctl --user enable --now');
   expect(LINUX_DESKTOP_INSTALL_COMMAND).toContain('setsid Xvfb :0');
+});
+
+test('detects and cleans stale X11 socket and lock left behind by SIGKILLed Xvfb', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-x11-lock-'));
+  try {
+    const socketPath = join(dir, 'X0');
+    const lockPath = join(dir, '.X0-lock');
+    writeFileSync(socketPath, '');
+    writeFileSync(lockPath, '   9999999\n');
+
+    expect(isX11SocketLive(socketPath, dir, () => false)).toBe(false);
+    expect(isX11SocketLive(socketPath, dir, () => true)).toBe(true);
+
+    // Refuses to touch lock while PID is alive
+    expect(cleanStaleX11Lock(':0', { lockDir: dir, socketDir: dir, pidAlive: () => true })).toBe(
+      false,
+    );
+    // Cleans stale lock and socket once PID is dead
+    expect(cleanStaleX11Lock(':0', { lockDir: dir, socketDir: dir, pidAlive: () => false })).toBe(
+      true,
+    );
+    expect(isX11SocketLive(socketPath, dir, () => true)).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -30,6 +30,7 @@ import {
   listCuaDriverMachineTools,
 } from '../desktop/cua-driver-mcp.js';
 import { probeDesktop, resolveCuaDriverBinary } from '../desktop/desktop-stream.js';
+import { resolveLinuxDisplay } from '../desktop/linux-desktop-install.js';
 
 const MACHINE_BROWSER_TOOLS = ['browser_navigate', 'browser_snapshot', 'browser_act'] as const;
 const MACHINE_TOOL_TIMEOUT_MS = 120_000;
@@ -482,14 +483,16 @@ function defaultResolveDesktop(cairnHome?: string): () => MachineDesktopToolReso
       ...(cairnHome !== undefined ? { cairnHome } : {}),
       cuaBinary: bin,
     });
-    if (
-      bin !== null &&
-      (desktop.ready || (platform === 'linux' && desktop.reason !== 'no-display'))
-    ) {
+    const resolvedDisplay =
+      platform === 'linux' && (env.DISPLAY === undefined || env.DISPLAY === '')
+        ? resolveLinuxDisplay(env)
+        : undefined;
+    const effectiveEnv = resolvedDisplay !== undefined ? { ...env, DISPLAY: resolvedDisplay } : env;
+    if (bin !== null && desktop.ready) {
       return {
         binary: bin,
         platform,
-        env,
+        env: effectiveEnv,
         ...(env.CUA_DRIVER_EMBEDDED === '1' && typeof env.CUA_DRIVER_SOCKET === 'string'
           ? { embeddedSocket: env.CUA_DRIVER_SOCKET }
           : {}),
@@ -499,7 +502,7 @@ function defaultResolveDesktop(cairnHome?: string): () => MachineDesktopToolReso
     return {
       binary: null,
       platform,
-      env,
+      env: effectiveEnv,
       unavailableReason:
         desktop.detail ??
         (desktop.reason !== undefined

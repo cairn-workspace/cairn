@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
@@ -50,8 +51,11 @@ const PACKAGE_ARGS = LINUX_DESKTOP_INSTALL_PACKAGES.join(' ');
  */
 export const LINUX_DESKTOP_INSTALL_COMMAND =
   `sudo env DEBIAN_FRONTEND=noninteractive apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${PACKAGE_ARGS} && ` +
-  `(systemctl --user daemon-reload 2>/dev/null; systemctl --user enable --now desktop-display.service desktop-session.service 2>/dev/null || ` +
-  `(pgrep -x Xvfb >/dev/null || (setsid Xvfb ${LINUX_DESKTOP_DEFAULT_DISPLAY} -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &); sleep 1; pgrep -x openbox >/dev/null || (DISPLAY=${LINUX_DESKTOP_DEFAULT_DISPLAY} setsid openbox >/dev/null 2>&1 &)))`;
+  `(sudo loginctl enable-linger "\${USER:-$(id -un)}" 2>/dev/null || true) && ` +
+  `(systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now desktop-display.service desktop-session.service 2>/dev/null || ` +
+  `(( [ ! -f /tmp/.X0-lock ] || kill -0 "$(cat /tmp/.X0-lock 2>/dev/null)" 2>/dev/null || rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 ); ` +
+  `pgrep -x Xvfb >/dev/null || (setsid Xvfb ${LINUX_DESKTOP_DEFAULT_DISPLAY} -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &); sleep 1; ` +
+  `pgrep -x openbox >/dev/null || (DISPLAY=${LINUX_DESKTOP_DEFAULT_DISPLAY} setsid sh -c 'if [ -x "$HOME/.local/bin/cairn-desktop-session" ]; then exec "$HOME/.local/bin/cairn-desktop-session"; else exec openbox; fi' >/dev/null 2>&1 &)))`;
 
 export const MISSING_SUDO_DETAIL =
   'Passwordless sudo is unavailable; run the install command manually.';
@@ -154,8 +158,74 @@ function hasBinaryOf(deps: LinuxDesktopDeps): (name: string) => boolean {
   return deps.hasBinary ?? ((name: string) => onPath(name, env));
 }
 
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * Checks whether a local X11 socket is backed by a live X server rather than a stale
+ * `/tmp/.X11-unix/X<n>` + `/tmp/.X<n>-lock` pair left behind after `SIGKILL`.
+ */
+export function isX11SocketLive(
+  socketPath: string,
+  lockDir = '/tmp',
+  pidAlive: (pid: number) => boolean = isPidAlive,
+): boolean {
+  if (!existsSync(socketPath)) return false;
+  const match = /\/X(\d+)$/.exec(socketPath);
+  if (match !== null) {
+    const lockPath = join(lockDir, `.X${match[1]}-lock`);
+    try {
+      if (existsSync(lockPath)) {
+        const pid = Number.parseInt(readFileSync(lockPath, 'utf8').trim(), 10);
+        if (Number.isInteger(pid) && pid > 0 && !pidAlive(pid)) {
+          return false;
+        }
+      }
+    } catch {
+      // Best-effort lock inspection; keep socket result if unreadable.
+    }
+  }
+  return true;
+}
+
+export function cleanStaleX11Lock(
+  display: string,
+  options: {
+    readonly lockDir?: string;
+    readonly socketDir?: string;
+    readonly pidAlive?: (pid: number) => boolean;
+  } = {},
+): boolean {
+  const match = /^:(\d+)(?:\.\d+)?$/.exec(display.trim());
+  if (match === null) return false;
+  const lockDir = options.lockDir ?? '/tmp';
+  const socketDir = options.socketDir ?? '/tmp/.X11-unix';
+  const checkPid = options.pidAlive ?? isPidAlive;
+  const lockPath = join(lockDir, `.X${match[1]}-lock`);
+  const socketPath = join(socketDir, `X${match[1]}`);
+  try {
+    if (!existsSync(lockPath)) return false;
+    const pid = Number.parseInt(readFileSync(lockPath, 'utf8').trim(), 10);
+    if (Number.isInteger(pid) && pid > 0 && checkPid(pid)) {
+      return false;
+    }
+    rmSync(lockPath, { force: true });
+    rmSync(socketPath, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function socketExistsOf(deps: LinuxDesktopDeps): (path: string) => boolean {
-  return deps.socketExists ?? existsSync;
+  return deps.socketExists ?? ((socketPath) => isX11SocketLive(socketPath));
 }
 
 export interface OsRelease {
@@ -312,10 +382,13 @@ export function probeLinuxDesktop(deps: LinuxDesktopDeps = {}): MachineDesktop {
 
 export function desktopDisplayUnit(display: string, xvfbPath = '/usr/bin/Xvfb'): string {
   const socket = x11SocketPath(display) ?? '/tmp/.X11-unix/X0';
+  const match = /^:(\d+)(?:\.\d+)?$/.exec(display.trim());
+  const lock = match !== null ? `/tmp/.X${match[1]}-lock` : '/tmp/.X0-lock';
   return `[Unit]
 Description=Cairn desktop display (Xvfb ${display})
 
 [Service]
+ExecStartPre=/bin/sh -c '[ ! -f ${lock} ] || kill -0 "$(cat ${lock} 2>/dev/null)" 2>/dev/null || rm -f ${lock} ${socket}'
 ExecStart=${xvfbPath} ${display} -screen 0 1920x1080x24 -nolisten tcp
 ExecStartPost=/bin/sh -c 'until [ -S ${socket} ]; do sleep 0.2; done'
 Restart=always
@@ -516,6 +589,9 @@ export function createLinuxDesktopController(deps: LinuxDesktopDeps = {}): Linux
 
   const startDirectly = async (): Promise<void> => {
     if (!displayRunning(display, deps)) {
+      if (deps.socketExists === undefined && deps.spawnDetached === undefined) {
+        cleanStaleX11Lock(display);
+      }
       spawnDetached('Xvfb', [display, '-screen', '0', '1920x1080x24', '-nolisten', 'tcp'], {
         ...env,
         DISPLAY: display,
@@ -595,6 +671,8 @@ export function createLinuxDesktopController(deps: LinuxDesktopDeps = {}): Linux
       return failed;
     }
 
+    writeDesktopFiles();
+
     if (!metadata.packagesInstalled) {
       if (!metadata.canInstall) {
         phase = 'failed';
@@ -617,7 +695,6 @@ export function createLinuxDesktopController(deps: LinuxDesktopDeps = {}): Linux
       }
     }
 
-    writeDesktopFiles();
     if (systemdUserBusAvailable()) {
       const started = await startWithSystemd();
       if (!started) await startDirectly();
