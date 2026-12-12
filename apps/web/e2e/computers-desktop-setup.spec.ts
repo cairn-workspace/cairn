@@ -183,6 +183,86 @@ test('a Mac whose grants cannot be read says 无法读取, never 未允许, and 
   expect(opened).toEqual([]);
 });
 
+// s142: the driver must run before it can read the grants, and one press opens it on that Mac in the background
+// (`POST /desktop/start-driver`, 202). The press stays pending until the runner reports a new next step, or for the
+// few seconds the runner takes to report; a refusal (409) says why on the same row.
+test('start-driver: 打开 CuaDriver opens the driver on that Mac, waits for the runner’s report, and says why when it cannot', async ({
+  page,
+}) => {
+  const unknown = { accessibility: 'unknown', screenRecording: 'unknown' };
+  const state = {
+    threads: [THREAD],
+    messages: [],
+    machines: [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))],
+  };
+  const starts: string[] = [];
+  let answer: { status: number; body: unknown } = { status: 202, body: { ok: true } };
+  await mockLive(page, state, (path, route, json) => {
+    if (path === '/api/machines/m-mini/desktop/start-driver') {
+      starts.push(route.request().method());
+      return json(answer.body, answer.status);
+    }
+    return undefined;
+  });
+  await page.clock.install();
+  await page.goto('/app?pane=machines');
+  const next = setup(page).getByTestId('desktop-next-step');
+  const start = setup(page).getByTestId('desktop-start-driver');
+  await expect(next).toHaveText('在 Ians-Mac-mini 上打开 CuaDriver');
+  await expect(start).toHaveText('打开 CuaDriver');
+  await expect(start).toHaveAttribute('data-variant', 'primary');
+  await expect(setup(page).locator('[data-variant="primary"]')).toHaveCount(1);
+
+  // 202: the press stays pending past the answer, until the runner reports what comes next.
+  await start.click();
+  await expect.poll(() => starts).toEqual(['POST']);
+  await expect(start).toBeDisabled();
+  await page.clock.runFor(3000);
+  await expect(start).toBeDisabled();
+  state.machines = [
+    runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup({ accessibility: 'denied', screenRecording: 'granted' }, 'grant-accessibility')),
+  ];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(start).toHaveCount(0);
+  await expect(setup(page).getByTestId('mac-permission-open-accessibility')).toHaveAttribute('data-variant', 'primary');
+
+  // The driver quits later: the press is offered again, not left pending from before.
+  state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(start).toBeEnabled();
+
+  // A runner that never reports frees the press once the report is overdue.
+  await start.click();
+  await expect.poll(() => starts).toHaveLength(2);
+  await expect(start).toBeDisabled();
+  await page.clock.runFor(9000);
+  await expect(start).toBeEnabled();
+  await expect(next).toHaveText('在 Ians-Mac-mini 上打开 CuaDriver');
+
+  // 409: the reason replaces the row's line, in Chinese, with no toast; the press is free to try again.
+  for (const [error, line] of [
+    ['machine is offline', 'Ians-Mac-mini 离线'],
+    ['CuaDriver is not installed on this machine', 'Ians-Mac-mini 尚未安装 CuaDriver'],
+    ['start-driver is only supported on macOS', '只有 Mac 能打开 CuaDriver'],
+    ['driver exploded', '未能在 Ians-Mac-mini 上打开 CuaDriver'],
+  ] as const) {
+    answer = { status: 409, body: { error } };
+    await start.click();
+    await expect(next).toHaveText(line);
+    await expect(start).toBeEnabled();
+  }
+  await expect(page.getByText('打开 CuaDriver失败')).toHaveCount(0);
+  await expect(setup(page)).not.toContainText('driver exploded');
+
+  // The runner reports again: the stale reason goes and the row names the step.
+  state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'upgrade', { grantTarget: { ...CUA, version: '0.38.0' }, install: { auto: true } }))];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(next).toHaveText('CuaDriver 0.38.0 需要升级');
+  state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))];
+  await pushRunnerChange(page, 'm-mini');
+  await expect(next).toHaveText('在 Ians-Mac-mini 上打开 CuaDriver');
+});
+
 test('a Linux runner without a desktop installs one from one click, shows the install running, then its desktop', async ({
   page,
 }) => {

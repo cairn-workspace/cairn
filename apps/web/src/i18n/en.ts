@@ -250,6 +250,11 @@ export const EN: Record<string, string> = {
   '已在 {name} 上打开系统设置': 'Opened System Settings on {name}',
   '在 系统设置 › 隐私与安全性 里允许 {app}': 'Allow {app} in System Settings › Privacy & Security',
   '在 {name} 上打开 {app}': 'Open {app} on {name}',
+  '打开 {app}': 'Open {app}',
+  '打开 CuaDriver': 'Open CuaDriver',
+  '{name} 尚未安装 {app}': '{app} is not installed on {name}',
+  '只有 Mac 能打开 {app}': 'Only a Mac can open {app}',
+  '未能在 {name} 上打开 {app}': 'Could not open {app} on {name}',
   '{app} 需要升级': '{app} must be upgraded',
   '{app} 需要升级，在 {name} 的终端里运行这条命令':
     '{app} must be upgraded; run this command in a terminal on {name}',

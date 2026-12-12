@@ -1,5 +1,6 @@
 import { type DesktopNextStep, desktopPermissionStateSchema } from '@cairn/shared';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { ApiError } from '../api/client.js';
 import { useDesktopSetup } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { CommandLine } from '../components/chat/composer-notice.js';
@@ -19,6 +20,7 @@ import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastSuccess } from '../components/ui/toaster.js';
 import type { MachineRow, RunnerDesktop } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 
 // A runner whose desktop is not ready says why, and the frame fixes it where it can (ian 12-11): a Mac missing a grant
 // opens that grant's System Settings pane on that Mac, a Linux runner installs its desktop from one click or names the
@@ -64,6 +66,58 @@ const NEXT_GRANT: Partial<Record<DesktopNextStep, MacPermissionId>> = {
   'grant-screen-recording': 'screenRecording',
 };
 
+// The runner reports its grants within 5 s of opening the driver (s142 contract); past this the press is free again.
+const START_DRIVER_REPORT_MS = 8000;
+
+type StartDriverRefusal = 'offline' | 'not-installed' | 'not-mac' | 'other';
+type StartDriverPress = 'waiting' | StartDriverRefusal;
+
+// The route refuses with 409 and one of three reasons (s142); any other refusal is one plain line too (C5).
+function startDriverRefusal(error: unknown): StartDriverRefusal | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  if (/offline/i.test(error.message)) return 'offline';
+  if (/not installed/i.test(error.message)) return 'not-installed';
+  if (/macOS/.test(error.message)) return 'not-mac';
+  return 'other';
+}
+
+// One press of 打开 CuaDriver: pending while the request runs and, after 202, until the runner reports a new next step
+// or the report is overdue; a refusal stays on the row until the runner reports again.
+function useStartDriver(machineId: string | undefined, nextStep: DesktopNextStep | null) {
+  const { teamId } = useLiveData();
+  const { startDriver } = useDesktopSetup(teamId);
+  const report = `${machineId ?? ''}:${nextStep ?? ''}`;
+  const [seen, setSeen] = useState(report);
+  const [press, setPress] = useState<StartDriverPress | null>(null);
+  if (seen !== report) {
+    setSeen(report);
+    setPress(null);
+  }
+  useEffect(() => {
+    if (press !== 'waiting') return;
+    const timer = window.setTimeout(() => setPress(null), START_DRIVER_REPORT_MS);
+    return () => window.clearTimeout(timer);
+  }, [press]);
+  const start = () => {
+    if (machineId === undefined) return;
+    setPress(null);
+    startDriver.mutate(machineId, {
+      onSuccess: () => setPress('waiting'),
+      onError: (error) => {
+        const refusal = startDriverRefusal(error);
+        if (refusal === null) return;
+        markErrorSurfaced(error);
+        setPress(refusal);
+      },
+    });
+  };
+  return {
+    busy: startDriver.isPending || press === 'waiting',
+    refusal: press === null || press === 'waiting' ? null : press,
+    start,
+  };
+}
+
 // A Mac missing a grant names the app to allow and shows each grant on its own row. The runner's `nextStep` is the one
 // primary action: the pane of the grant it names, or what makes the grants readable (open the driver, upgrade it).
 function MacGrants({
@@ -85,6 +139,7 @@ function MacGrants({
   const nextGrant = nextStep === null ? undefined : NEXT_GRANT[nextStep];
   const upgradeCommand =
     nextStep === 'upgrade' && desktop.install?.auto !== true ? desktop.install?.command : undefined;
+  const driver = useStartDriver(machineId, nextStep);
   const open = (permission: MacPermissionId) => {
     if (machineId === undefined) return;
     setup.openPermissionSettings.mutate(
@@ -93,7 +148,20 @@ function MacGrants({
     );
   };
   const nextLine = (() => {
-    if (nextStep === 'start-driver') return t('在 {name} 上打开 {app}', { name, app });
+    if (nextStep === 'start-driver') {
+      switch (driver.refusal) {
+        case 'offline':
+          return t('{name} 离线', { name });
+        case 'not-installed':
+          return t('{name} 尚未安装 {app}', { name, app });
+        case 'not-mac':
+          return t('只有 Mac 能打开 {app}', { app });
+        case 'other':
+          return t('未能在 {name} 上打开 {app}', { name, app });
+        case null:
+          return t('在 {name} 上打开 {app}', { name, app });
+      }
+    }
     if (nextStep !== 'upgrade') return undefined;
     return upgradeCommand === undefined
       ? t('{app} 需要升级', { app: appWithVersion })
@@ -128,6 +196,19 @@ function MacGrants({
                 labelClassName="text-balance"
                 className={ROW_CLS}
               >
+                {nextStep === 'start-driver' && machineId !== undefined && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    data-testid="desktop-start-driver"
+                    className="pointer-coarse:h-11"
+                    disabled={driver.busy}
+                    onClick={driver.start}
+                  >
+                    {driver.busy && <RingSpinner aria-hidden data-icon="inline-start" />}
+                    {t('打开 {app}', { app })}
+                  </Button>
+                )}
                 {nextStep === 'upgrade' &&
                   desktop.install?.auto === true &&
                   machineId !== undefined && (

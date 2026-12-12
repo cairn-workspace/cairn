@@ -799,6 +799,11 @@ export function useDesktopSetup(teamId: string | undefined) {
         permission: 'accessibility' | 'screenRecording';
       }) => api.post<unknown>(desktopPath(machineId, 'permission-settings'), { permission }),
     }),
+    // 202: the runner opens CuaDriver in the background and reports its grants within seconds (s142).
+    startDriver: useMutation({
+      meta: { action: '打开 CuaDriver' },
+      mutationFn: (machineId: string) => api.post<unknown>(desktopPath(machineId, 'start-driver')),
+    }),
   };
 }
 
