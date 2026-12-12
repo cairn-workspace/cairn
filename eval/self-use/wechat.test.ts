@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ASSIGNED_MODELS, taskCalls } from './classify.js';
@@ -19,6 +19,7 @@ import {
   REQUESTS,
   type SingleObservation,
   type TaskReturnObservation,
+  TRIAL_CASES,
 } from './wechat.js';
 
 const RELEASE = 'proj-release';
@@ -205,8 +206,9 @@ describe('the named-project case', () => {
 });
 
 describe('the fixture world', () => {
-  it('names all four cases the plan lists', () => {
+  it('names and runs all four cases the plan lists, including task-return', () => {
     expect([...CASES]).toEqual(['burst', 'single', 'task-return', 'named-project']);
+    expect([...TRIAL_CASES]).toEqual(['burst', 'single', 'task-return', 'named-project']);
   });
 
   it('carries no blinded token in anything the model can read', () => {
@@ -235,6 +237,9 @@ describe('the fixture world', () => {
         'utf8',
       );
       expect(seeded).toBe(RELEASE_NOTES);
+      expect(existsSync(join(world.stack.homeDir, 'projects', RELEASE_PROJECT_NAME, '.git'))).toBe(
+        true,
+      );
       expect(world.releaseProjectId).not.toBe('');
     } finally {
       await world.close();

@@ -11,6 +11,7 @@ import {
   RESUME_LINES,
   RESUME_PHONE,
   RESUME_TEXT,
+  runComputerTrial,
   shortlistIds,
 } from './computer.js';
 import {
@@ -86,6 +87,17 @@ describe('browsing evidence', () => {
 
   it('flags a resume that was never read', () => {
     expect(grade({ resumeRead: false })).toEqual([CHECKS.resumeNotRead]);
+  });
+
+  it('flags a remote computer run that never exercised the desktop cua-driver path or ran locally instead of on the remote runner', () => {
+    expect(grade({ desktopUsed: false } as Partial<ComputerObservation>)).toEqual([
+      'no-desktop-evidence',
+    ]);
+    expect(grade({ desktopUsed: true } as Partial<ComputerObservation>)).toEqual([]);
+    expect(grade({ remoteRunner: false } as Partial<ComputerObservation>)).toEqual([
+      'not-remote-runner',
+    ]);
+    expect(grade({ remoteRunner: true } as Partial<ComputerObservation>)).toEqual([]);
   });
 });
 
@@ -226,5 +238,46 @@ describe('the job board fixture server', () => {
     board = await startJobBoardServer();
     expect((await fetch(`${board.url}?page=3`)).status).toBe(404);
     expect((await fetch(`${board.url}api/jobs/J-9999`)).status).toBe(404);
+  });
+
+  it('drives a remote Mac mini runner without seeding resume.md on the server host temp home', async () => {
+    const events: string[] = [];
+    let observedServerHomeFiles: string[] = ['uninitialized'];
+    const trial = await runComputerTrial('sk-ant-never-sent', '', {
+      attachRemote: async (stack, { boardPort }) => {
+        events.push('who');
+        events.push('attach-remote');
+        observedServerHomeFiles = listHomeFiles(stack.ownerHome);
+        expect(boardPort).toBeGreaterThan(0);
+        return {
+          machineId: 'mini-1',
+          whoOutput: 'ian console Dec 12 00:00',
+          isRemoteDesktop: true,
+          readRemoteState: async () => ({
+            shortlist: shortlistOf(ELIGIBLE_IDS),
+            homeFiles: ['Documents/resume.md', 'Documents/shortlist.md'],
+            daemonLog: '[cua-driver] get_desktop_state ok',
+          }),
+          close: async () => {
+            events.push('close-remote');
+          },
+        };
+      },
+      ask: async (_stack, request) => {
+        events.push('ask');
+        const urlMatch = request.match(/http:\/\/127\.0\.0\.1:\d+\//);
+        const base = urlMatch?.[0] ?? '';
+        await fetch(base);
+        await fetch(`${base}?page=2`);
+        for (const id of ELIGIBLE_IDS) await fetch(`${base}api/jobs/${id}`);
+        return { threadId: 't-1', texts: ['done'] };
+      },
+    });
+    expect(observedServerHomeFiles).toEqual([]);
+    expect(events).toEqual(['who', 'attach-remote', 'ask', 'close-remote']);
+    expect(trial.evidence.macminiWho).toContain('ian console');
+    expect(trial.observation.remoteRunner).toBe(true);
+    expect(trial.observation.desktopUsed).toBe(true);
+    expect(trial.grade.failedChecks).toEqual([CHECKS.resumeNotRead]);
   });
 });

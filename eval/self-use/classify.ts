@@ -9,17 +9,24 @@ export const ASSIGNED_MODELS = {
 export const COORDINATOR_MODEL_ENV = 'SELF_USE_COORDINATOR_MODEL';
 export const OPENCODE_GO_MODEL = 'iceman-contributor-free';
 
+const MODEL_OVERRIDE_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+
 /** The two assigned models; the Coordinator's can be overridden for one run, the default is the owner's choice. */
 export function assignedModels(env: NodeJS.ProcessEnv = process.env): {
   coordinator: string;
   task: string;
 } {
   const override = env[COORDINATOR_MODEL_ENV]?.trim();
-  if (override !== undefined && override !== '' && !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(override))
+  if (override !== undefined && override !== '' && !MODEL_OVERRIDE_RE.test(override))
     throw new Error(`${COORDINATOR_MODEL_ENV} must be a model id, got ${override}`);
-  const coordinator =
-    override === undefined || override === '' ? ASSIGNED_MODELS.coordinator : override;
-  // A non-Anthropic coordinator (e.g. the OpenCode Go free model) runs the whole eval on that provider.
+  const bare =
+    override === undefined || override === ''
+      ? undefined
+      : override.includes('/')
+        ? override.slice(override.indexOf('/') + 1)
+        : override;
+  const coordinator = bare ?? ASSIGNED_MODELS.coordinator;
+  // A non-Anthropic coordinator (e.g. the OpenCode Go / Zen free models) runs the whole eval on that provider.
   const task = /^claude-/.test(coordinator) ? ASSIGNED_MODELS.task : coordinator;
   return { coordinator, task };
 }

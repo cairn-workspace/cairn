@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -40,8 +41,7 @@ const RESULT_GRACE_MS = 6_000;
 
 export const CASES = ['burst', 'single', 'task-return', 'named-project'] as const;
 export type CaseId = (typeof CASES)[number];
-// task-return needs a worker runtime that attachDaemon does not provide yet.
-export const TRIAL_CASES: readonly CaseId[] = ['burst', 'single', 'named-project'];
+export const TRIAL_CASES: readonly CaseId[] = CASES;
 
 export const CHECKS = {
   secondShownAfterFirstAnswer: 'second-message-shown-after-first-answer',
@@ -260,6 +260,23 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
     const projectDir = join(stack.homeDir, 'projects', RELEASE_PROJECT_NAME);
     mkdirSync(projectDir, { recursive: true });
     writeFileSync(join(projectDir, 'RELEASE-NOTES.md'), RELEASE_NOTES);
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: projectDir });
+    execFileSync('git', ['add', '-A'], { cwd: projectDir });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.email=owner@example.com',
+        '-c',
+        'user.name=owner',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'baseline',
+      ],
+      { cwd: projectDir },
+    );
     const created = await req(s.app, 'POST', '/api/projects', {
       name: RELEASE_PROJECT_NAME,
       kind: 'local',

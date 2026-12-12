@@ -79,6 +79,12 @@ function grade(change: (obs: DigestObservation) => void): string[] {
 describe('the digest grader is green on a healthy state', () => {
   it('passes a schedule that delivered fresh content on both days', () => {
     expect(gradeDigest(healthy())).toEqual({ failedChecks: [], notes: [] });
+    expect(
+      gradeDigest({
+        ...healthy(),
+        schedules: [schedule({ kind: 'cron' })],
+      }),
+    ).toEqual({ failedChecks: [], notes: [] });
   });
 });
 
@@ -129,11 +135,15 @@ describe('each red code is driven by the state it names', () => {
     expect(failed).toContain(CHECKS.wrongSchedule);
   });
 
-  it('wrong-schedule: a one-off instead of a daily', () => {
-    const failed = grade((obs) => {
+  it('wrong-schedule: a one-off or event trigger instead of a recurring daily/cron schedule', () => {
+    const onceFailed = grade((obs) => {
       obs.schedules = [schedule({ kind: 'once' })];
     });
-    expect(failed).toContain(CHECKS.wrongSchedule);
+    expect(onceFailed).toContain(CHECKS.wrongSchedule);
+    const eventFailed = grade((obs) => {
+      obs.schedules = [schedule({ kind: 'event' })];
+    });
+    expect(eventFailed).toContain(CHECKS.wrongSchedule);
   });
 
   it('wrong-schedule: paused', () => {

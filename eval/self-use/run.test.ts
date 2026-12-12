@@ -34,7 +34,7 @@ import {
 } from './run.js';
 import { TRIAL_CASES } from './wechat.js';
 
-let forbidOpenStack = false;
+const forbidOpenStack = false;
 vi.mock('./harness.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./harness.js')>();
   return {
@@ -59,11 +59,11 @@ describe('the schedule the owner approved', () => {
     expect(plan('--scenario', 'computer,wechat').scenarios).toEqual(['wechat', 'computer']);
   });
 
-  it('runs digest, wechat, computer once each in the weekly run (excluding code-task)', () => {
+  it('runs all five core self-use scenarios once each in the weekly run (digest, mail, wechat, computer, code-task)', () => {
     const weekly = plan('--weekly');
     expect(weekly).toMatchObject({ mode: 'weekly', repetitions: 1, required: 1 });
-    expect(weekly.scenarios).toEqual(['digest', 'wechat', 'computer']);
-    expect(weekly.maxCostUsd).toBeCloseTo(3.3);
+    expect(weekly.scenarios).toEqual(['digest', 'mail', 'wechat', 'computer', 'code-task']);
+    expect(weekly.maxCostUsd).toBeCloseTo(4.6);
   });
 
   it('uses three repetitions, all of which must pass, only for sign-off or a flake check', () => {
@@ -71,7 +71,7 @@ describe('the schedule the owner approved', () => {
       mode: 'signoff',
       repetitions: 3,
       required: 3,
-      scenarios: ['digest', 'wechat', 'computer'],
+      scenarios: ['digest', 'mail', 'wechat', 'computer', 'code-task'],
     });
     expect(plan('--flake-check', '--scenario', 'wechat')).toMatchObject({
       mode: 'flake-check',
@@ -92,10 +92,12 @@ describe('the schedule the owner approved', () => {
     expect(() => plan('--flake-check', '--scenario', 'wechat,digest')).toThrow(UsageError);
   });
 
-  it('caps the code task at 1 USD a run and sums the caps into the plan ceiling', () => {
+  it('caps the code task at 1 USD and mail at 0.3 USD a run and sums the caps into the plan ceiling', () => {
     expect(CAPS_USD['code-task']).toBe(1);
+    expect(CAPS_USD.mail).toBe(0.3);
     expect(plan('--scenario', 'code-task').maxCostUsd).toBe(1);
-    expect(plan('--signoff').maxCostUsd).toBeCloseTo(9.9);
+    expect(plan('--scenario', 'mail').maxCostUsd).toBeCloseTo(0.3);
+    expect(plan('--signoff').maxCostUsd).toBeCloseTo(13.8);
   });
 
   it('runs coordinator-voice only when named, capped at 1 USD', () => {
@@ -252,7 +254,7 @@ describe('the pass rule', () => {
 
   it('records the cost of every attempt of a scenario', async () => {
     const { entry } = await run(['--weekly'], () => report({ costUsd: 0.25 }));
-    expect(entry.scenarios).toHaveLength(3);
+    expect(entry.scenarios).toHaveLength(5);
     for (const scenario of entry.scenarios) expect(scenario.costUsd).toBeCloseTo(0.25);
   });
 
@@ -304,40 +306,14 @@ describe('a harness gap and a trial that threw', () => {
     }
   }, 120_000);
 
-  it('refuses code-task through the real RUNNERS entry with exit 78 and zero spend before any stack opens', async () => {
-    let canaryCalled = false;
-    forbidOpenStack = true;
-    try {
-      for (const argv of [
-        ['--scenario', 'code-task'],
-        ['--flake-check', '--scenario', 'code-task'],
-      ]) {
-        const done = await executeRun(plan(...argv), {
-          apiKey: 'sk-ant-never-sent',
-          canary: async () => {
-            canaryCalled = true;
-            return null;
-          },
-          startedAt: '2026-12-10T10:00:00.000Z',
-          runner: (name) => RUNNERS[name](),
-        }).then(
-          ({ entry }) => ({ exit: exitCodeOf(entry), refused: false }),
-          (error: unknown) => ({
-            exit: exitCodeOfThrow(error),
-            refused: error instanceof HarnessRefusal,
-          }),
-        );
-        expect(done, argv.join(' ')).toEqual({ exit: 78, refused: true });
-      }
-      expect(canaryCalled).toBe(false);
-    } finally {
-      forbidOpenStack = false;
-    }
+  it('provides a live code-task runner instead of refusing before canary', async () => {
+    const runner = await RUNNERS['code-task']();
+    expect(typeof runner).toBe('function');
   });
 
-  it('excludes task-return from the cases wechat iterates', () => {
-    expect(TRIAL_CASES).toEqual(['burst', 'single', 'named-project']);
-    expect(TRIAL_CASES).not.toContain('task-return');
+  it('includes task-return in the cases wechat iterates', () => {
+    expect(TRIAL_CASES).toEqual(['burst', 'single', 'task-return', 'named-project']);
+    expect(TRIAL_CASES).toContain('task-return');
   });
 
   it('keeps the spend of a trial that threw after the model answered', async () => {
@@ -406,11 +382,11 @@ describe('the weekly spend limit', () => {
 
   it('stops before a scenario whose cap would take the week past the limit', async () => {
     const { entry, started, budgetStop } = await weekly({ limitUsd: 6, spentBeforeUsd: 4 }, 0.1);
-    expect(started).toEqual(['digest', 'wechat']);
+    expect(started).toEqual(['digest', 'mail', 'wechat']);
     expect(budgetStop).toMatchObject({ scenario: 'computer', limitUsd: 6 });
     expect(budgetStop?.wouldSpendUsd).toBeGreaterThan(6);
     expect(entry.status).toBe('incomplete');
-    expect(entry.scenarios.map((s) => s.scenario)).toEqual(['digest', 'wechat']);
+    expect(entry.scenarios.map((s) => s.scenario)).toEqual(['digest', 'mail', 'wechat']);
   });
 
   it('refuses the first scenario when the week has already used the limit', async () => {
@@ -420,12 +396,12 @@ describe('the weekly spend limit', () => {
     expect(entry.scenarios).toEqual([]);
   });
 
-  it('runs all three active scenarios when the week has room for every cap, and with no limit set', async () => {
+  it('runs all five active scenarios when the week has room for every cap, and with no limit set', async () => {
     const roomy = await weekly({ limitUsd: 6, spentBeforeUsd: 1 }, 0.1);
-    expect(roomy.started).toHaveLength(3);
+    expect(roomy.started).toHaveLength(5);
     expect(roomy.budgetStop).toBeNull();
     const unlimited = await weekly(null, 0.1);
-    expect(unlimited.started).toHaveLength(3);
+    expect(unlimited.started).toHaveLength(5);
   });
 });
 
@@ -438,10 +414,10 @@ describe('the runner as the weekly timer starts it', () => {
     );
     const child = spawnSync(
       process.execPath,
-      ['--import', 'tsx', 'self-use/run.ts', '--scenario', 'mail'],
+      ['--import', 'tsx', 'self-use/run.ts', '--scenario', 'nonexistent-scenario'],
       { cwd: evalDir, env, encoding: 'utf8', timeout: 90_000 },
     );
-    expect(child.stderr).toContain('unknown scenario mail');
+    expect(child.stderr).toContain('unknown scenario nonexistent-scenario');
     expect(child.status).toBe(64);
   }, 120_000);
 

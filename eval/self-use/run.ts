@@ -24,12 +24,19 @@ import { assertIsolatedWhenRequired, type IsolationProbes, realProbes } from './
 
 export const SCENARIOS = EVAL_SCENARIOS;
 export type ScenarioName = (typeof SCENARIOS)[number];
-/** Scenarios run by --weekly and --signoff; code-task is excluded until the eval runner provides a worker runtime. */
-export const DEFAULT_SCENARIOS: readonly ScenarioName[] = ['digest', 'wechat', 'computer'];
+/** Scenarios run by --weekly and --signoff. */
+export const DEFAULT_SCENARIOS: readonly ScenarioName[] = [
+  'digest',
+  'mail',
+  'wechat',
+  'computer',
+  'code-task',
+];
 
 /** Hard cost cap of one repetition; each scenario enforces it itself and ends `incomplete` past it. */
 export const CAPS_USD: Record<ScenarioName, number> = {
   digest: 0.3,
+  mail: 0.3,
   wechat: 1,
   computer: 2,
   'code-task': 1,
@@ -60,11 +67,11 @@ const USAGE = [
   'usage: node --import tsx self-use/run.ts <one of>',
   '  --scenario <name[,name]>     the scenarios a change affects, once each',
   '  --changed <git-ref>          the scenarios the files changed since <ref> affect, once each',
-  '  --weekly                     digest, wechat (without task-return), computer, 1 repetition',
-  '  --signoff                    digest, wechat (without task-return), computer, 3 repetitions, all must pass (phase sign-off)',
+  '  --weekly                     digest, mail, wechat, computer, code-task, 1 repetition',
+  '  --signoff                    digest, mail, wechat, computer, code-task, 3 repetitions, all must pass (phase sign-off)',
   '  --flake-check --scenario <n> one scenario, 3 repetitions, all must pass (tells a flake from a failure)',
   '  [--results <file>]           history file (default ~/.local/state/cairn/self-use/daily.json)',
-  `scenarios: ${SCENARIOS.join(', ')} (code-task refuses with exit 78 until the eval runner provides a worker runtime)`,
+  `scenarios: ${SCENARIOS.join(', ')}`,
   'There is no daily model run: the daily check is scripts/ops/self-use-scorecard.mjs, which costs nothing.',
 ].join('\n');
 
@@ -77,6 +84,13 @@ export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly 
         /^eval\/self-use\/(digest|fixtures\/headlines)/,
       ],
       scenarios: ['digest'],
+    },
+    {
+      paths: [
+        /^apps\/server\/src\/services\/(mcp-servers|connector-broker|connector-url-safety)/,
+        /^eval\/self-use\/(mail|fixtures\/mail-mcp)/,
+      ],
+      scenarios: ['mail'],
     },
     {
       paths: [/^apps\/server\/src\/(services\/im\/|routes-im)/, /^eval\/self-use\/wechat/],
@@ -249,6 +263,10 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
     const { runDigestTrial } = await import('./digest.js');
     return async (key) => reportOf(await runDigestTrial(key));
   },
+  mail: async () => {
+    const { runMailTrial } = await import('./mail.js');
+    return async (key) => reportOf(await runMailTrial(key));
+  },
   wechat: async () => {
     const { runWechatTrial } = await import('./wechat.js');
     return async (key) => reportOf(await runWechatTrial(key));
@@ -258,8 +276,13 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
     return async (key) => reportOf(await runComputerTrial(key));
   },
   'code-task': async () => {
-    const { refuseCodeTask } = await import('./code-task.js');
-    return refuseCodeTask();
+    const { caseOfDay, loadCases, runCodeTaskTrial } = await import('./code-task.js');
+    return async (key) => {
+      const cases = loadCases();
+      const wanted = process.env.SELF_USE_CODE_CASE;
+      const c = cases.find((x) => x.id === wanted) ?? caseOfDay(cases, Date.now());
+      return reportOf(await runCodeTaskTrial(key, c));
+    };
   },
   'coordinator-voice': async () => {
     const { runVoiceTrial } = await import('./coordinator-voice.js');

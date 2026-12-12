@@ -56,7 +56,11 @@ test('the weekly unit applies whitelist systemd hardening and wraps ExecStart in
   assert.match(service, /^MemoryMax=5G$/m);
   assert.match(service, /^MemorySwapMax=0$/m);
   assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/repo/m);
-  assert.match(service, /^BindReadOnlyPaths=.*%h\/\.cairn\/tools/m);
+  assert.match(
+    service,
+    /^BindReadOnlyPaths=.*%h\/\.cairn\/tools:%h\/cairn-eval\/work\/home\/\.cairn\/tools/m,
+  );
+  assert.match(service, /^BindReadOnlyPaths=.*-%h\/\.ssh:%h\/cairn-eval\/work\/home\/\.ssh/m);
   assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/srt/m);
   assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/srt-settings\.json/m);
   assert.match(service, /^BindPaths=.*%h\/cairn-eval\/work/m);
@@ -81,11 +85,15 @@ test('the weekly unit applies whitelist systemd hardening and wraps ExecStart in
   );
 });
 
-test('srt settings template allows the Anthropic and OpenCode model hosts with unix sockets disabled and write paths', () => {
+test('srt settings template allows Anthropic, OpenCode, Mac mini SSH, and unix sockets for OAR MCP bridges', () => {
   const settings = JSON.parse(readFileSync(srtSettingsPath, 'utf8'));
-  assert.deepEqual(settings.network.allowedDomains, ['api.anthropic.com', 'opencode.ai']);
+  assert.deepEqual(settings.network.allowedDomains, [
+    'api.anthropic.com',
+    'opencode.ai',
+    '100.83.149.60:22',
+  ]);
   assert.deepEqual(settings.network.deniedDomains, []);
-  assert.equal(settings.network.allowAllUnixSockets, false);
+  assert.equal(settings.network.allowAllUnixSockets, true);
   assert.equal('allowAllUnixSockets' in settings, false);
   assert.deepEqual(settings.filesystem.denyRead, []);
   assert.deepEqual(settings.filesystem.denyWrite, []);
@@ -321,7 +329,22 @@ function assertInstallerFiles(fixture) {
   const rendered = readFileSync(settingsPath, 'utf8');
   assert.equal(rendered.includes('$HOME'), false);
   const settings = JSON.parse(rendered);
-  assert.deepEqual(settings.network.allowedDomains, ['api.anthropic.com', 'opencode.ai']);
+  assert.deepEqual(settings.network.allowedDomains, [
+    'api.anthropic.com',
+    'opencode.ai',
+    '100.83.149.60:22',
+  ]);
+  assert.equal(settings.network.allowAllUnixSockets, true);
+  assert.equal(
+    existsSync(join(fixture.home, 'cairn-eval', 'work', 'home', '.cairn', 'tools')),
+    true,
+    'work/home/.cairn/tools mountpoint must exist for systemd BindReadOnlyPaths',
+  );
+  assert.equal(
+    existsSync(join(fixture.home, 'cairn-eval', 'work', 'home', '.ssh')),
+    true,
+    'work/home/.ssh mountpoint must exist for systemd BindReadOnlyPaths',
+  );
   assert.equal(
     settings.filesystem.allowWrite.includes(join(fixture.home, 'cairn-eval', 'work')),
     true,

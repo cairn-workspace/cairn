@@ -142,17 +142,20 @@ test('the scorecard reads task runs from OAR worker sessions, never the retired 
   assert.deepEqual(summary.workerWaitToStartMs, { workers: 1, p50: 90_000, p90: 90_000 });
 });
 
-test('the acceptance section lists only scenarios the eval still runs', () => {
+test('the acceptance section lists only scenarios the eval still runs (including external mail MCP)', () => {
   const runWith = (scenario) => ({
     startedAt: '2026-12-06T02:14:22Z',
     mode: 'weekly',
     scenarios: [{ scenario, verdict: 'pass', costUsd: 0.1, repetitions: [{ attempts: [] }] }],
   });
-  const lines = formatEvalSection(evalSection([runWith('mail'), runWith('digest')]));
+  const lines = formatEvalSection(
+    evalSection([runWith('retired-headless-browser'), runWith('mail'), runWith('digest')]),
+  );
   assert.equal(
-    lines.some((line) => line.trim().startsWith('mail:')),
+    lines.some((line) => line.trim().startsWith('retired-headless-browser:')),
     false,
   );
+  assert.ok(lines.some((line) => line.trim() === 'mail: pass'));
   assert.ok(lines.some((line) => line.trim() === 'digest: pass'));
 });
 

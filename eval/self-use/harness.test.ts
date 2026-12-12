@@ -240,10 +240,26 @@ describe('the Coordinator model override', () => {
     });
   });
 
-  it('accepts an OpenCode Go free model and runs the whole eval on it', () => {
+  it('accepts an OpenCode Go or OpenCode Zen free model (bare or provider-prefixed) and runs the whole eval on it', () => {
     expect(assignedModels({ [COORDINATOR_MODEL_ENV]: 'iceman-contributor-free' })).toEqual({
       coordinator: 'iceman-contributor-free',
       task: 'iceman-contributor-free',
+    });
+    expect(
+      assignedModels({ [COORDINATOR_MODEL_ENV]: 'opencode-go/iceman-contributor-free' }),
+    ).toEqual({
+      coordinator: 'iceman-contributor-free',
+      task: 'iceman-contributor-free',
+    });
+    expect(
+      assignedModels({ [COORDINATOR_MODEL_ENV]: 'opencode/deepseek-v4.1-flash-free' }),
+    ).toEqual({
+      coordinator: 'deepseek-v4.1-flash-free',
+      task: 'deepseek-v4.1-flash-free',
+    });
+    expect(assignedModels({ [COORDINATOR_MODEL_ENV]: 'opencode-go/deepseek-v4.1-flash' })).toEqual({
+      coordinator: 'deepseek-v4.1-flash',
+      task: 'deepseek-v4.1-flash',
     });
   });
 
@@ -273,27 +289,39 @@ describe('the Coordinator model override', () => {
 });
 
 describe('OpenCode Go provider support', () => {
-  it('maps the free model to the OpenCode Go OpenAI-compatible provider', () => {
-    expect(providerSpecForModel(OPENCODE_GO_MODEL)).toEqual({
+  it('maps the free models in the fallback order to OpenCode Go and OpenCode Zen OpenAI-compatible providers', () => {
+    expect(providerSpecForModel(OPENCODE_GO_MODEL)).toMatchObject({
       providerId: 'opencode-go',
       label: 'OpenCode Go',
       baseUrl: OPENCODE_GO_BASE_URL,
       api: 'openai-completions',
     });
+    expect(providerSpecForModel('opencode-go/deepseek-v4.1-flash')).toMatchObject({
+      providerId: 'opencode-go',
+      baseUrl: OPENCODE_GO_BASE_URL,
+      api: 'openai-completions',
+    });
+    expect(providerSpecForModel('opencode/deepseek-v4.1-flash-free')).toMatchObject({
+      providerId: 'opencode',
+      baseUrl: 'https://opencode.ai/zen/v1',
+      api: 'openai-completions',
+    });
     expect(providerSpecForModel(SONNET).providerId).toBe('anthropic');
   });
 
-  it('probes an OpenAI-compatible model with a bearer chat-completions request', async () => {
+  it('probes an OpenAI-compatible model with a bearer chat-completions request and x-opencode-session header', async () => {
     const calls: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
     const probe = openAiCompatibleCanaryProbe(OPENCODE_GO_BASE_URL, 'k_test', (async (
       url: string,
       init?: RequestInit,
     ) => {
+      const hdrs = init?.headers as Record<string, string>;
       calls.push({
         url,
-        headers: init?.headers as Record<string, string>,
+        headers: hdrs,
         body: String(init?.body),
       });
+      if (!hdrs['x-opencode-session']) return new Response('missing session', { status: 400 });
       return new Response('{}', { status: 200 });
     }) as typeof fetch);
     const result = await probe(OPENCODE_GO_MODEL);
@@ -301,7 +329,67 @@ describe('OpenCode Go provider support', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe(`${OPENCODE_GO_BASE_URL}/chat/completions`);
     expect(calls[0]?.headers.authorization).toBe('Bearer k_test');
+    expect(calls[0]?.headers['x-opencode-session']).toMatch(/^canary-/);
     expect(JSON.parse(calls[0]?.body ?? '{}').model).toBe(OPENCODE_GO_MODEL);
+  });
+
+  it('parses OpenAI-style SSE chunks with usage: null without crashing and tags /_task calls as task origin', async () => {
+    const sse = [
+      `data: ${JSON.stringify({ id: '1', choices: [{ delta: { content: '2' } }], usage: null })}`,
+      'data: null',
+      `data: ${JSON.stringify({ id: '1', choices: [], usage: { prompt_tokens: 120, completion_tokens: 45 } })}`,
+      'data: [DONE]',
+    ].join('\n');
+    const seenUrls: string[] = [];
+    const upstream = (async (input: unknown) => {
+      seenUrls.push(String(input));
+      return new Response(sse, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    }) as typeof fetch;
+    const tap = await startProviderTap(OPENCODE_GO_BASE_URL, upstream);
+    try {
+      const coordRes = await fetch(`${tap.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: OPENCODE_GO_MODEL }),
+      });
+      expect(coordRes.status).toBe(200);
+      await coordRes.text();
+
+      const taskRes = await fetch(`${tap.baseUrl}/_task/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: OPENCODE_GO_MODEL }),
+      });
+      expect(taskRes.status).toBe(200);
+      await taskRes.text();
+
+      const calls = await tap.calls();
+      expect(calls).toMatchObject([
+        {
+          model: OPENCODE_GO_MODEL,
+          origin: 'coordinator',
+          status: 200,
+          inputTokens: 120,
+          outputTokens: 45,
+        },
+        {
+          model: OPENCODE_GO_MODEL,
+          origin: 'task',
+          status: 200,
+          inputTokens: 120,
+          outputTokens: 45,
+        },
+      ]);
+      expect(seenUrls).toEqual([
+        `${OPENCODE_GO_BASE_URL}/chat/completions`,
+        `${OPENCODE_GO_BASE_URL}/chat/completions`,
+      ]);
+    } finally {
+      await tap.close();
+    }
   });
 });
 

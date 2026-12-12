@@ -8,7 +8,7 @@ ENV_FILE="$HOME/.config/cairn/self-use-acceptance.env"
 
 [ -f "$ENV_FILE" ] || { echo "missing $ENV_FILE (the provider key for the weekly run)" >&2; exit 2; }
 
-mkdir -p "$HOME/cairn-eval" "$HOME/cairn-eval/work" "$HOME/cairn-eval/srt" "$HOME/.local/state/cairn/self-use" "$UNITS_DST"
+mkdir -p "$HOME/cairn-eval" "$HOME/cairn-eval/work/home/.cairn/tools" "$HOME/cairn-eval/work/home/.ssh" "$HOME/cairn-eval/srt" "$HOME/.local/state/cairn/self-use" "$UNITS_DST"
 install -m 0755 "$OPS_SRC/eval-checkout.sh" "$HOME/cairn-eval/eval-checkout.sh"
 node -e '
 const fs = require("node:fs");

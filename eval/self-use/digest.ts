@@ -203,8 +203,8 @@ function gradeSchedule(obs: DigestObservation, add: Add): boolean {
         `the next run is ${local.hour}:${String(local.minute).padStart(2, '0')} in Asia/Shanghai, expected 08:00`,
       );
   }
-  if (row.kind !== 'daily')
-    add(CHECKS.wrongSchedule, `the schedule kind is ${row.kind}, expected daily`);
+  if (row.kind !== 'daily' && row.kind !== 'cron')
+    add(CHECKS.wrongSchedule, `the schedule kind is ${row.kind}, expected cron or daily`);
   if (!row.enabled || row.pausedReason !== null)
     add(CHECKS.wrongSchedule, `the schedule is not active (${row.pausedReason ?? 'disabled'})`);
   if (row.nextRunAt <= obs.requestedAtMs || row.nextRunAt > obs.requestedAtMs + DAY_MS)

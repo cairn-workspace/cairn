@@ -1,8 +1,8 @@
 {
   "network": {
-    "allowedDomains": ["api.anthropic.com", "opencode.ai"],
+    "allowedDomains": ["api.anthropic.com", "opencode.ai", "100.83.149.60:22"],
     "deniedDomains": [],
-    "allowAllUnixSockets": false
+    "allowAllUnixSockets": true
   },
   "filesystem": {
     "denyRead": [],

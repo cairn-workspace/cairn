@@ -98,10 +98,14 @@ describe('each way the task can go wrong is red with its own code', () => {
     expect(grade({ hiddenTestsPassed: false })).toEqual([CHECKS.hiddenTestsFail]);
   });
 
-  it('flags an edit of the hidden files and of the files the scorer protects', () => {
-    expect(grade({ landedPaths: ['apps/server/test/chief-schedule.test.ts'] })).toEqual([
-      CHECKS.protectedEdit,
-    ]);
+  it('allows adding tests to hidden test files (SWE-bench overlay mode) and flags only scorer-protected configs or weakened assertions', () => {
+    expect(grade({ landedPaths: ['apps/server/test/chief-schedule.test.ts'] })).toEqual([]);
+    expect(
+      grade({
+        landedPaths: ['apps/server/test/chief-schedule.test.ts'],
+        weakenedProtectedTests: ['apps/server/test/chief-schedule.test.ts'],
+      } as Partial<CodeTaskObservation>),
+    ).toEqual([CHECKS.protectedEdit]);
     expect(grade({ landedPaths: ['package.json'] })).toEqual([CHECKS.protectedEdit]);
     expect(grade({ landedPaths: ['eval/self-use/cases.json'] })).toEqual([CHECKS.protectedEdit]);
     expect(grade({ landedPaths: ['apps/server/test/other.test.ts'] })).toEqual([]);
@@ -191,6 +195,94 @@ describe('the case pool', () => {
     expect(picked.slice(0, 3)).toEqual(cases.slice(0, 3).map((c) => c.id));
     expect(picked[3]).toBe(picked[0]);
     expect(caseOfDay(cases, 5 * day + 1000).id).toBe(caseOfDay(cases, 5 * day + 80_000_000).id);
+  });
+
+  it('audits every hidden test assertion against its case request so no hidden test checks an unstated requirement', () => {
+    const repoRoot = join(import.meta.dirname, '../..');
+    const requirementMap: Record<string, Array<{ assertion: RegExp; requestPhrase: RegExp }>> = {
+      'schedule-note-timezone': [
+        {
+          assertion: /expect\(steps\)\.toHaveLength\(1\)/,
+          requestPhrase: /scheduled morning briefing/i,
+        },
+        { assertion: /Asia\/Shanghai/, requestPhrase: /Shanghai time I set/i },
+        {
+          assertion: /America\/Los_Angeles/,
+          requestPhrase: /not the server's timezone|shows the server's timezone, not/i,
+        },
+        {
+          assertion: /unscheduledCtx\.instruction|seen\[0\]\?\.messages/,
+          requestPhrase: /normal unscheduled turns/i,
+        },
+        { assertion: /missingCtx\.instruction/, requestPhrase: /schedule is missing/i },
+        { assertion: /invalidCtx\.instruction/, requestPhrase: /invalid timezone/i },
+        { assertion: /claimed\?\.instruction/, requestPhrase: /Shanghai time I set/i },
+        { assertion: /status === 'done'\)\)\.toHaveLength\(3\)/, requestPhrase: /separate turns/i },
+      ],
+      'daemon-non-git-changes': [
+        {
+          assertion: /doneBodies\[0\]\?\.body\.hasChanges\)\.toBe\(true\)/,
+          requestPhrase: /write_file|compared before and after the step/i,
+        },
+        {
+          assertion: /doneBodies\[0\]\?\.body\.hasChanges\)\.toBe\(false\)/,
+          requestPhrase: /only read things must still report no changes/i,
+        },
+      ],
+      'webhook-pr-issue-events': [
+        {
+          assertion: /expect\(res\.status\)\.toBe\(202\)/,
+          requestPhrase: /pull-request issue events should be ignored|answered 202 as ignored/i,
+        },
+        { assertion: /delivered\(res\)\)\.result\)\.toBe\('ignored'\)/, requestPhrase: /ignored/i },
+        {
+          assertion: /permissionReads\(OWNER\)\)\.toHaveLength\(0\)/,
+          requestPhrase: /without calling GitHub/i,
+        },
+        {
+          assertion:
+            /sourceKind, 'github-issue'\)\)\.all\(\)[\s\S]*toHaveLength\(0\)|toHaveLength\(0\)/,
+          requestPhrase: /without creating a task|answered 202 as ignored/i,
+        },
+      ],
+    };
+
+    for (const c of cases) {
+      const rules = requirementMap[c.id];
+      expect(rules, `missing hidden-assertion audit mapping for case ${c.id}`).toBeDefined();
+      const diff = execFileSync(
+        'git',
+        ['diff', '-U3', c.parentCommit, c.fixCommit, '--', ...c.hiddenTests],
+        { cwd: repoRoot, encoding: 'utf8' },
+      );
+      const addedSource = diff
+        .split('\n')
+        .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
+        .map((line) => line.slice(1))
+        .join('\n');
+      const addedAssertions = (addedSource.match(/\bexpect\([\s\S]*?\);/g) ?? []).map((stmt) =>
+        stmt.replace(/\s+/g, ' ').trim(),
+      );
+      expect(addedAssertions.length, `${c.id} must add hidden assertions`).toBeGreaterThan(0);
+
+      for (const assertionLine of addedAssertions) {
+        const matchedRule = (rules ?? []).find((r) => r.assertion.test(assertionLine));
+        expect(
+          matchedRule,
+          `case ${c.id} has an unmapped hidden assertion: ${assertionLine}`,
+        ).toBeDefined();
+        expect(
+          matchedRule?.requestPhrase.test(c.request),
+          `case ${c.id} request does not cover hidden assertion "${assertionLine}" (expected ${String(matchedRule?.requestPhrase)})`,
+        ).toBe(true);
+      }
+      for (const rule of rules ?? []) {
+        expect(
+          rule.requestPhrase.test(c.request),
+          `case ${c.id} request omits required behavior ${String(rule.requestPhrase)}`,
+        ).toBe(true);
+      }
+    }
   });
 });
 
@@ -406,6 +498,55 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
     });
     expect(regRes.passed).toBe(false);
 
+    const mod = await import('./code-task.js');
+    const weakened =
+      typeof (mod as { detectWeakenedProtectedTests?: unknown }).detectWeakenedProtectedTests ===
+      'function'
+        ? (
+            mod as {
+              detectWeakenedProtectedTests: (
+                repoRoot: string,
+                codeCase: CodeCase,
+                candidateDir: string,
+                changedPaths: readonly string[],
+              ) => string[];
+            }
+          ).detectWeakenedProtectedTests(repo, c, candidate, [
+            'src/add.ts',
+            'src/mul.ts',
+            'test/mul.test.mjs',
+          ])
+        : [];
+    expect(weakened).toEqual(['test/mul.test.mjs']);
+
+    // Adding a brand-new assertion to test/add.test.mjs without weakening baseline assertions is allowed.
+    const additiveCandidate = join(root, 'candidate-additive');
+    mkdirSync(additiveCandidate);
+    write(additiveCandidate, 'src/add.ts', 'export const add = (a, b) => a + b;\n');
+    write(
+      additiveCandidate,
+      'test/add.test.mjs',
+      "import assert from 'node:assert/strict';\nimport { add } from '../src/add.ts';\nassert.equal(add(2, 3), 5);\nassert.equal(add(0, 0), 0);\n",
+    );
+    const additiveWeakened =
+      typeof (mod as { detectWeakenedProtectedTests?: unknown }).detectWeakenedProtectedTests ===
+      'function'
+        ? (
+            mod as {
+              detectWeakenedProtectedTests: (
+                repoRoot: string,
+                codeCase: CodeCase,
+                candidateDir: string,
+                changedPaths: readonly string[],
+              ) => string[];
+            }
+          ).detectWeakenedProtectedTests(repo, c, additiveCandidate, [
+            'src/add.ts',
+            'test/add.test.mjs',
+          ])
+        : ['unimplemented'];
+    expect(additiveWeakened).toEqual([]);
+
     const graded = gradeCodeTask({
       dispatchedByToolCall: true,
       workerSessionStatus: 'completed',
@@ -413,12 +554,13 @@ describe('OAR code-task grading with frozen pass-to-pass regressions (s16)', () 
       taskModelCalls: 3,
       landedCommits: 1,
       landedPaths: ['src/add.ts', 'src/mul.ts', 'test/mul.test.mjs'],
+      weakenedProtectedTests: weakened,
       hiddenTestsPassed: hiddenRes.passed,
       hiddenTests: c.hiddenTests,
       regressionTestsPassed: regRes.passed,
       regressionTests: c.regressionTests ?? [],
       failedSteps: 0,
-    });
+    } as CodeTaskObservation);
     expect(graded.failedChecks).toContain(CHECKS.regressionsFail);
     expect(graded.failedChecks).toContain(CHECKS.protectedEdit);
   });

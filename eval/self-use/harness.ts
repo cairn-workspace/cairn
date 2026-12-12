@@ -10,10 +10,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
+import { machineOarWorkerCredentialResponseSchema, PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Coordinator, startCoordinator } from '../../apps/server/src/coordinator/index.js';
@@ -29,6 +30,7 @@ import {
   setCoordinatorWake,
 } from '../../apps/server/src/services/coordinator-mode.js';
 import { readOarStreamFileRecords } from '../../apps/server/src/services/oar-stream-store.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
 import { seedDefaultRouting } from '../../apps/server/src/services/routing-migration.js';
 import {
   bootServer,
@@ -42,6 +44,7 @@ import { installVirtualClock, type VirtualClock } from '../harness/virtual-clock
 import {
   assignedModels,
   type CanaryProbe,
+  COORDINATOR_MODEL_ENV,
   classifyCanary,
   classifyTrial,
   meterTrialSpend,
@@ -60,6 +63,8 @@ const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
 export const OPENCODE_GO_PROVIDER_ID = 'opencode-go';
 export const OPENCODE_GO_BASE_URL = 'https://opencode.ai/zen/go/v1';
 export const OPENCODE_GO_MODEL = 'iceman-contributor-free';
+export const OPENCODE_ZEN_PROVIDER_ID = 'opencode';
+export const OPENCODE_ZEN_BASE_URL = 'https://opencode.ai/zen/v1';
 
 export interface ProviderSpec {
   providerId: string;
@@ -70,12 +75,31 @@ export interface ProviderSpec {
 }
 
 export function providerSpecForModel(model: string): ProviderSpec {
-  if (model === OPENCODE_GO_MODEL) {
+  const slash = model.indexOf('/');
+  const prefix = slash >= 0 ? model.slice(0, slash) : null;
+  const bare = slash >= 0 ? model.slice(slash + 1) : model;
+  if (
+    prefix === OPENCODE_ZEN_PROVIDER_ID ||
+    (prefix === null && bare === 'deepseek-v4.1-flash-free')
+  ) {
+    return {
+      providerId: OPENCODE_ZEN_PROVIDER_ID,
+      label: 'OpenCode Zen',
+      baseUrl: OPENCODE_ZEN_BASE_URL,
+      api: 'openai-completions',
+      authHeader: true,
+    };
+  }
+  if (
+    prefix === OPENCODE_GO_PROVIDER_ID ||
+    (prefix === null && (bare === OPENCODE_GO_MODEL || bare === 'deepseek-v4.1-flash'))
+  ) {
     return {
       providerId: OPENCODE_GO_PROVIDER_ID,
       label: 'OpenCode Go',
       baseUrl: OPENCODE_GO_BASE_URL,
       api: 'openai-completions',
+      authHeader: true,
     };
   }
   return {
@@ -88,7 +112,10 @@ export function providerSpecForModel(model: string): ProviderSpec {
 }
 
 export function providerSpecForRun(env: NodeJS.ProcessEnv = process.env): ProviderSpec {
-  return providerSpecForModel(assignedModels(env).coordinator);
+  const raw = env[COORDINATOR_MODEL_ENV]?.trim();
+  // Validate via assignedModels first so invalid overrides still throw consistently.
+  const models = assignedModels(env);
+  return providerSpecForModel(raw && raw !== '' ? raw : models.coordinator);
 }
 
 export class HarnessRefusal extends Error {
@@ -174,32 +201,47 @@ interface Usage {
 
 function usageOf(body: string): Usage {
   const total: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-  const take = (usage: Record<string, unknown> | undefined, replace: boolean) => {
-    if (usage === undefined) return;
+  const take = (usage: Record<string, unknown> | null | undefined, replace: boolean) => {
+    if (usage === undefined || usage === null || typeof usage !== 'object') return;
     const n = (key: string) =>
       typeof usage[key] === 'number' ? (usage[key] as number) : undefined;
     const set = (field: keyof Usage, value: number | undefined) => {
       if (value !== undefined && (replace || value > total[field])) total[field] = value;
     };
-    set('input', n('input_tokens'));
-    set('output', n('output_tokens'));
-    set('cacheRead', n('cache_read_input_tokens'));
+    const promptDetails =
+      typeof usage.prompt_tokens_details === 'object' && usage.prompt_tokens_details !== null
+        ? (usage.prompt_tokens_details as Record<string, unknown>)
+        : undefined;
+    const cached =
+      promptDetails && typeof promptDetails.cached_tokens === 'number'
+        ? (promptDetails.cached_tokens as number)
+        : undefined;
+    set('input', n('input_tokens') ?? n('prompt_tokens'));
+    set('output', n('output_tokens') ?? n('completion_tokens'));
+    set('cacheRead', n('cache_read_input_tokens') ?? cached);
     set('cacheWrite', n('cache_creation_input_tokens'));
   };
   const events = body.includes('data:')
     ? body.split('\n').flatMap((line) => {
         const data = line.startsWith('data:') ? line.slice(5).trim() : '';
+        if (data === '' || data === '[DONE]') return [];
         try {
-          return data === '' ? [] : [JSON.parse(data) as Record<string, unknown>];
+          const parsed: unknown = JSON.parse(data);
+          return parsed !== null && typeof parsed === 'object'
+            ? [parsed as Record<string, unknown>]
+            : [];
         } catch {
           return [];
         }
       })
     : [safeJson(body)];
   for (const event of events) {
-    const message = event.message as { usage?: Record<string, unknown> } | undefined;
-    take(message?.usage, false);
-    take(event.usage as Record<string, unknown> | undefined, false);
+    if (event === null || typeof event !== 'object') continue;
+    const message = event.message;
+    if (message !== null && typeof message === 'object') {
+      take((message as { usage?: Record<string, unknown> | null }).usage, false);
+    }
+    take(event.usage as Record<string, unknown> | null | undefined, false);
   }
   return total;
 }
@@ -219,10 +261,28 @@ function requestModel(body: string): string | null {
 }
 
 export interface ProviderTap {
-  /** Loopback address the stack registers as the provider base URL. */
+  /** Loopback address the stack registers as the Coordinator provider base URL. */
   baseUrl: string;
+  /** Loopback address handed to OAR workers so worker model calls are tagged `origin: 'task'`. */
+  taskBaseUrl: string;
+  port: number;
   calls: () => Promise<TappedProviderCall[]>;
   close: () => Promise<void>;
+}
+
+function parseTapRequestPath(rawUrl: string | undefined): {
+  origin: 'coordinator' | 'task';
+  upstreamPath: string;
+} {
+  const raw = rawUrl ?? '/';
+  if (raw === '/_task' || raw.startsWith('/_task/') || raw.startsWith('/_task?')) {
+    const rest = raw.slice('/_task'.length);
+    return {
+      origin: 'task',
+      upstreamPath: rest === '' || rest.startsWith('?') ? `/${rest}` : rest,
+    };
+  }
+  return { origin: 'coordinator', upstreamPath: raw };
 }
 
 /** Request headers the relay never forwards: the connection's own, and what fetch recomputes. */
@@ -265,17 +325,21 @@ export async function startProviderTap(
     response: ServerResponse,
   ): Promise<TappedProviderCall> => {
     response.on('error', () => {});
-    const url = `${upstream}${request.url ?? '/'}`;
+    const routed = parseTapRequestPath(request.url);
+    const url = `${upstream}${routed.upstreamPath}`;
     const body = await readBody(request);
     const call = {
       url,
       model: requestModel(body.toString('utf8')),
-      origin: 'coordinator' as const,
+      origin: routed.origin,
     };
     const headers = new Headers();
     for (const [name, value] of Object.entries(request.headers))
       if (value !== undefined && !HOP_HEADERS.has(name))
         headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+    if (upstream.includes('opencode.ai') && !headers.has('x-opencode-session')) {
+      headers.set('x-opencode-session', `tap-${routed.origin}`);
+    }
     const abort = new AbortController();
     response.on('close', () => {
       if (!response.writableFinished) abort.abort();
@@ -324,14 +388,15 @@ export async function startProviderTap(
     };
   };
   const server: Server = createServer((request, response) => {
+    const routed = parseTapRequestPath(request.url);
     pending.push(
       relay(request, response).catch(() => {
         if (!response.headersSent) response.writeHead(502);
         response.end();
         return {
-          url: `${upstream}${request.url ?? '/'}`,
+          url: `${upstream}${routed.upstreamPath}`,
           model: null,
-          origin: 'coordinator',
+          origin: routed.origin,
           status: null,
           ...empty,
         };
@@ -343,8 +408,11 @@ export async function startProviderTap(
   if (address === null || typeof address === 'string')
     throw new Error('the provider tap did not bind a loopback port');
   let closed: Promise<void> | undefined;
+  const baseUrl = `http://127.0.0.1:${address.port}`;
   const tap: ProviderTap = {
-    baseUrl: `http://127.0.0.1:${address.port}`,
+    baseUrl,
+    taskBaseUrl: `${baseUrl}/_task`,
+    port: address.port,
     calls: () => Promise.all(pending),
     close: () => {
       closed ??= new Promise<void>((done) => {
@@ -499,6 +567,7 @@ export function openAiCompatibleCanaryProbe(
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${apiKey}`,
+          'x-opencode-session': `canary-${Date.now()}`,
         },
         body: JSON.stringify({
           model,
@@ -709,6 +778,7 @@ export async function openStack(
         convHub: s.convHub,
       },
       storageDir: sub('coordinator'),
+      oarStreamStore: oarStreamStoreOf(s),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
@@ -810,37 +880,59 @@ export interface CoordinatorToolCall {
   input: string;
 }
 
+function readStreamToolCalls(
+  stack: SelfUseStack,
+  sessionKinds: ReadonlySet<string>,
+): CoordinatorToolCall[] {
+  const allowedIds = new Set(
+    stack.s.db
+      .select({ id: session.id, kind: session.kind })
+      .from(session)
+      .all()
+      .filter((row) => sessionKinds.has(row.kind))
+      .map((row) => row.id),
+  );
+  const dirs = [join(stack.s.homeDir, 'streams'), join(stack.homeDir, 'coordinator')];
+  const calls = new Map<string, CoordinatorToolCall>();
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    const sessionIds = readdirSync(dir)
+      .filter((file) => file.endsWith('.jsonl'))
+      .map((file) => file.slice(0, -'.jsonl'.length))
+      .filter((id) => allowedIds.size === 0 || allowedIds.has(id));
+    for (const sessionId of sessionIds)
+      for (const record of readOarStreamFileRecords(dir, sessionId)) {
+        if (record.kind !== 'tool') continue;
+        const payload = record.payload as {
+          stage?: string;
+          callId?: string;
+          tool?: string;
+          toolName?: string;
+          input?: string;
+        };
+        if (typeof payload.callId !== 'string') continue;
+        const key = `${sessionId}/${payload.callId}`;
+        const call = calls.get(key) ?? { name: '', input: '' };
+        if (payload.stage === 'started') call.name = payload.toolName ?? payload.tool ?? '';
+        if (
+          typeof payload.input === 'string' &&
+          (payload.stage === 'started' || payload.stage === 'input')
+        )
+          call.input = call.input === '' ? payload.input : `${call.input}\n${payload.input}`;
+        calls.set(key, call);
+      }
+  }
+  return [...calls.values()];
+}
+
 /** The Coordinator's own tool calls (shell, file reads and writes, MCP tools), read from its OAR streams. */
 export function coordinatorToolCalls(stack: SelfUseStack): CoordinatorToolCall[] {
-  const dir = join(stack.homeDir, 'coordinator');
-  const sessions = existsSync(dir)
-    ? readdirSync(dir)
-        .filter((file) => file.endsWith('.jsonl'))
-        .map((file) => file.slice(0, -'.jsonl'.length))
-    : [];
-  const calls = new Map<string, CoordinatorToolCall>();
-  for (const sessionId of sessions)
-    for (const record of readOarStreamFileRecords(dir, sessionId)) {
-      if (record.kind !== 'tool') continue;
-      const payload = record.payload as {
-        stage?: string;
-        callId?: string;
-        tool?: string;
-        toolName?: string;
-        input?: string;
-      };
-      if (typeof payload.callId !== 'string') continue;
-      const key = `${sessionId}/${payload.callId}`;
-      const call = calls.get(key) ?? { name: '', input: '' };
-      if (payload.stage === 'started') call.name = payload.toolName ?? payload.tool ?? '';
-      if (
-        typeof payload.input === 'string' &&
-        (payload.stage === 'started' || payload.stage === 'input')
-      )
-        call.input = call.input === '' ? payload.input : `${call.input}\n${payload.input}`;
-      calls.set(key, call);
-    }
-  return [...calls.values()];
+  return readStreamToolCalls(stack, new Set(['coordinator']));
+}
+
+/** Every tool call recorded across both Coordinator and OAR Worker streams in this stack. */
+export function allStackToolCalls(stack: SelfUseStack): CoordinatorToolCall[] {
+  return readStreamToolCalls(stack, new Set(['coordinator', 'worker']));
 }
 
 /** Every execution session the trial opened, as evidence for the scorecard. */
@@ -882,15 +974,10 @@ export interface DaemonSpec {
   waitMs?: number;
 }
 
-/**
- * Why the eval runner opens no worker runtime. OAR dispatch opens the worker's CLI with this
- * host's own login (antigravity today), not the eval key, so a dispatched worker fails visibly.
- */
-export const EVAL_WORKER_REFUSAL =
-  "the eval runner opens no worker runtime: a worker CLI here would sign in with this host's own login, not the eval key";
-
 /** The managed agent-browser and Chrome a runner drives, read from `<toolsHome>/tools`. */
-async function managedBrowser(toolsHome: string): Promise<{ binary: string; chrome: string }> {
+export async function managedBrowser(
+  toolsHome: string,
+): Promise<{ binary: string; chrome: string }> {
   const { agentBrowserInstallRoot, createAgentBrowserManaged, createChromeManaged } = await import(
     '../../apps/daemon/src/backend/agent-browser-managed.js'
   );
@@ -907,28 +994,102 @@ async function managedBrowser(toolsHome: string): Promise<{ binary: string; chro
   return { binary: browser.binPath, chrome: chrome.binPath };
 }
 
+function rewritePiProvidersToTaskTap(bodyText: string, tap: ProviderTap): string {
+  try {
+    const parsed = JSON.parse(bodyText) as {
+      piAgent?: { providers?: Record<string, { baseUrl?: unknown }> };
+    };
+    const providers = parsed.piAgent?.providers;
+    if (!providers || typeof providers !== 'object') return bodyText;
+    let changed = false;
+    for (const entry of Object.values(providers)) {
+      if (entry && typeof entry === 'object' && entry.baseUrl === tap.baseUrl) {
+        entry.baseUrl = tap.taskBaseUrl;
+        changed = true;
+      }
+    }
+    return changed ? JSON.stringify(parsed) : bodyText;
+  } catch {
+    return bodyText;
+  }
+}
+
+export interface RunnerHttpServer {
+  serverUrl: string;
+  port: number;
+  close: () => Promise<void>;
+}
+
 /**
- * Serves the stack's app on a loopback port and connects the product's OAR runner to it through
- * its own enrollment, presence and machine stream, so the stack has a real online computer.
+ * Serves the stack's Hono app on a loopback port for local or remote OAR runners, rewriting
+ * `/api/machine/oar/credential` provider baseUrls to `stack.tap.taskBaseUrl` so every OAR worker
+ * LLM request is metered and tagged `origin: 'task'`.
  */
-export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promise<AttachedDaemon> {
-  const browser = await managedBrowser(spec.toolsHome);
-  const { s } = stack;
+export async function serveRunnerApp(stack: SelfUseStack): Promise<RunnerHttpServer> {
   const { serve } = await import('@hono/node-server');
-  const { loadDaemonConfig } = await import('../../apps/daemon/src/config.js');
-  const { createDaemonLogger } = await import('../../apps/daemon/src/log.js');
-  const { connectOarMachineRunner } = await import('../../apps/daemon/src/machine-oar-runner.js');
-  const { createMachineToolService } = await import(
-    '../../apps/daemon/src/machine-tools/service.js'
-  );
-  const { statePaths } = await import('../../apps/daemon/src/state.js');
-  const server = serve({ fetch: s.app.fetch, port: 0, hostname: '127.0.0.1' }) as Server;
+  const wrappedFetch: typeof stack.s.app.fetch = async (request, env, executionCtx) => {
+    const res = await stack.s.app.fetch(request, env, executionCtx);
+    const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
+    if (pathname === '/api/machine/oar/credential' && res.status === 200) {
+      const text = await res.text();
+      const rewritten = rewritePiProvidersToTaskTap(text, stack.tap);
+      const headers = new Headers(res.headers);
+      headers.delete('content-length');
+      return new Response(rewritten, { status: res.status, headers });
+    }
+    return res;
+  };
+  const server = serve({ fetch: wrappedFetch, port: 0, hostname: '127.0.0.1' }) as Server;
   await new Promise<void>((done) => server.once('listening', done));
   const address = server.address();
   const stopServer = async () => {
     server.closeAllConnections();
     await new Promise<void>((done) => server.close(() => done()));
   };
+  if (address === null || typeof address === 'string') {
+    await stopServer();
+    throw new Error('stack server did not bind a loopback port');
+  }
+  const serverUrl = `http://127.0.0.1:${address.port}`;
+  assertIsolatedStack({ serverUrl, homeDir: stack.homeDir });
+  return { serverUrl, port: address.port, close: stopServer };
+}
+
+function daemonMcpBridgeRunner(): { command: string; args: readonly string[] } {
+  const daemonCliPath = resolve(import.meta.dirname, '../../apps/daemon/src/cli.ts');
+  let tsxArgs: string[];
+  try {
+    const tsxPath = createRequire(import.meta.url).resolve('tsx');
+    tsxArgs = ['--import', pathToFileURL(tsxPath).href];
+  } catch {
+    tsxArgs = ['--import', 'tsx'];
+  }
+  return { command: process.execPath, args: [...tsxArgs, daemonCliPath, 'mcp-bridge'] };
+}
+
+/**
+ * Serves the stack's app on a loopback port and connects the product's OAR runner to it through
+ * its own enrollment, presence and machine stream, with a live OAR `pi` worker runtime bound
+ * strictly to the stack's provider tap (`origin: 'task'`).
+ */
+export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promise<AttachedDaemon> {
+  const browser = await managedBrowser(spec.toolsHome);
+  const { s } = stack;
+  const { RunnerAccess } = await import('../../apps/daemon/src/machine-credential.js');
+  const { buildOarWorkerRuntime, createOarHostTools } = await import(
+    '../../apps/daemon/src/cli.js'
+  );
+  const { loadDaemonConfig } = await import('../../apps/daemon/src/config.js');
+  const { createDaemonLogger } = await import('../../apps/daemon/src/log.js');
+  const { connectOarMachineRunner } = await import('../../apps/daemon/src/machine-oar-runner.js');
+  const { createMachineToolService } = await import(
+    '../../apps/daemon/src/machine-tools/service.js'
+  );
+  const { createRuntimeEnvResolver } = await import('../../apps/daemon/src/oar-runtime-env.js');
+  const { loadMachineJson, statePaths } = await import('../../apps/daemon/src/state.js');
+  const { readDeviceKey } = await import('@cairn/shared/runner-credential');
+  const runnerHttp = await serveRunnerApp(stack);
+  const stopServer = runnerHttp.close;
   const previousBrowserEnv = {
     AGENT_BROWSER_BINARY: process.env.AGENT_BROWSER_BINARY,
     AGENT_BROWSER_EXECUTABLE_PATH: process.env.AGENT_BROWSER_EXECUTABLE_PATH,
@@ -944,10 +1105,7 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
   const giveUp = setTimeout(() => stop.abort(), waitMs);
   let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
   try {
-    if (address === null || typeof address === 'string')
-      throw new Error('stack server did not bind a loopback port');
-    const serverUrl = `http://127.0.0.1:${address.port}`;
-    assertIsolatedStack({ serverUrl, homeDir: stack.homeDir });
+    const { serverUrl } = runnerHttp;
     const key = createTestApiKey(
       { db: s.db },
       {
@@ -960,7 +1118,9 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       },
     );
     const home = join(stack.homeDir, 'runner-home');
+    const emptyUserHome = join(home, 'isolated-user-home');
     mkdirSync(join(home, 'skills'), { recursive: true });
+    mkdirSync(emptyUserHome, { recursive: true });
     const config = loadDaemonConfig(
       {
         serverUrl,
@@ -975,9 +1135,52 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
     const paths = statePaths(config.home, config.workspacesDir);
     process.env.AGENT_BROWSER_BINARY = browser.binary;
     process.env.AGENT_BROWSER_EXECUTABLE_PATH = browser.chrome;
-    const refuseWorker = async (): Promise<never> => {
-      throw new Error(EVAL_WORKER_REFUSAL);
+    const machineTools = createMachineToolService({
+      serverUrl,
+      profilesRoot: join(paths.home, 'browser-profiles'),
+    });
+    let access: InstanceType<typeof RunnerAccess> | undefined;
+    const postMachineJson = async <T>(path: string, body: unknown): Promise<T> => {
+      const enrolled = loadMachineJson(paths);
+      if (enrolled === null) throw new Error('the runner is not enrolled; worker cannot post');
+      const deviceKey = readDeviceKey(paths.home);
+      let token = enrolled.token ?? '';
+      let fetchImpl: typeof fetch = fetch;
+      if (deviceKey !== undefined) {
+        access ??= new RunnerAccess({
+          origin: config.serverUrl,
+          machineId: enrolled.machineId,
+          key: deviceKey,
+          fetchImpl: fetch,
+        });
+        token = access.bearerHint();
+        fetchImpl = access.fetch(fetch);
+      }
+      const response = await fetchImpl(new URL(path, config.serverUrl), {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new Error(
+          `machine post ${path} failed (${response.status}): ${detail.slice(0, 300)}`,
+        );
+      }
+      return (await response.json()) as T;
     };
+    const fetchCredential = async (request: {
+      sessionId: string;
+      runEpoch: number;
+      requestId: string;
+    }) =>
+      machineOarWorkerCredentialResponseSchema.parse(
+        await postMachineJson('/api/machine/oar/credential', request),
+      );
+    const bridgeRunner = daemonMcpBridgeRunner();
     runner = await connectOarMachineRunner({
       config,
       paths,
@@ -988,15 +1191,31 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
         autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
       },
       probeCapabilities: async () => ({}),
-      machineTools: createMachineToolService({
-        serverUrl,
-        profilesRoot: join(paths.home, 'browser-profiles'),
+      machineTools,
+      worker: buildOarWorkerRuntime({
+        home: paths.home,
+        runnerCommand: bridgeRunner.command,
+        runnerArgs: bridgeRunner.args,
+        fetchCredential,
+        resolveRuntimeEnv: createRuntimeEnvResolver({
+          home: paths.home,
+          userHome: emptyUserHome,
+          fetchCredential,
+        }),
+        createTools: async (worker, live) =>
+          createOarHostTools(
+            config,
+            paths,
+            {
+              cwd: worker.cwd,
+              sessionId: worker.sessionId,
+              runEpoch: live.runEpoch,
+              isClosed: live.isClosed,
+              onSessionClosed: live.onSessionClosed,
+            },
+            machineTools,
+          ),
       }),
-      worker: {
-        adapter: {
-          createClient: () => ({ probeInstallation: refuseWorker, openSession: refuseWorker }),
-        },
-      },
     });
     const machineId = runner.machineId;
     const ready = () => {

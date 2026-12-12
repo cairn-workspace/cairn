@@ -44,6 +44,8 @@ if [[ "$head" != "$sha" ]]; then
 fi
 
 if [[ ${1:-} == --install ]]; then
+  eval_root="$(dirname "$CHECKOUT")"
+  mkdir -p "$eval_root/work/home/.cairn/tools" "$eval_root/work/home/.ssh"
   pnpm --dir "$CHECKOUT" install --frozen-lockfile --ignore-scripts --reporter=silent
 fi
 

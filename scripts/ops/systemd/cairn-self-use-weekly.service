@@ -1,5 +1,5 @@
 [Unit]
-Description=Cairn weekly self-use acceptance run (digest, wechat, computer, one repetition, real model)
+Description=Cairn weekly self-use acceptance run (five scenarios, one repetition, real model)
 ConditionEnvironment=!CI
 Requires=cairn-self-use-checkout.service
 After=network-online.target cairn-self-use-checkout.service
@@ -18,7 +18,7 @@ PrivateTmp=yes
 NoNewPrivileges=yes
 MemoryMax=5G
 MemorySwapMax=0
-BindReadOnlyPaths=%h/cairn-eval/repo %h/.cairn/tools
+BindReadOnlyPaths=%h/cairn-eval/repo %h/.cairn/tools %h/.cairn/tools:%h/cairn-eval/work/home/.cairn/tools -%h/.ssh:%h/cairn-eval/work/home/.ssh
 BindReadOnlyPaths=%h/cairn-eval/srt %h/cairn-eval/srt-settings.json
 BindPaths=%h/cairn-eval/work %h/.local/state/cairn/self-use
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock

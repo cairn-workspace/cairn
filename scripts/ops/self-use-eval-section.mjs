@@ -6,6 +6,7 @@ export const DEFAULT_EVAL_HISTORY = join(homedir(), '.local/state/cairn/self-use
 /** The scenarios `eval/self-use/run.ts` runs; it imports this list, so the two cannot drift. */
 export const EVAL_SCENARIOS = Object.freeze([
   'digest',
+  'mail',
   'wechat',
   'computer',
   'code-task',

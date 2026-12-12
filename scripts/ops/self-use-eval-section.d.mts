@@ -1,6 +1,7 @@
 export const DEFAULT_EVAL_HISTORY: string;
 export const EVAL_SCENARIOS: readonly [
   'digest',
+  'mail',
   'wechat',
   'computer',
   'code-task',

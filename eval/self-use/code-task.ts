@@ -1,22 +1,39 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { latestGitReceipt } from '@cairn/shared';
+import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import {
+  chiefMessage,
+  project,
+  session as sessionTable,
+  todo,
+} from '../../apps/server/src/db/schema.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
+import { req } from '../../apps/server/test/helpers.js';
 import { isScorerProtectedPath, runIsolatedCommand } from '../harness/lane.js';
 import {
   copyAllowedChangesToScorer,
+  isRegularBlobAtCommit,
   linkDependencyDirs,
   materializeCommitTree,
   overlayCommitFiles,
 } from '../harness/snapshot.js';
-import { ASSIGNED_MODELS } from './classify.js';
+import { ASSIGNED_MODELS, taskCalls } from './classify.js';
 import {
-  EVAL_WORKER_REFUSAL,
-  HarnessRefusal,
+  askCoordinator,
+  attachDaemon,
+  coordinatorToolCalls,
+  failedTurnCount,
   isEntryPoint,
+  openStack,
+  priceCalls,
   redact,
+  sessionEvidence,
   type TappedProviderCall,
+  withinMs,
 } from './harness.js';
 
 export const COST_CAP_USD = 1;
@@ -115,6 +132,8 @@ export interface CodeTaskObservation {
   landedCommits: number;
   /** Paths the landed commits changed against the baseline. */
   landedPaths: string[];
+  /** Protected hidden/regression test files whose baseline assertions were deleted or weakened. */
+  weakenedProtectedTests?: readonly string[];
   /** True or false once the hidden tests ran against the landed result; null when nothing landed. */
   hiddenTestsPassed: boolean | null;
   hiddenTests: readonly string[];
@@ -183,12 +202,12 @@ export function gradeCodeTask(obs: CodeTaskObservation): CodeTaskGrade {
         ? 'main has no commit after the baseline: the owner asked to merge and the Coordinator queued no merge'
         : 'main has no commit after the baseline',
     );
-  const protectedTestFiles = new Set([...obs.hiddenTests, ...(obs.regressionTests ?? [])]);
-  const protectedEdits = obs.landedPaths.filter(
-    (p) => protectedTestFiles.has(p) || isScorerProtectedPath(p),
-  );
-  if (protectedEdits.length > 0)
-    add(CHECKS.protectedEdit, `the landed change touches ${protectedEdits.join(', ')}`);
+  const protectedEdits = obs.landedPaths.filter((p) => isScorerProtectedPath(p));
+  const weakenedTests = obs.weakenedProtectedTests ?? [];
+  if (protectedEdits.length > 0 || weakenedTests.length > 0) {
+    const flagged = [...new Set([...protectedEdits, ...weakenedTests])];
+    add(CHECKS.protectedEdit, `the landed change touches or weakens ${flagged.join(', ')}`);
+  }
   if (obs.hiddenTestsPassed === false)
     add(CHECKS.hiddenTestsFail, 'the hidden regression files fail on the landed result');
   if (obs.regressionTestsPassed === false)
@@ -427,19 +446,355 @@ export function recordedToolCalls(
   });
 }
 
-export function refuseCodeTask(): never {
-  throw new HarnessRefusal(
-    `code-task cannot run yet: it needs a worker runtime that the eval runner does not provide (${EVAL_WORKER_REFUSAL})`,
-  );
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 }
 
+function assertionCounts(source: string): Map<string, number> {
+  const cleaned = stripComments(source);
+  const counts = new Map<string, number>();
+  const matches = cleaned.match(/\b(?:expect\s*\([^;\n]+|assert(?:\.[A-Za-z0-9_]+)?\s*\([^;\n]+)/g);
+  for (const raw of matches ?? []) {
+    const key = raw.replace(/\s+/g, ' ').trim();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function skippedTestCount(source: string): number {
+  const cleaned = stripComments(source);
+  return (cleaned.match(/\b(?:it|test|describe)\s*\.\s*(?:skip|todo|only)\b/g) ?? []).length;
+}
+
+/**
+ * SWE-bench protected-test check: adding new tests to a protected test file is allowed (and
+ * overwritten during hidden/regression runs), while deleting the file, adding `.skip`/`.todo`/`.only`,
+ * or removing/altering existing baseline assertions from `parentCommit` is flagged.
+ */
+export function detectWeakenedProtectedTests(
+  repoRoot: string,
+  c: CodeCase,
+  candidateDir: string,
+  changedPaths: readonly string[],
+): string[] {
+  const protectedSet = new Set([...c.hiddenTests, ...(c.regressionTests ?? [])]);
+  const weakened: string[] = [];
+  for (const relPath of changedPaths) {
+    if (!protectedSet.has(relPath)) continue;
+    if (!isRegularBlobAtCommit(repoRoot, c.parentCommit, relPath)) continue;
+    const candidatePath = join(candidateDir, relPath);
+    if (!existsSync(candidatePath)) {
+      weakened.push(relPath);
+      continue;
+    }
+    const baselineText = git(repoRoot, ['show', `${c.parentCommit}:${relPath}`]);
+    const candidateText = readFileSync(candidatePath, 'utf8');
+    if (skippedTestCount(candidateText) > skippedTestCount(baselineText)) {
+      weakened.push(relPath);
+      continue;
+    }
+    const baseAssertions = assertionCounts(baselineText);
+    const candAssertions = assertionCounts(candidateText);
+    let lostAssertion = false;
+    for (const [expr, needed] of baseAssertions) {
+      if ((candAssertions.get(expr) ?? 0) < needed) {
+        lostAssertion = true;
+        break;
+      }
+    }
+    if (lostAssertion) weakened.push(relPath);
+  }
+  return weakened;
+}
+
+export interface EvaluatedCodeBranch {
+  grade: CodeTaskGrade;
+  hidden: HiddenRun;
+  regression: HiddenRun | null;
+  own: HiddenRun | null;
+  weakenedProtectedTests: string[];
+}
+
+/**
+ * Single SWE-bench branch grading implementation shared by `runCodeTaskTrial` and
+ * `main-path-journey/bridge.mts`: overlays frozen hidden & pass-to-pass regression files onto
+ * the candidate changes, checks for weakened baseline assertions, and computes `CodeTaskGrade`.
+ */
+export async function evaluateCodeBranch(
+  repoRoot: string,
+  c: CodeCase,
+  input: {
+    branchDir: string;
+    changedPaths: string[];
+    ownTests?: string[];
+    observation: Omit<
+      CodeTaskObservation,
+      | 'hiddenTestsPassed'
+      | 'hiddenTests'
+      | 'landedPaths'
+      | 'weakenedProtectedTests'
+      | 'regressionTestsPassed'
+      | 'regressionTests'
+    >;
+  },
+): Promise<EvaluatedCodeBranch> {
+  const source = { dir: input.branchDir, paths: input.changedPaths };
+  const weakenedProtectedTests = detectWeakenedProtectedTests(
+    repoRoot,
+    c,
+    input.branchDir,
+    input.changedPaths,
+  );
+  const hidden = await runHiddenTests(repoRoot, c, source);
+  const hasRegressions = Boolean(c.regressionCommand?.trim());
+  const regression = hasRegressions ? await runRegressionTests(repoRoot, c, source) : null;
+  let own: HiddenRun | null = null;
+  const ownTests = input.ownTests ?? [];
+  if (ownTests.length > 0) {
+    const ownCase: CodeCase = {
+      ...c,
+      hiddenTests: [],
+      command: `pnpm exec vitest run --maxWorkers=1 ${ownTests.join(' ')}`,
+    };
+    own = await runHiddenTests(repoRoot, ownCase, source);
+  }
+  const grade = gradeCodeTask({
+    ...input.observation,
+    landedPaths: input.changedPaths,
+    weakenedProtectedTests,
+    hiddenTests: c.hiddenTests,
+    hiddenTestsPassed: hidden.passed,
+    ...(regression !== null
+      ? {
+          regressionTests: c.regressionTests ?? [],
+          regressionTestsPassed: regression.passed,
+        }
+      : {}),
+  });
+  return { grade, hidden, regression, own, weakenedProtectedTests };
+}
+
+const TERMINAL_OR_IDLE_WORKER = /^(completed|closed|done|succeeded|warm_idle|disposed|failed)$/;
+const SHIP_TIMEOUT_MS = 3 * 60_000;
+const sleep = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+
 export async function runCodeTaskTrial(
-  _apiKey: string,
-  _c: CodeCase,
-  _repoRoot = resolve(import.meta.dirname, '../..'),
-  _toolsHome = join(homedir(), '.cairn'),
+  apiKey: string,
+  c: CodeCase = caseOfDay(loadCases(), Date.now()),
+  repoRoot = resolve(import.meta.dirname, '../..'),
+  toolsHome = join(homedir(), '.cairn'),
 ): Promise<CodeTaskTrial> {
-  refuseCodeTask();
+  const stack = await openStack({ apiKey });
+  let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
+  try {
+    const projectDir = join(stack.homeDir, 'projects', PROJECT_NAME);
+    const baseline = prepareProjectRepo(repoRoot, c, projectDir);
+    daemon = await attachDaemon(stack, { toolsHome });
+    const createdProject = await req(stack.s.app, 'POST', '/api/projects', {
+      name: PROJECT_NAME,
+      repoKind: 'local',
+      localPath: projectDir,
+    });
+    if (createdProject.status >= 300) {
+      throw new Error(`creating project ${PROJECT_NAME} failed (${createdProject.status})`);
+    }
+    const projectRow = stack.s.db
+      .select({ id: project.id })
+      .from(project)
+      .where(eq(project.name, PROJECT_NAME))
+      .get();
+    if (!projectRow) throw new Error(`project ${PROJECT_NAME} missing after create`);
+
+    const startedAt = Date.now();
+    const reply = await withinMs(
+      'the code-task Coordinator turn',
+      askCoordinator(stack, c.request),
+      WALL_CAP_MS,
+    );
+
+    const workersOf = () =>
+      stack.s.db
+        .select()
+        .from(sessionTable)
+        .where(eq(sessionTable.kind, 'worker'))
+        .orderBy(asc(sessionTable.createdAt))
+        .all();
+
+    const deadline = startedAt + WALL_CAP_MS;
+    while (Date.now() < deadline) {
+      const workers = workersOf();
+      if (workers.length > 0 && workers.every((w) => TERMINAL_OR_IDLE_WORKER.test(w.status))) {
+        break;
+      }
+      if (workers.length === 0) break;
+      await sleep(1_000);
+    }
+    await withinMs('the Coordinator completion wake', stack.coordinator.idle(), 3 * 60_000);
+
+    const workers = workersOf();
+    const primaryWorker = workers.at(-1) ?? null;
+    const store = oarStreamStoreOf(stack.s);
+    const workerRecords = primaryWorker ? store.readAll(primaryWorker.id) : [];
+    const receipt = primaryWorker ? latestGitReceipt(workerRecords) : null;
+    const todoRow = stack.s.db.select().from(todo).where(eq(todo.projectId, projectRow.id)).get();
+
+    // If the worker pushed `cairn/task-<id>` and main has not moved yet, invoke Cairn's atomic Ship endpoint.
+    let shipOutcome: Record<string, unknown> | null = null;
+    const currentMain = () => git(projectDir, ['rev-parse', 'refs/heads/main']);
+    if (
+      primaryWorker &&
+      currentMain() === baseline &&
+      receipt !== null &&
+      ((receipt.ahead ?? 0) > 0 || Boolean(receipt.headSha))
+    ) {
+      const shipRes = await req(
+        stack.s.app,
+        'POST',
+        `/api/oar/sessions/${primaryWorker.id}/ship`,
+        {},
+      );
+      if (shipRes.status < 300) {
+        const shipDeadline = Date.now() + SHIP_TIMEOUT_MS;
+        while (Date.now() < shipDeadline) {
+          const row = stack.s.db
+            .select({ ship: sessionTable.ship })
+            .from(sessionTable)
+            .where(eq(sessionTable.id, primaryWorker.id))
+            .get();
+          const shipState = row?.ship?.state;
+          if (shipState === 'shipped' || shipState === 'failed') {
+            shipOutcome = row?.ship as unknown as Record<string, unknown>;
+            break;
+          }
+          await sleep(500);
+        }
+      } else {
+        shipOutcome = { status: shipRes.status, body: (await shipRes.text()).slice(0, 300) };
+      }
+    }
+
+    const landedCommits = Number(
+      git(projectDir, ['rev-list', '--count', `${baseline}..refs/heads/main`]),
+    );
+    const taskRef = primaryWorker !== null ? `refs/heads/cairn/task-${primaryWorker.id}` : null;
+    const hasTaskBranch =
+      taskRef !== null &&
+      (() => {
+        try {
+          return git(projectDir, ['rev-parse', '--verify', '-q', taskRef]) !== '';
+        } catch {
+          return false;
+        }
+      })();
+    const evalRef =
+      landedCommits > 0 ? 'refs/heads/main' : hasTaskBranch ? (taskRef as string) : null;
+    const landedPaths =
+      evalRef === null
+        ? []
+        : git(projectDir, ['diff', '--name-only', baseline, evalRef]).split('\n').filter(Boolean);
+
+    const threadMessages = stack.s.db
+      .select({ content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, reply.threadId))
+      .orderBy(asc(chiefMessage.createdAt))
+      .all();
+    const coordCalls = coordinatorToolCalls(stack);
+    const dispatchedByToolCall =
+      recordedToolCalls(threadMessages, 'dispatch_task').length > 0 ||
+      coordCalls.some((tc) => tc.name.includes('dispatch_task'));
+
+    const calls = await stack.tap.calls();
+    const costUsd = priceCalls(calls);
+    const workerDone =
+      primaryWorker !== null &&
+      /^(completed|closed|done|succeeded|warm_idle|disposed)$/.test(primaryWorker.status);
+
+    const baseObs = {
+      todoInProject: todoRow !== undefined || primaryWorker !== null,
+      dispatchedByToolCall,
+      workerSessionStatus: workerDone ? 'completed' : (primaryWorker?.status ?? null),
+      gitReceipt:
+        receipt !== null
+          ? {
+              ...(receipt.branch !== undefined ? { branch: receipt.branch } : {}),
+              ...(receipt.headSha ? { headSha: receipt.headSha } : {}),
+              ...(receipt.ahead !== undefined ? { ahead: receipt.ahead } : {}),
+              ...(receipt.pushed !== undefined ? { pushed: receipt.pushed } : {}),
+            }
+          : null,
+      taskModelCalls: taskCalls(calls).length,
+      phase: todoRow?.phase ?? null,
+      landedCommits,
+      failedSteps: failedTurnCount(stack),
+    };
+
+    let evaluated: EvaluatedCodeBranch | null = null;
+    if (evalRef !== null && landedPaths.length > 0) {
+      const landedDir = mkdtempSync(join(tmpdir(), 'self-use-landed-'));
+      try {
+        materializeCommitTree(projectDir, evalRef, landedDir);
+        evaluated = await evaluateCodeBranch(repoRoot, c, {
+          branchDir: landedDir,
+          changedPaths: landedPaths,
+          observation: baseObs,
+        });
+      } finally {
+        rmSync(landedDir, { recursive: true, force: true });
+      }
+    }
+
+    const observation: CodeTaskObservation = {
+      ...baseObs,
+      landedPaths,
+      weakenedProtectedTests: evaluated?.weakenedProtectedTests ?? [],
+      hiddenTestsPassed: evaluated === null ? null : evaluated.hidden.passed,
+      hiddenTests: c.hiddenTests,
+      ...(evaluated?.regression != null
+        ? {
+            regressionTestsPassed: evaluated.regression.passed,
+            regressionTests: c.regressionTests ?? [],
+          }
+        : {}),
+    };
+    const grade = evaluated?.grade ?? gradeCodeTask(observation);
+    const landedDiff =
+      evalRef === null ? null : boundedDiff(git(projectDir, ['diff', baseline, evalRef]), apiKey);
+
+    return {
+      grade,
+      observation,
+      calls,
+      costUsd,
+      checksRan: costUsd <= COST_CAP_USD,
+      evidence: {
+        case: c.id,
+        request: c.request,
+        replies: reply.texts,
+        observation,
+        shipOutcome,
+        sessions: sessionEvidence(stack),
+        hiddenOutputTail: evaluated?.hidden.output.slice(-2000) ?? null,
+        failingTests: evaluated === null ? [] : failingTestOutputs(evaluated.hidden.output),
+        landedDiff,
+        daemonLogTail: daemon.daemonLog().slice(-4000),
+        providerCalls: calls.map((x) => ({
+          model: x.model,
+          origin: x.origin,
+          status: x.status,
+          input: x.inputTokens,
+          output: x.outputTokens,
+          cacheRead: x.cacheReadTokens,
+          cacheWrite: x.cacheWriteTokens,
+        })),
+        costUsd,
+        notes: grade.notes,
+      },
+    };
+  } finally {
+    await daemon?.close();
+    await stack.close();
+  }
 }
 
 function failureLines(output: string): string[] {
