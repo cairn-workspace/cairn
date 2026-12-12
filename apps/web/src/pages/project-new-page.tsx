@@ -684,6 +684,11 @@ export function ProjectNewPage() {
                 triggerId="prj-new-local-machine"
                 triggerTestId="project-new-local-machine"
                 triggerClassName={cn(FORM_CONTROL_CLS, 'w-full')}
+                triggerContent={
+                  localMachineId === null ? (
+                    <span className="truncate text-content-secondary">{t('选择执行机')}</span>
+                  ) : undefined
+                }
               />
             </FormField>
           )}

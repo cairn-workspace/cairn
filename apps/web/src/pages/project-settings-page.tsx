@@ -132,6 +132,11 @@ function LocalProjectMachineRow({
           countLabel={(count) => t('{count} 台执行机', { count })}
           triggerTestId="project-local-machine-select"
           triggerClassName={SETTINGS_SELECT_TRIGGER_CLS}
+          triggerContent={
+            machineId === null ? (
+              <span className="truncate text-content-secondary">{t('选择执行机')}</span>
+            ) : undefined
+          }
         />
       </SettingsFieldSlot>
     </SettingsRow>
