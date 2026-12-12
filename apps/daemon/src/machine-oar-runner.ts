@@ -33,6 +33,8 @@ import type { MachineToolService } from './machine-tools/service.js';
 import {
   type ActiveWorkspaceShipContext,
   appendAtNextOarSeq,
+  isWorktreeClean,
+  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
   listRemoteHeadRefs,
   repoMissingGitReceipt,
   workspaceGitReceipt,
@@ -686,6 +688,16 @@ export async function connectOarMachineRunner(
             prompt: event.prompt,
             commitIdentity: event.commitIdentity,
           };
+          if (
+            isLocal &&
+            event.ship?.customInstruction === true &&
+            !(await isWorktreeClean(workspace.localPath))
+          ) {
+            options.logger.machine(
+              `refusing OAR worker ${event.sessionId} custom ship: ${LOCAL_OWNER_DIRTY_SHIP_REFUSAL}`,
+            );
+            return reportWorkerRefusal(event, ctx, LOCAL_OWNER_DIRTY_SHIP_REFUSAL);
+          }
           liveCwdBySession.set(event.sessionId, prepared.cwd);
           if (event.ship !== undefined) {
             registerActiveShip(event.sessionId, prepared.cwd, event.ship);
