@@ -2,6 +2,7 @@ import {
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   accountVendorSchema,
+  type MachineAccountsCapabilities,
   type MachineCapabilities,
   parseStoredCapabilities,
   SYSTEM_ACCOUNT_ID,
@@ -18,6 +19,7 @@ import {
   markShipEpochRestarted,
   shipEpochRestartFor,
 } from './oar-worker-dispatch.js';
+import { isServerHostMachineId, requireServerHostVendor } from './server-host-accounts.js';
 
 export interface RunningVendorSession {
   readonly sessionId: string;
@@ -102,10 +104,27 @@ export function listRunningVendorSessions(
   }));
 }
 
+export async function getMachineAccountsSnapshot(
+  ctx: AppContext,
+  teamId: string,
+  machineId: string,
+): Promise<MachineAccountsCapabilities> {
+  if (isServerHostMachineId(machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.snapshot();
+  }
+  const row = requireActiveMachine(ctx, teamId, machineId);
+  return parseStoredCapabilities(row.capabilities)?.accounts ?? {};
+}
+
 export function setMachineVendorActiveAccount(
   ctx: AppContext,
   input: { teamId: string; machineId: string; vendor: AccountVendor; accountId: string },
 ): { ok: true; runningSessions: RunningVendorSession[] } {
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.setActive(input.teamId, input.vendor, input.accountId);
+  }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {
     type: 'machine.account.set_active',
@@ -166,6 +185,11 @@ export function moveMachineVendorSessions(
     sessionIds: readonly string[];
   },
 ): { ok: true; moved: string[]; skipped: string[] } {
+  if (isServerHostMachineId(input.machineId)) {
+    requireServerHostVendor(input.vendor);
+    void ctx.oarCoordinatorSupervisor?.disposeAll();
+    return { ok: true, moved: [], skipped: [...input.sessionIds] };
+  }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   if (!ctx.machineHub.isConnected(row.id)) {
     throw new HttpError(409, 'Runner is offline.');
@@ -276,6 +300,13 @@ export function patchMachineVendorAccount(
     paused?: boolean;
   },
 ): { ok: true } {
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.patchAccount(input.teamId, input.vendor, input.accountId, {
+      ...(input.label !== undefined ? { label: input.label } : {}),
+      ...(input.paused !== undefined ? { paused: input.paused } : {}),
+    });
+  }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {
     type: 'machine.account.patch',
@@ -320,6 +351,10 @@ export function reorderMachineVendorAccounts(
     accountIds: readonly string[];
   },
 ): { ok: true } {
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.setOrder(input.teamId, input.vendor, input.accountIds);
+  }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {
     type: 'machine.account.order',
@@ -361,6 +396,10 @@ export function deleteMachineVendorAccount(
 ): { ok: true } {
   if (input.accountId === SYSTEM_ACCOUNT_ID) {
     throw new HttpError(400, 'Cannot delete the system default account.');
+  }
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.deleteAccount(input.teamId, input.vendor, input.accountId);
   }
   const row = requireActiveMachine(ctx, input.teamId, input.machineId);
   const sent = ctx.machineHub.sendToMachine(row.id, {

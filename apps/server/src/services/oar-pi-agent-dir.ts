@@ -9,6 +9,7 @@ import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
 import { installCoordinatorPiTurnLockExtension } from './oar-pi-turn-lock-extension.js';
 import { openProviderKey } from './providers.js';
+import { activeServerPiProviders } from './server-host-accounts.js';
 
 export type PiAgentCredential = {
   allowedProviderIds: string[];
@@ -107,18 +108,24 @@ function safeTeamDirSegment(teamId: string): string {
  * to use never lands in the `auth.json` another concurrent session reads, and a
  * later dispatch with a different set cannot overwrite it underneath a live run.
  */
-function agentDirSegment(teamId: string, allowed: ReadonlySet<string>): string {
-  const digest = createHash('sha256')
-    .update(JSON.stringify([...allowed].sort()))
-    .digest('hex')
-    .slice(0, 12);
+function agentDirSegment(
+  teamId: string,
+  allowed: ReadonlySet<string>,
+  serverFingerprints: readonly string[],
+): string {
+  const payload =
+    serverFingerprints.length > 0
+      ? { allowed: [...allowed].sort(), server: [...serverFingerprints].sort() }
+      : [...allowed].sort();
+  const digest = createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 12);
   return `${safeTeamDirSegment(teamId)}-${digest}`;
 }
 
 /**
- * Materialize Cairn DB-configured providers (and decrypted API keys) plus the
- * Coordinator turn-lock Pi extension into a private `0700` Pi agent directory
- * (`models.json`, `0600` `auth.json`, and `extensions/cairn-turn-lock.js`).
+ * Materialize Cairn DB-configured providers (and decrypted API keys), active
+ * signed-in Coordinator server-host OAuth accounts (unless `includeServerAccounts`
+ * is `false`), and the Coordinator turn-lock Pi extension into a private `0700`
+ * Pi agent directory (`models.json`, `0600` `auth.json`, and `extensions/cairn-turn-lock.js`).
  */
 export function syncCoordinatorPiAgentDir(args: {
   readonly db: Db;
@@ -126,11 +133,12 @@ export function syncCoordinatorPiAgentDir(args: {
   readonly dataDir?: string;
   readonly teamId: string;
   /**
-   * Provider ids whose API keys may be written, from the host files and the DB
-   * alike. Callers pass the subscription keys plus the providers the run is routed
-   * to, so a pi runtime cannot silently fall over to another pay-per-token key.
+   * Provider ids whose credentials may be written. Callers pass the subscription
+   * keys plus the providers the run is routed to, so a pi runtime cannot silently
+   * fall over to another pay-per-token key.
    */
   readonly allowedProviderIds: ReadonlySet<string>;
+  readonly includeServerAccounts?: boolean;
 }): Record<string, string> {
   const rows = args.db.select().from(provider).where(eq(provider.teamId, args.teamId)).all();
   const providers: Record<string, unknown> = {};
@@ -170,8 +178,26 @@ export function syncCoordinatorPiAgentDir(args: {
     }
   }
 
+  const serverFingerprints: string[] = [];
+  if (args.includeServerAccounts !== false) {
+    for (const srv of activeServerPiProviders(args.db)) {
+      if (!args.allowedProviderIds.has(srv.providerId)) continue;
+      if (auth[srv.providerId] === undefined) {
+        auth[srv.providerId] = srv.authEntry;
+        serverFingerprints.push(`${srv.providerId}:${srv.credentialFingerprint}`);
+      }
+      if (srv.modelsProviderOverride !== undefined && providers[srv.providerId] === undefined) {
+        providers[srv.providerId] = srv.modelsProviderOverride;
+        if (isLoopbackUrl(srv.baseUrl)) hasLoopback = true;
+      }
+    }
+  }
+
   const baseDir = args.dataDir ? join(args.dataDir, 'pi-agent') : join(tmpdir(), 'cairn-pi-agent');
-  const teamDir = join(baseDir, agentDirSegment(args.teamId, args.allowedProviderIds));
+  const teamDir = join(
+    baseDir,
+    agentDirSegment(args.teamId, args.allowedProviderIds, serverFingerprints),
+  );
   mkdirSync(teamDir, { recursive: true, mode: 0o700 });
   chmodSync(teamDir, 0o700);
 

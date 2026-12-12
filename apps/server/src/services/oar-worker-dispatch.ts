@@ -56,6 +56,7 @@ import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-strea
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
 import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
+import { activeServerPiProviders } from './server-host-accounts.js';
 
 type SessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
 type TeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
@@ -177,6 +178,9 @@ export function coordinatorPiProviderIds(
   routedProvider?: string,
 ): Set<string> {
   const allowed = allowedPiProviderIds(db, teamId, routedProvider);
+  for (const srv of activeServerPiProviders(db)) {
+    allowed.add(srv.providerId);
+  }
   if (routedProvider !== undefined) return allowed;
   const routed = db
     .select({ provider: routingRule.provider })
@@ -1059,6 +1063,7 @@ export function buildOarWorkerEvent(
             row.teamId,
             providerIdOfModel(resolved.model),
           ),
+          includeServerAccounts: false,
         })
       : undefined;
   const env =

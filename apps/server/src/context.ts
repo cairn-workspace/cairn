@@ -28,6 +28,7 @@ import type { ProviderCredentialStateMachine } from './services/provider-state-m
 import type { VapidKeys } from './services/push.js';
 import type { ReleaseWatcher } from './services/release-watcher.js';
 import type { RunnerBootstrap } from './services/runner-bootstrap.js';
+import type { ServerAccountsManager } from './services/server-host-accounts.js';
 import type { HostUpdateContext } from './services/server-version.js';
 import type { SkillImportFetch } from './services/skill-import.js';
 
@@ -84,6 +85,7 @@ export interface AppContext {
   dataDir: string;
   oarStreamStore?: OarStreamStore;
   oarCoordinatorSupervisor?: OarCoordinatorSupervisor;
+  serverAccounts?: ServerAccountsManager;
   providerCredentialStateMachine: ProviderCredentialStateMachine;
   /** Test/harness override for the handoff compaction summarizer; production resolves the Coordinator compaction model. */
   oarHandoffSummarize?: OarHandoffSummarize;

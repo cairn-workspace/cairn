@@ -65,6 +65,7 @@ import {
   type WorkPolicyValues,
 } from './routing-migration.js';
 import type { RouteProfile } from './routing-types.js';
+import { activeServerPiProviderFor, activeServerPiProviders } from './server-host-accounts.js';
 import { isKeylessEndpoint } from './source-tiers.js';
 
 export type { RouteProfile } from './routing-types.js';
@@ -108,8 +109,9 @@ function servingProviders(
   teamId: string,
   modelId: string | null,
   storedOnly = false,
+  includeServerAccounts = false,
 ): { providerId: string; runnable: boolean }[] {
-  return db
+  const rows = db
     .select({
       providerId: provider.providerId,
       models: provider.models,
@@ -118,21 +120,38 @@ function servingProviders(
     .from(provider)
     .where(eq(provider.teamId, teamId))
     .orderBy(asc(provider.createdAt), asc(provider.id))
-    .all()
-    .flatMap((row) => {
-      const activeModels = row.models.filter(
-        (m) => m.id !== '' && !isDeprecatedPresetModel(row.providerId, m.id),
-      );
-      const stored =
-        modelId === null ? activeModels.length > 0 : activeModels.some((m) => m.id === modelId);
-      const builtin =
-        !storedOnly && modelId !== null && builtinModelIds(row.providerId).has(modelId);
-      if (!stored && !builtin) return [];
-      const runnable = row.keyed === 1 || keylessEndpoint(row.providerId);
-      return [
-        { providerId: row.providerId, runnable, rank: (stored ? 0 : 2) + (runnable ? 0 : 1) },
-      ];
-    })
+    .all();
+  const seenProviders = new Set(rows.map((r) => r.providerId));
+  const dbServed = rows.flatMap((row) => {
+    const activeModels = row.models.filter(
+      (m) => m.id !== '' && !isDeprecatedPresetModel(row.providerId, m.id),
+    );
+    const stored =
+      modelId === null ? activeModels.length > 0 : activeModels.some((m) => m.id === modelId);
+    const builtin = !storedOnly && modelId !== null && builtinModelIds(row.providerId).has(modelId);
+    if (!stored && !builtin) return [];
+    const runnable =
+      row.keyed === 1 ||
+      keylessEndpoint(row.providerId) ||
+      (includeServerAccounts && activeServerPiProviderFor(db, row.providerId) !== null);
+    return [{ providerId: row.providerId, runnable, rank: (stored ? 0 : 2) + (runnable ? 0 : 1) }];
+  });
+  const serverServed = includeServerAccounts
+    ? activeServerPiProviders(db)
+        .filter((srv) => !seenProviders.has(srv.providerId))
+        .flatMap((srv) => {
+          const activeModels = srv.models.filter(
+            (m) => m.id !== '' && !isDeprecatedPresetModel(srv.providerId, m.id),
+          );
+          const stored =
+            modelId === null ? activeModels.length > 0 : activeModels.some((m) => m.id === modelId);
+          const builtin =
+            !storedOnly && modelId !== null && builtinModelIds(srv.providerId).has(modelId);
+          if (!stored && !builtin) return [];
+          return [{ providerId: srv.providerId, runnable: true, rank: stored ? 0 : 2 }];
+        })
+    : [];
+  return [...dbServed, ...serverServed]
     .sort((a, b) => a.rank - b.rank)
     .map(({ providerId, runnable }) => ({ providerId, runnable }));
 }
@@ -306,8 +325,13 @@ export function defaultCoordinatorChoice(
     .all();
   for (const row of rows) {
     if (stepRuntimeFor(row.providerId) !== 'pi') continue;
-    if (row.keyed !== 1 && !keylessEndpoint(row.providerId)) continue;
-    const model = row.models.find(
+    const hasServerAccount = activeServerPiProviderFor(db, row.providerId) !== null;
+    if (row.keyed !== 1 && !keylessEndpoint(row.providerId) && !hasServerAccount) continue;
+    const candidateModels =
+      row.models.length > 0
+        ? row.models
+        : [...builtinModelIds(row.providerId)].map((id) => ({ id, name: id }));
+    const model = candidateModels.find(
       (m) =>
         m.id !== '' &&
         !isDeprecatedPresetModel(row.providerId, m.id) &&
@@ -315,6 +339,17 @@ export function defaultCoordinatorChoice(
     );
     if (model !== undefined) {
       return { reason: 'provider', provider: row.providerId, modelId: model.id };
+    }
+  }
+  for (const srv of activeServerPiProviders(db)) {
+    const model = srv.models.find(
+      (m) =>
+        m.id !== '' &&
+        !isDeprecatedPresetModel(srv.providerId, m.id) &&
+        eligible(srv.providerId, m.id),
+    );
+    if (model !== undefined) {
+      return { reason: 'provider', provider: srv.providerId, modelId: model.id };
     }
   }
   if (claudeCodeUsable(db, teamId)) {
@@ -574,13 +609,16 @@ export function providerRefusal(
   teamId: string,
   providerId: string,
 ): 'rule-provider-missing' | 'rule-provider-has-no-key' | null {
+  const hasServerAccount = activeServerPiProviderFor(db, providerId) !== null;
   const row = db
     .select({ keyed: sql<number>`${provider.apiKeyCipher} is not null` })
     .from(provider)
     .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
     .get();
-  if (row === undefined) return 'rule-provider-missing';
-  return row.keyed === 1 || keylessEndpoint(providerId) ? null : 'rule-provider-has-no-key';
+  if (row === undefined) return hasServerAccount ? null : 'rule-provider-missing';
+  return row.keyed === 1 || keylessEndpoint(providerId) || hasServerAccount
+    ? null
+    : 'rule-provider-has-no-key';
 }
 
 function withCoordinatorChoice<T extends RoutingRuleRow>(
@@ -612,7 +650,7 @@ export function threadModelChoice(
       .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
       .get()?.modelChoice ?? null;
   if (choice === null || stepRuntimeFor(choice.provider) !== 'pi') return choice;
-  return servingProviders(db, teamId, choice.modelId).some(
+  return servingProviders(db, teamId, choice.modelId, false, true).some(
     (served) => served.providerId === choice.provider && served.runnable,
   )
     ? choice

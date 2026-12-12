@@ -107,6 +107,7 @@ import {
 } from './services/machine-account-login.js';
 import {
   deleteMachineVendorAccount,
+  getMachineAccountsSnapshot,
   moveMachineVendorSessions,
   parseAccountVendor,
   patchMachineVendorAccount,
@@ -760,6 +761,13 @@ export function createResourceRoutes(ctx: AppContext) {
   const keysvc = { db: ctx.db, box: ctx.secretBox };
 
   const sub7 = new Hono()
+    .get('/api/teams/:id/machines/:mid/accounts', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json({
+        accounts: await getMachineAccountsSnapshot(ctx, teamId, c.req.param('mid')),
+      });
+    })
+
     .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
       if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -767,7 +775,12 @@ export function createResourceRoutes(ctx: AppContext) {
       const raw = await jsonBody(c);
       const body = parseWith(startAccountLoginBodySchema, raw ?? {}, 'body');
       const result = startMachineAccountLogin(
-        { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
+        {
+          db: ctx.db,
+          machineHub: ctx.machineHub,
+          hub: ctx.hub,
+          ...(ctx.serverAccounts !== undefined ? { serverAccounts: ctx.serverAccounts } : {}),
+        },
         {
           teamId,
           machineId: c.req.param('mid'),
@@ -784,7 +797,11 @@ export function createResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         getMachineAccountLogin(
-          { db: ctx.db, machineHub: ctx.machineHub },
+          {
+            db: ctx.db,
+            machineHub: ctx.machineHub,
+            ...(ctx.serverAccounts !== undefined ? { serverAccounts: ctx.serverAccounts } : {}),
+          },
           {
             teamId,
             machineId: c.req.param('mid'),
@@ -800,7 +817,11 @@ export function createResourceRoutes(ctx: AppContext) {
       const body = parseWith(submitAccountLoginCodeBodySchema, await jsonBody(c), 'body');
       return c.json(
         submitMachineAccountLoginCode(
-          { db: ctx.db, machineHub: ctx.machineHub },
+          {
+            db: ctx.db,
+            machineHub: ctx.machineHub,
+            ...(ctx.serverAccounts !== undefined ? { serverAccounts: ctx.serverAccounts } : {}),
+          },
           {
             teamId,
             machineId: c.req.param('mid'),
@@ -816,7 +837,12 @@ export function createResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         cancelMachineAccountLogin(
-          { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
+          {
+            db: ctx.db,
+            machineHub: ctx.machineHub,
+            hub: ctx.hub,
+            ...(ctx.serverAccounts !== undefined ? { serverAccounts: ctx.serverAccounts } : {}),
+          },
           {
             teamId,
             machineId: c.req.param('mid'),

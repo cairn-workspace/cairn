@@ -65,6 +65,7 @@ import {
   type ProviderDeps,
   toProviderRecord,
 } from './provider-store.js';
+import { activeServerPiProviders } from './server-host-accounts.js';
 
 export {
   createProvider,
@@ -274,9 +275,10 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
   const devinProviderKeys = allProviders
     .filter((p) => p.providerId === 'devin')
     .map((p) => `provider:${p.id}`);
-  const piSources = allProviders
-    .filter((p) => stepRuntimeFor(p.providerId) === 'pi')
-    .map((p): { key: string; source: ModelSource } => {
+  const piProviders = allProviders.filter((p) => stepRuntimeFor(p.providerId) === 'pi');
+  const configuredPiProviderIds = new Set(piProviders.map((p) => p.providerId));
+  const piSources = [
+    ...piProviders.map((p): { key: string; source: ModelSource } => {
       const stored = p.models.filter(
         (m) => m.id !== '' && !isDeprecatedPresetModel(p.providerId, m.id),
       );
@@ -300,7 +302,34 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
           })),
         },
       };
-    });
+    }),
+    ...activeServerPiProviders(deps.db)
+      .filter((srv) => !configuredPiProviderIds.has(srv.providerId))
+      .map((srv): { key: string; source: ModelSource } => {
+        const cfg = {
+          providerId: srv.providerId,
+          baseUrl: srv.baseUrl,
+          api: srv.api,
+        };
+        return {
+          key: `server-account:${srv.vendor}`,
+          source: {
+            runtime: 'pi' as const,
+            provider: srv.providerId,
+            providerLabel: srv.providerLabel,
+            installed: true,
+            hostname: hostname(),
+            models: srv.models.map((m) => ({
+              id: m.id,
+              name: m.name !== '' ? m.name : m.id,
+              liveness: getModelLiveness(teamId, srv.providerId, m.id),
+              ...asTask(piThinking(cfg, m.id)),
+              ...asInServer(inServerThinking(cfg, m.id)),
+            })),
+          },
+        };
+      }),
+  ];
   const machinesById = new Map(
     deps.db
       .select()
@@ -348,7 +377,18 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
 }
 
 export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {
-  return getModelSources(deps, teamId).sources.filter((source) => source.runnable);
+  const configuredPiProviders = new Set(
+    listProviders(deps, teamId)
+      .filter((p) => stepRuntimeFor(p.providerId) === 'pi')
+      .map((p) => p.providerId),
+  );
+  return getModelSources(deps, teamId).sources.filter(
+    (source) =>
+      source.runnable &&
+      (source.runtime !== 'pi' ||
+        source.provider === undefined ||
+        configuredPiProviders.has(source.provider)),
+  );
 }
 
 export function taskModelCandidates(deps: CatalogDeps, teamId: string) {

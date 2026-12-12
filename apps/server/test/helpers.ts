@@ -48,6 +48,11 @@ import { createPreviewTokenBook } from '../src/services/preview-tokens.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
 import { createProvider } from '../src/services/providers.js';
 import type { VapidKeys } from '../src/services/push.js';
+import {
+  type PiProviderAuthFactory,
+  registerServerAccountsForDb,
+  ServerAccountsManager,
+} from '../src/services/server-host-accounts.js';
 import { rejectingGithubFetch } from './network-guard.js';
 
 warmMemoryDbImage();
@@ -180,6 +185,7 @@ export function bootServer(
     im?: AppContext['im'];
     machineHub?: MachineWakeHub;
     oarHandoffSummarize?: AppContext['oarHandoffSummarize'];
+    piProviderAuthFactory?: PiProviderAuthFactory;
   } = {},
 ) {
   const db = opts.db ?? openMemoryDb();
@@ -224,7 +230,20 @@ export function bootServer(
   const githubConnectionDeviceStates: AppContext['githubConnectionDeviceStates'] = new Map();
   liveCleanups.add(dispose);
   try {
-    const appContext: AppContext = {
+    let appContext!: AppContext;
+    const serverAccounts = new ServerAccountsManager({
+      dataDir,
+      hub,
+      ...(opts.piProviderAuthFactory !== undefined
+        ? { piProviderAuthFactory: opts.piProviderAuthFactory }
+        : {}),
+      onAccountsChanged: () => {
+        void appContext?.oarCoordinatorSupervisor?.disposeAll();
+      },
+    });
+    registerServerAccountsForDb(db, serverAccounts);
+    appContext = {
+      serverAccounts,
       remote: {
         environmentId: '0f9d3a52-6c1e-4b7a-9d3e-5a1c2b4d6e80',
         listenHost: '127.0.0.1',
