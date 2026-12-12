@@ -352,6 +352,8 @@
       status: () => invoke('host_status'),
       addRemote: ({ name, url }) => invoke('host_add_remote', { name, url }),
       removeRemote: (id) => invoke('host_remove_remote', { id }),
+      pairRemote: ({ origin, code, environmentId, name }) =>
+        invoke('host_pair_remote', { origin, code, environmentId: environmentId ?? null, name }),
       saveDeviceToken: (origin, token) => invoke('host_save_device_token', { origin, token }),
       getDeviceToken: (origin) => invoke('host_get_device_token', { origin }),
       clearDeviceToken: (origin) => invoke('host_clear_device_token', { origin }),

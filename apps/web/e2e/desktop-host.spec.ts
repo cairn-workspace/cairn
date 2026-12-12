@@ -53,7 +53,7 @@ async function fakeShell(
   { activeId = 'remote-ian', bootError = null, transition = null, switchAnswers = false }: ShellOptions = {},
 ) {
   await page.addInitScript(
-    ({ link, mini, active, error, progress, answersSwitch }) => {
+    ({ link, mini, active, error, progress, answersSwitch, pairToken }) => {
       const calls: string[] = [];
       window.hostCalls = calls;
       window.shellTransition = progress;
@@ -79,6 +79,10 @@ async function fakeShell(
         host_add_remote: (args) => {
           calls.push(`add ${String(args.url)}`);
           return status;
+        },
+        host_pair_remote: (args) => {
+          calls.push(`pair ${String(args.origin)} ${String(args.code)} ${String(args.name)} ${String(args.environmentId)}`);
+          return pairToken;
         },
         host_remove_remote: () => status,
         host_switch: (args) => {
@@ -123,6 +127,7 @@ async function fakeShell(
       error: bootError,
       progress: transition,
       answersSwitch: switchAnswers,
+      pairToken: NEW_HOST_TOKEN,
     },
   );
   await page.addInitScript({ path: BRIDGE });
@@ -462,20 +467,15 @@ type MoveAnswer = { status: number; body: unknown };
 async function newHostStandIns(page: Page, answers: MoveAnswer[]) {
   const pairs: unknown[] = [];
   const moves: unknown[] = [];
-  const cors = {
-    'access-control-allow-origin': '*',
-    'access-control-allow-headers': '*',
-    'access-control-allow-methods': 'POST, OPTIONS',
-  };
+  // Like the real server: no CORS headers, so the page cannot reach it; only the desktop shell can pair.
   await page.route(`${NEW_HOST}/api/remote/pair`, async (route) => {
     if (route.request().method() === 'OPTIONS') {
-      await route.fulfill({ status: 204, headers: cors });
+      await route.fulfill({ status: 404 });
       return;
     }
     pairs.push(route.request().postDataJSON());
     await route.fulfill({
       status: 201,
-      headers: cors,
       contentType: 'application/json',
       body: JSON.stringify({ token: NEW_HOST_TOKEN, deviceId: 'dev-1', environmentId: 'env-studio' }),
     });
@@ -517,10 +517,9 @@ test('from this computer, a new host by its pairing link gets this computer’s 
   await expect(dialog.getByText(NOTE_CONNECT)).toHaveCount(0);
 
   await page.getByTestId('host-change-confirm').click();
-  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
-  expect(seen.pairs).toEqual([
-    { code: 'one-time-code', name: 'studio-mac', environmentId: 'env-studio' },
-  ]);
+  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`, `add ${NEW_HOST}`]);
+  // The page never calls the new host's pairing itself: the real server answers no CORS preflight.
+  expect(seen.pairs).toEqual([]);
   expect(seen.moves).toEqual([
     { targetOrigin: NEW_HOST, targetAuthToken: NEW_HOST_TOKEN, enrollLocalRunner: true },
   ]);
@@ -547,10 +546,10 @@ test('from this computer to a new host by its pairing link, pairing and the data
   await expect(steps.nth(1)).toHaveAttribute('data-state', 'current');
   await expect(steps.nth(0)).toHaveAttribute('data-state', 'done');
   await expect(dialog.getByTestId('host-change-status')).toHaveText(/^正在更换到 studio-mac · \d+ 秒$/);
-  expect(await hostCalls(page)).toEqual([]);
+  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`]);
 
   release();
-  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
+  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`, `add ${NEW_HOST}`]);
 });
 
 test('a new host that already has data gets nothing: the dialog says so, and the next 更换 only connects', async ({
@@ -568,11 +567,11 @@ test('a new host that already has data gets nothing: the dialog says so, and the
 
   await expect(dialog.getByText('新主机已有数据，本机的项目和对话留在本机，只连接新主机。')).toBeVisible();
   await expect(page.getByTestId('host-change-confirm')).toBeEnabled();
-  expect(await hostCalls(page)).toEqual([]);
+  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`]);
 
   await page.getByTestId('host-change-confirm').click();
-  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
-  expect(seen.pairs).toHaveLength(1);
+  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`, `add ${NEW_HOST}`]);
+  expect(seen.pairs).toEqual([]);
   expect(seen.moves).toHaveLength(1);
 });
 
@@ -590,11 +589,11 @@ test('a move that fails says so and keeps the dialog; the retry reuses the pairi
   await expect(page.getByText('数据未能搬到新主机，请重试。')).toBeVisible();
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId('host-change-confirm')).toBeEnabled();
-  expect(await hostCalls(page)).toEqual([]);
+  expect(await hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`]);
 
   await page.getByTestId('host-change-confirm').click();
-  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
-  expect(seen.pairs).toHaveLength(1);
+  await expect.poll(() => hostCalls(page)).toEqual([`pair ${NEW_HOST} one-time-code studio-mac env-studio`, `add ${NEW_HOST}`]);
+  expect(seen.pairs).toEqual([]);
   expect(seen.moves).toHaveLength(2);
   expect(seen.moves[1]).toEqual(seen.moves[0]);
 });

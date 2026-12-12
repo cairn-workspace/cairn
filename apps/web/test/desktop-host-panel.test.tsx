@@ -172,6 +172,7 @@ describe('DesktopHostPanel', () => {
         addRemote: vi.fn(),
         removeRemote: vi.fn(),
         setResident: vi.fn(),
+        pairRemote: vi.fn(),
       });
       await flushMicrotasks();
       await new Promise<void>((resolve) => setImmediate(resolve));

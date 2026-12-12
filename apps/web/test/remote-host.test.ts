@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopHostBridge, DesktopHostStatus } from '../src/desktop-shell.js';
 import {
   addRemoteHost,
-  pairAndAddRemoteHost,
+  pairRemoteHost,
   parseRemoteHostOrigin,
   remoteHostAddressError,
 } from '../src/resources/remote-host.js';
@@ -75,6 +75,7 @@ describe('addRemoteHost', () => {
       addRemote,
       removeRemote: vi.fn(),
       setResident: vi.fn(),
+      pairRemote: vi.fn(),
     };
 
     await expect(
@@ -103,6 +104,7 @@ describe('addRemoteHost', () => {
       addRemote,
       removeRemote: vi.fn(),
       setResident: vi.fn(),
+      pairRemote: vi.fn(),
     };
 
     await expect(addRemoteHost(bridge, { url: 'not-a-url' })).rejects.toThrow(
@@ -117,63 +119,31 @@ describe('addRemoteHost', () => {
     });
   });
 
-  it('extracts pairing fragment and redeems grant before adding host', async () => {
+  it('extracts the pairing fragment and redeems its code through the desktop shell', async () => {
     const parsed = parseRemoteHostOrigin('https://host.example/app#pair=code123&env=env-9');
     expect(parsed).toEqual({
       origin: 'https://host.example',
       defaultName: 'host',
       pairing: { code: 'code123', environmentId: 'env-9' },
     });
-
-    const remoteStatus: DesktopHostStatus = {
-      activeId: 'local',
-      connections: [
-        { id: 'local', kind: 'local', name: 'This computer', url: null },
-        { id: 'remote-7', kind: 'remote', name: 'host', url: 'https://host.example' },
-      ],
-      residentSupported: false,
-      residentInstalled: false,
-      attachedToResident: false,
-    };
-    const bridge: DesktopHostBridge = {
+    const pairRemote = vi.fn().mockResolvedValue('cairn_dev_abc');
+    const bridge = {
       status: vi.fn(),
-      addRemote: vi.fn().mockResolvedValue(remoteStatus),
+      addRemote: vi.fn(),
       removeRemote: vi.fn(),
       setResident: vi.fn(),
-    };
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ token: 'cairn_dev_abc', deviceId: 'dev-1', environmentId: 'env-9' }),
-          { status: 201 },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            enabled: true,
-            environmentId: 'env-9',
-            routeMode: 'private',
-            signalUrl: '/api/remote/signal',
-            iceServers: [],
-            protocolVersion: 1,
-            minProtocolVersion: 1,
-            hostOnline: false,
-            activePeers: 0,
-          }),
-          { status: 200 },
-        ),
-      ) as typeof fetch;
+      pairRemote,
+    } satisfies DesktopHostBridge;
+    if (parsed?.pairing == null) throw new Error('no pairing');
 
-    try {
-      await expect(
-        pairAndAddRemoteHost(bridge, { url: 'https://host.example/app#pair=code123&env=env-9' }),
-      ).resolves.toBe('remote-7');
-      expect(bridge.addRemote).toHaveBeenCalledWith({ name: 'host', url: 'https://host.example' });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    await expect(pairRemoteHost(bridge, { ...parsed, pairing: parsed.pairing }, 'host')).resolves.toBe(
+      'cairn_dev_abc',
+    );
+    expect(pairRemote).toHaveBeenCalledWith({
+      origin: 'https://host.example',
+      code: 'code123',
+      environmentId: 'env-9',
+      name: 'host',
+    });
   });
 });

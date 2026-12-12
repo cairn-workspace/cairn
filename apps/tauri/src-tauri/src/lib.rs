@@ -74,6 +74,7 @@ pub fn run() {
             host::host_add_remote,
             host::host_remove_remote,
             host::host_save_device_token,
+            host::host_pair_remote,
             host::host_get_device_token,
             host::host_clear_device_token,
             host::host_switch,

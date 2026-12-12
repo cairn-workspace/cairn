@@ -6,6 +6,7 @@ commands.allow = [
   "host_add_remote",
   "host_remove_remote",
   "host_save_device_token",
+  "host_pair_remote",
   "host_get_device_token",
   "host_clear_device_token",
   "host_switch",

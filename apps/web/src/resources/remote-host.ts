@@ -1,25 +1,20 @@
 import {
-  BROWSER_AUTH_HEADER,
   type HostMigrationMoveBody,
   type HostMigrationMoveResult,
   hostMigrationMoveResultSchema,
   isSecureHostOrigin,
-  isWebSocketSignalUrl,
   type ParsedPairFragment,
   parsePairFragment,
 } from '@cairn/shared';
 import { api } from '../api/client.js';
 import type { DesktopHostBridge } from '../desktop-shell.js';
 import type { TFunc } from '../i18n/translate.js';
-import { isLoopbackOrigin } from '../lib/pairing-origin.js';
 
 export interface ParsedRemoteHost {
   origin: string;
   defaultName: string;
   pairing?: ParsedPairFragment | null;
 }
-
-const DIRECT_PAIR_TIMEOUT_MS = 2_000;
 
 const IPV4_HOST = /^\d+(?:\.\d+){3}$/;
 
@@ -70,67 +65,19 @@ export async function addRemoteHost(
   return target?.id ?? null;
 }
 
-// Redeems a pairing link's one-time code with the host and returns the device token the host issues for this app.
-// The code works once, so a caller that needs the token again keeps it.
-export async function pairRemoteHost(
+// Redeems a pairing link's one-time code through the desktop shell, which has no CORS and saves the device token the
+// host issues; returns that token. The code works once, so a caller that needs the token again keeps it.
+export function pairRemoteHost(
+  bridge: DesktopHostBridge,
   parsed: ParsedRemoteHost & { pairing: ParsedPairFragment },
   deviceName: string,
 ): Promise<string> {
-  const pairing = parsed.pairing;
-  const hasWsSignal = isWebSocketSignalUrl(pairing.signal);
-  const samePageOrigin = typeof window !== 'undefined' && window.location?.origin === parsed.origin;
-  const skipDirectHttp = hasWsSignal && isLoopbackOrigin(parsed.origin) && !samePageOrigin;
-
-  let pairRes: Response | null = null;
-  if (!skipDirectHttp) {
-    try {
-      pairRes = await fetch(`${parsed.origin}/api/remote/pair`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          [BROWSER_AUTH_HEADER]: '1',
-        },
-        body: JSON.stringify({
-          code: pairing.code,
-          name: deviceName,
-          environmentId: pairing.environmentId,
-        }),
-        ...(hasWsSignal ? { signal: AbortSignal.timeout(DIRECT_PAIR_TIMEOUT_MS) } : {}),
-      });
-    } catch (error) {
-      if (!hasWsSignal) {
-        throw error;
-      }
-      pairRes = null;
-    }
-  }
-
-  if (pairRes === null) {
-    throw new Error('pairing failed: unreachable');
-  }
-
-  if (!pairRes.ok) {
-    throw new Error(`pairing failed: ${pairRes.status}`);
-  }
-  const { token } = (await pairRes.json()) as { token?: unknown };
-  if (typeof token !== 'string' || token === '') throw new Error('pairing failed: no token');
-  return token;
-}
-
-// Redeems the address's pairing link, if it carries one, then saves the host; returns its id as addRemoteHost does.
-export async function pairAndAddRemoteHost(
-  bridge: DesktopHostBridge,
-  input: {
-    url: string;
-    name?: string;
-  },
-): Promise<string | null> {
-  const parsed = parseRemoteHostOrigin(input.url);
-  if (parsed === null) throw new Error('Invalid remote host URL');
-  const trimmedName = input.name?.trim() ?? '';
-  const deviceName = trimmedName === '' ? parsed.defaultName : trimmedName;
-  if (parsed.pairing) await pairRemoteHost({ ...parsed, pairing: parsed.pairing }, deviceName);
-  return addRemoteHost(bridge, { url: parsed.origin, name: deviceName });
+  return bridge.pairRemote({
+    origin: parsed.origin,
+    code: parsed.pairing.code,
+    environmentId: parsed.pairing.environmentId,
+    name: deviceName,
+  });
 }
 
 // m1: this host moves its data to the new host when that host has none yet, and enrolls this computer's runner there.

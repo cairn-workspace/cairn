@@ -23,7 +23,6 @@ import { hostChangeCopy } from './desktop-host-confirm.js';
 import {
   addRemoteHost,
   moveDataToHost,
-  pairAndAddRemoteHost,
   pairRemoteHost,
   parseRemoteHostOrigin,
   remoteHostAddressError,
@@ -213,7 +212,8 @@ export function HostChangeDialog({
     try {
       if (current.outcome === null) {
         const token =
-          current.token ?? (await pairRemoteHost({ ...parsed, pairing: link }, parsed.defaultName));
+          current.token ??
+          (await pairRemoteHost(bridge, { ...parsed, pairing: link }, parsed.defaultName));
         current = { ...current, token };
         setMoveStep(current);
         setProgress((shown) => shown && { ...shown, ownDone: 1 });
@@ -269,7 +269,7 @@ export function HostChangeDialog({
     );
     try {
       await switchTo(
-        choice === NEW_ADDRESS ? await pairAndAddRemoteHost(bridge, { url: address }) : choice,
+        choice === NEW_ADDRESS ? await addRemoteHost(bridge, { url: address }) : choice,
         pressedAtMs,
       );
       settled();

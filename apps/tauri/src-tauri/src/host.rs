@@ -450,6 +450,56 @@ pub async fn host_save_device_token(
     host_switch::save(&path, &file)
 }
 
+// Pairing from the dialog goes through the shell: the page's origin is this computer's service, which the new host
+// answers with no CORS headers. The device token the host issues is saved here, so the app opens signed in.
+#[tauri::command]
+pub async fn host_pair_remote(
+    app: AppHandle,
+    origin: String,
+    code: String,
+    environment_id: Option<String>,
+    name: String,
+) -> Result<String, String> {
+    let origin = normalize_origin(&origin).map_err(|refusal| HostProblem::Address(refusal).say(&app))?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("the pairing client: {e}"))?;
+    let response = client
+        .post(format!("{origin}/api/remote/pair"))
+        .json(&serde_json::json!({ "code": code, "name": name, "environmentId": environment_id }))
+        .send()
+        .await
+        .map_err(|e| format!("cannot reach {origin}: {e}"))?;
+    let status = response.status();
+    if status.as_u16() == 401 {
+        return Err("The pairing code is invalid or expired.".into());
+    }
+    if !status.is_success() {
+        return Err(format!("pairing failed: {}", status.as_u16()));
+    }
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|e| format!("pairing failed: unreadable answer: {e}"))?;
+    let token = pair_response_token(&body)?;
+    let state = app.state::<host_switch::TransitionState>();
+    let _turn = state.turns.open().await;
+    let (path, mut file) = load_hosts(&app)?;
+    file.hosts.set_device_token(&origin, &token)?;
+    host_switch::save(&path, &file)?;
+    Ok(token)
+}
+
+fn pair_response_token(body: &serde_json::Value) -> Result<String, String> {
+    let raw = body
+        .get("token")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| "pairing failed: no token".to_string())?;
+    validate_device_token(raw)
+}
+
 #[tauri::command]
 pub fn host_get_device_token(app: AppHandle, origin: String) -> Result<Option<String>, String> {
     let (_, file) = load_hosts(&app)?;
@@ -529,6 +579,14 @@ pub fn host_set_resident(app: AppHandle, _enabled: bool) -> Result<DesktopHostSt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pairing_answer_yields_its_device_token_or_says_none() {
+        let ok = serde_json::json!({ "token": "cairn_dev_abc", "deviceId": "d1" });
+        assert_eq!(pair_response_token(&ok).unwrap(), "cairn_dev_abc");
+        assert!(pair_response_token(&serde_json::json!({ "deviceId": "d1" })).is_err());
+        assert!(pair_response_token(&serde_json::json!({ "token": "nope" })).is_err());
+    }
 
     #[test]
     fn a_remote_host_is_https_and_http_stays_on_this_computer() {
