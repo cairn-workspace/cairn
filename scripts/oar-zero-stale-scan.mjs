@@ -70,10 +70,10 @@ const SKIP_DIRS = new Set([
 ]);
 const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
 
+// Note: POST /api/machine/tool/:requestId is active (runner-hosted machine tool service).
 const RETIRED_ENDPOINTS = [
   /\/api\/machine\/tasks\/claim(?![\w-])/g,
   /\/api\/machine\/done\//g,
-  /\/api\/machine\/tool\//g,
   /\/api\/machine\/upload-urls(?![\w-])/g,
   /\/api\/machine\/steer(?![\w-])/g,
   /\/api\/machine\/stop(?![\w-])/g,

@@ -83,6 +83,18 @@ describe('lessons-freeze-gate', () => {
     assert.match(committedRes.stderr, /docs\/lessons\/ is frozen/);
   });
 
+  it('rejects tracked files under retired docs/lessons/ including former legacy filenames', () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, 'README.md', '# Cairn\n');
+    writeRepoFile(repo, 'docs/lessons/README.md', '# Legacy\n');
+    git(repo, ['add', '.']);
+    git(repo, ['commit', '-m', 'chore: init with retired lesson']);
+
+    const res = runCli(['--root', repo, '--min-files', '2']);
+    assert.equal(res.status, 1, res.stdout);
+    assert.match(res.stderr, /docs\/lessons\/README\.md/);
+  });
+
   it('fails scope self-check with exit 2 when tracked repo files < minFiles', () => {
     const repo = createTempRepo();
     writeRepoFile(repo, 'README.md', '# Cairn\n');

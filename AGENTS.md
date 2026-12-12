@@ -7,7 +7,7 @@
 | `apps/server/` | Control plane: API, Coordinator, tasks, persistence, channels | `apps/server/AGENTS.md` |
 | `apps/daemon/` | Runner: execution, machines, workspaces, computer tools | `apps/daemon/AGENTS.md` |
 | `apps/web/` | Shared UI for browser/PWA/desktop | `apps/web/AGENTS.md`, `apps/web/DESIGN.md` |
-| `apps/tauri/` | Tauri 2 desktop shell and native integration only | `apps/tauri/README.md` |
+| `apps/tauri/` | Tauri 2 desktop shell and native integration only | — |
 | `packages/shared/` | Cross-package types and utilities | — |
 | `workers/` | Small edge workers used by the product | — |
 | `integration/` | Cross-process integration tests | — |
