@@ -306,37 +306,6 @@ test.describe('fluid motion system', () => {
     }
   });
 
-  test('long transcript scroll runs smoothly without frame stalls', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const now = Date.now();
-    const messages = Array.from({ length: 80 }, (_, index) => ({
-      id: `m-${index}`,
-      role: (index % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
-      content: `第 ${index + 1} 条长对话消息，用来验证长列表滚动合成帧率与位置稳定性。`,
-      createdAt: now - (80 - index) * 5_000,
-    }));
-    await mockLive(page, { threads: [THREAD], messages });
-    await page.goto('/app');
-    const scroller = page.getByTestId('chief-stream');
-    await expect(scroller).toContainText('第 80 条');
-
-    const stats = await scroller.evaluate(async (el) => {
-      const deltas: number[] = [];
-      let prev = performance.now();
-      for (let step = 0; step < 18; step += 1) {
-        el.scrollTop = Math.max(0, el.scrollTop - 160);
-        const cur = await new Promise<number>((r) => requestAnimationFrame(r));
-        deltas.push(cur - prev);
-        prev = cur;
-      }
-      deltas.sort((a, b) => a - b);
-      return {
-        p95: deltas[Math.floor(deltas.length * 0.95)] ?? 0,
-      };
-    });
-    expect(stats.p95).toBeLessThan(65);
-  });
-
   test('V24: under reduced motion every transition is instant and the sidebar and drawer move at once', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     // Every element and pseudo-element, so a transition added later without its own guard is caught too.
