@@ -59,9 +59,8 @@ export function buildCredentialFreeMcpServers(
   specs: readonly CredentialFreeMcpServerSpec[],
 ): McpServer[] {
   return specs.map((spec) => {
-    const runtimeVisible = spec as unknown as Record<string, unknown>;
     for (const key of FORBIDDEN_CONFIG_KEYS) {
-      if (key in runtimeVisible) {
+      if (Object.hasOwn(spec, key) || key in spec) {
         throw new Error(`credential-free MCP config cannot carry ${key}`);
       }
     }
@@ -391,6 +390,54 @@ function createSessionMcpServer(
     }),
   }));
 
+  const parseQueryResultArgs = (raw: Readonly<Record<string, unknown>>): QueryResultArgs => {
+    const { resultId, jmespath, startLine, endLine, contains, caseSensitive } = raw;
+    if (typeof resultId !== 'string' || resultId.trim() === '') {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        'Invalid arguments for query_result: "resultId" must be a non-empty string',
+      );
+    }
+    if (jmespath !== undefined && typeof jmespath !== 'string') {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        'Invalid arguments for query_result: "jmespath" must be a string',
+      );
+    }
+    if (startLine !== undefined && (typeof startLine !== 'number' || !Number.isFinite(startLine))) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        'Invalid arguments for query_result: "startLine" must be a finite number',
+      );
+    }
+    if (endLine !== undefined && (typeof endLine !== 'number' || !Number.isFinite(endLine))) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        'Invalid arguments for query_result: "endLine" must be a finite number',
+      );
+    }
+    if (contains !== undefined && typeof contains !== 'string') {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        'Invalid arguments for query_result: "contains" must be a string',
+      );
+    }
+    if (caseSensitive !== undefined && typeof caseSensitive !== 'boolean') {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        'Invalid arguments for query_result: "caseSensitive" must be a boolean',
+      );
+    }
+    return {
+      resultId,
+      ...(jmespath !== undefined ? { jmespath } : {}),
+      ...(startLine !== undefined ? { startLine } : {}),
+      ...(endLine !== undefined ? { endLine } : {}),
+      ...(contains !== undefined ? { contains } : {}),
+      ...(caseSensitive !== undefined ? { caseSensitive } : {}),
+    };
+  };
+
   const executeHostTool = async (
     name: string,
     rawArguments: unknown,
@@ -404,8 +451,9 @@ function createSessionMcpServer(
       if (!validated.ok) {
         throw new ProtocolError(ProtocolErrorCode.InvalidParams, validated.message);
       }
+      const queryArgs = parseQueryResultArgs(validated.arguments);
       try {
-        const output = resultGate.query(validated.arguments as unknown as QueryResultArgs);
+        const output = resultGate.query(queryArgs);
         return { content: [{ type: 'text', text: output }] };
       } catch (error) {
         if (error instanceof McpResultGateError) {
