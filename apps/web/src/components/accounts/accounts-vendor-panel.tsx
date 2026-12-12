@@ -112,16 +112,16 @@ export function accountVendorItem(
     if (window !== null && (worst === null || window.usedPercent > worst))
       worst = window.usedPercent;
   }
+  const accounts = rows.reduce((sum, row) => sum + ownAccounts(row.slot), 0);
   const secondary =
     rows.length === 0
       ? runnerCount === 0 && hosts.length === 0
         ? t('暂无执行机')
         : t('尚未在执行机上安装')
       : (attention ??
-        t('{hosts} 台执行机 · {accounts} 个账号', {
-          hosts: rows.length,
-          accounts: rows.reduce((sum, row) => sum + ownAccounts(row.slot), 0),
-        }));
+        (accounts === 0
+          ? t('{hosts} 台执行机 · 系统默认', { hosts: rows.length })
+          : t('{hosts} 台执行机 · {accounts} 个账号', { hosts: rows.length, accounts })));
   return {
     id: `account:${vendor}`,
     name,

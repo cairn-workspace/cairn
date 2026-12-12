@@ -3,7 +3,7 @@ import { cn } from 'cn';
 import { Check, Plus } from 'lucide-react';
 import { Fragment } from 'react';
 import { useNavigate } from 'react-router';
-import type { AccountHost } from '../../api/runner-accounts.js';
+import { type AccountHost, useAccountSwitchSettings } from '../../api/runner-accounts.js';
 import { relativeTime } from '../../board/rel-time.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -82,6 +82,7 @@ function SwitchItem({
 }) {
   const { t } = useI18n();
   const switchAccount = useSwitchAccount();
+  const automatic = useAccountSwitchSettings().automatic === true;
   const clock = useResetClock();
   const now = Date.now();
   const word = accountStateWord(account, t, (ts) => clock(ts, now), now, 'short');
@@ -112,7 +113,7 @@ function SwitchItem({
       <span className="flex flex-none items-center gap-1.5 text-caption text-content-secondary">
         {word !== null ? (
           <span data-testid="account-switch-state">{word}</span>
-        ) : account.paused ? (
+        ) : automatic && account.paused ? (
           <span data-testid="account-switch-state">{t('已暂停')}</span>
         ) : window !== null ? (
           <>

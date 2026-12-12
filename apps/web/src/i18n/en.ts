@@ -3283,6 +3283,7 @@ export const EN: Record<string, string> = {
   '{from} 额度用完，正在自动切换账号': '{from} is out of quota; switching accounts automatically',
   '{from} 额度用完，这个任务的对话无法转到其他账号，{when}':
     "{from} is out of quota and this task's conversation cannot move to another account; {when}",
+  '{hosts} 台执行机 · 系统默认': '{hosts#1 Runner|# Runners} · System default',
   '{hosts} 台执行机 · {accounts} 个账号':
     '{hosts#1 Runner|# Runners} · {accounts#1 account|# accounts}',
   '{host} 上的 {vendor} 登录未完成，请重试。账号没有变化。':

@@ -31,6 +31,7 @@ import {
   type OarWorkerControlCapabilities,
   type OarWorkerTerminalStatus,
   terminalStatusOfRecords,
+  terminalStatusValue,
 } from './stream-controller.js';
 import {
   coalesceStreamDisplayItems,
@@ -76,6 +77,8 @@ export function workerChiefStream(
         case 'approval':
           return [{ kind: 'step', id: item.id, step: item, createdAt }];
         case 'error':
+          // Out of quota is a wait, not a failure: the composer's limit notice says when it goes on and how to switch.
+          if (terminalStatusValue(item.code) === 'rate_limited') return [];
           return [{ kind: 'error', id: item.id, text: item.text, createdAt }];
         default:
           return [];

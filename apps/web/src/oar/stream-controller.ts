@@ -45,7 +45,7 @@ export type OarWorkerTerminalStatus = 'completed' | 'failed' | 'rate_limited';
 
 const TERMINAL_STATUS_KEYS = ['status', 'state', 'outcome', 'phase', 'failure', 'code'] as const;
 
-function terminalStatusValue(value: unknown): OarWorkerTerminalStatus | null {
+export function terminalStatusValue(value: unknown): OarWorkerTerminalStatus | null {
   if (typeof value !== 'string') return null;
   const raw = value.trim().toLowerCase();
   if (raw === 'completed' || raw === 'complete' || raw === 'done') return 'completed';

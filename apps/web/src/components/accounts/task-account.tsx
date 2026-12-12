@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_VENDORS,
   type AccountSwitchRecord,
   type AccountVendor,
   accountSwitchRecordSchema,
@@ -48,7 +49,19 @@ export function useTaskAccount(
     moved?.state === 'switched' && moved.toAccountId !== undefined
       ? moved.toAccountId
       : (session.account?.accountId ?? null);
-  return { hostName, host, vendor: session.account?.vendor ?? null, accountId };
+  return {
+    hostName,
+    host,
+    vendor: session.account?.vendor ?? vendorOfRuntime(session.runtime),
+    accountId,
+  };
+}
+
+/** A CLI runtime runs on the runner account of the same name (s119 lists a vendor's sessions by `runtime`). */
+function vendorOfRuntime(runtime: string): AccountVendor | null {
+  return (ACCOUNT_VENDORS as readonly string[]).includes(runtime)
+    ? (runtime as AccountVendor)
+    : null;
 }
 
 function accountSwitchOf(item: OarStreamDisplayItem): AccountSwitchRecord | null {
@@ -98,7 +111,7 @@ export function accountSwitchNotes(
 
 /** The task runs on a host that reports its accounts, so its limit notice can name the account and offer a switch. */
 export function accountKnown(account: TaskAccount): boolean {
-  return account.host !== null && account.vendor !== null && account.accountId !== null;
+  return account.host !== null && account.vendor !== null;
 }
 
 /** The host, vendor and account line under the head of a task. */
@@ -158,8 +171,10 @@ export function AccountLimitNotice({
   const { t } = useI18n();
   const clock = useResetClock();
   const { host, vendor, accountId } = account;
-  if (vendor === null || accountId === null || host === null) return null;
-  const from = labelIn(host, vendor, accountId, t);
+  if (vendor === null || host === null) return null;
+  const vendorName = VENDOR_MARKS[vendor].name;
+  // Until the session names its account (escalation item 7), the notice names the vendor.
+  const from = accountId === null ? vendorName : labelIn(host, vendor, accountId, t);
   if (record?.state === 'switching')
     return (
       <NoticeLine
@@ -173,13 +188,15 @@ export function AccountLimitNotice({
       />
     );
   if (!rateLimited) return null;
-  const until = host.accounts[vendor]?.accounts.find((row) => row.id === accountId)?.limitedUntil;
+  const until =
+    accountId === null
+      ? undefined
+      : host.accounts[vendor]?.accounts.find((row) => row.id === accountId)?.limitedUntil;
   const now = Date.now();
   const when =
     until === undefined || until <= now
       ? t('额度恢复后继续')
       : t('{time} 恢复后继续', { time: clock(until, now) });
-  const vendorName = VENDOR_MARKS[vendor].name;
   if (record?.state === 'blocked' && record.reason === 'no-account')
     return (
       <NoticeLine

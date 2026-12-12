@@ -291,7 +291,7 @@ export const oarSessionSchema = z.object({
   runtime: harnessRuntimeSchema,
   runtimeSessionId: z.string().min(1).nullable(),
   machineId: recordId.nullable(),
-  /** The runner account the session runs on (s119); absent for runtimes without accounts. */
+  /** The runner account the session runs on, proposed for s125 (escalations/s119-runner-accounts.md item 7). */
   account: oarSessionAccountSchema.nullable().optional(),
   parentChiefThreadId: z.string().min(1).nullable().optional(),
   status: oarSessionStatusSchema,

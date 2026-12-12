@@ -1,0 +1,188 @@
+import { expect, type Page, test } from '@playwright/test';
+import { accountsServer, callsTo, MINI, mountAccounts, OMARCHY } from './runner-accounts-fixture';
+
+// Settings › 模型 › 服务商 › 订阅 (ian 12-12, Orca's model): one entry per vendor; its page groups the vendor's
+// accounts by runner, with state, what is left of each usage window, and the current one. A click makes an account
+// current, renames and removals save at once and come back on failure, and the team's switch settings sit under it.
+
+const PAGE = '/app/settings/routing?item=account%3Aclaude';
+
+const host = (page: Page, id: string) =>
+  page.locator(`[data-testid="account-host"][data-host-id="${id}"]`);
+const row = (page: Page, hostId: string, accountId: string) =>
+  host(page, hostId).locator(`[data-testid="account-row"][data-account-id="${accountId}"]`);
+
+test('each runner lists its accounts with state, usage left in bands, and the current one', async ({ page }) => {
+  const server = accountsServer();
+  await mountAccounts(page, server);
+  await page.goto(PAGE);
+
+  await expect(page.getByText('订阅', { exact: true })).toBeVisible();
+  const lead = page.getByTestId('provider-list-lead');
+  await expect(lead.locator('[data-instance-id="account:codex"]')).toContainText('1 台执行机 · 系统默认');
+  const entry = lead.locator('[data-instance-id="account:claude"]');
+  await expect(entry).toContainText('Claude');
+  await expect(entry).toContainText('额度用完');
+
+  await expect(host(page, OMARCHY.id).getByTestId('account-row')).toHaveCount(7);
+  await expect(row(page, OMARCHY.id, 'personal')).toHaveAttribute('data-active', 'true');
+  await expect(page.locator('[data-testid="account-row"][data-active="true"]')).toHaveCount(2);
+
+  const work = row(page, OMARCHY.id, 'work');
+  const bars = work.getByTestId('account-usage-bar');
+  await expect(bars).toHaveCount(2);
+  await expect(bars.nth(0)).toHaveAttribute('data-tone', 'ok');
+  await expect(bars.nth(1)).toHaveAttribute('data-tone', 'warn');
+  await expect(work).toContainText('剩 55%');
+  await expect(work).toContainText('剩 18%');
+  await expect(work).toContainText('work@example.com');
+
+  const personal = row(page, OMARCHY.id, 'personal');
+  await expect(personal.getByTestId('account-usage-bar').nth(0)).toHaveAttribute('data-tone', 'urgent');
+  await expect(personal.getByTestId('account-usage-bar').nth(1)).toHaveAttribute('data-tone', 'urgent');
+  await expect(personal).toContainText('剩 0%');
+
+  await expect(row(page, OMARCHY.id, 'old')).toHaveAttribute('data-state', 'expired');
+  await expect(row(page, OMARCHY.id, 'old').getByTestId('account-relogin')).toBeVisible();
+  await expect(row(page, OMARCHY.id, 'spare').getByTestId('account-relogin')).toBeVisible();
+  // Paused only matters to automatic switching, which this team has not turned on.
+  await expect(row(page, OMARCHY.id, 'held').getByTestId('account-tag')).toHaveCount(0);
+  await expect(row(page, OMARCHY.id, 'fresh')).toContainText('未检查');
+  const system = row(page, OMARCHY.id, 'system');
+  await expect(system).toContainText('系统默认');
+  await expect(system).toContainText('执行机自己的登录');
+  await expect(system.getByTestId('account-more')).toHaveCount(0);
+
+  await expect(host(page, MINI.id)).toContainText('离线');
+  await expect(host(page, 'm-build')).toHaveCount(0);
+});
+
+test('a click makes an account current at once; a failed switch puts the old one back', async ({ page }) => {
+  const server = accountsServer();
+  await mountAccounts(page, server);
+  await page.goto(PAGE);
+
+  const expired = row(page, OMARCHY.id, 'old').getByTestId('account-pick');
+  await expect(expired).toHaveAttribute('aria-disabled', 'true');
+  await expired.dispatchEvent('click');
+  await expect(row(page, OMARCHY.id, 'personal')).toHaveAttribute('data-active', 'true');
+  expect(callsTo(server, 'PUT', '/claude/active')).toHaveLength(0);
+
+  await row(page, OMARCHY.id, 'work').getByTestId('account-pick').click();
+  await expect(row(page, OMARCHY.id, 'work')).toHaveAttribute('data-active', 'true');
+  await expect(page.getByText('omarchy 的 Claude 已切换到 工作')).toBeVisible();
+  expect(callsTo(server, 'PUT', '/m-omarchy/accounts/claude/active').map((call) => call.body)).toEqual([
+    { accountId: 'work' },
+  ]);
+
+  server.fail.active = 409;
+  await row(page, OMARCHY.id, 'system').getByTestId('account-pick').click();
+  await expect(page.getByText('未能切换到 系统默认，仍用 工作')).toBeVisible();
+  await expect(row(page, OMARCHY.id, 'work')).toHaveAttribute('data-active', 'true');
+});
+
+test('rename saves at once; removing the current account switches to the system default first', async ({ page }) => {
+  const server = accountsServer();
+  await mountAccounts(page, server);
+  await page.goto(PAGE);
+
+  await row(page, OMARCHY.id, 'work').getByTestId('account-more').click();
+  await page.getByTestId('account-rename').click();
+  const input = row(page, OMARCHY.id, 'work').getByTestId('account-rename-input');
+  await input.fill('公司');
+  await input.press('Enter');
+  await expect(row(page, OMARCHY.id, 'work').getByTestId('account-pick')).toHaveText('公司');
+  expect(callsTo(server, 'PATCH', '/claude/work').map((call) => call.body)).toEqual([{ label: '公司' }]);
+
+  await row(page, OMARCHY.id, 'personal').getByTestId('account-more').click();
+  await page.getByTestId('account-remove').click();
+  const confirm = page.getByRole('alertdialog', { name: '移除账号' });
+  await expect(confirm).toContainText('它是当前账号，移除后 omarchy 改用系统默认。');
+  await confirm.getByRole('button', { name: '移除' }).click();
+  await expect(row(page, OMARCHY.id, 'personal')).toHaveCount(0);
+  await expect(row(page, OMARCHY.id, 'system')).toHaveAttribute('data-active', 'true');
+  const order = server.calls
+    .filter((call) => call.path.includes('/m-omarchy/accounts/claude/'))
+    .map((call) => `${call.method} ${call.path.split('/claude/')[1]}`);
+  expect(order.slice(-2)).toEqual(['PUT active', 'DELETE personal']);
+  expect(callsTo(server, 'PUT', '/claude/active').at(-1)?.body).toEqual({ accountId: 'system' });
+});
+
+test('the switch setting saves on the team; automatic switching asks before it turns on', async ({ page }) => {
+  const server = accountsServer({
+    team: { accountSwitchRunningSessions: 'ask', automaticAccountSwitching: false },
+  });
+  await mountAccounts(page, server);
+  await page.goto(PAGE);
+
+  const settings = page.getByTestId('account-switch-settings');
+  await settings.getByTestId('account-switch-running-select').click();
+  await page.getByRole('option', { name: '总是重启' }).click();
+  await expect(settings.getByTestId('account-switch-running-select')).toContainText('总是重启');
+  expect(callsTo(server, 'PATCH', '/api/teams/t1').map((call) => call.body)).toEqual([
+    { accountSwitchRunningSessions: 'restart' },
+  ]);
+
+  await row(page, OMARCHY.id, 'work').getByTestId('account-more').click();
+  await expect(page.getByTestId('account-pause')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  const toggle = settings.getByTestId('account-switch-automatic-toggle');
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  const ask = page.getByRole('alertdialog', { name: '开启自动切换' });
+  await expect(ask).toContainText('开启自动切换？');
+  await ask.getByRole('button', { name: '取消' }).click();
+  await expect(toggle).not.toBeChecked();
+  expect(callsTo(server, 'PATCH', '/api/teams/t1')).toHaveLength(1);
+
+  await toggle.click();
+  await page.getByTestId('account-switch-automatic-confirm').click();
+  await expect(toggle).toBeChecked();
+  await expect(row(page, OMARCHY.id, 'held').getByTestId('account-tag')).toHaveText('已暂停');
+  expect(callsTo(server, 'PATCH', '/api/teams/t1').at(-1)?.body).toEqual({ automaticAccountSwitching: true });
+
+  await row(page, OMARCHY.id, 'work').getByTestId('account-more').click();
+  await expect(page.getByTestId('account-pause')).toHaveText('暂停自动切换');
+  await page.getByTestId('account-pause').click();
+  await expect(row(page, OMARCHY.id, 'work').getByTestId('account-tag')).toHaveText('已暂停');
+  expect(callsTo(server, 'PATCH', '/claude/work').at(-1)?.body).toEqual({ paused: true });
+
+  server.fail.team = 500;
+  await toggle.click();
+  await expect(page.getByText('设置未能保存，已恢复原来的设置。')).toBeVisible();
+  await expect(toggle).toBeChecked();
+});
+
+test('a team record without the automatic setting shows no toggle', async ({ page }) => {
+  await mountAccounts(page, accountsServer());
+  await page.goto(PAGE);
+  await expect(page.getByTestId('account-switch-settings')).toBeVisible();
+  await expect(page.getByTestId('account-switch-automatic-toggle')).toHaveCount(0);
+});
+
+test('with no runner the page says to add one', async ({ page }) => {
+  await mountAccounts(page, accountsServer({ machines: [] }));
+  await page.goto(PAGE);
+  const empty = page.getByTestId('account-vendor-empty');
+  await expect(empty).toContainText('暂无执行机');
+  await expect(empty.getByRole('button', { name: '添加执行机' })).toBeVisible();
+});
+
+test('a vendor no runner has says it is not installed yet', async ({ page }) => {
+  await mountAccounts(page, accountsServer());
+  await page.goto('/app/settings/routing?item=account%3Adevin');
+  await expect(page.getByTestId('account-vendor-empty')).toContainText('尚未在执行机上安装 Devin');
+});
+
+test('at 390 px the accounts page fits the width with every row readable', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mountAccounts(page, accountsServer());
+  await page.goto(PAGE);
+  await expect(row(page, OMARCHY.id, 'work')).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  const box = await row(page, OMARCHY.id, 'work').boundingBox();
+  expect(box?.width ?? 0).toBeLessThanOrEqual(390);
+  await expect(row(page, OMARCHY.id, 'work')).toContainText('剩 55%');
+});
