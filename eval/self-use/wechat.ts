@@ -466,7 +466,10 @@ export async function observeTaskReturn(
   const phaseOf = () =>
     w.stack.s.db.select({ phase: todo.phase }).from(todo).where(eq(todo.id, created.id)).get()
       ?.phase ?? null;
-  await waitFor(() => phaseOf() === 'done', TASK_WALL_MS);
+  await waitFor(() => {
+    const p = phaseOf();
+    return p === 'done' || (p === 'failed' && !hasLiveTurn(w));
+  }, TASK_WALL_MS);
   const reported = () =>
     sentTexts(w)
       .slice(ack.length)

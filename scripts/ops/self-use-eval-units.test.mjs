@@ -61,6 +61,10 @@ test('the weekly unit applies whitelist systemd hardening and wraps ExecStart in
     /^BindReadOnlyPaths=.*%h\/\.cairn\/tools:%h\/cairn-eval\/work\/home\/\.cairn\/tools/m,
   );
   assert.match(service, /^BindReadOnlyPaths=.*-%h\/\.ssh:%h\/cairn-eval\/work\/home\/\.ssh/m);
+  assert.match(
+    service,
+    /^BindReadOnlyPaths=.*-%h\/\.cache\/node\/corepack:%h\/cairn-eval\/work\/home\/\.cache\/node\/corepack/m,
+  );
   assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/srt/m);
   assert.match(service, /^BindReadOnlyPaths=.*%h\/cairn-eval\/srt-settings\.json/m);
   assert.match(service, /^BindPaths=.*%h\/cairn-eval\/work/m);
@@ -344,6 +348,11 @@ function assertInstallerFiles(fixture) {
     existsSync(join(fixture.home, 'cairn-eval', 'work', 'home', '.ssh')),
     true,
     'work/home/.ssh mountpoint must exist for systemd BindReadOnlyPaths',
+  );
+  assert.equal(
+    existsSync(join(fixture.home, 'cairn-eval', 'work', 'home', '.cache', 'node', 'corepack')),
+    true,
+    'work/home/.cache/node/corepack mountpoint must exist for offline Corepack pnpm under ProtectHome=tmpfs',
   );
   assert.equal(
     settings.filesystem.allowWrite.includes(join(fixture.home, 'cairn-eval', 'work')),

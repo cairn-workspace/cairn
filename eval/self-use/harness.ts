@@ -24,6 +24,7 @@ import {
   machine as machineTable,
   session,
 } from '../../apps/server/src/db/schema.js';
+import { applyServerHttpTimeouts } from '../../apps/server/src/lib/http-timeouts.js';
 import { extractText } from '../../apps/server/src/services/chief.js';
 import {
   setCoordinatorInServer,
@@ -778,7 +779,7 @@ export async function openStack(
         convHub: s.convHub,
       },
       storageDir: sub('coordinator'),
-      oarStreamStore: oarStreamStoreOf(s),
+      oarStreamStore: oarStreamStoreOf(s.ctx),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
@@ -833,13 +834,14 @@ export interface CoordinatorReply {
 export async function askCoordinator(
   stack: SelfUseStack,
   content: string,
-  options: { tz?: string } = {},
+  options: { tz?: string; projectId?: string } = {},
 ): Promise<CoordinatorReply> {
   assertBlinded({ request: content });
   const { s } = stack;
   const sent = (await api(s, 'POST', `/api/teams/${stack.teamId}/chief/threads`, {
     content,
     ...(options.tz === undefined ? {} : { tz: options.tz }),
+    ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
   })) as {
     thread: { id: string };
   };
@@ -1028,18 +1030,26 @@ export interface RunnerHttpServer {
 export async function serveRunnerApp(stack: SelfUseStack): Promise<RunnerHttpServer> {
   const { serve } = await import('@hono/node-server');
   const wrappedFetch: typeof stack.s.app.fetch = async (request, env, executionCtx) => {
-    const res = await stack.s.app.fetch(request, env, executionCtx);
     const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
+    let forwardReq = request;
+    if (pathname === '/api/machine/oar/credential') {
+      const reqHeaders = new Headers(request.headers);
+      reqHeaders.delete('accept-encoding');
+      forwardReq = new Request(request, { headers: reqHeaders });
+    }
+    const res = await stack.s.app.fetch(forwardReq, env, executionCtx);
     if (pathname === '/api/machine/oar/credential' && res.status === 200) {
       const text = await res.text();
       const rewritten = rewritePiProvidersToTaskTap(text, stack.tap);
       const headers = new Headers(res.headers);
       headers.delete('content-length');
+      headers.delete('content-encoding');
       return new Response(rewritten, { status: res.status, headers });
     }
     return res;
   };
   const server = serve({ fetch: wrappedFetch, port: 0, hostname: '127.0.0.1' }) as Server;
+  applyServerHttpTimeouts(server);
   await new Promise<void>((done) => server.once('listening', done));
   const address = server.address();
   const stopServer = async () => {

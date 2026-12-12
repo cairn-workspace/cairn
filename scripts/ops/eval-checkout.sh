@@ -45,7 +45,7 @@ fi
 
 if [[ ${1:-} == --install ]]; then
   eval_root="$(dirname "$CHECKOUT")"
-  mkdir -p "$eval_root/work/home/.cairn/tools" "$eval_root/work/home/.ssh"
+  mkdir -p "$eval_root/work/home/.cairn/tools" "$eval_root/work/home/.ssh" "$eval_root/work/home/.cache/node/corepack"
   pnpm --dir "$CHECKOUT" install --frozen-lockfile --ignore-scripts --reporter=silent
 fi
 

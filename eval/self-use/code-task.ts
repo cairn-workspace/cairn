@@ -608,7 +608,7 @@ export async function runCodeTaskTrial(
     const startedAt = Date.now();
     const reply = await withinMs(
       'the code-task Coordinator turn',
-      askCoordinator(stack, c.request),
+      askCoordinator(stack, c.request, { projectId: projectRow.id }),
       WALL_CAP_MS,
     );
 
@@ -633,7 +633,7 @@ export async function runCodeTaskTrial(
 
     const workers = workersOf();
     const primaryWorker = workers.at(-1) ?? null;
-    const store = oarStreamStoreOf(stack.s);
+    const store = oarStreamStoreOf(stack.s.ctx);
     const workerRecords = primaryWorker ? store.readAll(primaryWorker.id) : [];
     const receipt = primaryWorker ? latestGitReceipt(workerRecords) : null;
     const todoRow = stack.s.db.select().from(todo).where(eq(todo.projectId, projectRow.id)).get();
