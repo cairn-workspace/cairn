@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -54,14 +47,7 @@ function createLocalOnlyRepoFixture() {
   writeFileSync(join(intWt, '.gitignore'), 'e2e-env.last\n');
   git(intWt, ['add', 'scripts/e2e-affected.mjs', '.gitignore']);
   git(intWt, ['commit', '-m', 'chore: seed local integration branch']);
-  git(intWt, [
-    'worktree',
-    'add',
-    '-b',
-    'cairn/task-s161',
-    taskWt,
-    'integration/local',
-  ]);
+  git(intWt, ['worktree', 'add', '-b', 'cairn/task-s161', taskWt, 'integration/local']);
 
   return {
     root,
@@ -116,19 +102,14 @@ test('ships a clean cairn/task-* worktree onto local integration/local without a
     assert.equal(git(fixture.intWt, ['rev-parse', 'HEAD']), taskHead);
 
     const gate = JSON.parse(
-      readFileSync(
-        join(fixture.evidence, 'cairn-task-s161', 'gate-e2e.json'),
-        'utf8',
-      ),
+      readFileSync(join(fixture.evidence, 'cairn-task-s161', 'gate-e2e.json'), 'utf8'),
     );
     assert.equal(gate.result, 'pass');
     assert.equal(gate.head_sha, taskHead);
     assert.equal(gate.base_ref, 'integration/local');
     assert.equal(gate.merge_base, baseHead);
 
-    const e2eEnv = JSON.parse(
-      readFileSync(join(fixture.taskWt, 'e2e-env.last'), 'utf8'),
-    );
+    const e2eEnv = JSON.parse(readFileSync(join(fixture.taskWt, 'e2e-env.last'), 'utf8'));
     assert.equal(e2eEnv.baseSha, baseHead);
     assert.match(String(e2eEnv.port), /^[1-9]\d*$/);
   } finally {
@@ -166,12 +147,7 @@ test('rebases automatically onto an advanced local integration/local and reruns 
 
     const res = runShip(fixture);
     assert.equal(res.status, 0, `stdout=${res.stdout}\nstderr=${res.stderr}`);
-    assert.equal(
-      existsSync(
-        join(fixture.evidence, 'cairn-task-s161', 'e2e-attempt-2.log'),
-      ),
-      true,
-    );
+    assert.equal(existsSync(join(fixture.evidence, 'cairn-task-s161', 'e2e-attempt-2.log')), true);
     assert.equal(existsSync(join(fixture.intWt, 'task-a.txt')), true);
     assert.equal(existsSync(join(fixture.intWt, 'mainline-b.txt')), true);
   } finally {
@@ -190,13 +166,7 @@ test('integrate-slice refuses missing or mismatched gate-e2e.json', () => {
 
     const missing = spawnSync(
       process.execPath,
-      [
-        INTEGRATE_SCRIPT,
-        '--slice',
-        'cairn-task-s161',
-        '--branch',
-        'cairn/task-s161',
-      ],
+      [INTEGRATE_SCRIPT, '--slice', 'cairn-task-s161', '--branch', 'cairn/task-s161'],
       {
         cwd: fixture.intWt,
         encoding: 'utf8',
@@ -218,13 +188,7 @@ test('integrate-slice refuses missing or mismatched gate-e2e.json', () => {
     );
     const mismatched = spawnSync(
       process.execPath,
-      [
-        INTEGRATE_SCRIPT,
-        '--slice',
-        'cairn-task-s161',
-        '--branch',
-        'cairn/task-s161',
-      ],
+      [INTEGRATE_SCRIPT, '--slice', 'cairn-task-s161', '--branch', 'cairn/task-s161'],
       {
         cwd: fixture.intWt,
         encoding: 'utf8',

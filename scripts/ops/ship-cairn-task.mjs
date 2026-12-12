@@ -16,18 +16,15 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const INTEGRATE = join(dirname(SCRIPT_PATH), 'integrate-slice.mjs');
-const DEFAULT_HEAVY_WRAPPER =
-  '/home/xmon/cairn-handoff/overnight-2026-12-10/bin/heavy.sh';
+const DEFAULT_HEAVY_WRAPPER = '/home/xmon/cairn-handoff/overnight-2026-12-10/bin/heavy.sh';
 const BASE_BRANCH = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'integration/local';
 const EVIDENCE =
-  process.env.CAIRN_INTEGRATE_EVIDENCE ??
-  '/home/xmon/cairn-handoff/overnight-2026-12-10/evidence';
+  process.env.CAIRN_INTEGRATE_EVIDENCE ?? '/home/xmon/cairn-handoff/overnight-2026-12-10/evidence';
 const INT_WT =
   process.env.CAIRN_INTEGRATE_WORKTREE ??
   '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration';
 const LOCK =
-  process.env.CAIRN_INTEGRATE_LOCK ??
-  '/home/xmon/.local/state/cairn-integration/integrate.lock';
+  process.env.CAIRN_INTEGRATE_LOCK ?? '/home/xmon/.local/state/cairn-integration/integrate.lock';
 const SKIP_INSTALL = process.env.CAIRN_SHIP_SKIP_INSTALL === '1';
 const MAX_ATTEMPTS = 2;
 
@@ -82,8 +79,7 @@ function freePort() {
 
 export function resolveHeavyCommand() {
   const configured = process.env.CAIRN_HEAVY_WRAPPER;
-  const wrapper =
-    configured !== undefined ? configured.trim() : DEFAULT_HEAVY_WRAPPER;
+  const wrapper = configured !== undefined ? configured.trim() : DEFAULT_HEAVY_WRAPPER;
   if (wrapper && existsSync(wrapper)) {
     return { cmd: wrapper, args: ['node', 'scripts/e2e-affected.mjs'] };
   }
@@ -94,28 +90,17 @@ export function resolveBaseRef(cwd, baseBranch = BASE_BRANCH) {
   if (git(['remote', 'get-url', 'origin'], { cwd }).code === 0) {
     git(['fetch', 'origin'], { cwd });
   }
-  if (
-    git(['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`], { cwd })
-      .code === 0
-  ) {
+  if (git(['rev-parse', '--verify', '--quiet', `${baseBranch}^{commit}`], { cwd }).code === 0) {
     return baseBranch;
   }
   const remoteRef = `origin/${baseBranch}`;
-  if (
-    git(['rev-parse', '--verify', '--quiet', `${remoteRef}^{commit}`], { cwd })
-      .code === 0
-  ) {
+  if (git(['rev-parse', '--verify', '--quiet', `${remoteRef}^{commit}`], { cwd }).code === 0) {
     return remoteRef;
   }
   fail(`base branch ${baseBranch} does not exist locally or on origin`);
 }
 
-const SKIP_NM_ENTRIES = new Set([
-  '.pnpm',
-  '.vite',
-  '.vite-temp',
-  '.vitest-cache',
-]);
+const SKIP_NM_ENTRIES = new Set(['.pnpm', '.vite', '.vite-temp', '.vitest-cache']);
 const SKIP_WALK_DIRS = new Set([
   'node_modules',
   '.git',
@@ -129,9 +114,7 @@ const SKIP_WALK_DIRS = new Set([
 
 function copyNodeModuleEntries(sourceNm, targetNm) {
   mkdirSync(targetNm, { recursive: true });
-  const names = readdirSync(sourceNm).filter(
-    (name) => !SKIP_NM_ENTRIES.has(name),
-  );
+  const names = readdirSync(sourceNm).filter((name) => !SKIP_NM_ENTRIES.has(name));
   if (names.length === 0) return;
   const copied = spawnSync(
     'cp',
@@ -142,28 +125,17 @@ function copyNodeModuleEntries(sourceNm, targetNm) {
     },
   );
   if (copied.status !== 0) {
-    throw new Error(
-      `copying node_modules entries failed: ${copied.stderr ?? copied.stdout}`,
-    );
+    throw new Error(`copying node_modules entries failed: ${copied.stderr ?? copied.stdout}`);
   }
 }
 
-function packageDirsWithNodeModules(
-  root,
-  dir = root,
-  rel = '',
-  depth = 0,
-  out = [],
-) {
+function packageDirsWithNodeModules(root, dir = root, rel = '', depth = 0, out = []) {
   if (depth > 3) return out;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || SKIP_WALK_DIRS.has(entry.name)) continue;
     const abs = join(dir, entry.name);
     const nextRel = rel === '' ? entry.name : `${rel}/${entry.name}`;
-    if (
-      existsSync(join(abs, 'package.json')) &&
-      existsSync(join(abs, 'node_modules'))
-    ) {
+    if (existsSync(join(abs, 'package.json')) && existsSync(join(abs, 'node_modules'))) {
       out.push(nextRel);
     }
     packageDirsWithNodeModules(root, abs, nextRel, depth + 1, out);
@@ -182,10 +154,7 @@ function populateNodeModulesFromDonor(donor, target) {
   for (const rel of packageDirsWithNodeModules(donor)) {
     const targetPkg = join(target, rel);
     if (!existsSync(targetPkg)) continue;
-    copyNodeModuleEntries(
-      join(donor, rel, 'node_modules'),
-      join(targetPkg, 'node_modules'),
-    );
+    copyNodeModuleEntries(join(donor, rel, 'node_modules'), join(targetPkg, 'node_modules'));
   }
   return true;
 }
@@ -205,9 +174,7 @@ async function main() {
     fail(`current branch ${branch || '(detached)'} is not a Cairn task branch`);
   }
   const sessionId = branch.slice('cairn/task-'.length);
-  const slice = (
-    process.env.CAIRN_SHIP_SLICE ?? `cairn-task-${sessionId}`
-  ).replaceAll('/', '-');
+  const slice = (process.env.CAIRN_SHIP_SLICE ?? `cairn-task-${sessionId}`).replaceAll('/', '-');
   const evidenceDir = join(EVIDENCE, slice);
   mkdirSync(evidenceDir, { recursive: true });
 
@@ -229,27 +196,17 @@ async function main() {
       try {
         populateNodeModulesFromDonor(donor, cwd);
       } catch (error) {
-        fail(
-          `could not reuse donor node_modules from ${donor}`,
-          String(error?.message ?? error),
-        );
+        fail(`could not reuse donor node_modules from ${donor}`, String(error?.message ?? error));
       }
     }
     if (!existsSync(join(cwd, 'node_modules'))) {
-      const install = run(
-        'pnpm',
-        ['install', '--frozen-lockfile', '--ignore-scripts'],
-        {
-          cwd,
-          timeout: 15 * 60_000,
-          env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' },
-        },
-      );
+      const install = run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], {
+        cwd,
+        timeout: 15 * 60_000,
+        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: '0' },
+      });
       if (install.code !== 0) {
-        fail(
-          'pnpm install --frozen-lockfile --ignore-scripts failed',
-          install.out,
-        );
+        fail('pnpm install --frozen-lockfile --ignore-scripts failed', install.out);
       }
     }
   }
@@ -274,10 +231,7 @@ async function main() {
     });
     writeFileSync(e2eLog, e2e.out);
     if (e2e.code !== 0) {
-      fail(
-        `changed-area e2e failed on attempt ${attempt}; see ${e2eLog}`,
-        e2e.out,
-      );
+      fail(`changed-area e2e failed on attempt ${attempt}; see ${e2eLog}`, e2e.out);
     }
 
     const testedHead = gitOk(['rev-parse', 'HEAD'], { cwd });
@@ -297,15 +251,7 @@ async function main() {
     );
     const integrated = run(
       process.execPath,
-      [
-        INTEGRATE,
-        '--slice',
-        slice,
-        '--branch',
-        branch,
-        '--base',
-        baseRef,
-      ],
+      [INTEGRATE, '--slice', slice, '--branch', branch, '--base', baseRef],
       {
         cwd,
         timeout: 15 * 60_000,

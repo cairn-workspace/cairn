@@ -12,11 +12,9 @@ const INT_WT =
   process.env.CAIRN_INTEGRATE_WORKTREE ??
   '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration';
 const LOCK =
-  process.env.CAIRN_INTEGRATE_LOCK ??
-  '/home/xmon/.local/state/cairn-integration/integrate.lock';
+  process.env.CAIRN_INTEGRATE_LOCK ?? '/home/xmon/.local/state/cairn-integration/integrate.lock';
 const EVIDENCE =
-  process.env.CAIRN_INTEGRATE_EVIDENCE ??
-  '/home/xmon/cairn-handoff/overnight-2026-12-10/evidence';
+  process.env.CAIRN_INTEGRATE_EVIDENCE ?? '/home/xmon/cairn-handoff/overnight-2026-12-10/evidence';
 const DEFAULT_BASE = process.env.CAIRN_SHIP_BASE_BRANCH ?? 'integration/local';
 
 const fail = (msg) => {
@@ -60,9 +58,7 @@ const git = (...args) => {
 };
 
 const e2ePath = join(EVIDENCE, values.slice, 'gate-e2e.json');
-const gatePath = existsSync(e2ePath)
-  ? e2ePath
-  : join(EVIDENCE, values.slice, 'gate-review.json');
+const gatePath = existsSync(e2ePath) ? e2ePath : join(EVIDENCE, values.slice, 'gate-review.json');
 if (!existsSync(gatePath)) {
   fail(
     `missing ${e2ePath}: run e2e on the candidate head and record {result, head_sha, evidence} there`,
@@ -129,9 +125,7 @@ if (
   );
 }
 if (!git('merge-base', '--is-ancestor', baseRef, head.out).ok) {
-  fail(
-    `branch is not based on the current ${baseRef}: rebase, rerun tests, rerun this gate`,
-  );
+  fail(`branch is not based on the current ${baseRef}: rebase, rerun tests, rerun this gate`);
 }
 if (values['dry-run']) {
   console.log(
@@ -154,9 +148,7 @@ const merged = spawnSync(
 if (merged.error?.code === 'ENOENT') {
   const direct = git('merge', '--ff-only', head.out);
   if (!direct.ok) {
-    fail(
-      `ff-only merge failed (integration moved?): ${direct.err || direct.out}`,
-    );
+    fail(`ff-only merge failed (integration moved?): ${direct.err || direct.out}`);
   }
 } else if (merged.status !== 0) {
   fail(
