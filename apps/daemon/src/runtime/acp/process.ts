@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { StringDecoder } from 'node:string_decoder';
 
 /**
  * Zero-dep stdio JSON-RPC 2.0 client for ACP v1 agents (the ETA
@@ -160,8 +161,15 @@ export class AcpProcess {
 
     const stderr = this.child.stderr;
     if (stderr) {
+      const stderrDecoder = new StringDecoder('utf8');
       stderr.on('data', (chunk: Buffer) => {
-        this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-STDERR_TAIL_LIMIT);
+        this.stderrTail = (this.stderrTail + stderrDecoder.write(chunk)).slice(-STDERR_TAIL_LIMIT);
+      });
+      stderr.on('end', () => {
+        const tail = stderrDecoder.end();
+        if (tail !== '') {
+          this.stderrTail = (this.stderrTail + tail).slice(-STDERR_TAIL_LIMIT);
+        }
       });
     }
 

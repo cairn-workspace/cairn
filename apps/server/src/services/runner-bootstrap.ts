@@ -217,6 +217,13 @@ function pinnedKnownHosts(
   return { dir, file };
 }
 
+const MAX_SSH_STREAM_CHARS = 256 * 1024;
+
+function appendCappedTail(prev: string, chunk: string, maxChars: number): string {
+  const combined = prev + chunk;
+  return combined.length > maxChars ? combined.slice(-maxChars) : combined;
+}
+
 export async function spawnRunnerSsh(input: {
   bin: string;
   prefixArgs: readonly string[];
@@ -253,24 +260,42 @@ export async function spawnRunnerSsh(input: {
     return await new Promise((resolve) => {
       let stdout = '';
       let stderr = '';
+      let settled = false;
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
       const child = spawn(input.bin, args, {
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
         signal: input.signal,
       });
-      const timer = setTimeout(() => child.kill(), input.timeoutMs ?? 10 * 60_000);
+      const timeoutMs = input.timeoutMs ?? 10 * 60_000;
+      const killGraceMs = Math.min(5_000, Math.max(100, Math.floor(timeoutMs / 2)));
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGTERM');
+        } catch {}
+        killTimer = setTimeout(() => {
+          try {
+            child.kill('SIGKILL');
+          } catch {}
+        }, killGraceMs);
+        killTimer.unref?.();
+      }, timeoutMs);
+      timer.unref?.();
       const settle = (result: RunnerSshResult) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        if (killTimer !== undefined) clearTimeout(killTimer);
         resolve(result);
       };
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
-        stdout += chunk;
+        stdout = appendCappedTail(stdout, chunk, MAX_SSH_STREAM_CHARS);
         input.onOutput(`${stdout}\n${stderr}`);
       });
       child.stderr.on('data', (chunk: string) => {
-        stderr += chunk;
+        stderr = appendCappedTail(stderr, chunk, MAX_SSH_STREAM_CHARS);
         input.onOutput(`${stdout}\n${stderr}`);
       });
       child.once('error', (error) => settle({ code: null, stdout, stderr: error.message }));
