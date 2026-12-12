@@ -64,11 +64,12 @@ jobs:
           cargo check
           cargo test
 
-      - name: Build Tauri macOS bundle (.dmg)
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
-        with:
-          projectPath: apps/tauri
-          args: --target ${{ (inputs.arch || 'arm64') == 'x64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }} --bundles dmg
+      # The one way a Tauri DMG is made (also by hand on a Mac): it fails when the app inside the DMG does not pass
+      # codesign --verify --deep --strict.
+      - name: Build Tauri macOS bundle (.dmg) and verify its app's signature
+        env:
+          ARCH: ${{ inputs.arch || 'arm64' }}
+        run: apps/tauri/scripts/bundle-mac.sh "$ARCH"
 
       - name: Upload macOS DMG artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
