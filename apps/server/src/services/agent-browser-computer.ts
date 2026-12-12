@@ -78,6 +78,26 @@ export function canStreamAgentBrowser(db: Pick<Db, 'select'>, machineId: string)
   );
 }
 
+export function clearAgentBrowserActivity(
+  db: Pick<Db, 'select'>,
+  scopeKey: string,
+  hub?: Pick<TeamStreamHub, 'publish'>,
+): void {
+  const store = browserActivityByDb.get(db);
+  if (store === undefined) return;
+  const entry = store.get(scopeKey);
+  if (entry === undefined) return;
+  if (entry.timer !== null) {
+    clearTimeout(entry.timer);
+    entry.timer = null;
+  }
+  const wasInUse = isEntryInUse(entry, nowMs());
+  store.delete(scopeKey);
+  if (wasInUse) {
+    publishComputerState(hub, entry.teamId);
+  }
+}
+
 export function readAgentBrowserActivity(
   db: Pick<Db, 'select'>,
   scopeKey: string,
@@ -116,9 +136,10 @@ export function beginAgentBrowserActivity(input: {
   }
   const sameMachine = prev !== undefined && prev.machineId === input.machineId;
   const wasInUse = sameMachine && isEntryInUse(prev, now);
+  const prevWasInUse = prev !== undefined && isEntryInUse(prev, now);
   const prevTeamId = prev?.teamId;
   const entry: BrowserActivityEntry =
-    prev !== undefined && sameMachine
+    prev !== undefined && sameMachine && wasInUse
       ? prev
       : {
           machineId: input.machineId,
@@ -136,14 +157,14 @@ export function beginAgentBrowserActivity(input: {
   entry.activeCalls += 1;
   entry.idleUntil = now + idleMs;
   entry.title = input.title ?? entry.title;
-  entry.todoId = input.todoId ?? null;
-  entry.threadId = input.threadId ?? null;
+  entry.todoId = input.todoId ?? entry.todoId;
+  entry.threadId = input.threadId ?? entry.threadId;
   entry.at = now;
   store.set(input.scopeKey, entry);
 
   if (!wasInUse) {
     publishComputerState(input.hub, input.teamId);
-    if (prevTeamId !== undefined && prevTeamId !== input.teamId) {
+    if (prevWasInUse && prevTeamId !== undefined && prevTeamId !== input.teamId) {
       publishComputerState(input.hub, prevTeamId);
     }
   }
@@ -187,6 +208,7 @@ export function pinAgentBrowserComputer(
   teamId: string,
   chiefId: string,
   machineId: string,
+  hub?: Pick<TeamStreamHub, 'publish'>,
 ): void {
   const now = nowMs();
   const existing = agentBrowserComputer(db, chiefId);
@@ -222,4 +244,5 @@ export function pinAgentBrowserComputer(
     })
     .where(eq(computer.id, existing.id))
     .run();
+  clearAgentBrowserActivity(db, agentBrowserScopeKey(chiefId), hub);
 }
