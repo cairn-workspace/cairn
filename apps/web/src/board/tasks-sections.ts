@@ -5,8 +5,7 @@ import {
   type OrchestratedThread,
 } from '../chief/orchestration-inflight.js';
 import type { GlyphKind } from '../components/status-glyph.js';
-import type { ChiefStreamItem, TodoRecord } from '../fixtures/records.js';
-import { pendingQuestions } from './needs-you.js';
+import type { ChiefContent, TodoRecord } from '../fixtures/records.js';
 import { isWaitingToRetry, quotaResumePhrase, todoRetryPhrase } from './retry-copy.js';
 import { threadCopy } from './thread-copy.js';
 
@@ -403,22 +402,31 @@ export function tasksFromQuery(query: TasksQuery | undefined): TasksView {
   return view;
 }
 
+// A fixture conversation times its items in `streamAt`, parallel to `stream`, unless an item carries its own time; a
+// question's row shows that time as its age, as a live question's does (C10).
 export function tasksFromFixture(
   todos: readonly TodoRecord[],
-  stream: readonly ChiefStreamItem[],
+  chief: Pick<ChiefContent, 'stream' | 'streamAt'> | undefined,
 ): TasksView {
+  const streamAt = chief?.streamAt ?? [];
   return {
     entries: todos.flatMap((todo) =>
       todo.section == null ? [] : [{ todo, section: todo.section }],
     ),
-    questions: pendingQuestions(stream).map((question) => ({
-      requestId: question.requestId,
-      threadId: null,
-      header: question.questions[0]?.header ?? '',
-      text: question.questions[0]?.question ?? '',
-      createdAt: 0,
-      projectId: null,
-    })),
+    questions: (chief?.stream ?? []).flatMap((item, index) =>
+      item.kind === 'question' && item.status === 'pending'
+        ? [
+            {
+              requestId: item.requestId,
+              threadId: null,
+              header: item.questions[0]?.header ?? '',
+              text: item.questions[0]?.question ?? '',
+              createdAt: item.createdAt ?? streamAt[index] ?? 0,
+              projectId: null,
+            },
+          ]
+        : [],
+    ),
   };
 }
 

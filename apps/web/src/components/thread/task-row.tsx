@@ -129,6 +129,7 @@ export function TaskRow({
             </span>
             {dated && (
               <span
+                data-slot="task-row-date"
                 className={cn(
                   'flex-none text-caption text-content-secondary tabular-nums',
                   menu != null &&

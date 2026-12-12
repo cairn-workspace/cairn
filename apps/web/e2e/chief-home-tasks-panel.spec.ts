@@ -181,6 +181,48 @@ test('the Up next and Done folds list their own entries, and Schedules list unde
   await expect(schedulesPanel(page)).not.toContainText('管理定时');
 });
 
+// C10 (apps/web/design/surfaces/tasks.md): a row that stands for work shows its state and its age. In every section,
+// folds open, each row shows its square mark (state) and, on the title's line, how long it has been in that state: a
+// compact age (20m, 3h, 2d) or, once done, the day it finished.
+test('C10: every task row shows its state and its age, at 1440 and at 390', async ({ page }) => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`${HOME}&pane=tasks`);
+    await openFold(page, 'next');
+    await openFold(page, 'done');
+    await expect(panel(page).locator('[data-section="resolved"] [data-slot="task-row"]')).not.toHaveCount(0);
+    const frames = panel(page).locator('[data-slot="task-row-frame"]');
+    await expect(frames).toHaveCount(9);
+    for (const frame of await frames.all()) {
+      const title = (await frame.locator('[data-slot="task-row-title"]').innerText()).trim();
+      const mark = frame.locator('[data-mark]');
+      await expect(mark, `${title} at ${viewport.width}: state`).toHaveCount(1);
+      await expect(mark, `${title} at ${viewport.width}: state`).toBeVisible();
+      expect(['waiting', 'running', 'failed', 'done', 'idle'], `${title}: state`).toContain(
+        await mark.getAttribute('data-mark'),
+      );
+      const age = frame.locator('[data-slot="task-row-stamp"], [data-slot="task-row-date"]');
+      await expect(age, `${title} at ${viewport.width}: age`).toHaveCount(1);
+      await expect(age, `${title} at ${viewport.width}: age`).toBeVisible();
+      await expect(age, `${title} at ${viewport.width}: age`).toHaveText(/^(\d+[mhdwy]|\d+月\d+日)$/);
+      // The age sits on the title's line, inside the row.
+      const [row, ageBox, titleBox] = await Promise.all([
+        frame.boundingBox(),
+        age.boundingBox(),
+        frame.locator('[data-slot="task-row-title"]').boundingBox(),
+      ]);
+      expect(ageBox && row && titleBox).toBeTruthy();
+      if (ageBox && row && titleBox) {
+        expect(ageBox.x + ageBox.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+        expect(Math.abs(ageBox.y + ageBox.height / 2 - (titleBox.y + titleBox.height / 2))).toBeLessThanOrEqual(2);
+      }
+    }
+  }
+});
+
 test('a schedule row opens its editor as an M dialog titled with the task', async ({ page }) => {
   await openSchedules(page);
   const row = schedulesPanel(page).locator('[data-slot="schedule-row"]').first();

@@ -26,7 +26,7 @@ export function useTasksView(fixture: FixtureSet): TasksView {
   return useMemo(() => {
     const tasks = live
       ? promoteStartingTasks(tasksFromQuery(tasksQ.data), threadsQ.data)
-      : tasksFromFixture(withoutClosed(fixture.todos), fixture.chief?.stream ?? []);
+      : tasksFromFixture(withoutClosed(fixture.todos), fixture.chief);
     return {
       entries: tasks.entries.filter(({ todo }) => !archived.has(todo.projectId)),
       questions: tasks.questions.filter(
