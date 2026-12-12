@@ -402,11 +402,11 @@ test('tasks.clearPicks: Escape clears the picked tasks', async ({ page }) => {
 });
 
 test('sidebar.cancelDrag: Escape drops a lifted project back where it was', async ({ page }) => {
-  await openHome(page);
+  await openHome(page, '/app?scenario=sidebar-project-icons');
   const projects = sidebar(page).locator('[data-sidebar-project-id]');
+  await expect(projects).toHaveCount(4);
   const order = () => projects.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-sidebar-project-id')));
   const before = await order();
-  expect(before.length).toBeGreaterThan(1);
   const first = await projects.nth(0).locator('[data-slot="sidebar-project-row"]').boundingBox();
   const second = await projects.nth(1).boundingBox();
   if (first === null || second === null) throw new Error('no project rows');
