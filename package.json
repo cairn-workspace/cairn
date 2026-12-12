@@ -27,6 +27,7 @@
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@playwright/test": "catalog:",
+    "@swc/core": "^1.16.30",
     "concurrently": "^10.0.7",
     "dependency-cruiser": "18.7.2",
     "knip": "^6.53.0",

@@ -12,6 +12,7 @@ hoistPattern:
 
 allowBuilds:
   '@google/genai': false
+  '@swc/core': false
   better-sqlite3: false
   esbuild: true
   protobufjs: false

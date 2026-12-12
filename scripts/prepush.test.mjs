@@ -20,6 +20,7 @@ test('the plan contains only real engineering checks', () => {
     'pnpm lint',
     'pnpm typecheck',
     'pnpm build',
+    'node scripts/import-cycle-gate.mjs',
     'pnpm test:changed',
     'pnpm --filter @xiechimon/cairn db:check',
   ]) {

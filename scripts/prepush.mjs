@@ -34,6 +34,7 @@ export function prepushPlan(paths, mode = 'local') {
   steps.push(
     ['pnpm', 'typecheck'],
     ['pnpm', 'build'],
+    ['node', 'scripts/import-cycle-gate.mjs'],
     ['pnpm', 'test:changed'],
     ['pnpm', '--filter', '@xiechimon/cairn', 'db:check'],
     [

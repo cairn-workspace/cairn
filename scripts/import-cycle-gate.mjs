@@ -1,0 +1,367 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const MIN_MODULES = 3000;
+
+const DEFAULT_TARGETS = ['apps', 'packages', 'scripts', 'ops'];
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+
+function toPosixPath(filePath) {
+  return String(filePath).replaceAll('\\', '/');
+}
+
+function parseMinInt(raw, fallback) {
+  if (raw === undefined || raw === null || raw === '') {
+    return fallback;
+  }
+  const parsed = Number.parseInt(String(raw), 10);
+  if (Number.isNaN(parsed) || parsed < 0) {
+    throw new Error(`Invalid minimum module count: ${raw}`);
+  }
+  return parsed;
+}
+
+function isCircularViolation(violation) {
+  return Array.isArray(violation?.cycle) && violation.cycle.length > 0;
+}
+
+function cycleNodeName(node) {
+  return toPosixPath(typeof node === 'string' ? node : (node?.name ?? ''));
+}
+
+export function violationKeys(violations = []) {
+  const keys = [];
+  for (const v of violations) {
+    if (!v || v.rule?.severity === 'ignore') {
+      continue;
+    }
+    const from = toPosixPath(v.from ?? '');
+    if (isCircularViolation(v)) {
+      const cycleChain = v.cycle.map(cycleNodeName).join(' → ');
+      keys.push(`${from} → ${cycleChain}`);
+    } else {
+      const ruleName = v.rule?.name ?? 'rule';
+      const to = toPosixPath(v.to ?? '');
+      keys.push(`[${ruleName}] ${from} → ${to}`);
+    }
+  }
+  return [...new Set(keys)].sort();
+}
+
+export function partitionViolations(violations = []) {
+  const circular = [];
+  const nonCircularErrors = [];
+  for (const v of violations) {
+    if (!v || v.rule?.severity === 'ignore') {
+      continue;
+    }
+    if (isCircularViolation(v)) {
+      circular.push(v);
+    } else if ((v.rule?.severity ?? 'error') === 'error') {
+      nonCircularErrors.push(v);
+    }
+  }
+  return {
+    circularKeys: violationKeys(circular),
+    nonCircularErrors: violationKeys(nonCircularErrors),
+  };
+}
+
+export function diffViolations(current = [], baseline = []) {
+  const baselineList = Array.isArray(baseline) ? baseline : (baseline?.violations ?? []);
+  const currentList = [...new Set(current)].sort();
+  const normalizedBaseline = [...new Set(baselineList)].sort();
+
+  const currentSet = new Set(currentList);
+  const baselineSet = new Set(normalizedBaseline);
+
+  return {
+    added: currentList.filter((key) => !baselineSet.has(key)),
+    removed: normalizedBaseline.filter((key) => !currentSet.has(key)),
+  };
+}
+
+export function checkModuleScope(totalCruised, minModules = MIN_MODULES) {
+  if (totalCruised < minModules) {
+    return {
+      ok: false,
+      code: 2,
+      totalCruised,
+      minModules,
+      message: `[import-cycle-gate] dependency-cruiser only saw ${totalCruised} modules (expected >= ${minModules}); refusing to report a clean result`,
+    };
+  }
+  return {
+    ok: true,
+    code: 0,
+    totalCruised,
+    minModules,
+    message: `[import-cycle-gate] cruised ${totalCruised} modules (min ${minModules})`,
+  };
+}
+
+export function resolveTargets(rootDir, explicitTargets) {
+  if (Array.isArray(explicitTargets) && explicitTargets.length > 0) {
+    return explicitTargets;
+  }
+  const existing = DEFAULT_TARGETS.filter((dir) => existsSync(path.join(rootDir, dir)));
+  return existing.length > 0 ? existing : ['.'];
+}
+
+function resolveDefaultConfig(rootDir) {
+  const rootConfig = path.join(rootDir, '.dependency-cruiser.cjs');
+  if (existsSync(rootConfig)) {
+    return rootConfig;
+  }
+  return path.join(REPO_ROOT, '.dependency-cruiser.cjs');
+}
+
+function findLocalDepcruiseBin() {
+  const binName = process.platform === 'win32' ? 'dependency-cruiser.cmd' : 'dependency-cruiser';
+  let cursor = REPO_ROOT;
+  while (true) {
+    const candidate = path.join(cursor, 'node_modules', '.bin', binName);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) {
+      return null;
+    }
+    cursor = parent;
+  }
+}
+
+export function cruise({ root = REPO_ROOT, configPath, targets } = {}) {
+  const resolvedRoot = path.resolve(root);
+  const resolvedConfig = configPath ? path.resolve(configPath) : resolveDefaultConfig(resolvedRoot);
+  const resolvedTargets = resolveTargets(resolvedRoot, targets);
+  const localBin = findLocalDepcruiseBin();
+  const binDir = path.join(REPO_ROOT, 'node_modules', '.bin');
+
+  const result = localBin
+    ? spawnSync(
+        localBin,
+        ['--config', resolvedConfig, '--output-type', 'json', ...resolvedTargets],
+        {
+          cwd: resolvedRoot,
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+          env: {
+            ...process.env,
+            NODE_PATH: [path.join(REPO_ROOT, 'node_modules'), process.env.NODE_PATH ?? '']
+              .filter(Boolean)
+              .join(path.delimiter),
+          },
+        },
+      )
+    : spawnSync(
+        'pnpm',
+        [
+          'exec',
+          'dependency-cruiser',
+          '--config',
+          resolvedConfig,
+          '--output-type',
+          'json',
+          ...resolvedTargets,
+        ],
+        {
+          cwd: resolvedRoot,
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+          env: {
+            ...process.env,
+            PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
+          },
+        },
+      );
+
+  if (result.error) {
+    throw result.error;
+  }
+
+  const trimmedStdout = (result.stdout ?? '').trim();
+  if (trimmedStdout.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmedStdout);
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.modules)) {
+        return parsed;
+      }
+    } catch {
+      // Fall through to error below.
+    }
+  }
+
+  throw new Error(
+    `[import-cycle-gate] dependency-cruiser failed (exit ${result.status ?? 'unknown'}): ${(result.stderr || result.stdout || '').trim()}`,
+  );
+}
+
+function parseCliArgs(argv) {
+  const opts = {
+    root: REPO_ROOT,
+    baseline: undefined,
+    configPath: undefined,
+    targets: undefined,
+    minModules: undefined,
+    updateBaseline: false,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    const readNext = () => {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error(`Missing value for ${arg}`);
+      }
+      i += 1;
+      return next;
+    };
+
+    if (arg === '--update-baseline') {
+      opts.updateBaseline = true;
+    } else if (arg === '--root') {
+      opts.root = path.resolve(readNext());
+    } else if (arg.startsWith('--root=')) {
+      opts.root = path.resolve(arg.slice('--root='.length));
+    } else if (arg === '--baseline') {
+      opts.baseline = path.resolve(readNext());
+    } else if (arg.startsWith('--baseline=')) {
+      opts.baseline = path.resolve(arg.slice('--baseline='.length));
+    } else if (arg === '--config') {
+      opts.configPath = path.resolve(readNext());
+    } else if (arg.startsWith('--config=')) {
+      opts.configPath = path.resolve(arg.slice('--config='.length));
+    } else if (arg === '--targets') {
+      opts.targets = readNext()
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+    } else if (arg.startsWith('--targets=')) {
+      opts.targets = arg
+        .slice('--targets='.length)
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+    } else if (arg === '--min-modules') {
+      opts.minModules = readNext();
+    } else if (arg.startsWith('--min-modules=')) {
+      opts.minModules = arg.slice('--min-modules='.length);
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+
+  const baselinePath =
+    opts.baseline ?? path.join(REPO_ROOT, 'scripts', 'import-cycle-baseline.json');
+  const minModules = parseMinInt(
+    opts.minModules ?? process.env.IMPORT_CYCLE_MIN_MODULES,
+    MIN_MODULES,
+  );
+
+  return {
+    root: opts.root,
+    baselinePath,
+    configPath: opts.configPath,
+    targets: opts.targets,
+    minModules,
+    updateBaseline: opts.updateBaseline,
+  };
+}
+
+function readBaseline(baselinePath) {
+  if (!existsSync(baselinePath)) {
+    return [];
+  }
+  const parsed = JSON.parse(readFileSync(baselinePath, 'utf8'));
+  return Array.isArray(parsed?.violations) ? parsed.violations : [];
+}
+
+function main() {
+  const cli = parseCliArgs(process.argv.slice(2));
+  const report = cruise({
+    root: cli.root,
+    configPath: cli.configPath,
+    targets: cli.targets,
+  });
+
+  const cruised = report.summary?.totalCruised ?? 0;
+  const scope = checkModuleScope(cruised, cli.minModules);
+  if (!scope.ok) {
+    console.error(scope.message);
+    process.exit(scope.code);
+  }
+  console.log(scope.message);
+
+  const { circularKeys: current, nonCircularErrors } = partitionViolations(
+    report.summary?.violations ?? [],
+  );
+
+  if (nonCircularErrors.length > 0) {
+    console.error(
+      `[import-cycle-gate] ${nonCircularErrors.length} forbidden import violation(s) detected:`,
+    );
+    for (const errKey of nonCircularErrors) {
+      console.error(`  + ${errKey}`);
+    }
+    if (cli.updateBaseline) {
+      console.error(
+        '[import-cycle-gate] non-circular error rules cannot be suppressed via import-cycle-baseline.json',
+      );
+      process.exit(1);
+    }
+  }
+
+  if (cli.updateBaseline) {
+    mkdirSync(path.dirname(cli.baselinePath), { recursive: true });
+    writeFileSync(
+      cli.baselinePath,
+      `${JSON.stringify({ violations: current }, null, 2)}\n`,
+      'utf8',
+    );
+    console.log(
+      `[import-cycle-gate] wrote ${current.length} circular violation(s) to ${cli.baselinePath}`,
+    );
+    process.exit(0);
+  }
+
+  const baseline = readBaseline(cli.baselinePath);
+  const { added, removed } = diffViolations(current, baseline);
+
+  if (added.length > 0) {
+    console.error(`[import-cycle-gate] ${added.length} new import cycle(s) introduced:`);
+    for (const cycleKey of added) {
+      console.error(`  + ${cycleKey}`);
+    }
+  }
+
+  if (added.length > 0 || nonCircularErrors.length > 0) {
+    process.exit(1);
+  }
+
+  const removedNote =
+    removed.length > 0
+      ? ` (${removed.length} baseline cycle(s) resolved; consider --update-baseline)`
+      : '';
+  console.log(`[import-cycle-gate] ok: no new import cycles${removedNote}`);
+}
+
+function isExecutedDirectly(metaUrl) {
+  const entry = process.argv[1];
+  if (!entry) {
+    return false;
+  }
+  const resolvedEntry = path.resolve(entry);
+  if (!existsSync(resolvedEntry)) {
+    return false;
+  }
+  return realpathSync(resolvedEntry) === realpathSync(fileURLToPath(metaUrl));
+}
+
+if (isExecutedDirectly(import.meta.url)) {
+  main();
+}
