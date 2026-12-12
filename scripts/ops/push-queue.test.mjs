@@ -210,10 +210,13 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
     git(work, ['commit', '--allow-empty', '-m', 'init']);
     git(work, ['push', '-u', 'origin', 'main']);
     mkdirSync(join(work, 'scripts/ops'), { recursive: true });
+    mkdirSync(join(work, 'scripts/lib'), { recursive: true });
     for (const file of [
       'ops/preflight-fast-gate.mjs',
       'ops/revert-guard.mjs',
       'ops/secret-scan.mjs',
+      'lib/gate-scope.mjs',
+      'allowlist-commit-gate.mjs',
       'public-content-gate.mjs',
       'public-content-allowlist.json',
       'test-admission.mjs',
@@ -241,6 +244,9 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
         'jobs:\n  c:\n    steps:\n      - run: node scripts/stub-gate.mjs\n',
       ],
       ['scripts/stub-gate.mjs', ''],
+      ['scripts/lessons-freeze-gate.mjs', ''],
+      ['scripts/import-cycle-gate.mjs', ''],
+      ['scripts/type-escape-ratchet.mjs', ''],
     ]) {
       mkdirSync(dirname(join(work, file)), { recursive: true });
       writeFileSync(join(work, file), text);

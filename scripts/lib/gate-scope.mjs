@@ -23,13 +23,14 @@ export function resolveRepoGateMin({
     if (
       existsSync(targetDir) &&
       existsSync(repoRoot) &&
+      existsSync(resolve(targetDir, 'pnpm-workspace.yaml')) &&
       realpathSync(resolve(targetDir)) === realpathSync(resolve(repoRoot))
     ) {
       return repoMin;
     }
   } catch {
-    // Fall back to repoMin if realpath resolution fails unexpectedly.
-    return repoMin;
+    // Fall back to repoMin only if targetDir looks like the monorepo root.
+    return existsSync(resolve(targetDir, 'pnpm-workspace.yaml')) ? repoMin : fixtureMin;
   }
   return fixtureMin;
 }
