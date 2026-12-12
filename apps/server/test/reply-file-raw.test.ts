@@ -274,4 +274,61 @@ describe('s120: GET /api/conversations/:id/messages/:messageId/file/raw', () => 
     expect(offlineRes.status).toBe(503);
     expect(await offlineRes.json()).toEqual({ status: 'offline' });
   });
+
+  test('s147: authorizes workspace paths written as Markdown images (![alt](shots/home.png)) while rejecting traversal and external URLs', async () => {
+    const { s, enrolled, connectionId, setHandler } = await setupWithConnectedRunner();
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+
+    s.db
+      .insert(chiefMessageTable)
+      .values({
+        id: 'msg-md-img-1',
+        threadId: 'chief-thread-1',
+        role: 'assistant',
+        content:
+          'Home screenshot: ![home](shots/home.png) and external ![ext](https://example.com/a.png) and bad ![bad](../secret.png)',
+        fileSource: {
+          stepId: 'step-md-img-1',
+          machineId: enrolled.machineId,
+          generation: 1,
+          workspace: 'ws-md-img-1',
+        },
+        createdAt: 20,
+      })
+      .run();
+
+    setHandler((ev) => {
+      if (ev.type !== 'workspace.file.raw') return;
+      void s.app.request(`/api/machine/workspace-file-raw/${encodeURIComponent(ev.requestId)}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${enrolled.token}`,
+          'content-type': 'application/octet-stream',
+          'x-cairn-connection-id': connectionId,
+          'x-cairn-total-size': String(pngBytes.length),
+          'x-cairn-range-start': '0',
+          'x-cairn-range-end': String(pngBytes.length - 1),
+          'x-cairn-partial': '0',
+        },
+        body: pngBytes,
+      });
+    });
+
+    const okRes = await s.app.request(
+      '/api/conversations/chief-thread-1/messages/msg-md-img-1/file/raw?path=shots/home.png',
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await okRes.arrayBuffer()).equals(pngBytes)).toBe(true);
+
+    const traversalRes = await s.app.request(
+      '/api/conversations/chief-thread-1/messages/msg-md-img-1/file/raw?path=../secret.png',
+    );
+    expect(traversalRes.status).toBe(400);
+
+    const unmentionedRes = await s.app.request(
+      '/api/conversations/chief-thread-1/messages/msg-md-img-1/file/raw?path=shots/other.png',
+    );
+    expect(unmentionedRes.status).toBe(404);
+  });
 });
