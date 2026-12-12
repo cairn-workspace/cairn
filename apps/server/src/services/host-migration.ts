@@ -223,12 +223,17 @@ function resealAndStripExportDb(
       /* column may not exist */
     }
   }
-  // Remove enrollment/pairing secret material if any table exists
-  if (hasTable(sqlite, 'machine_enrollment')) {
-    sqlite.exec('DELETE FROM machine_enrollment');
-  }
-  if (hasTable(sqlite, 'device_pairing')) {
-    sqlite.exec('DELETE FROM device_pairing');
+  // Remove host-local enrollment/pairing/sign-in secret material so source credentials never travel.
+  for (const tbl of [
+    'machine_enrollment',
+    'device_pairing',
+    'paired_device',
+    'pairing_grant',
+    'browser_session',
+  ]) {
+    if (hasTable(sqlite, tbl)) {
+      sqlite.exec(`DELETE FROM ${tbl}`);
+    }
   }
 
   return creds;
@@ -417,8 +422,15 @@ function stripMachinesInStaged(sqlite: SqliteDb): void {
       sqlite.exec('UPDATE team SET defaultMachineId = NULL WHERE defaultMachineId IS NOT NULL');
     } catch {}
   }
-  if (hasTable(sqlite, 'machine_enrollment')) sqlite.exec('DELETE FROM machine_enrollment');
-  if (hasTable(sqlite, 'device_pairing')) sqlite.exec('DELETE FROM device_pairing');
+  for (const tbl of [
+    'machine_enrollment',
+    'device_pairing',
+    'paired_device',
+    'pairing_grant',
+    'browser_session',
+  ]) {
+    if (hasTable(sqlite, tbl)) sqlite.exec(`DELETE FROM ${tbl}`);
+  }
 }
 
 function insertEnrollmentMachine(
@@ -570,8 +582,12 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
           .filter((r) => !isFtsShadowTableName(r.name))
           .map((r) => r.name),
       );
+      // Preserve the target host's own sign-in/pairing tables so importing a bundle never locks out
+      // the device or browser session currently operating the target server.
+      const hostLocalAccessTables = new Set(['paired_device', 'pairing_grant', 'browser_session']);
       // delete+copy tables present in both
       for (const table of tables) {
+        if (hostLocalAccessTables.has(table)) continue;
         if (!migratedTables.has(table)) continue;
         copyTableFromAttached(live, table);
       }

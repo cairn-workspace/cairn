@@ -346,8 +346,18 @@ export const accountStateSchema = z.enum(ACCOUNT_STATES);
 export const SYSTEM_ACCOUNT_ID = 'system';
 export const SYSTEM_ACCOUNT_LABEL = '系统默认';
 
+export const machineAccountUsageWindowScopeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('account') }),
+  z.object({ kind: z.literal('model'), name: z.string().min(1).max(64) }),
+  z.object({ kind: z.literal('models'), name: z.string().min(1).max(64) }),
+]);
+export type MachineAccountUsageWindowScope = z.infer<typeof machineAccountUsageWindowScopeSchema>;
+
 export const machineAccountUsageWindowSchema = z.object({
   name: z.string().min(1).max(64),
+  id: z.string().min(1).max(64).optional(),
+  durationMs: z.number().int().positive().optional(),
+  scope: machineAccountUsageWindowScopeSchema.optional(),
   usedPercent: z.number().min(0).max(100),
   resetsAt: z.string().min(1).max(64).optional(),
 });

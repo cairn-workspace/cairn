@@ -237,13 +237,14 @@ export async function createProject(
       `invalid body at localMachineId: not allowed for kind "${kind ?? 'none'}"`,
     );
   }
-  if (rawLocalMachineId !== null) {
+  let resolvedLocalMachineId = rawLocalMachineId;
+  if (resolvedLocalMachineId !== null) {
     const owner = ctx.db
       .select({ id: machine.id })
       .from(machine)
       .where(
         and(
-          eq(machine.id, rawLocalMachineId),
+          eq(machine.id, resolvedLocalMachineId),
           eq(machine.teamId, input.teamId),
           isNull(machine.retiredAt),
         ),
@@ -252,7 +253,22 @@ export async function createProject(
     if (owner === undefined) {
       throw new HttpError(
         400,
-        `invalid body at localMachineId: machine "${rawLocalMachineId}" not found`,
+        `invalid body at localMachineId: machine "${resolvedLocalMachineId}" not found`,
+      );
+    }
+  } else if (kind === 'local') {
+    const runners = ctx.db
+      .select({ id: machine.id, kind: machine.kind })
+      .from(machine)
+      .where(and(eq(machine.teamId, input.teamId), isNull(machine.retiredAt)))
+      .all();
+    const localRunner = runners.find((r) => r.kind === 'local');
+    if (localRunner !== undefined) {
+      resolvedLocalMachineId = localRunner.id;
+    } else if (runners.length > 0) {
+      throw new HttpError(
+        400,
+        'invalid body at localMachineId: choose which runner holds this local folder',
       );
     }
   }
@@ -260,7 +276,7 @@ export async function createProject(
   if (kind === 'local') {
     const expanded =
       typeof input.localPath === 'string' ? expandHomePath(input.localPath.trim()) : '';
-    if (rawLocalMachineId !== null && expanded !== '' && !existsSync(expanded)) {
+    if (resolvedLocalMachineId !== null && expanded !== '' && !existsSync(expanded)) {
       localPath = validateRemoteLocalRepoPath(input.localPath);
     } else {
       localPath = await validateLocalRepoPath(input.localPath, {
@@ -287,7 +303,7 @@ export async function createProject(
           repoKind: kind ?? null,
           githubRepo,
           localPath,
-          localMachineId: rawLocalMachineId,
+          localMachineId: resolvedLocalMachineId,
           ...(input.landingMode !== undefined
             ? { autonomy: { landingMode: input.landingMode } }
             : {}),
@@ -546,6 +562,7 @@ export async function updateProject(
     body.maxConcurrent !== undefined ||
     body.repoKind !== undefined ||
     body.githubRepo !== undefined ||
+    body.localMachineId !== undefined ||
     body.baseBranch !== undefined ||
     body.landingMode !== undefined ||
     body.shipInstruction !== undefined ||
@@ -555,7 +572,7 @@ export async function updateProject(
   if (!carriesKey) {
     throw new HttpError(
       400,
-      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/baseBranch/landingMode/icon/color/modelOverrides)',
+      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localMachineId/baseBranch/landingMode/icon/color/modelOverrides)',
     );
   }
 
@@ -636,6 +653,34 @@ export async function updateProject(
   const nextRepoKind = conversion !== undefined ? 'github' : row.repoKind;
   const nextGithubRepo = conversion?.githubRepo ?? retarget?.githubRepo ?? row.githubRepo;
   const nextLocalPath = conversion !== undefined ? null : row.localPath;
+  let nextLocalMachineId = conversion !== undefined ? null : row.localMachineId;
+  if (body.localMachineId !== undefined) {
+    if (body.localMachineId !== null) {
+      if (nextRepoKind !== 'local') {
+        throw new HttpError(400, 'invalid body at localMachineId: only allowed for local projects');
+      }
+      const owner = db
+        .select({ id: machine.id })
+        .from(machine)
+        .where(
+          and(
+            eq(machine.id, body.localMachineId),
+            eq(machine.teamId, row.teamId),
+            isNull(machine.retiredAt),
+          ),
+        )
+        .get();
+      if (owner === undefined) {
+        throw new HttpError(
+          400,
+          `invalid body at localMachineId: machine "${body.localMachineId}" not found`,
+        );
+      }
+      nextLocalMachineId = body.localMachineId;
+    } else {
+      nextLocalMachineId = null;
+    }
+  }
   const nextDescription = description !== undefined ? description : row.description;
   const values = {
     name: nextName,
@@ -644,6 +689,7 @@ export async function updateProject(
     repoKind: nextRepoKind,
     githubRepo: nextGithubRepo,
     localPath: nextLocalPath,
+    localMachineId: nextLocalMachineId,
     description: nextDescription,
     instructions:
       body.instructions === undefined

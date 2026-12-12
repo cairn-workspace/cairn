@@ -371,6 +371,7 @@ export const patchProjectBodySchema = z
     maxConcurrent: z.number().int().min(1).max(PROJECT_MAX_CONCURRENT).nullable().optional(),
     repoKind: projectRepoKindSchema.optional(),
     githubRepo: z.string().optional(),
+    localMachineId: recordId.nullable().optional(),
     icon: projectIconSchema.nullable().optional(),
     color: projectColorSchema.nullable().optional(),
     landingMode: projectLandingModeSchema.optional(),

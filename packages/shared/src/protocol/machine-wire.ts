@@ -609,6 +609,7 @@ export const machineOarSessionStatusBodySchema = z.object({
   status: oarSessionStatusSchema,
   runEpoch: z.number().int().positive(),
   runtimeSessionId: z.string().min(1).optional(),
+  workspace: workspaceFileInstanceSchema.optional(),
   error: z
     .object({
       code: z.string().min(1).max(200),

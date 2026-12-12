@@ -863,8 +863,11 @@ export class RunnerAccountsManager {
         email?: string;
         rateLimited?: boolean;
         windows?: Array<{
+          id?: string;
           name?: string;
           label?: string;
+          durationMs?: number;
+          scope?: { kind?: string; name?: string };
           usedPercent?: number;
           usedRatio?: number;
           resetsAt?: string;
@@ -889,8 +892,26 @@ export class RunnerAccountsManager {
                   ? Math.round(w.usedRatio * 1000) / 10
                   : null;
             if (pct === null) return null;
+            const id =
+              typeof w.id === 'string' && w.id.trim() !== '' ? w.id.trim().slice(0, 64) : undefined;
+            const durationMs =
+              typeof w.durationMs === 'number' && Number.isFinite(w.durationMs) && w.durationMs > 0
+                ? Math.round(w.durationMs)
+                : undefined;
+            const rawScope = w.scope;
+            const scope =
+              rawScope?.kind === 'account'
+                ? ({ kind: 'account' } as const)
+                : (rawScope?.kind === 'model' || rawScope?.kind === 'models') &&
+                    typeof rawScope.name === 'string' &&
+                    rawScope.name.trim() !== ''
+                  ? ({ kind: rawScope.kind, name: rawScope.name.trim().slice(0, 64) } as const)
+                  : undefined;
             return {
-              name: String(w.name ?? w.label ?? 'window').slice(0, 64),
+              name: String(id ?? w.name ?? w.label ?? 'window').slice(0, 64),
+              ...(id !== undefined ? { id } : {}),
+              ...(durationMs !== undefined ? { durationMs } : {}),
+              ...(scope !== undefined ? { scope } : {}),
               usedPercent: Math.max(0, Math.min(100, pct)),
               ...(typeof w.resetsAt === 'string' && w.resetsAt.trim() !== ''
                 ? { resetsAt: w.resetsAt.trim().slice(0, 64) }

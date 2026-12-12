@@ -1162,6 +1162,13 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       allowStopping: true,
       reportedStatus: body.status,
     });
+    if (body.workspace !== undefined) {
+      const existingMeta = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
+      oarStreamStoreOf(ctx).writeSessionMetadata(sessionId, {
+        ...(existingMeta ?? {}),
+        workspaceFileInstance: body.workspace,
+      });
+    }
     if (row.kind === 'worker' && row.status === 'stopping') {
       if (!['disposed', 'failed', 'completed'].includes(body.status)) {
         return c.json(streamCreateSessionResponseSchema.parse({ session: row }));

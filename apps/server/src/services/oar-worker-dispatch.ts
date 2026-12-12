@@ -1134,11 +1134,34 @@ async function resolveLocalProjectDispatchTarget(
   if (
     projectRow === undefined ||
     projectRow.repoKind !== 'local' ||
-    projectRow.localMachineId === null ||
     freshPlacement.kind !== 'repo-worktree' ||
     freshPlacement.workspace.repoKind !== 'local'
   ) {
     return unwrapSelection(tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions));
+  }
+
+  if (projectRow.localMachineId === null) {
+    if (input.requestedMachineId !== undefined) {
+      return unwrapSelection(
+        tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions),
+      );
+    }
+    const localRunner = deps.db
+      .select()
+      .from(machine)
+      .where(
+        and(eq(machine.teamId, deps.teamId), eq(machine.kind, 'local'), isNull(machine.retiredAt)),
+      )
+      .all()
+      .find((row) => isRunnerEligibleForDispatch(deps, row, runnerOptions));
+    if (localRunner !== undefined) {
+      return { runner: localRunner };
+    }
+    throw new HttpError(
+      409,
+      `local project "${projectRow.name}" has no runner bound; pick which runner holds ${freshPlacement.workspace.localPath} in project settings`,
+      'project-local-machine-unset',
+    );
   }
 
   const ownerMachineId = projectRow.localMachineId;

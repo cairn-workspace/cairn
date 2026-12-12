@@ -222,8 +222,8 @@ describe('OAR worker worktree boundary & shell env isolation', () => {
       expect(capturedEvent).toBeDefined();
       const worktreeCwd = capturedEvent!.cwd as string;
       expect(worktreeCwd).toContain(sessionId);
-      expect(capturedEvent!.prompt).toContain(worktreeCwd);
-      expect(capturedEvent!.prompt).toMatch(/off limits|never cd|only working copy/i);
+      expect(capturedEvent!.prompt).toBe('Add a note to README.md');
+      expect(capturedEvent!.prompt).not.toContain('[Workspace]');
       expect(capturedEvent!.appendSystemPrompt).toContain(worktreeCwd);
       expect(capturedEvent!.appendSystemPrompt).toMatch(/off limits|never cd|only working copy/i);
       expect(capturedEvent!.worktreeBoundary).toEqual({

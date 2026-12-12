@@ -608,11 +608,16 @@ export async function connectOarMachineRunner(
     });
     return { status: 'failed' as const, runtimeSessionId: null, unackedRecords: [], error: reason };
   };
+  const workspaceFiles: WorkspaceFileService = createWorkspaceFileService({
+    keyPath: join(options.paths.home, 'workspace-file.key'),
+    log: (line) => options.logger.machine(line),
+  });
   const guardedRunSession: NonNullable<OarWorkerMachineStreamOptions['runSession']> = async (
     event,
     ctx,
   ) => {
     if (runnerDisposeStarted) return disposedWorkerResult;
+    let boundWorkspace: string | undefined;
 
     let repoLanding: {
       readonly cwd: string;
@@ -656,6 +661,11 @@ export async function connectOarMachineRunner(
     // sequence discipline as runtime output and flushes it before the terminal status.
     const observedCtx: typeof ctx = {
       ...ctx,
+      reportStatus: (body) =>
+        ctx.reportStatus({
+          ...body,
+          ...(boundWorkspace !== undefined ? { workspace: boundWorkspace } : {}),
+        }),
       terminalStreamRecords: async () => {
         if (repoLanding === null) return [];
         return [await gitReceiptPart()];
@@ -724,13 +734,11 @@ export async function connectOarMachineRunner(
             eventWithoutWorkspace.appendSystemPrompt.trim() !== ''
               ? `${eventWithoutWorkspace.appendSystemPrompt}\n\n${worktreeBoundaryNote}`
               : worktreeBoundaryNote;
-          const nextPrompt = eventWithoutWorkspace.prompt.includes(prepared.cwd)
-            ? eventWithoutWorkspace.prompt
-            : `${worktreeBoundaryNote}\n\n${eventWithoutWorkspace.prompt}`;
+          boundWorkspace = workspaceFiles.bind(prepared.cwd);
           resolvedEvent = {
             ...eventWithoutWorkspace,
             cwd: prepared.cwd,
-            prompt: nextPrompt,
+            prompt: eventWithoutWorkspace.prompt,
             appendSystemPrompt: nextAppendSystemPrompt,
             worktreeBoundary: {
               worktreeCwd: prepared.cwd,
@@ -763,6 +771,7 @@ export async function connectOarMachineRunner(
         }
       } else {
         const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);
+        boundWorkspace = workspaceFiles.bind(sessionDir);
         const appendSystemPrompt =
           eventWithoutWorkspace.appendSystemPrompt === undefined
             ? SCRATCH_NO_REPO_WORKER_NOTE
@@ -790,10 +799,6 @@ export async function connectOarMachineRunner(
   let activeControlRelays = 0;
   let activeBrowserActions = 0;
   let activeMachineTools = 0;
-  const workspaceFiles: WorkspaceFileService = createWorkspaceFileService({
-    keyPath: join(options.paths.home, 'workspace-file.key'),
-    log: (line) => options.logger.machine(line),
-  });
   const provisionAbort = new AbortController();
   const provisionSignal = AbortSignal.any([options.signal, provisionAbort.signal]);
   options.machineTools.setOwnerControlProbe(() => activeControlRelays > 0);
