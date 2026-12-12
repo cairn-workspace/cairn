@@ -355,14 +355,14 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onAntigravityVerify?: (
     event: Extract<MachineStreamEvent, { type: 'antigravity.verify' }>,
   ) => void | Promise<void>;
-  readonly onAntigravityLoginStart?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.login.start' }>,
+  readonly onAccountLoginStart?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.start' }>,
   ) => void | Promise<void>;
-  readonly onAntigravityLoginCode?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.login.code' }>,
+  readonly onAccountLoginCode?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.code' }>,
   ) => void | Promise<void>;
-  readonly onAntigravityLoginCancel?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.login.cancel' }>,
+  readonly onAccountLoginCancel?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.cancel' }>,
   ) => void | Promise<void>;
   readonly onProviderModelTest?: (
     event: Extract<MachineStreamEvent, { type: 'provider.model-test' }>,
@@ -459,14 +459,14 @@ export function createOarWorkerStreamEventHandler(
       case 'antigravity.verify':
         runAsync(() => options.onAntigravityVerify?.(event));
         return;
-      case 'antigravity.login.start':
-        runAsync(() => options.onAntigravityLoginStart?.(event));
+      case 'machine.account.login.start':
+        runAsync(() => options.onAccountLoginStart?.(event));
         return;
-      case 'antigravity.login.code':
-        runAsync(() => options.onAntigravityLoginCode?.(event));
+      case 'machine.account.login.code':
+        runAsync(() => options.onAccountLoginCode?.(event));
         return;
-      case 'antigravity.login.cancel':
-        runAsync(() => options.onAntigravityLoginCancel?.(event));
+      case 'machine.account.login.cancel':
+        runAsync(() => options.onAccountLoginCancel?.(event));
         return;
       case 'provider.model-test':
         runAsync(() => options.onProviderModelTest?.(event));
@@ -568,14 +568,14 @@ export interface OarWorkerMachineStreamOptions {
   readonly onAntigravityVerify?: (
     event: Extract<MachineStreamEvent, { type: 'antigravity.verify' }>,
   ) => void | Promise<void>;
-  readonly onAntigravityLoginStart?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.login.start' }>,
+  readonly onAccountLoginStart?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.start' }>,
   ) => void | Promise<void>;
-  readonly onAntigravityLoginCode?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.login.code' }>,
+  readonly onAccountLoginCode?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.code' }>,
   ) => void | Promise<void>;
-  readonly onAntigravityLoginCancel?: (
-    event: Extract<MachineStreamEvent, { type: 'antigravity.login.cancel' }>,
+  readonly onAccountLoginCancel?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.cancel' }>,
   ) => void | Promise<void>;
   readonly onProviderModelTest?: (
     event: Extract<MachineStreamEvent, { type: 'provider.model-test' }>,
@@ -733,14 +733,14 @@ export function startOarWorkerMachineStream(
     ...(options.onAntigravityVerify !== undefined
       ? { onAntigravityVerify: options.onAntigravityVerify }
       : {}),
-    ...(options.onAntigravityLoginStart !== undefined
-      ? { onAntigravityLoginStart: options.onAntigravityLoginStart }
+    ...(options.onAccountLoginStart !== undefined
+      ? { onAccountLoginStart: options.onAccountLoginStart }
       : {}),
-    ...(options.onAntigravityLoginCode !== undefined
-      ? { onAntigravityLoginCode: options.onAntigravityLoginCode }
+    ...(options.onAccountLoginCode !== undefined
+      ? { onAccountLoginCode: options.onAccountLoginCode }
       : {}),
-    ...(options.onAntigravityLoginCancel !== undefined
-      ? { onAntigravityLoginCancel: options.onAntigravityLoginCancel }
+    ...(options.onAccountLoginCancel !== undefined
+      ? { onAccountLoginCancel: options.onAccountLoginCancel }
       : {}),
     ...(options.onProviderModelTest !== undefined
       ? { onProviderModelTest: options.onProviderModelTest }

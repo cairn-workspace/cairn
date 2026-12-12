@@ -1,7 +1,7 @@
 import {
   ATTACHMENT_MAX_BYTES,
   COMPUTER_ACK_HEADER,
-  type MachineAntigravityLoginEventBody,
+  type MachineAccountLoginEventBody,
   type MachineAntigravityUsageProbeResult,
   type MachineAntigravityVerifyBody,
   type MachineBrowserSecretsResponse,
@@ -479,11 +479,11 @@ export class MachineClient implements MachineApi {
     });
   }
 
-  async reportAntigravityLoginEvent(
-    body: MachineAntigravityLoginEventBody,
+  async reportAccountLoginEvent(
+    body: MachineAccountLoginEventBody,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request('POST', '/api/machine/antigravity/login/event', {
+    return this.request('POST', '/api/machine/accounts/login/event', {
       body,
       ...(signal ? { signal } : {}),
     });

@@ -1,6 +1,6 @@
 import {
   bindGithubConnectorBodySchema,
-  cancelAntigravityMachineLoginBodySchema,
+  startAccountLoginBodySchema,
   capabilitiesResponseSchema,
   claudeSubscriptionTestSchema,
   composioConnectBodySchema,
@@ -39,7 +39,7 @@ import {
   skillRecordSchema,
   startGithubConnectorDeviceBodySchema,
   startMcpConnectorOAuthBodySchema,
-  submitAntigravityMachineLoginBodySchema,
+  submitAccountLoginCodeBodySchema,
   THINKING_LEVELS,
   testProviderBodySchema,
   updateScheduleBodySchema,
@@ -145,10 +145,11 @@ import {
 } from './services/github-connection-device.js';
 import { adoptGithubProfile } from './services/github-profile.js';
 import {
-  cancelMachineAntigravityLogin,
-  startMachineAntigravityLogin,
-  submitMachineAntigravityLoginCode,
-} from './services/machine-antigravity-login.js';
+  cancelMachineAccountLogin,
+  getMachineAccountLogin,
+  startMachineAccountLogin,
+  submitMachineAccountLoginCode,
+} from './services/machine-account-login.js';
 import {
   listPendingEnrollments,
   publishEnrollmentsChanged,
@@ -1000,40 +1001,68 @@ export function createResourceRoutes(ctx: AppContext) {
     .post('/api/teams/:id/antigravity-subscriptions/:cid/disable', antigravitySub.disable)
     .post('/api/teams/:id/antigravity-subscriptions/:cid/verify', antigravitySub.verify)
 
-    .post('/api/teams/:id/machines/:mid/antigravity/login/start', async (c) => {
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
+      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const result = await startMachineAntigravityLogin(
-        { db: ctx.db, machineHub: ctx.machineHub },
-        teamId,
-        c.req.param('mid'),
-        { signal: c.req.raw.signal },
-      );
-      return c.json(result.body, result.status);
-    })
-
-    .post('/api/teams/:id/machines/:mid/antigravity/login/submit', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(submitAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
-      const result = await submitMachineAntigravityLoginCode(
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const raw = await jsonBody(c);
+      const body = parseWith(startAccountLoginBodySchema, raw ?? {}, 'body');
+      const result = startMachineAccountLogin(
         { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
-        teamId,
-        c.req.param('mid'),
-        body.loginId,
-        body.code,
-        { signal: c.req.raw.signal },
+        {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          ...(body.label !== undefined ? { label: body.label } : {}),
+          ...(body.accountId !== undefined ? { accountId: body.accountId } : {}),
+        },
       );
-      return c.json(result.body, result.status);
+      return c.json(result, 202);
     })
 
-    .post('/api/teams/:id/machines/:mid/antigravity/login/cancel', async (c) => {
+    .get('/api/teams/:id/machines/:mid/accounts/logins/:loginId', (c) => {
+      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(cancelAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
       return c.json(
-        cancelMachineAntigravityLogin(
+        getMachineAccountLogin(
           { db: ctx.db, machineHub: ctx.machineHub },
-          teamId,
-          c.req.param('mid'),
-          body.loginId,
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+          },
+        ),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/code', async (c) => {
+      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(submitAccountLoginCodeBodySchema, await jsonBody(c), 'body');
+      return c.json(
+        submitMachineAccountLoginCode(
+          { db: ctx.db, machineHub: ctx.machineHub },
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+            code: body.code,
+          },
+        ),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel', (c) => {
+      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(
+        cancelMachineAccountLogin(
+          { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+          },
         ),
       );
     })

@@ -12,18 +12,23 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/teams/{id}/machines' },
   {
     method: 'POST',
-    path: '/api/teams/{id}/machines/{mid}/antigravity/login/start',
-    note: 'owner-only remote agy acp --login start on an online Runner',
+    path: '/api/teams/{id}/machines/{mid}/accounts/{vendor}/login',
+    note: 'owner-only unified runner account login relay start (returns 202 { loginId })',
+  },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}',
+    note: 'owner-only unified runner account login relay state snapshot',
   },
   {
     method: 'POST',
-    path: '/api/teams/{id}/machines/{mid}/antigravity/login/submit',
-    note: 'owner-only remote agy acp --login authorization code submit',
+    path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/code',
+    note: 'owner-only unified runner account login relay code submission (written to stdin only)',
   },
   {
     method: 'POST',
-    path: '/api/teams/{id}/machines/{mid}/antigravity/login/cancel',
-    note: 'owner-only remote agy acp --login cancellation and orphan process cleanup',
+    path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/cancel',
+    note: 'owner-only unified runner account login relay cancellation and fresh dir cleanup',
   },
   { method: 'GET', path: '/api/computers', note: 'the team computers (D75 P8a)' },
   {

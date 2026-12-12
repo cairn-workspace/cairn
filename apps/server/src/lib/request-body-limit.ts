@@ -21,10 +21,10 @@ function budgetOf(c: Context): number {
       return 4 * MIB;
     case '/api/machine/antigravity/verify':
       return 128 * KIB;
-    case '/api/machine/antigravity/login/event':
-    case '/api/teams/:id/machines/:mid/antigravity/login/start':
-    case '/api/teams/:id/machines/:mid/antigravity/login/submit':
-    case '/api/teams/:id/machines/:mid/antigravity/login/cancel':
+    case '/api/machine/accounts/login/event':
+    case '/api/teams/:id/machines/:mid/accounts/:vendor/login':
+    case '/api/teams/:id/machines/:mid/accounts/logins/:loginId/code':
+    case '/api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel':
       return 16 * KIB;
     case '/api/machine/computer/:callId':
       return 24 * MIB;

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type {
+  AccountVendor,
   ComputerCall,
   ComputerScreenRequest,
   MachineStreamEvent,
@@ -247,16 +248,25 @@ export class MachineWakeHub {
     }
   }
 
-  pushAntigravityLoginStart(machineId: string, loginId: string): boolean {
-    return this.sendToMachine(machineId, { type: 'antigravity.login.start', loginId });
+  pushAccountLoginStart(
+    machineId: string,
+    params: { loginId: string; vendor: AccountVendor; label?: string; accountId?: string },
+  ): boolean {
+    return this.sendToMachine(machineId, {
+      type: 'machine.account.login.start',
+      loginId: params.loginId,
+      vendor: params.vendor,
+      ...(params.label !== undefined ? { label: params.label } : {}),
+      ...(params.accountId !== undefined ? { accountId: params.accountId } : {}),
+    });
   }
 
-  pushAntigravityLoginCode(machineId: string, loginId: string, code: string): boolean {
-    return this.sendToMachine(machineId, { type: 'antigravity.login.code', loginId, code });
+  pushAccountLoginCode(machineId: string, loginId: string, code: string): boolean {
+    return this.sendToMachine(machineId, { type: 'machine.account.login.code', loginId, code });
   }
 
-  pushAntigravityLoginCancel(machineId: string, loginId: string): boolean {
-    return this.sendToMachine(machineId, { type: 'antigravity.login.cancel', loginId });
+  pushAccountLoginCancel(machineId: string, loginId: string): boolean {
+    return this.sendToMachine(machineId, { type: 'machine.account.login.cancel', loginId });
   }
 
   sendToMachine(machineId: string, ev: MachineStreamEvent): boolean {

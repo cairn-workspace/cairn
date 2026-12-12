@@ -1,23 +1,31 @@
+import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  type AvailableInstallation,
   antigravityRuntime,
   claudeRuntime,
   codexRuntime,
   devinRuntime,
+  type LoginResult,
   opencodeRuntime,
+  type ProviderLoginInteraction,
+  type Runtime,
 } from '@botiverse/oar';
 import {
   type AccountState,
   type AccountVendor,
   type MachineAccountEntry,
+  type MachineAccountLoginEventBody,
   type MachineAccountsCapabilities,
   type MachineAccountUsage,
   type MachineVendorAccounts,
   SYSTEM_ACCOUNT_ID,
   SYSTEM_ACCOUNT_LABEL,
 } from '@cairn/shared';
-import { createAgySessionlessOperations, type SessionlessRuntime } from './sessionless.js';
+import { type SessionlessRuntime } from './sessionless.js';
+
+export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login'>>;
 
 export const RUNNER_ACCOUNT_VENDORS = [
   'claude',
@@ -57,7 +65,7 @@ interface PersistedAccountsFile {
 
 export interface RunnerAccountsManagerOptions {
   readonly home: string;
-  readonly runtimes?: Partial<Record<RunnerAccountVendor, SessionlessRuntime>>;
+  readonly runtimes?: Partial<Record<RunnerAccountVendor, RunnerAccountRuntime>>;
   readonly probeTimeoutMs?: number;
   readonly now?: () => number;
   readonly onChange?: () => void;
@@ -210,13 +218,28 @@ export function stripClaudeAuthEnv(
   return out;
 }
 
+export interface StartRunnerLoginOptions {
+  readonly loginId: string;
+  readonly vendor: RunnerAccountVendor;
+  readonly label?: string;
+  readonly accountId?: string;
+  readonly onEvent: (event: MachineAccountLoginEventBody) => void | Promise<void>;
+}
+
+interface ActiveLoginEntry {
+  readonly controller: AbortController;
+  submitCode?: (code: string) => void;
+  rejectCode?: (err: Error) => void;
+}
+
 export class RunnerAccountsManager {
   private readonly home: string;
   private readonly statePath: string;
-  private readonly runtimes: Record<RunnerAccountVendor, SessionlessRuntime>;
+  private readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
   private readonly probeTimeoutMs: number;
   private readonly now: () => number;
   private readonly onChange?: () => void;
+  private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
 
   constructor(options: RunnerAccountsManagerOptions) {
@@ -226,12 +249,12 @@ export class RunnerAccountsManager {
     this.now = options.now ?? (() => Date.now());
     this.onChange = options.onChange;
     this.runtimes = {
-      claude: options.runtimes?.claude ?? (claudeRuntime as unknown as SessionlessRuntime),
-      codex: options.runtimes?.codex ?? (codexRuntime as unknown as SessionlessRuntime),
-      devin: options.runtimes?.devin ?? (devinRuntime as unknown as SessionlessRuntime),
-      opencode: options.runtimes?.opencode ?? (opencodeRuntime as unknown as SessionlessRuntime),
+      claude: options.runtimes?.claude ?? (claudeRuntime as unknown as RunnerAccountRuntime),
+      codex: options.runtimes?.codex ?? (codexRuntime as unknown as RunnerAccountRuntime),
+      devin: options.runtimes?.devin ?? (devinRuntime as unknown as RunnerAccountRuntime),
+      opencode: options.runtimes?.opencode ?? (opencodeRuntime as unknown as RunnerAccountRuntime),
       antigravity:
-        options.runtimes?.antigravity ?? (antigravityRuntime as unknown as SessionlessRuntime),
+        options.runtimes?.antigravity ?? (antigravityRuntime as unknown as RunnerAccountRuntime),
     };
     this.vendors = this.loadState();
   }
@@ -574,6 +597,213 @@ export class RunnerAccountsManager {
       ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
       ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
     };
+  }
+
+  async startLogin(opts: StartRunnerLoginOptions): Promise<void> {
+    const { loginId, vendor, label, onEvent } = opts;
+    const emit = async (ev: MachineAccountLoginEventBody): Promise<void> => {
+      try {
+        await onEvent(ev);
+      } catch {
+        // Ignore event delivery errors; login lifecycle continues or cancels cleanly.
+      }
+    };
+
+    const existingId = opts.accountId?.trim();
+    const isFresh = existingId === undefined || existingId === '';
+    if (!isFresh && this.vendors[vendor].accounts[existingId] === undefined) {
+      await emit({
+        loginId,
+        vendor,
+        state: 'failed',
+        error: `Account ${existingId} not found for ${vendor}`,
+      });
+      return;
+    }
+
+    const targetAccountId = isFresh ? `acct_${randomBytes(6).toString('hex')}` : existingId;
+    const cleanupFreshDir = () => {
+      if (isFresh) {
+        rmSync(accountDirFor(this.home, vendor, targetAccountId), { recursive: true, force: true });
+      }
+    };
+
+    await emit({ loginId, vendor, state: 'starting' });
+
+    const runtime = this.runtimes[vendor];
+    if (typeof runtime.login !== 'function') {
+      cleanupFreshDir();
+      await emit({
+        loginId,
+        vendor,
+        state: 'failed',
+        error: `Runtime ${vendor} does not support interactive login`,
+      });
+      return;
+    }
+
+    const inst =
+      typeof runtime.installation === 'function'
+        ? await withTimeout(
+            (runtime.installation as unknown as () => Promise<unknown>)(),
+            this.probeTimeoutMs,
+            null,
+          )
+        : null;
+    if (
+      inst === null ||
+      inst === undefined ||
+      typeof inst !== 'object' ||
+      !('kind' in inst) ||
+      (inst as { kind?: unknown }).kind !== 'available'
+    ) {
+      cleanupFreshDir();
+      await emit({
+        loginId,
+        vendor,
+        state: 'failed',
+        error: `${vendor} CLI is not installed on this runner`,
+      });
+      return;
+    }
+
+    const extraEnv = accountEnvFor(this.home, vendor, targetAccountId);
+    const loginEnv: Record<string, string> =
+      vendor === 'claude'
+        ? { ...stripClaudeAuthEnv(process.env), ...extraEnv }
+        : { ...(process.env as Record<string, string>), ...extraEnv };
+
+    const controller = new AbortController();
+    const entry: ActiveLoginEntry = { controller };
+    this.activeLogins.set(loginId, entry);
+
+    let lastUrl: string | undefined;
+    let lastUserCode: string | undefined;
+
+    const interaction: ProviderLoginInteraction = {
+      signal: controller.signal,
+      onEvent: (ev) => {
+        if (ev.kind === 'auth_url') {
+          lastUrl = ev.url;
+          void emit({
+            loginId,
+            vendor,
+            state: 'open-url',
+            url: ev.url,
+            ...(lastUserCode !== undefined ? { userCode: lastUserCode } : {}),
+          });
+        } else if (ev.kind === 'device_code') {
+          lastUrl = ev.verificationUri;
+          lastUserCode = ev.userCode;
+          void emit({
+            loginId,
+            vendor,
+            state: 'open-url',
+            url: ev.verificationUri,
+            userCode: ev.userCode,
+          });
+        }
+      },
+      prompt: (prompt) =>
+        new Promise<string>((resolve, reject) => {
+          if (controller.signal.aborted || prompt.signal?.aborted) {
+            reject(new Error('Login cancelled'));
+            return;
+          }
+          const onAbort = () => {
+            entry.submitCode = undefined;
+            entry.rejectCode = undefined;
+            reject(new Error('Login cancelled'));
+          };
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          prompt.signal?.addEventListener('abort', onAbort, { once: true });
+          entry.submitCode = (code: string) => {
+            controller.signal.removeEventListener('abort', onAbort);
+            prompt.signal?.removeEventListener('abort', onAbort);
+            entry.submitCode = undefined;
+            entry.rejectCode = undefined;
+            resolve(code);
+          };
+          entry.rejectCode = (err: Error) => {
+            controller.signal.removeEventListener('abort', onAbort);
+            prompt.signal?.removeEventListener('abort', onAbort);
+            entry.submitCode = undefined;
+            entry.rejectCode = undefined;
+            reject(err);
+          };
+          void emit({
+            loginId,
+            vendor,
+            state: 'enter-code',
+            ...(lastUrl !== undefined ? { url: lastUrl } : {}),
+            ...(lastUserCode !== undefined ? { userCode: lastUserCode } : {}),
+          });
+        }),
+    };
+
+    try {
+      const result: LoginResult = await runtime.login(
+        inst as AvailableInstallation,
+        interaction,
+        { env: loginEnv, openBrowser: false },
+      );
+      if (result.kind === 'logged_in') {
+        const resolvedLabel = label?.trim() || result.account?.email?.trim();
+        if (isFresh) {
+          this.ensureAccount(vendor, targetAccountId, resolvedLabel);
+        } else if (label !== undefined && label.trim() !== '') {
+          this.patchAccount(vendor, targetAccountId, { label: label.trim() });
+        } else {
+          this.onChange?.();
+        }
+        await emit({
+          loginId,
+          vendor,
+          state: 'completed',
+          accountId: targetAccountId,
+        });
+      } else if (result.kind === 'cancelled' || controller.signal.aborted) {
+        cleanupFreshDir();
+        await emit({ loginId, vendor, state: 'cancelled' });
+      } else {
+        cleanupFreshDir();
+        await emit({
+          loginId,
+          vendor,
+          state: 'failed',
+          error: result.detail ?? result.reason ?? 'Login failed',
+        });
+      }
+    } catch (err) {
+      cleanupFreshDir();
+      if (controller.signal.aborted) {
+        await emit({ loginId, vendor, state: 'cancelled' });
+      } else {
+        await emit({
+          loginId,
+          vendor,
+          state: 'failed',
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } finally {
+      this.activeLogins.delete(loginId);
+    }
+  }
+
+  submitLoginCode(loginId: string, code: string): boolean {
+    const entry = this.activeLogins.get(loginId);
+    if (entry?.submitCode === undefined) return false;
+    entry.submitCode(code);
+    return true;
+  }
+
+  cancelLogin(loginId: string): boolean {
+    const entry = this.activeLogins.get(loginId);
+    if (entry === undefined) return false;
+    entry.controller.abort();
+    entry.rejectCode?.(new Error('Login cancelled'));
+    return true;
   }
 
   async snapshot(): Promise<MachineAccountsCapabilities> {

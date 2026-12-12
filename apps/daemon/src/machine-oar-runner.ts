@@ -1027,31 +1027,37 @@ export async function connectOarMachineRunner(
         options.signal,
       );
     },
-    onAntigravityLoginStart: async (event) => {
-      const auth = await agyOps.authStatus();
-      if (auth.kind === 'ok' && auth.value.kind === 'logged_in') {
-        await authenticated.client.reportAntigravityLoginEvent(
-          { loginId: event.loginId, status: 'completed' },
+    onAccountLoginStart: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) {
+        await authenticated.client.reportAccountLoginEvent(
+          {
+            loginId: event.loginId,
+            vendor: event.vendor,
+            state: 'failed',
+            error: `Unsupported runner vendor: ${event.vendor}`,
+          },
           options.signal,
         );
         return;
       }
-      await authenticated.client.reportAntigravityLoginEvent(
-        { loginId: event.loginId, status: 'failed', reason: 'not_installed' },
-        options.signal,
-      );
+      await accounts.startLogin({
+        loginId: event.loginId,
+        vendor: event.vendor,
+        ...(event.label !== undefined ? { label: event.label } : {}),
+        ...(event.accountId !== undefined ? { accountId: event.accountId } : {}),
+        onEvent: async (ev) => {
+          await authenticated.client.reportAccountLoginEvent(ev, options.signal);
+          if (ev.state === 'completed' && activeConnectionId !== undefined) {
+            void sendPresence(activeConnectionId);
+          }
+        },
+      });
     },
-    onAntigravityLoginCode: async (event) => {
-      await authenticated.client.reportAntigravityLoginEvent(
-        { loginId: event.loginId, status: 'failed', reason: 'not_installed' },
-        options.signal,
-      );
+    onAccountLoginCode: async (event) => {
+      accounts.submitLoginCode(event.loginId, event.code);
     },
-    onAntigravityLoginCancel: async (event) => {
-      await authenticated.client.reportAntigravityLoginEvent(
-        { loginId: event.loginId, status: 'failed', reason: 'cancelled' },
-        options.signal,
-      );
+    onAccountLoginCancel: async (event) => {
+      accounts.cancelLogin(event.loginId);
     },
     onProviderModelTest: async (event) => {
       const connectionId = activeConnectionId;

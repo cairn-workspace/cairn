@@ -3,7 +3,7 @@ import {
   gitReceiptDelivered,
   gitReceiptOfEpoch,
   isServerVersionNewer,
-  machineAntigravityLoginEventBodySchema,
+  machineAccountLoginEventBodySchema,
   machineAntigravityUsageProbeClaimBodySchema,
   machineAntigravityUsageProbeResultBodySchema,
   machineAntigravityVerifyBodySchema,
@@ -56,7 +56,7 @@ import {
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
 import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
-import { receiveAntigravityLoginEvent } from './services/machine-antigravity-login.js';
+import { receiveMachineAccountLoginEvent } from './services/machine-account-login.js';
 import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
 import {
   findMachineByBearer,
@@ -644,18 +644,18 @@ export function createMachineRoutes(ctx: AppContext) {
     });
 
   const sub3 = new Hono()
-    .post('/api/machine/antigravity/login/event', async (c) => {
+    .post('/api/machine/accounts/login/event', async (c) => {
       return executeMachineCommand(
         c,
         () => jsonBody(c),
         async (row, decoded) => {
-          const body = parseWith(machineAntigravityLoginEventBodySchema, decoded ?? {}, 'body');
-          const accepted = receiveAntigravityLoginEvent(
+          const body = parseWith(machineAccountLoginEventBodySchema, decoded ?? {}, 'body');
+          const accepted = receiveMachineAccountLoginEvent(
             { machineHub: ctx.machineHub, hub: ctx.hub },
             row.id,
             body,
           );
-          if (!accepted) throw notFound('Antigravity login session');
+          if (!accepted) throw notFound('Account login session');
           return c.json({ ok: true as const });
         },
       );

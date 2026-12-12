@@ -1129,13 +1129,17 @@ describe('foreground OAR machine presence heartbeat', () => {
         scopeKey: 'scope-1',
       },
       'antigravity.verify': { type: 'antigravity.verify', checkId: 'chk-1' },
-      'antigravity.login.start': { type: 'antigravity.login.start', loginId: 'log-1' },
-      'antigravity.login.code': {
-        type: 'antigravity.login.code',
+      'machine.account.login.start': {
+        type: 'machine.account.login.start',
+        loginId: 'log-1',
+        vendor: 'claude',
+      },
+      'machine.account.login.code': {
+        type: 'machine.account.login.code',
         loginId: 'log-1',
         code: '12345678',
       },
-      'antigravity.login.cancel': { type: 'antigravity.login.cancel', loginId: 'log-1' },
+      'machine.account.login.cancel': { type: 'machine.account.login.cancel', loginId: 'log-1' },
       computer: {
         type: 'computer',
         call: {

@@ -4003,20 +4003,42 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string",
+        },
         "loginId": {
           "maxLength": 64,
           "minLength": 1,
-          "pattern": "^[A-Za-z0-9_-]+$",
           "type": "string",
         },
         "type": {
-          "const": "antigravity.login.start",
+          "const": "machine.account.login.start",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
           "type": "string",
         },
       },
       "required": [
         "type",
         "loginId",
+        "vendor",
       ],
       "type": "object",
     },
@@ -4024,18 +4046,17 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "additionalProperties": false,
       "properties": {
         "code": {
-          "maxLength": 2048,
-          "minLength": 8,
+          "maxLength": 4096,
+          "minLength": 1,
           "type": "string",
         },
         "loginId": {
           "maxLength": 64,
           "minLength": 1,
-          "pattern": "^[A-Za-z0-9_-]+$",
           "type": "string",
         },
         "type": {
-          "const": "antigravity.login.code",
+          "const": "machine.account.login.code",
           "type": "string",
         },
       },
@@ -4052,11 +4073,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "loginId": {
           "maxLength": 64,
           "minLength": 1,
-          "pattern": "^[A-Za-z0-9_-]+$",
           "type": "string",
         },
         "type": {
-          "const": "antigravity.login.cancel",
+          "const": "machine.account.login.cancel",
           "type": "string",
         },
       },
@@ -4522,6 +4542,146 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "required": [
         "type",
         "sessionKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.set_active",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string",
+        },
+        "paused": {
+          "type": "boolean",
+        },
+        "type": {
+          "const": "machine.account.patch",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountIds": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 32,
+          "type": "array",
+        },
+        "type": {
+          "const": "machine.account.order",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountIds",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.delete",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountId",
       ],
       "type": "object",
     },
@@ -11362,6 +11522,73 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
     {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "error": {
+          "maxLength": 1000,
+          "type": "string",
+        },
+        "loginId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "machineId": {
+          "type": "string",
+        },
+        "state": {
+          "enum": [
+            "starting",
+            "open-url",
+            "enter-code",
+            "completed",
+            "failed",
+            "cancelled",
+          ],
+          "type": "string",
+        },
+        "type": {
+          "const": "account_login",
+          "type": "string",
+        },
+        "url": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "userCode": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "machineId",
+        "vendor",
+        "loginId",
+        "state",
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "connectionId": {
           "minLength": 1,
           "type": "string",
@@ -13181,18 +13408,23 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "owner-only remote agy acp --login start on an online Runner",
-    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/start",
+    "note": "owner-only unified runner account login relay start (returns 202 { loginId })",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
+  },
+  {
+    "method": "GET",
+    "note": "owner-only unified runner account login relay state snapshot",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}",
   },
   {
     "method": "POST",
-    "note": "owner-only remote agy acp --login authorization code submit",
-    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/submit",
+    "note": "owner-only unified runner account login relay code submission (written to stdin only)",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/code",
   },
   {
     "method": "POST",
-    "note": "owner-only remote agy acp --login cancellation and orphan process cleanup",
-    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/cancel",
+    "note": "owner-only unified runner account login relay cancellation and fresh dir cleanup",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/cancel",
   },
   {
     "method": "GET",
@@ -14683,6 +14915,838 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
         {
           "additionalProperties": false,
           "properties": {
+            "accounts": {
+              "additionalProperties": false,
+              "properties": {
+                "antigravity": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cooldownUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "id": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "identity": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "limitedUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "paused": {
+                            "type": "boolean",
+                          },
+                          "plan": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "state": {
+                            "enum": [
+                              "signed-in",
+                              "signed-out",
+                              "expired",
+                              "limited",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "updatedAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "windows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "name": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "resetsAt": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "usedPercent": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "type": "number",
+                                    },
+                                  },
+                                  "required": [
+                                    "name",
+                                    "usedPercent",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 16,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "windows",
+                              "updatedAt",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "state",
+                          "paused",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 32,
+                      "type": "array",
+                    },
+                    "activeAccountId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "activeAccountId",
+                    "accounts",
+                  ],
+                  "type": "object",
+                },
+                "claude": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cooldownUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "id": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "identity": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "limitedUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "paused": {
+                            "type": "boolean",
+                          },
+                          "plan": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "state": {
+                            "enum": [
+                              "signed-in",
+                              "signed-out",
+                              "expired",
+                              "limited",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "updatedAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "windows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "name": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "resetsAt": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "usedPercent": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "type": "number",
+                                    },
+                                  },
+                                  "required": [
+                                    "name",
+                                    "usedPercent",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 16,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "windows",
+                              "updatedAt",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "state",
+                          "paused",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 32,
+                      "type": "array",
+                    },
+                    "activeAccountId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "activeAccountId",
+                    "accounts",
+                  ],
+                  "type": "object",
+                },
+                "codex": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cooldownUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "id": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "identity": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "limitedUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "paused": {
+                            "type": "boolean",
+                          },
+                          "plan": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "state": {
+                            "enum": [
+                              "signed-in",
+                              "signed-out",
+                              "expired",
+                              "limited",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "updatedAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "windows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "name": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "resetsAt": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "usedPercent": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "type": "number",
+                                    },
+                                  },
+                                  "required": [
+                                    "name",
+                                    "usedPercent",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 16,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "windows",
+                              "updatedAt",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "state",
+                          "paused",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 32,
+                      "type": "array",
+                    },
+                    "activeAccountId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "activeAccountId",
+                    "accounts",
+                  ],
+                  "type": "object",
+                },
+                "copilot": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cooldownUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "id": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "identity": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "limitedUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "paused": {
+                            "type": "boolean",
+                          },
+                          "plan": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "state": {
+                            "enum": [
+                              "signed-in",
+                              "signed-out",
+                              "expired",
+                              "limited",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "updatedAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "windows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "name": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "resetsAt": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "usedPercent": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "type": "number",
+                                    },
+                                  },
+                                  "required": [
+                                    "name",
+                                    "usedPercent",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 16,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "windows",
+                              "updatedAt",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "state",
+                          "paused",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 32,
+                      "type": "array",
+                    },
+                    "activeAccountId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "activeAccountId",
+                    "accounts",
+                  ],
+                  "type": "object",
+                },
+                "devin": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cooldownUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "id": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "identity": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "limitedUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "paused": {
+                            "type": "boolean",
+                          },
+                          "plan": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "state": {
+                            "enum": [
+                              "signed-in",
+                              "signed-out",
+                              "expired",
+                              "limited",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "updatedAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "windows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "name": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "resetsAt": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "usedPercent": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "type": "number",
+                                    },
+                                  },
+                                  "required": [
+                                    "name",
+                                    "usedPercent",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 16,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "windows",
+                              "updatedAt",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "state",
+                          "paused",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 32,
+                      "type": "array",
+                    },
+                    "activeAccountId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "activeAccountId",
+                    "accounts",
+                  ],
+                  "type": "object",
+                },
+                "opencode": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cooldownUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "id": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "identity": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "limitedUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "paused": {
+                            "type": "boolean",
+                          },
+                          "plan": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "state": {
+                            "enum": [
+                              "signed-in",
+                              "signed-out",
+                              "expired",
+                              "limited",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "updatedAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "windows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "name": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "resetsAt": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "usedPercent": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "type": "number",
+                                    },
+                                  },
+                                  "required": [
+                                    "name",
+                                    "usedPercent",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 16,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "windows",
+                              "updatedAt",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "state",
+                          "paused",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 32,
+                      "type": "array",
+                    },
+                    "activeAccountId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "activeAccountId",
+                    "accounts",
+                  ],
+                  "type": "object",
+                },
+                "xai": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cooldownUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "id": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "identity": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "limitedUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "paused": {
+                            "type": "boolean",
+                          },
+                          "plan": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "state": {
+                            "enum": [
+                              "signed-in",
+                              "signed-out",
+                              "expired",
+                              "limited",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "updatedAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "windows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "name": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "resetsAt": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "usedPercent": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "type": "number",
+                                    },
+                                  },
+                                  "required": [
+                                    "name",
+                                    "usedPercent",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 16,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "windows",
+                              "updatedAt",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "state",
+                          "paused",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 32,
+                      "type": "array",
+                    },
+                    "activeAccountId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "activeAccountId",
+                    "accounts",
+                  ],
+                  "type": "object",
+                },
+              },
+              "type": "object",
+            },
             "acp": {
               "additionalProperties": false,
               "properties": {
@@ -17187,6 +18251,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tea
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "accountSwitchRunningSessions": {
+      "enum": [
+        "ask",
+        "restart",
+        "keep",
+      ],
+      "type": "string",
+    },
     "avatarStyle": {
       "type": [
         "string",

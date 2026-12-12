@@ -658,13 +658,22 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   workspaceFileRawReadEventSchema,
   machineToolCallEventSchema,
   z.object({ type: z.literal('antigravity.verify'), checkId: antigravityCheckIdSchema }),
-  z.object({ type: z.literal('antigravity.login.start'), loginId: antigravityLoginIdSchema }),
   z.object({
-    type: z.literal('antigravity.login.code'),
-    loginId: antigravityLoginIdSchema,
-    code: z.string().min(8).max(2048),
+    type: z.literal('machine.account.login.start'),
+    loginId: z.string().min(1).max(64),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    label: z.string().min(1).max(120).optional(),
+    accountId: z.string().min(1).max(64).optional(),
   }),
-  z.object({ type: z.literal('antigravity.login.cancel'), loginId: antigravityLoginIdSchema }),
+  z.object({
+    type: z.literal('machine.account.login.code'),
+    loginId: z.string().min(1).max(64),
+    code: z.string().min(1).max(4096),
+  }),
+  z.object({
+    type: z.literal('machine.account.login.cancel'),
+    loginId: z.string().min(1).max(64),
+  }),
   z.object({ type: z.literal('computer'), call: computerCallSchema }),
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
   z.object({
@@ -709,6 +718,28 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
+
+export const machineAccountLoginEventBodySchema = z.object({
+  loginId: z.string().min(1).max(64),
+  vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+  state: z.enum(['starting', 'open-url', 'enter-code', 'completed', 'failed', 'cancelled']),
+  url: z.string().min(1).max(4096).optional(),
+  userCode: z.string().min(1).max(256).optional(),
+  accountId: z.string().min(1).max(64).optional(),
+  error: z.string().max(1000).optional(),
+});
+export type MachineAccountLoginEventBody = z.infer<typeof machineAccountLoginEventBodySchema>;
+
+export const startAccountLoginBodySchema = z.object({
+  label: z.string().trim().min(1).max(120).optional(),
+  accountId: z.string().trim().min(1).max(64).optional(),
+});
+export type StartAccountLoginBody = z.infer<typeof startAccountLoginBodySchema>;
+
+export const submitAccountLoginCodeBodySchema = z.object({
+  code: z.string().min(1).max(4096),
+});
+export type SubmitAccountLoginCodeBody = z.infer<typeof submitAccountLoginCodeBodySchema>;
 
 export const machineAntigravityLoginEventBodySchema = z.discriminatedUnion('status', [
   z.object({
@@ -1163,9 +1194,9 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/antigravity/login/event',
+    path: '/api/machine/accounts/login/event',
     reason:
-      '[design] remote agy acp --login lifecycle event reply correlated by loginId and scoped to the authenticated machine',
+      '[design] unified runner account login relay lifecycle event correlated by loginId and scoped to the authenticated machine',
   },
   {
     method: 'GET',
