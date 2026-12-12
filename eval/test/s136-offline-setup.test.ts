@@ -235,4 +235,38 @@ describe('s136 offline setup hook & wechat local repo seeding', () => {
     expect(existsSync(join(dstRoot, 'node_modules', '.vite'))).toBe(false);
     expect(existsSync(join(dstRoot, 'node_modules', '.vitest-cache'))).toBe(false);
   });
+
+  it('linkDependencyDirs backfills historical package.json deps from repoRoot node_modules/.pnpm', () => {
+    const srcRoot = makeTempDir('s136-pnpm-src-');
+    const dstRoot = makeTempDir('s136-pnpm-dst-');
+    mkdirSync(join(srcRoot, 'apps', 'server', 'node_modules'), { recursive: true });
+    mkdirSync(
+      join(srcRoot, 'node_modules', '.pnpm', '@acme+moved@1.0.0', 'node_modules', '@acme', 'moved'),
+      { recursive: true },
+    );
+    writeFileSync(
+      join(
+        srcRoot,
+        'node_modules',
+        '.pnpm',
+        '@acme+moved@1.0.0',
+        'node_modules',
+        '@acme',
+        'moved',
+        'index.js',
+      ),
+      'export const ok = true;\n',
+      'utf8',
+    );
+    mkdirSync(join(dstRoot, 'apps', 'server'), { recursive: true });
+    writeFileSync(
+      join(dstRoot, 'apps', 'server', 'package.json'),
+      JSON.stringify({ name: '@fixture/server', dependencies: { '@acme/moved': '^1.0.0' } }),
+      'utf8',
+    );
+    linkDependencyDirs(srcRoot, dstRoot);
+    expect(
+      existsSync(join(dstRoot, 'apps', 'server', 'node_modules', '@acme', 'moved', 'index.js')),
+    ).toBe(true);
+  });
 });

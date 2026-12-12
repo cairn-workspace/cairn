@@ -200,24 +200,13 @@ describe('the case pool', () => {
   it('audits every hidden test assertion against its case request so no hidden test checks an unstated requirement', () => {
     const repoRoot = join(import.meta.dirname, '../..');
     const requirementMap: Record<string, Array<{ assertion: RegExp; requestPhrase: RegExp }>> = {
-      'schedule-note-timezone': [
+      'failed-oar-ownership': [
         {
-          assertion: /expect\(steps\)\.toHaveLength\(1\)/,
-          requestPhrase: /scheduled morning briefing/i,
+          assertion:
+            /build\.id|row\.phase|ownershipOf|getTodo|afterWake|wakeInput|handoffUnclaimedOwnershipWake|handedOff|claimed|dueEvent|ownershipHandoffEventId|needsYou/,
+          requestPhrase:
+            /no legacy build row|coordinator ownership|watch provenance|live or parked|hand off to the owner/i,
         },
-        { assertion: /Asia\/Shanghai/, requestPhrase: /Shanghai time I set/i },
-        {
-          assertion: /America\/Los_Angeles/,
-          requestPhrase: /not the server's timezone|shows the server's timezone, not/i,
-        },
-        {
-          assertion: /unscheduledCtx\.instruction|seen\[0\]\?\.messages/,
-          requestPhrase: /normal unscheduled turns/i,
-        },
-        { assertion: /missingCtx\.instruction/, requestPhrase: /schedule is missing/i },
-        { assertion: /invalidCtx\.instruction/, requestPhrase: /invalid timezone/i },
-        { assertion: /claimed\?\.instruction/, requestPhrase: /Shanghai time I set/i },
-        { assertion: /status === 'done'\)\)\.toHaveLength\(3\)/, requestPhrase: /separate turns/i },
       ],
       'daemon-non-git-changes': [
         {
@@ -229,20 +218,14 @@ describe('the case pool', () => {
           requestPhrase: /only read things must still report no changes/i,
         },
       ],
-      'webhook-pr-issue-events': [
+      'oar-adapter-monotonic-seq': [
         {
-          assertion: /expect\(res\.status\)\.toBe\(202\)/,
-          requestPhrase: /pull-request issue events should be ignored|answered 202 as ignored/i,
-        },
-        { assertion: /delivered\(res\)\)\.result\)\.toBe\('ignored'\)/, requestPhrase: /ignored/i },
-        {
-          assertion: /permissionReads\(OWNER\)\)\.toHaveLength\(0\)/,
-          requestPhrase: /without calling GitHub/i,
+          assertion: /records\.map\(\(record\) => record\.kind\)\)\.toEqual\(\['error', 'tool'\]\)/,
+          requestPhrase: /error and terminal tool records/i,
         },
         {
-          assertion:
-            /sourceKind, 'github-issue'\)\)\.all\(\)[\s\S]*toHaveLength\(0\)|toHaveLength\(0\)/,
-          requestPhrase: /without creating a task|answered 202 as ignored/i,
+          assertion: /records\.map\(\(record\) => record\.oarSeq\)\)\.toEqual\(\[0, 1\]\)/,
+          requestPhrase: /strictly monotonic sequence numbers \[0, 1\]/i,
         },
       ],
     };
