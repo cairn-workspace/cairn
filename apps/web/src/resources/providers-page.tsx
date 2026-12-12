@@ -631,10 +631,16 @@ export function ProvidersSection() {
           }
         : {}),
       remove: () =>
-        mutations.deleteProvider.mutate(record.id, {
-          onSuccess: () => toastSuccess(t('已移除服务商')),
-          onError: (error) => toastError(t('移除失败，请重试。'), error),
-        }),
+        mutations.deleteProvider.mutateAsync(record.id).then(
+          () => {
+            toastSuccess(t('已移除服务商'));
+          },
+          (error) => {
+            toastError(t('移除失败，请重试。'), error);
+            throw error;
+          },
+        ),
+      removing: mutations.deleteProvider.isPending,
     };
   };
 
@@ -1124,24 +1130,50 @@ export function ProvidersSection() {
           deleteDevinSubscription.isPending ||
           deleteAntigravitySubscription.isPending
         }
-        onClose={() => setRemovingSubscription(null)}
+        onClose={() => {
+          if (
+            !deleteSubscription.isPending &&
+            !deleteDevinSubscription.isPending &&
+            !deleteAntigravitySubscription.isPending
+          ) {
+            setRemovingSubscription(null);
+          }
+        }}
         footer={
           <AlertDialogActions
             cancelLabel={t('取消')}
-            confirmLabel={t('移除')}
+            confirmLabel={
+              deleteSubscription.isPending ||
+              deleteDevinSubscription.isPending ||
+              deleteAntigravitySubscription.isPending
+                ? t('移除中…')
+                : t('移除')
+            }
             busy={
               deleteSubscription.isPending ||
               deleteDevinSubscription.isPending ||
               deleteAntigravitySubscription.isPending
             }
-            onCancel={() => setRemovingSubscription(null)}
+            onCancel={() => {
+              if (
+                !deleteSubscription.isPending &&
+                !deleteDevinSubscription.isPending &&
+                !deleteAntigravitySubscription.isPending
+              ) {
+                setRemovingSubscription(null);
+              }
+            }}
             onConfirm={() => {
               const target = removingSubscription;
-              setRemovingSubscription(null);
-              if (target === null || !live) return;
+              if (target === null) return;
+              if (!live) {
+                setRemovingSubscription(null);
+                return;
+              }
               const remove = deleteByVendor[target.vendor] ?? deleteSubscription;
               remove.mutate(target.id, {
                 onSuccess: () => {
+                  setRemovingSubscription(null);
                   void client.invalidateQueries({ queryKey: [MODEL_ROUTING_KEY, teamId] });
                   toastSuccess(t('已移除服务商'));
                 },

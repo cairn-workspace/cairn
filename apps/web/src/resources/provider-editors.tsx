@@ -141,7 +141,8 @@ export interface ProviderEditActions {
   signingInAgain?: boolean;
   onUpdateRuntime?: () => void;
   updatingRuntime?: boolean;
-  remove?: () => void;
+  remove?: () => Promise<unknown>;
+  removing?: boolean;
 }
 
 export const FAILURE_SHORT: Record<ProviderFailure, string> = {
@@ -1020,15 +1021,24 @@ export function TeamProviderEditor({
         title={t('移除「{name}」？', { name: record.label })}
         ariaLabel={t('移除服务商')}
         open={confirming}
-        onClose={() => setConfirming(false)}
+        busy={actions.removing === true}
+        onClose={() => {
+          if (!actions.removing) setConfirming(false);
+        }}
         footer={
           <AlertDialogActions
             cancelLabel={t('取消')}
-            confirmLabel={t('移除')}
-            onCancel={() => setConfirming(false)}
+            confirmLabel={actions.removing ? t('移除中…') : t('移除')}
+            busy={actions.removing === true}
+            onCancel={() => {
+              if (!actions.removing) setConfirming(false);
+            }}
             onConfirm={() => {
-              setConfirming(false);
-              actions.remove?.();
+              if (actions.removing) return;
+              void Promise.resolve(actions.remove?.()).then(
+                () => setConfirming(false),
+                () => {},
+              );
             }}
           />
         }

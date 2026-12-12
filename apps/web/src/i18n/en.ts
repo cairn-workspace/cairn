@@ -1679,6 +1679,7 @@ export const EN: Record<string, string> = {
   '4. 仍然失败时运行 `cairn logs -f`，把最后几行发给 Coordinator 分析':
     '4. If it still fails, run `cairn logs -f` and send the last lines to the Coordinator',
   移除: 'Remove',
+  '移除中…': 'Removing…',
   排队中的消息: 'Queued messages',
   '继续说，会直接打断': 'Keep typing to interrupt',
   撤回: 'Withdraw',
@@ -2162,6 +2163,7 @@ export const EN: Record<string, string> = {
   '停止并标记完成？': 'Stop and mark done?',
   停止并标记完成: 'Stop and mark done',
   停止并完成: 'Stop and finish',
+  '停止中…': 'Stopping…',
   '正在运行的工作会被停止，任务随即标记为完成。':
     'The running work will be stopped and the task marked done.',
   '已通知停止，执行端确认后任务会标记为完成。':
