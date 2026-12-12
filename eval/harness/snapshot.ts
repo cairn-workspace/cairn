@@ -127,6 +127,8 @@ function workspaceNodeModules(repoRoot: string): string[] {
   return candidates.filter((rel) => existsSync(join(repoRoot, rel)));
 }
 
+const CACHE_DIR_NAMES = new Set(['.vitest-cache', '.vite', '.vite-temp']);
+
 function mirrorNodeModulesDir(
   repoRoot: string,
   srcDir: string,
@@ -136,6 +138,7 @@ function mirrorNodeModulesDir(
 ): void {
   mkdirSync(dstDir, { recursive: true });
   for (const entry of readdirSync(srcDir)) {
+    if (depth === 0 && CACHE_DIR_NAMES.has(entry)) continue;
     const srcEntry = join(srcDir, entry);
     const dstEntry = join(dstDir, entry);
     let alreadyExists = false;
@@ -164,8 +167,6 @@ function mirrorNodeModulesDir(
     symlinkSync(srcEntry, dstEntry);
   }
 }
-
-const CACHE_DIR_NAMES = new Set(['.vitest-cache', '.vite', '.vite-temp']);
 
 function cloneOrCopyPath(src: string, dst: string): void {
   const args =

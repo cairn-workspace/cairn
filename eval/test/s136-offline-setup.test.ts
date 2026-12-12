@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createProjectBodySchema } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { linkDependencyDirs } from '../harness/snapshot.js';
 import { prepareProjectRepo, scorerCommandEnv } from '../self-use/code-task.js';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -218,5 +219,19 @@ describe('s136 offline setup hook & wechat local repo seeding', () => {
     expect(env.COREPACK_HOME).toBe('/home/xmon/cairn-eval/work/home/.cache/node/corepack');
     expect(env.COREPACK_ENABLE_NETWORK).toBe('0');
     expect(env.pnpm_config_verify_deps_before_run).toBe('false');
+  });
+
+  it('linkDependencyDirs skips mutable Vite/Vitest cache dirs so read-only repoRoot never causes EROFS', () => {
+    const srcRoot = makeTempDir('s136-ro-src-');
+    const dstRoot = makeTempDir('s136-rw-dst-');
+    mkdirSync(join(srcRoot, 'node_modules', '.vite-temp'), { recursive: true });
+    mkdirSync(join(srcRoot, 'node_modules', '.vite'), { recursive: true });
+    mkdirSync(join(srcRoot, 'node_modules', '.vitest-cache'), { recursive: true });
+    mkdirSync(join(srcRoot, 'node_modules', 'vitest'), { recursive: true });
+    linkDependencyDirs(srcRoot, dstRoot);
+    expect(existsSync(join(dstRoot, 'node_modules', 'vitest'))).toBe(true);
+    expect(existsSync(join(dstRoot, 'node_modules', '.vite-temp'))).toBe(false);
+    expect(existsSync(join(dstRoot, 'node_modules', '.vite'))).toBe(false);
+    expect(existsSync(join(dstRoot, 'node_modules', '.vitest-cache'))).toBe(false);
   });
 });
