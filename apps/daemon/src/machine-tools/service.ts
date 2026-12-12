@@ -5,6 +5,7 @@ import {
   type MachineTool,
   redactSecrets,
 } from '@cairn/shared';
+import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
 import type { AgentBrowserTarget, ChromeTarget } from '../backend/agent-browser-managed.js';
 import {
   type AgentBrowserProvisioner,
@@ -20,7 +21,6 @@ import {
   type BrowserToolResult,
   runAgentBrowserTool,
 } from '../browser/agent-browser.js';
-import { agentBrowserScopeOfScreen } from '../browser/agent-browser-stream.js';
 import {
   CuaDriverMcpClient,
   isCuaDriverToolName,

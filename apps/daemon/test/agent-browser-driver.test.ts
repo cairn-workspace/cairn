@@ -1,10 +1,10 @@
 import { writeFileSync } from 'node:fs';
+import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { describe, expect, test } from 'vitest';
 import {
   type AgentBrowserExec,
   AgentBrowserUnavailable,
   agentBrowserActionPlan,
-  agentBrowserSessionName,
   clearInputValues,
   runAgentBrowserTool,
   secretField,

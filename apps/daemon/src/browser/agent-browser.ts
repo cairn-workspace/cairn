@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +13,7 @@ import {
   redactSecrets,
   repairBrowserToolInput,
 } from '@cairn/shared';
+import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { childEnv } from '../child-env.js';
 import { isCairnPage } from './cairn-origin.js';
 import { ComputerRefusal } from './refusal.js';
@@ -280,10 +280,6 @@ export function cleanAddress(raw: unknown): string | null {
   } catch {
     return null;
   }
-}
-
-export function agentBrowserSessionName(session: string): string {
-  return `cairn-${createHash('sha1').update(session).digest('hex').slice(0, 10)}`;
 }
 
 export const execAgentBrowser: AgentBrowserExec = (install, args, options) =>

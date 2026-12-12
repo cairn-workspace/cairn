@@ -1,13 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
+import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { afterAll, describe, expect, test } from 'vitest';
 import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { agentBrowserSessionName } from '../src/browser/agent-browser.js';
 import {
   type AgentBrowserSocket,
   agentBrowserSocketDir,
   connectAgentBrowserScreen,
+  openAgentBrowserSessions,
 } from '../src/browser/agent-browser-stream.js';
 
 afterAll(() => cleanupTestTempDirs());
@@ -133,5 +134,30 @@ describe('agent browser stream relay', () => {
     expect(agentBrowserSocketDir({ AGENT_BROWSER_SOCKET_DIR: '/s' }, '/h')).toBe('/s');
     expect(agentBrowserSocketDir({ XDG_RUNTIME_DIR: '/run/u' }, '/h')).toBe('/run/u/agent-browser');
     expect(agentBrowserSocketDir({}, '/h')).toBe('/h/.agent-browser');
+  });
+});
+
+// agent-browser keeps `<session>.pid` and `<session>.stream` while its browser is open and leaves only `.target` once it
+// closes (it does after an hour idle); the runner reports what is open so the server stops offering a closed browser.
+describe('open agent browser sessions', () => {
+  test('lists a session whose browser is running and leaves out one that closed or whose process is gone', async () => {
+    const dir = makeTestTempDir('ab-open-');
+    const open = agentBrowserSessionName('chief:open');
+    const closed = agentBrowserSessionName('chief:closed');
+    const dead = agentBrowserSessionName('chief:dead');
+    writeFileSync(join(dir, `${open}.stream`), '41001\n');
+    writeFileSync(join(dir, `${open}.pid`), `${process.pid}\n`);
+    writeFileSync(join(dir, `${closed}.target`), 'about:blank');
+    writeFileSync(join(dir, `${dead}.stream`), '41002\n');
+    writeFileSync(join(dir, `${dead}.pid`), '2147483646\n');
+    writeFileSync(join(dir, 'default.stream'), '41003\n');
+    writeFileSync(join(dir, 'default.pid'), `${process.pid}\n`);
+    expect(await openAgentBrowserSessions(dir)).toEqual([open]);
+  });
+
+  test('a computer that never opened a browser has none open', async () => {
+    expect(await openAgentBrowserSessions(join(makeTestTempDir('ab-none-'), 'missing'))).toEqual(
+      [],
+    );
   });
 });

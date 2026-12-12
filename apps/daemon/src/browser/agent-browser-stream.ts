@@ -1,11 +1,14 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Duplex } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import type { ComputerScreenRequest } from '@cairn/shared';
+import {
+  agentBrowserScopeOfScreen,
+  agentBrowserSessionName,
+} from '@cairn/shared/agent-browser-session';
 import { WebSocket } from 'undici';
-import { agentBrowserSessionName } from './agent-browser.js';
 
 export interface ComputerScreenConnection {
   stream: Duplex;
@@ -34,14 +37,43 @@ export function agentBrowserSocketDir(
   return home !== '' ? join(home, '.agent-browser') : join(tmpdir(), 'agent-browser');
 }
 
-export function agentBrowserScopeOfScreen(scopeKey: string): string {
-  return scopeKey.startsWith('browser:') ? `chief:${scopeKey.slice('browser:'.length)}` : scopeKey;
-}
-
 async function streamPort(socketDir: string, session: string): Promise<number | null> {
   const text = await readFile(join(socketDir, `${session}.stream`), 'utf8').catch(() => null);
   const port = text === null ? Number.NaN : Number(text.trim());
   return Number.isInteger(port) && port > 0 && port < 65_536 ? port : null;
+}
+
+async function daemonAlive(socketDir: string, session: string): Promise<boolean> {
+  const text = await readFile(join(socketDir, `${session}.pid`), 'utf8').catch(() => null);
+  const pid = text === null ? Number.NaN : Number(text.trim());
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+const CAIRN_SESSION = /^(cairn-[0-9a-f]{10})\.stream$/;
+
+/**
+ * The Cairn agent-browser sessions open on this computer: each live daemon keeps `<session>.pid` and its stream port
+ * in `<session>.stream`, and removes both when it closes (on its one-hour idle timeout too), leaving only `.target`.
+ * The runner reports these so the server shows a browser only while it is open.
+ */
+export async function openAgentBrowserSessions(
+  socketDir: string = agentBrowserSocketDir(),
+): Promise<string[]> {
+  const names = await readdir(socketDir).catch(() => [] as string[]);
+  const open: string[] = [];
+  for (const name of names) {
+    const session = CAIRN_SESSION.exec(name)?.[1];
+    if (session === undefined) continue;
+    if ((await streamPort(socketDir, session)) !== null && (await daemonAlive(socketDir, session)))
+      open.push(session);
+  }
+  return open.sort();
 }
 
 function relayedLine(raw: string): string | null {

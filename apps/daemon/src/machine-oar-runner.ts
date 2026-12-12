@@ -15,14 +15,15 @@ import {
   type RunnerAutoUpdateReport,
   sleep,
 } from '@cairn/shared';
+import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
 import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { WebSocket } from 'undici';
 import { createAgentBrowserManaged, createChromeManaged } from './backend/agent-browser-managed.js';
 import { type AgentBrowserInstall, runAgentBrowserAction } from './browser/agent-browser.js';
 import {
-  agentBrowserScopeOfScreen,
   connectAgentBrowserScreen,
+  openAgentBrowserSessions,
 } from './browser/agent-browser-stream.js';
 import type { DaemonConfig } from './config.js';
 import { createDesktopController, type DesktopController } from './desktop/desktop-stream.js';
@@ -145,6 +146,7 @@ export function buildOarRunnerPresenceCapabilities(
     readonly release: OarRunnerRelease;
     readonly machineTools: MachineCapabilities['machineTools'];
     readonly desktop: MachineCapabilities['desktop'];
+    readonly openBrowsers?: MachineCapabilities['openBrowsers'];
     readonly accounts?: MachineCapabilities['accounts'];
   },
   env: {
@@ -180,6 +182,7 @@ export function buildOarRunnerPresenceCapabilities(
     workspaceDisk: input.disk,
     ...(input.machineTools !== undefined ? { machineTools: input.machineTools } : {}),
     ...(input.desktop !== undefined ? { desktop: input.desktop } : {}),
+    ...(input.openBrowsers !== undefined ? { openBrowsers: input.openBrowsers } : {}),
     ...(input.accounts !== undefined ? { accounts: input.accounts } : {}),
   };
 }
@@ -503,11 +506,12 @@ export async function connectOarMachineRunner(
           return undefined;
         }
       };
-      const [disk, runtimes, desktopState, reportedAccounts] = await Promise.all([
+      const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
         diskGuard.check(),
         probeRuntimes(),
         desktop.refresh(),
         probeAccounts(),
+        openAgentBrowserSessions(),
       ]);
       const held = dispatcherRef?.heldSessions?.() ?? [];
       const presence = await authenticated.client.presence(
@@ -520,6 +524,7 @@ export async function connectOarMachineRunner(
             release: options.release,
             machineTools: options.machineTools.list(),
             desktop: desktopState,
+            openBrowsers,
             ...(reportedAccounts !== undefined ? { accounts: reportedAccounts } : {}),
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),

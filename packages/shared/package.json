@@ -28,6 +28,7 @@
     "./managed-bin": "./src/node/managed-bin.ts",
     "./parent-watch": "./src/node/parent-watch.ts",
     "./host-identity": "./src/node/host-identity.ts",
+    "./agent-browser-session": "./src/node/agent-browser-session.ts",
     "./runner-credential": "./src/node/runner-credential.ts",
     "./runner-serving": "./src/node/runner-serving.ts",
     "./runner-lock": "./src/node/runner-lock.ts",

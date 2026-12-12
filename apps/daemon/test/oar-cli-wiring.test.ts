@@ -22,9 +22,9 @@ import {
   runnerPlatformKey,
   type StreamAppendRequest,
 } from '@cairn/shared';
+import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { agentBrowserSessionName } from '../src/browser/agent-browser.js';
 import { buildOarWorkerRuntime, buildProgram, foregroundRunnerOptions } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
 import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-mcp.js';

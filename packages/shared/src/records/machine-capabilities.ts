@@ -428,6 +428,12 @@ export const machineCapabilitiesSchema = z.object({
   coordinatorWorkspace: z.literal(true).optional(),
   machineTools: z.array(machineToolSchema).max(64).optional(),
   desktop: machineDesktopSchema.optional(),
+  // The agent-browser sessions open on the runner right now (`agentBrowserSessionName`); a browser idles out after an
+  // hour, and its computer shows only while its session is listed here.
+  openBrowsers: z
+    .array(z.string().regex(/^cairn-[0-9a-f]{10}$/))
+    .max(64)
+    .optional(),
   runnerProtocolVersion: z.number().int().nonnegative().max(1_000_000).optional(),
   runnerReleaseVersion: z.string().min(1).max(64).optional(),
   runnerAutoUpdate: runnerAutoUpdateReportSchema.optional(),
@@ -486,6 +492,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
+  const openBrowsers = machineCapabilitiesSchema.shape.openBrowsers.safeParse(rec.openBrowsers);
   const harnesses = machineCapabilitiesSchema.shape.harnesses.safeParse(rec.harnesses);
   const accounts = machineAccountsCapabilitiesSchema.safeParse(rec.accounts);
   return {
@@ -521,6 +528,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
       ? { machineTools: machineTools.data }
       : {}),
     ...(desktop.success ? { desktop: desktop.data } : {}),
+    ...(openBrowsers.success && openBrowsers.data !== undefined
+      ? { openBrowsers: openBrowsers.data }
+      : {}),
     ...(harnesses.success && harnesses.data !== undefined ? { harnesses: harnesses.data } : {}),
     ...(runnerProtocolVersion.success && runnerProtocolVersion.data !== undefined
       ? { runnerProtocolVersion: runnerProtocolVersion.data }

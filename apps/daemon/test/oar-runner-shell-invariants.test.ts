@@ -92,7 +92,7 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
   {
     rel: 'browser/agent-browser.ts',
     load: () => import('../src/browser/agent-browser.js'),
-    symbols: ['runAgentBrowserTool', 'agentBrowserSessionName'],
+    symbols: ['runAgentBrowserTool'],
   },
   {
     rel: 'browser/agent-browser-stream.ts',
