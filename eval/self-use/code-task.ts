@@ -12,7 +12,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { latestGitReceipt } from '@cairn/shared';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   chiefMessage,
@@ -733,9 +733,7 @@ export async function runCodeTaskTrial(
             stack.s.db
               .select({ id: oarSessionFollowup.id })
               .from(oarSessionFollowup)
-              .where(
-                and(inArray(oarSessionFollowup.state, ['queued', 'relayed', 'resuming'])),
-              )
+              .where(inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']))
               .get() !== undefined,
         },
         deadline,
