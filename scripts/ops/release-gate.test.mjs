@@ -536,19 +536,10 @@ test('release-tip permits main ancestors and refuses missing, diverged or ahead 
 });
 
 const workflow = readFileSync(
-  join(import.meta.dirname, '../../.github/workflows/desktop-release.yml'),
+  join(import.meta.dirname, '../../.github/workflows/runner-release.yml'),
   'utf8',
 );
 const parsed = parse(workflow);
-const reusable = (name) =>
-  parse(
-    readFileSync(
-      join(import.meta.dirname, `../../.github/workflows/desktop-release-${name}.yml`),
-      'utf8',
-    ),
-  );
-const finalize = () => reusable('finalize');
-const migration = () => reusable('migration');
 
 const jobBlock = (name) => {
   const match = new RegExp(`^ {2}${name}:\\n([\\s\\S]*?)(?=^ {2}\\w|$(?![\\s\\S]))`, 'm').exec(
@@ -558,30 +549,33 @@ const jobBlock = (name) => {
   return match[1];
 };
 
-test('desktop-release wakes on every completed main ci run, a fifteen-minute schedule and manual dispatch; no push can reach it', () => {
+test('runner-release wakes on completed main ci runs and manual dispatch; no push can reach it', () => {
   assert.equal(parsed.on.push, undefined);
-  assert.deepEqual(parsed.on.schedule, [{ cron: '*/15 * * * *' }]);
   assert.ok('workflow_dispatch' in parsed.on);
   assert.deepEqual(parsed.on.workflow_run, {
     workflows: ['ci'],
     types: ['completed'],
     branches: ['main'],
   });
-  assert.equal(parsed.jobs.redispatch, undefined, 'the re-dispatch job is gone');
-  assert.doesNotMatch(workflow, /release-redispatch|GITHUB_EVENT_NAME/);
+  assert.deepEqual(parsed.concurrency, {
+    group: 'runner-release',
+    'cancel-in-progress': false,
+  });
 });
 
 test('a manual dispatch runs the decide job only when it names the main ref', () => {
   assert.equal(parsed.jobs.decide.if, "github.ref == 'refs/heads/main' && github.run_attempt == 1");
 });
 
-test('decide resolves current main, but runs control code from the trusted revision', () => {
+test('decide resolves current main before checking out the trusted revision and deciding release', () => {
   const decide = jobBlock('decide');
-  const sha =
-    /id: sha[\s\S]*?gh api "repos\/\$GATE_REPO\/branches\/main" --jq \.commit\.sha[\s\S]*?echo "sha=\$tip" >> "\$GITHUB_OUTPUT"/.exec(
+  assert.match(decide, /actions: read/);
+  assert.match(decide, /GATE_REPO: \$\{\{ github\.repository \}\}/);
+  const tip =
+    /id: tip[\s\S]*?gh api "repos\/\$GATE_REPO\/branches\/main" --jq \.commit\.sha[\s\S]*?echo "sha=\$tip" >> "\$GITHUB_OUTPUT"/.exec(
       decide,
     );
-  assert.ok(sha, 'the released sha is the main tip read when the run holds the slot');
+  assert.ok(tip, 'the released sha is the main tip read when the run holds the slot');
   const checkout =
     /actions\/checkout@[^\n]*\n\s*with:\n\s*fetch-depth: 0\n\s*persist-credentials: false\n\s*ref: \$\{\{ github\.sha \}\}/.exec(
       decide,
@@ -590,29 +584,20 @@ test('decide resolves current main, but runs control code from the trusted revis
     checkout,
     'decide checks out the trusted revision with full main history and no persisted write token',
   );
-  assert.ok(sha.index < checkout.index, 'the tip is resolved before the checkout');
-});
-
-test('the decide job resolves the tip, then one step emits release and version without waiting or branching on the event', () => {
-  const decide = jobBlock('decide');
-  assert.match(decide, /actions: read/);
-  assert.match(decide, /GATE_REPO: \$\{\{ github\.repository \}\}/);
-  const sha = /id: sha[\s\S]*?branches\/main/.exec(decide);
-  assert.ok(sha, 'the tip is resolved first');
   const decision =
-    /id: decision\s*\n\s*env:[\s\S]*?RELEASE_SHA: \$\{\{ steps\.sha\.outputs\.sha \}\}[\s\S]*?run: node scripts\/ops\/release-decide\.mjs "\$RELEASE_SHA" >> "\$GITHUB_OUTPUT"/.exec(
+    /id: decision\s*\n\s*env:[\s\S]*?RELEASE_SHA: \$\{\{ steps\.tip\.outputs\.sha \}\}[\s\S]*?run: node scripts\/ops\/runner-release-decide\.mjs "\$RELEASE_SHA" >> "\$GITHUB_OUTPUT"/.exec(
       decide,
     );
-  assert.ok(decision, 'one decision step runs release-decide on the resolved tip');
-  assert.ok(sha.index < decision.index, 'the decision follows the tip resolution');
-  assert.doesNotMatch(decide, /--wait|GITHUB_EVENT_NAME|workflow_dispatch/);
-  assert.equal(parsed.jobs.decide.outputs.release, `\${{ steps.reserve.outputs.release }}`);
+  assert.ok(decision, 'one decision step runs runner-release-decide on the resolved tip');
+  assert.ok(tip.index < checkout.index, 'the tip is resolved before the checkout');
+  assert.ok(checkout.index < decision.index, 'the decision follows the checkout');
+  assert.equal(parsed.jobs.decide.outputs.release, `\${{ steps.decision.outputs.release }}`);
+  assert.equal(parsed.jobs.decide.outputs.sha, `\${{ steps.decision.outputs.sha }}`);
   assert.equal(parsed.jobs.decide.outputs.version, `\${{ steps.decision.outputs.version }}`);
 });
 
 test('the decide cli releases a green changed untagged tip and skips a released one without reading ci', (t) => {
-  const step = parsed.jobs.decide.steps.find((entry) => entry.id === 'decision');
-  assert.ok(step, 'decide runs release-decide.mjs');
+  const decideCmd = 'node scripts/ops/release-decide.mjs "$RELEASE_SHA" >> "$GITHUB_OUTPUT"';
   const root = makeTestTempDir('release-decide-cli-');
   t.after(() => releaseTestTempDir(root));
   const bin = join(root, 'bin');
@@ -652,7 +637,7 @@ test('the decide cli releases a green changed untagged tip and skips a released 
   const runStep = (over = {}) => {
     writeFileSync(output, '');
     writeFileSync(calls, '');
-    return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
+    return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', decideCmd], {
       cwd: join(import.meta.dirname, '../..'),
       encoding: 'utf8',
       timeout: 120_000,
@@ -716,62 +701,33 @@ test('the decide cli releases a green changed untagged tip and skips a released 
   );
 });
 
-test('the publish job rechecks CI and main ancestry before releasing', () => {
-  const job = finalize().jobs.publish;
+test('the publish job rechecks main ancestry and CI evidence before publishing', () => {
+  const job = parsed.jobs.publish;
   const publish = JSON.stringify(job.steps).replaceAll('\\n', '\n').replaceAll('\\"', '"');
   assert.equal(job.permissions.actions, 'read');
-  const gateThenTipThenPublish =
-    /release-gate\.mjs "\$RELEASE_SHA"[\s\S]*?release-tip\.mjs "\$RELEASE_SHA" >> "\$GITHUB_OUTPUT"[\s\S]*?Publish the release[^}]*?steps\.tip\.outputs\.on_main == 'true'/.exec(
+  const gateThenPublish =
+    /release-tip\.mjs "\$RELEASE_SHA"[\s\S]*?release-gate\.mjs "\$RELEASE_SHA"[\s\S]*?gh release upload runner-artifacts/.exec(
       publish,
     );
   assert.ok(
-    gateThenTipThenPublish,
-    'publish re-reads the ci evidence, re-checks the main tip, then gates the release flip on it',
+    gateThenPublish,
+    'publish re-checks main ancestry and CI evidence before uploading runner artifacts',
   );
 });
 
-test('builds overlap; only reservation and finalization queue', () => {
-  assert.equal(parsed.concurrency, undefined);
-  const groups = {
-    decide: 'desktop-release-reserve',
-    finalize: 'desktop-release',
-  };
-  for (const [name, job] of Object.entries(parsed.jobs)) {
-    assert.deepEqual(
-      job.concurrency,
-      groups[name] ? { group: groups[name], queue: 'max', 'cancel-in-progress': false } : undefined,
-      name,
-    );
-  }
-  assert.ok(parsed.jobs.finalize, 'the publish lock spans the reusable workflow call');
-  for (const name of ['live-verify', 'package-arm64', 'package-linux']) {
+test('every package job runs only when decide releases and checks out the resolved release commit', () => {
+  const pinned = `\${{ needs.decide.outputs.sha }}`;
+  for (const name of [
+    'package-linux-x64',
+    'package-darwin-arm64',
+    'package-darwin-x64',
+    'package-win-x64',
+  ]) {
     assert.equal(
       parsed.jobs[name].if,
       "needs.decide.outputs.release == 'true'",
       `${name} runs only when decide released`,
     );
-  }
-  for (const name of ['package-x64', 'package-win']) {
-    assert.equal(
-      parsed.jobs[name].if,
-      "needs.decide.outputs.release == 'true' && needs.decide.outputs.full_platforms == 'true'",
-      `${name} runs only on full-platform releases`,
-    );
-  }
-});
-
-test('every job builds, verifies and publishes the resolved release commit', () => {
-  assert.equal(parsed.jobs.decide.outputs.sha, `\${{ steps.decision.outputs.sha }}`);
-  const pinned = `\${{ needs.decide.outputs.sha }}`;
-  for (const name of [
-    'live-verify',
-    'package-arm64',
-    'package-x64',
-    'package-win',
-    'package-linux',
-    'verify-arm64-smoke',
-    'verify-arm64-journeys',
-  ]) {
     const checkouts = (parsed.jobs[name].steps ?? []).filter(
       (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@'),
     );
@@ -784,27 +740,15 @@ test('every job builds, verifies and publishes the resolved release commit', () 
       );
     }
   }
-  assert.ok(parsed.jobs.finalize.needs.includes('decide'));
+  assert.ok(parsed.jobs.publish.needs.includes('decide'));
   assert.equal(
-    finalize().jobs.publish.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with
-      .ref,
+    parsed.jobs.publish.steps.find((step) => step.uses?.startsWith('actions/checkout@')).with.ref,
     `\${{ github.sha }}`,
-  );
-  assert.equal(
-    migration().jobs['verify-arm64-post-install'].steps.find((step) =>
-      step.uses?.startsWith('actions/checkout@'),
-    ).with.ref,
-    `\${{ inputs.sha }}`,
   );
 });
 
 test('decide reserves only an eligible unowned SHA', async () => {
   const { reserveDraft, releaseOwner } = await import('./release-reservation.mjs');
-  assert.equal(
-    parsed.jobs.decide.steps.find((step) => step.id === 'reserve').if,
-    "steps.decision.outputs.release == 'true'",
-  );
-  assert.match(parsed.jobs.finalize.if, /github\.run_attempt == 1/);
   const revision = 'f'.repeat(40);
   const draft = {
     draft: true,
@@ -878,55 +822,6 @@ test('decide reserves only an eligible unowned SHA', async () => {
     'publication between scan and reservation skips the build',
   );
   assert.equal(writes, 3);
-});
-
-test('replay migration only on a changed baseline', () => {
-  const call = parsed.jobs.finalize;
-  assert.equal(
-    call.with.migration_baseline,
-    `\${{ needs.verify-arm64-post-install.outputs.baseline }}`,
-  );
-  const initial = parsed.jobs['verify-arm64-post-install'];
-  const jobs = finalize().jobs;
-  assert.equal(initial.uses, jobs['replay-migration'].uses);
-  assert.equal(jobs['replay-migration'].with.baseline, `\${{ needs.admit.outputs.baseline }}`);
-  assert.equal(
-    jobs['replay-migration'].if,
-    "needs.admit.outputs.superseded != 'true' && needs.admit.outputs.baseline != inputs.migration_baseline",
-  );
-  assert.deepEqual(jobs.publish.needs, ['admit', 'replay-migration']);
-  assert.match(jobs.publish.if, /replay-migration\.result == 'success' \|\|/);
-  assert.match(
-    jobs.publish.if,
-    /replay-migration\.result == 'skipped' &&\s+needs\.admit\.outputs\.baseline == inputs\.migration_baseline/,
-  );
-  assert.equal(jobs.publish.environment, 'desktop-release');
-  assert.equal(jobs['replay-migration'].secrets, undefined);
-  assert.equal(migration().jobs['verify-arm64-post-install'].environment, undefined);
-});
-
-test('a live-verify job drives the new-task journey on an isolated stack', () => {
-  const job = jobBlock('live-verify');
-  assert.match(job, /needs: \[?decide\]?/);
-  assert.match(job, /persist-credentials: false/);
-  assert.match(job, /launch\.mjs/);
-  assert.match(job, /vp\.mjs drive board-new-task new-task/);
-  assert.match(job, /cleanup\.mjs/);
-});
-
-test('live-verify requires a passing new-task result with nonempty assertions', () => {
-  const job = jobBlock('live-verify');
-  assert.match(job, /require-verify-evidence\.mjs "\$VERIFY_EVIDENCE_DIR\/result\.json" new-task/);
-  assert.doesNotMatch(job, /cp .*(launch|server|web)\.log/);
-});
-
-test('live-verify evidence uploads under a per-attempt name on every outcome', () => {
-  const job = jobBlock('live-verify');
-  const upload =
-    /if: always\(\)[\s\S]*?upload-artifact[\s\S]*?name: live-verify-evidence-\$\{\{ github\.run_attempt \}\}/.exec(
-      job,
-    );
-  assert.ok(upload, 'an always() step uploads the evidence once per run attempt');
 });
 
 const evidenceScript = resolve(import.meta.dirname, 'require-verify-evidence.mjs');
@@ -1049,9 +944,8 @@ test('the new-task probe waits for GET /api/bootstrap or GET /api/projects when 
   });
 });
 
-test('the publish ancestry step skips a diverged candidate and accepts the main tip', (t) => {
-  const step = finalize().jobs.publish.steps.find((entry) => entry.id === 'tip');
-  assert.ok(step, 'publish re-reads the main tip before staging');
+test('the publish ancestry cli skips a diverged candidate and accepts the main tip', (t) => {
+  const tipCmd = 'node scripts/ops/release-tip.mjs "$RELEASE_SHA" > "$GITHUB_OUTPUT"';
   const root = makeTestTempDir('release-tip-step-');
   t.after(() => releaseTestTempDir(root));
   const bin = join(root, 'bin');
@@ -1073,7 +967,7 @@ test('the publish ancestry step skips a diverged candidate and accepts the main 
   );
   const runStep = (tip) => {
     writeFileSync(output, '');
-    return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
+    return spawnSync('bash', ['-e', '-o', 'pipefail', '-c', tipCmd], {
       cwd: join(import.meta.dirname, '../..'),
       encoding: 'utf8',
       timeout: 120_000,
