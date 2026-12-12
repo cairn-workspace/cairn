@@ -714,6 +714,12 @@ async function readJsonOrText(res: Response): Promise<unknown> {
   }
 }
 
+export const REMOTE_RUNNER_SUBDIR = 'remote-runner';
+
+export function remoteRunnerCredentialPath(homeDir: string): string {
+  return join(homeDir, REMOTE_RUNNER_SUBDIR, 'machine.json');
+}
+
 export async function moveHostMigration(
   ctx: HostMigrationCtx,
   body: HostMigrationMoveBody,
@@ -788,8 +794,11 @@ export async function moveHostMigration(
       | { machineId: string; token: string; teamId: string }
       | undefined;
     if (body.enrollLocalRunner && runner) {
-      // best-effort write of runner machine.json for local runner repoint
+      // Write to remote-runner/machine.json (the single home Tauri remote mode starts from)
+      // so the local runner's own homeDir/machine.json is never overwritten.
       try {
+        const remoteDir = join(ctx.homeDir, REMOTE_RUNNER_SUBDIR);
+        mkdirSync(remoteDir, { recursive: true, mode: 0o700 });
         const machineJson = {
           machineId: runner.machineId,
           token: runner.token,
@@ -797,8 +806,9 @@ export async function moveHostMigration(
           serverUrl: target,
         };
         writeFileSync(
-          join(ctx.homeDir, 'machine.json'),
+          remoteRunnerCredentialPath(ctx.homeDir),
           `${JSON.stringify(machineJson, null, 2)}\n`,
+          { mode: 0o600 },
         );
       } catch {
         // ignore

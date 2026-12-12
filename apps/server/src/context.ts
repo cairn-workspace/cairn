@@ -77,6 +77,7 @@ export interface AppContext {
   skillsDir: string;
   skillSourcesPath: string;
   homeDir: string;
+  scheduleLocalStop?: () => void;
   dataDir: string;
   oarStreamStore?: OarStreamStore;
   oarCoordinatorSupervisor?: OarCoordinatorSupervisor;

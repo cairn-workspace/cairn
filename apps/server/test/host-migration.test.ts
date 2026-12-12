@@ -446,4 +446,71 @@ describe('host migration', () => {
     expect(existsSync(join(source.skillsDir, 'my-skill', 'SKILL.md'))).toBe(false);
     expect(existsSync(join(source.dataDir, 'memory'))).toBe(false);
   });
+
+  test('s128: move writes remote-runner/machine.json without overwriting local machine.json and honors stopLocalAfterResponse', async () => {
+    const source = bootFileBacked({ name: 'host-mig-s128-src-' });
+    const target = bootFileBacked({ name: 'host-mig-s128-dst-' });
+    let stopScheduled = 0;
+    (source.ctx as { scheduleLocalStop?: () => void }).scheduleLocalStop = () => {
+      stopScheduled += 1;
+    };
+
+    const localCredPath = join(source.homeDir, 'machine.json');
+    const originalLocalCred = `${JSON.stringify({
+      machineId: 'local-runner-orig',
+      token: 'cm_original_local_token_1234567890',
+      teamId: source.team.id,
+      serverUrl: 'http://127.0.0.1:8787',
+    })}\n`;
+    writeFileSync(localCredPath, originalLocalCred);
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith('http://target.test')) {
+        const reqUrl = url.replace('http://target.test', 'http://localhost');
+        return target.app.request(reqUrl, init);
+      }
+      return origFetch(input as never, init);
+    }) as typeof fetch;
+
+    try {
+      const res = await source.app.request('http://localhost/api/server/host-migration/move', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          targetOrigin: 'http://target.test',
+          enrollLocalRunner: true,
+          runnerName: 'Mac-mini',
+          stopLocalAfterResponse: true,
+        }),
+      });
+      expect(res.status).toBe(200);
+      const body = await j(res);
+      expect(body.moved).toBe(true);
+      expect(body.runner?.machineId).toBeTruthy();
+
+      // Local runner credential MUST NOT be overwritten
+      expect(readFileSync(localCredPath, 'utf8')).toBe(originalLocalCred);
+
+      // Remote runner credential MUST be written where Tauri remote mode reads it
+      const remoteCredPath = join(source.homeDir, 'remote-runner', 'machine.json');
+      expect(existsSync(remoteCredPath)).toBe(true);
+      const remoteCred = JSON.parse(readFileSync(remoteCredPath, 'utf8'));
+      expect(remoteCred).toEqual({
+        machineId: body.runner.machineId,
+        token: body.runner.token,
+        teamId: body.runner.teamId,
+        serverUrl: 'http://target.test',
+      });
+
+      // stopLocalAfterResponse MUST schedule local server stop after a successful move
+      expect(stopScheduled).toBe(1);
+    } finally {
+      globalThis.fetch = origFetch;
+      source.dispose();
+      target.dispose();
+    }
+  });
 });

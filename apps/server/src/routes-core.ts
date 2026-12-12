@@ -420,6 +420,9 @@ export function createCoreRoutes(ctx: AppContext) {
       c.header('cache-control', 'no-store');
       const body = c.req.valid('json');
       const result = await moveHostMigration(ctx, body);
+      if (result.moved && body.stopLocalAfterResponse) {
+        ctx.scheduleLocalStop?.();
+      }
       return c.json(result);
     })
     .delete(

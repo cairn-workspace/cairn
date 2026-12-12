@@ -297,6 +297,12 @@ const isTestMode = process.env.NODE_ENV === 'test' || process.env.VITEST !== und
 const releaseWatcher = createReleaseWatcher({
   db,
   homeDir: config.homeDir,
+  scheduleLocalStop: () => {
+    const timer = setTimeout(() => {
+      process.kill(process.pid, 'SIGTERM');
+    }, 250);
+    timer.unref();
+  },
   deployRecordPath: deployRecordPathOf(config),
   logger,
   autoStart: !isTestMode,
