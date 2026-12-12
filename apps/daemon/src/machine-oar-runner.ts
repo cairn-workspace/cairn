@@ -734,7 +734,7 @@ export async function connectOarMachineRunner(
             eventWithoutWorkspace.appendSystemPrompt.trim() !== ''
               ? `${eventWithoutWorkspace.appendSystemPrompt}\n\n${worktreeBoundaryNote}`
               : worktreeBoundaryNote;
-          boundWorkspace = workspaceFiles.bind(prepared.cwd);
+          boundWorkspace = workspaceFiles.bind(prepared.cwd) ?? undefined;
           resolvedEvent = {
             ...eventWithoutWorkspace,
             cwd: prepared.cwd,
@@ -771,7 +771,7 @@ export async function connectOarMachineRunner(
         }
       } else {
         const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);
-        boundWorkspace = workspaceFiles.bind(sessionDir);
+        boundWorkspace = workspaceFiles.bind(sessionDir) ?? undefined;
         const appendSystemPrompt =
           eventWithoutWorkspace.appendSystemPrompt === undefined
             ? SCRATCH_NO_REPO_WORKER_NOTE

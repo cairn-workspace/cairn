@@ -128,6 +128,7 @@ export interface UsageWindowSummary {
   readonly usedRatio: number;
   readonly resetsAt?: string;
   readonly id?: string;
+  readonly durationMs?: number;
   readonly scope?:
     | { readonly kind: 'account' }
     | { readonly kind: 'model' | 'models'; readonly name: string };
@@ -354,6 +355,7 @@ function summarizeWindow(window: AccountUsageWindow): UsageWindowSummary {
     usedRatio: window.usedRatio,
     ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
     ...(window.id !== undefined ? { id: window.id } : {}),
+    ...(window.durationMs !== undefined ? { durationMs: window.durationMs } : {}),
     ...(window.scope !== undefined ? { scope: summarizeScope(window.scope) } : {}),
   };
 }
