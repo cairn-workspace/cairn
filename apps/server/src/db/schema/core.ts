@@ -60,6 +60,7 @@ export const project = sqliteTable('project', {
   repoName: text('repoName'),
   githubRepo: text('githubRepo'),
   localPath: text('localPath'),
+  localMachineId: text('localMachineId'),
   baseBranch: text('baseBranch'),
   icon: text('icon').$type<ProjectIcon>(),
   color: text('color').$type<ProjectColor>(),

@@ -7541,6 +7541,12 @@ exports[`body/envelope schema snapshots > createProjectBody > createProjectBody.
       ],
       "type": "string",
     },
+    "localMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "localPath": {
       "type": [
         "string",
@@ -16160,6 +16166,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
         "main",
       ],
       "type": "string",
+    },
+    "localMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
     },
     "localPath": {
       "type": "string",

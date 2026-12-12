@@ -44,7 +44,7 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { coalesceClientMessage } from './client-message.js';
 import { harnessRuntimeForProvider, missingCapabilityItems } from './dispatch-eligibility.js';
-import { projectRepoRef } from './git.js';
+import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
@@ -553,6 +553,22 @@ function tryWorkerDispatchRunner(
   return preferred.find((row) => row.id === defaultMachineId) ?? first;
 }
 
+function isRunnerEligibleForDispatch(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  runner: FullMachineRow,
+  options?: WorkerRunnerSelectionOptions,
+): boolean {
+  if (!runner.online || !deps.machineHub.isConnected(runner.id)) return false;
+  if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
+  const runtime = options?.runtime;
+  if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime) !== null) return false;
+  const required =
+    options?.requiredCapabilities !== undefined
+      ? options.requiredCapabilities
+      : sessionRequiredCapabilities(deps.db, deps.teamId);
+  return capabilityMissingLabels(missingCapabilityItems(runner, required)).length === 0;
+}
+
 function workerDispatchRunner(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   requestedMachineId: string | undefined,
@@ -833,6 +849,7 @@ export function buildOarWorkerEvent(
     clientMessageId: string;
     prompt: string;
     projectId: string | null;
+    workspaceOverride?: OarWorkerWorkspace | undefined;
     model?: string | undefined;
     accountId?: string | undefined;
   },
@@ -852,10 +869,13 @@ export function buildOarWorkerEvent(
           existingMeta?.prompt !== undefined
         ? { model: existingMeta.model, accountId: existingMeta.accountId }
         : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
-  const placement = resolveOarWorkerPlacement(deps, {
-    sessionId: input.sessionId,
-    projectId: input.projectId,
-  });
+  const placement =
+    input.workspaceOverride !== undefined
+      ? ({ kind: 'repo-worktree', workspace: input.workspaceOverride } as const)
+      : resolveOarWorkerPlacement(deps, {
+          sessionId: input.sessionId,
+          projectId: input.projectId,
+        });
   const projectId = input.projectId;
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
@@ -915,6 +935,86 @@ export function buildOarWorkerEvent(
   return event;
 }
 
+async function resolveLocalProjectDispatchTarget(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  input: {
+    projectId: string | null;
+    requestedMachineId: string | undefined;
+    runtime: HarnessRuntime;
+    requiredCapabilities?: RequiredCapabilities | null | undefined;
+  },
+): Promise<{
+  runner: FullMachineRow | null;
+  workspaceOverride?: OarWorkerWorkspace | undefined;
+}> {
+  const runnerOptions: WorkerRunnerSelectionOptions = {
+    runtime: input.runtime,
+    requiredCapabilities: input.requiredCapabilities,
+  };
+  if (input.projectId === null) {
+    return { runner: tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions) };
+  }
+  const freshPlacement = resolveFreshProjectPlacement(deps.db, input.projectId);
+  const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
+  if (
+    projectRow === undefined ||
+    projectRow.repoKind !== 'local' ||
+    projectRow.localMachineId === null ||
+    freshPlacement.kind !== 'repo-worktree' ||
+    freshPlacement.workspace.repoKind !== 'local'
+  ) {
+    return { runner: tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions) };
+  }
+
+  const ownerMachineId = projectRow.localMachineId;
+  const ownerRow = deps.db
+    .select()
+    .from(machine)
+    .where(
+      and(
+        eq(machine.id, ownerMachineId),
+        eq(machine.teamId, deps.teamId),
+        isNull(machine.retiredAt),
+      ),
+    )
+    .get();
+  const ownerName = ownerRow?.name ?? ownerMachineId;
+
+  let runner: FullMachineRow | null;
+  if (input.requestedMachineId === undefined) {
+    if (ownerRow !== undefined && isRunnerEligibleForDispatch(deps, ownerRow, runnerOptions)) {
+      return { runner: ownerRow };
+    }
+    runner = tryWorkerDispatchRunner(deps, undefined, runnerOptions);
+  } else {
+    runner = tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions);
+  }
+
+  if (runner === null || runner.id === ownerMachineId) {
+    return { runner };
+  }
+
+  const originUrl = await readLocalCheckoutOriginUrl(freshPlacement.workspace.localPath);
+  if (originUrl !== null) {
+    return {
+      runner,
+      workspaceOverride: {
+        repoKind: 'github',
+        projectId: input.projectId,
+        cloneUrl: originUrl,
+        baseBranch: freshPlacement.workspace.baseBranch ?? null,
+      },
+    };
+  }
+
+  throw new HttpError(
+    409,
+    `Project "${projectRow.name}" is local to machine "${ownerName}" (${ownerMachineId}) and has no git origin to clone on another machine (reason: project-on-other-machine). Tell the owner that this project lives on "${ownerName}" and cannot run until "${ownerName}" is online or the repository has a git origin.`,
+    'project-on-other-machine',
+    { machineId: ownerMachineId },
+  );
+}
+
 export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
   deps: OarWorkerDispatchDeps,
   body: T,
@@ -935,14 +1035,13 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       if (existing !== undefined) return { row: existing, created: false };
 
       const projectId = body.projectId?.trim() ? body.projectId : null;
-      if (projectId !== null) {
-        resolveFreshProjectPlacement(deps.db, projectId);
-      }
       const route = resolveWorkerRoute(deps.db, deps.teamId, {
         explicitRuntime: body.runtime,
         overrideModel: body.routeOverrideModel ?? null,
       });
-      const runner = tryWorkerDispatchRunner(deps, body.machineId, {
+      const { runner, workspaceOverride } = await resolveLocalProjectDispatchTarget(deps, {
+        projectId,
+        requestedMachineId: body.machineId,
         runtime: route.runtime,
         requiredCapabilities: body.requiredCapabilities,
       });
@@ -977,6 +1076,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         clientMessageId: requestId,
         prompt: body.prompt,
         projectId,
+        ...(workspaceOverride !== undefined ? { workspaceOverride } : {}),
         model: route.model,
         accountId: route.accountId,
       });
@@ -1044,6 +1144,20 @@ export function resumeParkedOarWorkersForMachine(
   for (const row of parkedRows) {
     const meta = deps.store.readSessionMetadata(row.id);
     if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
+    if (meta.projectId !== undefined && meta.projectId !== null) {
+      const proj = deps.db
+        .select({ repoKind: project.repoKind, localMachineId: project.localMachineId })
+        .from(project)
+        .where(eq(project.id, meta.projectId))
+        .get();
+      if (
+        proj?.repoKind === 'local' &&
+        proj.localMachineId !== null &&
+        proj.localMachineId !== runner.id
+      ) {
+        continue;
+      }
+    }
     const prompt = meta.prompt;
     const now = nowMs();
     const claimed = deps.db

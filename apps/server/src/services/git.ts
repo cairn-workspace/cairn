@@ -222,6 +222,40 @@ export async function validateLocalRepoPath(
   return real;
 }
 
+export function validateRemoteLocalRepoPath(rawPath: string | null | undefined): string {
+  const raw = rawPath?.trim() ?? '';
+  if (raw === '') {
+    throw new HttpError(400, 'invalid body at localPath: required for kind "local"');
+  }
+  if (!isAbsolute(raw)) {
+    throw new HttpError(
+      400,
+      `invalid body at localPath: expected absolute path, got "${raw}"`,
+      'not_absolute',
+    );
+  }
+  const prot = protectedFolderReason(raw);
+  if (prot !== null) {
+    throw new HttpError(400, `invalid body at localPath: ${prot}`, 'protected_folder');
+  }
+  return raw;
+}
+
+export async function readLocalCheckoutOriginUrl(localPath: string): Promise<string | null> {
+  if (!existsSync(localPath)) return null;
+  try {
+    const result = await runGit(['config', '--local', '--get', 'remote.origin.url'], {
+      cwd: localPath,
+      timeoutMs: 5000,
+    });
+    if (result.code !== 0) return null;
+    const url = result.stdout.toString('utf8').trim();
+    return url === '' ? null : url;
+  } catch {
+    return null;
+  }
+}
+
 export function toProjectRecord(row: ProjectRow, origin: string | undefined): ProjectRecord {
   const githubRef = githubRepoOfProject(row);
   return {
@@ -242,6 +276,7 @@ export function toProjectRecord(row: ProjectRow, origin: string | undefined): Pr
     ...(row.repoName !== null ? { repoName: row.repoName } : {}),
     ...(row.githubRepo !== null ? { githubRepo: row.githubRepo } : {}),
     ...(row.localPath !== null ? { localPath: row.localPath } : {}),
+    localMachineId: row.localMachineId,
     ...projectMergeConfigSchema.parse(row.autonomy ?? {}),
     ...(row.repoKind === 'hosted' && row.repoName !== null && origin !== undefined
       ? { cloneUrl: hostedCloneUrl(origin, row.teamId, row.repoName) }

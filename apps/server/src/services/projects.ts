@@ -10,12 +10,13 @@ import {
   type SecretBox,
   uiText,
 } from '@cairn/shared';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   build,
   chief,
   chiefThread,
+  computerCall,
   machine,
   memoryCorrection,
   message,
@@ -32,7 +33,13 @@ import { githubAppGrantHint, isGithubAppScopedToken } from '../lib/github-access
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { CairnSourceRoots } from '../lib/local-source.js';
 import type { ConversationStreamHub } from './events.js';
-import { isGithubRepoRef, type RepoCtx, validateLocalRepoPath } from './git.js';
+import {
+  expandHomePath,
+  isGithubRepoRef,
+  type RepoCtx,
+  validateLocalRepoPath,
+  validateRemoteLocalRepoPath,
+} from './git.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import {
   assertGithubConnectionCurrent,
@@ -46,6 +53,7 @@ import { githubConnectionInstallUrl } from './github-connection-device.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
 import { retireTodoDeliverables } from './machine-deliverables.js';
 import { moveProjectMemoriesToTeam } from './memory.js';
+import type { OarStreamStore } from './oar-stream-store.js';
 import type { OAuthClientConfig } from './oauth.js';
 import { pairedDeviceExists } from './paired-devices.js';
 import { insertMessageRow } from './transcript.js';
@@ -219,18 +227,53 @@ export async function createProject(
   } else if (kind === 'local' && input.githubRepo !== undefined) {
     throw new HttpError(400, 'invalid body at githubRepo: not allowed for kind "local"');
   }
-  const localPath =
-    kind === 'local'
-      ? await validateLocalRepoPath(input.localPath, {
-          skillsDir: ctx.skillsDir,
-          homeDir: ctx.homeDir,
-          dataDir: ctx.dataDir,
-          workspacesDir: ctx.workspacesDir,
-          reposDir: ctx.reposDir,
-          attachmentsDir: ctx.attachmentsDir,
-          logger: ctx.logger,
-        })
+  const rawLocalMachineId =
+    typeof input.localMachineId === 'string' && input.localMachineId.trim() !== ''
+      ? input.localMachineId.trim()
       : null;
+  if (kind !== 'local' && rawLocalMachineId !== null) {
+    throw new HttpError(
+      400,
+      `invalid body at localMachineId: not allowed for kind "${kind ?? 'none'}"`,
+    );
+  }
+  if (rawLocalMachineId !== null) {
+    const owner = ctx.db
+      .select({ id: machine.id })
+      .from(machine)
+      .where(
+        and(
+          eq(machine.id, rawLocalMachineId),
+          eq(machine.teamId, input.teamId),
+          isNull(machine.retiredAt),
+        ),
+      )
+      .get();
+    if (owner === undefined) {
+      throw new HttpError(
+        400,
+        `invalid body at localMachineId: machine "${rawLocalMachineId}" not found`,
+      );
+    }
+  }
+  let localPath: string | null = null;
+  if (kind === 'local') {
+    const expanded =
+      typeof input.localPath === 'string' ? expandHomePath(input.localPath.trim()) : '';
+    if (rawLocalMachineId !== null && expanded !== '' && !existsSync(expanded)) {
+      localPath = validateRemoteLocalRepoPath(input.localPath);
+    } else {
+      localPath = await validateLocalRepoPath(input.localPath, {
+        skillsDir: ctx.skillsDir,
+        homeDir: ctx.homeDir,
+        dataDir: ctx.dataDir,
+        workspacesDir: ctx.workspacesDir,
+        reposDir: ctx.reposDir,
+        attachmentsDir: ctx.attachmentsDir,
+        logger: ctx.logger,
+      });
+    }
+  }
   const id = newRecordId();
   return ctx.db.transaction(
     (tx) => {
@@ -244,6 +287,7 @@ export async function createProject(
           repoKind: kind ?? null,
           githubRepo,
           localPath,
+          localMachineId: rawLocalMachineId,
           ...(input.landingMode !== undefined
             ? { autonomy: { landingMode: input.landingMode } }
             : {}),
@@ -255,6 +299,107 @@ export async function createProject(
     },
     { behavior: 'immediate' },
   );
+}
+
+/**
+ * Backfill `project.localMachineId` for existing local projects from the runner
+ * whose workspace history (OAR worker session metadata, then computer_call)
+ * recorded that `localPath`. Projects with no matching history stay `null`.
+ */
+export function backfillLocalProjectMachineIds(
+  db: Db,
+  store:
+    | Pick<OarStreamStore, 'readSessionMetadata'>
+    | (() => Pick<OarStreamStore, 'readSessionMetadata'>),
+): number {
+  const pending = db
+    .select({
+      id: project.id,
+      teamId: project.teamId,
+      localPath: project.localPath,
+    })
+    .from(project)
+    .where(
+      and(
+        eq(project.repoKind, 'local'),
+        isNotNull(project.localPath),
+        isNull(project.localMachineId),
+      ),
+    )
+    .all();
+  if (pending.length === 0) return 0;
+
+  const resolvedStore = typeof store === 'function' ? store() : store;
+
+  const activeMachinesByTeam = new Map<string, Set<string>>();
+  for (const m of db
+    .select({ id: machine.id, teamId: machine.teamId })
+    .from(machine)
+    .where(isNull(machine.retiredAt))
+    .all()) {
+    let set = activeMachinesByTeam.get(m.teamId);
+    if (set === undefined) {
+      set = new Set();
+      activeMachinesByTeam.set(m.teamId, set);
+    }
+    set.add(m.id);
+  }
+
+  const teamIds = [...new Set(pending.map((p) => p.teamId))];
+  const machineByTeamPath = new Map<string, string>();
+
+  for (const teamId of teamIds) {
+    const activeMachines = activeMachinesByTeam.get(teamId);
+    if (!activeMachines || activeMachines.size === 0) continue;
+
+    const workerSessions = db
+      .select({ id: session.id, machineId: session.machineId })
+      .from(session)
+      .where(
+        and(eq(session.teamId, teamId), eq(session.kind, 'worker'), isNotNull(session.machineId)),
+      )
+      .orderBy(desc(session.updatedAt))
+      .all();
+
+    for (const ws of workerSessions) {
+      if (ws.machineId === null || !activeMachines.has(ws.machineId)) continue;
+      const meta = resolvedStore.readSessionMetadata(ws.id);
+      if (meta?.workspace?.repoKind !== 'local') continue;
+      const key = `${teamId}\0${meta.workspace.localPath}`;
+      if (!machineByTeamPath.has(key)) {
+        machineByTeamPath.set(key, ws.machineId);
+      }
+    }
+
+    const calls = db
+      .select({ machineId: computerCall.machineId, workspace: computerCall.workspace })
+      .from(computerCall)
+      .where(and(eq(computerCall.teamId, teamId), isNotNull(computerCall.workspace)))
+      .orderBy(desc(computerCall.createdAt))
+      .all();
+
+    for (const call of calls) {
+      if (call.workspace === null || !activeMachines.has(call.machineId)) continue;
+      const key = `${teamId}\0${call.workspace}`;
+      if (!machineByTeamPath.has(key)) {
+        machineByTeamPath.set(key, call.machineId);
+      }
+    }
+  }
+
+  let updated = 0;
+  for (const row of pending) {
+    if (row.localPath === null) continue;
+    const inferred = machineByTeamPath.get(`${row.teamId}\0${row.localPath}`);
+    if (inferred === undefined) continue;
+    const res = db
+      .update(project)
+      .set({ localMachineId: inferred })
+      .where(and(eq(project.id, row.id), isNull(project.localMachineId)))
+      .run();
+    if (res.changes === 1) updated += 1;
+  }
+  return updated;
 }
 
 export function researchProjectId(teamId: string): string {

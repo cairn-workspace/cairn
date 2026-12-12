@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import {
   createProjectBodySchema,
   type FsListResult,
@@ -30,8 +31,13 @@ import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { listDir } from './services/fs-list.js';
 import { pickFolder } from './services/fs-pick.js';
 import { readBranches, readFiles, toProjectRecord } from './services/git.js';
+import { OarStreamStore } from './services/oar-stream-store.js';
 import { oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
-import { createProject, updateProject } from './services/projects.js';
+import {
+  backfillLocalProjectMachineIds,
+  createProject,
+  updateProject,
+} from './services/projects.js';
 import { coordinatorProfile } from './services/routing-rules.js';
 import { listTodos } from './services/todos.js';
 
@@ -50,6 +56,19 @@ const answerProposalBodySchema = z.object({
 
 export function createProjectRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
+  try {
+    backfillLocalProjectMachineIds(
+      ctx.db,
+      () =>
+        ctx.oarStreamStore ??
+        new OarStreamStore({
+          db: ctx.db,
+          streamsDir: join(ctx.homeDir, 'streams'),
+        }),
+    );
+  } catch (error) {
+    ctx.logger?.warn({ err: error }, 'local project machineId backfill skipped');
+  }
 
   const journalListLimit = (raw: string | undefined): number => {
     const parsed = raw === undefined ? Number.NaN : Number(raw);
@@ -85,6 +104,13 @@ export function createProjectRoutes(ctx: AppContext) {
     .get('/api/projects', conditionalGet(), zodQuery(projectsQuerySchema), (c) => {
       const q = c.req.valid('query');
       const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
+      const origin = requestOrigin(c);
+      const includeArchived = q.includeArchived === '1';
+      return c.json(listTeamProjects(ctx, teamId, origin, { includeArchived }));
+    })
+    .get('/api/teams/:id/projects', conditionalGet(), zodQuery(projectsQuerySchema), (c) => {
+      const q = c.req.valid('query');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const origin = requestOrigin(c);
       const includeArchived = q.includeArchived === '1';
       return c.json(listTeamProjects(ctx, teamId, origin, { includeArchived }));
@@ -137,6 +163,25 @@ export function createProjectRoutes(ctx: AppContext) {
     .post('/api/projects', zodJson(createProjectBodySchema), async (c) => {
       const body = c.req.valid('json');
       const teamId = requireTeam(ctx, body.teamId ?? ctx.team.id);
+      const local = (body.kind ?? body.repoKind) === 'local';
+      const row = await createProject(
+        {
+          ...svc,
+          githubBaseFetch: ctx.githubBaseFetch,
+          skillsDir: ctx.skillsDir,
+          homeDir: ctx.homeDir,
+          dataDir: ctx.dataDir,
+          ...(local ? { workspacesDir: ctx.workspacesDir } : {}),
+          logger: ctx.logger,
+        },
+        { ...body, teamId },
+        pairedDeviceIdOf(c),
+      );
+      return c.json(toProjectRecord(row, requestOrigin(c)), 201);
+    })
+    .post('/api/teams/:id/projects', zodJson(createProjectBodySchema), async (c) => {
+      const body = c.req.valid('json');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const local = (body.kind ?? body.repoKind) === 'local';
       const row = await createProject(
         {

@@ -280,6 +280,7 @@ export const projectRecordSchema = z.object({
   repoName: z.string().optional(),
   githubRepo: z.string().optional(),
   localPath: z.string().optional(),
+  localMachineId: recordId.nullable().optional(),
   baseBranch: z.string().nullable().optional(),
   landingMode: projectLandingModeSchema.default('branch'),
   icon: projectIconSchema.nullable().optional(),
@@ -336,6 +337,7 @@ export const createProjectBodySchema = z
     kind: projectRepoKindSchema.optional(),
     repoKind: projectRepoKindSchema.optional(),
     localPath: z.string().nullish(),
+    localMachineId: recordId.nullish(),
     githubRepo: z.union([z.string(), githubRepoRefSchema]).optional(),
     landingMode: projectLandingModeSchema.optional(),
   })
