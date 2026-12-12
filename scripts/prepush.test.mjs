@@ -18,6 +18,7 @@ test('the plan contains only real engineering checks', () => {
     'node scripts/ops/secret-scan.mjs',
     'node scripts/public-content-gate.mjs',
     'node scripts/allowlist-commit-gate.mjs',
+    'node scripts/lessons-freeze-gate.mjs',
     'pnpm lint',
     'pnpm typecheck',
     'pnpm build',
@@ -40,6 +41,7 @@ test('documentation-only local changes skip expensive product checks', () => {
     'node scripts/ops/secret-scan.mjs',
     'node scripts/public-content-gate.mjs',
     'node scripts/allowlist-commit-gate.mjs',
+    'node scripts/lessons-freeze-gate.mjs',
     'pnpm lint',
   ]);
 });
