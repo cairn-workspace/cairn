@@ -6,7 +6,6 @@ import { transcriptRowSchema } from '../records/message.js';
 import { notificationRecordSchema } from '../records/notification.js';
 import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
 import { todoRecordSchema } from '../records/todo.js';
-import { COMPUTER_STATES } from './computer.js';
 
 export const SSE_CHANNELS = [
   {
@@ -75,8 +74,6 @@ export const notificationEventSchema = z.object({
 
 export const computerStateEventSchema = z.object({
   type: z.literal('computer.state'),
-  computerId: recordId,
-  state: z.enum(COMPUTER_STATES),
 });
 export type ComputerStateEvent = z.infer<typeof computerStateEventSchema>;
 

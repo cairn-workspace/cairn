@@ -11109,18 +11109,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
     {
       "additionalProperties": false,
       "properties": {
-        "computerId": {
-          "type": "string",
-        },
-        "state": {
-          "enum": [
-            "stopped",
-            "starting",
-            "running",
-            "failed",
-          ],
-          "type": "string",
-        },
         "type": {
           "const": "computer.state",
           "type": "string",
@@ -11128,8 +11116,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
       },
       "required": [
         "type",
-        "computerId",
-        "state",
       ],
       "type": "object",
     },

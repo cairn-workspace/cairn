@@ -2,9 +2,11 @@ import { join } from 'node:path';
 import {
   chiefIdFormat,
   computerActivitySchema,
+  computerStateEventSchema,
   type MachineStreamEvent,
   type MachineTool,
   RUNNER_PROTOCOL_VERSION,
+  teamStreamEventSchema,
 } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -187,7 +189,12 @@ describe('Coordinator browser activity on GET /api/computers', () => {
 
       // Past the full 30s idle window after snapshot ended: flips to idle and pushes computer.state
       vi.advanceTimersByTime(BROWSER_ACTIVITY_IDLE_MS - 20_000 + 50);
-      expect(teamEvents.filter((e) => e.type === 'computer.state')).toHaveLength(2);
+      const computerStateEvents = teamEvents.filter((e) => e.type === 'computer.state');
+      expect(computerStateEvents).toHaveLength(2);
+      for (const ev of computerStateEvents) {
+        expect(computerStateEventSchema.parse(ev)).toEqual({ type: 'computer.state' });
+        expect(teamStreamEventSchema.parse(ev)).toEqual({ type: 'computer.state' });
+      }
 
       const afterIdle = (await getComputers(s)).find((c) => c.kind === 'browser');
       const parsedAfter = computerActivitySchema.parse(afterIdle?.activity);
