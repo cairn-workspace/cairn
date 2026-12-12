@@ -1,28 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CHECKOUT="$HOME/cairn-eval/repo"
-UNITS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/systemd"
+OPS_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UNITS_SRC="$OPS_SRC/systemd"
 UNITS_DST="$HOME/.config/systemd/user"
 ENV_FILE="$HOME/.config/cairn/self-use-acceptance.env"
-ORIGIN="$(git -C "$(dirname "${BASH_SOURCE[0]}")" remote get-url origin)"
 
 [ -f "$ENV_FILE" ] || { echo "missing $ENV_FILE (the provider key for the weekly run)" >&2; exit 2; }
-command -v bwrap >/dev/null || { echo "bubblewrap is required: sudo apt-get install -y bubblewrap" >&2; exit 2; }
 
-if [ ! -d "$CHECKOUT/.git" ]; then
-  mkdir -p "$(dirname "$CHECKOUT")"
-  git clone --quiet "$ORIGIN" "$CHECKOUT"
-fi
-git -C "$CHECKOUT" fetch --quiet origin main
-git -C "$CHECKOUT" checkout --quiet --detach origin/main
-pnpm --dir "$CHECKOUT" install --frozen-lockfile --reporter=silent
+mkdir -p "$HOME/cairn-eval" "$HOME/cairn-eval/work/home/.cairn/tools" "$HOME/cairn-eval/work/home/.ssh" "$HOME/cairn-eval/work/home/.cache/node/corepack" "$HOME/cairn-eval/srt" "$HOME/.local/state/cairn/self-use" "$UNITS_DST"
+install -m 0755 "$OPS_SRC/eval-checkout.sh" "$HOME/cairn-eval/eval-checkout.sh"
+node -e '
+const fs = require("node:fs");
+const [src, dst, home] = process.argv.slice(1);
+const rendered = fs.readFileSync(src, "utf8").replaceAll("$HOME", home);
+JSON.parse(rendered);
+fs.writeFileSync(dst, rendered, { mode: 0o644 });
+' "$OPS_SRC/self-use-srt-settings.json" "$HOME/cairn-eval/srt-settings.json" "$HOME"
 
-mkdir -p "$UNITS_DST"
-for unit in cairn-self-use-scorecard.service cairn-self-use-scorecard.timer \
+for unit in cairn-self-use-checkout.service cairn-self-use-scorecard.service cairn-self-use-scorecard.timer \
   cairn-self-use-weekly.service cairn-self-use-weekly.timer; do
   install -m 0644 "$UNITS_SRC/$unit" "$UNITS_DST/$unit"
 done
 systemctl --user daemon-reload
+
+"$HOME/cairn-eval/eval-checkout.sh" --install
+npm install --prefix "$HOME/cairn-eval/srt" --ignore-scripts @anthropic-ai/sandbox-runtime@0.0.83
+
 systemctl --user enable --now cairn-self-use-scorecard.timer cairn-self-use-weekly.timer
 systemctl --user list-timers cairn-self-use-scorecard.timer cairn-self-use-weekly.timer --no-pager

@@ -44,7 +44,7 @@ Every device and person on your tailnet is the owner of this server, so keep the
 Opening Cairn in a browser does not register that computer for agent work. On the computer that should run tasks, install Node.js 22 or 24 and Tailscale, connect to the same tailnet, then run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --server https://<machine>.<tailnet>.ts.net
 ```
 

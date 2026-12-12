@@ -546,6 +546,7 @@ export function CustomServerDialog({
                 <Input
                   id="mcp-slug"
                   className={FIELD_CLS}
+                  spellCheck={false}
                   value={slug}
                   placeholder={derived.slug !== '' ? derived.slug : t('例如：team-wiki')}
                   onChange={(event) => setSlug(event.target.value)}
@@ -558,6 +559,7 @@ export function CustomServerDialog({
                       <Input
                         id={`mcp-header-name-${index}`}
                         aria-label={t('请求头名称')}
+                        spellCheck={false}
                         className={cn(FIELD_CLS, 'w-32 flex-none sm:w-40')}
                         value={header.name}
                         placeholder="Authorization"
@@ -691,11 +693,20 @@ function ManageConnectorDialog({
   const showProblem = () =>
     setReport({ phase: 'done', record: current, anchor: primaryRef.current, open: true });
   const remove = () => {
-    setConfirmDelete(false);
-    if (!live) return onClose();
+    if (mutations.deleteMcpConnector.isPending) return;
+    if (!live) {
+      setConfirmDelete(false);
+      return onClose();
+    }
     mutations.deleteMcpConnector.mutate(current.id, {
-      onSuccess: onClose,
-      onError: (error) => setSaveError(submitError(t, error)),
+      onSuccess: () => {
+        setConfirmDelete(false);
+        onClose();
+      },
+      onError: (error) => {
+        setConfirmDelete(false);
+        setSaveError(submitError(t, error));
+      },
     });
   };
   const signIn = {
@@ -716,11 +727,14 @@ function ManageConnectorDialog({
     return (
       <DeleteConfirm
         open
+        busy={mutations.deleteMcpConnector.isPending}
         title={t('删除连接？')}
         name={current.label}
         consequence={t('删除后任务不能再用它的工具。')}
         ariaLabel={t('删除连接')}
-        onClose={() => setConfirmDelete(false)}
+        onClose={() => {
+          if (!mutations.deleteMcpConnector.isPending) setConfirmDelete(false);
+        }}
         onConfirm={remove}
       />
     );
@@ -770,6 +784,7 @@ function ManageConnectorDialog({
             <Input
               id="mcp-manage-url"
               className={FIELD_CLS}
+              spellCheck={false}
               value={url}
               onChange={(event) => setUrl(event.target.value)}
             />
@@ -968,6 +983,7 @@ export function McpSignInDialog({
     <DialogShell
       title={t('前往 {host} 登录', { host: signIn.host })}
       size={relay !== undefined ? 'm' : 's'}
+      busy={submitting}
       onClose={onClose}
       footer={
         relay !== undefined ? (
@@ -1033,6 +1049,7 @@ export function McpSignInDialog({
                 id="mcp-relay-callback"
                 data-testid="mcp-relay-callback-input"
                 className={FIELD_CLS}
+                spellCheck={false}
                 placeholder={t('例如：http://127.0.0.1:{port}{path}?code=…', {
                   port: relay.callback.port,
                   path: relay.callback.path,

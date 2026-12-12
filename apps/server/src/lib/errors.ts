@@ -13,6 +13,8 @@ export class HttpError extends Error {
       retryAfterMs?: number;
       expectedSeq?: number;
       actualSeq?: number;
+      machineId?: string;
+      vendor?: string;
     },
   ) {
     super(message);

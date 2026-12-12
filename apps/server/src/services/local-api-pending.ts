@@ -8,8 +8,8 @@ import type { Db } from '../db/client.js';
 import { actionProposal, chiefMessage, chiefThread } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import {
-  isOwnerOnlyProposalAction,
   proposalCardId,
+  requiresPersonInAppAction,
   sweepExpiredActionProposals,
 } from './action-proposals.js';
 import {
@@ -90,7 +90,7 @@ export function listLocalApiPending(
       actionId: proposal.actionId,
       targetId: proposal.targetId,
       threadId: cardRow?.threadId ?? null,
-      requiresOwnerInApp: isOwnerOnlyProposalAction(proposal.actionId),
+      requiresPersonInApp: requiresPersonInAppAction(proposal.actionId),
       questions: cardContent?.questions ?? [],
       expiresAt: proposal.expiresAt,
       createdAt: proposal.createdAt,

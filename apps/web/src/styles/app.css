@@ -399,21 +399,34 @@ html.light
   background-color: transparent;
 }
 
-[data-slot="dialog-overlay"],
-[data-slot="alert-dialog-overlay"],
-[data-slot="dialog-content"],
-[data-slot="alert-dialog-content"] {
-  transition-property: opacity, visibility;
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    transition-property: opacity, visibility;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    transition: none;
+  }
 }
 
 [data-slot="empty-title"] {
   letter-spacing: normal;
 }
 
-[data-slot="switch"],
-[data-slot="badge"],
-[data-slot="tabs-trigger"] {
-  transition-property: color, background-color, border-color;
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="switch"],
+  [data-slot="badge"],
+  [data-slot="tabs-trigger"] {
+    transition-property: color, background-color, border-color;
+  }
 }
 
 .report-doc {
@@ -1198,14 +1211,16 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   }
 }
 
-[data-slot="task-ref-guide"] {
-  transition: color var(--dur-fast) var(--ease-standard);
-}
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="task-ref-guide"] {
+    transition: color var(--dur-fast) var(--ease-standard);
+  }
 
-[data-slot="task-ref-trunk"],
-[data-slot="task-ref-elbow"],
-[data-slot="task-ref-stem"] {
-  transition: stroke var(--dur-fast) var(--ease-standard);
+  [data-slot="task-ref-trunk"],
+  [data-slot="task-ref-elbow"],
+  [data-slot="task-ref-stem"] {
+    transition: stroke var(--dur-fast) var(--ease-standard);
+  }
 }
 
 [data-slot="task-ref-line"][data-hl] [data-slot="task-ref-elbow"],
@@ -1442,9 +1457,11 @@ html:has([data-slot="demo-banner"]) .app-drawer {
   /* The page steps aside with the phone sidebar, in step with it (--dur-sidebar on the pane curve). */
   :is(.board-sheet, .page-main) {
     transform-origin: left center;
-    transition:
-      transform var(--dur-sidebar) var(--ease-panel),
-      border-radius var(--dur-sidebar) var(--ease-panel);
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        transform var(--dur-sidebar) var(--ease-panel),
+        border-radius var(--dur-sidebar) var(--ease-panel);
+    }
   }
 
   html[data-drawer-open] :is(.board-sheet, .page-main) {

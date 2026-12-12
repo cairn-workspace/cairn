@@ -1,9 +1,15 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { enrollDisplayName, MACHINE_ENROLL_TTL_MS, normalizeEnrollCode } from '@cairn/shared';
+import {
+  enrollDisplayName,
+  MACHINE_ENROLL_TTL_MS,
+  normalizeEnrollCode,
+  type PendingMachineEnrollment,
+} from '@cairn/shared';
 import type { Db } from '../db/client.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
+import type { TeamStreamHub } from './events.js';
 import {
   authorizeEnrollmentMachine,
   localEnrollmentRefusal,
@@ -21,6 +27,7 @@ export interface EnrollmentEntry {
   devicePublicKey?: string;
   fromLocalHost?: boolean;
   authorized?: boolean;
+  rejected?: boolean;
   machine?: { machineId: string; token: string; teamId: string; serverUrl: string };
 }
 
@@ -102,6 +109,7 @@ export function pollEnrollment(
   ) {
     throw new HttpError(403, 'invalid poll secret');
   }
+  if (pending.rejected === true) return { status: 'rejected' as const };
   const name = enrollDisplayName(pending.name);
   if (pending.authorized === true) {
     if (input.pollSecret !== undefined && pending.machine !== undefined) {
@@ -140,6 +148,7 @@ export function confirmEnrollment(
   if (entry === undefined || now - entry.createdAt > MACHINE_ENROLL_TTL_MS) {
     throw new HttpError(404, 'enrollment unknown or expired');
   }
+  if (entry.rejected === true) throw new HttpError(409, 'enrollment was rejected');
   if (entry.authorized === true || entry.machine !== undefined) {
     throw new HttpError(409, 'enrollment already authorized');
   }
@@ -158,4 +167,52 @@ export function confirmEnrollment(
   entry.authorized = true;
   entry.machine = machine;
   return machine;
+}
+
+export function listPendingEnrollments(
+  enrollments: EnrollmentBook,
+  teamId: string,
+  now = Date.now(),
+): PendingMachineEnrollment[] {
+  const pending: PendingMachineEnrollment[] = [];
+  for (const [enrollId, entry] of enrollments) {
+    if (entry.teamId !== teamId || entry.authorized === true || entry.rejected === true) continue;
+    if (now - entry.createdAt > MACHINE_ENROLL_TTL_MS) continue;
+    const name = enrollDisplayName(entry.name);
+    pending.push({
+      enrollId,
+      ...(name !== undefined ? { name } : {}),
+      code: `${entry.code.slice(0, 4)}-${entry.code.slice(4)}`,
+      createdAt: entry.createdAt,
+      expiresAt: entry.createdAt + MACHINE_ENROLL_TTL_MS,
+    });
+  }
+  return pending.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export function rejectEnrollment(
+  enrollments: EnrollmentBook,
+  input: { enrollId: string; teamId: string },
+  now = Date.now(),
+): void {
+  const entry = enrollments.get(input.enrollId);
+  if (
+    entry === undefined ||
+    entry.teamId !== input.teamId ||
+    now - entry.createdAt > MACHINE_ENROLL_TTL_MS
+  ) {
+    throw new HttpError(404, 'enrollment unknown or expired');
+  }
+  if (entry.authorized === true || entry.machine !== undefined) {
+    throw new HttpError(409, 'enrollment already authorized');
+  }
+  entry.rejected = true;
+}
+
+export function publishEnrollmentsChanged(hub: TeamStreamHub, teamId: string): void {
+  hub.publish(teamId, () => ({ type: 'machine_enrollments' }));
+}
+
+export function publishEnrollmentsChangedAtExpiry(hub: TeamStreamHub, teamId: string): void {
+  setTimeout(() => publishEnrollmentsChanged(hub, teamId), MACHINE_ENROLL_TTL_MS + 100).unref();
 }

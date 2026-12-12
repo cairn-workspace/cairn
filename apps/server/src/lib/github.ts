@@ -23,7 +23,7 @@ function headerValue(headers: HeaderBag | undefined, name: string): string | nul
   return String(raw);
 }
 
-function parseMaybeJson(data: unknown): { ok: true; data: unknown } | { ok: false } {
+export function parseMaybeJson(data: unknown): { ok: true; data: unknown } | { ok: false } {
   if (typeof data !== 'string') return { ok: true, data };
   try {
     return { ok: true, data: JSON.parse(data) };
@@ -105,7 +105,7 @@ function adaptFetchResponse(
   } as unknown as Response;
 }
 
-function createOctokit(
+export function createOctokit(
   fetchImpl: FetchLike,
   token: string | null,
   timeoutMs: number = FETCH_TIMEOUT_MS,
@@ -118,6 +118,8 @@ function createOctokit(
     const headers = new Headers(
       init?.headers ? (init.headers as Record<string, string>) : undefined,
     );
+    headers.set('accept', API_HEADERS.accept);
+    headers.set('x-github-api-version', API_HEADERS['x-github-api-version']);
     headers.set('user-agent', USER_AGENT);
     if (token !== null) {
       headers.set('authorization', `Bearer ${token}`);
@@ -342,10 +344,7 @@ async function conditionalGet(
   { notModified: true } | { notModified: false; etag: string | null; data: object } | null
 > {
   const octokit = createOctokit(fetchImpl, token, timeoutMs);
-  const headers: Record<string, string> = {
-    ...API_HEADERS,
-    ...(etag != null ? { 'if-none-match': etag } : {}),
-  };
+  const headers: Record<string, string> = etag != null ? { 'if-none-match': etag } : {};
   try {
     const res = await requestFn(octokit, headers);
     const parsed = parseMaybeJson(res.data);
@@ -498,6 +497,32 @@ export interface GithubRepoProbe {
   id: number | null;
 }
 
+async function requestOctokit<T>(url: string, fn: () => Promise<{ data: unknown }>): Promise<T> {
+  try {
+    const res = await fn();
+    const parsed = parseMaybeJson(res.data);
+    if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
+    return parsed.data as T;
+  } catch (err) {
+    throw mapOctokitError(url, err);
+  }
+}
+
+export async function paginateOctokit<TPage, TItem>(
+  maxPages: number,
+  fetchPage: (page: number) => Promise<TPage>,
+  step: (data: TPage, page: number) => { items: TItem[]; hasMore: boolean },
+): Promise<TItem[]> {
+  const out: TItem[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const data = await fetchPage(page);
+    const { items, hasMore } = step(data, page);
+    out.push(...items);
+    if (!hasMore) break;
+  }
+  return out;
+}
+
 export async function githubRepoReachable(
   fetchImpl: FetchLike,
   token: string | null,
@@ -507,10 +532,9 @@ export async function githubRepoReachable(
   const octokit = createOctokit(fetchImpl, token);
   const url = `${githubApiBaseUrl()}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   try {
-    const res = await octokit.rest.repos.get({ owner, repo, headers: API_HEADERS });
-    const parsed = parseMaybeJson(res.data);
-    if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
-    const data = parsed.data as { full_name?: unknown; id?: unknown };
+    const data = await requestOctokit<{ full_name?: unknown; id?: unknown }>(url, () =>
+      octokit.rest.repos.get({ owner, repo }),
+    );
     return {
       reachable: true,
       fullName: typeof data.full_name === 'string' ? data.full_name : null,
@@ -520,10 +544,10 @@ export async function githubRepoReachable(
           : null,
     };
   } catch (err) {
-    if (err instanceof RequestError && err.status === 404) {
+    if (err instanceof HttpError && err.status === 404) {
       return { reachable: false, fullName: null, id: null };
     }
-    throw mapOctokitError(url, err);
+    throw err;
   }
 }
 
@@ -571,33 +595,30 @@ export async function githubUserRepos(
   token: string,
 ): Promise<GithubUserRepo[]> {
   const octokit = createOctokit(fetchImpl, token);
-  const repos: GithubUserRepo[] = [];
-  for (let page = 1; page <= MAX_REPO_PAGES; page++) {
-    const url = `${githubApiBaseUrl()}/user/repos?per_page=${USER_REPOS_PER_PAGE}&sort=pushed&page=${page}`;
-    let data: unknown;
-    try {
-      const res = await octokit.rest.repos.listForAuthenticatedUser({
-        per_page: USER_REPOS_PER_PAGE,
-        sort: 'pushed',
-        page,
-        headers: API_HEADERS,
-      });
-      const parsed = parseMaybeJson(res.data);
-      if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
-      data = parsed.data;
-    } catch (err) {
-      throw mapOctokitError(url, err);
-    }
-    if (!Array.isArray(data)) {
-      throw new HttpError(502, 'github user repos response not an array');
-    }
-    for (const raw of data as Array<Record<string, unknown>>) {
-      const repo = toUserRepo(raw);
-      if (repo !== null) repos.push(repo);
-    }
-    if (data.length < USER_REPOS_PER_PAGE) break;
-  }
-  return repos;
+  return paginateOctokit(
+    MAX_REPO_PAGES,
+    (page) =>
+      requestOctokit<unknown>(
+        `${githubApiBaseUrl()}/user/repos?per_page=${USER_REPOS_PER_PAGE}&sort=pushed&page=${page}`,
+        () =>
+          octokit.rest.repos.listForAuthenticatedUser({
+            per_page: USER_REPOS_PER_PAGE,
+            sort: 'pushed',
+            page,
+          }),
+      ),
+    (data) => {
+      if (!Array.isArray(data)) {
+        throw new HttpError(502, 'github user repos response not an array');
+      }
+      const items: GithubUserRepo[] = [];
+      for (const raw of data as Array<Record<string, unknown>>) {
+        const repo = toUserRepo(raw);
+        if (repo !== null) items.push(repo);
+      }
+      return { items, hasMore: data.length >= USER_REPOS_PER_PAGE };
+    },
+  );
 }
 
 export interface GithubAppRepoList {
@@ -611,60 +632,64 @@ export async function githubAppUserRepos(
   token: string,
 ): Promise<GithubAppRepoList> {
   const octokit = createOctokit(fetchImpl, token);
-  const installations: number[] = [];
   let selectionLimited = false;
-  for (let page = 1; page <= MAX_REPO_PAGES; page++) {
-    const url = `${githubApiBaseUrl()}/user/installations?per_page=${USER_REPOS_PER_PAGE}&page=${page}`;
-    let data: { installations?: unknown };
-    try {
-      const res = await octokit.rest.apps.listInstallationsForAuthenticatedUser({
-        per_page: USER_REPOS_PER_PAGE,
-        page,
-        headers: API_HEADERS,
-      });
-      const parsed = parseMaybeJson(res.data);
-      if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
-      data = parsed.data as { installations?: unknown };
-    } catch (err) {
-      throw mapOctokitError(url, err);
-    }
-    const list = Array.isArray(data.installations) ? data.installations : [];
-    for (const raw of list as Array<Record<string, unknown>>) {
-      if (typeof raw.id === 'number') {
-        installations.push(raw.id);
-        if (raw.repository_selection === 'selected') selectionLimited = true;
-      }
-    }
-    if (list.length === 0 || page * USER_REPOS_PER_PAGE >= pageTotal(data)) break;
-  }
-  const found: { repo: GithubUserRepo; pushedAt: number }[] = [];
-  for (const installation of installations) {
-    for (let page = 1; page <= MAX_REPO_PAGES; page++) {
-      const url = `${githubApiBaseUrl()}/user/installations/${installation}/repositories?per_page=${USER_REPOS_PER_PAGE}&page=${page}`;
-      let data: { repositories?: unknown };
-      try {
-        const res = await octokit.rest.apps.listInstallationReposForAuthenticatedUser({
-          installation_id: installation,
-          per_page: USER_REPOS_PER_PAGE,
-          page,
-          headers: API_HEADERS,
-        });
-        const parsed = parseMaybeJson(res.data);
-        if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
-        data = parsed.data as { repositories?: unknown };
-      } catch (err) {
-        throw mapOctokitError(url, err);
-      }
-      const list = Array.isArray(data.repositories) ? data.repositories : [];
+  const installations = await paginateOctokit(
+    MAX_REPO_PAGES,
+    (page) =>
+      requestOctokit<{ installations?: unknown }>(
+        `${githubApiBaseUrl()}/user/installations?per_page=${USER_REPOS_PER_PAGE}&page=${page}`,
+        () =>
+          octokit.rest.apps.listInstallationsForAuthenticatedUser({
+            per_page: USER_REPOS_PER_PAGE,
+            page,
+          }),
+      ),
+    (data, page) => {
+      const list = Array.isArray(data.installations) ? data.installations : [];
+      const ids: number[] = [];
       for (const raw of list as Array<Record<string, unknown>>) {
-        const repo = toUserRepo(raw);
-        if (repo !== null) {
-          const pushedAt = Date.parse(typeof raw.pushed_at === 'string' ? raw.pushed_at : '');
-          found.push({ repo, pushedAt: Number.isNaN(pushedAt) ? 0 : pushedAt });
+        if (typeof raw.id === 'number') {
+          ids.push(raw.id);
+          if (raw.repository_selection === 'selected') selectionLimited = true;
         }
       }
-      if (list.length === 0 || page * USER_REPOS_PER_PAGE >= pageTotal(data)) break;
-    }
+      return {
+        items: ids,
+        hasMore: list.length > 0 && page * USER_REPOS_PER_PAGE < pageTotal(data),
+      };
+    },
+  );
+  const found: { repo: GithubUserRepo; pushedAt: number }[] = [];
+  for (const installation of installations) {
+    const entries = await paginateOctokit(
+      MAX_REPO_PAGES,
+      (page) =>
+        requestOctokit<{ repositories?: unknown }>(
+          `${githubApiBaseUrl()}/user/installations/${installation}/repositories?per_page=${USER_REPOS_PER_PAGE}&page=${page}`,
+          () =>
+            octokit.rest.apps.listInstallationReposForAuthenticatedUser({
+              installation_id: installation,
+              per_page: USER_REPOS_PER_PAGE,
+              page,
+            }),
+        ),
+      (data, page) => {
+        const list = Array.isArray(data.repositories) ? data.repositories : [];
+        const items: { repo: GithubUserRepo; pushedAt: number }[] = [];
+        for (const raw of list as Array<Record<string, unknown>>) {
+          const repo = toUserRepo(raw);
+          if (repo !== null) {
+            const pushedAt = Date.parse(typeof raw.pushed_at === 'string' ? raw.pushed_at : '');
+            items.push({ repo, pushedAt: Number.isNaN(pushedAt) ? 0 : pushedAt });
+          }
+        }
+        return {
+          items,
+          hasMore: list.length > 0 && page * USER_REPOS_PER_PAGE < pageTotal(data),
+        };
+      },
+    );
+    found.push(...entries);
   }
   found.sort((a, b) => b.pushedAt - a.pushedAt);
   return {
@@ -679,16 +704,10 @@ export async function githubUserIdentity(
   token: string,
 ): Promise<{ login: string; id: number; name: string | null }> {
   const octokit = createOctokit(fetchImpl, token);
-  const url = `${githubApiBaseUrl()}/user`;
-  let data: { login?: unknown; id?: unknown; name?: unknown };
-  try {
-    const res = await octokit.rest.users.getAuthenticated({ headers: API_HEADERS });
-    const parsed = parseMaybeJson(res.data);
-    if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
-    data = parsed.data as { login?: unknown; id?: unknown; name?: unknown };
-  } catch (err) {
-    throw mapOctokitError(url, err);
-  }
+  const data = await requestOctokit<{ login?: unknown; id?: unknown; name?: unknown }>(
+    `${githubApiBaseUrl()}/user`,
+    () => octokit.rest.users.getAuthenticated(),
+  );
   if (
     typeof data.login !== 'string' ||
     data.login === '' ||
@@ -706,19 +725,11 @@ export async function githubUserHasInstallation(
   token: string,
 ): Promise<boolean> {
   const octokit = createOctokit(fetchImpl, token);
-  const url = `${githubApiBaseUrl()}/user/installations?per_page=1`;
-  try {
-    const res = await octokit.rest.apps.listInstallationsForAuthenticatedUser({
-      per_page: 1,
-      headers: API_HEADERS,
-    });
-    const parsed = parseMaybeJson(res.data);
-    if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
-    const data = parsed.data as { total_count?: unknown };
-    return typeof data.total_count === 'number' && data.total_count > 0;
-  } catch (err) {
-    throw mapOctokitError(url, err);
-  }
+  const data = await requestOctokit<{ total_count?: unknown }>(
+    `${githubApiBaseUrl()}/user/installations?per_page=1`,
+    () => octokit.rest.apps.listInstallationsForAuthenticatedUser({ per_page: 1 }),
+  );
+  return typeof data.total_count === 'number' && data.total_count > 0;
 }
 
 export interface GithubLabel {
@@ -894,7 +905,6 @@ export async function githubListIssues(
       state: opts.state,
       page: opts.page,
       per_page: opts.perPage,
-      headers: API_HEADERS,
     }),
   );
   return projectArray(page, (raw) => {
@@ -925,7 +935,6 @@ export async function githubListPulls(
       state: opts.state,
       page: opts.page,
       per_page: opts.perPage,
-      headers: API_HEADERS,
     }),
   );
   return projectArray(page, (raw) => {
@@ -960,7 +969,6 @@ export async function githubListWorkflowRuns(
       exclude_pull_requests: true,
       page: opts.page,
       per_page: opts.perPage,
-      headers: API_HEADERS,
     }),
   );
   return projectArray(
@@ -1011,7 +1019,6 @@ export async function githubMergePull(
       merge_method: 'squash',
       commit_title: input.commitTitle,
       commit_message: input.commitMessage,
-      headers: API_HEADERS,
     });
     const parsed = parseMaybeJson(res.data);
     if (!parsed.ok) return { kind: 'unknown', reason: 'malformed', status: res.status };
@@ -1321,10 +1328,7 @@ async function gateGet(
   const octokit = createOctokit(fetchImpl, token, timeoutMs, (err) => {
     bodyError = err;
   });
-  const headers: Record<string, string> = {
-    ...API_HEADERS,
-    ...(etag !== null ? { 'if-none-match': etag } : {}),
-  };
+  const headers: Record<string, string> = etag !== null ? { 'if-none-match': etag } : {};
   try {
     const res = await requestFn(octokit, headers);
     if (isAbort(bodyError)) {

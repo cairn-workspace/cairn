@@ -1,40 +1,23 @@
 import { describe, expect, test } from 'vitest';
 import {
+  assertCoordinatorStablePrefix,
   DEFAULT_COORDINATOR_REANCHOR_NOTE,
   PromptReanchorTracker,
-  splitCoordinatorPrompt,
 } from '../src/coordinator/prompt-split.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/oar-coordinator-supervisor.js';
 
 describe('coordinator prompt-split & 8-turn re-anchor', () => {
-  test('splitCoordinatorPrompt keeps stablePrefix byte-identical and separates volatileTail', () => {
-    const t1 = splitCoordinatorPrompt({
-      stablePrefix: COORDINATOR_PROTOCOL_PROMPT,
-      volatileTail: DEFAULT_COORDINATOR_REANCHOR_NOTE,
-    });
-    const t2 = splitCoordinatorPrompt({
-      stablePrefix: COORDINATOR_PROTOCOL_PROMPT,
-      volatileTail: null,
-    });
-
-    expect(t1.appendSystemPrompt).toBe(COORDINATOR_PROTOCOL_PROMPT);
-    expect(t2.appendSystemPrompt).toBe(COORDINATOR_PROTOCOL_PROMPT);
-    expect(t1.appendSystemPrompt).toBe(t2.appendSystemPrompt);
-    expect(t1.turnContextPrefix).toBe(DEFAULT_COORDINATOR_REANCHOR_NOTE);
-    expect(t2.turnContextPrefix).toBeNull();
+  test('assertCoordinatorStablePrefix accepts the Cairn-authored protocol prompt', () => {
+    expect(() => assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT)).not.toThrow();
   });
 
-  test('splitCoordinatorPrompt rejects volatile timestamps in stablePrefix', () => {
-    expect(() =>
-      splitCoordinatorPrompt({
-        stablePrefix: 'Prefix with Date.now() leaked',
-      }),
-    ).toThrow(/Date\.now/);
+  test('assertCoordinatorStablePrefix rejects volatile timestamps in stablePrefix', () => {
+    expect(() => assertCoordinatorStablePrefix('Prefix with Date.now() leaked')).toThrow(
+      /Date\.now/,
+    );
 
     expect(() =>
-      splitCoordinatorPrompt({
-        stablePrefix: 'Prefix with 2026-12-09T15:51:54Z timestamp',
-      }),
+      assertCoordinatorStablePrefix('Prefix with 2026-12-09T15:51:54Z timestamp'),
     ).toThrow(/ISO-8601/);
   });
 
@@ -73,5 +56,9 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('cairn.sendPrompt');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('zero preamble');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('好的，我来帮你');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('steer_task');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('memory_write');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('templates/skills');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('linters');
   });
 });

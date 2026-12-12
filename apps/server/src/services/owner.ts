@@ -24,7 +24,6 @@ export {
   activeOrchestrationTodoIds,
   COORDINATOR_TURN_DEADLINE_MS,
   type CoordinatorReason,
-  heldByBlockers,
   OWNED_CANDIDATE,
   OWNERSHIP_HANDOFF_KIND,
   type Ownership,
@@ -84,12 +83,18 @@ function cancelUnstartedWake(deps: OwnerDeps, row: TodoRow): void {
   if (row.coordinatorTurn === null) return;
   const stepId = row.coordinatorTurn.stepId;
   const wake = ownershipWakeInput(deps.db, stepId);
-  if (wake === undefined || wake.state !== 'pending') return;
+  if (wake === undefined || wake.state !== 'pending' || wake.conversationId !== null) return;
   deps.db.transaction(() => {
     deps.db
       .update(coordinatorInput)
       .set({ state: 'released', conversationId: null, successorStepId: null })
-      .where(and(eq(coordinatorInput.id, wake.id), eq(coordinatorInput.state, 'pending')))
+      .where(
+        and(
+          eq(coordinatorInput.id, wake.id),
+          eq(coordinatorInput.state, 'pending'),
+          isNull(coordinatorInput.conversationId),
+        ),
+      )
       .run();
     deps.db
       .delete(dueEvent)

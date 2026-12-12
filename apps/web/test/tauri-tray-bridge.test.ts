@@ -1,0 +1,192 @@
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import type { DesktopTrayState, NativeTrayItem } from '@cairn/shared';
+import { expect, test, vi } from 'vitest';
+import { EN } from '../src/i18n/en.js';
+import { translate } from '../src/i18n/translate.js';
+import type { TrayGroup } from '../src/tray/tray-groups.js';
+import { trayMenuForHost, trayMenuModel } from '../src/tray/tray-native.js';
+
+const bridgeSource = readFileSync(
+  new URL('../../tauri/src-tauri/src/bridge.js', import.meta.url),
+  'utf8',
+);
+
+type InvokeCall = { command: string; args: Record<string, unknown> };
+type Publish = (menu: unknown, locale: string) => Promise<unknown>;
+
+function loadBridge(): {
+  publish: Publish;
+  invocations: InvokeCall[];
+  errors: unknown[][];
+} {
+  const invocations: InvokeCall[] = [];
+  const errors: unknown[][] = [];
+  const invoke = vi.fn(async (command: string, args: Record<string, unknown> = {}) => {
+    invocations.push({ command, args });
+    return null;
+  });
+  const windowTarget: Record<string, unknown> = {
+    __TAURI__: {
+      core: { invoke },
+      event: { listen: vi.fn(async () => () => {}) },
+    },
+  };
+  const context = vm.createContext({
+    window: windowTarget,
+    document: { hidden: false },
+    console: { error: vi.fn((...parts: unknown[]) => errors.push(parts)) },
+  });
+  vm.runInContext(bridgeSource, context, { filename: 'bridge.js' });
+  const desktop = windowTarget.cairnDesktop as { tray?: { publish?: Publish } } | undefined;
+  if (desktop?.tray?.publish === undefined) throw new Error('bridge did not install tray.publish');
+  return { publish: desktop.tray.publish.bind(desktop.tray), invocations, errors };
+}
+
+const NOW = 1_000 * 60 * 60_000;
+const t = (key: string, vars?: Record<string, string | number>) => translate('zh', EN, key, vars);
+
+const groups: TrayGroup[] = [
+  {
+    key: 'waiting',
+    label: '等你',
+    rows: [{ key: 'q1', title: '用哪个分支？', glyph: 'attention', at: 1, path: '/app?project=p&chat=1' }],
+  },
+];
+
+const trayState = (extra: Partial<DesktopTrayState> = {}): DesktopTrayState => ({
+  runner: 'on',
+  keepAwake: 'screen-on',
+  lidClosedAvailable: true,
+  accent: null,
+  ...extra,
+});
+
+const input = () => ({
+  groups,
+  usage: { tokens: '1.2M', quota: { key: 'Claude 额度 {n}%', vars: { n: 72 } } },
+  coordinatorBusy: true,
+  state: trayState(),
+  userName: '本地用户',
+  now: NOW,
+  t,
+});
+
+function flatten(items: readonly unknown[]): Array<Record<string, unknown>> {
+  return items.flatMap((item) => {
+    if (typeof item !== 'object' || item === null) return [];
+    const record = item as Record<string, unknown>;
+    const children = Array.isArray(record.children) ? flatten(record.children) : [];
+    return [record, ...children];
+  });
+}
+
+function sourceItem(menu: { items: readonly unknown[] }, id: string): Record<string, unknown> {
+  const item = flatten(menu.items).find((candidate) => candidate.id === id);
+  if (item === undefined) throw new Error(`missing source item ${id}`);
+  return item;
+}
+
+function traySpecs(invocations: InvokeCall[]): Array<Record<string, unknown>> {
+  const call = invocations.find((candidate) => candidate.command === 'set_tray_menu');
+  if (call === undefined) throw new Error('set_tray_menu was not invoked');
+  const items = call.args.items;
+  if (!Array.isArray(items) || items.length === 0) throw new Error('set_tray_menu items is empty');
+  return items as Array<Record<string, unknown>>;
+}
+
+function specById(specs: Array<Record<string, unknown>>, id: string): Record<string, unknown> {
+  const spec = specs.find((candidate) => candidate.id === id);
+  if (spec === undefined) throw new Error(`missing tray item ${id}`);
+  return spec;
+}
+
+function matchesRustTrayMenuItemSpec(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const spec = value as Record<string, unknown>;
+  if (typeof spec.id !== 'string') return false;
+  if (!['item', 'check', 'separator'].includes(String(spec.kind))) return false;
+  if (spec.label !== undefined && spec.label !== null && typeof spec.label !== 'string') return false;
+  if (spec.route !== undefined && spec.route !== null && typeof spec.route !== 'string') return false;
+  if (spec.enabled !== undefined && spec.enabled !== null && typeof spec.enabled !== 'boolean') return false;
+  if (spec.checked !== undefined && spec.checked !== null && typeof spec.checked !== 'boolean') return false;
+  return true;
+}
+
+test('publish translates the real NativeTrayMenu wire into Tauri tray item specs', async () => {
+  const { publish, invocations } = loadBridge();
+  const menu = trayMenuForHost(input());
+
+  await publish(menu, 'zh');
+
+  const specs = traySpecs(invocations);
+  expect(specs.length).toBeGreaterThan(0);
+  expect(invocations.find((candidate) => candidate.command === 'set_tray_menu')?.args.items).not.toEqual([]);
+  expect(specs.every(matchesRustTrayMenuItemSpec)).toBe(true);
+  expect(specs.every((spec) => ['item', 'check', 'separator'].includes(String(spec.kind)))).toBe(true);
+
+  expect(specById(specs, 'quit')).toMatchObject({
+    id: 'quit',
+    kind: 'item',
+    label: sourceItem(menu, 'quit').title,
+  });
+  expect(specById(specs, 'settings')).toMatchObject({ id: 'settings', kind: 'item' });
+
+  const coordinator = specById(specs, 'coordinator');
+  expect(coordinator).toMatchObject({ kind: 'item', enabled: true, route: '/app' });
+  expect(coordinator.label).toBe('Coordinator · 正在回复');
+  expect(specById(specs, 'waiting/q1')).toMatchObject({ kind: 'item', enabled: true, route: '/app?project=p&chat=1' });
+
+  const runnerSource = sourceItem(menu, 'runner') as Extract<NativeTrayItem, { kind: 'switch' }>;
+  expect(specById(specs, 'runner')).toMatchObject({
+    kind: 'check',
+    label: runnerSource.title,
+    checked: runnerSource.on,
+    enabled: runnerSource.enabled,
+  });
+
+  for (const id of ['keep-awake-screen-on', 'keep-awake-system', 'keep-awake-lid-closed']) {
+    const source = sourceItem(menu, id) as Extract<NativeTrayItem, { kind: 'choice' }>;
+    expect(specById(specs, id)).toMatchObject({
+      kind: 'check',
+      label: source.title,
+      checked: source.on,
+      enabled: source.enabled,
+    });
+  }
+
+  for (const spec of specs) {
+    if (spec.kind === 'separator') continue;
+    const source = sourceItem(menu, String(spec.id));
+    if (spec.id === 'coordinator' || spec.id === 'waiting/q1' || spec.id === 'usage') continue;
+    expect(spec.label).toBe(source.title);
+  }
+});
+
+test('publish expands a nested disclosure into a disabled heading followed by check items', async () => {
+  const { publish, invocations } = loadBridge();
+  const menu = trayMenuModel(input());
+
+  await publish(menu, 'zh');
+
+  const specs = traySpecs(invocations);
+  const disclosure = specById(specs, 'keep-awake');
+  expect(disclosure).toMatchObject({ kind: 'item', enabled: false, label: '保持唤醒' });
+  for (const child of (sourceItem(menu, 'keep-awake').children ?? []) as Array<Record<string, unknown>>) {
+    expect(specById(specs, String(child.id))).toMatchObject({
+      kind: 'check',
+      label: child.title,
+      checked: child.on,
+      enabled: child.enabled,
+    });
+  }
+});
+
+test('publish rejects a malformed menu instead of blanking the tray', async () => {
+  const { publish, invocations, errors } = loadBridge();
+
+  await publish({ label: 'Cairn' }, 'zh');
+
+  expect(invocations.filter((candidate) => candidate.command === 'set_tray_menu')).toEqual([]);
+  expect(errors.length).toBeGreaterThan(0);
+});

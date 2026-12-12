@@ -66,6 +66,10 @@ export const UI_CARDS = {
     zh: '对外提交到「{target}」，发出后无法收回。',
     en: 'Submit to "{target}"; it cannot be undone once sent.',
   },
+  'card.meteredKey.question': {
+    zh: '订阅额度已用完，继续「{model}」只能改用按量计费的 API key「{provider}」，这一次会从该 key 扣费。',
+    en: 'The subscription quota is exhausted. Continuing "{model}" would spend on the metered API key "{provider}" for this run.',
+  },
   'card.websiteSecret.question': {
     zh: '允许在 {origin} 代填机密 {name}？仅限电脑 {machine}；之后在这台电脑的同一网站自动可用，密码不会交给模型。换网站、电脑或密码后会重新询问。',
     en: 'Allow filling secret {name} on {origin}? Limited to computer {machine}; after that it is filled automatically on the same site on this computer, and the password is never given to the model. It asks again if the site, computer or password changes.',

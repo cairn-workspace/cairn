@@ -58,7 +58,7 @@ Cairn 让你的 agent 跑在你自己的机器上、用你自己的订阅，并�
 
 **Windows 上**，从同一个[最新发布](https://github.com/xiechimon/cairn/releases/latest)下载 x64 安装包或 ZIP。它会自带服务端和 Runner、自动登录本机，并原地自动更新。
 
-**Linux 上**，从同一个[最新发布](https://github.com/xiechimon/cairn/releases/latest)下载 x64 便携归档，也可以[从源码构建](./apps/desktop/README.md#linux-x64-archive)。Linux 没有自动更新。归档需要图形会话和 Git；它和 Mac 应用一样会自带服务端、Runner 并自动登录本机。
+**Linux 上**，从同一个[最新发布](https://github.com/xiechimon/cairn/releases/latest)下载 x64 便携归档，也可以[从源码构建](./apps/tauri/)。Linux 没有自动更新。归档需要图形会话和 Git；它和 Mac 应用一样会自带服务端、Runner 并自动登录本机。
 
 **用 npm 跑服务端或增加 Runner**，需要 Node.js 22.19+（22 或 24 LTS）和 Git：
 
@@ -72,7 +72,7 @@ pnpm start
 这会在 **<http://127.0.0.1:8787/app>** 提供 Cairn，并在 `~/.cairn` 下建库。然后在每台要让 agent 干活的机器上：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 

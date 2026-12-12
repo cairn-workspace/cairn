@@ -3,6 +3,7 @@ import {
   type ClaudeCodeReport,
   capabilityMissingLabels,
   GITHUB_PUSH_REPORT_MAX_AGE_MS,
+  type HarnessRuntime,
   isBackendRuntimeId,
   isBuildStepKind,
   isInfoOutput,
@@ -20,14 +21,12 @@ import {
   runsLegacyMacSandbox,
   type StepKind,
 } from '@cairn/shared';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';
-import { machine, type project, provider, type todo } from '../db/schema.js';
+import { machine, type project, provider, session, type todo } from '../db/schema.js';
 import { t } from '../lib/ui.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
-import { hasActiveClaudeSubscription } from './claude-subscriptions.js';
-import { hasActiveDevinSubscription } from './devin-subscriptions.js';
 import { githubRepoOfProject } from './git.js';
 import { type MachineRuntimeFacts, machineRuntimeAvailable } from './runtime-availability.js';
 
@@ -39,6 +38,45 @@ export function stepRuntimeFor(
   if (agentProvider === 'devin') return 'devin';
   if (agentProvider === 'antigravity') return 'antigravity';
   return isBackendRuntimeId(agentProvider) ? 'claude-code' : 'pi';
+}
+
+export function harnessRuntimeForProvider(
+  agentProvider: string | null | undefined,
+): HarnessRuntime {
+  if (agentProvider === 'codex') return 'codex';
+  if (agentProvider === 'opencode' || agentProvider === 'opencode-go') return 'opencode';
+  const runtime = stepRuntimeFor(agentProvider);
+  return runtime === 'claude-code' ? 'claude' : runtime;
+}
+
+export function providerHasServerApiKey(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  agentProvider: string | null | undefined,
+): boolean {
+  if (!agentProvider) return false;
+  return (
+    db
+      .select({ id: provider.id })
+      .from(provider)
+      .where(
+        and(
+          eq(provider.teamId, teamId),
+          eq(provider.providerId, agentProvider),
+          isNotNull(provider.apiKeyCipher),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
+export function harnessRuntimeForTeamProvider(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  agentProvider: string | null | undefined,
+): HarnessRuntime {
+  if (providerHasServerApiKey(db, teamId, agentProvider)) return 'pi';
+  return harnessRuntimeForProvider(agentProvider);
 }
 
 export function machineRuntimeClaimable(
@@ -79,7 +117,6 @@ export function runtimeGatePasses(
 }
 
 export function claudeCodeUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  if (!hasActiveClaudeSubscription({ db }, teamId)) return false;
   return db
     .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
     .from(machine)
@@ -89,7 +126,6 @@ export function claudeCodeUsable(db: Pick<Db, 'select'>, teamId: string): boolea
 }
 
 export function devinUsable(db: Pick<Db, 'select'>, teamId: string): boolean {
-  if (!hasActiveDevinSubscription({ db }, teamId)) return false;
   return db
     .select({ claudeCodeReport: machine.claudeCodeReport, capabilities: machine.capabilities })
     .from(machine)
@@ -171,10 +207,28 @@ export function missingCapabilities(
   return capabilityMissingLabels(missingCapabilityItems(machineRow, agentRow.requiredCapabilities));
 }
 
-// The `step` table was dropped with the worker-step surface, so no claimed
-// step rows can exist for any machine.
-export function machineRunningCount(_db: Db, _machineId: string): number {
-  return 0;
+const ACTIVE_WORKER_SESSION_STATUSES = [
+  'opening',
+  'active',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+] as const;
+
+export function machineRunningCount(db: Db, machineId: string): number {
+  const row = db
+    .select({ count: sql<number>`count(*)` })
+    .from(session)
+    .where(
+      and(
+        eq(session.machineId, machineId),
+        eq(session.kind, 'worker'),
+        inArray(session.status, [...ACTIVE_WORKER_SESSION_STATUSES]),
+      ),
+    )
+    .get();
+  return Number(row?.count ?? 0);
 }
 
 export function homeMachineRejectReason(

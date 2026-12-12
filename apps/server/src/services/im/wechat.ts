@@ -19,6 +19,8 @@ const TEXT_LIMIT = 1800;
 const POLL_TIMEOUT_MS = 35_000;
 const SEND_TIMEOUT_MS = 15_000;
 const START_TIMEOUT_MS = 10_000;
+const TYPING_TIMEOUT_MS = 10_000;
+const TYPING_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 const SESSION_EXPIRED = -14;
 const REPLY_NEEDS_INBOUND = -2;
 const CONTEXT_TOKEN_LIMIT = 50;
@@ -473,6 +475,7 @@ export function createWechatAdapter(): ImAdapter {
         fields.baseUrl !== undefined && fields.baseUrl !== '' ? fields.baseUrl : QR_BASE,
       );
       const contextTokens = parseContextTokens(fields.contextTokensJson);
+      const typingTickets = new Map<string, { ticket: string; expiresAt: number }>();
       let cursor = typeof fields.pollOffset === 'string' ? fields.pollOffset : '';
       let stopped = false;
       let readyOnce = false;
@@ -653,8 +656,75 @@ export function createWechatAdapter(): ImAdapter {
       handlers.onStatus('connecting');
       const worker = run();
 
+      const typingTicket = async (chatKey: string): Promise<string> => {
+        const cached = typingTickets.get(chatKey);
+        if (cached !== undefined && cached.expiresAt > env.now()) return cached.ticket;
+        const contextToken = contextTokens.get(chatKey) ?? '';
+        const answer = await call(
+          'getconfig',
+          {
+            ilink_user_id: chatKey,
+            ...(contextToken !== '' ? { context_token: contextToken } : {}),
+          },
+          TYPING_TIMEOUT_MS,
+        );
+        const code = answer.ret ?? answer.errcode;
+        if (code !== undefined && Number(code) !== 0) {
+          throw fail(`WeChat did not return a typing ticket (${String(code)})`);
+        }
+        const ticket = typeof answer.typing_ticket === 'string' ? answer.typing_ticket : '';
+        if (ticket === '') throw fail('WeChat did not return a typing ticket');
+        typingTickets.set(chatKey, { ticket, expiresAt: env.now() + TYPING_TICKET_TTL_MS });
+        while (typingTickets.size > CONTEXT_TOKEN_LIMIT) {
+          const oldest = typingTickets.keys().next().value;
+          if (oldest === undefined) break;
+          typingTickets.delete(oldest);
+        }
+        return ticket;
+      };
+
+      const sendTyping = async (chatKey: string, ticket: string, status: 1 | 2) => {
+        const answer = await call(
+          'sendtyping',
+          { ilink_user_id: chatKey, typing_ticket: ticket, status },
+          TYPING_TIMEOUT_MS,
+        );
+        const code = answer.ret ?? answer.errcode;
+        if (code !== undefined && Number(code) !== 0) {
+          typingTickets.delete(chatKey);
+          throw fail(`WeChat refused the typing state (${String(code)})`);
+        }
+      };
+
       return {
         offset: () => (cursor === '' ? null : cursor),
+        typing: async (chatKey: string, state: 'start' | 'stop' = 'start') => {
+          if (stopped) return;
+          if (state === 'stop') {
+            const held = typingTickets.get(chatKey);
+            if (held === undefined) return;
+            if (held.expiresAt <= env.now()) {
+              typingTickets.delete(chatKey);
+              return;
+            }
+            await sendTyping(chatKey, held.ticket, 2);
+            return;
+          }
+          const cached = typingTickets.get(chatKey);
+          const ticket = await typingTicket(chatKey);
+          try {
+            await sendTyping(chatKey, ticket, 1);
+          } catch (error) {
+            if (
+              cached === undefined ||
+              cached.ticket !== ticket ||
+              typingTickets.get(chatKey) !== undefined
+            ) {
+              throw error;
+            }
+            await sendTyping(chatKey, await typingTicket(chatKey), 1);
+          }
+        },
         send: async (rawMsg: ImOutboundMessage) => {
           if (stopped) {
             throw new ImSendError('permanent', 'WeChat connection is stopped');

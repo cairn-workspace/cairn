@@ -12,6 +12,7 @@ interface DeleteConfirmProps {
   consequence: string;
   ariaLabel: string;
   open: boolean;
+  busy?: boolean;
   onClose: () => void;
   onConfirm: () => void;
   confirmLabel?: string;
@@ -26,6 +27,7 @@ export function DeleteConfirm({
   consequence,
   ariaLabel,
   open,
+  busy = false,
   onClose,
   onConfirm,
   confirmLabel,
@@ -39,13 +41,17 @@ export function DeleteConfirm({
       title={title}
       ariaLabel={ariaLabel}
       open={open}
-      onClose={onClose}
+      busy={busy}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       finalFocus={finalFocus}
       footer={
         <AlertDialogActions
           cancelLabel={t('取消')}
-          confirmLabel={confirmLabel ?? t('删除')}
+          confirmLabel={confirmLabel ?? (busy ? t('删除中…') : t('删除'))}
           confirmDisabled={pending}
+          busy={busy}
           onCancel={onClose}
           onConfirm={onConfirm}
         />

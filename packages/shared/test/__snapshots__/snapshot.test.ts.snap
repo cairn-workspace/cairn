@@ -2933,6 +2933,11 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "bootId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string",
+    },
     "capabilities": {},
     "claudeCode": {
       "additionalProperties": false,
@@ -3203,6 +3208,37 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         },
       ],
     },
+    "held": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "phase": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+          "runEpoch": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer",
+          },
+          "sessionId": {
+            "type": "string",
+          },
+          "terminal": {
+            "type": "boolean",
+          },
+        },
+        "required": [
+          "sessionId",
+          "runEpoch",
+          "phase",
+        ],
+        "type": "object",
+      },
+      "maxItems": 500,
+      "type": "array",
+    },
     "hostKey": {
       "pattern": "^[a-f0-9]{64}$",
       "type": "string",
@@ -3225,6 +3261,70 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "actions": {
+      "items": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "enum": [
+                  "session_closed",
+                  "stale_run_epoch",
+                  "stopping",
+                  "foreign",
+                  "duplicate",
+                ],
+                "type": "string",
+              },
+              "runEpoch": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer",
+              },
+              "sessionId": {
+                "type": "string",
+              },
+              "type": {
+                "const": "close",
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "sessionId",
+              "runEpoch",
+            ],
+            "type": "object",
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "runEpoch": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer",
+              },
+              "sessionId": {
+                "type": "string",
+              },
+              "type": {
+                "const": "accept_terminal",
+                "type": "string",
+              },
+            },
+            "required": [
+              "type",
+              "sessionId",
+              "runEpoch",
+            ],
+            "type": "object",
+          },
+        ],
+      },
+      "maxItems": 500,
+      "type": "array",
+    },
     "githubRepos": {
       "items": {
         "maxLength": 200,
@@ -3349,6 +3449,11 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
         "appendSystemPrompt": {
           "minLength": 1,
           "type": "string",
@@ -3358,10 +3463,25 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "minLength": 1,
           "type": "string",
         },
-        "cwd": {
-          "maxLength": 4096,
-          "minLength": 1,
-          "type": "string",
+        "commitIdentity": {
+          "additionalProperties": false,
+          "properties": {
+            "email": {
+              "maxLength": 320,
+              "minLength": 1,
+              "type": "string",
+            },
+            "name": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "name",
+            "email",
+          ],
+          "type": "object",
         },
         "env": {
           "additionalProperties": {
@@ -3371,6 +3491,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "type": "string",
           },
           "type": "object",
+        },
+        "model": {
+          "minLength": 1,
+          "type": "string",
         },
         "prompt": {
           "maxLength": 100000,
@@ -3394,12 +3518,132 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           ],
           "type": "string",
         },
+        "secretNames": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string",
+          },
+          "type": "array",
+        },
         "sessionId": {
           "type": "string",
+        },
+        "ship": {
+          "additionalProperties": false,
+          "properties": {
+            "customInstruction": {
+              "type": "boolean",
+            },
+            "shipId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
+            "targetBranch": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "shipId",
+            "targetBranch",
+            "customInstruction",
+          ],
+          "type": "object",
         },
         "type": {
           "const": "oar.worker",
           "type": "string",
+        },
+        "workspace": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "baseBranch": {
+                  "anyOf": [
+                    {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "landingMode": {
+                  "enum": [
+                    "branch",
+                    "main",
+                  ],
+                  "type": "string",
+                },
+                "localPath": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "projectId": {
+                  "type": "string",
+                },
+                "repoKind": {
+                  "const": "local",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "repoKind",
+                "projectId",
+                "localPath",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "baseBranch": {
+                  "anyOf": [
+                    {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "cloneUrl": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "landingMode": {
+                  "enum": [
+                    "branch",
+                    "main",
+                  ],
+                  "type": "string",
+                },
+                "projectId": {
+                  "type": "string",
+                },
+                "repoKind": {
+                  "const": "github",
+                  "type": "string",
+                },
+              },
+              "required": [
+                "repoKind",
+                "projectId",
+                "cloneUrl",
+              ],
+              "type": "object",
+            },
+          ],
         },
       },
       "required": [
@@ -3407,7 +3651,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "sessionId",
         "runtime",
         "prompt",
-        "cwd",
         "runEpoch",
       ],
       "type": "object",
@@ -3428,6 +3671,30 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "sessionId": {
           "type": "string",
         },
+        "ship": {
+          "additionalProperties": false,
+          "properties": {
+            "customInstruction": {
+              "type": "boolean",
+            },
+            "shipId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
+            "targetBranch": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "shipId",
+            "targetBranch",
+            "customInstruction",
+          ],
+          "type": "object",
+        },
         "text": {
           "maxLength": 100000,
           "minLength": 1,
@@ -3443,6 +3710,87 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "sessionId",
         "runEpoch",
         "text",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+        },
+        "runEpoch": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "oar.worker.abort",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "runEpoch",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+        },
+        "runEpoch": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "oar.worker.dispose",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "runEpoch",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "runEpoch": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "taskId": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "oar.worker.stopTask",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "runEpoch",
+        "taskId",
       ],
       "type": "object",
     },
@@ -3475,63 +3823,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       },
       "required": [
         "type",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "stepId": {
-          "type": "string",
-        },
-        "type": {
-          "const": "steer",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-        "stepId",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "stepId": {
-          "type": "string",
-        },
-        "type": {
-          "const": "stop",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-        "stepId",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "stepId": {
-          "type": "string",
-        },
-        "taskId": {
-          "maxLength": 200,
-          "minLength": 1,
-          "type": "string",
-        },
-        "type": {
-          "const": "task.stop",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-        "stepId",
-        "taskId",
       ],
       "type": "object",
     },
@@ -3608,6 +3899,91 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string",
+        },
+        "rangeEnd": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "rangeStart": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "rangeSuffix": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "requestId": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "type": {
+          "const": "workspace.file.raw",
+          "type": "string",
+        },
+        "workspace": {
+          "maxLength": 8192,
+          "minLength": 32,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "path",
+        "workspace",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "additionalProperties": {},
+          "propertyNames": {
+            "type": "string",
+          },
+          "type": "object",
+        },
+        "requestId": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string",
+        },
+        "scopeKey": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "tool": {
+          "pattern": "^[a-z][a-z0-9_]{0,63}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.tool",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "tool",
+        "args",
+        "scopeKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "checkId": {
           "maxLength": 64,
           "minLength": 1,
@@ -3628,20 +4004,42 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string",
+        },
         "loginId": {
           "maxLength": 64,
           "minLength": 1,
-          "pattern": "^[A-Za-z0-9_-]+$",
           "type": "string",
         },
         "type": {
-          "const": "antigravity.login.start",
+          "const": "machine.account.login.start",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
           "type": "string",
         },
       },
       "required": [
         "type",
         "loginId",
+        "vendor",
       ],
       "type": "object",
     },
@@ -3649,18 +4047,17 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "additionalProperties": false,
       "properties": {
         "code": {
-          "maxLength": 2048,
-          "minLength": 8,
+          "maxLength": 4096,
+          "minLength": 1,
           "type": "string",
         },
         "loginId": {
           "maxLength": 64,
           "minLength": 1,
-          "pattern": "^[A-Za-z0-9_-]+$",
           "type": "string",
         },
         "type": {
-          "const": "antigravity.login.code",
+          "const": "machine.account.login.code",
           "type": "string",
         },
       },
@@ -3677,11 +4074,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "loginId": {
           "maxLength": 64,
           "minLength": 1,
-          "pattern": "^[A-Za-z0-9_-]+$",
           "type": "string",
         },
         "type": {
-          "const": "antigravity.login.cancel",
+          "const": "machine.account.login.cancel",
           "type": "string",
         },
       },
@@ -4031,6 +4427,299 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       },
       "required": [
         "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "machine.desktop.install",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "permission": {
+          "enum": [
+            "accessibility",
+            "screenRecording",
+          ],
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.desktop.permission_settings",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "machine.desktop.start_driver",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "additionalProperties": false,
+          "properties": {
+            "cols": {
+              "maximum": 500,
+              "minimum": 10,
+              "type": "integer",
+            },
+            "cwd": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string",
+            },
+            "expiresAt": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "id": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string",
+            },
+            "machineId": {
+              "type": "string",
+            },
+            "rows": {
+              "maximum": 300,
+              "minimum": 4,
+              "type": "integer",
+            },
+            "sessionKey": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string",
+            },
+            "warmIdleMs": {
+              "maximum": 300000,
+              "minimum": 100,
+              "type": "integer",
+            },
+          },
+          "required": [
+            "id",
+            "machineId",
+            "sessionKey",
+            "warmIdleMs",
+            "expiresAt",
+          ],
+          "type": "object",
+        },
+        "type": {
+          "const": "machine.pty.open",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "channel",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "sessionKey": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.pty.close",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "sessionKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.set_active",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "cooldownUntil": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string",
+        },
+        "limitedUntil": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "paused": {
+          "type": "boolean",
+        },
+        "type": {
+          "const": "machine.account.patch",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountIds": {
+          "items": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 32,
+          "type": "array",
+        },
+        "type": {
+          "const": "machine.account.order",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountIds",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.delete",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "xai",
+            "copilot",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountId",
       ],
       "type": "object",
     },
@@ -5757,27 +6446,6 @@ exports[`body/envelope schema snapshots > buildStepActionBody > buildStepActionB
       "additionalProperties": false,
       "properties": {
         "action": {
-          "const": "revision",
-          "type": "string",
-        },
-        "clientMessageId": {
-          "type": "string",
-        },
-        "feedback": {
-          "type": "string",
-        },
-      },
-      "required": [
-        "action",
-        "feedback",
-        "clientMessageId",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "action": {
           "const": "confirm",
           "type": "string",
         },
@@ -7241,6 +7909,19 @@ exports[`body/envelope schema snapshots > createProjectBody > createProjectBody.
         "local",
       ],
       "type": "string",
+    },
+    "landingMode": {
+      "enum": [
+        "branch",
+        "main",
+      ],
+      "type": "string",
+    },
+    "localMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
     },
     "localPath": {
       "type": [
@@ -9219,6 +9900,19 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
     {
       "additionalProperties": false,
       "properties": {
+        "type": {
+          "const": "machine_enrollments",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "doc": {
           "additionalProperties": false,
           "properties": {
@@ -10840,18 +11534,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
     {
       "additionalProperties": false,
       "properties": {
-        "computerId": {
-          "type": "string",
-        },
-        "state": {
-          "enum": [
-            "stopped",
-            "starting",
-            "running",
-            "failed",
-          ],
-          "type": "string",
-        },
         "type": {
           "const": "computer.state",
           "type": "string",
@@ -10859,8 +11541,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
       },
       "required": [
         "type",
-        "computerId",
-        "state",
       ],
       "type": "object",
     },
@@ -12842,33 +13522,28 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "owner-only remote agy acp --login start on an online Runner",
-    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/start",
+    "note": "owner-only unified runner account login relay start (returns 202 { loginId })",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
+  },
+  {
+    "method": "GET",
+    "note": "owner-only unified runner account login relay state snapshot",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}",
   },
   {
     "method": "POST",
-    "note": "owner-only remote agy acp --login authorization code submit",
-    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/submit",
+    "note": "owner-only unified runner account login relay code submission (written to stdin only)",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/code",
   },
   {
     "method": "POST",
-    "note": "owner-only remote agy acp --login cancellation and orphan process cleanup",
-    "path": "/api/teams/{id}/machines/{mid}/antigravity/login/cancel",
+    "note": "owner-only unified runner account login relay cancellation and fresh dir cleanup",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/cancel",
   },
   {
     "method": "GET",
     "note": "the team computers (D75 P8a)",
     "path": "/api/computers",
-  },
-  {
-    "method": "GET",
-    "note": "the browser or screen step an agent of this user is taking on each machine right now",
-    "path": "/api/computers/steps",
-  },
-  {
-    "method": "GET",
-    "note": "the screenshot a screen tool call captured, for the machine card",
-    "path": "/api/computers/steps/{callId}/shot",
   },
   {
     "method": "POST",
@@ -12892,11 +13567,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
-    "note": "backup-status.json next to server.db (#2162)",
-    "path": "/api/server/backup",
-  },
-  {
-    "method": "GET",
     "note": "deploy.json next to server.db, written by deploy-self.sh (#2427)",
     "path": "/api/server/deploy",
   },
@@ -12909,6 +13579,31 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "asks the host updater to update the server when safe",
     "path": "/api/server/update",
+  },
+  {
+    "method": "GET",
+    "note": "whether target host is empty enough to receive a migration",
+    "path": "/api/server/host-migration/status",
+  },
+  {
+    "method": "POST",
+    "note": "export local host data bundle for move-to-another-host",
+    "path": "/api/server/host-migration/export",
+  },
+  {
+    "method": "POST",
+    "note": "import a host migration bundle into an empty target host",
+    "path": "/api/server/host-migration/import",
+  },
+  {
+    "method": "POST",
+    "note": "orchestrate export+import+runner enrollment from source to target host",
+    "path": "/api/server/host-migration/move",
+  },
+  {
+    "method": "DELETE",
+    "note": "delete retained local host data after confirmed move",
+    "path": "/api/server/host-migration/local-data",
   },
   {
     "method": "GET",
@@ -13123,11 +13818,16 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
-    "note": "02 §9.3 在册不设计；触发条件 = 04 册附录 B",
+    "note": "mints a short-lived preview token and strict-CSP preview URL (/preview/projects/{projectId}[/versions/{versionId}])",
     "path": "/api/projects/{id}/preview-token",
     "query": [
       "ref",
     ],
+  },
+  {
+    "method": "POST",
+    "note": "mints a short-lived preview token and strict-CSP preview URL (body: optional versionId, ref, ttlMs)",
+    "path": "/api/projects/{id}/preview-token",
   },
   {
     "method": "GET",
@@ -13442,6 +14142,21 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "ChatGPT Codex device-code poll; stores the sealed OAuth secret as the openai-codex provider",
     "path": "/api/teams/{id}/providers/oauth/openai-codex/device/poll",
+  },
+  {
+    "method": "POST",
+    "note": "mints a short-lived PTY WebSocket token for on-demand manual shell (/api/machines/{id}/pty/{channelId}) with 2–5 min warm-idle keepalive",
+    "path": "/api/machines/{id}/pty-token",
+  },
+  {
+    "method": "DELETE",
+    "note": "explicitly closes a manual shell PTY session and tears down its process tree",
+    "path": "/api/machines/{id}/pty/{sessionKey}",
+  },
+  {
+    "method": "POST",
+    "note": "s133 (Amp Ship): resumes a finished project task session in its own worktree and branch with the project shipInstruction (or default rebase+push prompt) -> 202 {shipId} or 409 {reason}",
+    "path": "/api/oar/sessions/{id}/ship",
   },
   {
     "method": "GET",
@@ -15146,13 +15861,102 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               },
               "type": "object",
             },
-            "agentBrowser": {
-              "const": true,
-              "type": "boolean",
-            },
-            "agentBrowserStream": {
-              "const": true,
-              "type": "boolean",
+            "acp": {
+              "additionalProperties": false,
+              "properties": {
+                "agents": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
+                          "name": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "status": {
+                            "const": "available",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "status",
+                        ],
+                        "type": "object",
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "error": {
+                            "maxLength": 500,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "id": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "name": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "status": {
+                            "const": "unavailable",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "status",
+                          "error",
+                        ],
+                        "type": "object",
+                      },
+                    ],
+                  },
+                  "maxItems": 100,
+                  "type": "array",
+                },
+              },
+              "required": [
+                "agents",
+              ],
+              "type": "object",
             },
             "agentReach": {
               "additionalProperties": false,
@@ -15325,14 +16129,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               ],
               "type": "object",
             },
-            "computer": {
-              "const": true,
-              "type": "boolean",
-            },
-            "computerCallAck": {
-              "const": true,
-              "type": "boolean",
-            },
             "computerKind": {
               "const": "host",
               "type": "string",
@@ -15390,6 +16186,117 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
             "coordinatorWorkspace": {
               "const": true,
               "type": "boolean",
+            },
+            "desktop": {
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "type": "string",
+                },
+                "grantTarget": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "appName": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "bundleId": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "version": {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "appName",
+                    "bundleId",
+                    "path",
+                  ],
+                  "type": "object",
+                },
+                "install": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "auto": {
+                      "type": "boolean",
+                    },
+                    "command": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "auto",
+                  ],
+                  "type": "object",
+                },
+                "nextStep": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "install",
+                        "upgrade",
+                        "start-driver",
+                        "grant-accessibility",
+                        "grant-screen-recording",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "permissions": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accessibility": {
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "unknown",
+                      ],
+                      "type": "string",
+                    },
+                    "screenRecording": {
+                      "enum": [
+                        "granted",
+                        "denied",
+                        "unknown",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "accessibility",
+                    "screenRecording",
+                  ],
+                  "type": "object",
+                },
+                "ready": {
+                  "type": "boolean",
+                },
+                "reason": {
+                  "enum": [
+                    "unsupported-platform",
+                    "no-display",
+                    "not-installed",
+                    "installing",
+                    "install-failed",
+                    "needs-permission",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "ready",
+              ],
+              "type": "object",
             },
             "devin": {
               "additionalProperties": false,
@@ -15645,6 +16552,176 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               ],
               "type": "object",
             },
+            "harnesses": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "operations": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "abort": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "accountUsage": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "appendSystemPrompt": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "dispose": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "httpHostToolsWithCredentials": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "installation": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "login": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "open": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "prompt": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "replaceSystemPrompt": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "resume": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "stdioHostTools": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "stream": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                      "upgrade": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unprobed",
+                        ],
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "open",
+                      "prompt",
+                      "stream",
+                      "abort",
+                      "dispose",
+                      "resume",
+                      "appendSystemPrompt",
+                      "replaceSystemPrompt",
+                      "stdioHostTools",
+                      "httpHostToolsWithCredentials",
+                      "installation",
+                      "login",
+                      "accountUsage",
+                      "upgrade",
+                    ],
+                    "type": "object",
+                  },
+                  "probedAt": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer",
+                  },
+                  "runtime": {
+                    "enum": [
+                      "claude",
+                      "codex",
+                      "antigravity",
+                      "devin",
+                      "opencode",
+                      "pi",
+                      "acp",
+                    ],
+                    "type": "string",
+                  },
+                  "version": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "runtime",
+                  "version",
+                  "probedAt",
+                  "operations",
+                ],
+                "type": "object",
+              },
+              "type": "array",
+            },
             "hostPermissions": {
               "additionalProperties": false,
               "properties": {
@@ -15688,6 +16765,44 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               "minLength": 1,
               "type": "string",
             },
+            "machineTools": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "maxLength": 2000,
+                    "type": "string",
+                  },
+                  "inputSchema": {
+                    "additionalProperties": {},
+                    "propertyNames": {
+                      "type": "string",
+                    },
+                    "type": "object",
+                  },
+                  "name": {
+                    "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                    "type": "string",
+                  },
+                  "ready": {
+                    "type": "boolean",
+                  },
+                  "unavailableReason": {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "name",
+                  "inputSchema",
+                  "ready",
+                ],
+                "type": "object",
+              },
+              "maxItems": 64,
+              "type": "array",
+            },
             "mcpConnectors": {
               "const": true,
               "type": "boolean",
@@ -15721,14 +16836,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               "const": true,
               "type": "boolean",
             },
-            "ownComputer": {
-              "const": true,
-              "type": "boolean",
-            },
-            "ownComputerShell": {
-              "const": true,
-              "type": "boolean",
-            },
             "runnerAutoUpdate": {
               "additionalProperties": false,
               "properties": {
@@ -15749,6 +16856,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     {
                       "enum": [
                         "desktop-bundled",
+                        "managed-by-desktop",
                         "homebrew",
                         "docker",
                         "development",
@@ -15838,10 +16946,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               ],
               "type": "object",
             },
-            "screenHandoff": {
-              "const": true,
-              "type": "boolean",
-            },
             "skills": {
               "items": {
                 "type": "string",
@@ -15877,10 +16981,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 "reclaimed",
               ],
               "type": "object",
-            },
-            "workspaceFileRead": {
-              "const": true,
-              "type": "boolean",
             },
           },
           "required": [
@@ -16525,6 +17625,20 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "instructions": {
       "type": "string",
     },
+    "landingMode": {
+      "default": "branch",
+      "enum": [
+        "branch",
+        "main",
+      ],
+      "type": "string",
+    },
+    "localMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "localPath": {
       "type": "string",
     },
@@ -16606,6 +17720,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "name",
     "teamId",
     "evidenceStore",
+    "landingMode",
   ],
   "type": "object",
 }

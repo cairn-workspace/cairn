@@ -47,28 +47,33 @@ export function RenameDialog({
   const mutations = useApiMutations(teamId);
   const [draft, setDraft] = useState(todo.title);
   const trimmed = draft.trim();
+  const pending = mutations.patchTodo.isPending;
+  const close = () => {
+    if (!pending) onClose();
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (trimmed === '' || trimmed === todo.title) return;
+    if (trimmed === '' || trimmed === todo.title || pending) return;
     if (!live) {
       blockDemoWrite();
       onClose();
       return;
     }
-    onClose();
-    mutations.patchTodo
-      .mutateAsync({ id: todo.id, body: { title: trimmed } })
-      .catch((error: unknown) => toastError(t('重命名失败，请重试。'), error));
+    mutations.patchTodo.mutateAsync({ id: todo.id, body: { title: trimmed } }).then(
+      () => onClose(),
+      (error: unknown) => toastError(t('重命名失败，请重试。'), error),
+    );
   };
   return (
     <DialogShell
       title={t('重命名任务')}
       open={open}
-      onClose={onClose}
+      onClose={close}
+      busy={pending}
       size="s"
       footer={
         <>
-          <Button variant="secondary" className={DIALOG_BUTTON} onClick={onClose}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={close} disabled={pending}>
             {t('取消')}
           </Button>
           <Button
@@ -76,9 +81,9 @@ export function RenameDialog({
             type="submit"
             form={RENAME_FORM}
             className={DIALOG_BUTTON}
-            disabled={trimmed === '' || trimmed === todo.title || mutations.patchTodo.isPending}
+            disabled={trimmed === '' || trimmed === todo.title || pending}
           >
-            {t('保存')}
+            {pending ? t('保存中…') : t('保存')}
           </Button>
         </>
       }
@@ -89,6 +94,7 @@ export function RenameDialog({
           data-testid="task-rename-input"
           aria-label={t('任务名称')}
           value={draft}
+          disabled={pending}
           onChange={(event) => setDraft(event.target.value)}
         />
       </form>
@@ -138,12 +144,14 @@ export function TaskRowMenu({
     );
   };
   const remove = () => {
-    setDialog(null);
+    if (mutations.deleteTodo.isPending) return;
     if (!live) {
+      setDialog(null);
       blockDemoWrite();
       return;
     }
     mutations.deleteTodo.mutate(todo.id, {
+      onSuccess: () => setDialog(null),
       onError: (error) => toastError(t('删除任务失败，请重试。'), error),
     });
   };
@@ -241,11 +249,14 @@ export function TaskRowMenu({
       {dialog === 'rename' && <RenameDialog todo={todo} open onClose={() => setDialog(null)} />}
       <DeleteConfirm
         open={dialog === 'delete'}
+        busy={mutations.deleteTodo.isPending}
         title={t('删除任务？')}
         name={todo.title}
         consequence={t('此操作不可撤销。')}
         ariaLabel={t('删除任务')}
-        onClose={() => setDialog(null)}
+        onClose={() => {
+          if (!mutations.deleteTodo.isPending) setDialog(null);
+        }}
         onConfirm={remove}
       />
     </>

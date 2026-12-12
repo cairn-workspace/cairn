@@ -1,7 +1,5 @@
 import { BRAND } from '@cairn/shared';
-
-export const RUNNER_INSTALL_COMMAND =
-  'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh';
+import { runnerInstallCommand } from './services/install-runner-script.js';
 
 function isWildcardHost(host: string): boolean {
   return host === '0.0.0.0' || host === '::' || host === '::0';
@@ -21,5 +19,5 @@ export function startupMessage(target?: { host: string; port: number }): string 
     target === undefined || origin === null || isWildcardHost(target.host)
       ? '<server-url>'
       : origin;
-  return `cairn-server online at ${appUrl} — install the \`${BRAND.cliCommandName}\` CLI via \`${RUNNER_INSTALL_COMMAND}\`, then run \`${BRAND.cliCommandName} start --server ${serverArg}\` and approve the printed link or 8-character code`;
+  return `cairn-server online at ${appUrl} — install the \`${BRAND.cliCommandName}\` CLI via \`${runnerInstallCommand(serverArg)}\`, then run \`${BRAND.cliCommandName} start --server ${serverArg}\` and approve the printed link or 8-character code`;
 }

@@ -101,16 +101,12 @@ test('buildLinuxSuiteCommands uses frozen-lockfile ignore-scripts and CAIRN_MINI
   );
   assert.ok(runner.some((line) => line.includes('CAIRN_MINI_TEST=1')));
   assert.ok(runner.some((line) => line.includes('--filter @xiechimon/cairn-cli test')));
-  assert.ok(!runner.some((line) => line.includes('@cairn/desktop')));
 
   const desktop = buildLinuxSuiteCommands('desktop');
-  assert.ok(desktop.some((line) => line.includes('--project @cairn/desktop')));
-  assert.ok(!desktop.some((line) => line.includes('apps/desktop/scripts/*.test.mjs')));
   assert.ok(!desktop.some((line) => line.includes('@xiechimon/cairn-cli')));
 
   const all = buildLinuxSuiteCommands('all');
   assert.ok(all.some((line) => line.includes('--filter @xiechimon/cairn-cli test')));
-  assert.ok(all.some((line) => line.includes('--project @cairn/desktop')));
 });
 
 test('buildWindowsSuiteCommands avoids parenthesized cmd blocks and sets required bypass env', () => {
@@ -121,9 +117,6 @@ test('buildWindowsSuiteCommands avoids parenthesized cmd blocks and sets require
     all.some((line) => line.includes('call pnpm install --frozen-lockfile --ignore-scripts')),
   );
   assert.ok(all.some((line) => line.includes('call pnpm --filter @xiechimon/cairn-cli test')));
-  assert.ok(
-    all.some((line) => line.includes('call pnpm exec vitest run --project @cairn/desktop')),
-  );
   for (const line of all) {
     assert.doesNotMatch(line, /^\s*\(/);
     assert.doesNotMatch(line, /\)\s*$/);

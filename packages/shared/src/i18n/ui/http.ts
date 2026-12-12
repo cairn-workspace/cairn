@@ -315,10 +315,6 @@ export const UI_HTTP = {
     zh: 'restart 仅适用于 failed 相位（当前 {phase}）',
     en: 'restart only applies to the failed phase (currently {phase})',
   },
-  'http.build.revision_phase': {
-    zh: 'revision 仅在待确认/审核关口允许，当前相位 {phase}',
-    en: 'revision is only allowed at the confirm or review gate (currently {phase})',
-  },
   'http.build.stalled_run': {
     zh: '这一轮已经结束，但任务没有收到结果，系统把它标为失败。',
     en: 'This round ended but the task received no result, so the system marked it failed.',

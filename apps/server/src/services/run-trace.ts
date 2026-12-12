@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   ASK_USER_QUESTION_KIND,
   AUTOMATIC_RETRY_ROW_KIND,
@@ -11,12 +10,10 @@ import {
   COMPACTION_BOUNDARY_ROW_KIND,
   chiefTurnErrorContentSchema,
   imPlatformOfTranscriptRow,
-  isChiefSideThreadId,
   type LinkedRun,
   modelCallRowSchema,
   orchestrationSourceRef,
   parseOrchestrationSourceRef,
-  RUN_TRACE_VALUE_CAP,
   type RunListPage,
   type RunListRow,
   type RunPromptMeta,
@@ -24,7 +21,6 @@ import {
   type RunTrace,
   type RunTraceItem,
   type RunUsage,
-  redactSecrets,
   runTracePath,
   type StreamRecord,
   systemRowOf,
@@ -46,7 +42,6 @@ import {
 import { classifyBuildCause } from '../lib/build-cause.js';
 import { HttpError } from '../lib/errors.js';
 import { CHIEF_STOP_ROW_ID_PREFIX } from './chief-turns.js';
-import { messageText } from './conversation-page.js';
 import { type OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   resolveRunTarget,
@@ -56,41 +51,36 @@ import {
   teamThread,
 } from './run-target.js';
 import {
-  extractUsageFields,
   firstNumberField,
   firstStringField,
   type PlainObject,
   parseToolCallBlock,
   plainObject,
-  redactAndCapValue,
   streamsDirOf,
   toolIsErrorFromPayload,
-  ZERO_RUN_USAGE,
 } from './run-timeline.js';
+import {
+  assertVisibleRunTarget,
+  capRunValue,
+  extractQuestionsText,
+  extractRecordUsage,
+  firstLineOf,
+  normalizeToolName,
+  parseJsonObject,
+  previewText,
+  redactedFirstLine,
+  redactValue,
+  sha256OfParts,
+  sumRunUsage,
+  textOfContent,
+  toolArgumentsOfPayload,
+  toolNameOfPayload,
+  toolOutputOfPayload,
+} from './run-timeline-shared.js';
 
 type Row = { id: string; role: string; content: unknown; createdAt: number };
 
-const FIRST_LINE_MAX = 120;
-const ZERO: RunUsage = ZERO_RUN_USAGE;
-
 const CHIEF_ERROR_PREFIX = 'chief-err-';
-
-function textOf(content: unknown): string {
-  return messageText(content).trim();
-}
-
-function firstLineOf(text: string): string {
-  const line = text.split('\n').find((l) => l.trim() !== '') ?? '';
-  const chars = Array.from(line.trim());
-  return chars.length > FIRST_LINE_MAX
-    ? `${chars.slice(0, FIRST_LINE_MAX).join('')}…`
-    : chars.join('');
-}
-
-function capped(raw: unknown, cap: boolean): { value: unknown; cut: boolean } {
-  return redactAndCapValue(raw, cap ? RUN_TRACE_VALUE_CAP : null);
-}
-
 const PREVIEW_BUDGET_CHARS = 128 * 1024;
 
 function withPreviewBudget(items: RunTraceItem[]): RunTraceItem[] {
@@ -110,19 +100,6 @@ function withPreviewBudget(items: RunTraceItem[]): RunTraceItem[] {
     used = PREVIEW_BUDGET_CHARS;
     return { ...item, arguments: null, result: null, truncated: true };
   });
-}
-
-function toolCallOf(content: unknown): Record<string, unknown> | null {
-  return parseToolCallBlock(content);
-}
-
-function toolName(value: unknown): string {
-  return typeof value === 'string'
-    ? value
-        .replace(/^使用\s+/, '')
-        .replace(/^mcp__(?:acp_.+|cairn)__/, '')
-        .replace(/^cairn\s*\/\s*/, '')
-    : 'tool';
 }
 
 function payloadOf(value: unknown): string {
@@ -167,18 +144,18 @@ function containsCall(
 
 function relayCalls(rows: readonly Row[]): Set<string> {
   const direct = rows.flatMap((row) => {
-    const call = toolCallOf(row.content);
+    const call = parseToolCallBlock(row.content);
     return call !== null && !isRelayWrapper(call)
-      ? [{ id: row.id, tool: toolName(call.name), call }]
+      ? [{ id: row.id, tool: normalizeToolName(call.name), call }]
       : [];
   });
   const wrappers = rows.flatMap((row) => {
-    const call = toolCallOf(row.content);
+    const call = parseToolCallBlock(row.content);
     if (call === null || !isRelayWrapper(call)) return [];
     return [
       {
         id: row.id,
-        tool: toolName(call.name),
+        tool: normalizeToolName(call.name),
         args: wrapperArguments(call),
         startedAt: typeof call.startedAt === 'number' ? call.startedAt : null,
         endedAt: typeof call.endedAt === 'number' ? call.endedAt : null,
@@ -206,15 +183,16 @@ function relayCalls(rows: readonly Row[]): Set<string> {
 }
 
 function toolItem(row: Row, cap: boolean): RunTraceItem | null {
-  const call = toolCallOf(row.content);
-  if (call === null || /^(?:工具执行完成|搜索工具信息)$/.test(toolName(call.name))) return null;
-  const args = capped(call.arguments, cap);
-  const result = capped(call.result, cap);
+  const call = parseToolCallBlock(row.content);
+  if (call === null || /^(?:工具执行完成|搜索工具信息)$/.test(normalizeToolName(call.name)))
+    return null;
+  const args = capRunValue(call.arguments, cap);
+  const result = capRunValue(call.result, cap);
   return {
     kind: 'tool',
     id: row.id,
     at: typeof call.startedAt === 'number' ? call.startedAt : row.createdAt,
-    name: toolName(call.name),
+    name: normalizeToolName(call.name),
     arguments: args.value,
     result: result.value,
     isError: call.isError === true,
@@ -232,7 +210,7 @@ function assistantItems(row: Row, cap: boolean): RunTraceItem[] {
     return [{ kind: 'model', id: row.id, at: row.createdAt, ...fields }];
   }
   if (!Array.isArray(row.content)) {
-    const text = textOf(row.content);
+    const text = textOfContent(row.content);
     return text === '' ? [] : [{ kind: 'reply', id: row.id, at: row.createdAt, text }];
   }
   const blocks = row.content as { type?: unknown; text?: unknown; thinking?: unknown }[];
@@ -248,42 +226,6 @@ function assistantItems(row: Row, cap: boolean): RunTraceItem[] {
       return [{ kind: 'reply', id, at: row.createdAt, text: block.text.trim() }];
     return [];
   });
-}
-
-function sumUsage(rows: readonly RunUsage[]): RunUsage {
-  const total = rows.reduce(
-    (sum, u) => ({
-      input: sum.input + u.input,
-      output: sum.output + u.output,
-      cacheRead: sum.cacheRead + u.cacheRead,
-      cacheWrite: sum.cacheWrite + u.cacheWrite,
-      contextTokens: Math.max(sum.contextTokens ?? 0, u.contextTokens ?? 0),
-      contextWindow: Math.max(sum.contextWindow ?? 0, u.contextWindow ?? 0),
-    }),
-    { ...ZERO, contextTokens: 0, contextWindow: 0 },
-  );
-  return {
-    input: total.input,
-    output: total.output,
-    cacheRead: total.cacheRead,
-    cacheWrite: total.cacheWrite,
-    ...(total.contextTokens !== undefined && total.contextTokens > 0
-      ? { contextTokens: total.contextTokens }
-      : {}),
-    ...(total.contextWindow !== undefined && total.contextWindow > 0
-      ? { contextWindow: total.contextWindow }
-      : {}),
-  };
-}
-
-function sha256OfParts(parts: readonly (string | null | undefined)[]): string | null {
-  const joined = parts
-    .map((part) => part?.trim() ?? '')
-    .filter((part) => part !== '')
-    .join('\n---\n');
-  if (joined === '') return null;
-  const redacted = String(redactSecrets(joined).value ?? '');
-  return createHash('sha256').update(redacted).digest('hex');
 }
 
 function metaOf(
@@ -305,18 +247,14 @@ function metaOf(
   };
 }
 
-function parsedToolResult(raw: unknown): Record<string, unknown> | null {
-  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw))
-    return raw as Record<string, unknown>;
-  if (typeof raw !== 'string') return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
+function coordinatorTodoFilter(thread: TeamThread): SQL {
+  const sourceRef =
+    thread.id.startsWith(CHIEF_THREAD_ID_PREFIX) && thread.chiefId !== null
+      ? orchestrationSourceRef(thread.id)
       : null;
-  } catch {
-    return null;
-  }
+  return sourceRef === null
+    ? eq(todo.sourceBuildId, thread.chiefId)
+    : (or(eq(todo.sourceRef, sourceRef), eq(todo.sourceBuildId, thread.chiefId)) as SQL);
 }
 
 function parentThreadOfTodo(
@@ -357,14 +295,6 @@ function linkedRunsForSession(
 }
 
 function linkedRunsForCoordinator(db: Db, teamId: string, thread: TeamThread): LinkedRun[] {
-  const sourceRef =
-    thread.id.startsWith(CHIEF_THREAD_ID_PREFIX) && thread.chiefId !== null
-      ? orchestrationSourceRef(thread.id)
-      : null;
-  const owned =
-    sourceRef === null
-      ? [eq(todo.sourceBuildId, thread.chiefId)]
-      : [or(eq(todo.sourceRef, sourceRef), eq(todo.sourceBuildId, thread.chiefId)) as SQL];
   const tasks = db
     .select({
       id: todo.id,
@@ -373,7 +303,7 @@ function linkedRunsForCoordinator(db: Db, teamId: string, thread: TeamThread): L
       latestBuildId: todo.latestBuildId,
     })
     .from(todo)
-    .where(and(eq(todo.teamId, teamId), ...owned))
+    .where(and(eq(todo.teamId, teamId), coordinatorTodoFilter(thread)))
     .orderBy(desc(todo.seqNum))
     .all();
   const links: LinkedRun[] = [];
@@ -435,9 +365,9 @@ function linkedRunsForBuild(db: Db, teamId: string, owner: TeamBuild): LinkedRun
   const links: LinkedRun[] = [];
   const seen = new Set<string>();
   for (const candidate of candidates) {
-    const call = toolCallOf(candidate.content);
-    if (call === null || toolName(call.name) !== 'create_todo') continue;
-    const res = parsedToolResult(call.result);
+    const call = parseToolCallBlock(candidate.content);
+    if (call === null || normalizeToolName(call.name) !== 'create_todo') continue;
+    const res = parseJsonObject(call.result);
     if (res === null) continue;
     if (res.buildId !== owner.id && res.id !== owner.todoId) continue;
     // Turn ids lived in the dropped `step` table; the dispatching thread still identifies the parent.
@@ -487,22 +417,13 @@ function systemItem(row: Row): RunTraceItem | null {
       preTokens: parsed.preTokens ?? null,
     };
   }
-  const content =
-    typeof row.content === 'string'
-      ? (() => {
-          try {
-            return plainObject(JSON.parse(row.content));
-          } catch {
-            return null;
-          }
-        })()
-      : plainObject(row.content);
+  const content = parseJsonObject(row.content);
   if (content?.kind === CHIEF_TURN_ERROR_KIND) {
     const parsedError = chiefTurnErrorContentSchema.safeParse(content);
     const text = parsedError.success ? parsedError.data.message.trim() : '';
     return text === '' ? null : { kind: 'error', id: row.id, at: row.createdAt, text };
   }
-  const text = textOf(row.content);
+  const text = textOfContent(row.content);
   return text === '' || text.startsWith('{')
     ? null
     : { kind: 'note', id: row.id, at: row.createdAt, text };
@@ -552,117 +473,6 @@ function statusTextOf(payload: PlainObject): string {
   if (direct !== null) return direct;
   const result = plainObject(payload.result);
   return result === null ? 'ok' : (firstStringField(result, ['kind', 'status', 'outcome']) ?? 'ok');
-}
-
-function toolNameOfPayload(payload: PlainObject): string {
-  const direct = firstStringField(payload, ['name', 'toolName', 'tool_name']);
-  if (direct !== null) return toolName(direct);
-  const tool = payload.tool;
-  if (typeof tool === 'string') return toolName(tool);
-  const toolObject = plainObject(tool);
-  if (toolObject !== null) {
-    const name = firstStringField(toolObject, ['name', 'toolName', 'tool_name']);
-    if (name !== null) return toolName(name);
-  }
-  for (const key of ['toolCall', 'tool_call', 'call']) {
-    const nested = plainObject(payload[key]);
-    if (nested === null) continue;
-    const name = firstStringField(nested, ['name', 'toolName', 'tool_name']);
-    if (name !== null) return toolName(name);
-  }
-  return 'tool';
-}
-
-function toolArgumentsOf(payload: PlainObject): unknown {
-  for (const key of ['input', 'args', 'arguments', 'parameters']) {
-    if (payload[key] !== undefined) return payload[key];
-  }
-  for (const key of ['toolCall', 'tool_call', 'call']) {
-    const nested = plainObject(payload[key]);
-    if (nested === null) continue;
-    for (const argumentKey of ['input', 'args', 'arguments', 'parameters']) {
-      if (nested[argumentKey] !== undefined) return nested[argumentKey];
-    }
-  }
-  return null;
-}
-
-function toolOutputOf(payload: PlainObject): unknown {
-  const result = payload.result;
-  const eventOutcome = result === 'ok' || result === 'failed';
-  const keys = eventOutcome
-    ? ['output', 'content', 'response']
-    : ['output', 'content', 'response', 'result'];
-  for (const key of keys) {
-    if (payload[key] !== undefined) {
-      const delta = payload.outputDelta ?? payload.output_delta;
-      return typeof payload[key] === 'string' && typeof delta === 'string'
-        ? `${payload[key]}${delta}`
-        : payload[key];
-    }
-  }
-  return payload.error ?? null;
-}
-
-function toolIsError(payload: PlainObject): boolean {
-  return toolIsErrorFromPayload(payload);
-}
-
-function previewText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  try {
-    return JSON.stringify(value) ?? String(value);
-  } catch {
-    return String(value);
-  }
-}
-
-function usageParts(value: PlainObject): RunUsage | null {
-  return extractUsageFields(value);
-}
-
-function usageOfRecord(record: StreamRecord): {
-  cumulative: RunUsage | null;
-  perCall: RunUsage | null;
-  contextTokens: number | null;
-  contextWindow: number | null;
-  model: string | null;
-} {
-  const payload = plainObject(record.payload) ?? {};
-  let usage: PlainObject | null = null;
-  for (const key of ['usage', 'tokenUsage', 'token_usage', 'modelUsage', 'model_usage']) {
-    usage = plainObject(payload[key]);
-    if (usage !== null) break;
-  }
-  const context = plainObject(usage?.context) ?? plainObject(payload.context) ?? null;
-  const contextTokens =
-    context === null
-      ? null
-      : firstNumberField(context, ['tokens', 'used', 'contextTokens', 'context_tokens']);
-  const contextWindow =
-    context === null
-      ? null
-      : firstNumberField(context, ['contextWindow', 'context_window', 'size']);
-  const tokens = plainObject(usage?.tokens);
-  const model =
-    (usage === null ? null : firstStringField(usage, ['model'])) ??
-    firstStringField(payload, ['model', 'modelId', 'model_id']);
-  if (tokens !== null) {
-    return {
-      cumulative: usageParts(tokens),
-      perCall: null,
-      contextTokens,
-      contextWindow,
-      model,
-    };
-  }
-  return {
-    cumulative: null,
-    perCall: usage === null ? null : usageParts(usage),
-    contextTokens,
-    contextWindow,
-    model,
-  };
 }
 
 interface StreamTrace {
@@ -739,8 +549,8 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
         const callId = firstStringField(payload, ['callId', 'call_id', 'id']) ?? id;
         const name = toolNameOfPayload(payload);
         const stage = firstStringField(payload, ['stage']);
-        const output = toolOutputOf(payload);
-        const isError = toolIsError(payload);
+        const output = toolOutputOfPayload(payload);
+        const isError = toolIsErrorFromPayload(payload);
         const endedAt =
           firstNumberField(payload, ['endedAt', 'ended_at', 'finishedAt', 'finished_at']) ??
           record.at;
@@ -752,7 +562,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
           (stage === null && output !== null);
         const openIndex = openTools.get(callId);
         if (!ended && openIndex === undefined) {
-          const args = capped(toolArgumentsOf(payload), cap);
+          const args = capRunValue(toolArgumentsOfPayload(payload), cap);
           openTools.set(callId, items.length);
           push({
             kind: 'tool',
@@ -772,14 +582,14 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
           if (item?.kind !== 'tool') break;
           if (!ended) {
             // `input` / `input_delta` / `progress` refine the call while it stays open.
-            const args = capped(toolArgumentsOf(payload), cap);
+            const args = capRunValue(toolArgumentsOfPayload(payload), cap);
             if (args.value !== null) item.arguments = args.value;
             item.truncated = item.truncated || args.cut;
             lastTextKind = null;
             break;
           }
-          const args = capped(toolArgumentsOf(payload), cap);
-          const result = capped(output, cap);
+          const args = capRunValue(toolArgumentsOfPayload(payload), cap);
+          const result = capRunValue(output, cap);
           if (args.value !== null) item.arguments = args.value;
           if (output !== null) item.result = result.value;
           item.name = name === 'tool' ? item.name : name;
@@ -790,8 +600,8 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
           lastTextKind = null;
           break;
         }
-        const args = capped(toolArgumentsOf(payload), cap);
-        const result = capped(output, cap);
+        const args = capRunValue(toolArgumentsOfPayload(payload), cap);
+        const result = capRunValue(output, cap);
         push({
           kind: 'tool',
           id: `${id}:tool:${callId}`,
@@ -806,16 +616,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
         break;
       }
       case 'question': {
-        const questions = Array.isArray(payload.questions) ? payload.questions : [];
-        const questionText = questions
-          .map((question) => {
-            const object = plainObject(question);
-            return object === null
-              ? null
-              : firstStringField(object, ['question', 'text', 'prompt']);
-          })
-          .filter((value): value is string => value !== null)
-          .join('\n');
+        const questionText = extractQuestionsText(payload.questions);
         const text =
           (questionText === '' ? null : questionText) ??
           fieldText(payload, ['text', 'question', 'message', 'prompt']) ??
@@ -858,7 +659,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
         break;
       }
       case 'usage': {
-        const usage = usageOfRecord(record);
+        const usage = extractRecordUsage(record);
         if (usage.model !== null) models.add(usage.model);
         if (usage.cumulative !== null) cumulative.set(record.runEpoch, usage.cumulative);
         if (usage.perCall !== null) perCall.push(usage.perCall);
@@ -925,7 +726,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
       }
       case 'raw': {
         const frameType = firstStringField(payload, ['frameType', 'type']) ?? 'raw';
-        const preview = capped(`raw ${frameType}: ${previewText(payload)}`, cap);
+        const preview = capRunValue(`raw ${frameType}: ${previewText(payload)}`, cap);
         push({
           kind: 'note',
           id,
@@ -941,7 +742,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
     }
   }
 
-  const usage = sumUsage([...cumulative.values(), ...perCall]);
+  const usage = sumRunUsage([...cumulative.values(), ...perCall]);
   return {
     items,
     usage: {
@@ -1105,26 +906,9 @@ function sessionsTrace(
 }
 
 function askUserQuestionItem(row: Row): RunTraceItem | null {
-  const content =
-    typeof row.content === 'string'
-      ? (() => {
-          try {
-            return plainObject(JSON.parse(row.content));
-          } catch {
-            return null;
-          }
-        })()
-      : plainObject(row.content);
-  if (content === null) return null;
-  if (content.kind !== ASK_USER_QUESTION_KIND) return null;
-  const questions = Array.isArray(content.questions) ? content.questions : [];
-  const text = questions
-    .map((question) => {
-      const object = plainObject(question);
-      return object === null ? null : firstStringField(object, ['question', 'text', 'prompt']);
-    })
-    .filter((value): value is string => value !== null)
-    .join('\n');
+  const content = parseJsonObject(row.content);
+  if (content === null || content.kind !== ASK_USER_QUESTION_KIND) return null;
+  const text = extractQuestionsText(content.questions);
   return {
     kind: 'note',
     id: row.id,
@@ -1152,7 +936,7 @@ function coordinatorTrace(db: Db, teamId: string, thread: TeamThread, cap: boole
   const items: RunTraceItem[] = [];
   for (const row of rows) {
     if (row.role === 'user') {
-      const text = textOf(row.content);
+      const text = textOfContent(row.content);
       if (text === '') continue;
       const channel = imPlatformOfTranscriptRow(row.id);
       const isFirst = !items.some((item) => item.kind === 'user' || item.kind === 'prompt');
@@ -1227,7 +1011,7 @@ function coordinatorTrace(db: Db, teamId: string, thread: TeamThread, cap: boole
         ),
       ]),
     ],
-    usage: sumUsage(
+    usage: sumRunUsage(
       usageRows.map((row) => ({
         input: row.input,
         output: row.output,
@@ -1276,7 +1060,7 @@ function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolea
         kind: 'user',
         id: m.id,
         at: m.createdAt,
-        text: textOf(m.content),
+        text: textOfContent(m.content),
       });
       continue;
     }
@@ -1332,7 +1116,7 @@ function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolea
         ...items.flatMap((i) => (i.kind === 'model' && i.model ? [i.model] : [])),
       ]),
     ],
-    usage: sumUsage(usage),
+    usage: sumRunUsage(usage),
     failure: failureOf(items),
     promptMeta: metaOf(finalItems, promptItems),
     linkedRuns: linkedRunsForBuild(db, teamId, owner),
@@ -1348,8 +1132,7 @@ export function readRunTrace(
   env?: RunTraceEnvironment,
 ): RunTrace {
   const target = resolveRunTarget(db, teamId, id);
-  if ((target.kind === 'turn' || target.kind === 'thread') && isChiefSideThreadId(target.thread.id))
-    throw new HttpError(404, `run ${id}`);
+  assertVisibleRunTarget(target, id);
   const trace =
     target.kind === 'thread'
       ? coordinatorTrace(db, teamId, target.thread, !full)
@@ -1365,7 +1148,7 @@ export function readRunTrace(
             ? buildTrace(db, teamId, target.build, !full)
             : null;
   if (trace === null) throw new HttpError(404, `run ${id}`);
-  return redactSecrets(trace).value as RunTrace;
+  return redactValue(trace);
 }
 
 export interface RunListQuery {
@@ -1438,6 +1221,26 @@ function taskRowOf(db: Db, row: TaskRow): RunListRow {
   };
 }
 
+function selectTaskRows(db: Db, where: SQL, limit: number): RunListRow[] {
+  return db
+    .select({
+      id: build.id,
+      at: build.createdAt,
+      stop: build.stop,
+      errorMessage: build.errorMessage,
+      title: todo.title,
+      source: project.name,
+    })
+    .from(build)
+    .innerJoin(todo, eq(todo.id, build.todoId))
+    .innerJoin(project, eq(project.id, todo.projectId))
+    .where(where)
+    .orderBy(desc(build.createdAt), desc(build.id))
+    .limit(limit)
+    .all()
+    .map((row) => taskRowOf(db, row));
+}
+
 function taskRows(
   db: Db,
   teamId: string,
@@ -1453,23 +1256,7 @@ function taskRows(
       sql`(${build.stop} is not null or (${build.errorMessage} is not null and ${build.errorMessage} <> ''))`,
     );
   if (cursor !== null) conditions.push(olderThan(build.createdAt, build.id, cursor));
-  return db
-    .select({
-      id: build.id,
-      at: build.createdAt,
-      stop: build.stop,
-      errorMessage: build.errorMessage,
-      title: todo.title,
-      source: project.name,
-    })
-    .from(build)
-    .innerJoin(todo, eq(todo.id, build.todoId))
-    .innerJoin(project, eq(project.id, todo.projectId))
-    .where(and(...conditions))
-    .orderBy(desc(build.createdAt), desc(build.id))
-    .limit(query.limit + 1)
-    .all()
-    .map((row) => taskRowOf(db, row));
+  return selectTaskRows(db, and(...conditions) as SQL, query.limit + 1);
 }
 
 type WorkerListing = {
@@ -1501,16 +1288,7 @@ function workerListings(
   if (thread === undefined && query.thread !== undefined) return [];
   const conditions: SQL[] = [eq(session.teamId, teamId)];
   if (query.todo !== undefined) conditions.push(eq(todo.id, query.todo));
-  if (thread !== undefined) {
-    const sourceRef = thread.id.startsWith(CHIEF_THREAD_ID_PREFIX)
-      ? orchestrationSourceRef(thread.id)
-      : null;
-    conditions.push(
-      sourceRef === null
-        ? eq(todo.sourceBuildId, thread.chiefId)
-        : (or(eq(todo.sourceRef, sourceRef), eq(todo.sourceBuildId, thread.chiefId)) as SQL),
-    );
-  }
+  if (thread !== undefined) conditions.push(coordinatorTodoFilter(thread));
   if (cursor !== null) conditions.push(olderThan(session.createdAt, session.id, cursor));
   const rows = db
     .select({
@@ -1591,19 +1369,42 @@ function cheapSessionStatus(owner: TeamSession): RunStatus {
   return 'running';
 }
 
+function listingParentThread(
+  db: Db,
+  teamId: string,
+  listing: WorkerListing,
+): TeamThread | undefined {
+  return listing.sourceRef === null && listing.sourceBuildId === null
+    ? undefined
+    : parentThreadOfTodo(db, teamId, {
+        sourceRef: listing.sourceRef,
+        sourceBuildId: listing.sourceBuildId,
+      });
+}
+
+function resolveWorkerStatus(
+  db: Db,
+  cache: Map<string, StreamRecord[]>,
+  owner: TeamSession,
+  env: RunTraceEnvironment | undefined,
+): RunStatus {
+  const cheap = cheapSessionStatus(owner);
+  if (cheap !== 'failed') return cheap;
+  const stream = streamTraceOf(recordsOf(db, cache, owner.id, env), false);
+  return sessionRunStatus(owner, stream.lastOutcome, stream.lastErrorText);
+}
+
+function isProblemStatus(status: RunStatus): boolean {
+  return status === 'failed' || status === 'stopped' || status === 'quota';
+}
+
 function cheapWorkerListRow(
   db: Db,
   teamId: string,
   listing: WorkerListing,
   status: RunStatus,
 ): RunListRow {
-  const parent =
-    listing.sourceRef === null && listing.sourceBuildId === null
-      ? undefined
-      : parentThreadOfTodo(db, teamId, {
-          sourceRef: listing.sourceRef,
-          sourceBuildId: listing.sourceBuildId,
-        });
+  const parent = listingParentThread(db, teamId, listing);
   const terminal = status !== 'running';
   return {
     id: listing.owner.id,
@@ -1616,7 +1417,7 @@ function cheapWorkerListRow(
     firstLine:
       listing.taskTitle === null || listing.taskTitle === ''
         ? listing.owner.id
-        : firstLineOf(redactSecrets(listing.taskTitle).value as string),
+        : redactedFirstLine(listing.taskTitle),
     woke: false,
     source: listing.projectName,
     toolCount: 0,
@@ -1634,13 +1435,7 @@ function workerListRow(
   records: readonly StreamRecord[],
 ): RunListRow {
   const stream = streamTraceOf(records, true);
-  const parent =
-    listing.sourceRef === null && listing.sourceBuildId === null
-      ? undefined
-      : parentThreadOfTodo(db, teamId, {
-          sourceRef: listing.sourceRef,
-          sourceBuildId: listing.sourceBuildId,
-        });
+  const parent = listingParentThread(db, teamId, listing);
   const prompt = stream.items.find((item) => item.kind === 'prompt');
   const firstPrompt =
     prompt !== undefined && prompt.kind === 'prompt' ? firstLineOf(prompt.text) : '';
@@ -1656,7 +1451,7 @@ function workerListRow(
     quiet: false,
     firstLine:
       listing.taskTitle !== null && listing.taskTitle !== ''
-        ? firstLineOf(redactSecrets(listing.taskTitle).value as string)
+        ? redactedFirstLine(listing.taskTitle)
         : firstPrompt !== ''
           ? firstPrompt
           : listing.owner.id,
@@ -1720,7 +1515,7 @@ function threadListRow(db: Db, thread: ThreadListing, withCounts: boolean): RunL
     at: thread.createdAt,
     status,
     quiet: false,
-    firstLine: firstLineOf(redactSecrets(thread.title).value as string),
+    firstLine: redactedFirstLine(thread.title),
     woke: false,
     source: thread.projectName,
     toolCount,
@@ -1758,33 +1553,26 @@ function problemCounts(
     counts.set(threadId, (counts.get(threadId) ?? 0) + 1);
   };
   for (const listing of workerListings(db, teamId, { limit: 50, problems: false }, null)) {
-    const cheap = cheapSessionStatus(listing.owner);
-    const status =
-      cheap === 'failed'
-        ? (() => {
-            const stream = streamTraceOf(recordsOf(db, cache, listing.owner.id, env), false);
-            return sessionRunStatus(listing.owner, stream.lastOutcome, stream.lastErrorText);
-          })()
-        : cheap;
-    if (status !== 'failed' && status !== 'stopped' && status !== 'quota') continue;
-    const parent =
-      listing.sourceRef === null && listing.sourceBuildId === null
-        ? undefined
-        : parentThreadOfTodo(db, teamId, {
-            sourceRef: listing.sourceRef,
-            sourceBuildId: listing.sourceBuildId,
-          });
-    bump(parent?.id ?? null);
+    if (!isProblemStatus(resolveWorkerStatus(db, cache, listing.owner, env))) continue;
+    bump(listingParentThread(db, teamId, listing)?.id ?? null);
   }
   for (const thread of threadListings(db, teamId, { limit: 50, problems: false }, null)) {
-    const status = threadStatusOf(db, thread);
-    if (status === 'failed' || status === 'stopped' || status === 'quota') bump(thread.id);
+    if (isProblemStatus(threadStatusOf(db, thread))) bump(thread.id);
   }
   return [...counts.entries()].map(([threadId, count]) => ({ threadId, count }));
 }
 
 const newestFirst = (a: RunListRow, b: RunListRow) =>
   b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+function dedupeNewestRuns(rows: readonly RunListRow[]): RunListRow[] {
+  const seen = new Set<string>();
+  return [...rows].sort(newestFirst).filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
+}
 
 export function listRuns(
   db: Db,
@@ -1797,58 +1585,46 @@ export function listRuns(
   const cursor = query.before === undefined ? null : parseCursor(query.before);
   const cache = new Map<string, StreamRecord[]>();
 
-  const listings: ListedRun[] = workerListings(db, teamId, query, cursor).map((listing) => {
-    const cheap = cheapSessionStatus(listing.owner);
-    const status =
-      cheap === 'failed'
-        ? (() => {
-            const stream = streamTraceOf(recordsOf(db, cache, listing.owner.id, env), false);
-            return sessionRunStatus(listing.owner, stream.lastOutcome, stream.lastErrorText);
-          })()
-        : cheap;
-    return {
-      kind: 'worker',
+  const listings: ListedRun[] = workerListings(db, teamId, query, cursor).map((listing) => ({
+    kind: 'worker',
+    listing,
+    row: cheapWorkerListRow(
+      db,
+      teamId,
       listing,
-      row: cheapWorkerListRow(db, teamId, listing, status),
-    };
-  });
+      resolveWorkerStatus(db, cache, listing.owner, env),
+    ),
+  }));
   const threadRuns: ListedRun[] = threadListings(db, teamId, query, cursor).map((thread) => ({
     kind: 'thread',
     thread,
     row: threadListRow(db, thread, false),
   }));
   const legacy = query.thread === undefined ? taskRows(db, teamId, query, cursor) : [];
-  const combined = [...listings, ...threadRuns]
-    .filter(
-      (entry) =>
-        !query.problems ||
-        entry.row.status === 'failed' ||
-        entry.row.status === 'stopped' ||
-        entry.row.status === 'quota',
-    )
-    .map((entry) => entry.row)
-    .concat(legacy)
-    .sort(newestFirst)
-    .filter((row, index, all) => index === 0 || row.id !== all[index - 1]?.id);
+  const combined = dedupeNewestRuns(
+    [...listings, ...threadRuns]
+      .filter((entry) => !query.problems || isProblemStatus(entry.row.status))
+      .map((entry) => entry.row)
+      .concat(legacy),
+  );
   const pageRows = combined.slice(0, query.limit);
   const pageIds = new Set(pageRows.map((row) => row.id));
-  const runs = [...listings, ...threadRuns]
-    .filter((entry) => pageIds.has(entry.row.id))
-    .map((entry) =>
-      entry.kind === 'worker'
-        ? workerListRow(
-            db,
-            teamId,
-            entry.listing,
-            entry.row.status,
-            recordsOf(db, cache, entry.listing.owner.id, env),
-          )
-        : threadListRow(db, entry.thread, true),
-    )
-    .concat(legacy.filter((row) => pageIds.has(row.id)))
-    .sort(newestFirst)
-    .filter((row, index, all) => index === 0 || row.id !== all[index - 1]?.id)
-    .slice(0, query.limit);
+  const runs = dedupeNewestRuns(
+    [...listings, ...threadRuns]
+      .filter((entry) => pageIds.has(entry.row.id))
+      .map((entry) =>
+        entry.kind === 'worker'
+          ? workerListRow(
+              db,
+              teamId,
+              entry.listing,
+              entry.row.status,
+              recordsOf(db, cache, entry.listing.owner.id, env),
+            )
+          : threadListRow(db, entry.thread, true),
+      )
+      .concat(legacy.filter((row) => pageIds.has(row.id))),
+  ).slice(0, query.limit);
   const last = pageRows.at(-1);
   return {
     runs,
@@ -1869,28 +1645,10 @@ export function listCoordinatorRuns(
   env?: RunTraceEnvironment,
 ): RunListRow[] {
   const turns = listRuns(db, teamId, { thread: threadId, limit, problems: false }, env).runs;
-  const tasks = db
-    .select({
-      id: build.id,
-      at: build.createdAt,
-      stop: build.stop,
-      errorMessage: build.errorMessage,
-      title: todo.title,
-      source: project.name,
-    })
-    .from(build)
-    .innerJoin(todo, eq(todo.id, build.todoId))
-    .innerJoin(project, eq(project.id, todo.projectId))
-    .where(and(eq(todo.teamId, teamId), eq(todo.sourceBuildId, chiefId)))
-    .orderBy(desc(build.createdAt), desc(build.id))
-    .limit(limit)
-    .all()
-    .map((row) => taskRowOf(db, row));
-  const seen = new Set<string>();
-  const unique = [...turns, ...tasks].filter((row) => {
-    if (seen.has(row.id)) return false;
-    seen.add(row.id);
-    return true;
-  });
-  return unique.sort(newestFirst).slice(0, limit);
+  const tasks = selectTaskRows(
+    db,
+    and(eq(todo.teamId, teamId), eq(todo.sourceBuildId, chiefId)) as SQL,
+    limit,
+  );
+  return dedupeNewestRuns([...turns, ...tasks]).slice(0, limit);
 }

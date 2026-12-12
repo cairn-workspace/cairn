@@ -28,19 +28,22 @@ export function useMarkDone(todo: TodoRecord): { markDone: () => void; dialogs: 
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const [dialog, setDialog] = useState<'stop' | null>(null);
+  const stopping = mutations.stopAndDoneTodo.isPending;
   const stopAndDone = () => {
-    setDialog(null);
     if (!live) {
+      setDialog(null);
       blockDemoWrite();
       return;
     }
     mutations.stopAndDoneTodo.mutateAsync(todo.id).then(
-      (result) =>
+      (result) => {
+        setDialog(null);
         toastSuccess(
           result.state === 'stopping'
             ? t('已通知停止，执行端确认后任务会标记为完成。')
             : t('任务已标记完成。'),
-        ),
+        );
+      },
       (error: unknown) => toastError(stopAndDoneErrorCopy(error, t), null),
     );
   };
@@ -51,7 +54,10 @@ export function useMarkDone(todo: TodoRecord): { markDone: () => void; dialogs: 
   const dialogs = (
     <StopAndDoneConfirm
       open={dialog === 'stop'}
-      onClose={() => setDialog(null)}
+      busy={stopping}
+      onClose={() => {
+        if (!stopping) setDialog(null);
+      }}
       onConfirm={stopAndDone}
     />
   );

@@ -148,6 +148,71 @@ function redactMailObservation(observation: OtelObservation): OtelObservation {
   return { input: mail, output: { replyChars: mail.replyChars } };
 }
 
+export type LangfuseScoreName = 'user_interrupt' | 'turn_retry' | 'turn_completed';
+
+export interface LangfuseScoreInput {
+  traceId: string;
+  name: LangfuseScoreName;
+  value: number;
+  comment?: string;
+}
+
+function langfuseScoresTarget(
+  env: NodeJS.ProcessEnv,
+): { url: string; authorization?: string } | null {
+  const resolved = otelConfigEnv(env);
+  let target: OtlpTarget | null = null;
+  try {
+    target = parseOtlpTarget(
+      resolved.CAIRN_OTEL_ENDPOINT !== undefined
+        ? resolved
+        : {
+            ...(resolved.OTEL_EXPORTER_OTLP_ENDPOINT !== undefined
+              ? { CAIRN_OTEL_ENDPOINT: resolved.OTEL_EXPORTER_OTLP_ENDPOINT }
+              : {}),
+            ...(resolved.OTEL_EXPORTER_OTLP_HEADERS !== undefined
+              ? { CAIRN_OTEL_HEADERS: resolved.OTEL_EXPORTER_OTLP_HEADERS }
+              : {}),
+          },
+    );
+  } catch {
+    return null;
+  }
+  if (target === null) return null;
+  const pathname = target.url.pathname.replace(/\/+$/, '');
+  if (!pathname.endsWith('/api/public/otel/v1/traces')) return null;
+  const basePath = pathname.slice(0, -'/api/public/otel/v1/traces'.length);
+  const url = `${target.url.origin}${basePath}/api/public/scores`;
+  return target.headers.authorization !== undefined
+    ? { url, authorization: target.headers.authorization }
+    : { url };
+}
+
+/** Fire-and-forget Langfuse score POST derived from OTLP endpoint config. */
+export function emitLangfuseScore(
+  score: LangfuseScoreInput,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const target = langfuseScoresTarget(env);
+  if (target === null) return;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (target.authorization !== undefined) headers.Authorization = target.authorization;
+  void fetch(target.url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      traceId: score.traceId,
+      name: score.name,
+      value: score.value,
+      dataType: 'NUMERIC',
+      ...(score.comment !== undefined
+        ? { comment: String(redactSecrets(score.comment).value) }
+        : {}),
+    }),
+    signal: AbortSignal.timeout(3_000),
+  }).catch(() => {});
+}
+
 export function emitRuntimeStepSpan(
   db: Db,
   stepId: string,

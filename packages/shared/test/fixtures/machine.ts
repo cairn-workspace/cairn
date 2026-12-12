@@ -1,4 +1,7 @@
-import type { MachineCapabilities } from '../../src/records/machine-capabilities.js';
+import {
+  type MachineCapabilities,
+  RUNNER_PROTOCOL_VERSION,
+} from '../../src/records/machine-capabilities.js';
 
 export function readyMachine<T extends object>(machine: T) {
   const { capabilities, ...fields } = machine as T & {
@@ -12,6 +15,8 @@ export function readyMachine<T extends object>(machine: T) {
         : {
             mcpServers: [],
             skills: [],
+            // A ready machine runs the current runner, inside the dispatch protocol window.
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
             ...capabilities,
           },
   };

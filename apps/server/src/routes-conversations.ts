@@ -101,6 +101,30 @@ export function createConversationRoutes(ctx: AppContext) {
     .get('/api/conversations/:id/stream', (c) => {
       const conversationId = c.req.param('id');
       requireTeamConversation(ctx.db, conversationId, ctx.team.id);
+      const rawAfterSeq = c.req.query('afterSeq') ?? c.req.header('last-event-id');
+      let afterSeq: number | undefined;
+      if (rawAfterSeq !== undefined && rawAfterSeq.trim() !== '') {
+        if (!/^\d+$/.test(rawAfterSeq.trim())) {
+          return c.json({ error: 'invalid_cursor', afterSeq: rawAfterSeq }, 400);
+        }
+        afterSeq = Number.parseInt(rawAfterSeq.trim(), 10);
+      }
+      let replayEvents: ReadonlyArray<{ readonly seq: number; readonly payload: object }> = [];
+      if (afterSeq !== undefined && ctx.convHub) {
+        const replay = ctx.convHub.replayAfter(conversationId, afterSeq);
+        if (replay.status === 'expired') {
+          return c.json(
+            {
+              error: 'cursor_expired',
+              afterSeq,
+              earliestSeq: replay.earliestSeq,
+              latestSeq: replay.latestSeq,
+            },
+            410,
+          );
+        }
+        replayEvents = replay.events;
+      }
       return openSseStream(c, async (stream) => {
         const conn = createSerialConnection(
           (payload) => stream.writeSSE({ data: JSON.stringify(payload) }),
@@ -127,6 +151,9 @@ export function createConversationRoutes(ctx: AppContext) {
           release();
         });
         await conn.send({ type: 'ping', seq: conn.nextSeq() });
+        for (const ev of replayEvents) {
+          await stream.writeSSE({ data: JSON.stringify(ev.payload), id: String(ev.seq) });
+        }
         await held;
       });
     });

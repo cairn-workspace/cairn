@@ -13,11 +13,23 @@ import type { Db } from '../db/client.js';
 import { chief, chiefMessage, chiefThread, notification, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { publishQuestion, readQuestion, writeQuestion } from './chief-question-store.js';
+import {
+  closeTaskCardsForSession,
+  publishQuestion,
+  readQuestion,
+  type StoreDeps,
+  writeQuestion,
+} from './chief-question-store.js';
 import { announceQuestion, type ChiefQuestionDeps, validateAnswers } from './chief-questions.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { TeamStreamHub } from './events.js';
 import { type NotificationDeps, notifyTodo } from './notifications.js';
+import {
+  isReservedCardMarker,
+  OAR_APPROVAL_REQUEST_PREFIX,
+  OAR_APPROVAL_SESSION_PREFIX,
+  OAR_QUESTION_SESSION_PREFIX,
+} from './oar-card-markers.js';
 import { projectTurnContextTraced } from './project-instructions.js';
 import { evaluatePresenceRouting, type PresenceRoutingDecision } from './thread-presence.js';
 
@@ -56,7 +68,7 @@ export function resolveOarTargetThread(
   input: { teamId: string; sessionId?: string | null; parentChiefThreadId?: string | null },
 ) {
   let parentThreadId = input.parentChiefThreadId?.trim() || null;
-  if (parentThreadId === null && input.sessionId && !input.sessionId.startsWith('host-tools:')) {
+  if (parentThreadId === null && input.sessionId) {
     parentThreadId =
       deps.db
         .select({ parentChiefThreadId: session.parentChiefThreadId })
@@ -143,6 +155,10 @@ export function forwardOarQuestion(
       };
     }
   }
+  // `askedFor` is worker-controlled metadata; the session binding is server-owned and appended last.
+  const workerAskedFor = (record.askedFor ?? [record.requestId]).filter(
+    (marker) => !isReservedCardMarker(marker),
+  );
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: record.requestId,
@@ -151,7 +167,7 @@ export function forwardOarQuestion(
     answers: null,
     ...(record.provenance !== undefined ? { provenance: record.provenance } : {}),
     askedFor: [
-      ...(record.askedFor !== undefined ? record.askedFor : [record.requestId]),
+      ...workerAskedFor,
       ...(input.sessionId !== undefined
         ? [`${OAR_QUESTION_SESSION_PREFIX}${input.sessionId}`]
         : []),
@@ -309,10 +325,8 @@ export function routeOarLifecycleOutcome(
   return { notificationType, decision, notification: notificationRecord, delivery };
 }
 
-export const OAR_QUESTION_SESSION_PREFIX = 'oar-question-session:';
-
 export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: string } | null {
-  for (const marker of content.askedFor ?? []) {
+  for (const marker of [...(content.askedFor ?? [])].reverse()) {
     if (marker.startsWith(OAR_QUESTION_SESSION_PREFIX)) {
       return { sessionId: marker.slice(OAR_QUESTION_SESSION_PREFIX.length) };
     }
@@ -320,8 +334,28 @@ export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: 
   return null;
 }
 
-export const OAR_APPROVAL_SESSION_PREFIX = 'oar-session:';
-export const OAR_APPROVAL_REQUEST_PREFIX = 'oar-approval-request:';
+export function oarQuestionAnswerText(content: {
+  questions: readonly { header: string; question: string }[];
+  answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+}): string {
+  const lines = content.questions.map((question, index) => {
+    const answer = content.answers?.[index];
+    const reply = answer?.text ?? answer?.choices?.join(', ') ?? '';
+    return `- ${question.header}: ${question.question}\n  Answer: ${reply}`;
+  });
+  return [
+    'The owner answered the question that paused this work.',
+    ...lines,
+    'Use that answer and resume the work; ask again only if the answer is genuinely insufficient.',
+  ].join('\n');
+}
+
+export const OAR_TASK_ENDED_REASON = '任务已结束';
+
+/** A session's pending cards belong to the task: they close only when it ends. */
+export function closeOarWorkerCardsForSession(deps: StoreDeps, sessionId: string): number {
+  return closeTaskCardsForSession(deps, sessionId, OAR_TASK_ENDED_REASON);
+}
 
 export interface OarApprovalStreamRecord {
   requestId: string;

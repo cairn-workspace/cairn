@@ -4,50 +4,119 @@ umask 077
 
 usage() {
   cat >&2 <<'USAGE'
-usage: deploy-self.sh <40-hex sha on origin/main> | --recover
+usage: deploy-self.sh <40-hex sha on origin/main> | --local <40-hex sha on integration/local> [--now] | --recover
 USAGE
   exit 2
 }
 
-marker_aware_check() {
-  node -e '
-const fs = require("node:fs");
-const path = require("node:path");
-const dir = path.join(process.argv[1] || "", "drizzle");
-let sql = "";
-try {
-  for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".sql")).sort()) {
-    sql += fs.readFileSync(path.join(dir, name), "utf8") + "\n";
-  }
-} catch {
-  process.exit(1);
-}
-sql = sql.replace(/\/\*[\s\S]*?\*\/|--[^\n]*|\x27(?:[^\x27]|\x27\x27)*\x27/g, " ");
-const creates = /(?:^|[\s;])create\s+trigger\s+(?:if\s+not\s+exists\s+)?["`\[]?step_require_writer_generation_update["`\]]?(?=[\s;]|$)/i;
-process.exit(creates.test(sql) ? 0 : 1);
-' "$1"
+STATE="$HOME/.local/state/cairn-deploy"
+DATA_DIR="$HOME/.cairn-server/server"
+DB="$DATA_DIR/server.db"
+MIN_INTERVAL_SECONDS=900
+LOCAL_BRANCH=integration/local
+LOCAL_REF=refs/local/integration
+LOCAL_REPO="${CAIRN_DEPLOY_LOCAL_REPO:-$HOME/Code/AgentProjects/cairn}"
+
+log() { echo "$(date -u +%FT%TZ) $*"; }
+
+sqlite_ro() {
+  local path="$1" sql="$2"
+  if [ ! -e "${path}-shm" ] && [ ! -e "${path}-wal" ]; then
+    sqlite3 "file:${path}?immutable=1" "$sql"
+  else
+    sqlite3 -readonly "$path" "$sql"
+  fi
 }
 
-if [ "${1:-}" = --marker-aware ]; then
-  marker_aware_check "${2:-}"
-  exit $?
+require_drain_table() {
+  local table="$1"
+  [ -s "$DB" ] || return 0
+  local exists
+  exists="$(sqlite_ro "$DB" "select count(*) from sqlite_master where type='table' and name='$table'" 2>/dev/null)" ||
+    refuse "cannot inspect live database for table $table"
+  [ "$exists" = 1 ] || refuse "required drain table missing: $table"
+}
+
+
+precheck_cadence_and_work() {
+  if [ -s "$STATE/deployed.json" ]; then
+    local elapsed_since_deploy
+    elapsed_since_deploy="$(node -e '
+      const fs = require("node:fs");
+      try {
+        const row = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        if (row.result === "deployed" && typeof row.at === "string") {
+          const ts = Date.parse(row.at);
+          if (Number.isFinite(ts)) process.stdout.write(String(Math.floor((Date.now() - ts) / 1000)));
+        }
+      } catch {}
+    ' "$STATE/deployed.json" 2>/dev/null || true)"
+    if [ -n "$elapsed_since_deploy" ] && [ "$elapsed_since_deploy" -ge 0 ] && [ "$elapsed_since_deploy" -lt "$MIN_INTERVAL_SECONDS" ]; then
+      log "skipping auto deploy during min-interval (${elapsed_since_deploy}s < ${MIN_INTERVAL_SECONDS}s)"
+      return 1
+    fi
+  fi
+  [ -s "$DB" ] || return 0
+  require_drain_table computer_call
+  require_drain_table chief_thread
+  require_drain_table coordinator_input
+  local c r i active_count
+  c="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'")" || refuse "cannot query drain table computer_call"
+  r="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null")" || refuse "cannot query drain table chief_thread"
+  i="$(sqlite_ro "$DB" "select count(*) from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null")" || refuse "cannot query drain table coordinator_input"
+  [[ "$c" =~ ^[0-9]+$ && "$r" =~ ^[0-9]+$ && "$i" =~ ^[0-9]+$ ]] || refuse "invalid drain count"
+  active_count=$((c + r + i))
+  if [ "$active_count" -gt 0 ]; then
+    local open_work=""
+    open_work="$(sqlite_ro "$DB" "select 'call:' || id || ' ' || tool || ' ' || state from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'")" || refuse "cannot query drain table computer_call"
+    open_work="$open_work"$'\n'"$(sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and archivedAt is null")" || refuse "cannot query drain table chief_thread"
+    open_work="$open_work"$'\n'"$(sqlite_ro "$DB" "select 'input:' || i.id from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null")" || refuse "cannot query drain table coordinator_input"
+    log "skipping auto deploy while active work is running (active=$active_count): $(printf '%s\n' "$open_work" | sed '/^$/d' | awk 'NR<=5' | paste -sd ';' - | sed 's/;/; /g')"
+    return 1
+  fi
+  return 0
+}
+
+if [ "${1:-}" = --precheck ]; then
+  if [ $# -eq 2 ] && [ "${2:-}" = --now ]; then
+    exit 0
+  fi
+  [ $# -eq 1 ] || usage
+  if precheck_cadence_and_work; then
+    exit 0
+  fi
+  exit 1
 fi
 
-[ $# -eq 1 ] || usage
+
 RECOVER_ONLY=0
-TARGET="$1"
-if [ "$TARGET" = --recover ]; then
+LOCAL_MODE=0
+DEPLOY_NOW=0
+TARGET=""
+if [ "${1:-}" = --recover ] && [ $# -eq 1 ]; then
   RECOVER_ONLY=1
-  TARGET=""
+elif [ "${1:-}" = --local ]; then
+  LOCAL_MODE=1
+  if [ $# -eq 2 ]; then
+    TARGET="$2"
+  elif [ $# -eq 3 ] && [ "${3:-}" = --now ]; then
+    TARGET="$2"
+    DEPLOY_NOW=1
+  else
+    usage
+  fi
+elif [ $# -eq 1 ]; then
+  TARGET="$1"
 else
+  usage
+fi
+if [ "$RECOVER_ONLY" = 0 ]; then
   [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || { echo "refused: '$TARGET' is not a full 40-hex SHA" >&2; exit 2; }
 fi
 
 BUILD_CHECKOUT="$HOME/deploy-build"
 APP_ROOT="$HOME/cairn-server"
-DATA_DIR="$HOME/.cairn-server/server"
 TOKEN_FILE="${CAIRN_DEPLOY_TOKEN_FILE:-}"
-STATE="$HOME/.local/state/cairn-deploy"
 BACKUPS="$STATE/backups"
 SCRATCH="$STATE/scratch"
 RELEASES="$STATE/releases"
@@ -62,12 +131,19 @@ KEEP_RELEASES=5
 SYSTEMD_UNIT=cairn-server.service
 COORDINATOR_WAIT_SECONDS=600
 ARTIFACT_BASE="${CAIRN_DEPLOY_ARTIFACT_BASE:-}"
-DB="$DATA_DIR/server.db"
 IN_PROGRESS="$STATE/in-progress"
 BLOCKERS="$STATE/busy-blockers"
 EXIT_REFUSED=2
 EXIT_BUSY=75
 EXIT_ROLLBACK_UNHEALTHY=3
+
+refuse() { echo "refused: $*" >&2; exit "$EXIT_REFUSED"; }
+busy() { printf '%s\n' "$*" >"$STATE/last-reason"; echo "busy: $*" >&2; exit "$EXIT_BUSY"; }
+
+if [ "$LOCAL_MODE" = 1 ] && [ "$RECOVER_ONLY" = 0 ] &&
+  { [ -z "$TOKEN_FILE" ] || [ ! -f "$TOKEN_FILE" ] || [ ! -r "$TOKEN_FILE" ]; }; then
+  refuse "local deploy needs CAIRN_DEPLOY_TOKEN_FILE to name a readable token file; load ~/.config/cairn/deploy.env first, for example: set -a; . ~/.config/cairn/deploy.env; set +a"
+fi
 
 mkdir -p "$STATE" "$RELEASES" "$BACKUPS"
 if [ -z "${CAIRN_DEPLOY_COPY_DIR:-}" ]; then
@@ -79,10 +155,6 @@ if [ -z "${CAIRN_DEPLOY_COPY_DIR:-}" ]; then
 fi
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUNNING_DIR="$(dirname "$0")"
-
-log() { echo "$(date -u +%FT%TZ) $*"; }
-refuse() { echo "refused: $*" >&2; exit "$EXIT_REFUSED"; }
-busy() { printf '%s\n' "$*" >"$STATE/last-reason"; echo "busy: $*" >&2; exit "$EXIT_BUSY"; }
 
 LOCK="$STATE/lock"
 if ! mkdir "$LOCK" 2>/dev/null; then
@@ -98,25 +170,17 @@ if [ -s "$STATE/lease-owner" ]; then
 fi
 LEASE_FROZEN=0
 STOP_FIRST=0
-JOURNAL_PHASE=repair-required
+JOURNAL_PHASE=""
 REASON=""
 REPAIR_RETRIED=0
-HELD_TARGET=""
-HELD_RELEASE=""
 CANDIDATE=""
 CANDIDATE_RELEASE=""
-MARKER_STATE=error
+HELD_TARGET=""
+HELD_RELEASE=""
+MARKER_STATE="" 
 SCAN_COMMITS=50
-STEP_MARKER=step_require_writer_generation_update
+STEP_MARKER=""
 
-sqlite_ro() {
-  local path="$1" sql="$2"
-  if [ ! -e "${path}-shm" ] && [ ! -e "${path}-wal" ]; then
-    sqlite3 "file:${path}?immutable=1" "$sql"
-  else
-    sqlite3 -readonly "$path" "$sql"
-  fi
-}
 
 owner_token() {
   [ -r "$TOKEN_FILE" ] || return 0
@@ -183,13 +247,21 @@ probe() {
 }
 
 server_healthy() {
-  local streak=0 i
-  for ((i = 0; i < HEALTH_TRIES; i++)); do
-    if [ "$(probe /app)" = 200 ] && [[ "$(probe /api/user/me)" =~ ^(200|401)$ ]]; then
+  local streak=0 i=0
+  while [ "$i" -lt "$HEALTH_TRIES" ]; do
+    local app me
+    app="$(probe /app)"
+    me="$(probe /api/user/me)"
+    if [ "$app" = 200 ] && [[ "$me" =~ ^(200|401)$ ]]; then
       streak=$((streak + 1))
       [ "$streak" -ge 3 ] && return 0
+      i=$((i + 1))
+    elif [ "$me" = 503 ] || [ "$app" = 503 ]; then
+      # Booting in progress: keep waiting without burning the health window.
+      streak=0
     else
       streak=0
+      i=$((i + 1))
     fi
     sleep "$HEALTH_INTERVAL"
   done
@@ -218,9 +290,9 @@ restore_app_link() {
 }
 
 set_in_progress() {
-  printf 'phase=%s\ntarget=%s\nprevious=%s\nsnapshot=%s\nrelease=%s\nprevious_release=%s\nreason=%s\nretried=%s\ncandidate=%s\ncandidate_release=%s\n' \
+  printf 'phase=%s\ntarget=%s\nprevious=%s\nsnapshot=%s\nrelease=%s\nprevious_release=%s\nreason=%s\nretried=%s\ncandidate=%s\ncandidate_release=%s\nlocal=%s\n' \
     "$1" "${HELD_TARGET:-$TARGET}" "$PREVIOUS" "${2:-}" "${3:-}" "${4:-}" \
-    "$REASON" "$REPAIR_RETRIED" "$CANDIDATE" "$CANDIDATE_RELEASE" >"$IN_PROGRESS.tmp"
+    "$REASON" "$REPAIR_RETRIED" "$CANDIDATE" "$CANDIDATE_RELEASE" "$LOCAL_MODE" >"$IN_PROGRESS.tmp"
   mv "$IN_PROGRESS.tmp" "$IN_PROGRESS"
 }
 
@@ -244,37 +316,47 @@ write_record() {
   printf '%s' "$record" >"$DATA_DIR/deploy.json.tmp" && mv "$DATA_DIR/deploy.json.tmp" "$DATA_DIR/deploy.json"
 }
 
-CLAIMED_STEP_SCOPE="status='claimed' and machineId is null"
+write_local_deploy_hold_for() {
+  if [ -e "$STATE/hold" ]; then
+    case "$(head -n1 "$STATE/hold")" in
+      "local-deploy "*) ;;
+      *)
+        log "keeping manual hold; not writing local-deploy hold for $1"
+        return 0
+        ;;
+    esac
+  fi
+  printf 'local-deploy %s\n' "$1" >"$STATE/hold.tmp"
+  mv "$STATE/hold.tmp" "$STATE/hold"
+}
 
-has_table() {
-  [ -s "$DB" ] && [ "$(sqlite_ro "$DB" "select count(*) from sqlite_master where type='table' and name='$1'" 2>/dev/null || echo 0)" = 1 ]
+write_local_deploy_hold() {
+  [ "$LOCAL_MODE" = 1 ] || return 0
+  write_local_deploy_hold_for "$TARGET"
 }
 
 active_work_count() {
-  local claimed=0 computer=0 runs=0 inputs=0
+  local computer=0 runs=0 inputs=0
   if [ -s "$DB" ]; then
-    claimed="$(sqlite_ro "$DB" "select count(*) from step where $CLAIMED_STEP_SCOPE" 2>/dev/null || echo 0)"
-    computer="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)"
-    if has_table chief_thread; then
-      runs="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null" 2>/dev/null || echo 0)"
-      if has_table coordinator_input; then
-        inputs="$(sqlite_ro "$DB" "select count(*) from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null" 2>/dev/null || echo 0)"
-      fi
-    fi
+    require_drain_table computer_call
+    require_drain_table chief_thread
+    require_drain_table coordinator_input
+    computer="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'")" || refuse "cannot query drain table computer_call"
+    runs="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null")" || refuse "cannot query drain table chief_thread"
+    inputs="$(sqlite_ro "$DB" "select count(*) from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null")" || refuse "cannot query drain table coordinator_input"
+    [[ "$computer" =~ ^[0-9]+$ && "$runs" =~ ^[0-9]+$ && "$inputs" =~ ^[0-9]+$ ]] || refuse "invalid drain count"
   fi
-  echo $((claimed + computer + runs + inputs))
+  echo $((computer + runs + inputs))
 }
 
 open_work_ids() {
   [ -s "$DB" ] || return 0
-  sqlite_ro "$DB" "select 'step:' || id from step where $CLAIMED_STEP_SCOPE" 2>/dev/null || true
-  sqlite_ro "$DB" "select 'call:' || id from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || true
-  if has_table chief_thread; then
-    sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and archivedAt is null" 2>/dev/null || true
-    if has_table coordinator_input; then
-      sqlite_ro "$DB" "select 'input:' || i.id from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null" 2>/dev/null || true
-    fi
-  fi
+  require_drain_table computer_call
+  require_drain_table chief_thread
+  require_drain_table coordinator_input
+  sqlite_ro "$DB" "select 'call:' || id from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" || refuse "cannot query drain table computer_call"
+  sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and archivedAt is null" || refuse "cannot query drain table chief_thread"
+  sqlite_ro "$DB" "select 'input:' || i.id from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null" || refuse "cannot query drain table coordinator_input"
 }
 
 still_open_blockers() {
@@ -312,7 +394,7 @@ wait_for_active_work() {
     [ "$open" = 0 ] && return 0
     if [ "$(date +%s)" -ge "$deadline" ]; then
       open_work_ids >"$BLOCKERS"
-      busy "a claimed step or computer call is still open ($open after ${COORDINATOR_WAIT_SECONDS}s)"
+      busy "active work is still running ($open after ${COORDINATOR_WAIT_SECONDS}s)"
     fi
     sleep 1
   done
@@ -323,8 +405,16 @@ package_manager() {
     "$1/package.json"
 }
 
+fetch_target_ref() {
+  if [ "$LOCAL_MODE" = 1 ]; then
+    git -C "$BUILD_CHECKOUT" fetch -q --tags --force "$LOCAL_REPO" "+refs/heads/$LOCAL_BRANCH:$LOCAL_REF"
+  else
+    git -C "$BUILD_CHECKOUT" fetch -q --tags --force origin main
+  fi
+}
+
 check_out_target() {
-  git -C "$BUILD_CHECKOUT" fetch -q --tags --force origin main &&
+  fetch_target_ref &&
   git -C "$BUILD_CHECKOUT" checkout -q --detach "$TARGET"
 }
 
@@ -412,6 +502,30 @@ deployed_sha() {
   [ -f "$APP_ROOT/DEPLOYED_SHA" ] && raw="$(head -n1 "$APP_ROOT/DEPLOYED_SHA" | tr -d '[:space:]')"
   [ -n "$raw" ] || return 1
   git -C "$BUILD_CHECKOUT" rev-parse --verify "$raw^{commit}" 2>/dev/null
+}
+
+candidate_protocol_floor() {
+  local src
+  src="$(git -C "$BUILD_CHECKOUT" show "$TARGET:packages/shared/src/records/machine-capabilities.ts" 2>/dev/null)" ||
+    refuse "cannot read MIN_SUPPORTED_RUNNER_PROTOCOL from the candidate"
+  printf '%s\n' "$src" | node -e "let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>{const m=s.match(/export const MIN_SUPPORTED_RUNNER_PROTOCOL\s*=\s*(\d+)/);if(!m)process.exit(2);process.stdout.write(m[1]);});" 2>/dev/null ||
+    refuse "cannot read MIN_SUPPORTED_RUNNER_PROTOCOL from the candidate"
+}
+
+check_protocol_floor() {
+  [ -s "$DB" ] || return 0
+  require_drain_table machine
+  local floor
+  floor="$(candidate_protocol_floor)"
+  [[ "$floor" =~ ^[0-9]+$ ]] || refuse "invalid MIN_SUPPORTED_RUNNER_PROTOCOL in the candidate"
+  local cutoff_ms
+  cutoff_ms=$(( $(date +%s) * 1000 - 86400000 ))
+  local stale
+  stale="$(sqlite_ro "$DB" "select id || ' ' || name || ' proto=' || coalesce(json_extract(capabilities,'$.runnerProtocolVersion'),0) from machine where lastSeenAt >= $cutoff_ms and coalesce(json_extract(capabilities,'$.runnerProtocolVersion'),0) < $floor order by lastSeenAt desc limit 10" 2>/dev/null)" ||
+    refuse "cannot inspect runner protocol versions in the live database"
+  if [ -n "$stale" ]; then
+    refuse "candidate MIN_SUPPORTED_RUNNER_PROTOCOL=$floor exceeds protocol of runners seen in the last 24h: $(printf '%s\n' "$stale" | paste -sd ';' - | sed 's/;/; /g')"
+  fi
 }
 
 prepare_previous_release() {
@@ -529,47 +643,10 @@ critical() {
   exit "$EXIT_ROLLBACK_UNHEALTHY"
 }
 
-marker_state() {
-  local count
-  [ -s "$DB" ] || { echo error; return 0; }
-  count="$(sqlite_ro "$DB" "select count(*) from sqlite_master where type = 'trigger' and name = '$STEP_MARKER'" 2>/dev/null)" ||
-    { echo error; return 0; }
-  case "$count" in 0) echo absent ;; 1) echo present ;; *) echo error ;; esac
-}
-
-artifact_marker_aware() {
-  marker_aware_check "$1"
-}
-
-previous_may_open_live_db() {
-  MARKER_STATE="$(marker_state)"
-  case "$MARKER_STATE" in
-    absent) return 0 ;;
-    present) artifact_marker_aware "$PREVIOUS_RELEASE" ;;
-    *) return 1 ;;
-  esac
-}
-
-hold_repair() {
-  LEASE_FROZEN=1
-  REASON="${1//$'\n'/ }"
-  set_in_progress "$JOURNAL_PHASE" "${SNAPSHOT:-}" "${HELD_RELEASE:-${RELEASE_DIR:-}}" "${PREVIOUS_RELEASE:-}"
-  write_record "${HELD_TARGET:-$TARGET}" "$PREVIOUS" repair-required "${HELD_TARGET:-$TARGET}" "${SNAPSHOT:-}" || true
-  echo "CRITICAL: $REASON; step storage kept, old code not started" >&2
-  exit "$EXIT_ROLLBACK_UNHEALTHY"
-}
-
-freeze_unconfirmed() {
-  LEASE_FROZEN=1
-  echo "CRITICAL: $1" >&2
-  exit "$EXIT_ROLLBACK_UNHEALTHY"
-}
-
 restart_previous() {
   log "restarting $PREVIOUS: $1"
   if [ "$STOP_FIRST" = 1 ]; then
-    service_stop || hold_repair "could not stop the server before restarting $PREVIOUS"
-    previous_may_open_live_db || hold_repair "step storage is marked and $PREVIOUS may not write it; $1"
+    service_stop || critical "could not stop the server before restarting $PREVIOUS"
   fi
   restore_app_link || true
   if service_start && server_healthy; then
@@ -583,8 +660,7 @@ restart_previous() {
 roll_back() {
   local reason="$1" failed_dir
   log "rolling back to $PREVIOUS: $reason"
-  service_stop || hold_repair "could not stop the server to roll back $TARGET"
-  previous_may_open_live_db || hold_repair "step storage is marked and $PREVIOUS may not write it; $reason"
+  service_stop || critical "could not stop the server to roll back $TARGET"
   mark_failed "$TARGET" "$reason"
   restore_app_link || critical "could not point the application path at $PREVIOUS_RELEASE"
   if writes_after_snapshot "$SNAPSHOT"; then
@@ -617,9 +693,15 @@ prune_old() {
   done
 }
 
+freeze_unconfirmed() {
+  LEASE_FROZEN=1
+  echo "CRITICAL: $1" >&2
+  exit "$EXIT_ROLLBACK_UNHEALTHY"
+}
+
 recover_interrupted() {
   [ -e "$IN_PROGRESS" ] || return 0
-  local phase="" snapshot="" release="" previous_release="" key value
+  local phase="" snapshot="" release="" previous_release="" key value interrupted_local=0
   while IFS='=' read -r key value; do
     case "$key" in
       phase) phase="$value" ;;
@@ -628,19 +710,13 @@ recover_interrupted() {
       snapshot) snapshot="$value" ;;
       release) release="$value" ;;
       previous_release) previous_release="$value" ;;
-      reason) REASON="$value" ;;
-      retried) REPAIR_RETRIED="$value" ;;
-      candidate) CANDIDATE="$value" ;;
-      candidate_release) CANDIDATE_RELEASE="$value" ;;
+      local) interrupted_local="$value" ;;
     esac
   done <"$IN_PROGRESS"
   SNAPSHOT="$snapshot"
   RELEASE_DIR="$release"
   PREVIOUS_RELEASE="$previous_release"
   log "recovering an interrupted deploy of $TARGET (phase $phase)"
-  case "$phase" in
-    repair-required | repairing) JOURNAL_PHASE="$phase"; repair_forward ;;
-  esac
   if [ "$phase" = building ]; then
     clear_in_progress
     return 0
@@ -664,6 +740,9 @@ recover_interrupted() {
   if [ -n "$RELEASE_DIR" ] && [ "$(real_path "$APP_ROOT" 2>/dev/null || echo missing)" = "$(real_path "$RELEASE_DIR" 2>/dev/null || echo none)" ]; then
     if service_start && server_healthy; then
       write_record "$TARGET" "$PREVIOUS" deployed "" "$SNAPSHOT"
+      if [ "$interrupted_local" = 1 ]; then
+        write_local_deploy_hold_for "$TARGET"
+      fi
       clear_in_progress
       return 0
     fi
@@ -674,113 +753,43 @@ recover_interrupted() {
   restart_previous "interrupted deploy had no snapshot"
 }
 
+
 build_candidate() {
-  if fetch_prebuilt_release; then
-    log "staged prebuilt artifact for ${TARGET:0:12}"
-    return 0
+  if [ "$LOCAL_MODE" = 0 ]; then
+    if fetch_prebuilt_release; then
+      log "staged prebuilt artifact for ${TARGET:0:12}"
+      return 0
+    fi
+    log "prebuilt artifact unavailable for ${TARGET:0:12}; falling back to local build"
   fi
-  log "prebuilt artifact unavailable for ${TARGET:0:12}; falling back to local build"
   check_out_target && install_dependencies_in "$BUILD_CHECKOUT" && rehearse_migrations && build_target && stage_release
 }
-
-select_repair_candidate() {
-  local sha required_csv="${REQUIRED_CHECKS// /,}"
-  git -C "$BUILD_CHECKOUT" fetch -q --tags --force origin main || return 1
-  while read -r sha; do
-    [ ! -e "$STATE/failed/$sha" ] || continue
-    [ "$sha" != "$HELD_TARGET" ] || [ "$REPAIR_RETRIED" = 0 ] || continue
-    git -C "$BUILD_CHECKOUT" grep -qiF "$STEP_MARKER" "$sha" -- 'apps/server/drizzle/*.sql' || continue
-    evidence_status=0
-    evidence_out="$(node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$sha" --required "$required_csv" --state "$STATE" 2>&1)" || evidence_status=$?
-    if [ "$evidence_status" = 3 ]; then
-      log "repair candidate scan stopped: CI evidence unavailable: $evidence_out"
-      return 1
-    fi
-    [ "$evidence_status" = 0 ] || continue
-    CANDIDATE="$sha"
-    [ "$sha" != "$HELD_TARGET" ] || REPAIR_RETRIED=1
-    return 0
-  done < <(git -C "$BUILD_CHECKOUT" rev-list --first-parent --max-count "$SCAN_COMMITS" origin/main)
-  return 1
-}
-
-repair_failed() {
-  mark_failed "$CANDIDATE" "$1"
-  CANDIDATE=""
-  CANDIDATE_RELEASE=""
-  JOURNAL_PHASE=repair-required
-  hold_repair "$1"
-}
-
-local_version_commit() {
-  auth_config |
-    curl -fsS --noproxy '*' --max-time 10 -K - -H "Origin: $HEALTH_URL" "$HEALTH_URL/api/server/version" |
-    sed -nE 's/.*"commit"[[:space:]]*:[[:space:]]*"([0-9a-f]{7,40})".*/\1/p'
-}
-
-repair_attested() {
-  local commit
-  commit="$(local_version_commit)" || return 1
-  [ -n "$commit" ] && [[ "$CANDIDATE" == "$commit"* ]] || return 1
-  [ "$(marker_state)" = present ]
-}
-
-repair_succeeded() {
-  LEASE_FROZEN=0
-  RELEASE_DIR="$CANDIDATE_RELEASE"
-  TARGET="$CANDIDATE"
-  write_record "$CANDIDATE" "$HELD_TARGET" deployed "" "${SNAPSHOT:-}" || hold_repair "could not release the frozen lease after repair"
-  clear_in_progress
-  prune_old
-  log "rolled forward to $CANDIDATE after $HELD_TARGET held the step storage"
-  exit 0
-}
-
-repair_forward() {
-  LEASE_FROZEN=1
-  HELD_TARGET="$TARGET"
-  HELD_RELEASE="$RELEASE_DIR"
-  [ -s "$DB" ] || hold_repair "live database is missing; refusing to start an empty one"
-  if [ "$JOURNAL_PHASE" = repairing ] && [ -n "$CANDIDATE_RELEASE" ] &&
-    [ "$(real_path "$APP_ROOT" 2>/dev/null || echo missing)" = "$(real_path "$CANDIDATE_RELEASE" 2>/dev/null || echo none)" ] &&
-    [ "$(probe /app)" = 200 ] && server_healthy && repair_attested; then
-    repair_succeeded
-  fi
-  service_stop || hold_repair "could not confirm the server stopped"
-  if previous_may_open_live_db; then
-    LEASE_FROZEN=0
-    roll_back "${REASON:-held deploy of $TARGET}"
-  fi
-  [ "$MARKER_STATE" = present ] || hold_repair "the step marker on the live database is unreadable"
-  if [ "$JOURNAL_PHASE" = repairing ] && [ -f "$CANDIDATE_RELEASE/DEPLOYED_SHA" ] && artifact_marker_aware "$CANDIDATE_RELEASE"; then
-    RELEASE_DIR="$CANDIDATE_RELEASE"
-  else
-    CANDIDATE=""
-    if ! select_repair_candidate; then
-      log "holding $TARGET: waiting for a different compatible green build"
-      exit 0
-    fi
-    TARGET="$CANDIDATE"
-    build_candidate && artifact_marker_aware "$RELEASE_DIR" || repair_failed "candidate $CANDIDATE could not be built with the step marker"
-    CANDIDATE_RELEASE="$RELEASE_DIR"
-    JOURNAL_PHASE=repairing
-    set_in_progress repairing "${SNAPSHOT:-}" "$HELD_RELEASE" "$PREVIOUS_RELEASE"
-  fi
-  TARGET="$CANDIDATE"
-  atomic_link "$CANDIDATE_RELEASE" || repair_failed "could not point the application path at $CANDIDATE"
-  if service_start && server_healthy && repair_attested; then
-    repair_succeeded
-  fi
-  service_stop || true
-  repair_failed "candidate $CANDIDATE did not attest its commit and step marker"
-}
-
+REQUESTED_TARGET="$TARGET"
+REQUESTED_LOCAL_MODE="$LOCAL_MODE"
+LOCAL_MODE=0
 recover_interrupted
+TARGET="$REQUESTED_TARGET"
+LOCAL_MODE="$REQUESTED_LOCAL_MODE"
 [ "$RECOVER_ONLY" = 0 ] || exit 0
 
-git -C "$BUILD_CHECKOUT" fetch -q --tags --force origin main || refuse "cannot fetch origin/main"
-git -C "$BUILD_CHECKOUT" merge-base --is-ancestor "$TARGET" origin/main || refuse "$TARGET is not on origin/main"
-[ ! -e "$STATE/hold" ] || busy "hold: $(head -n1 "$STATE/hold")"
+if [ "$LOCAL_MODE" = 1 ]; then
+  fetch_target_ref || refuse "cannot fetch $LOCAL_BRANCH from $LOCAL_REPO"
+  git -C "$BUILD_CHECKOUT" merge-base --is-ancestor "$TARGET" "$LOCAL_REF" ||
+    refuse "$TARGET is not on $LOCAL_BRANCH"
+else
+  fetch_target_ref || refuse "cannot fetch origin/main"
+  git -C "$BUILD_CHECKOUT" merge-base --is-ancestor "$TARGET" origin/main || refuse "$TARGET is not on origin/main"
+fi
+if [ -e "$STATE/hold" ]; then
+  hold_first="$(head -n1 "$STATE/hold")"
+  local_deploy_hold=0
+  if [ "$LOCAL_MODE" = 1 ]; then
+    case "$hold_first" in
+      "local-deploy "*) local_deploy_hold=1 ;;
+    esac
+  fi
+  [ "$local_deploy_hold" = 1 ] || busy "hold: $hold_first"
+fi
 [ ! -e "$STATE/failed/$TARGET" ] || refuse "$TARGET already failed: $(head -n1 "$STATE/failed/$TARGET")"
 if waiting="$(still_open_blockers)"; then
   busy "waiting for the work that held the last attempt to finish ($waiting); claims stay open"
@@ -790,6 +799,7 @@ PREVIOUS="$(deployed_sha)" || refuse "cannot resolve the currently deployed SHA"
 if [ "$PREVIOUS" = "$TARGET" ]; then
   if server_healthy; then
     write_record "$TARGET" "$(recorded previous)" deployed "" ""
+    write_local_deploy_hold
     log "already deployed: $TARGET"
     exit 0
   fi
@@ -797,9 +807,17 @@ if [ "$PREVIOUS" = "$TARGET" ]; then
   exit 1
 fi
 
-required_csv="${REQUIRED_CHECKS// /,}"
-evidence_error="$(node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$TARGET" --required "$required_csv" --state "$STATE" 2>&1)" ||
-  refuse "$evidence_error"
+if [ "$LOCAL_MODE" = 0 ]; then
+  required_csv="${REQUIRED_CHECKS// /,}"
+  evidence_error="$(node "$OPS_DIR/github-ci-evidence.mjs" --repo "$REPO" --sha "$TARGET" --required "$required_csv" --state "$STATE" 2>&1)" ||
+    refuse "$evidence_error"
+fi
+
+if [ "$LOCAL_MODE" = 1 ] && [ "$DEPLOY_NOW" = 0 ] && ! precheck_cadence_and_work; then
+  exit 0
+fi
+
+check_protocol_floor
 
 prepare_previous_release
 log "building $TARGET"
@@ -808,18 +826,6 @@ if ! build_candidate; then
   mark_failed "$TARGET" "install, build, or migration rehearsal failed"
   clear_in_progress
   echo "install, build, or migration rehearsal failed for $TARGET; running services untouched" >&2
-  exit 1
-fi
-live_marker="$(marker_state)"
-if [ "$live_marker" = error ]; then
-  clear_in_progress
-  echo "the step marker on the live database is unreadable; running services untouched" >&2
-  exit 1
-fi
-if [ "$live_marker" = present ] && ! artifact_marker_aware "$RELEASE_DIR"; then
-  mark_failed "$TARGET" "the live database is marked and the staged artifact cannot write it"
-  clear_in_progress
-  echo "$TARGET cannot write the marked step storage; running services untouched" >&2
   exit 1
 fi
 clear_in_progress
@@ -842,6 +848,7 @@ build_unchanged() {
 if build_unchanged; then
   atomic_link "$RELEASE_DIR" || refuse "pointing the application path at $TARGET failed"
   write_record "$TARGET" "$PREVIOUS" deployed "" ""
+  write_local_deploy_hold
   clear_in_progress
   prune_old
   log "deployed $TARGET without a restart: the server build and the runner source are unchanged"
@@ -881,6 +888,7 @@ if ! server_healthy; then
 fi
 
 write_record "$TARGET" "$PREVIOUS" deployed "" "$SNAPSHOT"
+write_local_deploy_hold
 clear_in_progress
 prune_old
 log "deployed $TARGET (previous $PREVIOUS)"

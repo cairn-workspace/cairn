@@ -1,6 +1,5 @@
 import {
   bindGithubConnectorBodySchema,
-  cancelAntigravityMachineLoginBodySchema,
   capabilitiesResponseSchema,
   claudeSubscriptionTestSchema,
   composioConnectBodySchema,
@@ -27,7 +26,6 @@ import {
   probeProviderModelsRequestSchema,
   providerOrderBodySchema,
   REMOTE_MCP_DIRECTORY,
-  redactSecrets,
   refreshSkillBodySchema,
   registerSecretValue,
   renameAntigravitySubscriptionSchema,
@@ -38,9 +36,10 @@ import {
   secretRequestAnswerSchema,
   setSecretBodySchema,
   skillRecordSchema,
+  startAccountLoginBodySchema,
   startGithubConnectorDeviceBodySchema,
   startMcpConnectorOAuthBodySchema,
-  submitAntigravityMachineLoginBodySchema,
+  submitAccountLoginCodeBodySchema,
   THINKING_LEVELS,
   testProviderBodySchema,
   updateScheduleBodySchema,
@@ -62,7 +61,7 @@ import {
 import { nowMs } from './lib/ids.js';
 import { peerHostOf } from './lib/peer-host.js';
 import { requestPeerOf } from './lib/request-origin.js';
-import { pairedDeviceIdOf, requireOwnerCaller } from './lib/token-auth.js';
+import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { newWebhookToken } from './lib/webhook-token.js';
 import {
   githubAppOf,
@@ -89,12 +88,7 @@ import {
   verifyAntigravitySubscriptionConnection,
 } from './services/antigravity-subscriptions.js';
 import { listAutomationRuns } from './services/automation-pipeline.js';
-import {
-  listTeamMachines,
-  listTeamSkills,
-  isOwnerSession as ownerSessionOf,
-  withSkillSource,
-} from './services/bootstrap.js';
+import { listTeamMachines, listTeamSkills, withSkillSource } from './services/bootstrap.js';
 import { AUTH_COOKIE } from './services/browser-session.js';
 import {
   claudeSubscriptionUpstreamModels,
@@ -151,11 +145,24 @@ import {
 } from './services/github-connection-device.js';
 import { adoptGithubProfile } from './services/github-profile.js';
 import {
-  cancelMachineAntigravityLogin,
-  startMachineAntigravityLogin,
-  submitMachineAntigravityLoginCode,
-} from './services/machine-antigravity-login.js';
-import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
+  cancelMachineAccountLogin,
+  getMachineAccountLogin,
+  startMachineAccountLogin,
+  submitMachineAccountLoginCode,
+} from './services/machine-account-login.js';
+import {
+  deleteMachineVendorAccount,
+  moveMachineVendorSessions,
+  parseAccountVendor,
+  patchMachineVendorAccount,
+  reorderMachineVendorAccounts,
+  setMachineVendorActiveAccount,
+} from './services/machine-accounts.js';
+import {
+  listPendingEnrollments,
+  publishEnrollmentsChanged,
+  rejectEnrollment,
+} from './services/machine-enrollment.js';
 import { revokeMachineToken } from './services/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from './services/machines.js';
 import {
@@ -226,7 +233,7 @@ import { answerSecretRequest } from './services/secret-requests.js';
 import {
   createSecret,
   deleteSecret,
-  listSecrets,
+  listSecretAudits,
   listSecretsWithEnvValues,
   updateSecret,
 } from './services/secrets.js';
@@ -258,14 +265,6 @@ import { pollXaiDeviceLogin, startXaiDeviceLogin } from './services/xai-device-l
 export function createResourceRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
 
-  const isOwnerSession = (c: Context): boolean => ownerSessionOf(ctx, c);
-
-  const requireOwnerSession = (c: Context, what = 'manage Claude subscription tokens'): void => {
-    if (!isOwnerSession(c)) {
-      throw new HttpError(403, `Only the instance owner can ${what}`);
-    }
-  };
-
   const importOpts = (teamId: string): SkillImportOpts => skillImportOptsOf(ctx, teamId);
 
   const composioDeps = (): ComposioConnectorDeps => ({
@@ -277,14 +276,9 @@ export function createResourceRoutes(ctx: AppContext) {
     mcp: mcpDeps(),
   });
 
-  const requireConnectorOwner = (c: Context): void => {
-    requireOwnerSession(c, 'manage connector apps');
-  };
-
   const sub1 = new Hono()
     .get('/api/teams/:id/mcp-servers', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(listMcpServers({ mcpConfigPath: ctx.mcpConfigPath, db: ctx.db }, teamId));
     })
 
@@ -298,8 +292,7 @@ export function createResourceRoutes(ctx: AppContext) {
         }),
       ),
       async (c) => {
-        const teamId = c.req.param('id');
-        requireTeam(ctx, teamId);
+        requireTeam(ctx, c.req.param('id'));
         const body = c.req.valid('json');
         const parsedPreview = parseMcpPaste(body.input);
         let isLoopbackHost = false;
@@ -332,8 +325,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/schedules', zodQuery(z.object({ team: z.string().optional() })), (c) => {
-      const teamId = c.req.valid('query').team ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.valid('query').team ?? ctx.team.id);
       return c.json(listSchedules(svc, teamId));
     })
 
@@ -412,9 +404,21 @@ export function createResourceRoutes(ctx: AppContext) {
     )
 
     .get('/api/teams/:id/machines', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(listTeamMachines(ctx, id));
+    })
+
+    .get('/api/teams/:id/machine-enrollments', (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      c.header('cache-control', 'no-store');
+      return c.json({ enrollments: listPendingEnrollments(ctx.enrollments, id) });
+    })
+
+    .post('/api/teams/:id/machine-enrollments/:enrollId/reject', (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      rejectEnrollment(ctx.enrollments, { enrollId: c.req.param('enrollId'), teamId: id });
+      publishEnrollmentsChanged(ctx.hub, id);
+      return c.body(null, 204);
     })
 
     // The runner on the computer this request comes from: the one connected runner whose stream shares its address.
@@ -432,9 +436,6 @@ export function createResourceRoutes(ctx: AppContext) {
       if (!row) throw notFound(`machine ${id}`);
       requireTeam(ctx, row.teamId);
       const body = c.req.valid('json');
-      if (body.isDefault === true && !isOwnerSession(c)) {
-        throw new HttpError(403, 'owner session required');
-      }
       if (body.isDefault === true && row.tokenHash === null) {
         throw new HttpError(409, 'machine is not enrolled');
       }
@@ -521,6 +522,102 @@ export function createResourceRoutes(ctx: AppContext) {
       return c.body(null, 204);
     })
 
+    .post('/api/machines/:id/desktop/install', (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      if (!ctx.machineHub.sendToMachine(row.id, { type: 'machine.desktop.install' })) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      const nextCaps = {
+        ...(row.capabilities ?? { mcpServers: [], skills: [] }),
+        desktop: { ready: false, reason: 'installing' as const },
+      };
+      ctx.db.update(machine).set({ capabilities: nextCaps }).where(eq(machine.id, row.id)).run();
+      ctx.hub.publish(row.teamId, () => ({
+        type: 'machine_presence',
+        machineId: row.id,
+        online: row.online,
+      }));
+      return c.json({ ok: true as const }, 202);
+    })
+
+    .post('/api/machines/:id/desktop/permission-settings', async (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      const rawBody = await c.req.json().catch(() => ({}));
+      const parsed = z
+        .object({
+          permission: z.enum(['accessibility', 'screenRecording']).optional(),
+        })
+        .safeParse(rawBody ?? {});
+      if (!parsed.success) throw new HttpError(400, 'invalid permission-settings body');
+      const sent = ctx.machineHub.sendToMachine(row.id, {
+        type: 'machine.desktop.permission_settings',
+        ...(parsed.data.permission !== undefined ? { permission: parsed.data.permission } : {}),
+      });
+      if (!sent) throw new HttpError(409, 'machine is offline');
+      return c.json({ ok: true as const }, 202);
+    })
+
+    .post('/api/machines/:id/desktop/start-driver', (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      if (row.capabilities?.osPlatform !== undefined && row.capabilities.osPlatform !== 'darwin') {
+        throw new HttpError(409, 'start-driver is only supported on macOS');
+      }
+      if (row.capabilities?.desktop?.reason === 'not-installed') {
+        throw new HttpError(409, 'CuaDriver is not installed on this machine');
+      }
+      const sent = ctx.machineHub.sendToMachine(row.id, {
+        type: 'machine.desktop.start_driver',
+      });
+      if (!sent) throw new HttpError(409, 'machine is offline');
+      return c.json({ ok: true as const }, 202);
+    })
+
+    .post('/api/machines/:id/pty-token', async (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      const teamId = requireTeam(ctx, row.teamId);
+      if (!ctx.manualShells) throw new HttpError(503, 'manual shell gateway unavailable');
+      const rawBody = await c.req.json().catch(() => ({}));
+      const opened = ctx.manualShells.open(
+        teamId,
+        ctx.user.id,
+        row.id,
+        rawBody,
+        pairedDeviceIdOf(c),
+      );
+      return c.json(opened, 201);
+    })
+
+    .delete('/api/machines/:id/pty/:sessionKey', (c) => {
+      const id = c.req.param('id');
+      const sessionKey = c.req.param('sessionKey');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      const teamId = requireTeam(ctx, row.teamId);
+      if (!ctx.manualShells) throw new HttpError(503, 'manual shell gateway unavailable');
+      ctx.manualShells.closeSession(teamId, row.id, sessionKey);
+      return c.body(null, 204);
+    })
+
     .get('/api/capabilities', async (c) => {
       return c.json(
         capabilitiesResponseSchema.parse({
@@ -535,8 +632,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/models', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const rows = ctx.db.select().from(provider).where(eq(provider.teamId, id)).all();
       const models = rows.flatMap((r) =>
         r.models
@@ -548,8 +644,7 @@ export function createResourceRoutes(ctx: AppContext) {
 
   const sub2 = new Hono()
     .get('/api/teams/:id/progress', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const rows = ctx.db
         .select({ phase: todo.phase })
         .from(todo)
@@ -571,8 +666,7 @@ export function createResourceRoutes(ctx: AppContext) {
       conditionalGet(),
       zodQuery(z.object({ teamId: z.string().optional() })),
       (c) => {
-        const teamId = c.req.valid('query').teamId ?? ctx.team.id;
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, c.req.valid('query').teamId ?? ctx.team.id);
         return c.json(listTeamSkills(ctx, teamId));
       },
     )
@@ -581,9 +675,7 @@ export function createResourceRoutes(ctx: AppContext) {
       '/api/teams/:id/skills/github-candidates',
       zodQuery(z.object({ repo: z.string().optional() })),
       async (c) => {
-        const teamId = c.req.param('id');
-        requireTeam(ctx, teamId);
-        requireOwnerSession(c, 'discover skills in a GitHub repository');
+        const teamId = requireTeam(ctx, c.req.param('id'));
         const repo = c.req.valid('query').repo ?? '';
         return c.json(await listGithubSkillCandidates(importOpts(teamId), repo));
       },
@@ -594,8 +686,7 @@ export function createResourceRoutes(ctx: AppContext) {
       zodQuery(z.object({ teamId: z.string().optional() })),
       zodJson(createSkillBodySchema),
       (c) => {
-        const teamId = c.req.valid('query').teamId ?? ctx.team.id;
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, c.req.valid('query').teamId ?? ctx.team.id);
         const body = c.req.valid('json');
         const record = createLocalSkill(
           {
@@ -611,8 +702,7 @@ export function createResourceRoutes(ctx: AppContext) {
     )
 
     .put('/api/teams/:id/skills/:sid', zodJson(createSkillBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       const record = updateLocalSkill(
         {
@@ -628,9 +718,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .delete('/api/teams/:id/skills/:sid', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerSession(c, 'delete skills on this machine');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const deleted = await deleteLocalSkill(
         {
           db: ctx.db,
@@ -648,9 +736,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .put('/api/teams/:id/skills/:sid/lock', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerSession(c, 'lock skills on this machine');
+      requireTeam(ctx, c.req.param('id'));
       const body = parseWith(lockSkillBodySchema, await jsonBody(c), 'body');
       setSkillLocked(ctx.db, ctx.skillsDir, c.req.param('sid'), body.locked, nowMs());
       return c.json({ id: c.req.param('sid'), locked: body.locked });
@@ -663,14 +749,12 @@ export function createResourceRoutes(ctx: AppContext) {
 
     .post('/api/teams/:id/archived-skills/:sid/restore', (c) => {
       requireTeam(ctx, c.req.param('id'));
-      requireOwnerSession(c, 'restore skills on this machine');
       restoreArchivedSkill(ctx.db, ctx.skillsDir, c.req.param('sid'), nowMs());
       return c.json({ id: c.req.param('sid') });
     })
 
     .get('/api/teams/:id/skills/:sid', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
       if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
       return c.json({
@@ -689,8 +773,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/skills/:sid/file', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      requireTeam(ctx, c.req.param('id'));
       const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
       if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
       const fileName = c.req.query('fileName') ?? SKILL_ENTRY_FILE;
@@ -700,27 +783,21 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/skills/import', zodJson(importSkillBodySchema), async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerSession(c, 'import skills into this machine');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       const record = await importSkill(importOpts(teamId), body);
       return c.json(record, 201);
     })
 
     .post('/api/teams/:id/skills/:sid/refresh', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerSession(c, 'refresh skills on this machine');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(refreshSkillBodySchema, (await jsonBody(c)) ?? {}, 'body');
       const record = await refreshSkill(importOpts(teamId), c.req.param('sid'), body);
       return c.json(record);
     })
 
     .post('/api/teams/:id/skills/check-updates', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerSession(c, 'check skills for updates on this machine');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       await checkSkillUpdates(importOpts(teamId), {
         minIntervalMs: SKILL_UPDATE_CHECK_MIN_INTERVAL_MS,
       });
@@ -760,7 +837,6 @@ export function createResourceRoutes(ctx: AppContext) {
       model: string,
       signal: AbortSignal,
     ) => Promise<unknown>;
-    requireOwnerOnTest?: boolean;
     refreshQuota?: (c: Context, teamId: string) => Promise<unknown>;
   }
 
@@ -768,64 +844,48 @@ export function createResourceRoutes(ctx: AppContext) {
     const param = (c: Context, key: string) => c.req.param(key) ?? '';
     return {
       list: (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         return c.json(spec.list(teamId));
       },
       quota: async (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         if (!spec.refreshQuota) throw notFound(spec.notFoundLabel);
         return c.json(await spec.refreshQuota(c, teamId));
       },
       create: async (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
-        requireOwnerSession(c);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         const body = spec.parseCreate(await jsonBody(c));
         return c.json(spec.create(c, teamId, body), 201);
       },
       remove: (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
-        requireOwnerSession(c);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         if (!spec.remove(teamId, param(c, 'cid'))) throw notFound(spec.notFoundLabel);
         return c.body(null, 204);
       },
       patch: async (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
-        requireOwnerSession(c);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         const body = spec.parsePatch(await jsonBody(c));
         return c.json(spec.patch(teamId, param(c, 'cid'), body));
       },
       upstreamModels: async (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         return c.json(await spec.upstreamModels(c, teamId, param(c, 'cid')));
       },
       testModel: async (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
-        if (spec.requireOwnerOnTest) requireOwnerSession(c);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         const { model } = parseWith(claudeSubscriptionTestSchema, await jsonBody(c), 'body');
         return c.json(await spec.testModel(teamId, param(c, 'cid'), model, c.req.raw.signal));
       },
       enable: async (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
-        requireOwnerSession(c);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         return c.json(await spec.enable(c, teamId, param(c, 'cid')));
       },
       disable: (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
-        requireOwnerSession(c);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         return c.json(spec.disable(teamId, param(c, 'cid')));
       },
       verify: async (c: Context) => {
-        const teamId = param(c, 'id');
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, param(c, 'id'));
         return c.json(await spec.verify(c, teamId, param(c, 'cid')));
       },
     };
@@ -899,7 +959,6 @@ export function createResourceRoutes(ctx: AppContext) {
         model,
         signal,
       ),
-    requireOwnerOnTest: true,
     enable: (_c, teamId, cid) => enableDevinSubscription(keysvc, teamId, cid),
     disable: (teamId, cid) => disableDevinSubscription(keysvc, teamId, cid),
     verify: (_c, teamId, cid) => verifyDevinSubscriptionConnection(keysvc, teamId, cid),
@@ -927,12 +986,7 @@ export function createResourceRoutes(ctx: AppContext) {
     remove: (teamId, cid) => deleteAntigravitySubscription(keysvc, teamId, cid),
     patch: (teamId, cid, body) => patchAntigravitySubscription(keysvc, teamId, cid, body),
     upstreamModels: (c, teamId, cid) =>
-      antigravitySubscriptionUpstreamModels(
-        { ...antigravitySvc, ownerInitiated: isOwnerSession(c) },
-        teamId,
-        cid,
-        c.req.raw.signal,
-      ),
+      antigravitySubscriptionUpstreamModels(antigravitySvc, teamId, cid, c.req.raw.signal),
     testModel: (teamId, cid, model, signal) =>
       testAntigravitySubscriptionModel(
         {
@@ -945,7 +999,6 @@ export function createResourceRoutes(ctx: AppContext) {
         model,
         signal,
       ),
-    requireOwnerOnTest: true,
     enable: (c, teamId, cid) =>
       enableAntigravitySubscription(antigravitySvc, teamId, cid, { signal: c.req.raw.signal }),
     disable: (teamId, cid) => disableAntigravitySubscription(keysvc, teamId, cid),
@@ -969,57 +1022,167 @@ export function createResourceRoutes(ctx: AppContext) {
     .post('/api/teams/:id/antigravity-subscriptions/:cid/disable', antigravitySub.disable)
     .post('/api/teams/:id/antigravity-subscriptions/:cid/verify', antigravitySub.verify)
 
-    .post('/api/teams/:id/machines/:mid/antigravity/login/start', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerCaller(c, ctx.authToken);
-      requireOwnerSession(c, 'sign in to Antigravity on a Runner');
-      const result = await startMachineAntigravityLogin(
-        { db: ctx.db, machineHub: ctx.machineHub },
-        teamId,
-        c.req.param('mid'),
-        { signal: c.req.raw.signal },
-      );
-      return c.json(result.body, result.status);
-    })
-
-    .post('/api/teams/:id/machines/:mid/antigravity/login/submit', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerCaller(c, ctx.authToken);
-      requireOwnerSession(c, 'submit an Antigravity sign-in code to a Runner');
-      const body = parseWith(submitAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
-      const result = await submitMachineAntigravityLoginCode(
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
+      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const raw = await jsonBody(c);
+      const body = parseWith(startAccountLoginBodySchema, raw ?? {}, 'body');
+      const result = startMachineAccountLogin(
         { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
-        teamId,
-        c.req.param('mid'),
-        body.loginId,
-        body.code,
-        { signal: c.req.raw.signal },
+        {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          ...(body.label !== undefined ? { label: body.label } : {}),
+          ...(body.accountId !== undefined ? { accountId: body.accountId } : {}),
+        },
       );
-      return c.json(result.body, result.status);
+      return c.json(result, 202);
     })
 
-    .post('/api/teams/:id/machines/:mid/antigravity/login/cancel', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerCaller(c, ctx.authToken);
-      requireOwnerSession(c, 'cancel Antigravity sign-in on a Runner');
-      const body = parseWith(cancelAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
+    .get('/api/teams/:id/machines/:mid/accounts/logins/:loginId', (c) => {
+      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
-        cancelMachineAntigravityLogin(
+        getMachineAccountLogin(
           { db: ctx.db, machineHub: ctx.machineHub },
-          teamId,
-          c.req.param('mid'),
-          body.loginId,
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+          },
         ),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/code', async (c) => {
+      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(submitAccountLoginCodeBodySchema, await jsonBody(c), 'body');
+      return c.json(
+        submitMachineAccountLoginCode(
+          { db: ctx.db, machineHub: ctx.machineHub },
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+            code: body.code,
+          },
+        ),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel', (c) => {
+      if (pairedDeviceIdOf(c) !== null) throw new HttpError(403, 'Owner access required');
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(
+        cancelMachineAccountLogin(
+          { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+          },
+        ),
+      );
+    })
+
+    .put('/api/teams/:id/machines/:mid/accounts/:vendor/active', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { accountId?: unknown } | undefined;
+      if (typeof body?.accountId !== 'string' || body.accountId.trim() === '') {
+        throw new HttpError(400, 'accountId is required');
+      }
+      return c.json(
+        setMachineVendorActiveAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: body.accountId.trim(),
+        }),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/move-sessions', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { sessionIds?: unknown } | undefined;
+      if (
+        !Array.isArray(body?.sessionIds) ||
+        !body.sessionIds.every((s) => typeof s === 'string')
+      ) {
+        throw new HttpError(400, 'sessionIds must be an array of strings');
+      }
+      return c.json(
+        moveMachineVendorSessions(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          sessionIds: body.sessionIds,
+        }),
+      );
+    })
+
+    .put('/api/teams/:id/machines/:mid/accounts/:vendor/order', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { accountIds?: unknown } | undefined;
+      if (
+        !Array.isArray(body?.accountIds) ||
+        !body.accountIds.every((s) => typeof s === 'string')
+      ) {
+        throw new HttpError(400, 'accountIds must be an array of strings');
+      }
+      return c.json(
+        reorderMachineVendorAccounts(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountIds: body.accountIds,
+        }),
+      );
+    })
+
+    .patch('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { label?: unknown; paused?: unknown } | undefined;
+      if (body?.label !== undefined && typeof body.label !== 'string') {
+        throw new HttpError(400, 'label must be a string');
+      }
+      if (body?.paused !== undefined && typeof body.paused !== 'boolean') {
+        throw new HttpError(400, 'paused must be a boolean');
+      }
+      return c.json(
+        patchMachineVendorAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
+          ...(typeof body?.label === 'string' ? { label: body.label } : {}),
+          ...(typeof body?.paused === 'boolean' ? { paused: body.paused } : {}),
+        }),
+      );
+    })
+
+    .delete('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      return c.json(
+        deleteMachineVendorAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
+        }),
       );
     });
 
   const sub8 = new Hono()
     .get('/api/teams/:id/antigravity-subscriptions/:cid/steps', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const limit = Math.min(
         Math.max(Math.trunc(Number(c.req.query('limit') ?? 20)) || 20, 1),
         100,
@@ -1028,8 +1191,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/subscription-quota/:kind/:accountId', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       c.header('Cache-Control', 'no-store');
       return c.json(
         await getSubscriptionQuota(
@@ -1043,32 +1205,27 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/providers', conditionalGet(), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({
         ...getProvidersEnvelope(keysvc, teamId),
-        canTestConnection: isOwnerSession(c),
+        canTestConnection: true as boolean,
       });
     })
 
     .put('/api/teams/:id/provider-order', zodJson(providerOrderBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json({ order: writeProviderOrder(ctx.db, teamId, body.order) });
     })
 
     .get('/api/teams/:id/model-sources', conditionalGet(), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       refreshAllRelayCatalogs(keysvc, teamId).catch(() => {});
       return c.json(getModelSources(keysvc, teamId));
     })
 
     .post('/api/teams/:id/providers/runtimes/check-updates', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerSession(c, 'check managed agent runtime updates');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const rawBody = await c.req.text();
       let bodyValue: unknown = {};
       if (rawBody.trim() !== '') {
@@ -1127,9 +1284,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/providers/runtimes/:runtime/update', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireOwnerSession(c, 'update managed agent runtimes');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const parsed = managedUpdateRuntimeSchema.safeParse(c.req.param('runtime'));
       if (!parsed.success) throw notFound(`runtime ${c.req.param('runtime')}`);
       const onlineMachines = ctx.db
@@ -1148,16 +1303,14 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/providers', zodJson(createProviderBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       const record = createProvider(keysvc, { teamId, body, createdBy: ctx.user.id });
       return c.json(record, 201);
     })
 
     .patch('/api/teams/:id/providers/:pid', zodJson(patchProviderBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(updateProvider(keysvc, teamId, c.req.param('pid'), body));
     });
@@ -1174,14 +1327,7 @@ export function createResourceRoutes(ctx: AppContext) {
       '/api/teams/:id/providers/probe-models',
       zodJson(probeProviderModelsRequestSchema),
       async (c) => {
-        const teamId = c.req.param('id');
-        requireTeam(ctx, teamId);
-        if (!isOwnerSession(c)) {
-          throw new HttpError(
-            403,
-            redactSecrets('Only the owner can read provider models.').value as string,
-          );
-        }
+        requireTeam(ctx, c.req.param('id'));
         const body = c.req.valid('json');
         c.header('Cache-Control', 'no-store');
         return c.json(await probeProviderModels(providerTestDeps(), body));
@@ -1189,14 +1335,7 @@ export function createResourceRoutes(ctx: AppContext) {
     )
 
     .post('/api/teams/:id/providers/:pid/test', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      if (!isOwnerSession(c)) {
-        throw new HttpError(
-          403,
-          redactSecrets('Only the owner can test a provider connection.').value as string,
-        );
-      }
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(testProviderBodySchema, (await jsonBody(c)) ?? {}, 'body');
       const id = c.req.param('pid');
       return c.json(
@@ -1208,22 +1347,14 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/providers/:pid/upstream-models', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      if (!isOwnerSession(c)) {
-        throw new HttpError(
-          403,
-          redactSecrets('Only the owner can list upstream models.').value as string,
-        );
-      }
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         await listUpstreamModels(providerTestDeps(), { teamId, id: c.req.param('pid') }),
       );
     })
 
     .delete('/api/teams/:id/providers/:pid', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       if (!deleteProvider(keysvc, teamId, c.req.param('pid'))) {
         throw notFound(`provider ${c.req.param('pid')}`);
       }
@@ -1234,12 +1365,13 @@ export function createResourceRoutes(ctx: AppContext) {
     db: ctx.db,
     box: ctx.secretBox,
     mcpConfigPath: ctx.mcpConfigPath,
-    fetch: ctx.mcpFetch ?? globalThis.fetch,
+    fetch: ctx.mcpFetch ?? publicOAuthFetch,
     oauthFetch: ctx.mcpFetch ?? publicOAuthFetch,
     oauthState: ctx.mcpOAuthState,
     githubFetch: ctx.githubFetch,
     oauthClient: ctx.oauthClient,
     ...(ctx.mcpGithubApp !== undefined ? { githubApp: ctx.mcpGithubApp } : {}),
+    ...(ctx.mcpDnsLookupFn !== undefined ? { dnsLookupFn: ctx.mcpDnsLookupFn } : {}),
   });
 
   const oauthDeps = (): OAuthDeps => ({
@@ -1273,7 +1405,7 @@ export function createResourceRoutes(ctx: AppContext) {
         return `session:${sha256Hex(rest.join('='))}`;
       }
     }
-    return `owner:${ctx.user.id}:${c.get('ownerIdentity')?.via ?? 'local'}`;
+    return `caller:${ctx.user.id}:${c.get('callerAuth')?.via ?? 'local'}`;
   };
 
   const xaiDeviceDeps = () => ({
@@ -1285,8 +1417,7 @@ export function createResourceRoutes(ctx: AppContext) {
 
   const sub10 = new Hono()
     .post('/api/teams/:id/providers/oauth/xai/device', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const started = await startXaiDeviceLogin(xaiDeviceDeps(), {
         teamId,
         createdBy: ctx.user.id,
@@ -1295,8 +1426,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/providers/oauth/xai/device/poll', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = (await jsonBody(c)) as { state?: unknown };
       if (typeof body.state !== 'string' || body.state === '') {
         throw new HttpError(400, 'state required');
@@ -1312,8 +1442,7 @@ export function createResourceRoutes(ctx: AppContext) {
   });
 
   const sub11 = new Hono().post('/api/teams/:id/providers/oauth/openai-codex/device', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
+    const teamId = requireTeam(ctx, c.req.param('id'));
     const started = await startCodexDeviceLogin(codexDeviceDeps(), {
       teamId,
       createdBy: ctx.user.id,
@@ -1323,8 +1452,7 @@ export function createResourceRoutes(ctx: AppContext) {
 
   const sub12 = new Hono()
     .post('/api/teams/:id/providers/oauth/openai-codex/device/poll', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = (await jsonBody(c)) as { state?: unknown };
       if (typeof body.state !== 'string' || body.state === '') {
         throw new HttpError(400, 'state required');
@@ -1333,8 +1461,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/providers/oauth/:preset/authorize', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const origin = c.req.header('origin') ?? requestOrigin(c);
       try {
         const { authorizationUrl } = startOAuthAuthorize(oauthDeps(), {
@@ -1413,8 +1540,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/github/oauth/authorize', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const origin = c.req.header('origin') ?? requestOrigin(c);
       try {
         const { authorizationUrl } = startGithubConnectionAuthorize(oauthDeps(), {
@@ -1431,14 +1557,12 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/github/connection', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId));
     })
 
     .delete('/api/teams/:id/github/connection', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       deleteGithubConnection({ db: ctx.db, box: ctx.secretBox }, teamId);
       return c.body(null, 204);
     });
@@ -1453,16 +1577,14 @@ export function createResourceRoutes(ctx: AppContext) {
 
   const sub13 = new Hono()
     .post('/api/teams/:id/github/connection/device', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         await startGithubConnectionDevice(connectionDeviceDeps(), { teamId, userId: ctx.user.id }),
       );
     })
 
     .post('/api/teams/:id/github/connection/device/:attempt', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const result = await pollGithubConnectionDevice(connectionDeviceDeps(), {
         teamId,
         userId: ctx.user.id,
@@ -1473,8 +1595,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .delete('/api/teams/:id/github/connection/device/:attempt', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       cancelGithubConnectionDevice(connectionDeviceDeps(), {
         teamId,
         userId: ctx.user.id,
@@ -1484,8 +1605,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/github/repos', async (c) => {
-      const teamId = c.req.query('teamId') ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.query('teamId') ?? ctx.team.id);
       const access = await teamGithubToken(
         {
           ...githubAppOf(ctx),
@@ -1538,8 +1658,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/mcp-connectors/directory', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({
         remoteMcp: REMOTE_MCP_DIRECTORY,
         composioConfigured: readComposioKey(composioDeps().composio, teamId) !== null,
@@ -1547,15 +1666,12 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/mcp-connectors/composio', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(await listComposioApps(composioDeps(), teamId));
     })
 
     .put('/api/teams/:id/mcp-connectors/composio/key', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireConnectorOwner(c);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(composioKeyBodySchema, (await jsonBody(c)) ?? {}, 'body');
       const deps = composioDeps().composio;
       await verifyComposioKey(deps, body.apiKey);
@@ -1564,37 +1680,29 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .delete('/api/teams/:id/mcp-connectors/composio/key', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireConnectorOwner(c);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       deleteComposioKey(composioDeps().composio, teamId);
       return c.body(null, 204);
     })
 
     .post('/api/teams/:id/mcp-connectors/composio/connect', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireConnectorOwner(c);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(composioConnectBodySchema, (await jsonBody(c)) ?? {}, 'body');
       return c.json(await connectComposioApp(composioDeps(), teamId, body));
     })
 
     .post('/api/teams/:id/mcp-connectors/composio/:cid/complete', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      requireConnectorOwner(c);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(await completeComposioApp(composioDeps(), teamId, c.req.param('cid')));
     })
 
     .get('/api/teams/:id/mcp-connectors', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(listMcpConnectors(mcpDeps(), teamId));
     })
 
     .post('/api/teams/:id/mcp-connectors', zodJson(createMcpConnectorBodySchema), async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       const created = createMcpConnector(mcpDeps(), teamId, body);
       return c.json(await checkMcpConnector(mcpDeps(), teamId, created.id), 201);
@@ -1604,8 +1712,7 @@ export function createResourceRoutes(ctx: AppContext) {
       '/api/teams/:id/mcp-connectors/:cid',
       zodJson(patchMcpConnectorBodySchema),
       async (c) => {
-        const teamId = c.req.param('id');
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, c.req.param('id'));
         const body = c.req.valid('json');
         const { record, targetChanged } = updateMcpConnector(
           mcpDeps(),
@@ -1620,12 +1727,10 @@ export function createResourceRoutes(ctx: AppContext) {
     )
 
     .delete('/api/teams/:id/mcp-connectors/:cid', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const cid = c.req.param('cid');
       const row = connectorRow(mcpDeps(), teamId, cid);
       if (row.authKind === 'composio') {
-        requireConnectorOwner(c);
         if (!(await removeComposioApp(composioDeps(), teamId, cid))) {
           throw notFound(`mcp connector ${cid}`);
         }
@@ -1636,8 +1741,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/mcp-connectors/oauth/start', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(startMcpConnectorOAuthBodySchema, await jsonBody(c), 'body');
       return c.json(
         await startMcpConnectorAuthorize(oauthDeps(), {
@@ -1649,8 +1753,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/mcp-connectors/oauth/relay/start', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(startMcpConnectorOAuthBodySchema, await jsonBody(c), 'body');
       return c.json(
         await startMcpOAuthRelay(oauthDeps(), {
@@ -1663,8 +1766,7 @@ export function createResourceRoutes(ctx: AppContext) {
 
   const sub14 = new Hono()
     .get('/api/teams/:id/mcp-connectors/oauth/relay/:flowId', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         getMcpOAuthRelayStatus(oauthDeps(), {
           teamId,
@@ -1675,8 +1777,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/mcp-connectors/oauth/relay/complete', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(mcpOAuthRelayCompleteBodySchema, await jsonBody(c), 'body');
       return c.json(
         await completeMcpOAuthRelay(oauthDeps(), {
@@ -1689,8 +1790,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/mcp-connectors/oauth/relay/cancel', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(mcpOAuthRelayCancelBodySchema, await jsonBody(c), 'body');
       cancelMcpOAuthRelay(oauthDeps(), {
         teamId,
@@ -1701,14 +1801,12 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .get('/api/teams/:id/mcp-connectors/github', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(githubConnectorAvailability(mcpDeps(), teamId));
     })
 
     .post('/api/teams/:id/mcp-connectors/github/bind', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(bindGithubConnectorBodySchema, (await jsonBody(c)) ?? {}, 'body');
       if (!hasGithubConnection(ctx.db, teamId)) throw new HttpError(409, 'connect GitHub first');
       const deps = mcpDeps();
@@ -1723,8 +1821,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/mcp-connectors/github/device', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(
         startGithubConnectorDeviceBodySchema,
         (await jsonBody(c)) ?? {},
@@ -1740,8 +1837,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/mcp-connectors/github/device/:attempt', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const result = await pollGithubConnectorDevice(mcpDeps(), connectionDeviceDeps(), {
         teamId,
         userId: ctx.user.id,
@@ -1752,8 +1848,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .delete('/api/teams/:id/mcp-connectors/github/device/:attempt', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       cancelGithubConnectorDevice(connectionDeviceDeps(), {
         teamId,
         userId: ctx.user.id,
@@ -1763,33 +1858,32 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/mcp-connectors/:cid/github/installations', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({
         installed: await githubConnectorInstalled(mcpDeps(), teamId, c.req.param('cid')),
       });
     })
 
     .post('/api/teams/:id/mcp-connectors/:cid/check', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(await checkMcpConnector(mcpDeps(), teamId, c.req.param('cid')));
     })
 
     .get('/api/teams/:id/secrets', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      const ownerCaller = isOwnerSession(c);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       c.header('Cache-Control', 'no-store');
-      const secrets: SecretListEntry[] = ownerCaller
-        ? listSecretsWithEnvValues(keysvc, teamId)
-        : listSecrets(keysvc, teamId);
+      const secrets: SecretListEntry[] = listSecretsWithEnvValues(keysvc, teamId);
       return c.json(secrets);
     })
 
+    .get('/api/teams/:id/secrets/audit', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      c.header('Cache-Control', 'no-store');
+      return c.json(listSecretAudits(ctx.db, teamId));
+    })
+
     .post('/api/teams/:id/secrets', zodJson(setSecretBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       const record = createSecret(keysvc, {
         teamId,
@@ -1805,15 +1899,13 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .patch('/api/teams/:id/secrets/:sid', zodJson(patchSecretBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(updateSecret(keysvc, teamId, c.req.param('sid'), body));
     })
 
     .delete('/api/teams/:id/secrets/:sid', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       if (!deleteSecret(keysvc, teamId, c.req.param('sid'))) {
         throw notFound(`secret ${c.req.param('sid')}`);
       }
@@ -1821,10 +1913,7 @@ export function createResourceRoutes(ctx: AppContext) {
     })
 
     .post('/api/teams/:id/secret-requests', zodJson(secretRequestAnswerSchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      if (!isOwnerSession(c))
-        throw new HttpError(403, 'Only the instance owner can answer a secret request');
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       c.header('Cache-Control', 'no-store');
       return c.json(answerSecretRequest(keysvc, teamId, body));

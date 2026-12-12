@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mergeBase } from './diff-base.mjs';
+import { assertGateScope, resolveRepoGateMin } from './lib/gate-scope.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const FEATURE_MAP = '.agents/skills/verify-cairn/feature-map.json';
@@ -11,15 +12,11 @@ const REGISTRY = '.agents/skills/verify-cairn/packaged-journeys.json';
 const BASELINE = '.agents/skills/verify-cairn/packaged-journey-baseline.json';
 const PACKAGED_MODES = ['local-server', 'remote-server'];
 const JOURNEY_MODES = [...PACKAGED_MODES, 'browser'];
-const JOURNEY_DIR = 'apps/desktop/scripts/journeys';
+const JOURNEY_DIR = 'scripts/journeys';
 const RUNNER_CALL = 'scripts/packaged-journey.mjs';
 const BUILT_APP_WALK = `${RUNNER_CALL} release/mac-arm64/Cairn.app`;
 const LIVE_SMOKE_STEP = 'run: pnpm smoke';
-const JOURNEY_WORKFLOWS = [
-  '.github/workflows/ci.yml',
-  '.github/workflows/desktop-mac.yml',
-  '.github/workflows/desktop-release.yml',
-];
+const JOURNEY_WORKFLOWS = ['.github/workflows/ci.yml'];
 const UI_ACTION =
   /\.(goto|reload|click|dblclick|fill|press|type|check|uncheck|selectOption|hover|setInputFiles)\(/;
 const ASSERTION = /\bassert(\.\w+)?\(|\.waitFor\(/;
@@ -212,9 +209,21 @@ function main(argv) {
     return 1;
   }
   const previous = git(['show', `${base}:${BASELINE}`], { cwd, allowFailure: true });
+  const walkFiles = readdirSync(join(cwd, JOURNEY_DIR));
+  const minWalks = resolveRepoGateMin({
+    targetDir: cwd,
+    envVar: 'PACKAGED_JOURNEY_MIN_WALKS',
+    repoMin: 5,
+  });
+  assertGateScope(
+    'packaged-journey-gate',
+    walkFiles.filter((file) => file.endsWith('.mjs')).length,
+    minWalks,
+    'journey walk scripts',
+  );
   const result = evaluate({
     read: readWorktree(cwd),
-    walkFiles: readdirSync(join(cwd, JOURNEY_DIR)),
+    walkFiles,
     previousBaseline: previous === null ? null : JSON.parse(previous).features,
   });
   for (const error of result.errors) console.error(`packaged-journey-gate: ${error}`);

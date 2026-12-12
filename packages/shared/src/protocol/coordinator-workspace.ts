@@ -28,7 +28,7 @@ export const coordinatorWorkspaceSchema = z.strictObject({
 export type CoordinatorWorkspace = z.infer<typeof coordinatorWorkspaceSchema>;
 
 const WHERE =
-  "Runs in this conversation's working folder on the team's computer: the channel project's checkout when the channel has a project, otherwise the conversation's own folder. Relative paths start there.";
+  "Runs in this conversation's working folder on the Cairn server. Relative paths start there.";
 
 export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
   {

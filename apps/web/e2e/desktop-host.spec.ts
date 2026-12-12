@@ -17,6 +17,8 @@ interface ShellOptions {
   activeId?: string;
   bootError?: { message: string; hostUrl: string } | null;
   transition?: HostTransition | null;
+  // The shell answers host_switch and this page stays (a change already under way took the press).
+  switchAnswers?: boolean;
 }
 
 // What the shell reports while it changes or opens the host (apps/tauri/src-tauri/src/host_switch.rs), in its words
@@ -39,10 +41,10 @@ const BRIDGE = resolve(import.meta.dirname, '..', '..', 'tauri', 'src-tauri', 's
 
 async function fakeShell(
   page: Page,
-  { activeId = 'remote-ian', bootError = null, transition = null }: ShellOptions = {},
+  { activeId = 'remote-ian', bootError = null, transition = null, switchAnswers = false }: ShellOptions = {},
 ) {
   await page.addInitScript(
-    ({ link, mini, active, error, progress }) => {
+    ({ link, mini, active, error, progress, answersSwitch }) => {
       const calls: string[] = [];
       const shell = window as unknown as {
         hostCalls: string[];
@@ -77,7 +79,7 @@ async function fakeShell(
         host_remove_remote: () => status,
         host_switch: (args) => {
           calls.push(`switch ${String(args.id)}`);
-          return new Promise(() => {});
+          return answersSwitch ? status : new Promise(() => {});
         },
         host_set_resident: () => status,
         host_transition: () => shell.shellTransition,
@@ -110,7 +112,14 @@ async function fakeShell(
         },
       };
     },
-    { link: PAIRING_LINK, mini: MINI, active: activeId, error: bootError, progress: transition },
+    {
+      link: PAIRING_LINK,
+      mini: MINI,
+      active: activeId,
+      error: bootError,
+      progress: transition,
+      answersSwitch: switchAnswers,
+    },
   );
   await page.addInitScript({ path: BRIDGE });
 }
@@ -363,6 +372,7 @@ test('a new address is checked in the dialog before anything restarts, and a rem
   await page.goto('/app/settings/machines?scenario=06');
   await page.getByTestId('desktop-host-change').click();
   await page.getByTestId('host-change-dialog').getByText('新地址', { exact: true }).click();
+  await expect(page.getByTestId('host-change-address')).toHaveAttribute('spellcheck', 'false');
   // Plain http reaches another computer only as an insecure page, where copy buttons stop working.
   await page.getByTestId('host-change-address').fill('http://100.64.0.12:8787');
   await page.getByTestId('host-change-address').press('Enter');
@@ -377,6 +387,20 @@ test('a new address is checked in the dialog before anything restarts, and a rem
   await page.getByTestId('host-change-address').fill('https://studio-mac.tail4c2a.ts.net');
   await page.getByTestId('host-change-address').press('Enter');
   await expect.poll(() => hostCalls(page)).toEqual(['add https://studio-mac.tail4c2a.ts.net']);
+  // This shell answers without saving the address: the dialog says so and 更换 works again.
+  await expect(page.getByText('连接远程主机失败，请检查地址后重试。')).toBeVisible();
+  await expect(page.getByTestId('host-change-confirm')).toBeEnabled();
+});
+
+test('when the shell answers 更换 and this page stays, the dialog lets go of 更换', async ({ page }) => {
+  await fakeShell(page, { activeId: 'local', switchAnswers: true });
+  await page.goto('/app/settings/machines?scenario=06');
+  await page.getByTestId('desktop-host-change').click();
+  await page.getByTestId('host-change-dialog').getByText('Cairn 最新界面', { exact: true }).click();
+  await page.getByTestId('host-change-confirm').click();
+  await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
+  await expect(page.getByTestId('host-change-status')).toHaveCount(0);
+  await expect(page.getByTestId('host-change-confirm')).toBeEnabled();
 });
 
 test('a host saved over plain http is refused with the same line, and nothing restarts', async ({

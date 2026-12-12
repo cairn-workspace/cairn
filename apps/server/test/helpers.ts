@@ -33,20 +33,23 @@ import {
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { createAntigravitySubscription } from '../src/services/antigravity-subscriptions.js';
 import { createStreamTicketBook } from '../src/services/browser-session.js';
-import { type BuildDeps, enqueueStep } from '../src/services/builds.js';
+import type { BuildDeps } from '../src/services/builds.js';
 import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { createDevinSubscription } from '../src/services/devin-subscriptions.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
+import { manualShellsOf } from '../src/services/manual-shell-gateway.js';
 import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
+import { createPreviewTokenBook } from '../src/services/preview-tokens.js';
+import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
 import type { VapidKeys } from '../src/services/push.js';
-import { setTodoPhase } from '../src/services/todos.js';
 import { rejectingGithubFetch } from './network-guard.js';
 
 warmMemoryDbImage();
@@ -87,21 +90,25 @@ function removeRecreatedTempDirs(): void {
   }
 }
 
-beforeEach(() => {
-  cleanupsAtTestStart = new Set(liveCleanups);
-});
+// The self-use eval (eval/self-use/run.ts) boots this stack from a plain Node process, where
+// vitest has no runner and registering a hook throws; it disposes its servers itself.
+if (process.env.VITEST !== undefined) {
+  beforeEach(() => {
+    cleanupsAtTestStart = new Set(liveCleanups);
+  });
 
-afterEach(async () => {
-  for (const cleanup of [...liveCleanups]) {
-    if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
-  }
-});
+  afterEach(async () => {
+    for (const cleanup of [...liveCleanups]) {
+      if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
+    }
+  });
 
-afterAll(async () => {
-  for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
-  liveCleanups.clear();
-  removeRecreatedTempDirs();
-});
+  afterAll(async () => {
+    for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
+    liveCleanups.clear();
+    removeRecreatedTempDirs();
+  });
+}
 
 process.once('exit', () => {
   removeRecreatedTempDirs();
@@ -143,6 +150,7 @@ export function bootServer(
     skillImportTimeoutMs?: number;
     skillTrash?: AppContext['skillTrash'];
     webDir?: string | null;
+    runnerPackagesDir?: string;
     githubFetch?: AppContext['githubFetch'];
     githubBaseFetch?: AppContext['githubBaseFetch'];
     githubAppTokenSocket?: AppContext['githubAppTokenSocket'];
@@ -164,10 +172,9 @@ export function bootServer(
     pushEndpointHosts?: ReadonlySet<string>;
     mcpConfigPath?: string;
     mcpFetch?: AppContext['mcpFetch'];
+    mcpDnsLookupFn?: AppContext['mcpDnsLookupFn'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
     oauthRelayFetch?: AppContext['oauthRelayFetch'];
-    backupStatusPath?: string;
-    backupService?: AppContext['backupService'];
     deployRecordPath?: string;
     hostUpdate?: AppContext['hostUpdate'];
     releaseWatcher?: AppContext['releaseWatcher'];
@@ -227,6 +234,7 @@ export function bootServer(
         environmentId: '0f9d3a52-6c1e-4b7a-9d3e-5a1c2b4d6e80',
         listenHost: '127.0.0.1',
         listenPort: 8787,
+        tailscaleServeStatus: async () => null,
         ...opts.remote,
       },
       db,
@@ -235,6 +243,7 @@ export function bootServer(
       convHub,
       secretBox,
       vapidKeys,
+      providerCredentialStateMachine: new ProviderCredentialStateMachine(db),
       ...(opts.pushEndpointHosts !== undefined
         ? { pushEndpointHosts: opts.pushEndpointHosts }
         : {}),
@@ -247,6 +256,12 @@ export function bootServer(
       pingIntervalMs: opts.pingIntervalMs ?? 3_600_000,
       claimHoldMs: opts.claimHoldMs ?? 250,
       streamTickets: createStreamTicketBook(),
+      previewTokens: createPreviewTokenBook(),
+      manualShells: manualShellsOf({
+        db,
+        machineHub,
+        secretBox,
+      }),
       enrollments: new Map(),
       oauthStates,
       mcpOAuthRelayFlows: new Map(),
@@ -283,8 +298,6 @@ export function bootServer(
       reposDir,
       attachmentsDir,
       pageThumbnails: createPageThumbnails({ attachmentsDir, capture: opts.capturePage }),
-      ...(opts.backupStatusPath !== undefined ? { backupStatusPath: opts.backupStatusPath } : {}),
-      ...(opts.backupService !== undefined ? { backupService: opts.backupService } : {}),
       ...(opts.deployRecordPath !== undefined ? { deployRecordPath: opts.deployRecordPath } : {}),
       ...(opts.hostUpdate !== undefined ? { hostUpdate: opts.hostUpdate } : {}),
       ...(opts.releaseWatcher !== undefined ? { releaseWatcher: opts.releaseWatcher } : {}),
@@ -296,6 +309,9 @@ export function bootServer(
         return opts.resolveWorkspacesDir?.() ?? workspacesDir;
       },
       ...(opts.webDir !== undefined ? { webDir: opts.webDir } : {}),
+      ...(opts.runnerPackagesDir !== undefined
+        ? { runnerPackagesDir: opts.runnerPackagesDir }
+        : {}),
       ...(opts.webOrigin !== undefined ? { webOrigin: opts.webOrigin } : {}),
       ...(opts.trustedProxies !== undefined ? { trustedProxies: opts.trustedProxies } : {}),
       authToken: opts.authToken ?? null,
@@ -305,6 +321,7 @@ export function bootServer(
       clerkAuth: opts.clerkAuth ?? null,
       mcpConfigPath: opts.mcpConfigPath ?? join(tmpdir(), `cairn-mcp-absent-${randomUUID()}.json`),
       ...(opts.mcpFetch !== undefined ? { mcpFetch: opts.mcpFetch } : {}),
+      ...(opts.mcpDnsLookupFn !== undefined ? { mcpDnsLookupFn: opts.mcpDnsLookupFn } : {}),
       ...(opts.mcpGithubApp !== undefined ? { mcpGithubApp: opts.mcpGithubApp } : {}),
     };
     const app = createApp(appContext, opts.logger);
@@ -369,6 +386,7 @@ export function bootServer(
         machineHub,
         convHub,
         user,
+        box: secretBox,
         reposDir,
         skillsDir,
         homeDir,
@@ -376,6 +394,7 @@ export function bootServer(
         workspacesDir,
         vapidKeys,
         githubFetch: opts.githubFetch ?? rejectingGithubFetch,
+        oarWorkers: () => oarWorkerDispatchOf(appContext),
       },
       dispose,
     };
@@ -857,35 +876,6 @@ export function pinSessionRoute(s: TestServer, machineId: string): void {
     .set({ machineId })
     .where(and(eq(routingRule.teamId, s.team.id), eq(routingRule.use, 'session')))
     .run();
-}
-
-export function startLegacyBuild(
-  s: TestServer,
-  todoId: string,
-  opts: {
-    withPlan: boolean;
-    prompt?: string;
-    triggerSource?: 'user' | 'schedule';
-  },
-): string {
-  const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
-  if (todoRow === undefined) throw new Error(`startLegacyBuild: todo ${todoId} missing`);
-  const id = newUuidv7();
-  const createdAt = Date.now();
-  s.db
-    .insert(buildTable)
-    .values({
-      id,
-      todoId,
-      withPlan: opts.withPlan,
-      prevPhase: todoRow.phase,
-      triggerSource: opts.triggerSource ?? 'user',
-      createdAt,
-    })
-    .run();
-  enqueueStep(s.svc, id, opts.withPlan ? 'plan' : 'build', todoRow.teamId, opts.prompt);
-  setTodoPhase(s.svc, todoId, 'queued', { latestBuildId: id, lastRunAt: createdAt });
-  return id;
 }
 
 export function machineIdByName(s: TestServer, name: string): string {

@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   AUTOMATION_OUTPUT_CAP_BYTES,
-  AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES,
   AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS,
   AUTOMATION_PRECHECK_MAX_TIMEOUT_MS,
   type AutomationFilter,
@@ -13,7 +12,6 @@ import {
   type AutomationRunStatus,
   type AutomationTriggerKind,
   classifyQuietNoop,
-  classifyStepFailure,
   isSafeAutomationPath,
   isSafeAutomationRegex,
   redactSecrets,
@@ -23,8 +21,8 @@ import type { Db } from '../db/client.js';
 import { automationRun, project, schedule } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { repoDirFor } from './git.js';
 
-export const AUTOMATION_RETRY_CAP_REASON = 'retry_cap';
 export const AUTOMATION_HUMAN_TAKEOVER_REASON = 'human_takeover';
 
 export type ScheduleAutomationRow = typeof schedule.$inferSelect;
@@ -356,6 +354,8 @@ export type AutomationAdmission =
       decision: 'skip';
       status: 'duplicate' | 'skipped_filter' | 'skipped_precheck';
       run: AutomationRunRow;
+      /** The precheck itself could not run (timeout, spawn error); the caller records the failure. */
+      infrastructureError?: string;
     };
 
 function finishRun(
@@ -370,43 +370,48 @@ function finishRun(
     .run();
 }
 
-function scheduleFailureUpdate(
-  db: Db,
-  row: ScheduleAutomationRow,
-  error: string,
-  at: number,
-): { consecutiveFailures: number; paused: boolean } {
-  const consecutiveFailures = row.consecutiveFailures + 1;
-  const transient = ['network', 'capacity', 'quota'].includes(classifyStepFailure(error));
-  const retryCount = transient ? row.retryCount + 1 : row.retryCount;
-  const paused = consecutiveFailures >= AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
-  db.update(schedule)
-    .set({
-      consecutiveFailures,
-      retryCount,
-      lastPrecheckError: error,
-      ...(paused
-        ? {
-            enabled: false,
-            nextRunAt: null,
-            retryNotBefore: null,
-            pausedReason: AUTOMATION_RETRY_CAP_REASON,
-          }
-        : transient
-          ? { retryNotBefore: at + 5 * 60_000 }
-          : {}),
-    })
-    .where(eq(schedule.id, row.id))
-    .run();
-  return { consecutiveFailures, paused };
+/**
+ * The repo directory a scheduled worker runs in, or null when the project has
+ * no local path, hosted clone or workspace. Shared so the precheck gate runs in
+ * the same directory the worker will use.
+ */
+export function resolveProjectRepoCwd(
+  projectRow: {
+    id: string;
+    teamId: string;
+    localPath: string | null;
+    repoKind: string | null;
+    repoName: string | null;
+  },
+  reposDir?: string,
+  workspacesDir?: string,
+): string | null {
+  const local = projectRow.localPath?.trim();
+  if (local) return local;
+  if (projectRow.repoKind === 'hosted' && projectRow.repoName && reposDir) {
+    return repoDirFor(reposDir, projectRow.teamId, projectRow.repoName);
+  }
+  if ((projectRow.repoKind === null || projectRow.repoKind === 'none') && workspacesDir) {
+    const dir = join(workspacesDir, 'projects', projectRow.id);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+  return null;
 }
 
-async function precheckCwd(db: Db, row: ScheduleAutomationRow, dataDir?: string): Promise<string> {
+async function precheckCwd(
+  db: Db,
+  row: ScheduleAutomationRow,
+  input: { dataDir?: string; reposDir?: string; workspacesDir?: string },
+): Promise<string> {
   if (row.projectId !== null) {
     const projectRow = db.select().from(project).where(eq(project.id, row.projectId)).get();
-    if (projectRow?.localPath) return projectRow.localPath;
+    if (projectRow) {
+      const cwd = resolveProjectRepoCwd(projectRow, input.reposDir, input.workspacesDir);
+      if (cwd !== null) return cwd;
+    }
   }
-  const root = join(dataDir ?? tmpdir(), 'automation-work', row.id);
+  const root = join(input.dataDir ?? tmpdir(), 'automation-work', row.id);
   mkdirSync(root, { recursive: true });
   return root;
 }
@@ -427,6 +432,25 @@ export function recordAutomationDuplicate(
     status: 'duplicate',
     causedByAutomationId: input.causedByAutomationId ?? null,
     error: input.error ?? 'duplicate automation trigger',
+    now: input.now ?? nowMs(),
+    finished: true,
+  });
+}
+
+/**
+ * Record a `skipIfRunning` skip. The trigger advanced its own slot without
+ * waking a model because the target was still busy; keep it in run history
+ * so a skip is as auditable as a precheck or filter miss.
+ */
+export function recordAutomationSkippedRunning(
+  db: Db,
+  row: ScheduleAutomationRow,
+  input: { triggerKind: AutomationTriggerKind; now?: number },
+): AutomationRunRow {
+  return insertRun(db, row, {
+    triggerKind: input.triggerKind,
+    status: 'skipped_running',
+    error: 'target is still running',
     now: input.now ?? nowMs(),
     finished: true,
   });
@@ -507,6 +531,8 @@ export async function admitAutomationTrigger(
     payload?: unknown;
     now?: number;
     dataDir?: string;
+    reposDir?: string;
+    workspacesDir?: string;
     runPrecheck?: boolean;
     filterAlreadyEvaluated?: boolean;
   },
@@ -575,7 +601,7 @@ export async function admitAutomationTrigger(
   ) {
     return { decision: 'wake', run };
   }
-  const cwd = await precheckCwd(db, row, input.dataDir);
+  const cwd = await precheckCwd(db, row, input);
   const result = await runAutomationPrecheck({
     command: row.precheckCommand,
     cwd,
@@ -601,16 +627,7 @@ export async function admitAutomationTrigger(
   }
   const infrastructureFailure =
     result.timedOut || result.error !== null || result.exitCode === null;
-  let status: AutomationRunStatus = 'skipped_precheck';
-  if (infrastructureFailure) {
-    const failure = scheduleFailureUpdate(
-      db,
-      row,
-      result.error ?? 'precheck could not execute',
-      at,
-    );
-    if (failure.paused) status = 'paused_retry_cap';
-  }
+  const status = 'skipped_precheck' as const;
   finishRun(
     db,
     run.id,
@@ -624,7 +641,10 @@ export async function admitAutomationTrigger(
   );
   return {
     decision: 'skip',
-    status: status === 'paused_retry_cap' ? 'skipped_precheck' : 'skipped_precheck',
+    status,
+    ...(infrastructureFailure
+      ? { infrastructureError: result.error ?? 'precheck could not execute' }
+      : {}),
     run: {
       ...run,
       status,
@@ -704,33 +724,6 @@ export function settleAutomationRun(
       })
       .where(eq(schedule.id, run.scheduleId))
       .run();
-  } else {
-    const errText = input.error ?? 'automation run failed';
-    const schedRow = db.select().from(schedule).where(eq(schedule.id, run.scheduleId)).get();
-    if (schedRow !== undefined) {
-      const consecutiveFailures = schedRow.consecutiveFailures + 1;
-      const transient = ['network', 'capacity', 'quota'].includes(classifyStepFailure(errText));
-      const retryCount = transient ? schedRow.retryCount + 1 : schedRow.retryCount;
-      const paused = consecutiveFailures >= AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
-      const backoffMs = Math.min(60 * 60_000, 60_000 * 5 ** (consecutiveFailures - 1));
-      db.update(schedule)
-        .set({
-          consecutiveFailures,
-          retryCount,
-          lastRunStatus: 'failed',
-          lastRunError: errText,
-          ...(paused
-            ? {
-                enabled: false,
-                nextRunAt: null,
-                retryNotBefore: null,
-                pausedReason: AUTOMATION_RETRY_CAP_REASON,
-              }
-            : { retryNotBefore: at + backoffMs }),
-        })
-        .where(eq(schedule.id, run.scheduleId))
-        .run();
-    }
   }
   return {
     status,

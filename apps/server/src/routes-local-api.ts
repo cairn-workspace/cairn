@@ -35,6 +35,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './services/events.js'
 import { toProjectRecord } from './services/git.js';
 import { listLocalApiPending } from './services/local-api-pending.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
+import type { OarWorkerDispatchDeps } from './services/oar-worker-dispatch.js';
 import { listedProjects } from './services/project-scope.js';
 import type { VapidKeys } from './services/push.js';
 import { runScheduleNow } from './services/schedule-run.js';
@@ -51,6 +52,7 @@ export interface LocalApiAppDeps {
   team: TeamRecord;
   reposDir: string;
   attachmentsDir: string;
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   logger?: Logger;
 }
 
@@ -93,6 +95,7 @@ export function createLocalApiApp(
     reposDir: deps.reposDir,
     attachmentsDir: deps.attachmentsDir,
     box: deps.secretBox,
+    ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
   };
 
   app.use('*', async (c, next) => {
@@ -140,11 +143,7 @@ export function createLocalApiApp(
       .from(project)
       .where(and(listedProjects(deps.team.id), isNull(project.archivedAt)))
       .all();
-    return c.json(
-      rows.map((row) =>
-        toProjectRecord(row, `http://127.0.0.1:${options.port()}`, { includeLocalPath: true }),
-      ),
-    );
+    return c.json(rows.map((row) => toProjectRecord(row, `http://127.0.0.1:${options.port()}`)));
   });
 
   app.get('/v1/schedules', (c) => c.json(listSchedules(svc, deps.team.id)));
@@ -250,6 +249,7 @@ export function createLocalApiApp(
           reposDir: deps.reposDir,
           hub: deps.hub,
           user: deps.user,
+          ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
         },
         {
           proposalId: requestId,

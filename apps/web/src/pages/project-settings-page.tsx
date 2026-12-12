@@ -495,6 +495,7 @@ export function ProjectSettingsPage() {
                     </Button>
                     <AlertDialogShell
                       open={convConfirmRepo !== null}
+                      busy={mutations.patchProject.isPending}
                       title={t('确定转换为 GitHub 仓库？')}
                       ariaLabel={t('转换为 GitHub 仓库')}
                       onClose={() => {
@@ -504,7 +505,7 @@ export function ProjectSettingsPage() {
                         <AlertDialogActions
                           cancelLabel={t('取消')}
                           confirmLabel={t('确认转换')}
-                          confirmDisabled={mutations.patchProject.isPending}
+                          busy={mutations.patchProject.isPending}
                           onCancel={() => {
                             if (!mutations.patchProject.isPending) setConvConfirmRepo(null);
                           }}

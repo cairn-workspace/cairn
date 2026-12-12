@@ -1,4 +1,6 @@
 import type {
+  SecretAuditOutcome,
+  SecretAuditRecord,
   SecretBox,
   SecretDelivery,
   SecretHttpPolicy,
@@ -10,14 +12,15 @@ import {
   isComposioSecretName,
   isDaemonReadSecretName,
   isHttpSecretValue,
+  isReservedSecretEnvName,
   normalizeSecretOrigin,
   replaceSecretValueGroup,
   SECRET_NAME_PATTERN,
   SECRET_NAME_RULE,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { project, secret } from '../db/schema.js';
+import { project, secret, secretAudit } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -36,8 +39,54 @@ function isReservedWorkerSecretName(name: string): boolean {
   const lower = name.toLowerCase();
   return (
     isComposioSecretName(name) ||
+    isReservedSecretEnvName(name) ||
     RESERVED_WORKER_SECRET_PREFIXES.some((prefix) => lower.startsWith(prefix))
   );
+}
+
+function assertNotReservedEnvName(name: string): void {
+  if (isReservedSecretEnvName(name)) {
+    throw new HttpError(400, `secret name ${name} is reserved and cannot be granted`);
+  }
+}
+
+export function recordSecretAudit(
+  db: Pick<Db, 'insert'>,
+  input: {
+    teamId: string;
+    name: string;
+    sessionId: string;
+    projectId: string | null;
+    machineId?: string | null;
+    outcome: SecretAuditOutcome;
+  },
+): SecretAuditRecord {
+  const row: SecretAuditRecord = {
+    id: newRecordId(),
+    teamId: input.teamId,
+    name: input.name,
+    sessionId: input.sessionId,
+    projectId: input.projectId,
+    machineId: input.machineId ?? null,
+    outcome: input.outcome,
+    createdAt: nowMs(),
+  };
+  db.insert(secretAudit).values(row).run();
+  return row;
+}
+
+export function listSecretAudits(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  limit = 100,
+): SecretAuditRecord[] {
+  return db
+    .select()
+    .from(secretAudit)
+    .where(eq(secretAudit.teamId, teamId))
+    .orderBy(desc(secretAudit.createdAt))
+    .limit(Math.max(1, Math.min(limit, 500)))
+    .all();
 }
 
 function isEnvRow(row: SecretRow): boolean {
@@ -167,6 +216,7 @@ export function createSecret(
   },
 ): SecretRecord {
   const kind = input.kind ?? 'secret';
+  assertNotReservedEnvName(input.name);
   const policy = policyColumns(input.delivery ?? 'plaintext', input.http);
   assertStorable(kind, policy.delivery, input.value);
   if (policy.delivery === 'http') assertHttpDeliverable(input.name, input.value);
@@ -218,6 +268,9 @@ export function updateSecret(
   if (!row) throw notFound(`secret ${id}`);
   if (patch.name !== undefined && !SECRET_NAME_PATTERN.test(patch.name)) {
     throw new HttpError(400, SECRET_NAME_RULE);
+  }
+  if (patch.name !== undefined) {
+    assertNotReservedEnvName(patch.name);
   }
   const wasEnv = isEnvRow(row);
   const kind: SecretKind = patch.kind ?? (wasEnv ? 'env' : 'secret');
@@ -311,6 +364,39 @@ export interface SecretGrants {
   http: HttpSecretRow[];
 }
 
+function isWorkerGrantRow(row: SecretRow, projectId: string | null): boolean {
+  return (
+    (row.projectId === null || row.projectId === projectId) &&
+    row.usernameCipher === null &&
+    !isReservedWorkerSecretName(row.name)
+  );
+}
+
+function workerGrantRows(
+  db: Db,
+  teamId: string,
+  ids: readonly string[],
+  projectId: string | null,
+): SecretRow[] {
+  if (ids.length === 0) return [];
+  return db
+    .select()
+    .from(secret)
+    .where(and(eq(secret.teamId, teamId), inArray(secret.id, [...ids])))
+    .all()
+    .filter((row) => isWorkerGrantRow(row, projectId));
+}
+
+/** Names granted to a worker ACL without opening or decrypting any secret value. */
+export function grantedSecretNames(
+  db: Db,
+  teamId: string,
+  ids: readonly string[],
+  projectId: string | null,
+): string[] {
+  return [...new Set(workerGrantRows(db, teamId, ids, projectId).map((row) => row.name))].sort();
+}
+
 export function openSecretValues(
   deps: SecretDeps,
   teamId: string,
@@ -349,17 +435,7 @@ export function openSecretGrants(
   projectId: string | null,
 ): SecretGrants {
   if (ids.length === 0) return { values: {}, env: {}, http: [] };
-  const granted = deps.db
-    .select()
-    .from(secret)
-    .where(and(eq(secret.teamId, teamId), inArray(secret.id, [...ids])))
-    .all()
-    .filter(
-      (row) =>
-        (row.projectId === null || row.projectId === projectId) &&
-        row.usernameCipher === null &&
-        !isReservedWorkerSecretName(row.name),
-    );
+  const granted = workerGrantRows(deps.db, teamId, ids, projectId);
   const names = [...new Set(granted.map((row) => row.name))];
   const projectRows =
     projectId === null || names.length === 0
@@ -375,7 +451,7 @@ export function openSecretGrants(
             ),
           )
           .all()
-          .filter((row) => row.usernameCipher === null && !isReservedWorkerSecretName(row.name));
+          .filter((row) => isWorkerGrantRow(row, projectId));
   const values: Record<string, string> = {};
   const env: Record<string, string> = {};
   const http = new Map<string, HttpSecretRow>();

@@ -11,7 +11,6 @@ import {
   replaceDelimitedSpans,
   SUGGEST_REPLIES_TOOL_NAME,
   titleAuthor,
-  withWebResearchGuidance,
 } from '@cairn/shared';
 import { and, asc, desc, eq, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -425,32 +424,4 @@ export function composeChiefSystemPrompt(
   threadId?: string,
 ): string {
   return buildChiefSystemPrompt(deps, teamId, threadId).text;
-}
-
-export function chiefClaimContext(
-  deps: ChiefResourceDeps,
-  threadId: string,
-): {
-  systemPrompt: string;
-  memoryOwner: string | null;
-  memoryIds: string[];
-  memoriesOmitted: number;
-  memories: { title: string; content: string }[];
-  memoryFileCount: number;
-  trigger: 'user' | ChiefWakeKind | 'wake';
-  sessionId: string | null;
-} | null {
-  const threadRow = getChiefThread(deps, threadId);
-  if (!threadRow) return null;
-  const prompt = buildChiefSystemPrompt(deps, threadRow.teamId, threadId);
-  return {
-    systemPrompt: withWebResearchGuidance(prompt.text),
-    memoryOwner: prompt.memoryOwner,
-    memoryIds: prompt.memoryIds,
-    memoriesOmitted: prompt.memoriesOmitted,
-    memories: prompt.memories,
-    memoryFileCount: prompt.memoryFileCount,
-    sessionId: threadRow.sessionId !== '' ? threadRow.sessionId : null,
-    trigger: 'user',
-  };
 }

@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -361,6 +369,52 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
     }
   });
 
+  test('passes __mcpContent blocks through tools/call without flattening them to text', async () => {
+    const directory = tempDir('oar-runtime-content-');
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'content-session',
+      tools: [
+        {
+          name: 'probe_image',
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          invoke: () => ({
+            __mcpContent: [
+              { type: 'text', text: '{"filename":"pixel.png"}' },
+              { type: 'image', data: 'iVBORw0=', mimeType: 'image/png' },
+            ],
+          }),
+        },
+      ],
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      peer.send({
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'tools/call',
+        params: { name: 'probe_image', arguments: {} },
+      });
+      const response = (await peer.response(9)) as unknown as {
+        result?: { content?: Array<Record<string, unknown>> };
+      };
+      expect(response.result?.content).toEqual([
+        { type: 'text', text: '{"filename":"pixel.png"}' },
+        { type: 'image', data: 'iVBORw0=', mimeType: 'image/png' },
+      ]);
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
   test('the standalone cairn-oar-mcp-bridge bin accepts the legacy mcp-bridge argv shape', async () => {
     const directory = tempDir('oar-runtime-bin-');
     const bridge = await startHostToolsBridge({
@@ -371,7 +425,8 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
     try {
       const response = await binRoundTrip(bridge.socketPath);
       expect(response.error).toBeUndefined();
-      expect(response.result).toMatchObject({ tools: [{ name: 'probe_echo' }] });
+      const tools = (response.result as { tools: Array<{ name: string }> }).tools;
+      expect(tools.map((t) => t.name)).toEqual(['probe_echo', 'query_result']);
     } finally {
       await bridge.close();
       cleanupTempDir(directory);
@@ -421,8 +476,14 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       expect(bridge.socketPath).toMatch(/\/s-[0-9a-f]{12}\.sock$/);
       peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
       const listed = await peer.response('list');
-      expect(listed.result).toMatchObject({
-        tools: [{ name: 'get_secret', annotations: { readOnlyHint: true } }],
+      const tools = (
+        listed.result as {
+          tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>;
+        }
+      ).tools;
+      expect(tools.map((t) => t.name)).toEqual(['get_secret', 'query_result']);
+      expect(tools.find((t) => t.name === 'get_secret')?.annotations).toMatchObject({
+        readOnlyHint: true,
       });
 
       peer.send({
@@ -500,6 +561,7 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
         'skill://genui/references/expressions.md',
         'skill://genui/references/layout-text.md',
         'skill://genui/references/svg.md',
+        'skill://skill-creator/SKILL.md',
       ]);
 
       peer.send({
@@ -538,6 +600,23 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       await running;
       await bridge.close();
       cleanupTempDir(directory);
+    }
+  });
+});
+
+describe('mcp sdk v2 migration', () => {
+  test('workspace packages use @modelcontextprotocol client/server v2 (no v1 monolith)', () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const targets = ['apps/server/package.json', 'packages/oar-runtime/package.json'];
+    for (const rel of targets) {
+      const pkg = JSON.parse(readFileSync(join(root, rel), 'utf8')) as {
+        dependencies?: Record<string, string>;
+        devDependencies?: Record<string, string>;
+      };
+      const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+      expect(deps['@modelcontextprotocol/sdk']).toBeUndefined();
+      expect(deps['@modelcontextprotocol/client']).toBe('2.5.0');
+      expect(deps['@modelcontextprotocol/server']).toBe('2.5.0');
     }
   });
 });

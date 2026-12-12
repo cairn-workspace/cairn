@@ -21,7 +21,6 @@ import {
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { redactSecrets } from '@cairn/shared';
 import { HttpError } from '../lib/errors.js';
-import { nowMs } from '../lib/ids.js';
 
 export type MemoryScopeKind = 'team' | 'project' | 'agent';
 export type MemoryFileKind = 'index' | 'topic' | 'journal';
@@ -64,8 +63,7 @@ export interface AtomicMemoryWriteResult {
   redactedCount: number;
 }
 
-const MEMORY_LINE_REF = /^L(\d+)#([0-9a-f]{8,64})$/;
-export const MEMORY_LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
+const MEMORY_LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
 export const MEMORY_TRAILING_LINE_BREAK_RE = /(?:\r\n|[\r\n\u2028\u2029])*$/;
 
 const URL_USERINFO_RE = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s/@:]+:[^\s/@]+)@/g;
@@ -81,7 +79,7 @@ export function splitMemoryLines(text: string): string[] {
   return text.split(MEMORY_LINE_BREAK_RE);
 }
 
-export function redactMemorySecrets(text: string): { value: string; count: number } {
+function redactMemorySecrets(text: string): { value: string; count: number } {
   const base = redactSecrets(text);
   let count = base.count;
   let value = String(base.value);
@@ -119,7 +117,7 @@ function safeSegment(value: string, label: string): string {
   return value;
 }
 
-export function memoryScopeKind(scope: MemoryScope): MemoryScopeKind {
+function memoryScopeKind(scope: MemoryScope): MemoryScopeKind {
   if (scope.agentId !== undefined && scope.agentId !== null) return 'agent';
   if (scope.projectId !== undefined && scope.projectId !== null) return 'project';
   return 'team';
@@ -137,7 +135,7 @@ export function memoryScopeRoot(dataDir: string, scope: MemoryScope): string {
   return resolve(join(root, 'team'));
 }
 
-export function normalizeMemoryRelPath(relPath: string): string {
+function normalizeMemoryRelPath(relPath: string): string {
   if (relPath.includes('\0') || relPath.includes('\\')) {
     throw new HttpError(400, `invalid memory path ${relPath}`);
   }
@@ -154,7 +152,7 @@ export function normalizeMemoryRelPath(relPath: string): string {
   return normalized;
 }
 
-export function memoryFileKind(relPath: string): MemoryFileKind {
+function memoryFileKind(relPath: string): MemoryFileKind {
   const normalized = normalizeMemoryRelPath(relPath);
   if (normalized === 'MEMORY.md') return 'index';
   if (normalized === '_removed.md') return 'topic';
@@ -181,7 +179,7 @@ export function memoryDocKey(scope: MemoryScope, relPath: string): string {
   );
 }
 
-export function memoryDocumentTitle(relPath: string): string {
+function memoryDocumentTitle(relPath: string): string {
   return basename(normalizeMemoryDocumentPath(relPath));
 }
 
@@ -297,7 +295,7 @@ function versionsDir(dataDir: string, scope: MemoryScope, relPath: string): stri
   );
 }
 
-export function snapshotMemoryDocument(
+function snapshotMemoryDocument(
   dataDir: string,
   scope: MemoryScope,
   document: MemoryDiskFile,
@@ -461,7 +459,12 @@ export function writeMemoryDocumentAtomicLayout(
   scope: MemoryScope,
   relPath: string,
   content: string,
-  options: { expectedBaseVersion?: string; snapshot?: boolean; createOnly?: boolean } = {},
+  options: {
+    expectedBaseVersion?: string;
+    snapshot?: boolean;
+    createOnly?: boolean;
+    enforceProtectedLines?: boolean;
+  } = {},
 ): AtomicMemoryWriteResult {
   const normalized = normalizeMemoryDocumentPath(relPath);
   const abs = memoryAbsPath(dataDir, scope, normalized);
@@ -484,6 +487,32 @@ export function writeMemoryDocumentAtomicLayout(
     }
     const redacted = redactMemorySecrets(content);
     const nextContent = redacted.value;
+    if (options.enforceProtectedLines === true && before !== null) {
+      const protectedHashes = protectedMemoryLineHashes(
+        memoryScopeRoot(dataDir, scope),
+        normalized,
+      );
+      if (protectedHashes.size > 0) {
+        const nextHashes = new Set(splitMemoryLines(nextContent).map(memoryLineHash));
+        const missing: string[] = [];
+        const missingHashes = new Set<string>();
+        for (const line of splitMemoryLines(before.content)) {
+          const hash = memoryLineHash(line);
+          if (!protectedHashes.has(hash) || nextHashes.has(hash) || missingHashes.has(hash)) {
+            continue;
+          }
+          missingHashes.add(hash);
+          missing.push(line);
+        }
+        if (missing.length > 0) {
+          const label = missing.length === 1 ? 'line' : 'lines';
+          throw new HttpError(
+            409,
+            `protected owner ${label} missing from ${normalized}: ${missing.join('; ')}`,
+          );
+        }
+      }
+    }
     if (before !== null && before.content === nextContent) {
       return { document: before, before, changed: false, redactedCount: redacted.count };
     }
@@ -580,44 +609,16 @@ export function listAllMemoryFiles(dataDir: string, teamId?: string): MemoryDisk
   return scopesInDataDir(dataDir, teamId).flatMap((scope) => listMemoryScope(dataDir, scope));
 }
 
-export function normalizedMemoryLine(line: string): string {
+function normalizedMemoryLine(line: string): string {
   return line.replace(/\s+/g, ' ').trim();
 }
 
-export function memoryLineHash(line: string): string {
+function memoryLineHash(line: string): string {
   return sha256Text(normalizedMemoryLine(line)).slice(0, 8);
 }
 
 export function memoryLineRef(lineNumber: number, line: string): string {
   return `L${lineNumber}#${memoryLineHash(line)}`;
-}
-
-export function parseMemoryLineRef(ref: string): { line: number; hash: string } | null {
-  const match = MEMORY_LINE_REF.exec(ref);
-  if (match === null) return null;
-  return { line: Number(match[1]), hash: match[2] ?? '' };
-}
-
-export function memoryRootHash(files: readonly MemoryDiskFile[]): string {
-  const hash = createHash('sha256');
-  for (const file of [...files].sort((a, b) => a.relPath.localeCompare(b.relPath))) {
-    hash.update(file.relPath);
-    hash.update('\0');
-    hash.update(file.sha256);
-    hash.update('\n');
-  }
-  return hash.digest('hex');
-}
-
-export function copyMemoryScopeFiles(
-  files: readonly MemoryDiskFile[],
-  destinationRoot: string,
-): void {
-  for (const file of files) {
-    const target = join(destinationRoot, file.relPath);
-    secureMkdir(dirname(target));
-    writeAtomic(target, file.content);
-  }
 }
 
 interface ProtectionManifest {
@@ -629,7 +630,7 @@ function protectionPath(root: string): string {
   return join(root, '.memory-protection.json');
 }
 
-export function readMemoryProtection(root: string): ProtectionManifest {
+function readMemoryProtection(root: string): ProtectionManifest {
   const path = protectionPath(root);
   if (!existsSync(path)) return { version: 1, paths: {} };
   try {
@@ -662,10 +663,15 @@ export function updateMemoryProtection(
   const normalized = normalizeMemoryDocumentPath(relPath);
   const manifest = readMemoryProtection(root);
   const existing = new Set(manifest.paths[normalized] ?? []);
-  const beforeLines = new Set(splitMemoryLines(before ?? '').map(memoryLineHash));
+  const beforeLines = new Set(
+    splitMemoryLines(before ?? '')
+      .filter((line) => normalizedMemoryLine(line) !== '')
+      .map(memoryLineHash),
+  );
   const next = new Set<string>();
   if (after !== null) {
     for (const line of splitMemoryLines(after)) {
+      if (normalizedMemoryLine(line) === '') continue;
       const hash = memoryLineHash(line);
       if (existing.has(hash)) next.add(hash);
       if (ownerWritten && (before === null || !beforeLines.has(hash))) next.add(hash);
@@ -687,6 +693,7 @@ export function copyProtectedLines(
   const destination = new Set(manifest.paths[normalizeMemoryDocumentPath(destinationPath)] ?? []);
   let changed = false;
   for (const line of lines) {
+    if (normalizedMemoryLine(line) === '') continue;
     const hash = memoryLineHash(line);
     if (source.has(hash) && !destination.has(hash)) {
       destination.add(hash);
@@ -696,13 +703,4 @@ export function copyProtectedLines(
   if (!changed) return;
   manifest.paths[normalizeMemoryDocumentPath(destinationPath)] = [...destination].sort();
   writeMemoryProtection(root, manifest);
-}
-
-export function memoryProtectionMtime(root: string): number {
-  const st = statOrNull(protectionPath(root));
-  return st === null ? 0 : Math.round(st.mtimeMs);
-}
-
-export function nowForMemory(): number {
-  return nowMs();
 }

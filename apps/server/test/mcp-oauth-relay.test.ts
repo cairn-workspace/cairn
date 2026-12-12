@@ -4,8 +4,7 @@ import {
   redactText,
   validateLoopbackCallbackRequest,
 } from '@cairn/shared';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mcpConnector } from '../src/db/schema.js';
 import { MCP_OAUTH_RELAY_TTL_MS } from '../src/services/oauth.js';

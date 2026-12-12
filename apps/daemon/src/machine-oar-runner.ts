@@ -1,12 +1,18 @@
+import { spawn as spawnChild } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cpus, freemem, hostname, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
+import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import {
-  type MachineArch,
+  archOf,
+  gitReceiptStreamPayload,
   type MachineCapabilities,
   type MachineWorkspaceDisk,
+  type OarWorkerShipSpec,
   osPlatformOf,
   RUNNER_PROTOCOL_VERSION,
+  type RunnerAutoUpdateReport,
   sleep,
 } from '@cairn/shared';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
@@ -19,47 +25,112 @@ import {
   connectAgentBrowserScreen,
 } from './browser/agent-browser-stream.js';
 import type { DaemonConfig } from './config.js';
+import { createDesktopController, type DesktopController } from './desktop/desktop-stream.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
 import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
 import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
-import { runOarWorkerSession } from './runtime/oar/worker-adapter.js';
+import type { MachineToolService } from './machine-tools/service.js';
+import {
+  type ActiveWorkspaceShipContext,
+  appendAtNextOarSeq,
+  listRemoteHeadRefs,
+  repoMissingGitReceipt,
+  workspaceGitReceipt,
+} from './oar-git-receipt.js';
+import { cleanupPiAgentDir } from './oar-runtime-env.js';
+import { PtySessionManager } from './pty/pty-session-manager.js';
+import {
+  type OarPresenceCapabilities,
+  withOarPresenceProbeGrace,
+} from './runtime/oar/presence-capabilities.js';
+import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import { createAgySessionlessOperations } from './runtime/oar/sessionless.js';
+import {
+  type OarWorkerAdapterOptions,
+  type OarWorkerRunInput,
+  runOarWorkerSession,
+} from './runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamHandle,
   type OarWorkerMachineStreamOptions,
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
+import type { RunnerSelfUpdater } from './self-update.js';
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
+import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
+import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
 
 const ENROLL_BACKOFF_CAP_MS = 60_000;
 const ENROLL_BACKOFF_BASE_MS = 1_000;
 const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
 const OFFLINE_REPORT_TIMEOUT_MS = 2_000;
 
+export const SCRATCH_NO_REPO_WORKER_NOTE =
+  'This workspace is an isolated scratch folder with no attached project git repository (.cairn-scratch-session). If the task asks you to modify, branch, commit, or push a project repository, state clearly that no usable repository is attached to this workspace and stop immediately — never search the host machine for other git checkouts or create worktrees or branches in external directories.';
+
 type MachineJson = NonNullable<ReturnType<typeof loadMachineJson>>;
+
+/** What this runner build says about itself on every presence. */
+export interface OarRunnerRelease {
+  /** The stamped release version; development builds have none and omit it. */
+  readonly version: string | null;
+  /** Read on every presence, so self-update progress reaches the server. */
+  readonly autoUpdate: () => RunnerAutoUpdateReport;
+}
+
+export interface OarRunnerSelfUpdateControls {
+  readonly isIdle: () => boolean;
+  readonly pauseClaims: () => void;
+  readonly resumeClaims: () => void;
+  readonly exitForSwap: (code: number) => void;
+  readonly onStateChange: () => void;
+}
+
+export interface OarRunnerSelfUpdateWiring {
+  readonly updater: RunnerSelfUpdater;
+  wireControls(control: OarRunnerSelfUpdateControls): void;
+}
 
 export interface OarMachineRunnerOptions {
   readonly config: DaemonConfig;
   readonly paths: StatePaths;
   readonly logger: DaemonLogger;
   readonly signal: AbortSignal;
+  readonly release: OarRunnerRelease;
+  /** Foreground self-update wiring; absence keeps presence/reporting custom for tests. */
+  readonly selfUpdate?: OarRunnerSelfUpdateWiring;
+  /** Installed agent runtimes (antigravity, codex, devin) and their logins. */
+  readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
+  readonly machineTools: MachineToolService;
+  readonly desktop?: DesktopController;
+  readonly bindDesktopStateChange?: (onChange: () => void) => void;
+  readonly accounts?: RunnerAccountsManager;
   readonly fetchImpl?: typeof fetch;
   readonly presenceIntervalMs?: number;
   readonly diskFloorMb?: number;
   readonly freeDiskMb?: () => number | null;
+  readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
   readonly worker?: Pick<
     OarWorkerMachineStreamOptions,
     'runSession' | 'adapter' | 'sleep' | 'initialBackoffMs' | 'maxBackoffMs'
   >;
+  readonly keepAwake?: {
+    readonly platform?: NodeJS.Platform;
+    readonly pid?: number;
+    readonly spawn?: import('./task-sleep-prevention.js').CaffeinateSpawn;
+  };
 }
 
 export interface OarMachineRunnerHandle {
   readonly machineId: string;
   readonly stream: OarWorkerMachineStreamHandle;
   readonly done: Promise<void>;
+  /** Set when the self-updater initiated this shutdown; null for every other stop. */
+  readonly selfUpdateExitCode: number | null;
   dispose(): Promise<void>;
 }
 
@@ -67,15 +138,15 @@ function messageOf(error: unknown): string {
   return error instanceof Error && error.message !== '' ? error.message : String(error);
 }
 
-function runnerArchOf(nodeArch: string): MachineArch {
-  if (nodeArch === 'x64' || nodeArch === 'arm64' || nodeArch === 'arm' || nodeArch === 'ia32') {
-    return nodeArch;
-  }
-  return 'other';
-}
-
 export function buildOarRunnerPresenceCapabilities(
-  disk: MachineWorkspaceDisk,
+  input: {
+    readonly disk: MachineWorkspaceDisk;
+    readonly runtimes: OarPresenceCapabilities;
+    readonly release: OarRunnerRelease;
+    readonly machineTools: MachineCapabilities['machineTools'];
+    readonly desktop: MachineCapabilities['desktop'];
+    readonly accounts?: MachineCapabilities['accounts'];
+  },
   env: {
     readonly platform?: string;
     readonly arch?: string;
@@ -87,11 +158,11 @@ export function buildOarRunnerPresenceCapabilities(
   } = {},
 ): MachineCapabilities {
   return {
-    osPlatform: osPlatformOf(env.platform ?? process.platform),
-    arch: runnerArchOf(env.arch ?? process.arch),
-    hostname: env.host ?? hostname(),
     mcpServers: [],
     skills: [],
+    osPlatform: osPlatformOf(env.platform ?? process.platform),
+    arch: archOf(env.arch ?? process.arch),
+    hostname: env.host ?? hostname(),
     hardware: {
       cpuCores: Math.max(1, env.cpuCores ?? cpus().length),
       memoryTotalMb: Math.max(0, env.memoryTotalMb ?? Math.round(totalmem() / (1024 * 1024))),
@@ -100,12 +171,16 @@ export function buildOarRunnerPresenceCapabilities(
         env.memoryAvailableMb ?? Math.round(freemem() / (1024 * 1024)),
       ),
       loadAvg1: Math.max(0, env.loadAvg1 ?? loadavg()[0] ?? 0),
-      diskFreeMb: disk.freeMb,
+      diskFreeMb: input.disk.freeMb,
     },
+    ...input.runtimes,
     runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
-    runnerReleaseVersion: DAEMON_VERSION,
-    workspaceDisk: disk,
-    agentBrowserStream: true as const,
+    ...(input.release.version !== null ? { runnerReleaseVersion: input.release.version } : {}),
+    runnerAutoUpdate: input.release.autoUpdate(),
+    workspaceDisk: input.disk,
+    ...(input.machineTools !== undefined ? { machineTools: input.machineTools } : {}),
+    ...(input.desktop !== undefined ? { desktop: input.desktop } : {}),
+    ...(input.accounts !== undefined ? { accounts: input.accounts } : {}),
   };
 }
 
@@ -302,12 +377,37 @@ export async function connectOarMachineRunner(
   const hostKey = host?.hostKey;
   const legacyHostKeys = collectLegacyHostKeys(hostKey, host?.legacyHostKeys ?? []);
   const presenceIntervalMs = options.presenceIntervalMs ?? DEFAULT_PRESENCE_INTERVAL_MS;
+  const bootId = randomUUID();
+  type DispatcherRef = {
+    abort: (ev: { type: 'oar.worker.abort'; sessionId: string; runEpoch: number }) => void;
+    heldSessions?: () => Array<{
+      sessionId: string;
+      runEpoch: number;
+      phase: string;
+      terminal?: boolean;
+    }>;
+  };
+  const streamHandleRef: { dispatcher?: DispatcherRef } = {};
+  let dispatcherRef: DispatcherRef | undefined;
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
   let presenceInFlight = false;
+  let presenceQueuedConnectionId: string | undefined;
   let serverShutdown = false;
   const workspaces = new WorkspaceManager({ logger: options.logger });
   const activeSessionIds = new Set<string>();
+  const keepAwake = createTaskSleepPrevention({
+    enabled: true,
+    platform: options.keepAwake?.platform ?? process.platform,
+    pid: options.keepAwake?.pid ?? process.pid,
+    hasPending: () => activeSessionIds.size > 0,
+    spawn:
+      options.keepAwake?.spawn ??
+      ((command, args, spawnOptions) =>
+        spawnChild(command, args, spawnOptions) as unknown as ReturnType<
+          import('./task-sleep-prevention.js').CaffeinateSpawn
+        >),
+  });
   const reclaimFinishedWorkspaces = async (): Promise<number> => {
     const localIds = workspaces.listConversationWorkspaces(options.paths.workspacesDir);
     if (localIds.length === 0) return 0;
@@ -318,6 +418,9 @@ export async function connectOarMachineRunner(
         options.signal,
       );
       if (conversationIds.length === 0) return 0;
+      for (const id of conversationIds) {
+        if (!activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
+      }
       const removed = await workspaces.reclaimFinished({
         workspacesRoot: options.paths.workspacesDir,
         conversationIds,
@@ -336,6 +439,33 @@ export async function connectOarMachineRunner(
     reclaim: reclaimFinishedWorkspaces,
     ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
   });
+  const ownedDesktop = options.desktop === undefined;
+  const ptySessions = new PtySessionManager({
+    defaultWorkspacesDir: options.paths.workspacesDir,
+    log: (line) => options.logger.machine(line),
+  });
+  let activePtyRelays = 0;
+  const desktop =
+    options.desktop ??
+    createDesktopController({
+      cairnHome: options.paths.home,
+      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+      log: (line) => options.logger.machine(line),
+      onStateChange: () => {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      },
+    });
+  options.bindDesktopStateChange?.(() => {
+    if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+  });
+  const accounts =
+    options.accounts ??
+    new RunnerAccountsManager({
+      home: options.paths.home,
+      onChange: () => {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      },
+    });
 
   const stopPresenceTimer = (): void => {
     if (presenceTimer === undefined) return;
@@ -344,61 +474,338 @@ export async function connectOarMachineRunner(
   };
 
   const sendPresence = async (connectionId: string): Promise<void> => {
-    if (
-      presenceInFlight ||
-      options.signal.aborted ||
-      serverShutdown ||
-      activeConnectionId !== connectionId
-    ) {
+    if (options.signal.aborted || serverShutdown || activeConnectionId !== connectionId) {
+      return;
+    }
+    if (presenceInFlight) {
+      presenceQueuedConnectionId = connectionId;
       return;
     }
     presenceInFlight = true;
     try {
-      const disk = await diskGuard.check();
-      await authenticated.client.presence(
+      const probeRuntimes = async (): Promise<OarPresenceCapabilities> => {
+        try {
+          const probe = options.probeCapabilities().catch((error: unknown) => {
+            options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
+            return {};
+          });
+          return (await withOarPresenceProbeGrace(probe)) ?? {};
+        } catch (error) {
+          options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
+          return {};
+        }
+      };
+      const probeAccounts = async (): Promise<MachineCapabilities['accounts']> => {
+        try {
+          return await accounts.snapshot();
+        } catch (error) {
+          options.logger.machine(`account probe failed: ${messageOf(error)}`);
+          return undefined;
+        }
+      };
+      const [disk, runtimes, desktopState, reportedAccounts] = await Promise.all([
+        diskGuard.check(),
+        probeRuntimes(),
+        desktop.refresh(),
+        probeAccounts(),
+      ]);
+      const held = dispatcherRef?.heldSessions?.() ?? [];
+      const presence = await authenticated.client.presence(
         {
           connectionId,
           cliVersion: DAEMON_VERSION,
-          capabilities: buildOarRunnerPresenceCapabilities(disk),
+          capabilities: buildOarRunnerPresenceCapabilities({
+            disk,
+            runtimes,
+            release: options.release,
+            machineTools: options.machineTools.list(),
+            desktop: desktopState,
+            ...(reportedAccounts !== undefined ? { accounts: reportedAccounts } : {}),
+          }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
+          bootId,
+          ...(held.length > 0 ? { held } : {}),
         },
         options.signal,
       );
+      const updater = options.selfUpdate?.updater;
+      updater?.markBooted();
+      updater?.recordPresenceResult(true);
+      if (presence.update?.targetVersion !== undefined && updater !== undefined) {
+        void updater
+          .notifyUpdateAvailable(presence.update.targetVersion)
+          .catch((error: unknown) => {
+            options.logger.machine(`self-update offer failed: ${messageOf(error)}`);
+          });
+      }
+      for (const action of presence.actions ?? []) {
+        if (action.type === 'close' || action.type === 'accept_terminal') {
+          // Server says this held epoch should not be running locally.
+          try {
+            dispatcherRef?.abort({
+              type: 'oar.worker.abort',
+              sessionId: action.sessionId,
+              runEpoch: action.runEpoch,
+            });
+          } catch {}
+        }
+      }
     } catch (error) {
+      options.selfUpdate?.updater.recordPresenceResult(false);
       if (!options.signal.aborted && !serverShutdown) {
         options.logger.machine(`presence heartbeat failed: ${messageOf(error)}`);
       }
     } finally {
       presenceInFlight = false;
+      const queuedConnectionId = presenceQueuedConnectionId;
+      presenceQueuedConnectionId = undefined;
+      if (
+        queuedConnectionId !== undefined &&
+        !options.signal.aborted &&
+        !serverShutdown &&
+        activeConnectionId === queuedConnectionId
+      ) {
+        void sendPresence(queuedConnectionId);
+      }
     }
   };
 
+  let runnerDisposeStarted = false;
+  const liveCwdBySession = new Map<string, string>();
+  const activeShipsBySession = new Map<string, Promise<ActiveWorkspaceShipContext>>();
+  const registerActiveShip = (sessionId: string, cwd: string, spec: OarWorkerShipSpec): void => {
+    activeShipsBySession.set(
+      sessionId,
+      listRemoteHeadRefs(cwd)
+        .catch(() => new Map<string, string>())
+        .then((beforeRefs) => ({ spec, beforeRefs })),
+    );
+  };
+  const disposedWorkerResult = {
+    status: 'failed' as const,
+    runtimeSessionId: null,
+    unackedRecords: [],
+    error: 'the runner is shutting down',
+  };
   const innerRunSession = options.worker?.runSession ?? runOarWorkerSession;
+  const reportWorkerRefusal = async (
+    event: OarWorkerRunInput,
+    ctx: OarWorkerAdapterOptions,
+    reason: string,
+  ) => {
+    try {
+      await appendAtNextOarSeq(ctx.append, {
+        sessionId: event.sessionId,
+        runEpoch: event.runEpoch,
+        record: {
+          at: Date.now(),
+          kind: 'error',
+          payload: { event: 'runner_refused', outcome: 'failed', reason, message: reason },
+        },
+      });
+    } catch (error) {
+      options.logger.machine(
+        `OAR worker ${event.sessionId} refusal stream append failed: ${messageOf(error)}`,
+      );
+    }
+    await ctx.reportStatus({
+      sessionId: event.sessionId,
+      runEpoch: event.runEpoch,
+      status: 'failed',
+    });
+    return { status: 'failed' as const, runtimeSessionId: null, unackedRecords: [], error: reason };
+  };
   const guardedRunSession: NonNullable<OarWorkerMachineStreamOptions['runSession']> = async (
     event,
     ctx,
   ) => {
+    if (runnerDisposeStarted) return disposedWorkerResult;
+
+    let repoLanding: {
+      readonly cwd: string;
+      readonly branch: string;
+      readonly baseBranch: string;
+      readonly projectId: string;
+      readonly localPath?: string | undefined;
+      readonly landingMode: 'branch' | 'main';
+      readonly prompt: string;
+      readonly commitIdentity: OarWorkerRunInput['commitIdentity'];
+    } | null = null;
+    const gitReceiptPart = async (): Promise<OarStreamRecordPart> => {
+      const landing = repoLanding;
+      if (landing === null) {
+        throw new Error('git receipt requires a repo workspace');
+      }
+      const pendingShipPromise = activeShipsBySession.get(event.sessionId);
+      activeShipsBySession.delete(event.sessionId);
+      const activeShip = pendingShipPromise !== undefined ? await pendingShipPromise : undefined;
+      const receipt = await workspaceGitReceipt({
+        cwd: landing.cwd,
+        branch: landing.branch,
+        baseBranch: landing.baseBranch,
+        projectId: landing.projectId,
+        ...(landing.localPath !== undefined ? { localPath: landing.localPath } : {}),
+        landingMode: landing.landingMode,
+        sessionId: event.sessionId,
+        prompt: landing.prompt,
+        commitIdentity: landing.commitIdentity,
+        workspaces,
+        ...(activeShip !== undefined ? { ship: activeShip } : {}),
+      });
+      return {
+        at: Date.now(),
+        kind: 'tool' as const,
+        payload: gitReceiptStreamPayload(receipt),
+      };
+    };
+
+    // The adapter owns the epoch-local stream pump: it enqueues this receipt with the same
+    // sequence discipline as runtime output and flushes it before the terminal status.
+    const observedCtx: typeof ctx = {
+      ...ctx,
+      terminalStreamRecords: async () => {
+        if (repoLanding === null) return [];
+        return [await gitReceiptPart()];
+      },
+    };
     const disk = await diskGuard.check();
+    if (runnerDisposeStarted) return disposedWorkerResult;
     if (disk.blocked) {
-      options.logger.machine(
-        `refusing OAR worker ${event.sessionId}: workspace disk ${disk.freeMb} MB is below floor ${disk.floorMb} MB`,
-      );
+      const reason = `workspace disk ${disk.freeMb} MB is below floor ${disk.floorMb} MB`;
+      options.logger.machine(`refusing OAR worker ${event.sessionId}: ${reason}`);
       if (activeConnectionId !== undefined) {
         void sendPresence(activeConnectionId);
       }
-      await ctx.reportStatus({ sessionId: event.sessionId, status: 'failed' });
-      return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
+      return reportWorkerRefusal(event, ctx, reason);
     }
     activeSessionIds.add(event.sessionId);
+    keepAwake.claim();
     try {
-      return await innerRunSession(event, ctx);
+      const { workspace, ...eventWithoutWorkspace } = event;
+      let resolvedEvent: OarWorkerRunInput;
+      if (workspace !== undefined) {
+        try {
+          const isLocal = workspace.repoKind === 'local';
+          const prepared = await workspaces.prepare({
+            projectId: workspace.projectId,
+            conversationId: event.sessionId,
+            cloneUrl: isLocal ? workspace.localPath : workspace.cloneUrl,
+            repoKind: workspace.repoKind,
+            workspacesRoot: options.paths.workspacesDir,
+            credentials: null,
+            ...(isLocal ? {} : { machineCredentialFallback: true }),
+            baseBranch: workspace.baseBranch ?? null,
+            branch: `cairn/task-${event.sessionId}`,
+          });
+          if (runnerDisposeStarted) return disposedWorkerResult;
+          repoLanding = {
+            cwd: prepared.cwd,
+            branch: prepared.branch,
+            baseBranch: prepared.defaultBranch,
+            projectId: workspace.projectId,
+            ...(isLocal ? { localPath: workspace.localPath } : {}),
+            landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
+            prompt: event.prompt,
+            commitIdentity: event.commitIdentity,
+          };
+          liveCwdBySession.set(event.sessionId, prepared.cwd);
+          if (event.ship !== undefined) {
+            registerActiveShip(event.sessionId, prepared.cwd, event.ship);
+          }
+          const worktreeBoundaryNote = [
+            `[Workspace] Your only working copy for this task is the git worktree at ${prepared.cwd} (branch ${prepared.branch}).`,
+            `Run all file reads, edits, git commands, and shell commands inside ${prepared.cwd}.`,
+            'Other checkouts or worktrees of this project on this machine are off limits—never cd into, inspect, or commit to them.',
+          ].join(' ');
+          const nextAppendSystemPrompt =
+            eventWithoutWorkspace.appendSystemPrompt !== undefined &&
+            eventWithoutWorkspace.appendSystemPrompt.trim() !== ''
+              ? `${eventWithoutWorkspace.appendSystemPrompt}\n\n${worktreeBoundaryNote}`
+              : worktreeBoundaryNote;
+          const nextPrompt = eventWithoutWorkspace.prompt.includes(prepared.cwd)
+            ? eventWithoutWorkspace.prompt
+            : `${worktreeBoundaryNote}\n\n${eventWithoutWorkspace.prompt}`;
+          resolvedEvent = {
+            ...eventWithoutWorkspace,
+            cwd: prepared.cwd,
+            prompt: nextPrompt,
+            appendSystemPrompt: nextAppendSystemPrompt,
+            worktreeBoundary: {
+              worktreeCwd: prepared.cwd,
+              forbiddenRoots: isLocal
+                ? [workspace.localPath, options.paths.workspacesDir]
+                : [options.paths.workspacesDir],
+            },
+          };
+        } catch (error) {
+          const detail = messageOf(error);
+          const reason = `workspace prepare failed: ${detail}`;
+          options.logger.machine(`refusing OAR worker ${event.sessionId}: ${reason}`);
+          // No runtime ever started, but a re-delivered epoch may already hold records: the receipt
+          // goes at the epoch's next free oarSeq, ahead of the terminal status.
+          await appendAtNextOarSeq(ctx.append, {
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            record: {
+              at: Date.now(),
+              kind: 'tool',
+              payload: gitReceiptStreamPayload(
+                repoMissingGitReceipt({
+                  branch: `cairn/task-${event.sessionId}`,
+                  detail,
+                }),
+              ),
+            },
+          });
+          return reportWorkerRefusal(event, ctx, reason);
+        }
+      } else {
+        const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);
+        const appendSystemPrompt =
+          eventWithoutWorkspace.appendSystemPrompt === undefined
+            ? SCRATCH_NO_REPO_WORKER_NOTE
+            : `${eventWithoutWorkspace.appendSystemPrompt}\n\n${SCRATCH_NO_REPO_WORKER_NOTE}`;
+        resolvedEvent = {
+          ...eventWithoutWorkspace,
+          cwd: sessionDir,
+          appendSystemPrompt,
+          worktreeBoundary: {
+            worktreeCwd: sessionDir,
+            forbiddenRoots: [options.paths.workspacesDir],
+          },
+        };
+      }
+      return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
       activeSessionIds.delete(event.sessionId);
+      liveCwdBySession.delete(event.sessionId);
+      activeShipsBySession.delete(event.sessionId);
+      keepAwake.sync();
       await reclaimFinishedWorkspaces();
     }
   };
 
+  let activeScreenRelays = 0;
+  let activeControlRelays = 0;
+  let activeBrowserActions = 0;
+  let activeMachineTools = 0;
+  const workspaceFiles: WorkspaceFileService = createWorkspaceFileService({
+    keyPath: join(options.paths.home, 'workspace-file.key'),
+    log: (line) => options.logger.machine(line),
+  });
+  const agyOps = options.agyOps ?? createAgySessionlessOperations();
+  const provisionAbort = new AbortController();
+  const provisionSignal = AbortSignal.any([options.signal, provisionAbort.signal]);
+  options.machineTools.setOwnerControlProbe(() => activeControlRelays > 0);
+  options.machineTools.startProvisioning?.({
+    signal: provisionSignal,
+    ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+    log: (line) => options.logger.machine(line),
+    onChange: () => {
+      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
+  });
   const stream = startOarWorkerMachineStream({
     client: authenticated.client,
     signal: options.signal,
@@ -416,55 +823,432 @@ export async function connectOarMachineRunner(
     onDisconnected: () => {
       stopPresenceTimer();
     },
+    onWorkerInput: (inputEvent) => {
+      if (inputEvent.ship === undefined) return;
+      const cwd = liveCwdBySession.get(inputEvent.sessionId);
+      if (cwd !== undefined) {
+        registerActiveShip(inputEvent.sessionId, cwd, inputEvent.ship);
+      }
+    },
     onComputerScreen: async (channel) => {
-      const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
-      const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
-      const conn = await connectAgentBrowserScreen({
-        scopeKey: channel.scopeKey,
-        kind: channel.kind,
-        signal: options.signal,
-      });
-      const ws = new WebSocket(wsUrl, {
-        protocols: ['binary'],
-        headers: { Authorization: authenticated.authHeader() },
-      });
-      ws.binaryType = 'arraybuffer';
-      ws.addEventListener('open', () => {
-        conn.stream.on('data', (chunk: Buffer | string) => {
-          if (ws.readyState === WebSocket.OPEN) {
-            ws.send(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
-          }
+      activeScreenRelays += 1;
+      if (channel.kind === 'control') activeControlRelays += 1;
+      let relayFinished = false;
+      const finishRelay = () => {
+        if (relayFinished) return;
+        relayFinished = true;
+        activeScreenRelays -= 1;
+        if (channel.kind === 'control') activeControlRelays -= 1;
+      };
+      let conn: Awaited<ReturnType<typeof connectAgentBrowserScreen>> | undefined;
+      try {
+        const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
+        const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
+        conn =
+          channel.surface === 'desktop'
+            ? await desktop.connectScreen({ kind: channel.kind, signal: options.signal })
+            : await connectAgentBrowserScreen({
+                scopeKey: channel.scopeKey,
+                kind: channel.kind,
+                signal: options.signal,
+              });
+        const liveConn = conn;
+        const ws = new WebSocket(wsUrl, {
+          protocols: ['binary'],
+          headers: { Authorization: authenticated.authHeader() },
         });
-        conn.stream.once('end', () => ws.close());
-        conn.stream.once('close', () => ws.close());
-      });
-      ws.addEventListener('message', (ev) => {
-        const data = typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data as ArrayBuffer);
-        conn.stream.write(data);
-      });
-      ws.addEventListener('close', () => void conn.close());
-      ws.addEventListener('error', () => void conn.close());
+        ws.binaryType = 'arraybuffer';
+        const closeWebSocket = () => {
+          try {
+            ws.close();
+          } catch {}
+          finishRelay();
+        };
+        liveConn.stream.once('end', closeWebSocket);
+        liveConn.stream.once('close', closeWebSocket);
+        liveConn.stream.once('error', closeWebSocket);
+        ws.addEventListener('open', () => {
+          liveConn.stream.on('data', (chunk: Buffer | string) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
+            }
+          });
+        });
+        ws.addEventListener('message', (ev) => {
+          const data = typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data as ArrayBuffer);
+          liveConn.stream.write(data);
+        });
+        ws.addEventListener('close', () => {
+          void liveConn.close();
+          finishRelay();
+        });
+        ws.addEventListener('error', () => {
+          void liveConn.close();
+          finishRelay();
+        });
+      } catch (error) {
+        if (conn !== undefined) void conn.close();
+        finishRelay();
+        throw error;
+      }
     },
     onBrowserAction: async (event) => {
-      const browserManaged = createAgentBrowserManaged();
-      const chromeManaged = createChromeManaged();
-      const bin =
-        process.env.AGENT_BROWSER_BINARY ?? browserManaged.current()?.binPath ?? 'agent-browser';
-      const chrome =
-        process.env.AGENT_BROWSER_EXECUTABLE_PATH ??
-        chromeManaged.current()?.binPath ??
-        (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
-      const install: AgentBrowserInstall = {
-        binary: bin,
-        chrome,
-        profilesRoot: join(options.paths.home, 'browser-profiles'),
-      };
-      await runAgentBrowserAction(event.action, {
-        session: agentBrowserScopeOfScreen(event.scopeKey),
-        install,
-        cairnOrigins: [authenticated.serverUrl],
-        signal: options.signal,
+      activeBrowserActions += 1;
+      try {
+        const browserManaged = createAgentBrowserManaged({ cairnHome: options.paths.home });
+        const chromeManaged = createChromeManaged({ cairnHome: options.paths.home });
+        const envBin = process.env.AGENT_BROWSER_BINARY?.trim();
+        const bin =
+          (envBin !== undefined && envBin !== '' ? envBin : undefined) ??
+          browserManaged.current()?.binPath ??
+          'agent-browser';
+        const envChrome = process.env.AGENT_BROWSER_EXECUTABLE_PATH?.trim();
+        const chrome =
+          (envChrome !== undefined && envChrome !== '' ? envChrome : undefined) ??
+          chromeManaged.current()?.binPath ??
+          (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
+        const install: AgentBrowserInstall = {
+          binary: bin,
+          chrome,
+          profilesRoot: join(options.paths.home, 'browser-profiles'),
+        };
+        await runAgentBrowserAction(event.action, {
+          session: agentBrowserScopeOfScreen(event.scopeKey),
+          install,
+          cairnOrigins: [authenticated.serverUrl],
+          signal: options.signal,
+        });
+      } finally {
+        activeBrowserActions -= 1;
+      }
+    },
+    onMachineTool: async (event) => {
+      activeMachineTools += 1;
+      try {
+        const result = await options.machineTools.call(event.tool, event.args, {
+          scopeKey: event.scopeKey,
+          signal: options.signal,
+        });
+        const connectionId = activeConnectionId;
+        if (connectionId !== undefined) {
+          await authenticated.client.machineToolResult(
+            event.requestId,
+            { connectionId, result },
+            options.signal,
+          );
+        }
+      } finally {
+        activeMachineTools -= 1;
+      }
+    },
+    onWorkspaceFileRead: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      const result = await workspaceFiles.read(event.workspace, event.path, options.signal);
+      await authenticated.client.workspaceFileReply(
+        event.requestId,
+        { connectionId, result },
+        options.signal,
+      );
+    },
+    onWorkspaceFileRaw: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      const opened = await workspaceFiles.openRaw(
+        event.workspace,
+        event.path,
+        {
+          ...(event.rangeStart !== undefined ? { rangeStart: event.rangeStart } : {}),
+          ...(event.rangeEnd !== undefined ? { rangeEnd: event.rangeEnd } : {}),
+          ...(event.rangeSuffix !== undefined ? { rangeSuffix: event.rangeSuffix } : {}),
+        },
+        options.signal,
+      );
+      if (opened.status !== 'ok') {
+        await authenticated.client.workspaceFileRawError(
+          event.requestId,
+          { connectionId, result: opened },
+          options.signal,
+        );
+        return;
+      }
+      try {
+        await authenticated.client.workspaceFileRawStream(
+          event.requestId,
+          {
+            connectionId,
+            totalSize: opened.totalSize,
+            start: opened.start,
+            end: opened.end,
+            partial: opened.partial,
+          },
+          opened.stream,
+          options.signal,
+        );
+      } catch (error) {
+        await opened.stream.cancel().catch(() => {});
+        throw error;
+      }
+    },
+    onAntigravityUsage: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      await authenticated.client.claimAntigravityUsageProbe(
+        event.requestId,
+        { connectionId },
+        options.signal,
+      );
+      const usage = await agyOps.accountUsage();
+      if (usage.kind === 'ok' && usage.value.kind === 'available') {
+        const observedAt = Date.now();
+        await authenticated.client.reportAntigravityUsageProbe(
+          event.requestId,
+          {
+            connectionId,
+            result: {
+              status: 'ok',
+              windows: usage.value.windows.map((w) => ({
+                name: w.label,
+                utilization: Math.max(0, Math.min(1, w.usedRatio)),
+                resetsAt: w.resetsAt !== undefined ? Date.parse(w.resetsAt) || null : null,
+                observedAt,
+              })),
+            },
+          },
+          options.signal,
+        );
+        return;
+      }
+      await authenticated.client.reportAntigravityUsageProbe(
+        event.requestId,
+        {
+          connectionId,
+          result: {
+            status: 'failed',
+            failure:
+              usage.kind === 'ok' && usage.value.kind === 'reauth_required' ? 'auth' : 'upstream',
+          },
+        },
+        options.signal,
+      );
+    },
+    onAntigravityVerify: async (event) => {
+      const started = Date.now();
+      const [install, auth] = await Promise.all([agyOps.installation(), agyOps.authStatus()]);
+      const installed = install.kind === 'ok' && install.value.kind === 'available';
+      const authenticatedOk = auth.kind === 'ok' && auth.value.kind === 'logged_in';
+      await authenticated.client.reportAntigravityVerify(
+        {
+          checkId: event.checkId,
+          installed,
+          authenticated: authenticatedOk,
+          ...(install.kind === 'ok' && install.value.version !== undefined
+            ? { version: install.value.version }
+            : {}),
+          durationMs: Math.max(0, Date.now() - started),
+        },
+        options.signal,
+      );
+    },
+    onAccountLoginStart: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) {
+        await authenticated.client.reportAccountLoginEvent(
+          {
+            loginId: event.loginId,
+            vendor: event.vendor,
+            state: 'failed',
+            error: `Unsupported runner vendor: ${event.vendor}`,
+          },
+          options.signal,
+        );
+        return;
+      }
+      await accounts.startLogin({
+        loginId: event.loginId,
+        vendor: event.vendor,
+        ...(event.label !== undefined ? { label: event.label } : {}),
+        ...(event.accountId !== undefined ? { accountId: event.accountId } : {}),
+        onEvent: async (ev) => {
+          await authenticated.client.reportAccountLoginEvent(ev, options.signal);
+          if (ev.state === 'completed' && activeConnectionId !== undefined) {
+            void sendPresence(activeConnectionId);
+          }
+        },
       });
+    },
+    onAccountLoginCode: async (event) => {
+      accounts.submitLoginCode(event.loginId, event.code);
+    },
+    onAccountLoginCancel: async (event) => {
+      accounts.cancelLogin(event.loginId);
+    },
+    onProviderModelTest: async (event) => {
+      const connectionId = activeConnectionId;
+      if (connectionId === undefined) return;
+      await authenticated.client.postModelTest(
+        event.requestId,
+        { phase: 'claim', connectionId },
+        options.signal,
+      );
+      await authenticated.client.postModelTest(
+        event.requestId,
+        {
+          phase: 'result',
+          connectionId,
+          result: {
+            status: 'failed',
+            failure: 'upstream',
+          },
+        },
+        options.signal,
+      );
+    },
+    onRuntimeUpdate: async () => {
+      options.machineTools.retryProvisioning?.();
+      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
+    onRuntimeCheckUpdates: async () => {
+      options.machineTools.retryProvisioning?.();
+      if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+    },
+    onDesktopInstall: async () => {
+      try {
+        await desktop.install();
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onDesktopPermissionSettings: async (event) => {
+      await desktop.openPermissionSettings(event.permission);
+    },
+    onDesktopStartDriver: async () => {
+      await desktop.startDriver();
+    },
+    onPtyOpen: async (event) => {
+      const channel = event.channel;
+      activePtyRelays += 1;
+      let relayFinished = false;
+      let detachHook: (() => void) | undefined;
+      const finishRelay = () => {
+        if (relayFinished) return;
+        relayFinished = true;
+        activePtyRelays -= 1;
+        detachHook?.();
+        detachHook = undefined;
+      };
+      try {
+        const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
+        const wsUrl = `${wsOrigin}/api/machine/pty/${channel.id}`;
+        const ws = new WebSocket(wsUrl, {
+          protocols: ['binary'],
+          headers: { Authorization: authenticated.authHeader() },
+        });
+        ws.binaryType = 'arraybuffer';
+        ws.addEventListener('open', () => {
+          void ptySessions
+            .attach(
+              {
+                sessionKey: channel.sessionKey,
+                ...(channel.cwd !== undefined ? { cwd: channel.cwd } : {}),
+                ...(channel.cols !== undefined ? { cols: channel.cols } : {}),
+                ...(channel.rows !== undefined ? { rows: channel.rows } : {}),
+                warmIdleMs: channel.warmIdleMs,
+              },
+              {
+                get readyState() {
+                  return ws.readyState;
+                },
+                send(data) {
+                  ws.send(typeof data === 'string' ? data : new Uint8Array(data));
+                },
+                close(code, reason) {
+                  try {
+                    ws.close(code, reason);
+                  } catch {}
+                },
+              },
+            )
+            .then((attached) => {
+              if (ws.readyState !== WebSocket.OPEN) {
+                attached.handleDetach();
+                finishRelay();
+                return;
+              }
+              detachHook = attached.handleDetach;
+              ws.addEventListener('message', (ev) => {
+                const isBinary = typeof ev.data !== 'string';
+                const payload = isBinary
+                  ? Buffer.from(ev.data as ArrayBuffer)
+                  : (ev.data as string);
+                attached.handleMessage(payload, isBinary);
+              });
+            })
+            .catch((err: unknown) => {
+              options.logger.machine(`PTY attach failed: ${messageOf(err)}`);
+              try {
+                ws.close(1011, 'pty_attach_failed');
+              } catch {}
+              finishRelay();
+            });
+        });
+        ws.addEventListener('close', () => {
+          finishRelay();
+        });
+        ws.addEventListener('error', () => {
+          finishRelay();
+        });
+      } catch (error) {
+        finishRelay();
+        throw error;
+      }
+    },
+    onPtyClose: async (event) => {
+      await ptySessions.closeSession(event.sessionKey, 'server_requested');
+    },
+    onAccountSetActive: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) return;
+      try {
+        accounts.setActive(event.vendor, event.accountId);
+      } catch (error) {
+        options.logger.machine(`account set_active failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onAccountPatch: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) return;
+      try {
+        accounts.patchAccount(event.vendor, event.accountId, {
+          ...(event.label !== undefined ? { label: event.label } : {}),
+          ...(event.paused !== undefined ? { paused: event.paused } : {}),
+          ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
+          ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
+        });
+      } catch (error) {
+        options.logger.machine(`account patch failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onAccountOrder: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) return;
+      try {
+        accounts.setOrder(event.vendor, event.accountIds);
+      } catch (error) {
+        options.logger.machine(`account order failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
+    },
+    onAccountDelete: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) return;
+      try {
+        accounts.deleteAccount(event.vendor, event.accountId);
+      } catch (error) {
+        options.logger.machine(`account delete failed: ${messageOf(error)}`);
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
     },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
@@ -486,8 +1270,34 @@ export async function connectOarMachineRunner(
       ? { maxBackoffMs: options.worker.maxBackoffMs }
       : {}),
   });
+  streamHandleRef.dispatcher = stream.dispatcher;
+  dispatcherRef = stream.dispatcher as unknown as DispatcherRef;
+  let selfUpdateExitCode: number | null = null;
+  if (options.selfUpdate !== undefined) {
+    options.selfUpdate.wireControls({
+      isIdle: () =>
+        stream.dispatcher.inFlightCount === 0 &&
+        activeScreenRelays === 0 &&
+        activePtyRelays === 0 &&
+        activeBrowserActions === 0 &&
+        activeMachineTools === 0,
+      pauseClaims: () => undefined,
+      resumeClaims: () => undefined,
+      exitForSwap: (code) => {
+        selfUpdateExitCode = code;
+        // runner.dispose() posts the best-effort offline report immediately after runner.done;
+        // starting stream disposal here is what lets the process reach exit 75 promptly.
+        void stream.dispose();
+      },
+      onStateChange: () => {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      },
+    });
+  }
+
   let accessStopped = false;
   const stopAccess = () => {
+    provisionAbort.abort();
     stopPresenceTimer();
     if (accessStopped) return;
     accessStopped = true;
@@ -499,18 +1309,28 @@ export async function connectOarMachineRunner(
     machineId: authenticated.machineId,
     stream,
     done,
+    get selfUpdateExitCode() {
+      return selfUpdateExitCode;
+    },
     dispose() {
       disposing ??= (async () => {
+        runnerDisposeStarted = true;
+        provisionAbort.abort();
         const connectionId = serverShutdown ? undefined : activeConnectionId;
         activeConnectionId = undefined;
         stopPresenceTimer();
-        // Notify offline before stream.dispose() aborts and triggers stopAccess(), so the
-        // minted bearer token is still valid and the machine transitions offline right away.
+        // Notify offline before stream.dispose() during normal shutdown so the machine
+        // transitions offline right away.
+        if (selfUpdateExitCode === null) options.selfUpdate?.updater.stop();
         if (connectionId !== undefined) {
           await authenticated.client
             .offline({ connectionId }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
             .catch(() => {});
         }
+        keepAwake.stop();
+        await ptySessions.disposeAll().catch(() => {});
+        if (ownedDesktop) await desktop.close().catch(() => {});
+        await options.machineTools.close?.().catch(() => {});
         await stream.dispose();
         stopAccess();
       })();

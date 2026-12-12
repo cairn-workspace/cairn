@@ -1,19 +1,32 @@
-import {
-  type ModelRef,
-  machineOarWorkerInputEventSchema,
-  type QuotaBlock,
-  type QuotaWait,
-  type UserRecord,
-} from '@cairn/shared';
+import type { ModelRef, QuotaBlock, QuotaWait, UserRecord } from '@cairn/shared';
 import { eq, like, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, type QuotaWaitRow, session } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { proposalCardId, proposeAction } from './action-proposals.js';
+import { meteredDispatchCard, oarMeteredDispatchAction } from './action-registry.js';
+import { announceQuestion } from './chief-questions.js';
 import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { oarLifecycleTargetOf, routeOarLifecycleOutcome } from './oar-control-plane-hooks.js';
+import {
+  oarLifecycleTargetOf,
+  resolveOarTargetThread,
+  routeOarLifecycleOutcome,
+} from './oar-control-plane-hooks.js';
+import type { OarStreamStore } from './oar-stream-store.js';
+import {
+  meteredDispatchPlanSchema,
+  type OarWorkerDispatchDeps,
+  redispatchQuotaParkedWorker,
+  resolveMeteredFallback,
+} from './oar-worker-dispatch.js';
 import type { VapidKeys } from './push.js';
+import { isEndedOarSessionStatus } from './queued-send.js';
+import { OAR_QUOTA_CONTROL_KIND, OAR_QUOTA_CONTROL_PREFIX } from './quota-classifier.js';
+import { localeOfTeam } from './user-locale.js';
+
+export { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
 
 export interface QuotaWaitDeps {
   db: Db;
@@ -22,12 +35,16 @@ export interface QuotaWaitDeps {
   machineHub?: MachineWakeHub;
   user: UserRecord;
   vapidKeys?: VapidKeys | null;
+  /** Dispatch metadata is the only place the parked session's model is recorded. */
+  store?: OarStreamStore | undefined;
+  /** Worker dispatcher used to re-dispatch parked sessions at runEpoch+1 on release. */
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 
 export const QUOTA_PROBE_BASE_MS = 60_000;
 export const QUOTA_PROBE_MAX_MS = 30 * 60_000;
-const CONTROL_PREFIX = 'oar-quota-wait-';
-const CONTROL_KIND = 'oar_quota_wait';
+const CONTROL_PREFIX = OAR_QUOTA_CONTROL_PREFIX;
+const CONTROL_KIND = OAR_QUOTA_CONTROL_KIND;
 
 interface OarQuotaControl {
   kind: typeof CONTROL_KIND;
@@ -113,24 +130,6 @@ function sessionRow(deps: QuotaWaitDeps, sessionId: string) {
   return deps.db.select().from(session).where(eq(session.id, sessionId)).get();
 }
 
-function sendOarInput(
-  deps: QuotaWaitDeps,
-  row: typeof session.$inferSelect,
-  text: string,
-): boolean {
-  if (row.machineId === null || deps.machineHub?.isConnected(row.machineId) !== true) return false;
-  return deps.machineHub.sendToMachine(
-    row.machineId,
-    machineOarWorkerInputEventSchema.parse({
-      type: 'oar.worker.input',
-      sessionId: row.id,
-      runEpoch: row.runEpoch,
-      text,
-      clientMessageId: `quota-resume-${row.id}-${nowMs()}`,
-    }),
-  );
-}
-
 function markSession(
   deps: QuotaWaitDeps,
   sessionId: string,
@@ -143,6 +142,57 @@ function markSession(
     .run();
 }
 
+/**
+ * After a subscription hits its quota, ask before the parked worker continues on
+ * a metered key. Only fires when no other flat-rate subscription serves the same
+ * model (s48 keeps failover inside subscriptions); nothing is dispatched here.
+ */
+function proposeMeteredFallback(
+  deps: QuotaWaitDeps,
+  input: { sessionId: string; teamId: string; row: typeof session.$inferSelect },
+): void {
+  if (input.row.kind !== 'worker') return;
+  const metadata = deps.store?.readSessionMetadata(input.sessionId);
+  const prompt = metadata?.prompt?.trim();
+  if (metadata === null || metadata === undefined || prompt === undefined || prompt === '') return;
+  const model = metadata.model ?? null;
+  const fallback = resolveMeteredFallback(deps.db, input.teamId, {
+    runtime: input.row.runtime,
+    model,
+    ...(input.row.runtime === 'pi' && model !== null
+      ? { excludeProvider: model.split('/')[0] }
+      : {}),
+  });
+  if (fallback === null) return;
+  const plan = meteredDispatchPlanSchema.safeParse({
+    sessionId: input.sessionId,
+    runtime: fallback.runtime,
+    provider: fallback.provider,
+    modelId: fallback.modelId,
+    prompt,
+    ...(metadata.projectId !== undefined ? { projectId: metadata.projectId } : {}),
+  });
+  if (!plan.success) return;
+  const thread = resolveOarTargetThread(
+    { db: deps.db, hub: deps.hub, user: deps.user },
+    { teamId: input.teamId, sessionId: input.sessionId },
+  );
+  const locale = localeOfTeam(deps.db);
+  const proposed = proposeAction(deps.db, {
+    teamId: input.teamId,
+    actionId: oarMeteredDispatchAction.id,
+    targetId: input.sessionId,
+    input: plan.data,
+    threadId: thread.id,
+    scopeProjectId: thread.projectId ?? null,
+    locale,
+    card: meteredDispatchCard(locale, fallback.provider, fallback.modelId),
+  });
+  if (proposed.created) {
+    announceQuestion(deps, thread.id, proposalCardId(proposed.proposalId));
+  }
+}
+
 /** Park one OAR worker behind a provider quota window and notify through presence routing. */
 export function applyOarQuotaWait(
   deps: QuotaWaitDeps,
@@ -150,6 +200,7 @@ export function applyOarQuotaWait(
     sessionId: string;
     teamId: string;
     block: QuotaBlock;
+    resetsAt?: number | null;
     firstSeenAt?: number;
     attempts?: number;
   },
@@ -160,11 +211,19 @@ export function applyOarQuotaWait(
   const prior = readControl(deps, input.sessionId);
   const sameLane = prior?.quota.providerId === input.block.providerId;
   const attempts = input.attempts ?? (sameLane ? prior.quota.attempts + 1 : 1);
-  const retryAfterMs = input.block.retryAfterMs ?? null;
+  const explicitResetsAt =
+    typeof input.resetsAt === 'number' && Number.isFinite(input.resetsAt)
+      ? Math.trunc(input.resetsAt)
+      : null;
+  const retryAfterMs =
+    input.block.retryAfterMs ??
+    (explicitResetsAt !== null ? Math.max(0, explicitResetsAt - now) : null);
   const probeAt =
-    retryAfterMs !== null
-      ? now + Math.min(retryAfterMs, QUOTA_PROBE_MAX_MS)
-      : now + Math.min(QUOTA_PROBE_BASE_MS * 2 ** Math.max(0, attempts - 1), QUOTA_PROBE_MAX_MS);
+    explicitResetsAt !== null
+      ? explicitResetsAt
+      : retryAfterMs !== null
+        ? now + Math.min(retryAfterMs, QUOTA_PROBE_MAX_MS)
+        : now + Math.min(QUOTA_PROBE_BASE_MS * 2 ** Math.max(0, attempts - 1), QUOTA_PROBE_MAX_MS);
   const control: OarQuotaControl = {
     kind: CONTROL_KIND,
     sessionId: input.sessionId,
@@ -201,6 +260,7 @@ export function applyOarQuotaWait(
       'rate_limited',
       now,
     );
+    proposeMeteredFallback(deps, { sessionId: input.sessionId, teamId: input.teamId, row });
   }
   deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
   return { firstAttempt: attempts === 1 };
@@ -273,15 +333,20 @@ function releaseOne(
 ): boolean {
   const row = sessionRow(deps, control.sessionId);
   if (row === undefined) return false;
+  if (row.status === 'stopping' || isEndedOarSessionStatus(row.status)) return false;
   if (row.machineId === null || deps.machineHub?.isConnected(row.machineId) !== true) {
     markSession(deps, control.sessionId, 'parked_offline');
     return false;
   }
-  if (!sendOarInput(deps, row, text)) return false;
-  deps.db.transaction(() => {
-    markSession(deps, control.sessionId, 'active');
-    writeControl(deps, { ...control, state, updatedAt: nowMs() });
+  const dispatchDeps = deps.oarWorkers?.();
+  if (dispatchDeps === undefined) return false;
+  const dispatched = redispatchQuotaParkedWorker(dispatchDeps, {
+    sessionId: row.id,
+    prompt: text,
+    clientMessageId: `quota-resume-${row.id}-${nowMs()}`,
   });
+  if (dispatched === null) return false;
+  writeControl(deps, { ...control, state, updatedAt: nowMs() });
   return true;
 }
 
@@ -328,33 +393,4 @@ export function releaseParkedSteps(
       released.push(id);
   }
   return released;
-}
-
-export function releaseQuotaWaitsForModelSwitch(
-  deps: QuotaWaitDeps,
-  teamId: string,
-  replaced: { provider: string; modelId: string },
-): number {
-  let count = 0;
-  for (const row of deps.db
-    .select()
-    .from(chiefMessage)
-    .where(like(chiefMessage.id, `${CONTROL_PREFIX}%`))
-    .all()) {
-    const control = controlOf(row);
-    if (
-      control !== null &&
-      control.teamId === teamId &&
-      control.state === 'waiting' &&
-      control.quota.providerId === replaced.provider &&
-      releaseOne(
-        deps,
-        control,
-        `The owner replaced ${replaced.provider}/${replaced.modelId}; resume with the replacement configured for this team.`,
-        'switched',
-      )
-    )
-      count += 1;
-  }
-  return count;
 }

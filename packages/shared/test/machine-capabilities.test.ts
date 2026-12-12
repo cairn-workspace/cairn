@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentRecordSchema,
-  capabilityMissingLabels,
   machineCapabilitiesSchema,
   machineEnrollBodySchema,
   machineHardwareSchema,
   machinePresenceBodySchema,
   machineRecordSchema,
   machineStrain,
+  machineStreamEventSchema,
   osPlatformOf,
   parseReportedCapabilities,
   parseStoredCapabilities,
@@ -390,8 +390,55 @@ describe('#1241 parseReportedCapabilities (field-level tightening)', () => {
   });
 });
 
-describe('computer capabilities (D75)', () => {
-  it('a machine reports that it hosts the Coordinator computer or is an own computer', () => {
+describe('machine tools replace the retired boolean computer capability flags', () => {
+  const browserNavigate = {
+    name: 'browser_navigate',
+    description: 'Open a URL in the machine browser.',
+    inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+    ready: true,
+  };
+
+  it('keeps a valid machineTools list verbatim', () => {
+    const report = { mcpServers: [], skills: [], machineTools: [browserNavigate] };
+    expect(parseReportedCapabilities(report)).toEqual(report);
+    expect(machineCapabilitiesSchema.parse(report)).toEqual(report);
+  });
+
+  it('drops the whole machineTools list when any entry is invalid, without dropping the rest', () => {
+    const base = { mcpServers: [], skills: [] };
+    for (const machineTools of [
+      [{ ...browserNavigate, name: 'BrowserNavigate' }],
+      [{ ...browserNavigate, inputSchema: null }],
+      [{ ...browserNavigate, ready: 'yes' }],
+      [browserNavigate, { ...browserNavigate, name: 'x'.repeat(65) }],
+    ]) {
+      expect(parseReportedCapabilities({ ...base, machineTools })).toEqual(base);
+    }
+  });
+
+  it('keeps an unavailableReason only inside the bounds and drops a malformed list', () => {
+    const unavailable = {
+      ...browserNavigate,
+      ready: false,
+      unavailableReason: 'agent-browser is not installed on this computer',
+    };
+    expect(
+      parseReportedCapabilities({ mcpServers: [], skills: [], machineTools: [unavailable] }),
+    ).toEqual({
+      mcpServers: [],
+      skills: [],
+      machineTools: [unavailable],
+    });
+    expect(
+      parseReportedCapabilities({
+        mcpServers: [],
+        skills: [],
+        machineTools: [{ ...unavailable, unavailableReason: 'x'.repeat(301) }],
+      }),
+    ).toEqual({ mcpServers: [], skills: [] });
+  });
+
+  it('strips every deleted boolean flag instead of retaining it as a capability', () => {
     expect(
       parseReportedCapabilities({
         mcpServers: [],
@@ -399,69 +446,37 @@ describe('computer capabilities (D75)', () => {
         computer: true,
         ownComputer: true,
         ownComputerShell: true,
+        computerCallAck: true,
+        screenHandoff: true,
+        agentBrowser: true,
+        agentBrowserStream: true,
+        workspaceFileRead: true,
+        ownBrowser: true,
+        computerKind: 'host',
         mcpConnectors: true,
       }),
     ).toEqual({
       mcpServers: [],
       skills: [],
-      computer: true,
-      ownComputer: true,
-      ownComputerShell: true,
+      ownBrowser: true,
+      computerKind: 'host',
       mcpConnectors: true,
     });
   });
 
-  it('anything but literal true is dropped, so an unclear report never grants a computer', () => {
-    expect(
-      parseReportedCapabilities({
-        mcpServers: [],
-        skills: [],
-        computer: 'yes',
-        ownComputer: 1,
-        ownComputerShell: 1,
-        browser: 'yes',
-        mcpConnectors: 'yes',
-      }),
-    ).toEqual({ mcpServers: [], skills: [] });
-    expect(parseReportedCapabilities({ mcpServers: [], skills: [], computer: false })).toEqual({
-      mcpServers: [],
-      skills: [],
-    });
-  });
-
-  it('parseStoredCapabilities drops legacy or unknown computerKind while keeping host, on the wire and in storage', () => {
-    expect(parseStoredCapabilities(null)).toBeNull();
-    expect(parseStoredCapabilities(undefined)).toBeUndefined();
-    expect(
-      parseStoredCapabilities({
-        mcpServers: ['figma'],
-        skills: [],
-        computer: true,
-        computerKind: 'vm',
-      }),
-    ).toEqual({ mcpServers: ['figma'], skills: [], computer: true });
-    expect(
-      parseStoredCapabilities({
-        mcpServers: [],
-        skills: [],
-        computerKind: 'future-kind',
-      }),
-    ).toEqual({ mcpServers: [], skills: [] });
-    expect(
-      parseStoredCapabilities({
-        mcpServers: [],
-        skills: [],
-        computer: true,
-        computerKind: 'host',
-      }),
-    ).toEqual({ mcpServers: [], skills: [], computer: true, computerKind: 'host' });
-    expect(
-      machineCapabilitiesSchema.parse({
-        mcpServers: [],
-        skills: [],
-        computerKind: 'vm',
-      }),
-    ).toEqual({ mcpServers: [], skills: [] });
+  it('negative control: the schema no longer has any of the eight deleted flag fields', () => {
+    for (const flag of [
+      'computer',
+      'ownComputer',
+      'ownComputerShell',
+      'computerCallAck',
+      'screenHandoff',
+      'agentBrowser',
+      'agentBrowserStream',
+      'workspaceFileRead',
+    ]) {
+      expect(machineCapabilitiesSchema.shape).not.toHaveProperty(flag);
+    }
   });
 });
 
@@ -673,5 +688,164 @@ describe('machine strain reads CPU utilization and memory pressure, not the load
       expect(machineHardwareSchema.safeParse({ ...ownerMac, ...bad }).success).toBe(false);
     }
     expect(machineHardwareSchema.parse(ownerMac)).toEqual(ownerMac);
+  });
+});
+
+describe('machineDesktopSchema & desktop stream control frames (s112 shared contract)', () => {
+  const base = { mcpServers: [], skills: [] };
+
+  it('accepts ready, all 6 unavailable reasons, permissions, detail, and install metadata', () => {
+    expect(parseReportedCapabilities({ ...base, desktop: { ready: true } })?.desktop).toEqual({
+      ready: true,
+    });
+    for (const reason of [
+      'unsupported-platform',
+      'no-display',
+      'not-installed',
+      'installing',
+      'install-failed',
+      'needs-permission',
+    ] as const) {
+      expect(
+        parseReportedCapabilities({
+          ...base,
+          desktop: { ready: false, reason, detail: `detail-${reason}` },
+        })?.desktop,
+      ).toEqual({ ready: false, reason, detail: `detail-${reason}` });
+    }
+
+    const macNeedsPerm = {
+      ready: false,
+      reason: 'needs-permission' as const,
+      detail: 'Missing macOS Screen Recording permission for CuaDriver.app',
+      permissions: { accessibility: 'granted' as const, screenRecording: 'denied' as const },
+      grantTarget: {
+        appName: 'CuaDriver',
+        bundleId: 'com.trycua.driver',
+        path: '/Applications/CuaDriver.app',
+        version: '0.73.7',
+      },
+      nextStep: 'grant-screen-recording' as const,
+      install: { auto: true, command: 'cua-driver update --apply' },
+    };
+    expect(parseReportedCapabilities({ ...base, desktop: macNeedsPerm })?.desktop).toEqual(
+      macNeedsPerm,
+    );
+
+    const macUnknown = {
+      ready: false,
+      reason: 'needs-permission' as const,
+      permissions: { accessibility: 'unknown' as const, screenRecording: 'unknown' as const },
+      grantTarget: {
+        appName: 'CuaDriver',
+        bundleId: 'com.trycua.driver',
+        path: '/Applications/CuaDriver.app',
+        version: '0.38.0',
+      },
+      nextStep: 'upgrade' as const,
+    };
+    expect(parseReportedCapabilities({ ...base, desktop: macUnknown })?.desktop).toEqual(
+      macUnknown,
+    );
+
+    // Rolling-deploy compatibility: legacy boolean permissions normalize to granted/denied
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: {
+          ready: false,
+          reason: 'needs-permission',
+          permissions: { accessibility: true, screenRecording: false },
+        },
+      })?.desktop,
+    ).toEqual({
+      ready: false,
+      reason: 'needs-permission',
+      permissions: { accessibility: 'granted', screenRecording: 'denied' },
+    });
+  });
+
+  it('preprocesses legacy protocol-6 reason no-vnc-server to not-installed during rolling deploy', () => {
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: { ready: false, reason: 'no-vnc-server' },
+      })?.desktop,
+    ).toEqual({
+      ready: false,
+      reason: 'not-installed',
+    });
+    expect(
+      machineCapabilitiesSchema.parse({
+        ...base,
+        desktop: { ready: false, reason: 'no-vnc-server' },
+      }).desktop,
+    ).toEqual({
+      ready: false,
+      reason: 'not-installed',
+    });
+    expect(
+      machinePresenceBodySchema.safeParse({
+        capabilities: {
+          ...base,
+          desktop: { ready: false, reason: 'no-vnc-server' },
+        },
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects unknown fields on strict desktop, permissions, and install objects', () => {
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: { ready: true, unexpected: 1 },
+      }),
+    ).toEqual(base);
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: {
+          ready: false,
+          reason: 'needs-permission',
+          permissions: { accessibility: true, screenRecording: false, extra: true },
+        },
+      }),
+    ).toEqual(base);
+    expect(
+      parseReportedCapabilities({
+        ...base,
+        desktop: {
+          ready: false,
+          reason: 'not-installed',
+          install: { auto: true, extra: 'no' },
+        },
+      }),
+    ).toEqual(base);
+  });
+
+  it('parses machine.desktop.install and machine.desktop.permission_settings stream events', () => {
+    expect(machineStreamEventSchema.parse({ type: 'machine.desktop.install' })).toEqual({
+      type: 'machine.desktop.install',
+    });
+    expect(machineStreamEventSchema.parse({ type: 'machine.desktop.permission_settings' })).toEqual(
+      {
+        type: 'machine.desktop.permission_settings',
+      },
+    );
+    expect(
+      machineStreamEventSchema.parse({
+        type: 'machine.desktop.permission_settings',
+        permission: 'screenRecording',
+      }),
+    ).toEqual({
+      type: 'machine.desktop.permission_settings',
+      permission: 'screenRecording',
+    });
+  });
+
+  it('parses machine.desktop.start_driver stream event', () => {
+    expect(machineStreamEventSchema.parse({ type: 'machine.desktop.start_driver' })).toEqual({
+      type: 'machine.desktop.start_driver',
+    });
   });
 });

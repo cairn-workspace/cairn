@@ -9,17 +9,15 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import { ensureChief } from '../src/services/chief-store.js';
-import type { ChiefToolCtx, ChiefToolDeps } from '../src/services/chief-tools.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { readMemoryDocument } from '../src/services/memory-files.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { reconcileOpeningWorkerSessions } from '../src/services/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
 import { ensureResearchProject } from '../src/services/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -27,32 +25,6 @@ afterEach(() => {
 });
 
 const THREAD_ID = 'chief-thread-worker-todo-sync';
-
-function toolDeps(s: TestServer): ChiefToolDeps {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-    convHub: s.convHub,
-    oarWorkers: () => oarWorkerDispatchOf(s.ctx),
-  };
-}
-
-function toolCtx(s: TestServer): ChiefToolCtx {
-  return {
-    teamId: s.team.id,
-    userId: s.user.id,
-    chiefId: 'chief-worker-todo-sync',
-    threadId: THREAD_ID,
-    chiefAgentId: null,
-    conversationId: THREAD_ID,
-  };
-}
 
 function seedCoordinatorThread(s: TestServer): void {
   const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
@@ -100,21 +72,29 @@ async function appendRecords(
   });
 }
 
-async function setStatus(s: TestServer, token: string, sessionId: string, status: string) {
+async function setStatus(
+  s: TestServer,
+  token: string,
+  sessionId: string,
+  status: string,
+  runEpoch = 1,
+) {
   return s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
     method: 'POST',
     headers: machineHeaders(token),
-    body: JSON.stringify({ sessionId, status }),
+    body: JSON.stringify({ sessionId, runEpoch, status }),
   });
 }
 
 async function dispatchTask(s: TestServer, machineId: string, title: string) {
-  const text = await executeChiefTool(toolDeps(s), toolCtx(s), 'dispatch_task', {
+  return (await testCoordinatorMcpTool(s, 'dispatch_task', {
+    threadId: THREAD_ID,
+    sessionId: 'coord-session-worker-todo-sync',
+  }).invoke({
     title,
     prompt: `Do ${title} and report the result.`,
     machineId,
-  });
-  return JSON.parse(text) as { id: string; workerSessionId: string };
+  })) as { id: string; workerSessionId: string };
 }
 
 function wakePrompts(s: TestServer): string[] {
@@ -160,6 +140,25 @@ describe('OAR worker lifecycle sync', () => {
         kind: 'assistant',
         payload: { text: 'All 42 records are consistent.' },
       },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'tool',
+        payload: {
+          type: 'git_receipt',
+          name: 'git_receipt',
+          stage: 'ended',
+          result: 'ok',
+          output: {
+            branch: `cairn/task-${task.workerSessionId}`,
+            headSha: 'a'.repeat(40),
+            ahead: 1,
+            files: ['worker-created.txt'],
+            pushed: true,
+            reason: null,
+          },
+        },
+      },
     ]);
     expect(appended.status).toBe(200);
 
@@ -177,9 +176,13 @@ describe('OAR worker lifecycle sync', () => {
     expect(prompts[0]).toContain(`todo:${task.id}`);
     expect(prompts[0]).toContain('status=completed');
     expect(prompts[0]).toContain('All 42 records are consistent.');
+    expect(prompts[0]).toContain(
+      `Git receipt: branch=cairn/task-${task.workerSessionId} headSha=${'a'.repeat(40)} ahead=1 files=worker-created.txt pushed=true`,
+    );
 
     const repeat = await setStatus(s, token, task.workerSessionId, 'completed');
-    expect(repeat.status).toBe(200);
+    expect(repeat.status).toBe(409);
+    expect(await repeat.json()).toMatchObject({ code: 'session_closed' });
     expect(wakePrompts(s)).toHaveLength(1);
 
     const month = new Date().toISOString().slice(0, 7);
@@ -213,8 +216,8 @@ describe('OAR worker lifecycle sync', () => {
         payload: {
           event: 'turn_ended',
           outcome: 'failed',
-          failure: 'quota',
-          reason: 'usage limit reached for this account',
+          failure: 'runtime_error',
+          reason: 'worker crashed unexpectedly',
         },
       },
     ]);
@@ -228,7 +231,7 @@ describe('OAR worker lifecycle sync', () => {
     const prompts = wakePrompts(s);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('status=failed');
-    expect(prompts[0]).toContain('usage limit reached for this account');
+    expect(prompts[0]).toContain('worker crashed unexpectedly');
   });
 
   test('an active worker keeps its todo In progress and publishes the update', async () => {
@@ -265,7 +268,11 @@ describe('OAR worker lifecycle sync', () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
     disposables.push(() => s.dispose());
     insertMachine(s, { name: 'sync-reconcile' });
-    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const store = new OarStreamStore({
+      db: s.db,
+      streamsDir: join(s.homeDir, 'streams'),
+      openingTimeoutMs: 0,
+    });
     const session = await store.createSession({
       teamId: s.team.id,
       kind: 'worker',
@@ -295,6 +302,7 @@ describe('OAR worker lifecycle sync', () => {
         machineHub: s.machineHub,
         store,
         teamId: s.team.id,
+        secretBox: s.secretBox,
         hub: s.hub,
       },
       { teamId: s.team.id },
@@ -352,6 +360,7 @@ describe('OAR worker lifecycle sync', () => {
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: workerSession.id,
+        requestId: 'deliverable-1',
         todoId: 'todo-deliverable-1',
         fileName: 'prototype.html',
         contentBase64: Buffer.from('<!doctype html><html><body>Hi</body></html>', 'utf8').toString(
@@ -439,5 +448,314 @@ describe('OAR worker lifecycle sync', () => {
     expect(wake2).toContain('HEAD_TABLE_START');
     expect(wake2).toContain('TAIL_CONCLUSION_END');
     expect(wake2).toContain(`inspect_task sessionId=${task2.workerSessionId}`);
+  });
+
+  test('surfaces PPTX, XLSX, and PNG preview attachments directly into chat and passes steer_task proof guidance', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-office-proof' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-office-proof' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const zipBase64 = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]).toString(
+      'base64',
+    );
+    const png1x1Base64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    const task = await dispatchTask(s, machineId, 'Quarterly deck and budget');
+    const pptx = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: task.workerSessionId,
+        requestId: 'attach-1',
+        todoId: task.id,
+        fileName: 'quarterly.pptx',
+        contentBase64: zipBase64,
+      },
+    );
+    const xlsx = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: task.workerSessionId,
+        requestId: 'attach-2',
+        todoId: task.id,
+        fileName: 'budget.xlsx',
+        contentBase64: zipBase64,
+      },
+    );
+    const preview = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: task.workerSessionId,
+        requestId: 'attach-3',
+        todoId: task.id,
+        fileName: 'slide-1-preview.png',
+        contentBase64: png1x1Base64,
+      },
+    );
+
+    await appendRecords(s, token, task.workerSessionId, [
+      {
+        oarSeq: 0,
+        at: 1,
+        kind: 'assistant',
+        payload: { text: 'Generated 3-slide deck and checked slide-1-preview.png layout.' },
+      },
+    ]);
+    const doneRes = await setStatus(s, token, task.workerSessionId, 'completed');
+    expect(doneRes.status).toBe(200);
+
+    const messages = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, THREAD_ID))
+      .all()
+      .map((m) => m.content);
+    expect(messages).toContain(`![quarterly.pptx](attachment:${pptx.key})`);
+    expect(messages).toContain(`![budget.xlsx](attachment:${xlsx.key})`);
+    expect(messages).toContain(`![slide-1-preview.png](attachment:${preview.key})`);
+
+    const wake = wakePromptFor(s, task.id);
+    expect(wake).toContain(`sessionId=${task.workerSessionId}`);
+    expect(wake).toContain('steer_task');
+    expect(wake).toContain('quarterly.pptx');
+    expect(wake).toContain('budget.xlsx');
+    expect(wake).toContain('slide-1-preview.png');
+  });
+
+  test('steer_task followup_resume reopens done todo to building so epoch-2 proof surfaces and wakes Coordinator again', async () => {
+    const { buildCoordinatorMcpTools } = await import('../src/services/oar-coordinator-mcp.js');
+    const { oarStreamStoreOf } = await import('../src/routes-oar-streams.js');
+    const s = bootServer({ authToken: 'owner-token-worker-steer-proof' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-steer-proof' });
+    const token = machineToken(s, machineId);
+    const sentEvents: Array<Record<string, unknown>> = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
+      sentEvents.push(ev as unknown as Record<string, unknown>);
+    });
+    disposables.push(release);
+
+    const store = oarStreamStoreOf(s.ctx);
+    const mcpTools = buildCoordinatorMcpTools({
+      db: s.db,
+      teamId: s.team.id,
+      sessionId: 'coord-session-steer-proof',
+      threadId: THREAD_ID,
+      user: s.user,
+      secretBox: s.secretBox,
+      store,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      hub: s.hub,
+      convHub: s.convHub,
+      dataDir: s.ctx.dataDir,
+    });
+    const dispatchTool = mcpTools.find((t) => t.name === 'dispatch_task');
+    const steerTool = mcpTools.find((t) => t.name === 'steer_task');
+    expect(dispatchTool).toBeDefined();
+    expect(steerTool).toBeDefined();
+
+    const dispatched = (await dispatchTool!.invoke({
+      title: 'Render landing hero',
+      prompt: 'Update hero button and verify visually.',
+      machineId,
+    })) as { todoId: string; workerSessionId: string };
+
+    // Epoch 1: Worker finishes with an outdated draft attachment + bare claim.
+    const png1x1Base64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: dispatched.workerSessionId,
+        requestId: 'attach-epoch1',
+        todoId: dispatched.todoId,
+        fileName: 'epoch1-broken-draft.png',
+        contentBase64: png1x1Base64,
+      },
+    );
+    await appendRecords(s, token, dispatched.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'STALE_EPOCH1_BARE_CLAIM' } },
+    ]);
+    await setStatus(s, token, dispatched.workerSessionId, 'completed');
+    expect(
+      s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
+    ).toBe('done');
+    expect(wakePrompts(s)).toHaveLength(1);
+    expect(wakePrompts(s)[0]).toContain('epoch1-broken-draft.png');
+    // Simulate Coordinator consuming Epoch 1's wake turn before invoking steer_task.
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: 'entry-epoch-1' })
+      .where(eq(coordinatorInput.threadId, THREAD_ID))
+      .run();
+
+    // Coordinator pushes back via steer_task instead of spamming the owner.
+    const steered = (await steerTool!.invoke({
+      sessionId: dispatched.workerSessionId,
+      text: 'Attach the rendered screenshot proof before finishing.',
+    })) as { ok: boolean; mode: string; runEpoch: number };
+    expect(steered).toMatchObject({ ok: true, mode: 'followup_resume', runEpoch: 2 });
+    expect(
+      s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
+    ).toBe('building');
+
+    // Epoch 2: Worker attaches fresh proof.png and completes again.
+    const proof = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: dispatched.workerSessionId,
+        requestId: 'attach-epoch2',
+        todoId: dispatched.todoId,
+        fileName: 'hero-proof.png',
+        contentBase64: png1x1Base64,
+      },
+    );
+    const epoch2Append = await s.app.request(
+      `/api/machine/oar/sessions/${dispatched.workerSessionId}/append`,
+      {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({
+          sessionId: dispatched.workerSessionId,
+          runEpoch: 2,
+          records: [
+            {
+              oarSeq: 0,
+              at: 2,
+              kind: 'assistant',
+              payload: { text: 'EPOCH2_VERIFIED_WITH_SCREENSHOT' },
+            },
+          ],
+        }),
+      },
+    );
+    expect(epoch2Append.status).toBe(200);
+    const epoch2Done = await setStatus(s, token, dispatched.workerSessionId, 'completed', 2);
+    expect(epoch2Done.status).toBe(200);
+
+    expect(
+      s.db.select().from(todoTable).where(eq(todoTable.id, dispatched.todoId)).get()?.phase,
+    ).toBe('done');
+    const messages = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, THREAD_ID))
+      .all()
+      .map((m) => m.content);
+    expect(messages).toContain(`![hero-proof.png](attachment:${proof.key})`);
+
+    const allWakes = wakePrompts(s);
+    expect(allWakes).toHaveLength(2);
+    expect(allWakes[1]).toContain('EPOCH2_VERIFIED_WITH_SCREENSHOT');
+    expect(allWakes[1]).not.toContain('STALE_EPOCH1_BARE_CLAIM');
+    expect(allWakes[1]).toContain('hero-proof.png');
+    expect(allWakes[1]).not.toContain('epoch1-broken-draft.png');
+
+    // Epoch 3: Even if todo was already moved back to building manually before steer_task,
+    // Chief watch is re-added; and if Epoch 3 finishes with 0 assistant records & 0 new files,
+    // wake prompt reports neither Epoch 2's text nor older attachments.
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: 'entry-epoch-2' })
+      .where(eq(coordinatorInput.state, 'pending'))
+      .run();
+    s.db
+      .update(todoTable)
+      .set({ phase: 'building' })
+      .where(eq(todoTable.id, dispatched.todoId))
+      .run();
+    const steered3 = (await steerTool!.invoke({
+      sessionId: dispatched.workerSessionId,
+      text: 'One more empty check.',
+    })) as { ok: boolean; mode: string; runEpoch: number };
+    expect(steered3).toMatchObject({ ok: true, mode: 'followup_resume', runEpoch: 3 });
+    const epoch3Done = await setStatus(s, token, dispatched.workerSessionId, 'completed', 3);
+    expect(epoch3Done.status).toBe(200);
+    const wakesAfter3 = wakePrompts(s);
+    expect(wakesAfter3).toHaveLength(3);
+    expect(wakesAfter3[2]).not.toContain('EPOCH2_VERIFIED_WITH_SCREENSHOT');
+    expect(wakesAfter3[2]).not.toContain('hero-proof.png');
+    expect(wakesAfter3[2]).toContain('没有留下可读的 assistant 输出');
+  });
+
+  test('follow-up turn completion on a done todo reopens to building and wakes the Coordinator again (f2 J2)', async () => {
+    const s = bootServer({ authToken: 'owner-token-f2-followup' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-f2-followup' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Follow-up task');
+    await appendRecords(s, token, task.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'TURN_1_DONE' } },
+    ]);
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    expect(wakePrompts(s)).toHaveLength(1);
+    expect(wakePrompts(s)[0]).toContain('TURN_1_DONE');
+
+    // Simulate Coordinator consuming turn 1 wake and worker moving to warm_idle for a follow-up turn.
+    s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: 'entry-turn-1' })
+      .where(eq(coordinatorInput.threadId, THREAD_ID))
+      .run();
+    const { session: sessionTable } = await import('../src/db/schema.js');
+    s.db
+      .update(sessionTable)
+      .set({ status: 'warm_idle', closedAt: null })
+      .where(eq(sessionTable.id, task.workerSessionId))
+      .run();
+
+    // Runner starts follow-up turn -> active (todo is still 'done' from turn 1).
+    const activeRes = await setStatus(s, token, task.workerSessionId, 'active');
+    expect(activeRes.status).toBe(200);
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get()?.phase).toBe(
+      'building',
+    );
+
+    await appendRecords(s, token, task.workerSessionId, [
+      { oarSeq: 1, at: 2, kind: 'user', payload: { text: 'Also check edge case B' } },
+      { oarSeq: 2, at: 3, kind: 'assistant', payload: { text: 'TURN_2_FOLLOWUP_DONE' } },
+    ]);
+    const done2 = await setStatus(s, token, task.workerSessionId, 'completed');
+    expect(done2.status).toBe(200);
+
+    const wakes = wakePrompts(s);
+    expect(wakes).toHaveLength(2);
+    expect(wakes[1]).toContain('TURN_2_FOLLOWUP_DONE');
+    expect(wakes[1]).not.toContain('TURN_1_DONE');
+  });
+
+  test('UI stop-and-done on a running OAR worker wakes the Coordinator with a stopped notice (f2 J4)', async () => {
+    const s = bootServer({ authToken: 'owner-token-f2-stop' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-f2-stop' });
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Long running worker');
+    const stopRes = await s.app.request(`/api/todos/${task.id}/stop-and-done`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer owner-token-f2-stop',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+    expect(stopRes.status).toBe(200);
+
+    const wakes = wakePrompts(s);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toContain('Long running worker');
+    expect(wakes[0]).toContain('status=stopped');
   });
 });

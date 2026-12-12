@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { type BoundGitCredentials, type CommitIdentity, RETRY_PARKED_MARK } from '@cairn/shared';
 import {
   commitEnv,
@@ -153,10 +154,16 @@ export async function landGitSquash(input: {
       cwd: dir,
       env: childEnv(),
     });
+    const decoder = new StringDecoder('utf8');
     let output = '';
     let preparing = false;
     let dirty = false;
-    const timer = setTimeout(() => child.kill('SIGKILL'), META_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {}
+    }, META_TIMEOUT_MS);
+    timer.unref();
     child.stdin.on('error', () => {});
     child.stderr.resume();
     child.on('error', (err) => {
@@ -168,7 +175,9 @@ export async function landGitSquash(input: {
       resolve(dirty ? 'dirty' : code === 0 ? 'landed' : 'stale');
     });
     child.stdout.on('data', (chunk: Buffer) => {
-      output += chunk.toString('utf8');
+      if (output.length < 64 * 1024) {
+        output += decoder.write(chunk);
+      }
       if (preparing || !output.includes('prepare: ok\n')) return;
       preparing = true;
       void (async () => {

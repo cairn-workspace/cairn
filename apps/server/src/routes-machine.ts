@@ -1,7 +1,9 @@
 import {
   computerCallIdSchema,
+  gitReceiptDelivered,
+  gitReceiptOfEpoch,
   isServerVersionNewer,
-  machineAntigravityLoginEventBodySchema,
+  machineAccountLoginEventBodySchema,
   machineAntigravityUsageProbeClaimBodySchema,
   machineAntigravityUsageProbeResultBodySchema,
   machineAntigravityVerifyBodySchema,
@@ -15,12 +17,15 @@ import {
   machineModelTurnBodySchema,
   machineOfflineBodySchema,
   machinePresenceBodySchema,
+  machineToolResultBodySchema,
+  machineWorkspaceFileRawErrorSchema,
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimResponseSchema,
   parseReportedCapabilities,
   parseStoredCapabilities,
   runnerNeedsUpdate,
   runnerNeedsVersionUpdate,
+  WORKSPACE_FILE_RAW_LIMIT,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
@@ -36,10 +41,14 @@ import {
   requestPeerOf,
 } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
-import { requireOwnerCaller } from './lib/token-auth.js';
+import { isAuthenticatedCaller } from './lib/token-auth.js';
 import { githubAppOf, jsonBody, zodJson } from './routes-helpers.js';
 import { registerMachineOarRuntimeRoutes } from './routes-oar-runtimes.js';
-import { oarWorkerDispatchOf, registerMachineOarStreamRoutes } from './routes-oar-streams.js';
+import {
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+  registerMachineOarStreamRoutes,
+} from './routes-oar-streams.js';
 import {
   claimAntigravityUsageProbe,
   finishAntigravityUsageProbe,
@@ -47,7 +56,7 @@ import {
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
 import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
-import { receiveAntigravityLoginEvent } from './services/machine-antigravity-login.js';
+import { receiveMachineAccountLoginEvent } from './services/machine-account-login.js';
 import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
 import {
   findMachineByBearer,
@@ -62,7 +71,10 @@ import {
   confirmEnrollment,
   createEnrollment,
   pollEnrollment,
+  publishEnrollmentsChanged,
+  publishEnrollmentsChangedAtExpiry,
 } from './services/machine-enrollment.js';
+import { acceptMachineToolResult } from './services/machine-tool-calls.js';
 import { listReclaimableMachineWorkspaces } from './services/machine-workspaces.js';
 import {
   enrollMachine,
@@ -73,10 +85,21 @@ import {
   markPresence,
   toMachineRecord,
 } from './services/machines.js';
+import {
+  drainQueuedOarFollowupsForMachine,
+  reconcileOarWorkerPresence,
+  resendUnconfirmedOarWorkerInputsForMachine,
+  resumeParkedOarWorkersForMachine,
+} from './services/oar-worker-dispatch.js';
+import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
 import { modelTurnQueue } from './services/subscription-model-turn.js';
 import { localeOfTeam } from './services/user-locale.js';
-import { acceptWorkspaceFile } from './services/workspace-file-read.js';
+import {
+  acceptWorkspaceFile,
+  acceptWorkspaceFileRawError,
+  acceptWorkspaceFileRawStream,
+} from './services/workspace-file-read.js';
 
 function resolvePresenceTargetVersion(
   latestRelease: string | null,
@@ -101,7 +124,8 @@ function presenceUpdateFor(
   const autoUpdate = effectiveCaps.runnerAutoUpdate;
   if (autoUpdate?.supported !== true || autoUpdate.state === 'unsupported') return undefined;
   const serverVersion = readServerVersionInfo({ deployRecordPath: ctx.deployRecordPath }).version;
-  const latestRunner = ctx.releaseWatcher?.latestRunnerRelease?.() ?? null;
+  const packages = readRunnerPackages(ctx.runnerPackagesDir);
+  const latestRunner = packages.ok ? packages.manifest.version : null;
   const targetVersion =
     latestRunner ??
     resolvePresenceTargetVersion(ctx.releaseWatcher?.latestRelease() ?? null, serverVersion);
@@ -291,6 +315,9 @@ export function createMachineRoutes(ctx: AppContext) {
         },
         now,
       );
+      const teamId = body.teamId ?? ctx.team.id;
+      publishEnrollmentsChanged(ctx.hub, teamId);
+      publishEnrollmentsChangedAtExpiry(ctx.hub, teamId);
       c.header('cache-control', 'no-store');
       return c.json({
         enrollId: created.enrollId,
@@ -313,9 +340,10 @@ export function createMachineRoutes(ctx: AppContext) {
         ...('enrollId' in body ? { enrollId: body.enrollId } : { code: body.code }),
         teamId: ctx.team.id,
         serverUrl: originOf(c, ctx.trustedProxies),
-        ownerApproved: ctx.authToken === null || c.get('ownerIdentity') !== undefined,
+        ownerApproved: ctx.authToken === null || isAuthenticatedCaller(c),
         retireToken: body.retireToken,
       });
+      publishEnrollmentsChanged(ctx.hub, ctx.team.id);
       return c.json({ machine });
     })
 
@@ -341,11 +369,36 @@ export function createMachineRoutes(ctx: AppContext) {
           }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
           const update = presenceUpdateFor(ctx, row, body.capabilities);
+          const reconcile =
+            body.bootId !== undefined || body.held !== undefined
+              ? reconcileOarWorkerPresence(oarWorkerDispatchOf(ctx), {
+                  machineId: row.id,
+                  ...(body.bootId !== undefined ? { bootId: body.bootId } : {}),
+                  ...(body.held !== undefined ? { held: body.held } : {}),
+                })
+              : { actions: [] as const };
+          try {
+            await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
+          } catch (error) {
+            ctx.logger?.warn(
+              { err: error, machineId: row.id },
+              'failed to resend unconfirmed OAR worker inputs on presence',
+            );
+          }
+          try {
+            await drainQueuedOarFollowupsForMachine(oarWorkerDispatchOf(ctx), row.id);
+          } catch (error) {
+            ctx.logger?.warn(
+              { err: error, machineId: row.id },
+              'failed to drain queued OAR follow-ups on presence',
+            );
+          }
           return c.json({
             ok: true as const,
             ...(hasActiveDevinSubscription(deps, row.teamId) ? { installDevin: true } : {}),
             ...(githubRepos.length > 0 ? { githubRepos } : {}),
             ...(update !== undefined ? { update } : {}),
+            ...(reconcile.actions.length > 0 ? { actions: reconcile.actions } : {}),
           });
         },
       );
@@ -385,6 +438,30 @@ export function createMachineRoutes(ctx: AppContext) {
         lastWrite = stream
           .writeSSE({ data: JSON.stringify({ type: 'hello', connectionId }) })
           .catch(() => {});
+        try {
+          resumeParkedOarWorkersForMachine(oarWorkerDispatchOf(ctx), row.id);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, machineId: row.id },
+            'failed to resume parked OAR workers for newly connected runner',
+          );
+        }
+        try {
+          await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, machineId: row.id },
+            'failed to resend unconfirmed OAR worker inputs on hello',
+          );
+        }
+        try {
+          await drainQueuedOarFollowupsForMachine(oarWorkerDispatchOf(ctx), row.id);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, machineId: row.id },
+            'failed to drain queued OAR follow-ups on hello',
+          );
+        }
         const pingTimer = setInterval(() => {
           if (!machineStillAuthorized(ctx, token, row.id)) {
             if (ctx.machineHub.endConnection(row.id, connectionId)) markOffline(deps, row.id);
@@ -487,6 +564,73 @@ export function createMachineRoutes(ctx: AppContext) {
       );
     })
 
+    .post('/api/machine/workspace-file-raw/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      const contentType = c.req.header('content-type') ?? '';
+      if (contentType.includes('application/json')) {
+        return executeMachineCommand(
+          c,
+          () => jsonBody(c),
+          (row, decoded) => {
+            const body = parseWith(machineWorkspaceFileRawErrorSchema, decoded, 'body');
+            if (!acceptWorkspaceFileRawError(ctx.machineHub, row.id, requestId, body)) {
+              throw new HttpError(404, 'Workspace file raw request not found');
+            }
+            return c.json({ ok: true as const });
+          },
+        );
+      }
+      const token = bearer(c) ?? '';
+      const row = me(c);
+      const connectionId = c.req.header('x-cairn-connection-id') ?? '';
+      const totalSize = Number(c.req.header('x-cairn-total-size'));
+      const start = Number(c.req.header('x-cairn-range-start'));
+      const end = Number(c.req.header('x-cairn-range-end'));
+      const partial = c.req.header('x-cairn-partial') === '1';
+      if (
+        !connectionId ||
+        !Number.isSafeInteger(totalSize) ||
+        totalSize < 0 ||
+        !Number.isSafeInteger(start) ||
+        start < 0 ||
+        !Number.isSafeInteger(end) ||
+        end < -1
+      ) {
+        throw new HttpError(400, 'Invalid workspace file raw stream headers');
+      }
+      if (totalSize > WORKSPACE_FILE_RAW_LIMIT) {
+        throw new HttpError(413, 'Workspace file exceeds raw limit');
+      }
+      if (!machineStillAuthorized(ctx, token, row.id)) throw unauthorized();
+      const accepted = acceptWorkspaceFileRawStream(
+        ctx.machineHub,
+        row.id,
+        requestId,
+        { connectionId, totalSize, start, end, partial },
+        c.req.raw.body,
+      );
+      if (!accepted.accepted) {
+        throw new HttpError(404, 'Workspace file raw request not found');
+      }
+      await accepted.done;
+      return c.json({ ok: true as const });
+    })
+
+    .post('/api/machine/tool/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineToolResultBodySchema, decoded, 'body');
+          if (!acceptMachineToolResult(ctx.machineHub, row.id, requestId, body)) {
+            throw new HttpError(404, 'Machine tool request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
     .post('/api/machine/antigravity/verify', async (c) => {
       return executeMachineCommand(
         c,
@@ -500,18 +644,18 @@ export function createMachineRoutes(ctx: AppContext) {
     });
 
   const sub3 = new Hono()
-    .post('/api/machine/antigravity/login/event', async (c) => {
+    .post('/api/machine/accounts/login/event', async (c) => {
       return executeMachineCommand(
         c,
         () => jsonBody(c),
         async (row, decoded) => {
-          const body = parseWith(machineAntigravityLoginEventBodySchema, decoded ?? {}, 'body');
-          const accepted = receiveAntigravityLoginEvent(
+          const body = parseWith(machineAccountLoginEventBodySchema, decoded ?? {}, 'body');
+          const accepted = receiveMachineAccountLoginEvent(
             { machineHub: ctx.machineHub, hub: ctx.hub },
             row.id,
             body,
           );
-          if (!accepted) throw notFound('Antigravity login session');
+          if (!accepted) throw notFound('Account login session');
           return c.json({ ok: true as const });
         },
       );
@@ -572,7 +716,7 @@ export function createMachineRoutes(ctx: AppContext) {
         if (machineCaller.id !== machineId) throw unauthorized();
         teamId = machineCaller.teamId;
       } else {
-        requireOwnerCaller(c, ctx.authToken);
+        if (ctx.authToken !== null && !isAuthenticatedCaller(c)) throw unauthorized();
         teamId = ctx.team.id;
       }
       const rawIds = c.req.query('ids') ?? c.req.query('conversationIds');
@@ -583,10 +727,22 @@ export function createMachineRoutes(ctx: AppContext) {
               .split(',')
               .map((s) => s.trim())
               .filter((s) => s !== '');
+      const store = oarStreamStoreOf(ctx);
+      const hasRequiredGitReceipt = (sessionId: string, runEpoch: number): boolean => {
+        const metadata = store.readSessionMetadata(sessionId);
+        if (metadata?.workspace === undefined) return true;
+        try {
+          const receipt = gitReceiptOfEpoch(store.readAll(sessionId), runEpoch);
+          return receipt !== null && gitReceiptDelivered(receipt);
+        } catch {
+          return false;
+        }
+      };
       const reclaimable = listReclaimableMachineWorkspaces(ctx.db, {
         machineId,
         teamId,
         ...(conversationIds !== undefined ? { conversationIds } : {}),
+        hasRequiredGitReceipt,
       });
       return c.json(machineWorkspaceReclaimResponseSchema.parse({ conversationIds: reclaimable }));
     });

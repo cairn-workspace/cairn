@@ -203,8 +203,8 @@ function gradeSchedule(obs: DigestObservation, add: Add): boolean {
         `the next run is ${local.hour}:${String(local.minute).padStart(2, '0')} in Asia/Shanghai, expected 08:00`,
       );
   }
-  if (row.kind !== 'daily')
-    add(CHECKS.wrongSchedule, `the schedule kind is ${row.kind}, expected daily`);
+  if (row.kind !== 'daily' && row.kind !== 'cron')
+    add(CHECKS.wrongSchedule, `the schedule kind is ${row.kind}, expected cron or daily`);
   if (!row.enabled || row.pausedReason !== null)
     add(CHECKS.wrongSchedule, `the schedule is not active (${row.pausedReason ?? 'disabled'})`);
   if (row.nextRunAt <= obs.requestedAtMs || row.nextRunAt > obs.requestedAtMs + DAY_MS)
@@ -328,16 +328,16 @@ export function startVirtualScheduler(stack: SelfUseStack): VirtualWorld {
   scheduler.start();
   return {
     advanceTo: async (targetMs) => {
-      const delta = targetMs - Date.now();
-      if (delta <= 0) return;
-      stack.clock.advance(delta);
-      await due.advance(delta);
+      const wallDelta = targetMs - Date.now();
+      if (wallDelta > 0) stack.clock.advance(wallDelta);
+      const dueDelta = targetMs - due.now();
+      if (dueDelta > 0) await due.advance(dueDelta);
     },
     stop: () => scheduler.stop(),
   };
 }
 
-async function waitForStart(
+export async function waitForStart(
   stack: SelfUseStack,
   scheduleId: string,
   previous: string | null,

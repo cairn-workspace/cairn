@@ -1,9 +1,11 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { chiefThread, coordinatorInput, routingRule } from '../../apps/server/src/db/schema.js';
 import { newRecordId } from '../../apps/server/src/lib/ids.js';
+import { oarStreamStoreOf } from '../../apps/server/src/routes-oar-streams.js';
 import { insertChiefMessageOnce } from '../../apps/server/src/services/chief-store.js';
-import { executeChiefTool } from '../../apps/server/src/services/chief-tools.js';
+import { buildCoordinatorMcpTools } from '../../apps/server/src/services/oar-coordinator-mcp.js';
 import { createProvider } from '../../apps/server/src/services/providers.js';
+import { createAutonomousTodo } from '../../apps/server/src/services/todos.js';
 import { postProject, type TestServer } from '../../apps/server/test/helpers.js';
 import type { ScriptStep } from './types.js';
 
@@ -158,45 +160,57 @@ export async function runScriptedTurn(
     .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
     .orderBy(asc(coordinatorInput.createdAt))
     .get();
-  const deps = {
+  const tools = buildCoordinatorMcpTools({
     db: s.db,
-    hub: s.hub,
+    store: oarStreamStoreOf(s.ctx),
     machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    vapidKeys: s.vapidKeys,
-    reposDir: s.reposDir,
-    workspacesDir: s.workspacesDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-    dataDir: s.dataDir,
+    secretBox: s.secretBox,
     convHub: s.convHub,
-  };
-  const ctx = {
+    hub: s.hub,
+    user: s.user,
+    dataDir: s.dataDir,
     teamId,
-    userId: threadRow.userId,
-    chiefId: threadRow.chiefId,
+    sessionId: threadRow.sessionId || `eval-coord-${threadId}`,
     threadId,
-    chiefAgentId: null,
-    conversationId: threadId,
-    stepId: input?.stepId ?? newRecordId(),
-    turnPrompt: input?.content ?? null,
-    turnMessageIds: input?.ownerMessageIds ?? [],
-    turnScopeProjectId: threadRow.projectId,
-  };
+    projectId: threadRow.projectId,
+    attachmentsDir: s.attachmentsDir,
+    turnPrompt: () => input?.content ?? null,
+  });
+  const toolByName = new Map(tools.map((t) => [t.name, t]));
   const errors: string[] = [];
   for (const step of script) {
     for (const call of step.toolCalls ?? []) {
       const params = resolveArgs(call.args, projects) as Record<string, unknown>;
       try {
-        // The build queue that create_todo used to start is retired with the step table. The
-        // scripted turn creates the todo here; the caller starts the build it hands the runner.
-        await executeChiefTool(
-          deps,
-          ctx,
-          call.name,
-          call.name === 'create_todo' ? { ...params, start: false } : params,
-        );
+        if (call.name === 'create_todo') {
+          const projectId =
+            typeof params.projectId === 'string' && params.projectId !== ''
+              ? params.projectId
+              : (threadRow.projectId ?? `research-${teamId}`);
+          const title = typeof params.title === 'string' ? params.title : 'Task';
+          const spec =
+            typeof params.spec === 'string'
+              ? params.spec
+              : typeof params.prompt === 'string'
+                ? params.prompt
+                : title;
+          createAutonomousTodo(
+            { db: s.db, hub: s.hub, user: s.user },
+            {
+              teamId,
+              projectId,
+              title,
+              spec,
+              createdBy: threadRow.userId,
+              ownerId: threadRow.userId,
+              orchestration: { threadId },
+            },
+          );
+          continue;
+        }
+        const tool = toolByName.get(call.name);
+        if (!tool) throw new Error(`unknown coordinator tool: ${call.name}`);
+        await tool.invoke(params);
       } catch (error) {
         errors.push(`${call.name}: ${error instanceof Error ? error.message : String(error)}`);
       }

@@ -61,14 +61,6 @@ describe('coordinator live text_delta streaming and handoff', () => {
     expect(html).toContain('<strong>bold</strong>');
   });
 
-  test('oar-coordinator-supervisor publishes text_delta to ConversationEventHub', () => {
-    const supervisor = readFileSync(
-      resolve(import.meta.dirname, '../../server/src/services/oar-coordinator-supervisor.ts'),
-      'utf8',
-    );
-    expect(supervisor).toContain('this.deps.convHub?.publishTextDelta(managed.threadId, event.text)');
-  });
-
   test('ChiefStreamRow uses identical data-run and non-wrapping useResolvedTurnMachines across streaming and settled robot', () => {
     const qc = new QueryClient();
     const renderRow = (props: Parameters<typeof ChiefStreamRow>[0]) =>

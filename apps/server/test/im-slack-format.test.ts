@@ -1,5 +1,9 @@
 import { expect, onTestFinished, test } from 'vitest';
-import { createSlackAdapter } from '../src/services/im/slack.js';
+import {
+  createSlackAdapter,
+  type SlackBoltDeps,
+  type SlackMessageEvent,
+} from '../src/services/im/slack.js';
 import type { ImEnv } from '../src/services/im/types.js';
 
 interface FakePost {
@@ -12,21 +16,49 @@ interface FakePost {
   blocks?: { type: string; text?: string | { type: string; text: string } }[];
 }
 
-async function send(path: 'card' | 'reply', text: string) {
-  const posts: FakePost[] = [];
-  const env: ImEnv = {
-    now: () => 0,
-    sleep: async () => {},
-    fetch: async (url, init) => {
-      if (String(url).endsWith('/chat.postMessage')) posts.push(JSON.parse(String(init?.body)));
-      return Response.json({ ok: true, url: 'wss://fixture.invalid' });
-    },
-    connectSocket: (_url, handlers) => ({
-      send: () => {},
-      close: () => handlers.onClose(1000, ''),
+const env: ImEnv = {
+  now: () => 0,
+  sleep: async () => {},
+  fetch: async () => Response.json({ ok: true }),
+  connectSocket: (_url, handlers) => ({
+    send: () => {},
+    close: () => handlers.onClose(1000, ''),
+  }),
+};
+
+function fixtureBolt(posts: FakePost[] = []) {
+  let messageHandler: ((args: { event: SlackMessageEvent }) => Promise<void>) | null = null;
+  const boltDeps: SlackBoltDeps = {
+    createApp: () => ({
+      app: {
+        client: {
+          auth: { test: async () => ({ ok: true, user_id: 'U0BOT' }) },
+          users: { info: async () => ({ user: { real_name: 'Fixture' } }) },
+          chat: {
+            postMessage: async (args: Record<string, unknown>) => {
+              posts.push(args as FakePost);
+              return { ts: '1' };
+            },
+            update: async () => ({}),
+            delete: async () => ({}),
+          },
+          reactions: { add: async () => ({}), remove: async () => ({}) },
+        } as never,
+        event: (_name, handler) => {
+          messageHandler = handler;
+        },
+        action: () => {},
+        start: async () => {},
+        stop: async () => {},
+      },
     }),
   };
-  const session = await createSlackAdapter(env).connect(
+  return { boltDeps, deliver: (event: SlackMessageEvent) => messageHandler?.({ event }) };
+}
+
+async function send(path: 'card' | 'reply', text: string) {
+  const posts: FakePost[] = [];
+  const session = await createSlackAdapter(fixtureBolt(posts).boltDeps).connect(
     { appToken: 'app-fixture', botToken: 'bot-fixture' },
     { onStatus: () => {}, onMessage: () => {} },
     env,
@@ -39,6 +71,29 @@ async function send(path: 'card' | 'reply', text: string) {
   });
   return { posts };
 }
+
+test('an inbound DM envelope reaches onMessage through the injected Bolt app', async () => {
+  const bolt = fixtureBolt();
+  const received: { text: string; chatKey: string }[] = [];
+  const session = await createSlackAdapter(bolt.boltDeps).connect(
+    { appToken: 'app-fixture', botToken: 'bot-fixture' },
+    {
+      onStatus: () => {},
+      onMessage: (msg) => received.push({ text: msg.text, chatKey: msg.chat.key }),
+    },
+    env,
+  );
+  onTestFinished(() => session.stop());
+  await bolt.deliver({
+    type: 'message',
+    channel: 'D0DM',
+    channel_type: 'im',
+    user: 'U42',
+    text: 'hello cairn',
+    ts: '1700000001.000001',
+  } as SlackMessageEvent);
+  expect(received).toEqual([{ text: 'hello cairn', chatKey: 'D0DM' }]);
+});
 
 const escaped = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

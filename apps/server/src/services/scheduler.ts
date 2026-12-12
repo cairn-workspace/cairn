@@ -1,5 +1,3 @@
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { machineOarWorkerInputEventSchema, type Scheduler, WAITING_PHASES } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
@@ -27,13 +25,12 @@ import {
   latestAutomationRun,
   markAutomationRunStarted,
   markAutomationRunWakeFailed,
+  recordAutomationSkippedRunning,
 } from './automation-pipeline.js';
-import { releaseBlockedSteps } from './blockers.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
   sendBuildSteer,
-  startBuilds,
   sweepZombieQueuedTodos,
 } from './builds.js';
 import { fireDueChiefWakes, scheduleChiefThreadTurn, sweepAbandonedChiefSteps } from './chief.js';
@@ -41,11 +38,10 @@ import { sweepOverlongChiefTurns } from './chief-turns.js';
 import { sweepIdleComposerDrafts } from './composer-drafts.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './external-effects.js';
-import { projectOfTodo, repoDirFor } from './git.js';
+import { projectOfTodo } from './git.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
-import { sweepAbandonedMemoryEditSteps } from './memory-edit-turns.js';
 import { sweepFailedRetries } from './needs-you.js';
 import {
   notificationAwayEventId,
@@ -54,6 +50,7 @@ import {
   setNotificationClockListener,
 } from './notification-router.js';
 import { sweepIdleChiefUnread } from './notifications.js';
+import { expireStalledStops } from './oar-stop-timeout.js';
 import { dispatchOarWorker } from './oar-worker-dispatch.js';
 import { handoffUnclaimedOwnershipWake, ownershipHandoffEventId } from './owner.js';
 import { PhaseTransitionError } from './phase.js';
@@ -74,10 +71,12 @@ import {
   isRecurring,
   isTriggerKind,
   isWorkerSchedule,
+  MANUAL_TRIGGER_KEY_PREFIX,
   notifyScheduleClock,
   notifyScheduleTarget,
   pauseSchedule,
   recordScheduleFailure,
+  repairStuckManualTriggerKeys,
   type ScheduleDeps,
   setScheduleClockListener,
   updateNextRunAtIfUnmoved,
@@ -119,37 +118,9 @@ export function applyMisfireCoalescing(
   return true;
 }
 
-export function reenableSchedule(
-  deps: ScheduleDeps,
-  id: string,
-  now = nowMs(),
-): typeof schedule.$inferSelect | null {
-  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
-  if (row === undefined) return null;
-  const nextRunAt = isRecurring(row.kind)
-    ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
-    : isTriggerKind(row.kind)
-      ? row.triggerSpec?.wait?.timeoutMs !== undefined
-        ? now + row.triggerSpec.wait.timeoutMs
-        : null
-      : row.at !== null && row.at > now
-        ? row.at
-        : null;
-  deps.db
-    .update(schedule)
-    .set({
-      enabled: true,
-      pausedReason: null,
-      retryNotBefore: null,
-      nextRunAt,
-    })
-    .where(eq(schedule.id, id))
-    .run();
-  notifyScheduleClock(deps.db);
-  return deps.db.select().from(schedule).where(eq(schedule.id, id)).get() ?? null;
-}
+export { reenableSchedule } from './schedules.js';
 
-const LIVE_OAR_WORKER_STATUSES = new Set([
+const INPUT_ACCEPTING_OAR_WORKER_STATUSES = new Set([
   'opening',
   'active',
   'waiting_approval',
@@ -157,33 +128,7 @@ const LIVE_OAR_WORKER_STATUSES = new Set([
   'needs_attention',
 ]);
 
-function resolveScheduleOarCwd(
-  projectRow: {
-    id: string;
-    name: string;
-    teamId: string;
-    localPath: string | null;
-    repoKind: string | null;
-    repoName: string | null;
-  },
-  reposDir: string | undefined,
-  workspacesDir: string | undefined,
-): string {
-  const local = projectRow.localPath?.trim();
-  if (local) return local;
-  if (projectRow.repoKind === 'hosted' && projectRow.repoName && reposDir) {
-    return repoDirFor(reposDir, projectRow.teamId, projectRow.repoName);
-  }
-  if ((projectRow.repoKind === null || projectRow.repoKind === 'none') && workspacesDir) {
-    const dir = join(workspacesDir, 'projects', projectRow.id);
-    mkdirSync(dir, { recursive: true });
-    return dir;
-  }
-  throw new HttpError(
-    409,
-    `Project ${projectRow.name} (${projectRow.id}) has no localPath or hosted repository workspace for scheduled OAR dispatch.`,
-  );
-}
+const BUSY_OAR_WORKER_STATUSES = new Set([...INPUT_ACCEPTING_OAR_WORKER_STATUSES, 'stopping']);
 
 export interface SchedulerOptions {
   tickMs: number;
@@ -246,7 +191,6 @@ export function createScheduler(
   }
 
   const firing = new Set<string>();
-  const knownDisabled = new Set<string>();
 
   async function fireSchedule(
     row: ReturnType<typeof dueSchedules>[number],
@@ -268,24 +212,37 @@ export function createScheduler(
         ? row.lastTriggerKey === null
           ? 'timeout'
           : row.kind
-        : row.lastTriggerKey?.startsWith('manual:') === true
+        : row.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true
           ? 'manual'
           : 'schedule';
     if (row.skipIfRunning && triggerKind !== 'manual' && targetIsBusy(row)) {
+      recordAutomationSkippedRunning(deps.db, row, { triggerKind, now });
+      deps.db
+        .update(schedule)
+        .set({ lastRunStatus: 'skipped_running', lastRunError: 'target is still running' })
+        .where(eq(schedule.id, row.id))
+        .run();
       if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
-      else if (row.kind === 'once') {
-        deps.db.update(schedule).set({ nextRunAt: null }).where(eq(schedule.id, row.id)).run();
+      else {
+        deps.db
+          .update(schedule)
+          .set({ nextRunAt: null, ...(triggerKind === 'timeout' ? { enabled: false } : {}) })
+          .where(eq(schedule.id, row.id))
+          .run();
       }
       notifyScheduleClock(deps.db);
       return;
     }
+    const wsDir =
+      (deps as { workspacesDir?: string; workspacesDirOf?: () => string }).workspacesDir ??
+      (deps as { workspacesDirOf?: () => string }).workspacesDirOf?.();
     const admission = await admitAutomationTrigger(deps.db, row, {
       triggerKind,
       runPrecheck: triggerKind !== 'manual',
       triggerKey:
-        row.lastTriggerKey !== null && !row.lastTriggerKey.startsWith('manual:')
+        row.lastTriggerKey !== null && !row.lastTriggerKey.startsWith(MANUAL_TRIGGER_KEY_PREFIX)
           ? row.lastTriggerKey
-          : row.lastTriggerKey?.startsWith('manual:') === true
+          : row.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true
             ? row.lastTriggerKey
             : null,
       filterAlreadyEvaluated:
@@ -296,8 +253,20 @@ export function createScheduler(
       ...(typeof (deps as { dataDir?: unknown }).dataDir === 'string'
         ? { dataDir: (deps as unknown as { dataDir: string }).dataDir }
         : {}),
+      ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
+      ...(wsDir !== undefined ? { workspacesDir: wsDir } : {}),
       now,
     });
+    // A manual: key arms exactly one run-now fire. Consume it here so the next
+    // periodic fire is classified as a schedule fire instead of a duplicate.
+    const manualKey = row.lastTriggerKey;
+    if (manualKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true) {
+      deps.db
+        .update(schedule)
+        .set({ lastTriggerKey: null })
+        .where(and(eq(schedule.id, row.id), eq(schedule.lastTriggerKey, manualKey)))
+        .run();
+    }
     if (admission.decision === 'skip') {
       if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
       else if (row.kind === 'once' || triggerKind === 'timeout') {
@@ -306,6 +275,9 @@ export function createScheduler(
           .set({ nextRunAt: null, ...(triggerKind === 'timeout' ? { enabled: false } : {}) })
           .where(eq(schedule.id, row.id))
           .run();
+      }
+      if (admission.infrastructureError !== undefined) {
+        recordScheduleFailure(deps, row.id, admission.infrastructureError, now);
       }
       notifyScheduleClock(deps.db);
       return;
@@ -414,7 +386,7 @@ export function createScheduler(
       worker !== undefined &&
       worker.machineId !== null &&
       machineHub !== undefined &&
-      LIVE_OAR_WORKER_STATUSES.has(worker.status) &&
+      INPUT_ACCEPTING_OAR_WORKER_STATUSES.has(worker.status) &&
       machineHub.isConnected(worker.machineId);
     if (buildId !== null && !freshAtConfirm && workerLive) {
       if (worker === undefined || worker.machineId === null || machineHub === undefined) {
@@ -445,19 +417,16 @@ export function createScheduler(
         .run();
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
-      const wsDir =
-        (deps as { workspacesDir?: string; workspacesDirOf?: () => string }).workspacesDir ??
-        (deps as { workspacesDirOf?: () => string }).workspacesDirOf?.();
-      const cwd = resolveScheduleOarCwd(projectRow, deps.reposDir, wsDir);
       const profile = profileForStep(deps.db, todoRow, 'session');
       const targetMachineId =
         todoRow.routeOverride?.machineId ?? profile?.machineId ?? worker?.machineId ?? undefined;
       const dispatched = await dispatchOarWorker(oar, {
         prompt,
-        cwd,
         ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
         clientMessageId: `schedule-${row.id}-${now}`,
         projectId: row.projectId,
+        grantAttachmentTexts: [todoRow.spec],
+        routeOverrideModel: todoRow.routeOverride?.model ?? null,
       });
       deps.db.transaction(() => {
         deps.db
@@ -502,23 +471,7 @@ export function createScheduler(
       );
       markAutomationRunStarted(deps.db, admission.run.id, buildId, now);
     } else {
-      const [started] = startBuilds(deps, {
-        projectId: row.projectId,
-        todoIds: [row.todoId],
-        triggerSource: 'schedule',
-        scheduledBy: row.createdBy,
-        prompt: workerCreated ? prompt : row.prompt || undefined,
-        schedule: {
-          id: wake.id,
-          expected: wake.expected,
-          at: wake.at,
-          next: wake.next,
-          triggered: wake.triggered,
-          ...(freshAtConfirm && buildId !== null ? { cancelConfirmBuildId: buildId } : {}),
-        },
-      });
-      buildId = started?.id ?? null;
-      markAutomationRunStarted(deps.db, admission.run.id, buildId, now);
+      throw new HttpError(503, 'Worker runtime is not available.');
     }
     if (row.kind === 'event' || row.kind === 'webhook' || triggerKind === 'timeout') {
       deps.db
@@ -551,7 +504,7 @@ export function createScheduler(
       .from(session)
       .where(and(eq(session.id, task.latestBuildId), eq(session.kind, 'worker')))
       .get();
-    return activeWorker !== undefined && LIVE_OAR_WORKER_STATUSES.has(activeWorker.status);
+    return activeWorker !== undefined && BUSY_OAR_WORKER_STATUSES.has(activeWorker.status);
   }
 
   function runSchedule(row: ReturnType<typeof dueSchedules>[number], now: number): Promise<void> {
@@ -612,7 +565,6 @@ export function createScheduler(
           markAutomationRunWakeFailed(deps.db, latestRun.id, reason, now);
         }
         recordScheduleFailure(deps, row.id, reason, now);
-        notifyScheduleTarget(deps, row, formatScheduleFailureNotice(reason));
         process.stderr.write(`Schedule ${row.id} failed: ${reason}\n`);
       })
       .catch(() => {
@@ -660,9 +612,7 @@ export function createScheduler(
     for (const row of dueSchedules(deps, now)) pending.push(runSchedule(row, now));
     sweepIdleChiefUnread(deps, now);
     fireDueChiefWakes(deps, now);
-    releaseBlockedSteps(deps);
     if (!hostSettling) sweepStaleMachines(deps);
-    sweepAbandonedMemoryEditSteps(deps, now);
     sweepOverlongChiefTurns(deps, now, sleptSince);
     if (!hostSettling) {
       sweepAbandonedChiefSteps(deps, now);
@@ -670,6 +620,7 @@ export function createScheduler(
     sweepZombieQueuedTodos(deps, now);
     sweepQuotaWaitSteps(deps, now);
     if (!hostSettling) sweepOfflineRunners(deps, now);
+    expireStalledStops(deps.db, { now });
     void sweepFailedRetries(deps).catch(() => {});
     const digestTimes = opts.pushDigestTimes ?? [];
     if (digestTimes.length > 0 && !digestSweeping) {
@@ -753,21 +704,11 @@ export function createScheduler(
 
   function syncDueSources(): void {
     const liveSchedules = new Set<string>();
-    const nowForSync = clock.now();
     for (const row of deps.db.select().from(schedule).all()) {
       if (!row.enabled || row.pausedReason !== null) {
-        knownDisabled.add(row.id);
         continue;
       }
-      let effectiveNextRunAt = row.nextRunAt;
-      if (
-        knownDisabled.delete(row.id) &&
-        effectiveNextRunAt !== null &&
-        effectiveNextRunAt <= nowForSync
-      ) {
-        const updated = reenableSchedule(deps, row.id, nowForSync);
-        effectiveNextRunAt = updated?.nextRunAt ?? null;
-      }
+      const effectiveNextRunAt = row.nextRunAt;
       if (effectiveNextRunAt === null || archivedProject(row.projectId)) continue;
       const id = `schedule:${row.id}`;
       liveSchedules.add(id);
@@ -870,6 +811,7 @@ export function createScheduler(
     start() {
       if (dueStarted) return;
       dueStarted = true;
+      repairStuckManualTriggerKeys(deps.db);
       deps.db.delete(dueEvent).where(eq(dueEvent.id, 'gc:coordinator-snapshots')).run();
       deps.db
         .delete(dueEvent)

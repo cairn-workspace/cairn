@@ -12,30 +12,25 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/teams/{id}/machines' },
   {
     method: 'POST',
-    path: '/api/teams/{id}/machines/{mid}/antigravity/login/start',
-    note: 'owner-only remote agy acp --login start on an online Runner',
+    path: '/api/teams/{id}/machines/{mid}/accounts/{vendor}/login',
+    note: 'owner-only unified runner account login relay start (returns 202 { loginId })',
+  },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}',
+    note: 'owner-only unified runner account login relay state snapshot',
   },
   {
     method: 'POST',
-    path: '/api/teams/{id}/machines/{mid}/antigravity/login/submit',
-    note: 'owner-only remote agy acp --login authorization code submit',
+    path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/code',
+    note: 'owner-only unified runner account login relay code submission (written to stdin only)',
   },
   {
     method: 'POST',
-    path: '/api/teams/{id}/machines/{mid}/antigravity/login/cancel',
-    note: 'owner-only remote agy acp --login cancellation and orphan process cleanup',
+    path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}/cancel',
+    note: 'owner-only unified runner account login relay cancellation and fresh dir cleanup',
   },
   { method: 'GET', path: '/api/computers', note: 'the team computers (D75 P8a)' },
-  {
-    method: 'GET',
-    path: '/api/computers/steps',
-    note: 'the browser or screen step an agent of this user is taking on each machine right now',
-  },
-  {
-    method: 'GET',
-    path: '/api/computers/steps/{callId}/shot',
-    note: 'the screenshot a screen tool call captured, for the machine card',
-  },
   {
     method: 'POST',
     path: '/api/teams/{teamId}/computers/{computerId}/screen',
@@ -58,11 +53,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'GET',
-    path: '/api/server/backup',
-    note: 'backup-status.json next to server.db (#2162)',
-  },
-  {
-    method: 'GET',
     path: '/api/server/deploy',
     note: 'deploy.json next to server.db, written by deploy-self.sh (#2427)',
   },
@@ -75,6 +65,31 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/server/update',
     note: 'asks the host updater to update the server when safe',
+  },
+  {
+    method: 'GET',
+    path: '/api/server/host-migration/status',
+    note: 'whether target host is empty enough to receive a migration',
+  },
+  {
+    method: 'POST',
+    path: '/api/server/host-migration/export',
+    note: 'export local host data bundle for move-to-another-host',
+  },
+  {
+    method: 'POST',
+    path: '/api/server/host-migration/import',
+    note: 'import a host migration bundle into an empty target host',
+  },
+  {
+    method: 'POST',
+    path: '/api/server/host-migration/move',
+    note: 'orchestrate export+import+runner enrollment from source to target host',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/server/host-migration/local-data',
+    note: 'delete retained local host data after confirmed move',
   },
   { method: 'GET', path: '/api/teams/{id}/providers', note: 'presets[] 38 项原样（r3 §2）' },
   { method: 'POST', path: '/api/teams/{id}/devin-subscriptions/{cid}/test' },
@@ -221,7 +236,12 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'GET',
     path: '/api/projects/{id}/preview-token',
     query: ['ref'],
-    note: '02 §9.3 在册不设计；触发条件 = 04 册附录 B',
+    note: 'mints a short-lived preview token and strict-CSP preview URL (/preview/projects/{projectId}[/versions/{versionId}])',
+  },
+  {
+    method: 'POST',
+    path: '/api/projects/{id}/preview-token',
+    note: 'mints a short-lived preview token and strict-CSP preview URL (body: optional versionId, ref, ttlMs)',
   },
   { method: 'GET', path: '/api/todos', query: ['teamId'] },
   { method: 'GET', path: '/api/tasks', query: ['teamId', 'sectioned'] },
@@ -445,6 +465,21 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/teams/{id}/providers/oauth/openai-codex/device/poll',
     note: 'ChatGPT Codex device-code poll; stores the sealed OAuth secret as the openai-codex provider',
+  },
+  {
+    method: 'POST',
+    path: '/api/machines/{id}/pty-token',
+    note: 'mints a short-lived PTY WebSocket token for on-demand manual shell (/api/machines/{id}/pty/{channelId}) with 2–5 min warm-idle keepalive',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/machines/{id}/pty/{sessionKey}',
+    note: 'explicitly closes a manual shell PTY session and tears down its process tree',
+  },
+  {
+    method: 'POST',
+    path: '/api/oar/sessions/{id}/ship',
+    note: 's133 (Amp Ship): resumes a finished project task session in its own worktree and branch with the project shipInstruction (or default rebase+push prompt) -> 202 {shipId} or 409 {reason}',
   },
   {
     method: 'GET',

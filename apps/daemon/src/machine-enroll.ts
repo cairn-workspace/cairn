@@ -164,6 +164,10 @@ export async function enrollThroughBrowser(
       rmSync(path, { force: true });
       return machine;
     }
+    if (polled.status === 'rejected') {
+      rmSync(path, { force: true });
+      throw new Error('the owner rejected this machine; not starting a new enrollment');
+    }
     if (polled.status === 'expired') {
       rmSync(path, { force: true });
       throw new RetryableEnrollmentError(

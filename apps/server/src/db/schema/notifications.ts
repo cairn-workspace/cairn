@@ -99,7 +99,7 @@ export const automationRun = sqliteTable(
     ),
     check(
       'automation_run_status',
-      sql`${t.status} in ('accepted', 'skipped_precheck', 'skipped_filter', 'duplicate', 'started', 'no_update', 'completed', 'failed', 'paused_retry_cap', 'paused_human_takeover', 'timed_out')`,
+      sql`${t.status} in ('accepted', 'skipped_precheck', 'skipped_filter', 'skipped_running', 'duplicate', 'started', 'no_update', 'completed', 'failed', 'paused_retry_cap', 'paused_human_takeover', 'timed_out')`,
     ),
   ],
 );

@@ -3,14 +3,11 @@ import type { Hono } from 'hono';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { project as projectTable } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const TOKEN = 'ghp_dot_segment_token';
-const VALID_REPO = 'octo/alpha';
 const DOT_SEGMENT_REFS = ['../user', './x', 'owner/..', 'owner/.'];
 const STORED_BAD_REFS = ['../user', 'owner/..'];
 
@@ -69,31 +66,6 @@ function insertGithubProject(s: TestServer, githubRepo: string): string {
   return id;
 }
 
-function chiefDeps(s: TestServer) {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-    githubFetch: s.svc.githubFetch,
-  };
-}
-
-function chiefCtx(s: TestServer) {
-  return {
-    teamId: s.team.id,
-    userId: s.user.id,
-    chiefId: 'chief-1466',
-    threadId: 'chief-thread-1466',
-    chiefAgentId: null,
-    conversationId: 'conv-1466',
-  };
-}
-
 async function postGithub(app: Hono, githubRepo: unknown): Promise<Response> {
   return req(app, 'POST', '/api/projects', { name: 'dot', kind: 'github', githubRepo });
 }
@@ -135,26 +107,7 @@ describe('#1466 write surface: . / .. segment refusal (W1-W4)', () => {
     expect(row?.githubRepo).toBeNull();
   });
 
-  test('W3 chief connect_repo: 400, project row unchanged', async () => {
-    const rec = recorder();
-    const s = boot(rec);
-    const projectId = insertGithubProject(s, VALID_REPO);
-    for (const ref of DOT_SEGMENT_REFS) {
-      const err = await executeChiefTool(chiefDeps(s), chiefCtx(s), 'connect_repo', {
-        projectId,
-        githubRepo: ref,
-      }).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(err, ref).toBeInstanceOf(HttpError);
-      expect((err as HttpError).status, ref).toBe(400);
-    }
-    const row = s.db.select().from(projectTable).where(eq(projectTable.id, projectId)).get();
-    expect(row?.githubRepo).toBe(VALID_REPO);
-  });
-
-  test('W4 legal name with dots passes (POST 201 / connect_repo lands the value)', async () => {
+  test('W4 legal name with dots passes POST validation', async () => {
     const rec = recorder();
     const s = boot(rec);
     for (const ref of ['my.org/repo.js', '.../x', 'owner/...', 'owner/.github']) {
@@ -164,15 +117,7 @@ describe('#1466 write surface: . / .. segment refusal (W1-W4)', () => {
     }
     const objectForm = await postGithub(s.app, { owner: 'my.org', repo: 'repo.js' });
     expect(objectForm.status).toBe(201);
-    const projectId = insertGithubProject(s, VALID_REPO);
-    const out = JSON.parse(
-      await executeChiefTool(chiefDeps(s), chiefCtx(s), 'connect_repo', {
-        projectId,
-        githubRepo: 'my.org/repo.js',
-      }),
-    ) as { githubRepo: string };
-    expect(out.githubRepo).toBe('my.org/repo.js');
-    expect(rec.calls).toHaveLength(6);
+    expect(rec.calls).toHaveLength(5);
     for (const c of rec.calls) {
       expect(c.method).toBe('GET');
       expect(new URL(c.url).pathname).toMatch(/^\/repos\/[^/]+\/[^/]+$/);

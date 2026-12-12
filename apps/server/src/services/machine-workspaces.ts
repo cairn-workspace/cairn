@@ -6,6 +6,7 @@ import { notFound } from '../lib/errors.js';
 const ACTIVE_OAR_SESSION_STATUSES = new Set<string>([
   'opening',
   'active',
+  'stopping',
   'running',
   'warm_idle',
   'waiting_approval',
@@ -26,6 +27,12 @@ export interface ReclaimableWorkspacesInput {
   machineId: string;
   teamId: string;
   conversationIds?: readonly string[];
+  /**
+   * False means this session is a repo workspace whose latest epoch has no git
+   * receipt proving the work was delivered (or that there was nothing to deliver). Sessions without repo
+   * workspace metadata should return true.
+   */
+  hasRequiredGitReceipt?: ((sessionId: string, runEpoch: number) => boolean) | undefined;
 }
 
 /**
@@ -52,6 +59,7 @@ export function listReclaimableMachineWorkspaces(
       teamId: session.teamId,
       machineId: session.machineId,
       status: session.status,
+      runEpoch: session.runEpoch,
     })
     .from(session)
     .where(and(eq(session.teamId, input.teamId), eq(session.kind, 'worker')))
@@ -102,6 +110,7 @@ export function listReclaimableMachineWorkspaces(
             teamId: session.teamId,
             machineId: session.machineId,
             status: session.status,
+            runEpoch: session.runEpoch,
           })
           .from(session)
           .where(
@@ -118,6 +127,12 @@ export function listReclaimableMachineWorkspaces(
     if (worker.teamId !== input.teamId) continue;
     if (worker.machineId !== null && worker.machineId !== input.machineId) continue;
     if (ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
+    if (
+      input.hasRequiredGitReceipt !== undefined &&
+      !input.hasRequiredGitReceipt(worker.id, worker.runEpoch)
+    ) {
+      continue;
+    }
 
     const linkedTodo = todoByBuildId.get(worker.id);
     if (linkedTodo !== undefined && activeTodoIds.has(linkedTodo.id)) continue;
@@ -125,8 +140,20 @@ export function listReclaimableMachineWorkspaces(
     const isArchivedTodoOrProject =
       linkedTodo !== undefined &&
       (linkedTodo.archivedAt !== null || archivedProjects.has(linkedTodo.projectId));
+    const isLinkedAsLatestToUnarchivedTodo =
+      linkedTodo !== undefined &&
+      linkedTodo.archivedAt === null &&
+      !archivedProjects.has(linkedTodo.projectId);
 
-    if (TERMINAL_OAR_SESSION_STATUSES.has(worker.status) || isArchivedTodoOrProject) {
+    // Keep the workspace for a terminal session that is still the latest build of an
+    // unarchived todo so a drawer follow-up can resume in the exact same workspace.
+    if (isLinkedAsLatestToUnarchivedTodo) continue;
+
+    const isSupersededOrUnlinked = linkedTodo === undefined;
+    if (
+      isArchivedTodoOrProject ||
+      (isSupersededOrUnlinked && TERMINAL_OAR_SESSION_STATUSES.has(worker.status))
+    ) {
       reclaimable.push(worker.id);
     }
   }

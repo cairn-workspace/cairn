@@ -1,7 +1,4 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import {
-  machineOarWorkerEventSchema,
   oarSessionStatusSchema,
   recordId,
   redactSecrets,
@@ -24,10 +21,8 @@ import { fairSectionBudgets, HANDOFF_SECTION_BUDGETS, historyExcerpt } from './h
 import { createLightweightModels, summarizerFor } from './lightweight-model.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { OarStreamStore } from './oar-stream-store.js';
-import { resolveOarWorkerRunner } from './oar-worker-dispatch.js';
+import { buildOarWorkerEvent, resolveOarWorkerRunner } from './oar-worker-dispatch.js';
 import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
-
-const execFileAsync = promisify(execFile);
 
 export const oarHandoffRequestSchema = z.object({
   /** Optional runner retarget (another configured runtime/profile); defaults to the session's runner. */
@@ -71,6 +66,8 @@ export interface OarSessionHandoffDeps {
   db: Db;
   store: OarStreamStore;
   machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  secretBox: SecretBox;
+  dataDir?: string | undefined;
   teamId: string;
   hub: TeamStreamHub;
   user: UserRecord;
@@ -83,11 +80,9 @@ const TAIL_LINE_MAX_CHARS = 300;
 const TAIL_TOTAL_MAX_CHARS = 4_000;
 export const HANDOFF_BRIEF_MAX_CHARS = 20_000;
 const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
-const GIT_DIFF_TIMEOUT_MS = 5_000;
 
 export interface HandoffFacts {
   goal: string;
-  cwd: string;
   stepLines: string[];
   diffStat: string;
   rateLimitLine: string;
@@ -155,22 +150,11 @@ function stepLineOf(record: StreamRecord): string | null {
   }
 }
 
-async function gitDiffStat(cwd: string): Promise<string> {
-  try {
-    const { stdout } = await execFileAsync('git', ['diff', '--stat'], {
-      cwd,
-      timeout: GIT_DIFF_TIMEOUT_MS,
-    });
-    const text = stdout.trim();
-    return text === '' ? '(no unstaged changes)' : text;
-  } catch (error) {
-    return `(git diff --stat unavailable: ${error instanceof Error ? error.message : String(error)})`;
-  }
-}
-
 async function collectHandoffFacts(
   deps: Pick<OarSessionHandoffDeps, 'db' | 'store'>,
-  input: { sessionId: string; cwd: string },
+  input: {
+    sessionId: string;
+  },
 ): Promise<HandoffFacts> {
   const metadata = deps.store.readSessionMetadata(input.sessionId);
   const records = deps.store.readAll(input.sessionId);
@@ -188,14 +172,19 @@ async function collectHandoffFacts(
     stepLines.push(clipped);
     budget -= clipped.length + 1;
   }
-  const diffStat = await gitDiffStat(input.cwd);
+  const diffStat = '(diff unavailable: the worktree lives on the runner)';
   const lastError = [...records].reverse().find((record) => record.kind === 'error');
   const rateLimitLine = clip(
     typeof lastError?.payload === 'object' && lastError.payload !== null
       ? `rate limited: ${String((lastError.payload as Record<string, unknown>).reason ?? '')}`
       : 'rate limited (error line unavailable)',
   );
-  return { goal, cwd: input.cwd, stepLines, diffStat, rateLimitLine };
+  return {
+    goal,
+    stepLines,
+    diffStat,
+    rateLimitLine,
+  };
 }
 
 /**
@@ -337,15 +326,21 @@ export async function handoffOarSession(
       409,
       `Handoff requires a rate_limited session; this session is ${row.status}.`,
     );
-  const cwd = deps.store.readSessionMetadata(input.sessionId)?.cwd;
-  if (cwd === undefined || cwd.trim() === '')
-    throw new HttpError(409, 'Handoff requires the dispatch-time workspace (cwd) on record.');
+  const metadata = deps.store.readSessionMetadata(input.sessionId);
+  const recordedWorkspace = metadata?.workspace;
   // Same runner unless the owner retargets (another configured runtime/profile).
   const runner = resolveOarWorkerRunner(deps, input.machineId ?? row.machineId ?? undefined);
-  const facts = await collectHandoffFacts(deps, { sessionId: input.sessionId, cwd });
+  const facts = await collectHandoffFacts(deps, {
+    sessionId: input.sessionId,
+  });
+  const projectId =
+    linkedProjectId(deps.db, input.sessionId) ??
+    metadata?.projectId ??
+    recordedWorkspace?.projectId ??
+    null;
   const summarizeInput: OarHandoffSummarizerInput = {
     teamId: deps.teamId,
-    projectId: linkedProjectId(deps.db, input.sessionId),
+    projectId,
     goal: facts.goal,
     tail: facts.stepLines.join('\n') || '(no prior steps recorded)',
     diffStat: facts.diffStat,
@@ -374,14 +369,13 @@ export async function handoffOarSession(
   if (brief === null) brief = deterministicHandoffBrief(facts);
 
   const nextEpoch = row.runEpoch + 1;
-  const event = machineOarWorkerEventSchema.parse({
-    type: 'oar.worker',
+  const event = buildOarWorkerEvent(deps, {
     sessionId: input.sessionId,
     runtime: row.runtime,
     prompt: brief,
-    cwd,
     runEpoch: nextEpoch,
     clientMessageId: `oar-handoff-${input.sessionId}-${nextEpoch}`,
+    projectId,
   });
   if (!deps.machineHub.sendToMachine(runner.id, event))
     throw new HttpError(409, 'Runner is offline.');

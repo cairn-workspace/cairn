@@ -3,7 +3,15 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const DEFAULT_EVAL_HISTORY = join(homedir(), '.local/state/cairn/self-use/daily.json');
-export const EVAL_SCENARIOS = ['code-task', 'digest', 'mail', 'wechat', 'computer'];
+/** The scenarios `eval/self-use/run.ts` runs; it imports this list, so the two cannot drift. */
+export const EVAL_SCENARIOS = Object.freeze([
+  'digest',
+  'mail',
+  'wechat',
+  'computer',
+  'code-task',
+  'coordinator-voice',
+]);
 const PER_SCENARIO = 7;
 
 /** The acceptance-eval history written by `eval/self-use/run.ts`; a missing file is an empty history. */

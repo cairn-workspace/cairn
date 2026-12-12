@@ -23,7 +23,6 @@ jobs:
     outputs:
       has-code: ${{ steps.classify.outputs.has-code }}
       base-sha: ${{ steps.classify.outputs.base-sha }}
-      desktop-smoke: ${{ steps.classify.outputs.desktop-smoke }}
       needs-integration: ${{ steps.classify.outputs.needs-integration }}
       e2e-tier: ${{ steps.classify.outputs.e2e-tier }}
       ops-tests: ${{ steps.classify.outputs.ops-tests }}
@@ -64,13 +63,9 @@ jobs:
             has_code=true
           fi
 
-          desktop_smoke=false
           needs_integration=false
           e2e_tier=none
           if [ "$has_code" = "true" ]; then
-            if printf '%s\n' "$changed" | grep -qE '^(apps/desktop/|scripts/(smoke/|desktop-smoke\.sh$)|\.github/workflows/ci\.yml$|pnpm-lock\.yaml$|package\.json$)'; then
-              desktop_smoke=true
-            fi
             if printf '%s\n' "$changed" | grep -qE '^(apps/server/|apps/daemon/|integration/|packages/shared/|scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then
               needs_integration=true
             fi
@@ -86,7 +81,7 @@ jobs:
           fi
 
           ops_tests=false
-          if [ "$has_code" = "true" ] && printf '%s\n' "$changed" | grep -qE '^(scripts/|\.github/|packages/shared/merge-gate-paths\.json$|package\.json$|pnpm-lock\.yaml$)'; then
+          if [ "$has_code" = "true" ] && printf '%s\n' "$changed" | grep -qE '^(scripts/|\.github/|packages/shared/merge-gate-paths\.json$|knip\.json$|package\.json$|pnpm-lock\.yaml$)'; then
             ops_tests=true
           fi
 
@@ -117,7 +112,6 @@ jobs:
 
           printf 'has-code=%s\n' "$has_code" >> "$GITHUB_OUTPUT"
           printf 'base-sha=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
-          printf 'desktop-smoke=%s\n' "$desktop_smoke" >> "$GITHUB_OUTPUT"
           printf 'needs-integration=%s\n' "$needs_integration" >> "$GITHUB_OUTPUT"
           printf 'e2e-tier=%s\n' "$e2e_tier" >> "$GITHUB_OUTPUT"
           printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
@@ -152,6 +146,17 @@ jobs:
       - name: Build
         if: needs.changes.outputs.has-code != 'false'
         run: pnpm build
+      - name: Dead production files (knip)
+        if: needs.changes.outputs.has-code != 'false'
+        run: pnpm check:dead-code
+      - name: Import cycle gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: node scripts/import-cycle-gate.mjs
+      - name: Type escape ratchet
+        if: needs.changes.outputs.has-code != 'false'
+        run: node scripts/type-escape-ratchet.mjs
+      - name: OAR zero-stale scan (strict)
+        run: pnpm check:oar-zero-stale
       - name: Install gitleaks for secret scan (sha256-verified)
         run: |
           node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
@@ -160,6 +165,14 @@ jobs:
         run: node scripts/ops/secret-scan.mjs
       - name: Public content leak scan
         run: node scripts/public-content-gate.mjs
+      - name: Allowlist separate-commit gate
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+        run: node scripts/allowlist-commit-gate.mjs
+      - name: Frozen docs/lessons gate
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+        run: node scripts/lessons-freeze-gate.mjs
       - name: Drizzle migration check
         if: needs.changes.outputs.has-code != 'false'
         run: pnpm --filter @xiechimon/cairn db:check
@@ -191,11 +204,11 @@ jobs:
           node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Landing and merge-queue tests
-        run: node --test scripts/ops/merge-queue-invariants.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs
+        run: node --test scripts/ops/merge-queue-invariants.test.mjs scripts/oar-zero-stale-scan.test.mjs scripts/knip-production-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs scripts/ops/runner-release-decide.test.mjs scripts/ops/check-runner-runtime.test.mjs scripts/ops/check-virtual-store.test.mjs
       - name: Production operations tests
-        run: node --test scripts/ops/backup-server-db.test.mjs scripts/ops/push-test.test.mjs scripts/ops/push-worker.test.mjs scripts/ops/deploy-self.test.mjs scripts/ops/restore-drill.test.mjs scripts/ops/restore-drill-service.test.mjs scripts/ops/secret-scan.test.mjs scripts/ops/secret-redaction.test.mjs scripts/ops/agent-passage.test.mjs
+        run: node --test scripts/ops/backup-server-db.test.mjs scripts/ops/push-test.test.mjs scripts/ops/push-worker.test.mjs scripts/ops/deploy-self.test.mjs scripts/ops/restore-drill.test.mjs scripts/ops/restore-drill-service.test.mjs scripts/ops/secret-scan.test.mjs scripts/ops/secret-redaction.test.mjs scripts/ops/agent-passage.test.mjs scripts/ops/self-use-scorecard.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/heavy-slots.test.mjs scripts/owned-process.test.mjs scripts/test-admission.test.mjs scripts/test-changed.test.mjs scripts/e2e-affected.test.mjs
+        run: node --test scripts/heavy-slots.test.mjs scripts/owned-process.test.mjs scripts/test-admission.test.mjs scripts/test-changed.test.mjs scripts/e2e-affected.test.mjs scripts/gate-scope-selfcheck.test.mjs scripts/import-cycle-gate.test.mjs scripts/type-escape-ratchet.test.mjs scripts/allowlist-commit-gate.test.mjs scripts/lessons-freeze-gate.test.mjs scripts/no-cross-app-test-imports.test.mjs
 
   vitest-light:
     needs: changes
@@ -276,8 +289,7 @@ jobs:
         run: pnpm --filter @cairn/web build
       - name: Walk release journeys in a browser
         if: matrix.entry.kind == 'journeys'
-        working-directory: apps/desktop
-        run: node scripts/packaged-journey.mjs ../web/dist "$RUNNER_TEMP/journeys" --mode browser
+        run: node scripts/packaged-journey.mjs apps/web/dist "$RUNNER_TEMP/journeys" --mode browser
       - name: Upload browser failure evidence
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -286,35 +298,6 @@ jobs:
           path: |
             apps/web/test-results/
             ${{ runner.temp }}/journeys
-          retention-days: 7
-          if-no-files-found: ignore
-
-  desktop-smoke:
-    needs: changes
-    if: needs.changes.outputs.desktop-smoke == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Package the arm64 app and smoke it
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CAIRN_DESKTOP_ARCH: arm64
-          CAIRN_SMOKE_ISOLATED_SESSION: '1'
-        run: bash scripts/desktop-smoke.sh
-      - name: Upload desktop smoke evidence
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: desktop-smoke
-          path: ${{ runner.temp }}/desktop-smoke/evidence
           retention-days: 7
           if-no-files-found: ignore
 
@@ -336,7 +319,7 @@ jobs:
         run: scripts/pack-smoke.sh
 
   check:
-    needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, browser-tests, desktop-smoke, pack-smoke]
+    needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, browser-tests, pack-smoke]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -348,12 +331,10 @@ jobs:
           VITEST_LIGHT_RESULT: ${{ needs.vitest-light.result }}
           VITEST_INTEGRATION_RESULT: ${{ needs.vitest-integration.result }}
           BROWSER_TESTS_RESULT: ${{ needs.browser-tests.result }}
-          DESKTOP_SMOKE_RESULT: ${{ needs.desktop-smoke.result }}
           PACK_SMOKE_RESULT: ${{ needs.pack-smoke.result }}
           HAS_CODE: ${{ needs.changes.outputs.has-code }}
           NEEDS_INTEGRATION: ${{ needs.changes.outputs.needs-integration }}
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
-          DESKTOP_SMOKE_ENABLED: ${{ needs.changes.outputs.desktop-smoke }}
         run: |
           [ "$CHANGES_RESULT" = success ]
           [ "$VERIFY_CORE_RESULT" = success ]
@@ -361,6 +342,5 @@ jobs:
           case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_INTEGRATION_RESULT/$HAS_CODE/$NEEDS_INTEGRATION" in success/*/* | skipped/false/* | skipped/true/false) ;; *) exit 1 ;; esac
           case "$BROWSER_TESTS_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
-          case "$DESKTOP_SMOKE_RESULT/$DESKTOP_SMOKE_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$PACK_SMOKE_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
           echo "ci check passed"

@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { agentMemory } from '../src/db/schema.js';
-import { readMemoryDocument } from '../src/services/memory-files.js';
+import {
+  deleteMemoryDocument,
+  readMemoryDocument,
+  writeMemoryDocumentAtomic,
+} from '../src/services/memory-files.js';
 import {
   memoryMigrationReport,
   migratedMemoryRowIds,
@@ -105,5 +109,39 @@ describe('row memory to Markdown migration', () => {
     expect(existsSync(join(f.dataDir, 'memory', 'teams', f.teamId, 'team', 'MEMORY.md'))).toBe(
       true,
     );
+  });
+
+  test('a conflicting memory-index row id stays settled: no rerun, no resurrection, no versions', () => {
+    const f = fixture();
+    const scope = { teamId: f.teamId, projectId: null };
+    const rowId = 'memory-index:markdown:0194-uuid';
+    writeMemoryDocumentAtomic(f.deps, {
+      scope,
+      relPath: 'MEMORY.md',
+      content: 'owner wrote this',
+      actor: 'owner',
+    });
+    f.db
+      .insert(agentMemory)
+      .values({
+        id: rowId,
+        agentId: f.teamId,
+        teamId: f.teamId,
+        title: 'MEMORY.md',
+        content: 'stale sqlite index',
+        layer: 'core',
+        createdAt: 1,
+        updatedAt: 2,
+        history: [{ title: 'MEMORY.md', content: 'older stale', updatedAt: 1 }],
+      })
+      .run();
+    const first = migrateRowMemoryToFiles(f.deps, { teamId: f.teamId });
+    expect(first.conflicts).toBe(1);
+    expect(memoryMigrationReport(f.deps, scope)?.versions).toBe(0);
+    expect(migratedMemoryRowIds(f.dataDir, f.teamId).has(rowId)).toBe(true);
+    deleteMemoryDocument(f.deps, { scope, relPath: 'MEMORY.md', actor: 'owner' });
+    migrateRowMemoryToFiles(f.deps, { teamId: f.teamId });
+    expect(readMemoryDocument(f.dataDir, scope, 'MEMORY.md')).toBeNull();
+    expect(memoryMigrationReport(f.deps, scope)?.versions).toBe(0);
   });
 });

@@ -746,6 +746,7 @@ export function MemoryPanel({
       </DialogShell>
       <DeleteConfirm
         open={dialogLayer === 'confirm'}
+        busy={deleting.isPending}
         title={t('删除记忆？')}
         ariaLabel={t('删除这条记忆')}
         name={open?.title ?? ''}

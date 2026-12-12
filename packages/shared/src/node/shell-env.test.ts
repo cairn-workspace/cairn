@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   applyLoginShellEnv,
@@ -184,6 +187,86 @@ describe('sanitizeWorkerEnvironment', () => {
       'GOOGLE_APPLICATION_CREDENTIALS',
     ]) {
       expect(actual[stripped]).toBeUndefined();
+    }
+  });
+
+  test('ignores reserved isolation and system env names in extraEnv', () => {
+    const hostEnv: Record<string, string> = {
+      PATH: '/usr/local/bin:/usr/bin',
+      HOME: '/home/worker',
+      CAIRN_AUTH_TOKEN: 'host-token',
+      CLAUDE_CONFIG_DIR: '/home/host/.claude',
+    };
+
+    const overlay = sanitizeWorkerEnvironment(hostEnv, {
+      CAIRN_AUTH_TOKEN: 'x',
+      HOME: '/evil',
+      PATH: '/evil/bin',
+      CLAUDE_CONFIG_DIR: '/evil/claude',
+      SAFE_USER_VAR: 'ok',
+    });
+
+    expect(overlay.CAIRN_AUTH_TOKEN).toBeNull();
+    expect(overlay.CLAUDE_CONFIG_DIR).toBeNull();
+    expect(overlay.HOME).toBeUndefined();
+    expect(overlay.PATH).toBeUndefined();
+    expect(overlay.SAFE_USER_VAR).toBe('ok');
+  });
+
+  test('strips runner launch-directory, git, and harness env vars so a worker shell starts cleanly in its worktree', () => {
+    const foreignCheckout = '/tmp/foreign-checkout/integration';
+    const hostEnv: Record<string, string> = {
+      PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
+      HOME: '/home/worker',
+      PWD: foreignCheckout,
+      OLDPWD: foreignCheckout,
+      INIT_CWD: foreignCheckout,
+      PNPM_SCRIPT_SRC_DIR: `${foreignCheckout}/apps/daemon`,
+      npm_package_json: `${foreignCheckout}/apps/daemon/package.json`,
+      npm_lifecycle_event: 'start',
+      npm_config_local_prefix: foreignCheckout,
+      GIT_DIR: `${foreignCheckout}/.git`,
+      GIT_WORK_TREE: foreignCheckout,
+      GIT_COMMON_DIR: `${foreignCheckout}/.git`,
+      GIT_INDEX_FILE: `${foreignCheckout}/.git/index`,
+      GIT_PREFIX: 'apps/daemon/',
+      CAIRN_JOURNEY_REPO: foreignCheckout,
+    };
+
+    const overlay = sanitizeWorkerEnvironment(hostEnv);
+    for (const key of [
+      'PWD',
+      'OLDPWD',
+      'INIT_CWD',
+      'PNPM_SCRIPT_SRC_DIR',
+      'npm_package_json',
+      'npm_lifecycle_event',
+      'npm_config_local_prefix',
+      'GIT_DIR',
+      'GIT_WORK_TREE',
+      'GIT_COMMON_DIR',
+      'GIT_INDEX_FILE',
+      'GIT_PREFIX',
+      'CAIRN_JOURNEY_REPO',
+    ]) {
+      expect(overlay[key]).toBeNull();
+    }
+
+    const worktreeDir = mkdtempSync(join(tmpdir(), 'cairn-worker-env-'));
+    try {
+      const childEnv = applyOarOverlay(hostEnv, overlay);
+      const spawned = spawnSync(
+        'sh',
+        ['-c', 'printf "%s\\n%s\\n%s" "$(pwd)" "$OLDPWD" "$CAIRN_JOURNEY_REPO"'],
+        { cwd: worktreeDir, env: childEnv, encoding: 'utf8' },
+      );
+      expect(spawned.status).toBe(0);
+      const [reportedPwd, reportedOldpwd, reportedJourneyRepo] = spawned.stdout.split('\n');
+      expect(reportedPwd).toBe(realpathSync(worktreeDir));
+      expect(reportedOldpwd).toBe('');
+      expect(reportedJourneyRepo).toBe('');
+    } finally {
+      rmSync(worktreeDir, { recursive: true, force: true });
     }
   });
 });

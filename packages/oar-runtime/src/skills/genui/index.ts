@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { HostResourceDefinition } from '../../mcp.js';
+import { SKILL_CREATOR_SKILL_MD } from '../skill-creator/index.js';
 import { GENUI_REF_CONTROLS_MD } from './ref-controls.js';
 import { GENUI_REF_EXPRESSIONS_MD } from './ref-expressions.js';
 import { GENUI_REF_LAYOUT_TEXT_MD } from './ref-layout-text.js';
@@ -9,7 +10,7 @@ import { GENUI_SKILL_MD } from './skill-md.js';
 export const CAIRN_MCP_SERVER_NAME = 'cairn';
 
 export const CAIRN_BUILTIN_SKILL_INSTRUCTIONS =
-  'Skills are available as MCP resources on this cairn MCP server: read skill://genui/SKILL.md when a reply benefits from interactive parameter calculators, multi-option wireframes or architecture schematics (Mock), inline status chips, or configurable prompt dispatchers (cairn.sendPrompt), and read skill://genui/references/*.md only for the component families you use.';
+  'Skills are available as MCP resources on this cairn MCP server: read skill://genui/SKILL.md when a reply benefits from interactive parameter calculators, multi-option wireframes or architecture schematics (Mock), inline status chips, or configurable prompt dispatchers (cairn.sendPrompt), and read skill://genui/references/*.md only for the component families you use. Team skills added by the owner are also available as MCP resources via resources/list and resources/read (for example skill://<id>/SKILL.md). Read skill://skill-creator/SKILL.md only when the owner explicitly asks to create a reusable skill.';
 
 export interface BuiltinSkillDefinition {
   readonly name: string;
@@ -56,6 +57,16 @@ export const BUILTIN_MCP_SKILLS: Readonly<Record<string, BuiltinSkillDefinition>
       'references/expressions.md': GENUI_REF_EXPRESSIONS_MD,
       'references/layout-text.md': GENUI_REF_LAYOUT_TEXT_MD,
       'references/svg.md': GENUI_REF_SVG_MD,
+    },
+  },
+  'skill-creator': {
+    name: 'skill-creator',
+    description:
+      'Create a reusable local skill when the owner explicitly asks for one (owner-requested trusted turn only).',
+    entryPath: 'SKILL.md',
+    referencePaths: [],
+    docs: {
+      'SKILL.md': SKILL_CREATOR_SKILL_MD,
     },
   },
 };

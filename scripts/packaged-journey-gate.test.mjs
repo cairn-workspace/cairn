@@ -6,7 +6,7 @@ import { evaluate } from './packaged-journey-gate.mjs';
 const REGISTRY = '.agents/skills/verify-cairn/packaged-journeys.json';
 const BASELINE = '.agents/skills/verify-cairn/packaged-journey-baseline.json';
 const FEATURE_MAP = '.agents/skills/verify-cairn/feature-map.json';
-const WALK = 'apps/desktop/scripts/journeys/probe.mjs';
+const WALK = 'scripts/journeys/probe.mjs';
 const RUNNER = 'node scripts/packaged-journey.mjs';
 
 const FEATURES = [
@@ -41,7 +41,6 @@ function run({
   baseline,
   previousBaseline = null,
   features = FEATURES,
-  desktopMac = RUNNER,
   ci = RUNNER,
   strayWalks = [],
   modes = ['local-server', 'remote-server', 'browser'],
@@ -53,8 +52,6 @@ function run({
     [BASELINE]: JSON.stringify({ features: baseline }),
     [WALK]: walk ?? null,
     '.github/workflows/ci.yml': ci,
-    '.github/workflows/desktop-mac.yml': desktopMac,
-    '.github/workflows/desktop-release.yml': RUNNER,
   };
   const walkFiles = [...(walk === undefined ? [] : ['probe.mjs']), ...strayWalks];
   return evaluate({
@@ -66,7 +63,7 @@ function run({
 
 test('the checked-in registry and baseline pass', () => {
   const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
-  const walkFiles = readdirSync('apps/desktop/scripts/journeys');
+  const walkFiles = readdirSync('scripts/journeys');
   assert.deepEqual(evaluate({ read, walkFiles }).errors, []);
 });
 
@@ -128,10 +125,10 @@ test('walking the built app after the live smoke launched it is red', () => {
   const built = `${RUNNER} release/mac-arm64/Cairn.app`;
   const baseline = ['providers', 'step-claim'];
   assert.match(
-    run({ baseline, desktopMac: `run: pnpm smoke\n${built}` }),
-    /desktop-mac\.yml walks the built app after pnpm smoke/,
+    run({ baseline, ci: `run: pnpm smoke\n${built}` }),
+    /ci\.yml walks the built app after pnpm smoke/,
   );
-  assert.equal(run({ baseline, desktopMac: `${built}\nrun: pnpm smoke` }), '');
+  assert.equal(run({ baseline, ci: `${built}\nrun: pnpm smoke` }), '');
 });
 
 test('a walk that takes a step in one mode only is refused, because ci walks browser mode', () => {

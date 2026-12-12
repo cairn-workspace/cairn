@@ -61,7 +61,7 @@ test('a Runner command on the server package names the Runner install instead of
   const home = homeWithToken('b'.repeat(64));
   const result = await runServerBin(['start', '--server', 'http://127.0.0.1:8787'], home);
   expect(result.code).toBe(1);
-  expect(result.stderr).toContain('scripts/install-runner.sh');
+  expect(result.stderr).toContain('<server-url>/install-runner.sh');
   expect(result.stdout).not.toContain('cairn-server online');
   expect(existsSync(join(home, 'server', 'server.db'))).toBe(false);
 });

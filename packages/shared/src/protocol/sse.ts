@@ -8,7 +8,6 @@ import { notificationRecordSchema } from '../records/notification.js';
 import { accountSwitchReasonSchema, accountSwitchStateSchema } from '../records/runner-accounts.js';
 import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
 import { todoRecordSchema } from '../records/todo.js';
-import { COMPUTER_STATES } from './computer.js';
 
 export const SSE_CHANNELS = [
   {
@@ -46,6 +45,10 @@ export const machinePresenceEventSchema = z.object({
   online: z.boolean(),
 });
 
+export const machineEnrollmentsEventSchema = z.object({
+  type: z.literal('machine_enrollments'),
+});
+
 export const todoDocEventSchema = z.object({
   type: z.literal('todo'),
   v: z.number().int(),
@@ -73,8 +76,6 @@ export const notificationEventSchema = z.object({
 
 export const computerStateEventSchema = z.object({
   type: z.literal('computer.state'),
-  computerId: recordId,
-  state: z.enum(COMPUTER_STATES),
 });
 export type ComputerStateEvent = z.infer<typeof computerStateEventSchema>;
 
@@ -205,6 +206,7 @@ export type AccountSwitchEvent = z.infer<typeof accountSwitchEventSchema>;
 export const teamStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
   machinePresenceEventSchema,
+  machineEnrollmentsEventSchema,
   todoDocEventSchema,
   buildDocEventSchema,
   notificationEventSchema,

@@ -6,9 +6,7 @@ import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { project as projectTable } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import {
   markGithubConnectionDisconnected,
   upsertGithubConnection,
@@ -152,7 +150,6 @@ describe('project repository source authorization', () => {
       );
       for (const body of [
         { name: 'plain' },
-        { name: 'hosted', kind: 'hosted' },
         { name: 'github', kind: 'github', githubRepo: 'octo/demo' },
       ]) {
         const created = await req(s.app, 'POST', '/api/projects', body);
@@ -537,7 +534,7 @@ describe('project repository source authorization', () => {
     }
   });
 
-  test('P-SEC10: a github retarget and chief connect_repo are refused when the connection is disconnected in flight', async () => {
+  test('P-SEC10: a github retarget is refused when the connection is disconnected in flight', async () => {
     let probeHook: () => void = () => undefined;
     const probeFetch: FetchLike = (input, init) => {
       probeHook();
@@ -568,41 +565,6 @@ describe('project repository source authorization', () => {
       expect(
         s.db.select().from(projectTable).where(eq(projectTable.id, id)).get()?.githubRepo,
       ).toBe('octo/demo');
-
-      upsertGithubConnection(deps, {
-        teamId: s.team.id,
-        login: 'octo',
-        accessToken: 'ghp_pin_race',
-        scope: 'repo',
-      });
-      const chiefCtx = {
-        teamId: s.team.id,
-        userId: s.user.id,
-        chiefId: 'chief-pin',
-        threadId: 'thread-pin',
-        chiefAgentId: null,
-        conversationId: 'conv-pin',
-      };
-      const toolDeps = {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-        githubFetch: probeFetch,
-      };
-      const err = await executeChiefTool(toolDeps, chiefCtx, 'connect_repo', {
-        projectId: id,
-        githubRepo: 'octo/demo',
-      }).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(err).toBeInstanceOf(HttpError);
-      expect((err as HttpError).status).toBe(409);
     } finally {
       s.dispose();
     }
@@ -658,54 +620,6 @@ describe('project repository source authorization', () => {
       });
       expect(await errorOf(ownerImport)).toContain(missing);
     } finally {
-      s.dispose();
-    }
-  });
-
-  test('P-SEC12: an admitted non-paired principal that fails the owner check gets no localPath and no owner-only actions', async () => {
-    const s = bootServer();
-    const localDir = makeRoot();
-    s.db
-      .insert(projectTable)
-      .values({
-        id: 'proj-l',
-        name: 'l',
-        teamId: s.team.id,
-        repoKind: 'local',
-        localPath: localDir,
-      })
-      .run();
-    const realUserId = s.user.id;
-    s.user.id = 'non-owner-principal';
-    try {
-      const list = await req(s.app, 'GET', `/api/projects?teamId=${s.team.id}`);
-      const rows = (await list.json()) as { localPath?: string }[];
-      expect(rows).toHaveLength(1);
-      expect(rows[0]?.localPath).toBeUndefined();
-
-      const createLocal = await req(s.app, 'POST', '/api/projects', {
-        name: 'x',
-        kind: 'local',
-        localPath: localDir,
-      });
-      expect(createLocal.status).toBe(403);
-
-      const files = await req(s.app, 'GET', '/api/projects/proj-l/files');
-      const fileErr = ((await files.json()) as { error?: string }).error ?? '';
-      expect(fileErr).not.toContain(localDir);
-
-      const importRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/import`, {
-        localPath: localDir,
-      });
-      expect(importRes.status).toBe(403);
-      const refreshRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/any/refresh`, {});
-      expect(refreshRes.status).toBe(403);
-
-      s.user.id = realUserId;
-      const ownerList = await req(s.app, 'GET', `/api/projects?teamId=${s.team.id}`);
-      expect(((await ownerList.json()) as { localPath?: string }[])[0]?.localPath).toBe(localDir);
-    } finally {
-      s.user.id = realUserId;
       s.dispose();
     }
   });

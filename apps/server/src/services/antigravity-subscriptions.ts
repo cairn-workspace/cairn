@@ -38,7 +38,12 @@ import {
   verifyAntigravitySubscription,
 } from './antigravity-subscription-verification.js';
 import { dispatchAntigravityUsageProbe } from './antigravity-usage-probes.js';
-import { CliSubscriptionService, expiresPatch } from './cli-subscriptions.js';
+import {
+  buildTokenPatchChanges,
+  CliSubscriptionService,
+  fetchTokenUpstreamModels,
+  verifyTokenCredentials,
+} from './cli-subscriptions.js';
 import { requestAntigravityVerify } from './machine-antigravity-verify.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { timedCheck } from './subscription-check.js';
@@ -48,8 +53,6 @@ import {
   dedupeSubscriptionModels,
   hasFreshQuotaObservation,
   isActiveQuotaWindow,
-  type QuotaProbeEntry,
-  runCachedQuotaProbe,
 } from './subscription-helpers.js';
 import { modelTurnFailure, runSubscriptionModelTurn } from './subscription-model-turn.js';
 
@@ -91,7 +94,6 @@ const runnerColumns = {
 const verificationWindows = new WeakMap<Db, Map<string, number>>();
 const activeVerifications = new WeakMap<Db, Set<string>>();
 const upstreamModelsWindows = new WeakMap<Db, Map<string, number>>();
-const quotaProbes = new WeakMap<Db, Map<string, QuotaProbeEntry>>();
 export const ANTIGRAVITY_QUOTA_REFRESH_MS = 60_000;
 export const ANTIGRAVITY_QUOTA_FRESH_MS = 5 * 60_000;
 const OAUTH_CIPHER_PREFIX = ANTIGRAVITY_OAUTH_CIPHER_PREFIX;
@@ -353,25 +355,15 @@ async function verifyRowCredentials(
   signal?: AbortSignal,
 ): Promise<VerifiedCredentials> {
   if (!isHostModeRow(row) && row.tokenCipher !== null) {
-    const cipher = row.tokenCipher;
-    return Promise.resolve()
-      .then(async (): Promise<VerifiedCredentials> => {
-        const result = await verifyAntigravitySubscription(deps.box.open(cipher));
-        return {
-          ...result,
-          command: 'Antigravity account API',
-          via: 'api',
-          ...(result.ok ? { seededModels: defaultSeedModels() } : {}),
-        };
-      })
-      .catch(
-        (): VerifiedCredentials => ({
-          ok: false,
-          reason: 'failed',
-          command: 'Antigravity account API',
-          via: 'api',
-        }),
-      );
+    const result = await verifyTokenCredentials(deps.box, row.tokenCipher, (token) =>
+      verifyAntigravitySubscription(token),
+    );
+    return {
+      ...result,
+      command: 'Antigravity account API',
+      via: 'api',
+      ...(result.ok ? { seededModels: defaultSeedModels() } : {}),
+    };
   }
   const authed = authenticatedRunners(deps.db, row.teamId);
   const { runner: boundOrSole } = resolveBoundRunner(deps.db, row);
@@ -439,27 +431,26 @@ export function patchAntigravitySubscription(
       ? nextHostAccountName(tx, { ...row, runnerId }, true)
       : undefined;
     const changes = {
-      ...(patch.label !== undefined ? { label: patch.label } : {}),
-      ...(models !== undefined ? { models } : {}),
-      ...(patch.token !== undefined
-        ? { tokenCipher: deps.box.seal(patch.token), accountName: null, lastCheck: null }
-        : {}),
+      ...buildTokenPatchChanges({
+        box: deps.box,
+        label: patch.label,
+        models,
+        token: patch.token,
+        expiresAt: patch.expiresAt,
+        defaultExpiresOnTokenChange: null,
+      }),
       ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
       ...(newlyBound ? { quotaWindows: null } : {}),
-      ...expiresPatch(patch.expiresAt, patch.token !== undefined, null),
     };
     if (Object.keys(changes).length > 0) {
-      tx.update(antigravitySubscription)
-        .set(changes)
-        .where(and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, id)))
-        .run();
+      subscriptions.updateRow(tx, teamId, id, changes);
     }
     return toRecord({ ...row, ...changes, runnerId });
   });
   if (patch.token !== undefined || (row.runnerId === null && updated.runnerId != null)) {
     verificationWindows.get(deps.db)?.delete(id);
     upstreamModelsWindows.get(deps.db)?.delete(id);
-    quotaProbes.get(deps.db)?.delete(id);
+    subscriptions.clearQuotaProbeCache(deps.db, id);
   }
   return updated;
 }
@@ -484,16 +475,11 @@ export async function enableAntigravitySubscription(
           ? dedupeSubscriptionModels(verified.seededModels, true)
           : undefined;
       const nextAccountName = nextHostAccountName(tx, fresh, true);
-      tx.update(antigravitySubscription)
-        .set({
-          enabledAt,
-          ...(seeded !== undefined ? { models: seeded } : {}),
-          ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
-        })
-        .where(
-          and(eq(antigravitySubscription.teamId, innerTeamId), eq(antigravitySubscription.id, id)),
-        )
-        .run();
+      subscriptions.updateRow(tx, innerTeamId, id, {
+        enabledAt,
+        ...(seeded !== undefined ? { models: seeded } : {}),
+        ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
+      });
       return {
         ...(seeded !== undefined ? { models: seeded } : {}),
         ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
@@ -735,16 +721,11 @@ export async function verifyAntigravitySubscriptionConnection(
             ? dedupeSubscriptionModels(seededModels, true)
             : undefined;
         const nextAccountName = nextHostAccountName(tx, fresh, rest.ok);
-        tx.update(antigravitySubscription)
-          .set({
-            lastCheck: check,
-            ...(modelsToSeed !== undefined ? { models: modelsToSeed } : {}),
-            ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
-          })
-          .where(
-            and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, row.id)),
-          )
-          .run();
+        subscriptions.updateRow(tx, teamId, row.id, {
+          lastCheck: check,
+          ...(modelsToSeed !== undefined ? { models: modelsToSeed } : {}),
+          ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
+        });
       });
     }
     return result;
@@ -754,9 +735,7 @@ export async function verifyAntigravitySubscriptionConnection(
 }
 
 export async function antigravitySubscriptionUpstreamModels(
-  deps: Deps & {
-    ownerInitiated?: boolean;
-  },
+  deps: Deps,
   teamId: string,
   id: string,
   signal?: AbortSignal,
@@ -771,7 +750,6 @@ export async function antigravitySubscriptionUpstreamModels(
     httpStatus,
     models: defaultSeedModels(),
   });
-  if (deps.ownerInitiated === false) return fallback('auth');
   if (row.expiresAt !== null && row.expiresAt <= nowMs()) return fallback('auth');
   claimRateWindow(upstreamModelsWindows, deps.db, row.id, 'model list attempts');
   if (isHostModeRow(row) || row.tokenCipher === null) {
@@ -794,18 +772,16 @@ export async function antigravitySubscriptionUpstreamModels(
           : 'not-found',
     );
   }
-  let token: string;
-  try {
-    token = deps.box.open(row.tokenCipher);
-  } catch {
-    return fallback('auth');
-  }
-  const listed = await fetchAntigravityApiKeyModels(token, {
-    ...(signal !== undefined ? { signal } : {}),
-    ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
-  });
-  if (!listed.ok) return fallback(listed.failure, listed.httpStatus);
-  return listed.models.length > 0 ? { status: 'ok', models: listed.models } : fallback('no-model');
+  return fetchTokenUpstreamModels(
+    deps.box,
+    row.tokenCipher,
+    (token) =>
+      fetchAntigravityApiKeyModels(token, {
+        ...(signal !== undefined ? { signal } : {}),
+        ...(deps.fetchImpl !== undefined ? { fetchImpl: deps.fetchImpl } : {}),
+      }),
+    fallback,
+  );
 }
 
 function observedQuotaFresh(row: Row, now: number): boolean {
@@ -833,8 +809,9 @@ export async function testAntigravitySubscriptionModel(
   model: string,
   signal?: AbortSignal,
 ): Promise<ProviderTestResult> {
-  const row = subscriptions.requireRow(deps.db, teamId, id);
-  if (row.expiresAt !== null && row.expiresAt <= nowMs()) return modelTurnFailure('auth');
+  const prepared = subscriptions.prepareModelTest(deps.db, teamId, id);
+  if (!prepared.ok) return prepared.result;
+  const row = prepared.row;
   const isHost = isHostModeRow(row);
   const host = isHost ? runnerLogin(deps.db, row) : null;
   const models =
@@ -862,32 +839,26 @@ export async function testAntigravitySubscriptionModel(
       isHost || cipher === null
         ? { mode: 'antigravity-host', model }
         : { mode: 'antigravity-key', model, token: deps.box.open(cipher) },
-    (machineId) => {
-      const fresh = subscriptions.row(deps.db, teamId, id);
-      if (
-        !fresh ||
-        fresh.tokenCipher !== cipher ||
-        fresh.runnerId !== row.runnerId ||
-        (fresh.expiresAt !== null && fresh.expiresAt <= nowMs())
-      )
-        return false;
-      if (
-        isKey &&
-        (grants.get(machineId) == null ||
-          deps.apiKeyProbeRunnerGrant(machineId) !== grants.get(machineId))
-      )
-        return false;
-      const runner = subscriptionRunner(deps.db, teamId, machineId);
-      if (
-        runner?.online !== true ||
-        runner.capabilities?.modelTurnProbe !== true ||
-        runner.capabilities.antigravity?.installed !== true
-      )
-        return false;
-      if (!isHost) return true;
-      const login = runnerLogin(deps.db, fresh);
-      return login.status === 'ok' && login.runners.some((entry) => entry.id === machineId);
-    },
+    (machineId) =>
+      subscriptions.isFreshModelTestRow(deps.db, teamId, id, cipher, (fresh) => {
+        if (fresh.runnerId !== row.runnerId) return false;
+        if (
+          isKey &&
+          (grants.get(machineId) == null ||
+            deps.apiKeyProbeRunnerGrant(machineId) !== grants.get(machineId))
+        )
+          return false;
+        const runner = subscriptionRunner(deps.db, teamId, machineId);
+        if (
+          runner?.online !== true ||
+          runner.capabilities?.modelTurnProbe !== true ||
+          runner.capabilities.antigravity?.installed !== true
+        )
+          return false;
+        if (!isHost) return true;
+        const login = runnerLogin(deps.db, fresh);
+        return login.status === 'ok' && login.runners.some((entry) => entry.id === machineId);
+      }),
     signal,
   );
 }
@@ -949,12 +920,7 @@ async function probeAndStoreAntigravityQuota(
     ) {
       return;
     }
-    tx.update(antigravitySubscription)
-      .set({ quotaWindows: probed.windows })
-      .where(
-        and(eq(antigravitySubscription.teamId, row.teamId), eq(antigravitySubscription.id, row.id)),
-      )
-      .run();
+    subscriptions.updateRow(tx, row.teamId, row.id, { quotaWindows: probed.windows });
   });
 }
 
@@ -963,24 +929,14 @@ export async function refreshAntigravityQuota(
   teamId: string,
   options: { force?: boolean; signal?: AbortSignal } = {},
 ): Promise<AntigravitySubscriptionListEntry[]> {
-  const row = subscriptions.activeRow(deps.db, teamId);
-  const now = nowMs();
-  if (
-    row !== undefined &&
-    isQuotaEligibleRow(row, now) &&
-    (options.force === true || !observedQuotaFresh(row, now))
-  ) {
-    await runCachedQuotaProbe(
-      quotaProbes,
-      deps.db,
-      row.id,
-      now,
-      ANTIGRAVITY_QUOTA_REFRESH_MS,
-      options.force === true,
-      () => probeAndStoreAntigravityQuota(deps, row, options.signal),
-    );
-  }
-  return listAntigravitySubscriptions(deps, teamId);
+  return subscriptions.refreshQuota(deps.db, teamId, {
+    ...(options.force !== undefined ? { force: options.force } : {}),
+    refreshMs: ANTIGRAVITY_QUOTA_REFRESH_MS,
+    isEligible: isQuotaEligibleRow,
+    isFresh: observedQuotaFresh,
+    probe: (row) => probeAndStoreAntigravityQuota(deps, row, options.signal),
+    list: () => listAntigravitySubscriptions(deps, teamId),
+  });
 }
 
 export function openAntigravitySubscription(
@@ -989,16 +945,20 @@ export function openAntigravitySubscription(
   provider: string | null | undefined,
   boundSubscriptionId: string | null | undefined,
 ): string | undefined {
-  if (provider !== 'antigravity') return undefined;
-  if (!boundSubscriptionId)
-    throw new HttpError(409, 'The step has no bound Antigravity connection.');
-  const row = subscriptions.row(deps.db, teamId, boundSubscriptionId);
-  if (row === undefined) throw new HttpError(409, 'The bound Antigravity connection is missing.');
-  if (row.expiresAt !== null && row.expiresAt <= nowMs()) {
-    throw new HttpError(409, 'The bound Antigravity connection has expired.');
-  }
-  if (isHostModeRow(row) || row.tokenCipher === null) return undefined;
-  return deps.box.open(row.tokenCipher);
+  return subscriptions.openBoundToken(
+    deps.db,
+    deps.box,
+    teamId,
+    provider,
+    'antigravity',
+    boundSubscriptionId,
+    {
+      missingBoundMessage: 'The step has no bound Antigravity connection.',
+      missingRowMessage: 'The bound Antigravity connection is missing.',
+      expiredMessage: 'The bound Antigravity connection has expired.',
+      skipRow: isHostModeRow,
+    },
+  );
 }
 
 export function enabledAntigravitySubscriptionId(

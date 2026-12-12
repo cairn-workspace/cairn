@@ -1,0 +1,609 @@
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, test } from 'vitest';
+import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
+import { openMemoryDb } from '../src/db/client.js';
+import {
+  coordinatorInput as coordinatorInputTable,
+  machine as machineTable,
+  project as projectTable,
+  session as sessionTable,
+  todo as todoTable,
+} from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { listReclaimableMachineWorkspaces } from '../src/services/machine-workspaces.js';
+import { bootServer, type TestServer } from './helpers.js';
+
+const OWNER_TOKEN = 'owner-token-oar-followup-resume';
+const unsubscribers: Array<() => void> = [];
+afterEach(() => {
+  for (const unsub of unsubscribers.splice(0)) unsub();
+});
+
+function ownerHeaders() {
+  return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
+}
+
+function machineHeaders(token: string) {
+  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+}
+
+function registerMachine(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  const existing = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
+  if (!existing) {
+    s.db
+      .insert(machineTable)
+      .values(
+        readyMachine({
+          id: machineId,
+          teamId: s.team.id,
+          name: machineId,
+          online: true,
+          tokenHash: sha256Hex(token),
+          lastSeenAt: Date.now(),
+          retiredAt: null,
+        }),
+      )
+      .run();
+  } else {
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(token), online: true, lastSeenAt: Date.now() })
+      .where(eq(machineTable.id, machineId))
+      .run();
+  }
+  return token;
+}
+
+function connectMachine(s: TestServer, machineId: string) {
+  const events: Array<Record<string, unknown>> = [];
+  const unsub = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
+    events.push(ev as unknown as Record<string, unknown>);
+  });
+  unsubscribers.push(unsub);
+  return {
+    events,
+    disconnect: () => {
+      unsub();
+    },
+  };
+}
+
+async function createWorkerSession(s: TestServer, machineId: string, token: string) {
+  const res = await s.app.request('/api/machine/oar/sessions', {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      runtimeSessionId: `native-${machineId}`,
+    }),
+  });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { session: { id: string } };
+  return body.session.id;
+}
+
+async function setStatus(
+  s: TestServer,
+  sessionId: string,
+  token: string,
+  status: string,
+  runEpoch: number,
+) {
+  const res = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({ sessionId, runEpoch, status }),
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as { session: { status: string; runEpoch: number } };
+}
+
+async function appendRecords(
+  s: TestServer,
+  sessionId: string,
+  token: string,
+  runEpoch: number,
+  records: Array<{ oarSeq: number; at: number; kind: string; payload: unknown }>,
+) {
+  const res = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({ sessionId, runEpoch, records }),
+  });
+  expect(res.status).toBe(200);
+}
+
+async function postFollowup(
+  s: TestServer,
+  sessionId: string,
+  text: string,
+  clientMessageId?: string,
+) {
+  const res = await s.app.request(`/api/oar/sessions/${sessionId}/input`, {
+    method: 'POST',
+    headers: ownerHeaders(),
+    body: JSON.stringify({ text, ...(clientMessageId ? { clientMessageId } : {}) }),
+  });
+  const body = (await res.json()) as { ok?: boolean; queued?: boolean; error?: string };
+  return { status: res.status, body };
+}
+
+async function postPresence(
+  s: TestServer,
+  token: string,
+  held: Array<{ sessionId: string; runEpoch: number; phase: string }> = [],
+) {
+  const res = await s.app.request('/api/machine/presence', {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({
+      bootId: 'boot-1',
+      held,
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+      },
+    }),
+  });
+  expect(res.status).toBe(200);
+}
+
+let todoSeq = 1;
+function seedProjectTodo(s: TestServer, sessionId: string, machineId: string, idSuffix = '1') {
+  const now = Date.now();
+  const projectId = `p-${idSuffix}`;
+  const todoId = `t-${idSuffix}`;
+  s.db
+    .insert(projectTable)
+    .values({ id: projectId, name: projectId, teamId: s.team.id, archivedAt: null })
+    .run();
+  s.db
+    .insert(todoTable)
+    .values({
+      id: todoId,
+      seqNum: todoSeq++,
+      teamId: s.team.id,
+      projectId,
+      title: `Task ${todoId}`,
+      phase: 'done',
+      phaseAt: now,
+      v: 1,
+      latestBuildId: sessionId,
+      archivedAt: null,
+    })
+    .run();
+  s.db
+    .update(sessionTable)
+    .set({ machineId, teamId: s.team.id })
+    .where(eq(sessionTable.id, sessionId))
+    .run();
+  oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, {
+    projectId,
+    workspace: {
+      repoKind: 'local',
+      projectId,
+      localPath: `/tmp/ws-${sessionId}`,
+    },
+  });
+  return { projectId, todoId };
+}
+
+describe('oar follow-up resume lifecycle', () => {
+  test.each([
+    'completed',
+    'failed',
+    'disposed',
+    'parked_offline',
+    'rate_limited',
+    'aborted',
+    'interrupted',
+  ] as const)(
+    'resumes settled state %s on the task own runner & workspace and wakes Coordinator with follow-up result',
+    async (settledStatus) => {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      const machineId = 'runner-own';
+      const otherId = 'runner-other';
+      const token = registerMachine(s, machineId);
+      registerMachine(s, otherId);
+      const { events } = connectMachine(s, machineId);
+      const { events: otherEvents } = connectMachine(s, otherId);
+
+      const sessionId = await createWorkerSession(s, machineId, token);
+      const { todoId } = seedProjectTodo(s, sessionId, machineId, settledStatus);
+      s.db
+        .update(sessionTable)
+        .set({ status: settledStatus as never, runEpoch: 1, closedAt: Date.now() })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+
+      const wakesBefore = s.db.select().from(coordinatorInputTable).all().length;
+      const res = await postFollowup(
+        s,
+        sessionId,
+        `follow-up from ${settledStatus}`,
+        `cm-${settledStatus}`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.ok).toBe(true);
+
+      expect(otherEvents).toHaveLength(0);
+      const startEvents = events.filter((e) => e.type === 'oar.worker');
+      expect(startEvents).toHaveLength(1);
+      expect(startEvents[0]).toMatchObject({
+        type: 'oar.worker',
+        sessionId,
+        runEpoch: 2,
+        prompt: `follow-up from ${settledStatus}`,
+        workspace: { localPath: `/tmp/ws-${sessionId}` },
+      });
+
+      const reopenedTodo = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
+      expect(reopenedTodo?.phase).toBe('building');
+
+      await setStatus(s, sessionId, token, 'active', 2);
+      await appendRecords(s, sessionId, token, 2, [
+        {
+          oarSeq: 0,
+          at: Date.now(),
+          kind: 'assistant',
+          payload: { text: `RESULT-FROM-${settledStatus}` },
+        },
+      ]);
+      await setStatus(s, sessionId, token, 'completed', 2);
+
+      const doneTodo = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
+      expect(doneTodo?.phase).toBe('done');
+
+      const wakesAfter = s.db.select().from(coordinatorInputTable).all();
+      expect(wakesAfter.length).toBeGreaterThan(wakesBefore);
+      expect(wakesAfter.some((w) => w.content.includes(`RESULT-FROM-${settledStatus}`))).toBe(true);
+
+      const userRecords = oarStreamStoreOf(s.ctx)
+        .readAll(sessionId)
+        .filter(
+          (r) =>
+            r.kind === 'user' &&
+            (r.payload as { clientMessageId?: string })?.clientMessageId === `cm-${settledStatus}`,
+        );
+      expect(userRecords).toHaveLength(1);
+    },
+  );
+
+  test.each(['opening', 'active', 'warm_idle', 'waiting_question', 'waiting_approval'] as const)(
+    'relays in-place without epoch bump when session is live in %s',
+    async (liveStatus) => {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      const machineId = 'm-live';
+      const token = registerMachine(s, machineId);
+      const { events } = connectMachine(s, machineId);
+      const sessionId = await createWorkerSession(s, machineId, token);
+      seedProjectTodo(s, sessionId, machineId, liveStatus);
+      s.db
+        .update(sessionTable)
+        .set({ status: liveStatus, runEpoch: 1 })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+
+      const res = await postFollowup(s, sessionId, `steer ${liveStatus}`, `cm-${liveStatus}`);
+      expect(res.status).toBe(200);
+      expect(res.body.ok).toBe(true);
+      expect(
+        events.some(
+          (e) =>
+            e.type === 'oar.worker.input' &&
+            e.runEpoch === 1 &&
+            e.text === `steer ${liveStatus}` &&
+            e.clientMessageId === `cm-${liveStatus}`,
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test('boundary race: follow-up relayed into warm_idle right as runner disposes recovers into runEpoch + 1', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-race';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    const { todoId } = seedProjectTodo(s, sessionId, machineId, 'race');
+    await setStatus(s, sessionId, token, 'active', 1);
+    await setStatus(s, sessionId, token, 'completed', 1);
+    await setStatus(s, sessionId, token, 'warm_idle', 1);
+
+    const res = await postFollowup(s, sessionId, 'raced message', 'cm-race');
+    expect(res.status).toBe(200);
+    expect(events.some((e) => e.type === 'oar.worker.input' && e.runEpoch === 1)).toBe(true);
+
+    await setStatus(s, sessionId, token, 'disposed', 1);
+
+    const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(row?.runEpoch).toBe(2);
+    expect(row?.status).toBe('opening');
+    expect(
+      events.some(
+        (e) => e.type === 'oar.worker' && e.runEpoch === 2 && e.prompt === 'raced message',
+      ),
+    ).toBe(true);
+    const reopened = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
+    expect(reopened?.phase).toBe('building');
+  });
+
+  test('stopping queues follow-up without sequence conflict and drains into runEpoch + 1 when stopping settles', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = 'm-stop';
+    const token = registerMachine(s, machineId);
+    const { events } = connectMachine(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    const { todoId } = seedProjectTodo(s, sessionId, machineId, 'stop');
+    await setStatus(s, sessionId, token, 'active', 1);
+    s.db
+      .update(sessionTable)
+      .set({ status: 'stopping' })
+      .where(eq(sessionTable.id, sessionId))
+      .run();
+
+    const res = await postFollowup(s, sessionId, 'after stop', 'cm-stop');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, queued: true });
+
+    await appendRecords(s, sessionId, token, 1, [
+      { oarSeq: 0, at: Date.now(), kind: 'assistant', payload: { text: 'partial before stop' } },
+    ]);
+    await setStatus(s, sessionId, token, 'completed', 1);
+
+    const row = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
+    expect(row?.runEpoch).toBe(2);
+    expect(row?.status).toBe('opening');
+    expect(
+      events.some((e) => e.type === 'oar.worker' && e.runEpoch === 2 && e.prompt === 'after stop'),
+    ).toBe(true);
+    const todoRow = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
+    expect(todoRow?.phase).toBe('building');
+  });
+
+  test('offline runner + server restart + duplicate retry: emits waiting notice, survives restart, drains FIFO exactly once', async () => {
+    const sharedDb = openMemoryDb();
+    const s1 = bootServer({ db: sharedDb, authToken: OWNER_TOKEN });
+    const machineId = 'm-offline';
+    const token = registerMachine(s1, machineId);
+    const conn1 = connectMachine(s1, machineId);
+    const sessionId = await createWorkerSession(s1, machineId, token);
+    seedProjectTodo(s1, sessionId, machineId, 'off');
+    await setStatus(s1, sessionId, token, 'active', 1);
+    await appendRecords(s1, sessionId, token, 1, [
+      { oarSeq: 0, at: Date.now(), kind: 'assistant', payload: { text: 'turn 1 answer' } },
+    ]);
+    await setStatus(s1, sessionId, token, 'completed', 1);
+
+    conn1.disconnect();
+
+    const r1 = await postFollowup(s1, sessionId, 'offline msg 1', 'cm-off-1');
+    const r1Retry = await postFollowup(s1, sessionId, 'offline msg 1', 'cm-off-1');
+    const r2 = await postFollowup(s1, sessionId, 'offline msg 2', 'cm-off-2');
+    expect(r1).toEqual({ status: 200, body: { ok: true, queued: true } });
+    expect(r1Retry).toEqual({ status: 200, body: { ok: true, queued: true } });
+    expect(r2).toEqual({ status: 200, body: { ok: true, queued: true } });
+
+    const preRestartRecords = oarStreamStoreOf(s1.ctx).readAll(sessionId);
+    expect(
+      preRestartRecords.filter(
+        (r) =>
+          r.kind === 'user' &&
+          (r.payload as { clientMessageId?: string })?.clientMessageId === 'cm-off-1',
+      ),
+    ).toHaveLength(1);
+    expect(
+      preRestartRecords.some(
+        (r) =>
+          r.kind === 'lifecycle' &&
+          (r.payload as { event?: string })?.event === 'followup_waiting_for_runner',
+      ),
+    ).toBe(true);
+
+    const s2 = bootServer({
+      db: sharedDb,
+      dataDir: s1.dataDir,
+      homeDir: s1.homeDir,
+      workspacesDir: s1.workspacesDir,
+      authToken: OWNER_TOKEN,
+    });
+    const conn2 = connectMachine(s2, machineId);
+    await postPresence(s2, token, []);
+
+    expect(
+      conn2.events.some(
+        (e) => e.type === 'oar.worker' && e.runEpoch === 2 && e.prompt === 'offline msg 1',
+      ),
+    ).toBe(true);
+
+    await setStatus(s2, sessionId, token, 'active', 2);
+    await appendRecords(s2, sessionId, token, 2, [
+      { oarSeq: 0, at: Date.now(), kind: 'assistant', payload: { text: 'reply 1' } },
+    ]);
+    await setStatus(s2, sessionId, token, 'completed', 2);
+
+    expect(
+      conn2.events.some(
+        (e) => e.type === 'oar.worker' && e.runEpoch === 3 && e.prompt === 'offline msg 2',
+      ),
+    ).toBe(true);
+
+    await setStatus(s2, sessionId, token, 'active', 3);
+    await appendRecords(s2, sessionId, token, 3, [
+      { oarSeq: 0, at: Date.now(), kind: 'assistant', payload: { text: 'reply 2' } },
+    ]);
+    await setStatus(s2, sessionId, token, 'completed', 3);
+
+    const finalRecords = oarStreamStoreOf(s2.ctx).readAll(sessionId);
+    for (const cmId of ['cm-off-1', 'cm-off-2']) {
+      expect(
+        finalRecords.filter(
+          (r) =>
+            r.kind === 'user' &&
+            (r.payload as { clientMessageId?: string })?.clientMessageId === cmId,
+        ),
+      ).toHaveLength(1);
+    }
+  });
+
+  test('model-based state-machine check matching OarFollowupLifecycle.tla invariants across 50 randomized trajectories', async () => {
+    let seed = 0x5f3759df;
+    const nextRand = (mod: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % mod;
+    };
+
+    for (let run = 0; run < 50; run += 1) {
+      const sharedDb = openMemoryDb();
+      let srv = bootServer({ db: sharedDb, authToken: OWNER_TOKEN });
+      const machineId = `m-mbt-${run}`;
+      const token = registerMachine(srv, machineId);
+      let conn: ReturnType<typeof connectMachine> | null = connectMachine(srv, machineId);
+      const sessionId = await createWorkerSession(srv, machineId, token);
+      seedProjectTodo(srv, sessionId, machineId, `mbt-${run}`);
+      await setStatus(srv, sessionId, token, 'active', 1);
+      let runnerHeldEpoch: number | null = 1;
+      const runnerSeenInputIds = new Set<string>();
+
+      const currentHeld = () =>
+        runnerHeldEpoch !== null ? [{ sessionId, runEpoch: runnerHeldEpoch, phase: 'active' }] : [];
+
+      const sentMessages: Array<{ id: string; text: string }> = [];
+      const executedByRunner = new Map<string, number>();
+      const nextSeqByEpoch = new Map<number, number>();
+      const allocSeq = (ep: number) => {
+        const cur = nextSeqByEpoch.get(ep) ?? 0;
+        nextSeqByEpoch.set(ep, cur + 1);
+        return cur;
+      };
+
+      const stepRunner = async () => {
+        if (!conn) return;
+        const pending = conn.events.splice(0);
+        for (const ev of pending) {
+          if (ev.type === 'oar.worker') {
+            const ep = ev.runEpoch as number;
+            if (runnerHeldEpoch === ep) continue;
+            runnerHeldEpoch = ep;
+            const prompt = ev.prompt as string;
+            const matched = sentMessages.find((m) => m.text === prompt);
+            if (matched) {
+              executedByRunner.set(matched.id, (executedByRunner.get(matched.id) ?? 0) + 1);
+            }
+            await setStatus(srv, sessionId, token, 'active', ep);
+            await appendRecords(srv, sessionId, token, ep, [
+              {
+                oarSeq: allocSeq(ep),
+                at: Date.now(),
+                kind: 'assistant',
+                payload: { text: `ack:${prompt}` },
+              },
+            ]);
+          } else if (ev.type === 'oar.worker.input') {
+            const ep = ev.runEpoch as number;
+            const cmId = ev.clientMessageId as string;
+            if (runnerHeldEpoch === ep && !runnerSeenInputIds.has(`${ep}:${cmId}`)) {
+              runnerSeenInputIds.add(`${ep}:${cmId}`);
+              executedByRunner.set(cmId, (executedByRunner.get(cmId) ?? 0) + 1);
+              await setStatus(srv, sessionId, token, 'active', ep);
+              await appendRecords(srv, sessionId, token, ep, [
+                {
+                  oarSeq: allocSeq(ep),
+                  at: Date.now(),
+                  kind: 'user',
+                  payload: { text: ev.text, clientMessageId: cmId },
+                },
+                {
+                  oarSeq: allocSeq(ep),
+                  at: Date.now(),
+                  kind: 'lifecycle',
+                  payload: { event: 'input_delivery', clientMessageId: cmId, outcome: 'landed' },
+                },
+              ]);
+            }
+          } else if (ev.type === 'oar.worker.dispose') {
+            const ep = ev.runEpoch as number;
+            if (runnerHeldEpoch === ep) {
+              runnerHeldEpoch = null;
+              await setStatus(srv, sessionId, token, 'disposed', ep);
+            }
+          }
+        }
+      };
+
+      for (let step = 0; step < 14; step += 1) {
+        const action = nextRand(6);
+        if (action === 0 && sentMessages.length < 4) {
+          const idx = sentMessages.length + 1;
+          const m = { id: `cm-${run}-${idx}`, text: `msg-${run}-${idx}` };
+          sentMessages.push(m);
+          const resp = await postFollowup(srv, sessionId, m.text, m.id);
+          expect(resp.status).toBe(200);
+        } else if (action === 1 && sentMessages.length > 0) {
+          const m = sentMessages[nextRand(sentMessages.length)]!;
+          const resp = await postFollowup(srv, sessionId, m.text, m.id);
+          expect(resp.status).toBe(200);
+        } else if (action === 2) {
+          await stepRunner();
+        } else if (action === 3 && conn !== null && runnerHeldEpoch !== null) {
+          const ep = runnerHeldEpoch;
+          const term = (['completed', 'failed', 'disposed', 'rate_limited'] as const)[nextRand(4)]!;
+          runnerHeldEpoch = null;
+          await setStatus(srv, sessionId, token, term, ep);
+        } else if (action === 4) {
+          if (conn !== null) {
+            conn.disconnect();
+            conn = null;
+          } else {
+            conn = connectMachine(srv, machineId);
+            await postPresence(srv, token, currentHeld());
+          }
+        } else if (action === 5) {
+          if (conn !== null) conn.disconnect();
+          srv = bootServer({
+            db: sharedDb,
+            dataDir: srv.dataDir,
+            homeDir: srv.homeDir,
+            workspacesDir: srv.workspacesDir,
+            authToken: OWNER_TOKEN,
+          });
+          conn = connectMachine(srv, machineId);
+          await postPresence(srv, token, currentHeld());
+        }
+      }
+
+      if (conn === null) {
+        conn = connectMachine(srv, machineId);
+        await postPresence(srv, token, currentHeld());
+      }
+      for (let settle = 0; settle < 12; settle += 1) {
+        await stepRunner();
+        if (runnerHeldEpoch !== null) {
+          const ep = runnerHeldEpoch;
+          runnerHeldEpoch = null;
+          await setStatus(srv, sessionId, token, 'completed', ep);
+        }
+      }
+
+      const allStream = oarStreamStoreOf(srv.ctx).readAll(sessionId);
+      for (const m of sentMessages) {
+        expect(executedByRunner.get(m.id)).toBe(1);
+        const bubbles = allStream.filter(
+          (r) =>
+            r.kind === 'user' &&
+            (r.payload as { clientMessageId?: string })?.clientMessageId === m.id,
+        );
+        expect(bubbles).toHaveLength(1);
+      }
+      expect(
+        listReclaimableMachineWorkspaces(srv.db, { machineId, teamId: srv.team.id }),
+      ).not.toContain(sessionId);
+    }
+  });
+});

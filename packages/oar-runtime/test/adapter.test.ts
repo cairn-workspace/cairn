@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type {
   AvailableInstallation,
   ControlOutcome,
@@ -17,6 +20,12 @@ import type {
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+import { startHostToolsBridge } from '../src/mcp.js';
+
+vi.mock('../src/mcp.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/mcp.js')>();
+  return { ...actual, startHostToolsBridge: vi.fn(actual.startHostToolsBridge) };
+});
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -61,6 +70,12 @@ class FakeOarSession implements OarRuntimeSession {
       };
     }
     return { landed: 'prompted', inputId: options?.inputId ?? 'deliver-1', result: outcome };
+  }
+
+  async abort(): Promise<ControlOutcome> {
+    const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
+    const response = this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
   }
 
   async dispose(): Promise<void> {}
@@ -172,8 +187,8 @@ describe('shared OAR session adapter', () => {
       expect(value).toBeNull();
     }
     expect(statuses).toEqual([
-      { sessionId: 'session-1', status: 'active', runtimeSessionId: 'native-1' },
-      { sessionId: 'session-1', status: 'completed' },
+      { sessionId: 'session-1', status: 'active', runEpoch: 1, runtimeSessionId: 'native-1' },
+      { sessionId: 'session-1', status: 'completed', runEpoch: 1 },
     ]);
     const records = appends.flatMap((input) => input.records);
     expect(records.some((record) => record.kind === 'assistant')).toBe(true);
@@ -181,5 +196,249 @@ describe('shared OAR session adapter', () => {
       kind: 'lifecycle',
       payload: { event: 'turn_ended', outcome: 'completed' },
     });
+  });
+
+  test('appends terminal stream records through the pump before the terminal status', async () => {
+    const session = new FakeOarSession();
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => session,
+    };
+    const calls: string[] = [];
+    let lastGlobalSeq = 0;
+    const appended: StreamAppendRequest[] = [];
+    const result = await runOarSession(
+      {
+        sessionId: 'session-terminal-receipt',
+        runEpoch: 1,
+        prompt: 'Inspect the repository',
+        cwd: '/tmp/project',
+      },
+      {
+        createClient: () => client,
+        append: (input) => {
+          appended.push(input);
+          calls.push(`append:${input.records.map((record) => record.oarSeq).join(',')}`);
+          lastGlobalSeq += input.records.length;
+          return Promise.resolve({
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+            accepted: input.records.length,
+            duplicates: 0,
+            lastGlobalSeq,
+          });
+        },
+        reportStatus: (input) => {
+          calls.push(`status:${input.status}`);
+          return Promise.resolve();
+        },
+        terminalStreamRecords: async (terminal) => {
+          expect(terminal).toMatchObject({ status: 'completed' });
+          return [
+            {
+              at: 2_000,
+              kind: 'tool',
+              payload: {
+                type: 'git_receipt',
+                output: { branch: 'cairn/task-session-terminal-receipt' },
+              },
+            },
+          ];
+        },
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+      },
+    );
+
+    expect(result.status).toBe('completed');
+    const records = appended.flatMap((input) => input.records);
+    const receiptIndex = records.findIndex(
+      (record) =>
+        record.kind === 'tool' &&
+        typeof record.payload === 'object' &&
+        record.payload !== null &&
+        (record.payload as { type?: unknown }).type === 'git_receipt',
+    );
+    expect(receiptIndex).toBeGreaterThan(-1);
+    expect(records[receiptIndex]?.oarSeq).toBe(Math.max(...records.map((record) => record.oarSeq)));
+    const receiptAppendCall = calls.findIndex((call, index) => {
+      if (!call.startsWith('append:')) return false;
+      const before = appended
+        .slice(0, index)
+        .reduce((count, input) => count + input.records.length, 0);
+      return (
+        receiptIndex >= before && receiptIndex < before + (appended[index]?.records.length ?? 0)
+      );
+    });
+    const terminalStatusCall = calls.indexOf('status:completed');
+    expect(receiptAppendCall).toBeGreaterThan(-1);
+    expect(terminalStatusCall).toBeGreaterThan(receiptAppendCall);
+  });
+
+  test('appends terminal records through a fresh pump when the runtime never starts', async () => {
+    const appended: StreamAppendRequest[] = [];
+    const statuses: string[] = [];
+    const result = await runOarSession(
+      {
+        sessionId: 'session-runtime-missing',
+        runEpoch: 1,
+        prompt: 'Inspect the repository',
+        cwd: '/tmp/project',
+      },
+      {
+        createClient: () => ({
+          probeInstallation: async () => ({ kind: 'not_found' }),
+          openSession: async () => {
+            throw new Error('the runtime must not be opened');
+          },
+        }),
+        append: (input) => {
+          appended.push(input);
+          return Promise.resolve({
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+            accepted: input.records.length,
+            duplicates: 0,
+            lastGlobalSeq: input.records.length,
+          });
+        },
+        reportStatus: (input) => {
+          statuses.push(input.status);
+          return Promise.resolve();
+        },
+        terminalStreamRecords: () => [
+          {
+            at: 2_000,
+            kind: 'tool',
+            payload: {
+              type: 'git_receipt',
+              output: { branch: 'cairn/task-session-runtime-missing' },
+            },
+          },
+        ],
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+      },
+    );
+
+    expect(result.status).toBe('failed');
+    expect(appended.flatMap((input) => input.records).map((record) => record.oarSeq)).toEqual([0]);
+    expect(statuses).toEqual(['failed']);
+  });
+
+  test('binds dispatched secret names into the host-tools bridge ACL', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'oar-adapter-acl-'));
+    try {
+      const startBridge = vi.mocked(startHostToolsBridge);
+      const run = async (secretNames?: string[]) => {
+        const session = new FakeOarSession();
+        const client: OarRuntimeClient = {
+          probeInstallation: async () => INSTALLATION,
+          openSession: async () => session,
+        };
+        let lastGlobalSeq = 0;
+        const result = await runOarSession(
+          {
+            sessionId: secretNames === undefined ? 'session-no-acl' : 'session-acl',
+            runEpoch: 1,
+            prompt: 'Inspect the repository',
+            cwd: '/tmp/project',
+            ...(secretNames !== undefined ? { secretNames } : {}),
+          },
+          {
+            createClient: () => client,
+            append: (input) => {
+              lastGlobalSeq += input.records.length;
+              return Promise.resolve({
+                sessionId: input.sessionId,
+                runEpoch: input.runEpoch,
+                accepted: input.records.length,
+                duplicates: 0,
+                lastGlobalSeq,
+              });
+            },
+            reportStatus: async () => undefined,
+            retryBaseMs: 0,
+            retryMaxMs: 0,
+            sleep: async () => {},
+            hostToolsBridge: {
+              directory,
+              runnerCommand: 'cairn',
+              tools: [],
+            },
+          },
+        );
+        expect(result.status).toBe('completed');
+      };
+
+      startBridge.mockClear();
+      await run(['DEPLOY_API_KEY']);
+      expect(startBridge).toHaveBeenCalledTimes(1);
+      expect(startBridge.mock.calls[0]?.[0].acl?.allowedSecretNames).toEqual(
+        new Set(['DEPLOY_API_KEY']),
+      );
+
+      startBridge.mockClear();
+      await run();
+      expect(startBridge).toHaveBeenCalledTimes(1);
+      expect(startBridge.mock.calls[0]?.[0]).not.toHaveProperty('acl');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('lightly verify');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('attach_file');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('PPTX');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+  test('a restarted resume adopts the dispatched epoch instead of allocating one locally', async () => {
+    const session = new FakeOarSession();
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => session,
+    };
+    const appends: StreamAppendRequest[] = [];
+    let lastGlobalSeq = 0;
+
+    const result = await runOarSession(
+      {
+        sessionId: 'session-resume-epoch',
+        runEpoch: 4,
+        prompt: 'Resume the worker',
+        cwd: '/tmp/project',
+      },
+      {
+        createClient: () => client,
+        append: (input) => {
+          appends.push(input);
+          lastGlobalSeq += input.records.length;
+          return Promise.resolve({
+            sessionId: input.sessionId,
+            runEpoch: input.runEpoch,
+            accepted: input.records.length,
+            duplicates: 0,
+            lastGlobalSeq,
+          });
+        },
+        reportStatus: async () => undefined,
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+        lifecycle: {
+          persistedState: {
+            sessionId: 'session-resume-epoch',
+            nativeSessionId: 'native-1',
+            runEpoch: 2,
+            lastAckedGlobalSeq: 0,
+            nextOarSeq: 0,
+            phase: 'disposed',
+          },
+        },
+      },
+    );
+
+    expect(result.status).toBe('completed');
+    expect(appends.length).toBeGreaterThan(0);
+    expect(appends.every((input) => input.runEpoch === 4)).toBe(true);
   });
 });

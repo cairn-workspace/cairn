@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync,
   chmodSync,
   closeSync,
   existsSync,
+  fdatasyncSync,
   fstatSync,
+  fsyncSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -16,9 +17,18 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  createStreamViewCheckpointAccumulator,
+  DEFAULT_CHECKPOINT_EVERY_RECORDS,
+  foldStreamViewCheckpointRecord,
+  formatGitReceiptLine,
+  gitReceiptOfStreamPayload,
+  gitReceiptSchema,
   type OarSessionKind,
   type OarSessionStatus,
+  oarWorkerShipSpecSchema,
+  oarWorkerWorkspaceSchema,
   type RecordStream,
+  type RunUsage,
   redactSecrets,
   STREAM_RECORD_FORMAT_VERSION,
   type StreamAppendRequest,
@@ -30,26 +40,50 @@ import {
   type StreamRecord,
   type StreamServerEvent,
   type StreamViewCheckpoint,
+  type StreamViewCheckpointAccumulator,
+  type StreamViewCheckpointState,
   type StreamWriteCheckpointRequest,
+  snapshotStreamViewCheckpointState,
   streamAppendRequestSchema,
   streamAppendResponseSchema,
   streamFileRecordSchema,
   streamReadRequestSchema,
   streamReadResponseSchema,
+  streamWriteCheckpointRequestSchema,
 } from '@cairn/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { session, streamCheckpoint } from '../db/schema.js';
+import { session, streamCheckpoint, tokenUsage } from '../db/schema.js';
 import type { Db } from '../db/types.js';
+import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { extractRecordUsage } from './run-timeline-shared.js';
 
 type SessionRow = typeof session.$inferSelect;
+
+type WorkerTokenCounts = Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
+
+interface WorkerUsageScopeState {
+  model: string | null;
+  cumulative: WorkerTokenCounts | null;
+}
+
+interface WorkerUsageFoldState {
+  scopes: Record<string, WorkerUsageScopeState>;
+}
 
 interface StreamPosition {
   cursors: Record<string, number>;
   fingerprints: Map<string, string>;
   maxGlobalSeq: number;
+  /**
+   * Highest global seq this process has fdatasync'd. Zero after a cold load: anything read
+   * from the file may still live only in the page cache, so a duplicate replay must sync again.
+   */
+  syncedGlobalSeq: number;
   fileFingerprint: StreamFileFingerprint | null;
+  workerUsage: WorkerUsageFoldState;
+  viewFold: StreamViewCheckpointAccumulator;
 }
 
 interface StreamFileFingerprint {
@@ -264,6 +298,139 @@ function fingerprintFrame(input: { at: number; kind: string; payload: unknown })
     .digest('hex');
 }
 
+/**
+ * Preserve the server-generated task-branch spelling inside git receipts. The
+ * generic `sk-` secret rule otherwise matches the `sk-` inside `cairn/task-`.
+ * Only the exact branch derived from this stream's server session id is
+ * restored, and so are the changed file names; every other receipt field (detail)
+ * still goes through normal redaction.
+ */
+function redactStreamRecordPayload(
+  sessionId: string,
+  payload: unknown,
+): { value: unknown; count: number } {
+  const redacted = redactSecrets(payload);
+  const originalReceipt = gitReceiptOfStreamPayload(payload);
+  if (
+    originalReceipt === null ||
+    originalReceipt.branch !== `cairn/task-${sessionId}` ||
+    typeof redacted.value !== 'object' ||
+    redacted.value === null ||
+    Array.isArray(redacted.value)
+  ) {
+    return redacted;
+  }
+  const redactedPayload = redacted.value as Record<string, unknown>;
+  const output = redactedPayload.output;
+  if (typeof output !== 'object' || output === null || Array.isArray(output)) return redacted;
+  (output as Record<string, unknown>).branch = originalReceipt.branch;
+  // File names are repository paths, not secrets; a path such as docs/risk-assessment-... must
+  // reach the owner exactly as git reported it.
+  (output as Record<string, unknown>).files = [...originalReceipt.files];
+  const receipt = gitReceiptSchema.safeParse(output);
+  if (receipt.success) {
+    redactedPayload.text = formatGitReceiptLine(receipt.data);
+  }
+  return redacted;
+}
+
+function lifecycleModelOf(record: StreamFileRecord): string | null {
+  if (
+    record.kind !== 'lifecycle' ||
+    record.payload === null ||
+    typeof record.payload !== 'object' ||
+    Array.isArray(record.payload)
+  ) {
+    return null;
+  }
+  const payload = record.payload as Record<string, unknown>;
+  if (payload.event !== 'model' || typeof payload.model !== 'string') return null;
+  const model = payload.model.trim();
+  return model === '' ? null : model;
+}
+
+function workerUsageScopeParts(record: StreamFileRecord): {
+  runtimeSessionId: string;
+  agentPath: string;
+} {
+  if (
+    record.payload === null ||
+    typeof record.payload !== 'object' ||
+    Array.isArray(record.payload)
+  ) {
+    return { runtimeSessionId: '', agentPath: '' };
+  }
+  const payload = record.payload as Record<string, unknown>;
+  return {
+    runtimeSessionId: typeof payload.runtimeSessionId === 'string' ? payload.runtimeSessionId : '',
+    agentPath: Array.isArray(payload.agentPath) ? payload.agentPath.join('/') : '',
+  };
+}
+
+function workerUsageScopeKey(record: StreamFileRecord): string {
+  const scope = workerUsageScopeParts(record);
+  return `${record.runEpoch}:${scope.runtimeSessionId}:${scope.agentPath}`;
+}
+
+function workerUsageRootScopeKey(record: StreamFileRecord): string {
+  const scope = workerUsageScopeParts(record);
+  return `${record.runEpoch}:${scope.runtimeSessionId}:`;
+}
+
+function workerUsageScopeOf(state: WorkerUsageFoldState, key: string): WorkerUsageScopeState {
+  const existing = state.scopes[key];
+  if (existing !== undefined) return existing;
+  const created = { model: null, cumulative: null };
+  state.scopes[key] = created;
+  return created;
+}
+
+function consumeWorkerUsageRecord(
+  state: WorkerUsageFoldState,
+  record: StreamFileRecord,
+): { model: string | null; tokens: WorkerTokenCounts } | null {
+  const usage = record.kind === 'usage' ? extractRecordUsage(record) : null;
+  const scope = workerUsageScopeOf(state, workerUsageScopeKey(record));
+  const observedModel = usage?.model ?? lifecycleModelOf(record);
+  if (observedModel !== null) scope.model = observedModel;
+  if (usage === null) return null;
+
+  let delta: WorkerTokenCounts | null = null;
+  if (usage.cumulative !== null) {
+    const total = usage.cumulative;
+    const previous = scope.cumulative ?? {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    };
+    delta = {
+      input: total.input >= previous.input ? total.input - previous.input : total.input,
+      output: total.output >= previous.output ? total.output - previous.output : total.output,
+      cacheRead:
+        total.cacheRead >= previous.cacheRead
+          ? total.cacheRead - previous.cacheRead
+          : total.cacheRead,
+      cacheWrite:
+        total.cacheWrite >= previous.cacheWrite
+          ? total.cacheWrite - previous.cacheWrite
+          : total.cacheWrite,
+    };
+    scope.cumulative = total;
+  } else if (usage.perCall !== null) {
+    delta = usage.perCall;
+  }
+
+  if (
+    delta === null ||
+    (delta.input === 0 && delta.output === 0 && delta.cacheRead === 0 && delta.cacheWrite === 0)
+  ) {
+    return null;
+  }
+  const rootModel = state.scopes[workerUsageRootScopeKey(record)]?.model ?? null;
+  return { model: usage.model ?? scope.model ?? rootModel, tokens: delta };
+}
+
 export const OAR_OPENING_TIMEOUT_MS = 60_000;
 
 export type OpeningSessionFailureReason = 'machine_disconnected' | 'opening_timeout';
@@ -287,6 +454,9 @@ export type CreateOarSessionIfAbsentInput = CreateOarSessionInput & {
   parentChiefThreadId?: string | null;
 };
 export type WriteStreamCheckpointInput = StreamWriteCheckpointRequest;
+export type OarStreamAppendResult = StreamAppendResponse & {
+  readonly acceptedRecords: readonly StreamFileRecord[];
+};
 
 export interface UpdateOarSessionStatusInput {
   sessionId: string;
@@ -309,8 +479,10 @@ export interface ListOarSessionsInput {
  */
 export const oarSessionStreamMetadataSchema = z.object({
   prompt: z.string().optional(),
-  cwd: z.string().optional(),
+  workspace: oarWorkerWorkspaceSchema.optional(),
   projectId: z.string().nullable().optional(),
+  model: z.string().optional(),
+  accountId: z.string().optional(),
   appendSystemPrompt: z
     .object({
       present: z.boolean(),
@@ -328,6 +500,14 @@ export const oarSessionStreamMetadataSchema = z.object({
       chars: z.number().int().nonnegative(),
       name: z.string().nullable().optional(),
     })
+    .nullable()
+    .optional(),
+  grantedAttachmentIds: z.array(z.string()).optional(),
+  ownerInputs: z
+    .array(z.object({ text: z.string(), at: z.number().int().nonnegative() }))
+    .optional(),
+  pendingShip: oarWorkerShipSpecSchema
+    .extend({ startedAt: z.number().int().nonnegative() })
     .nullable()
     .optional(),
 });
@@ -362,6 +542,46 @@ export function readOarStreamFileRecords(
     truncateSync(path, parsed.consumedBytes);
   }
   return parsed.records;
+}
+
+/**
+ * The one admission check every Runner report goes through before the server writes
+ * anything. `stopping` still accepts the current epoch's appends and the terminal status
+ * that acknowledges the stop; `allowStopping` says which of the two a caller is.
+ */
+export function admitOarSessionWrite(
+  row: Pick<SessionRow, 'status' | 'runEpoch'>,
+  runEpoch: number,
+  options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus } = {},
+): void {
+  const completedToWarmIdle = row.status === 'completed' && options.reportedStatus === 'warm_idle';
+  if (
+    !completedToWarmIdle &&
+    (row.status === 'completed' ||
+      row.status === 'failed' ||
+      row.status === 'disposed' ||
+      (row.status === 'stopping' && options.allowStopping !== true))
+  ) {
+    throw new HttpError(409, `OAR session is ${row.status}`, undefined, {
+      code: 'session_closed',
+    });
+  }
+  if (runEpoch < row.runEpoch) {
+    throw new HttpError(
+      409,
+      `OAR session runEpoch ${runEpoch} is superseded by ${row.runEpoch}`,
+      undefined,
+      { code: 'stale_run_epoch' },
+    );
+  }
+  if (runEpoch > row.runEpoch) {
+    throw new HttpError(
+      409,
+      `OAR session runEpoch ${runEpoch} is ahead of ${row.runEpoch}`,
+      undefined,
+      { code: 'future_run_epoch' },
+    );
+  }
 }
 
 export class OarStreamStore implements RecordStream {
@@ -442,6 +662,10 @@ export class OarStreamStore implements RecordStream {
       );
       if (existing !== undefined) return { session: existing, created: false };
     }
+    const checkpointEveryRecords = input.checkpointEveryRecords ?? DEFAULT_CHECKPOINT_EVERY_RECORDS;
+    if (!Number.isInteger(checkpointEveryRecords) || checkpointEveryRecords <= 0) {
+      throw new Error('checkpointEveryRecords must be a positive integer');
+    }
     const now = this.now();
     const row: SessionRow = {
       id: this.newId(),
@@ -456,11 +680,13 @@ export class OarStreamStore implements RecordStream {
       runEpoch: 1,
       nextGlobalSeq: 1,
       epochCursors: {},
-      checkpointEveryRecords: 1000,
+      checkpointEveryRecords,
       disposeAfterIdleMs: null,
+      dispatchLossCount: 0,
       createdAt: now,
       updatedAt: now,
       closedAt: null,
+      ship: null,
     };
     const inserted = this.deps.db
       .insert(session)
@@ -524,16 +750,14 @@ export class OarStreamStore implements RecordStream {
       .from(session)
       .where(and(...filters))
       .all()) {
-      // A SIGKILL between appendFileSync and the DB status update leaves the row `opening`
+      // A SIGKILL between the stream append and the DB status update leaves the row `opening`
       // while the JSONL already proves the runner streamed. That task is active, not a
       // dead opening: failing it here would misclassify live work after a server restart.
       if (this.hasDurableRecords(row.id)) continue;
+      // Cold boot / reconnect: a disconnected runner must not fail opening sessions on the
+      // first list call. Offline grace + presence reconciliation own that judgment (s25/b02).
       const reason: OpeningSessionFailureReason | null =
-        row.machineId === null || !input.isMachineConnected(row.machineId)
-          ? 'machine_disconnected'
-          : now - row.updatedAt >= timeoutMs
-            ? 'opening_timeout'
-            : null;
+        now - row.updatedAt >= timeoutMs ? 'opening_timeout' : null;
       if (reason === null) continue;
       const changed = this.deps.db
         .update(session)
@@ -551,16 +775,39 @@ export class OarStreamStore implements RecordStream {
     return reconciled;
   }
 
+  /**
+   * Server-side epoch allocation for in-process Coordinator sessions: persist the epoch the
+   * next run will stream and open the row for it, so every report is admitted against the row
+   * the server owns even when the previous run left it disposed.
+   */
+  setRunEpoch(sessionId: string, runEpoch: number): void {
+    this.requireSession(sessionId);
+    this.deps.db
+      .update(session)
+      .set({ runEpoch, status: 'active', closedAt: null, updatedAt: this.now() })
+      .where(eq(session.id, sessionId))
+      .run();
+  }
+
   async updateSessionStatus(input: UpdateOarSessionStatusInput): Promise<SessionRow> {
     const row = this.requireSession(input.sessionId);
     const now = this.now();
-    const terminal = input.status === 'completed' || input.status === 'failed';
+    // A quota-parked worker always reports `failed` when its turn exits; keep `rate_limited`
+    // so the session is not overwritten into a terminal failure.
+    const nextStatus =
+      row.status === 'rate_limited' && input.status === 'failed' ? 'rate_limited' : input.status;
+    const terminal =
+      nextStatus === 'completed' || nextStatus === 'failed' || nextStatus === 'disposed';
     this.deps.db
       .update(session)
       .set({
-        status: input.status,
+        status: nextStatus,
         runtimeSessionId: input.runtimeSessionId ?? row.runtimeSessionId,
-        closedAt: terminal ? (row.closedAt ?? now) : row.closedAt,
+        closedAt: terminal
+          ? (row.closedAt ?? now)
+          : input.status === 'active'
+            ? null
+            : row.closedAt,
         updatedAt: now,
       })
       .where(eq(session.id, input.sessionId))
@@ -568,9 +815,38 @@ export class OarStreamStore implements RecordStream {
     return this.requireSession(input.sessionId);
   }
 
-  async append(rawInput: StreamAppendRequest): Promise<StreamAppendResponse> {
+  async append(rawInput: StreamAppendRequest): Promise<OarStreamAppendResult> {
+    return this.appendInternal(rawInput, false);
+  }
+
+  /**
+   * Appends a server-authored record (owner follow-up echo, follow-up waiting notice) to an
+   * epoch the runner has already settled. Runner writes stay refused for closed sessions;
+   * this path is the server's own, so only the epoch must still match the row — a record for
+   * a superseded epoch would be invisible to the session.
+   */
+  async appendServerOwned(rawInput: StreamAppendRequest): Promise<OarStreamAppendResult> {
+    return this.appendInternal(rawInput, true);
+  }
+
+  private async appendInternal(
+    rawInput: StreamAppendRequest,
+    serverOwned: boolean,
+  ): Promise<OarStreamAppendResult> {
     const input = streamAppendRequestSchema.parse(rawInput);
     const row = this.requireSession(input.sessionId);
+    if (serverOwned) {
+      if (input.runEpoch !== row.runEpoch) {
+        throw new HttpError(
+          409,
+          `OAR session runEpoch ${input.runEpoch} does not match ${row.runEpoch}`,
+          undefined,
+          { code: input.runEpoch < row.runEpoch ? 'stale_run_epoch' : 'future_run_epoch' },
+        );
+      }
+    } else {
+      admitOarSessionWrite(row, input.runEpoch, { allowStopping: true });
+    }
     const position = this.positionFor(row);
     const key = String(input.runEpoch);
     let cursor = position.cursors[key] ?? -1;
@@ -579,7 +855,7 @@ export class OarStreamStore implements RecordStream {
     const accepted: StreamFileRecord[] = [];
     const acceptedFingerprints: Array<[string, string]> = [];
     for (const record of input.records) {
-      const redacted = redactSecrets(record.payload);
+      const redacted = redactStreamRecordPayload(input.sessionId, record.payload);
       const fingerprint = fingerprintFrame({
         at: record.at,
         kind: record.kind,
@@ -620,21 +896,56 @@ export class OarStreamStore implements RecordStream {
       const path = oarStreamPath(this.deps.streamsDir, input.sessionId);
       const serialized = accepted.map((record) => `${JSON.stringify(record)}\n`).join('');
       const writtenBytes = Buffer.byteLength(serialized, 'utf8');
-      appendFileSync(path, serialized, {
-        encoding: 'utf8',
-        mode: 0o600,
-      });
+      // A lazy create leaves the new directory entry unsynced even after fdatasync, so the
+      // directory itself must be durable before the first ack or a power loss drops the file.
+      const created = !existsSync(path);
+      // The runner advances its watermark the moment append returns, so the bytes must reach
+      // the disk before this batch is acknowledged: an acked frame is never lost to power loss.
+      const fd = openSync(path, 'a', 0o600);
+      try {
+        writeFileSync(fd, serialized, { encoding: 'utf8' });
+        fdatasyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      if (created) this.syncStreamsDirectory();
       chmodSync(path, 0o600);
       position.fileFingerprint = this.recordAppended(input.sessionId, path, accepted, writtenBytes);
       for (const [frameKey, fingerprint] of acceptedFingerprints) {
         position.fingerprints.set(frameKey, fingerprint);
       }
       position.cursors[key] = cursor;
+      const prevMaxGlobalSeq = position.maxGlobalSeq;
       position.maxGlobalSeq = accepted[accepted.length - 1]?.globalSeq ?? position.maxGlobalSeq;
+      position.syncedGlobalSeq = position.maxGlobalSeq;
+      if (row.kind === 'worker') {
+        for (const record of accepted) {
+          const folded = consumeWorkerUsageRecord(position.workerUsage, record);
+          if (folded === null) continue;
+          this.upsertWorkerTokenUsage(row.id, folded.model ?? row.runtime, folded.tokens);
+        }
+      }
+      const checkpointInterval = row.checkpointEveryRecords;
+      const checkpointTargetSeq =
+        checkpointInterval > 0
+          ? Math.floor(position.maxGlobalSeq / checkpointInterval) * checkpointInterval
+          : 0;
+      const shouldCheckpoint = checkpointTargetSeq > prevMaxGlobalSeq;
+      let autoCheckpointState: StreamViewCheckpointState | null = null;
+      for (const record of accepted) {
+        foldStreamViewCheckpointRecord(position.viewFold, record);
+        if (shouldCheckpoint && record.globalSeq === checkpointTargetSeq) {
+          try {
+            autoCheckpointState = snapshotStreamViewCheckpointState(position.viewFold, row.kind);
+          } catch {
+            // Never abort folding or committed append updates on a checkpoint snapshot failure.
+            autoCheckpointState = null;
+          }
+        }
+      }
       this.deps.db
         .update(session)
         .set({
-          runEpoch: Math.max(row.runEpoch, input.runEpoch),
           nextGlobalSeq: position.maxGlobalSeq + 1,
           epochCursors: { ...position.cursors },
           status: row.status === 'opening' ? 'active' : row.status,
@@ -647,14 +958,67 @@ export class OarStreamStore implements RecordStream {
         sessionId: input.sessionId,
         records: accepted,
       });
+      if (autoCheckpointState !== null) {
+        try {
+          const autoCheckpoint = this.persistCheckpoint(row, {
+            globalSeq: checkpointTargetSeq,
+            viewKind: row.kind,
+            state: autoCheckpointState,
+          });
+          this.publish(input.sessionId, {
+            type: 'checkpoint',
+            sessionId: input.sessionId,
+            checkpoint: autoCheckpoint,
+          });
+        } catch {
+          // Auto-checkpoint persistence is isolated from committed records and session state.
+        }
+      }
+    } else if (duplicates > 0 && position.syncedGlobalSeq < position.maxGlobalSeq) {
+      // A batch can be complete in the page cache yet still unsynced: the process died after
+      // writeFileSync but before fdatasync, or fdatasync threw and the runner replayed it. The
+      // duplicate check passes either way, so sync the file before acking these bytes.
+      const fd = openSync(oarStreamPath(this.deps.streamsDir, input.sessionId), 'r');
+      try {
+        fdatasyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      position.syncedGlobalSeq = position.maxGlobalSeq;
     }
-    return streamAppendResponseSchema.parse({
-      sessionId: input.sessionId,
-      runEpoch: input.runEpoch,
-      accepted: accepted.length,
-      duplicates,
-      lastGlobalSeq: position.maxGlobalSeq,
-    });
+    return {
+      ...streamAppendResponseSchema.parse({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: accepted.length,
+        duplicates,
+        lastGlobalSeq: position.maxGlobalSeq,
+      }),
+      acceptedRecords: accepted,
+    };
+  }
+
+  private upsertWorkerTokenUsage(buildId: string, model: string, tokens: WorkerTokenCounts): void {
+    this.deps.db
+      .insert(tokenUsage)
+      .values({
+        buildId,
+        model,
+        input: tokens.input,
+        output: tokens.output,
+        cacheRead: tokens.cacheRead,
+        cacheWrite: tokens.cacheWrite,
+      })
+      .onConflictDoUpdate({
+        target: [tokenUsage.buildId, tokenUsage.model],
+        set: {
+          input: sql`${tokenUsage.input} + ${tokens.input}`,
+          output: sql`${tokenUsage.output} + ${tokens.output}`,
+          cacheRead: sql`${tokenUsage.cacheRead} + ${tokens.cacheRead}`,
+          cacheWrite: sql`${tokenUsage.cacheWrite} + ${tokens.cacheWrite}`,
+        },
+      })
+      .run();
   }
 
   async read(rawInput: StreamReadRequest): Promise<StreamReadResponse> {
@@ -723,15 +1087,38 @@ export class OarStreamStore implements RecordStream {
   }
 
   async writeCheckpoint(input: WriteStreamCheckpointInput): Promise<StreamViewCheckpoint> {
-    const row = this.requireSession(input.sessionId);
-    const latestGlobalSeq = this.readFileRecords(input.sessionId).length;
-    if (input.globalSeq > latestGlobalSeq) {
+    const parsed = streamWriteCheckpointRequestSchema.parse(input);
+    const row = this.requireSession(parsed.sessionId);
+    admitOarSessionWrite(row, parsed.runEpoch);
+    const latestGlobalSeq = this.readFileRecords(parsed.sessionId).length;
+    if (parsed.globalSeq > latestGlobalSeq) {
       throw new Error(
-        `checkpoint globalSeq ${input.globalSeq} is ahead of session ${input.sessionId} tail ${latestGlobalSeq}`,
+        `checkpoint globalSeq ${parsed.globalSeq} is ahead of session ${parsed.sessionId} tail ${latestGlobalSeq}`,
       );
     }
+    const checkpoint = this.persistCheckpoint(row, {
+      globalSeq: parsed.globalSeq,
+      viewKind: parsed.viewKind,
+      state: parsed.state,
+    });
+    this.publish(checkpoint.sessionId, {
+      type: 'checkpoint',
+      sessionId: checkpoint.sessionId,
+      checkpoint,
+    });
+    return checkpoint;
+  }
+
+  private persistCheckpoint(
+    row: SessionRow,
+    input: {
+      globalSeq: number;
+      viewKind: StreamViewCheckpoint['viewKind'];
+      state: unknown;
+    },
+  ): StreamViewCheckpoint {
     const checkpoint: StreamViewCheckpoint = {
-      sessionId: input.sessionId,
+      sessionId: row.id,
       globalSeq: input.globalSeq,
       viewKind: input.viewKind,
       state: redactSecrets(input.state).value,
@@ -747,6 +1134,13 @@ export class OarStreamStore implements RecordStream {
         viewKind: checkpoint.viewKind,
         state: checkpoint.state,
         createdAt: checkpoint.createdAt,
+      })
+      .onConflictDoUpdate({
+        target: [streamCheckpoint.sessionId, streamCheckpoint.viewKind, streamCheckpoint.globalSeq],
+        set: {
+          state: checkpoint.state,
+          createdAt: checkpoint.createdAt,
+        },
       })
       .run();
     return checkpoint;
@@ -822,7 +1216,10 @@ export class OarStreamStore implements RecordStream {
       cursors: {},
       fingerprints: new Map(),
       maxGlobalSeq: 0,
+      syncedGlobalSeq: 0,
       fileFingerprint: statFingerprint(path),
+      workerUsage: { scopes: {} },
+      viewFold: createStreamViewCheckpointAccumulator(),
     };
     for (const record of records) {
       const key = String(record.runEpoch);
@@ -838,6 +1235,8 @@ export class OarStreamStore implements RecordStream {
         fingerprintFrame({ at: record.at, kind: record.kind, payload: record.payload }),
       );
       position.maxGlobalSeq = record.globalSeq;
+      if (row.kind === 'worker') consumeWorkerUsageRecord(position.workerUsage, record);
+      foldStreamViewCheckpointRecord(position.viewFold, record);
     }
     this.positions.set(row.id, position);
     return position;
@@ -931,6 +1330,20 @@ export class OarStreamStore implements RecordStream {
       this.deleteCacheEntry(sessionId);
     }
     return parsed.records;
+  }
+
+  /**
+   * fdatasync covers a file's content and size, not the directory entry created by a lazy
+   * open. Sync streamsDir once when a session file first appears so an acked first batch
+   * survives power loss on filesystems that journal the entry separately.
+   */
+  private syncStreamsDirectory(): void {
+    const fd = openSync(this.deps.streamsDir, 'r');
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
   }
 
   private recordAppended(

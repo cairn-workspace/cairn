@@ -61,6 +61,7 @@ function canonicalNotice(group: NoticeRow[], machineId: string): NoticeRow {
 const OAR_WAITING_STATUSES = [
   'opening',
   'active',
+  'stopping',
   'waiting_approval',
   'waiting_question',
   'needs_attention',
@@ -96,21 +97,10 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
   return waiting;
 }
 
-function sendResumeInput(deps: ChiefDeps, row: typeof session.$inferSelect): void {
-  if (row.machineId === null || deps.machineHub?.isConnected(row.machineId) !== true) return;
-  deps.machineHub.sendToMachine(
-    row.machineId,
-    machineOarWorkerInputEventSchema.parse({
-      type: 'oar.worker.input',
-      sessionId: row.id,
-      runEpoch: row.runEpoch,
-      text: 'The Runner is back online. Resume the work that was parked while the machine was offline.',
-      clientMessageId: `runner-online-${row.id}-${nowMs()}`,
-    }),
-  );
-}
+const OAR_WAITING_HOLD_STATUSES = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
 
-/** Park live OAR workers when their Runner is offline and resume parked workers on reconnect. */
+/** Park live OAR workers when their Runner is offline and resume parked workers on reconnect.
+ *  Waiting/rate-limited sessions keep their truthful status across reconnect (rule 8 / s25). */
 function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
   const rows = deps.db
     .select({ sessionRow: session, machineRow: machine })
@@ -119,26 +109,40 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
     .where(eq(session.kind, 'worker'))
     .all();
   for (const { sessionRow, machineRow } of rows) {
-    if (['completed', 'failed', 'disposed', 'warm_idle'].includes(sessionRow.status)) continue;
+    // A warm worker lives in its runner's memory: offline means it is gone, not parked.
+    if (sessionRow.status === 'warm_idle' && !machineRow.online) {
+      deps.db
+        .update(session)
+        .set({ status: 'disposed', closedAt: sessionRow.closedAt ?? now, updatedAt: now })
+        .where(and(eq(session.id, sessionRow.id), eq(session.status, 'warm_idle')))
+        .run();
+      continue;
+    }
+    if (
+      [
+        'completed',
+        'failed',
+        'disposed',
+        'warm_idle',
+        'stopping',
+        'needs_attention',
+        'interrupted',
+      ].includes(sessionRow.status)
+    )
+      continue;
+    // Keep waiting/rate_limited truthful; they are not "running" and must not be
+    // flipped to active with a synthetic resume input on reconnect.
+    if (OAR_WAITING_HOLD_STATUSES.has(sessionRow.status)) continue;
     if (!machineRow.online && sessionRow.status !== 'parked_offline') {
       deps.db
         .update(session)
         .set({ status: 'parked_offline', updatedAt: now })
         .where(and(eq(session.id, sessionRow.id), eq(session.status, sessionRow.status)))
         .run();
-      continue;
     }
-    if (machineRow.online && sessionRow.status === 'parked_offline') {
-      const changed = deps.db
-        .update(session)
-        .set({ status: 'active', updatedAt: now })
-        .where(and(eq(session.id, sessionRow.id), eq(session.status, 'parked_offline')))
-        .run();
-      if (changed.changes > 0) {
-        const fresh = deps.db.select().from(session).where(eq(session.id, sessionRow.id)).get();
-        if (fresh !== undefined) sendResumeInput(deps, fresh);
-      }
-    }
+    // Do not auto-resume parked_offline to active with synthetic input.
+    // Presence reconciliation (b02) re-dispatches or resends based on held/bootId.
+    // (leave parked_offline as-is when online)
   }
 }
 
@@ -196,7 +200,7 @@ function todoState(
   waiting: Map<string, PendingRow> | undefined,
 ): { state: TodoNoticeState; oarStatus: RunnerOfflineContent['todos'][number]['oarStatus'] } {
   const linked = linkedSession(db, todoId);
-  const oarStatus = linked?.status ?? null;
+  const oarStatus = (linked?.status ?? null) as RunnerOfflineContent['todos'][number]['oarStatus'];
   if (waiting?.has(todoId) === true) return { state: 'waiting', oarStatus };
   if (linked === undefined) return { state: 'gone', oarStatus: null };
   if (linked.machineId === runner.id && linked.status === 'parked_offline')

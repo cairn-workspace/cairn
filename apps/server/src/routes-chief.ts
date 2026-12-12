@@ -10,19 +10,19 @@ import {
   conversationModelBodySchema,
   decisionOfAnswer,
   isChiefSideThreadId,
-  machineOarWorkerInputEventSchema,
   pickModelBodySchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { chiefMessage, session } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
-import { HttpError, notFound, parseWith } from './lib/errors.js';
+import { notFound, parseWith } from './lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './routes-helpers.js';
+import { oarWorkerDispatchOf } from './routes-oar-streams.js';
 import {
   answerProposal,
   type Decision,
@@ -49,6 +49,8 @@ import {
   cancelQuestion,
   proposalIdOfCard,
   publishQuestion,
+  readQuestion,
+  writeQuestion,
 } from './services/chief-question-store.js';
 import { answerQuestion, parseAnswerBody } from './services/chief-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
@@ -62,9 +64,11 @@ import { listMemoryCorrections } from './services/memory-corrections.js';
 import { chiefModelChoices, pickChiefTurnModel } from './services/model-pick.js';
 import {
   oarApprovalRefOf,
+  oarQuestionAnswerText,
   oarQuestionRefOf,
   settleOarApproval,
 } from './services/oar-control-plane-hooks.js';
+import { redispatchCompletedWorkerWithPrompt } from './services/oar-worker-dispatch.js';
 import {
   cancelQueuedMessage,
   deliverQueuedMessage,
@@ -79,68 +83,7 @@ function sendFromComposer(
   teamId: string,
   body: ChiefSendMessageBody,
 ) {
-  const { designCommentIds: _ignored, ...rest } = body;
-  return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, rest, { turnOrigin: 'typed' }));
-}
-
-function oarControlSession(ctx: AppContext, sessionId: string): typeof session.$inferSelect {
-  const row = ctx.db.select().from(session).where(eq(session.id, sessionId)).get();
-  if (row === undefined || row.teamId !== ctx.team.id || row.kind !== 'worker') {
-    throw notFound(`OAR session ${sessionId}`);
-  }
-  if (row.machineId === null || !ctx.machineHub.isConnected(row.machineId)) {
-    throw new HttpError(409, 'Runner is offline.');
-  }
-  if (
-    ['completed', 'failed', 'disposed', 'warm_idle', 'parked_offline', 'rate_limited'].includes(
-      row.status,
-    )
-  ) {
-    throw new HttpError(409, `OAR session is ${row.status}.`);
-  }
-  return row;
-}
-
-function sendOarControlInput(
-  ctx: AppContext,
-  row: typeof session.$inferSelect,
-  text: string,
-  clientMessageId: string,
-): void {
-  const sent = ctx.machineHub.sendToMachine(
-    row.machineId as string,
-    machineOarWorkerInputEventSchema.parse({
-      type: 'oar.worker.input',
-      sessionId: row.id,
-      runEpoch: row.runEpoch,
-      text,
-      clientMessageId,
-    }),
-  );
-  if (!sent) throw new HttpError(409, 'Runner is offline.');
-  if (row.status !== 'active' && row.status !== 'opening') {
-    ctx.db
-      .update(session)
-      .set({ status: 'active', updatedAt: Date.now() })
-      .where(and(eq(session.id, row.id), eq(session.status, row.status)))
-      .run();
-  }
-}
-
-function oarQuestionAnswerText(content: {
-  questions: readonly { header: string; question: string }[];
-  answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
-}): string {
-  const lines = content.questions.map((question, index) => {
-    const answer = content.answers?.[index];
-    const reply = answer?.text ?? answer?.choices?.join(', ') ?? '';
-    return `- ${question.header}: ${question.question}\n  Answer: ${reply}`;
-  });
-  return [
-    'The owner answered the question that paused this work.',
-    ...lines,
-    'Use that answer and resume the work; ask again only if the answer is genuinely insufficient.',
-  ].join('\n');
+  return Promise.resolve(sendChiefMessageFromComposer(deps, teamId, body, { turnOrigin: 'typed' }));
 }
 
 const chiefThreadQuerySchema = z.object({ threadId: z.string().optional() });
@@ -191,8 +134,7 @@ export function createChiefRoutes(ctx: AppContext) {
 
   return new Hono()
     .get('/api/teams/:id/chief', conditionalGet(), zodQuery(chiefThreadQuerySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.valid('query').threadId;
       const thread = threadId === undefined ? undefined : getChiefThread(svc, threadId);
       const envelope: ChiefGetResponse = {
@@ -202,8 +144,7 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(envelope);
     })
     .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.valid('query').threadId;
       return c.json(
         buildCoordinatorDiagnostics(
@@ -219,13 +160,11 @@ export function createChiefRoutes(ctx: AppContext) {
       );
     })
     .get('/api/teams/:id/chief/threads', conditionalGet(), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(listChiefThreads(svc, teamId));
     })
     .get('/api/teams/:id/chief/threads/:tid', conditionalGet(), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const row = getChiefThread(svc, c.req.param('tid'));
       if (row === undefined || row.teamId !== teamId || isChiefSideThreadId(row.id))
         throw notFound(`chief thread ${c.req.param('tid')}`);
@@ -235,44 +174,37 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(chiefThreadView(svc, teamId, row));
     })
     .get('/api/teams/:id/chief/threads/:tid/model-choices', conditionalGet(), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json({ models: chiefModelChoices(svc, teamId, c.req.param('tid')) });
     })
     .post('/api/teams/:id/chief/threads/:tid/model', zodJson(pickModelBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(pickChiefTurnModel(svc, teamId, c.req.param('tid'), body), 202);
     })
     .put('/api/teams/:id/chief/threads/:tid/model', zodJson(conversationModelBodySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(setThreadModel(svc, teamId, c.req.param('tid'), body.model));
     })
     .get('/api/teams/:id/chief/memory-usage', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body: ChiefMemoryUsageResponse = {
         usage: latestChiefMemoryUsage(ctx.db, teamId),
       };
       return c.json(body);
     })
     .get('/api/teams/:id/chief/memory-corrections', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(listMemoryCorrections(ctx.db, teamId));
     })
     .post('/api/teams/:id/chief/threads', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const raw = (await jsonBody(c)) as {
         content?: unknown;
         projectId?: unknown;
         clientMessageId?: unknown;
         tz?: unknown;
-        designCommentIds?: unknown;
       };
       const body = parseWith(
         chiefSendMessageBodySchema,
@@ -282,7 +214,6 @@ export function createChiefRoutes(ctx: AppContext) {
           projectId: raw?.projectId,
           clientMessageId: raw?.clientMessageId,
           tz: raw?.tz,
-          designCommentIds: raw?.designCommentIds,
         },
         'body',
       );
@@ -310,8 +241,7 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(result, 201);
     })
     .post('/api/teams/:id/chief/channels/:projectId', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(chiefChannelOpenBodySchema, (await jsonBody(c)) ?? {}, 'body');
       const { thread, created } = openProjectChannel(
         svc,
@@ -325,8 +255,7 @@ export function createChiefRoutes(ctx: AppContext) {
       '/api/teams/:id/chief/threads/:tid/compactions/:cid',
       zodQuery(compactionQuerySchema),
       (c) => {
-        const teamId = c.req.param('id');
-        requireTeam(ctx, teamId);
+        const teamId = requireTeam(ctx, c.req.param('id'));
         const before = c.req.valid('query').before;
         return c.json(
           readCompactionSegment(
@@ -339,16 +268,14 @@ export function createChiefRoutes(ctx: AppContext) {
       },
     )
     .post('/api/teams/:id/chief/threads/:tid/retry-greeting/:stepId', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(
         retryProjectGreeting(svc, teamId, c.req.param('tid'), c.req.param('stepId')),
         201,
       );
     })
     .post('/api/teams/:id/chief/threads/:tid/rewind', zodJson(chiefRewindBodySchema), async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const body = c.req.valid('json');
       if (ctx.oarCoordinatorSupervisor?.hasSession(threadId)) {
@@ -357,28 +284,19 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(rewindChiefThread(svc, teamId, threadId, body));
     })
     .delete('/api/teams/:id/chief/threads/:tid/messages/:mid', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const messageId = c.req.param('mid');
-      if (ctx.oarCoordinatorSupervisor?.hasQueuedMessage(threadId, messageId)) {
-        return c.json(await ctx.oarCoordinatorSupervisor.withdrawMessage(threadId, messageId));
-      }
       return c.json(await withdrawChiefMessage(svc, teamId, threadId, messageId));
     })
     .post('/api/teams/:id/chief/threads/:tid/messages/:mid/steer', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const messageId = c.req.param('mid');
-      if (ctx.oarCoordinatorSupervisor?.hasActiveTurn(threadId)) {
-        return c.json(await ctx.oarCoordinatorSupervisor.steerMessage(threadId, messageId));
-      }
       return c.json(steerChiefMessage(svc, teamId, threadId, messageId));
     })
     .post('/api/teams/:id/chief/threads/:tid/stop', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const body = parseWith(chiefStopBodySchema, (await jsonBody(c)) ?? {}, 'body');
       if (ctx.oarCoordinatorSupervisor?.hasActiveTurn(threadId)) {
@@ -387,8 +305,7 @@ export function createChiefRoutes(ctx: AppContext) {
       return c.json(stopChiefTurn(svc, teamId, threadId, body.messageId));
     })
     .post('/api/teams/:id/chief/threads/:tid/questions/:requestId/answer', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const thread = getChiefThread(svc, threadId);
       if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
@@ -403,16 +320,46 @@ export function createChiefRoutes(ctx: AppContext) {
       const proposalId = card === null ? null : proposalIdOfCard(card);
       const approvalRef = card === null ? null : oarApprovalRefOf(card);
       if (card !== null && approvalRef !== null) {
-        const worker = oarControlSession(ctx, approvalRef.sessionId);
         const settled = settleOarApproval(svc, { threadId, requestId, answers });
-        sendOarControlInput(ctx, worker, settled.answerText, `approval-${requestId}`);
+        ctx.db
+          .update(session)
+          .set({ status: 'active', updatedAt: Date.now() })
+          .where(
+            and(
+              eq(session.id, approvalRef.sessionId),
+              or(eq(session.status, 'waiting_approval'), eq(session.status, 'waiting_question')),
+            ),
+          )
+          .run();
         return c.json(settled.content);
       }
       const questionRef = card === null ? null : oarQuestionRefOf(card);
       if (card !== null && questionRef !== null) {
-        const worker = oarControlSession(ctx, questionRef.sessionId);
+        const workerRow = ctx.db
+          .select()
+          .from(session)
+          .where(eq(session.id, questionRef.sessionId))
+          .get();
+        if (!workerRow || workerRow.teamId !== teamId) {
+          throw notFound(`oar session ${questionRef.sessionId}`);
+        }
+        if (workerRow.status === 'completed') {
+          const answered = answerQuestion(svc, { threadId, requestId, answers });
+          const text = oarQuestionAnswerText(answered);
+          redispatchCompletedWorkerWithPrompt(oarWorkerDispatchOf(ctx), {
+            sessionId: workerRow.id,
+            prompt: text,
+            clientMessageId: `question-answer-${requestId}`,
+          });
+          return c.json(answered);
+        }
+        // Blocked ask_user: mark answered + resume active; the held host-tool call resolves.
         const answered = answerQuestion(svc, { threadId, requestId, answers });
-        sendOarControlInput(ctx, worker, oarQuestionAnswerText(answered), `question-${requestId}`);
+        ctx.db
+          .update(session)
+          .set({ status: 'active', updatedAt: Date.now() })
+          .where(and(eq(session.id, workerRow.id), eq(session.status, 'waiting_question')))
+          .run();
         return c.json(answered);
       }
       if (card?.forwardedFrom !== undefined) {
@@ -442,8 +389,7 @@ export function createChiefRoutes(ctx: AppContext) {
       );
     })
     .post('/api/teams/:id/chief/threads/:tid/questions/:requestId/cancel', async (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const thread = getChiefThread(svc, threadId);
       if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
@@ -459,8 +405,90 @@ export function createChiefRoutes(ctx: AppContext) {
         answerCard(teamId, threadId, requestId, proposalId, 'refuse', c);
         return c.json({ ok: true as const });
       }
+      const questionRef = card === null ? null : oarQuestionRefOf(card);
+      const approvalRef = card === null ? null : oarApprovalRefOf(card);
+      if (card !== null && questionRef !== null && approvalRef === null) {
+        const content = readQuestion(ctx.db, threadId, requestId);
+        if (content !== null && content.status === 'pending') {
+          writeQuestion(
+            ctx.db,
+            threadId,
+            requestId,
+            { ...content, status: 'cancelled', cancelReason: t('http.chief.cancel_reason') },
+            Date.now(),
+          );
+          publishQuestion(svc, threadId, requestId);
+        }
+        // Leave session waiting_question (spec): the blocking tool call resolves with {cancelled:true}.
+        return c.json({ ok: true as const });
+      }
       cancelQuestion(svc, { threadId, requestId, reason: t('http.chief.cancel_reason') });
       return c.json({ ok: true as const });
+    })
+    .post('/api/conversations/:id/stop', async (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(session).where(eq(session.id, id)).get();
+      if (row && row.teamId === ctx.team.id && row.kind === 'worker') {
+        const settled = new Set([
+          'completed',
+          'failed',
+          'disposed',
+          'aborted',
+          'interrupted',
+          'warm_idle',
+        ]);
+        if (settled.has(row.status) || row.status === 'stopping') {
+          return c.json({ ok: true, aborted: false, status: row.status });
+        }
+        const { closeOarWorkerCardsForSession } = await import(
+          './services/oar-control-plane-hooks.js'
+        );
+        const { sendOarWorkerControl } = await import('./services/queued-send.js');
+        const { settleOarWorkerTodoStopped } = await import('./services/oar-worker-todo-sync.js');
+        const { oarStreamStoreOf } = await import('./services/oar-worker-dispatch-context.js');
+        closeOarWorkerCardsForSession({ db: ctx.db }, id);
+        let sent = false;
+        try {
+          sent = sendOarWorkerControl(
+            { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub } as never,
+            row as never,
+            'abort',
+            { reason: 'owner_abort', offlineTolerant: true },
+          );
+        } catch {}
+        const now = Date.now();
+        try {
+          // Record the abort while the session is still live: a settled session refuses appends.
+          const store = oarStreamStoreOf(ctx);
+          const epochRecords = store
+            .readAll(id)
+            .filter((record) => record.runEpoch === row.runEpoch);
+          const last = epochRecords[epochRecords.length - 1];
+          await store.append({
+            sessionId: id,
+            runEpoch: row.runEpoch,
+            records: [
+              {
+                oarSeq: (last?.oarSeq ?? -1) + 1,
+                at: now,
+                kind: 'lifecycle',
+                payload: { event: 'turn_aborted', reason: 'owner_abort' },
+              },
+            ],
+          });
+        } catch {}
+        ctx.db
+          .update(session)
+          .set({ status: 'failed', closedAt: now, updatedAt: now })
+          .where(and(eq(session.id, id), eq(session.teamId, ctx.team.id)))
+          .run();
+        try {
+          settleOarWorkerTodoStopped(svcOf(ctx), { id, teamId: ctx.team.id, kind: 'worker' });
+        } catch {}
+        const fresh = ctx.db.select().from(session).where(eq(session.id, id)).get();
+        return c.json({ ok: true, aborted: true, status: fresh?.status ?? 'failed', sent });
+      }
+      throw notFound(`conversation ${id}`);
     })
     .post('/api/conversations/:id/messages', async (c) => {
       const conversationId = c.req.param('id');
@@ -491,7 +519,6 @@ export function createChiefRoutes(ctx: AppContext) {
         projectId?: unknown;
         clientMessageId?: unknown;
         tz?: unknown;
-        designCommentIds?: unknown;
       };
       const thread = getChiefThread(svc, conversationId);
       if (!thread) throw notFound(`conversation ${conversationId}`);
@@ -503,7 +530,6 @@ export function createChiefRoutes(ctx: AppContext) {
           projectId: raw?.projectId,
           clientMessageId: raw?.clientMessageId,
           tz: raw?.tz,
-          designCommentIds: raw?.designCommentIds,
         },
         'body',
       );

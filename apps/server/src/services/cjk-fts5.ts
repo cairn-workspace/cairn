@@ -103,44 +103,18 @@ export interface CjkDualFtsTables {
   trigram: string;
 }
 
+/**
+ * The dual SQLite FTS5 tables are created by the `0323_cjk_dual_fts` migration:
+ * - `*_bigram`: `unicode61` with `content=''` and `contentless_delete=1`
+ * - `*_trigram`: `trigram` with `detail='none'` and `columnsize=0`
+ * - `*_docmap`: maps `docKey` <-> `ftsRowId` so contentless deletes work by rowid.
+ */
 export function dualFtsTableNames(prefix = 'memory_fts'): CjkDualFtsTables {
   return {
     docmap: `${prefix}_docmap`,
     bigram: `${prefix}_bigram`,
     trigram: `${prefix}_trigram`,
   };
-}
-
-/**
- * Ensures the dual SQLite FTS5 tables:
- * - `*_bigram`: `unicode61` with `content=''` and `contentless_delete=1`
- * - `*_trigram`: `trigram` with `detail='none'` and `columnsize=0`
- * - `*_docmap`: maps `docKey` <-> `ftsRowId` so contentless deletes work by rowid.
- */
-export function ensureCjkDualFts(
-  sqlite: BetterSqlite3.Database,
-  prefix = 'memory_fts',
-): CjkDualFtsTables {
-  const tables = dualFtsTableNames(prefix);
-  sqlite.exec(`CREATE TABLE IF NOT EXISTS ${tables.docmap} (
-    docKey text PRIMARY KEY NOT NULL,
-    ftsRowId integer UNIQUE NOT NULL
-  )`);
-  sqlite.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${tables.bigram} USING fts5(
-    title,
-    content,
-    tokenize='unicode61',
-    content='',
-    contentless_delete=1
-  )`);
-  sqlite.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${tables.trigram} USING fts5(
-    title,
-    content,
-    tokenize='trigram',
-    detail='none',
-    columnsize=0
-  )`);
-  return tables;
 }
 
 export interface CjkDualFtsDocument {
@@ -154,7 +128,7 @@ export function upsertCjkDualFts(
   doc: CjkDualFtsDocument,
   prefix = 'memory_fts',
 ): void {
-  const tables = ensureCjkDualFts(sqlite, prefix);
+  const tables = dualFtsTableNames(prefix);
   deleteCjkDualFts(sqlite, doc.docKey, prefix);
   const titleBigrams = tokenizeCjkBigrams(doc.title).join(' ');
   const contentBigrams = tokenizeCjkBigrams(doc.content).join(' ');
@@ -175,7 +149,7 @@ export function deleteCjkDualFts(
   docKey: string,
   prefix = 'memory_fts',
 ): void {
-  const tables = ensureCjkDualFts(sqlite, prefix);
+  const tables = dualFtsTableNames(prefix);
   const existing = sqlite
     .prepare(`SELECT ftsRowId FROM ${tables.docmap} WHERE docKey = ?`)
     .get(docKey) as { ftsRowId: number } | undefined;
@@ -190,7 +164,7 @@ export function clearCjkDualFts(
   docKeys?: readonly string[],
   prefix = 'memory_fts',
 ): void {
-  const tables = ensureCjkDualFts(sqlite, prefix);
+  const tables = dualFtsTableNames(prefix);
   if (docKeys === undefined) {
     sqlite.prepare(`DELETE FROM ${tables.bigram}`).run();
     sqlite.prepare(`DELETE FROM ${tables.trigram}`).run();
@@ -212,20 +186,27 @@ export function searchCjkDualFts(
   sqlite: BetterSqlite3.Database,
   query: string,
   prefix = 'memory_fts',
+  teamId?: string,
 ): CjkDualFtsHit[] {
-  const tables = ensureCjkDualFts(sqlite, prefix);
+  const tables = dualFtsTableNames(prefix);
   const byKey = new Map<string, CjkDualFtsHit>();
+  const teamJoin =
+    teamId === undefined ? '' : 'JOIN memory_fts_meta meta ON meta.docKey = d.docKey';
+  const teamWhere = teamId === undefined ? '' : 'AND meta.teamId = ?';
+  const searchParams = (match: string) => (teamId === undefined ? [match] : [match, teamId]);
 
   const bigramMatch = buildBigramMatchQuery(query);
   if (bigramMatch !== '') {
     const rows = sqlite
       .prepare(
         `SELECT d.docKey, bm25(${tables.bigram}, 10, 1) AS rank
-         FROM ${tables.bigram} b
-         JOIN ${tables.docmap} d ON d.ftsRowId = b.rowid
-         WHERE ${tables.bigram} MATCH ?`,
+         FROM ${tables.bigram}
+         JOIN ${tables.docmap} d ON d.ftsRowId = ${tables.bigram}.rowid
+         ${teamJoin}
+         WHERE ${tables.bigram} MATCH ?
+         ${teamWhere}`,
       )
-      .all(bigramMatch) as Array<{ docKey: string; rank: number }>;
+      .all(...searchParams(bigramMatch)) as Array<{ docKey: string; rank: number }>;
     for (const row of rows) {
       byKey.set(row.docKey, { docKey: row.docKey, rank: row.rank, source: 'bigram' });
     }
@@ -236,11 +217,13 @@ export function searchCjkDualFts(
     const rows = sqlite
       .prepare(
         `SELECT d.docKey, bm25(${tables.trigram}, 10, 1) AS rank
-         FROM ${tables.trigram} t
-         JOIN ${tables.docmap} d ON d.ftsRowId = t.rowid
-         WHERE ${tables.trigram} MATCH ?`,
+         FROM ${tables.trigram}
+         JOIN ${tables.docmap} d ON d.ftsRowId = ${tables.trigram}.rowid
+         ${teamJoin}
+         WHERE ${tables.trigram} MATCH ?
+         ${teamWhere}`,
       )
-      .all(trigramMatch) as Array<{ docKey: string; rank: number }>;
+      .all(...searchParams(trigramMatch)) as Array<{ docKey: string; rank: number }>;
     for (const row of rows) {
       const prev = byKey.get(row.docKey);
       if (prev === undefined) {

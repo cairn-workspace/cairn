@@ -151,7 +151,6 @@ const WORKSPACE_PACKAGE_DIRS = {
   '@xiechimon/cairn': 'apps/server',
   '@cairn/web': 'apps/web',
   '@xiechimon/cairn-cli': 'apps/daemon',
-  '@cairn/desktop': 'apps/desktop',
   '@cairn/integration': 'integration',
 };
 const ANSI_ESCAPE = new RegExp(`(?:${String.fromCharCode(27)}|\\^\\[)\\[[0-9;]*m`, 'g');

@@ -32,8 +32,6 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "2.1.0",
     "@botiverse/oar": "0.145.0",
-    "@browsermcp/mcp": "2.5.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
     "commander": "15.0.0",
     "pino": "10.3.1",
     "undici": "8.12.4",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { desktopControlOnline } from '../src/board/machine-capabilities.js';
-import type { MachineRow, MachineTool } from '../src/fixtures/records.js';
+import type { MachineRow } from '../src/fixtures/records.js';
+import type { MachineTool } from '@cairn/shared';
 
 const navigate = (ready: boolean): MachineTool => ({
   name: 'browser_navigate',

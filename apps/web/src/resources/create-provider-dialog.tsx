@@ -759,6 +759,7 @@ export function CreateProviderDialog({
     <DialogShell
       title={signIn?.title ?? t('添加服务商')}
       open={open}
+      busy={pending === true}
       onClose={signIn?.onCancel ?? onClose}
       onBack={view === 'form' && signIn === null ? () => setView('picker') : undefined}
       size={signIn !== null ? 's' : 'l'}

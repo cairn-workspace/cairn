@@ -13,6 +13,7 @@ import type {
   SessionOptions,
 } from '@botiverse/oar';
 import { UnsupportedOptionError } from '@botiverse/oar';
+import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import type {
   MachineOarSessionStatusBody,
   StreamAppendRequest,
@@ -23,7 +24,6 @@ import { describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { MachineApiError } from '../src/machine-client.js';
 import { buildCredentialFreeMcpServers, type HostToolDefinition } from '../src/runtime/oar/mcp.js';
-import type { OarStreamRecordPart } from '../src/runtime/oar/stream-mapper.js';
 import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/worker-adapter.js';
 import {
   createOarWorkerLifecycle,
@@ -34,6 +34,10 @@ import type {
   WorkerLifecycleClock,
   WorkerPersistedState,
 } from '../src/runtime/oar/worker-lifecycle.js';
+import {
+  OarWorkerInputQueue,
+  OarWorkerSessionDispatcher,
+} from '../src/runtime/oar/worker-stream.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -116,9 +120,20 @@ class FakeOarSession implements OarRuntimeSession {
       : { landed: 'prompted', inputId, result: outcome };
   }
 
+  async abort(): Promise<ControlOutcome> {
+    const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
+    const response = this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true;
     this.disposeEmitter?.();
+  }
+
+  /** The native CLI process dies while the session sits warm. */
+  emitExited(): void {
+    this.respond('exit-1', { kind: 'exited', code: 1 });
   }
 
   /** A native teardown may emit a final frame from inside dispose(). */
@@ -415,8 +430,13 @@ describe('OAR worker adapter', () => {
     expect(harness.session.promptCalls).toEqual(['Inspect the repository']);
     expect(harness.session.disposed).toBe(true);
     expect(harness.statuses).toEqual([
-      { sessionId: 'session-1', status: 'active', runtimeSessionId: 'agy-native-1' },
-      { sessionId: 'session-1', status: 'completed' },
+      {
+        sessionId: 'session-1',
+        status: 'active',
+        runEpoch: 1,
+        runtimeSessionId: 'agy-native-1',
+      },
+      { sessionId: 'session-1', status: 'completed', runEpoch: 1 },
     ]);
 
     const records = appendedRecords(harness);
@@ -527,6 +547,28 @@ describe('OAR worker adapter', () => {
     );
   });
 
+  test('retries a transient status report failure and delivers active then completed after flushed appends', async () => {
+    const harness = createHarness();
+    let transientThrown = false;
+    const appendCountsAtStatus: number[] = [];
+    harness.reportStatus.mockImplementation((input) => {
+      if (!transientThrown && input.status === 'active') {
+        transientThrown = true;
+        return Promise.reject(new TypeError('fetch failed'));
+      }
+      harness.statuses.push(input);
+      appendCountsAtStatus.push(appendedRecords(harness).length);
+      return Promise.resolve();
+    });
+
+    const result = await runOarWorkerSession(DISPATCH, adapterOptions(harness));
+    expect(result.status).toBe('completed');
+    expect(harness.reportStatus).toHaveBeenCalledTimes(3);
+    expect(harness.statuses.map((status) => status.status)).toEqual(['active', 'completed']);
+    expect(appendCountsAtStatus[0]).toBeGreaterThan(0);
+    expect(appendCountsAtStatus[1]).toBe(appendedRecords(harness).length);
+  });
+
   test('a 409 sequence conflict is terminal: it does not prompt, drop, reorder, or retry the unacked head', async () => {
     const harness = createHarness(async () => {
       throw new MachineApiError(409, 'stream_sequence_gap');
@@ -539,7 +581,11 @@ describe('OAR worker adapter', () => {
     expect(harness.session.promptCalls).toEqual([]);
     expect(result.unackedRecords).toEqual(harness.appends[0]?.records ?? []);
     expect(result.unackedRecords.map((record) => record.oarSeq)).toEqual([0, 1]);
-    expect(harness.statuses.at(-1)).toEqual({ sessionId: 'session-1', status: 'failed' });
+    expect(harness.statuses.at(-1)).toEqual({
+      sessionId: 'session-1',
+      status: 'failed',
+      runEpoch: 1,
+    });
   });
 
   test('reports failed when the antigravity installation cannot open a session', async () => {
@@ -550,8 +596,8 @@ describe('OAR worker adapter', () => {
     expect(result.status).toBe('failed');
     expect(result.error).toMatch(/not installed|not_found|unavailable/i);
     expect(harness.openedOptions).toEqual([]);
-    expect(harness.append).not.toHaveBeenCalled();
-    expect(harness.statuses).toEqual([{ sessionId: 'session-1', status: 'failed' }]);
+    expect(harness.append).toHaveBeenCalledTimes(1);
+    expect(harness.statuses).toEqual([{ sessionId: 'session-1', status: 'failed', runEpoch: 1 }]);
   });
 
   test('a rejected prompt becomes an error record and a failed terminal status', async () => {
@@ -562,7 +608,11 @@ describe('OAR worker adapter', () => {
     expect(result.status).toBe('failed');
     expect(result.error).toMatch(/fake prompt refusal/);
     expect(appendedRecords(harness).some((record) => record.kind === 'error')).toBe(true);
-    expect(harness.statuses.at(-1)).toEqual({ sessionId: 'session-1', status: 'failed' });
+    expect(harness.statuses.at(-1)).toEqual({
+      sessionId: 'session-1',
+      status: 'failed',
+      runEpoch: 1,
+    });
   });
 });
 
@@ -595,6 +645,114 @@ function createFakeClock() {
     },
   };
 }
+
+describe('OAR worker input delivery confirmation (b03)', () => {
+  test('rejected delivery does not strand later queued inputs and writes confirmation records', async () => {
+    const harness = createHarness();
+    const delivered: string[] = [];
+    const session = harness.session as unknown as {
+      deliver: (input: string, options?: DeliverOptions) => Promise<DeliverResult>;
+    };
+    session.deliver = async (input: string, options?: DeliverOptions): Promise<DeliverResult> => {
+      delivered.push(input);
+      const inputId = options?.inputId ?? `in-${delivered.length}`;
+      if (input === 'first') {
+        return {
+          landed: 'rejected',
+          inputId,
+          code: 'turn_ended',
+          reason: 'turn ended',
+          result: {
+            kind: 'rejected',
+            seq: 0,
+            requestId: 'r1',
+            code: 'turn_ended',
+            reason: 'turn ended',
+            request: {},
+            response: {},
+          },
+        } as unknown as DeliverResult;
+      }
+      // accept and complete the turn so the run finishes
+      (harness.session as any).frame([
+        { kind: 'text_delta', text: `ok:${input}`, messageId: `m-${input}` },
+        { kind: 'turn_ended', outcome: { kind: 'completed' } },
+      ]);
+      return {
+        landed: 'prompted',
+        inputId,
+        result: {
+          kind: 'accepted',
+          seq: 0,
+          requestId: 'r2',
+          request: {} as any,
+          response: {} as any,
+        } as any,
+      };
+    };
+
+    // prevent the initial prompt from auto-completing so we can feed inputs
+    (harness.session as any).prompt = async (input: string) => {
+      harness.session.promptCalls.push(input);
+      return {
+        kind: 'accepted',
+        seq: 0,
+        requestId: 'p1',
+        request: {} as any,
+        response: {} as any,
+      } as any;
+    };
+
+    const queue = {
+      items: [
+        { text: 'first', clientMessageId: 'cm-1' },
+        { text: 'second', clientMessageId: 'cm-2' },
+      ] as Array<{ text: string; clientMessageId?: string }>,
+      closed: false,
+      waiters: [] as Array<(v: any) => void>,
+      push(input: any) {
+        const w = this.waiters.shift();
+        if (w) w(input);
+        else this.items.push(input);
+      },
+      next() {
+        const item = this.items.shift();
+        if (item !== undefined) return Promise.resolve(item);
+        if (this.closed) return Promise.resolve(null);
+        return new Promise((resolve) => this.waiters.push(resolve));
+      },
+      close() {
+        this.closed = true;
+        for (const w of this.waiters.splice(0)) w(null);
+      },
+    };
+
+    const resultPromise = runOarWorkerSession(DISPATCH, {
+      ...adapterOptions(harness),
+      inputs: queue as any,
+    });
+
+    // give the forwarder a moment to process, then close queue and complete
+    await new Promise((r) => setTimeout(r, 50));
+    // the second deliver triggered a turn_ended completion; close queue
+    queue.close();
+
+    const result = await resultPromise;
+    expect(delivered).toEqual(['first', 'second']);
+    const records = appendedRecords(harness);
+    const confirmations = records.filter(
+      (r) =>
+        r.kind === 'lifecycle' &&
+        typeof r.payload === 'object' &&
+        r.payload !== null &&
+        (r.payload as any).event === 'input_delivery',
+    );
+    expect(confirmations.map((r) => (r.payload as any).outcome)).toEqual(['rejected', 'landed']);
+    expect(confirmations.map((r) => (r.payload as any).clientMessageId)).toEqual(['cm-1', 'cm-2']);
+    // rejection must not fail the whole session
+    expect(result.status).toBe('completed');
+  });
+});
 
 describe('OAR worker host-tools bridge', () => {
   test('open receives a credential-free stdio mcpServers entry for the host-tools bridge', async () => {
@@ -668,6 +826,31 @@ describe('OAR worker host-tools bridge', () => {
       releaseTestTempDir(directory);
     }
   });
+
+  test('an async createTools factory mounts its tools instead of failing the worker', async () => {
+    const directory = makeTestTempDir('oar-worker-bridge-async-');
+    try {
+      const harness = createHarness();
+      const result = await runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        hostToolsBridge: {
+          directory,
+          runnerCommand: '/opt/cairn/cairn-runner',
+          createTools: async () => [
+            {
+              name: 'probe_echo',
+              description: 'Echo probe text',
+              inputSchema: { type: 'object', properties: {} },
+              invoke: () => 'echo',
+            },
+          ],
+        },
+      });
+      expect(result.status).toBe('completed');
+    } finally {
+      releaseTestTempDir(directory);
+    }
+  });
 });
 
 function streamPart(at: number): OarStreamRecordPart {
@@ -675,7 +858,7 @@ function streamPart(at: number): OarStreamRecordPart {
 }
 
 describe('OAR worker lifecycle integration', () => {
-  test('restart re-entry from persisted disposed state preserves the native id, bumps the epoch, and never reuses acked seqs', async () => {
+  test('restart re-entry from persisted disposed state adopts the dispatched epoch, preserves the native id, and never reuses acked seqs', async () => {
     const fake = createFakeClock();
     // A stale pre-restart handle: its id must lose to the persisted native id.
     const stale = new FakeOarSession('agy-native-stale');
@@ -695,6 +878,9 @@ describe('OAR worker lifecycle integration', () => {
       clock: fake.clock,
       initialState: 'disposed',
       persistedState,
+      // The server dispatched epoch 3; the Runner adopts it and starts its oarSeq at zero.
+      initialEpoch: 3,
+      initialNextOarSeq: 0,
       reopenSession: (nativeSessionId) => {
         expect(nativeSessionId).toBe('agy-native-1');
         const next = new FakeOarSession(nativeSessionId);
@@ -703,15 +889,15 @@ describe('OAR worker lifecycle integration', () => {
       },
     });
 
-    // The persisted epoch/id/watermark are restored instead of defaulting to epoch 1 / seq 0.
+    // The dispatched epoch wins over the persisted one; id and watermark are restored.
     expect(lifecycle.phase).toBe('disposed');
-    expect(lifecycle.runEpoch).toBe(2);
+    expect(lifecycle.runEpoch).toBe(3);
     expect(lifecycle.nativeSessionId).toBe('agy-native-1');
     expect(lifecycle.lastAckedGlobalSeq).toBe(10);
     expect(lifecycle.unackedBuffer).toEqual([]);
 
     const resumed = await lifecycle.resume();
-    // Re-entry advances past the persisted epoch (>= 2) and keeps the native session id.
+    // Resume keeps the adopted epoch (it never bumps) and the native session id.
     expect(resumed.runEpoch).toBe(3);
     expect(resumed.nativeSessionId).toBe('agy-native-1');
     expect(resumed.replayed).toEqual([]);
@@ -757,7 +943,7 @@ describe('OAR worker lifecycle integration', () => {
     ]);
   });
 
-  test('warm_idle -> dispose -> resume advances epochs while preserving the native session id', async () => {
+  test('warm_idle -> dispose -> resume keeps the epoch while preserving the native session id', async () => {
     const fake = createFakeClock();
     const session = new FakeOarSession();
     const cleanup = vi.fn();
@@ -790,24 +976,73 @@ describe('OAR worker lifecycle integration', () => {
     expect(cleanup).toHaveBeenCalledWith('agy-native-1');
 
     const resumed = await lifecycle.resume();
-    expect(resumed).toMatchObject({ runEpoch: 2, nativeSessionId: 'agy-native-1' });
+    expect(resumed).toMatchObject({ runEpoch: 1, nativeSessionId: 'agy-native-1' });
     expect(lifecycle.phase).toBe('active');
     expect(reopened).toHaveLength(1);
     expect(reopened[0]?.disposed).toBe(false);
 
-    // A second epoch proves the progression keeps advancing without losing the id.
+    // A second resume still keeps the id and the server-owned epoch.
     await lifecycle.drain();
     expect(reopened[0]?.disposed).toBe(true);
     expect(cleanup).toHaveBeenCalledTimes(2);
 
     const resumedAgain = await lifecycle.resume();
-    expect(resumedAgain).toMatchObject({ runEpoch: 3, nativeSessionId: 'agy-native-1' });
+    expect(resumedAgain).toMatchObject({ runEpoch: 1, nativeSessionId: 'agy-native-1' });
     expect(reopened).toHaveLength(2);
     expect(lifecycle.phase).toBe('active');
   });
 });
 
 describe('OAR worker session lifecycle wiring', () => {
+  test('same-epoch re-entry seeds the pump from persisted nextOarSeq', async () => {
+    let cursor = 3;
+    let lastGlobalSeq = 10;
+    const harness = createHarness(async (input) => {
+      for (const record of input.records) {
+        if (record.oarSeq <= cursor) {
+          throw new MachineApiError(409, 'stream_sequence_conflict');
+        }
+        if (record.oarSeq !== cursor + 1) {
+          throw new MachineApiError(409, 'stream_sequence_gap');
+        }
+        cursor = record.oarSeq;
+        lastGlobalSeq += 1;
+      }
+      return {
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq,
+      };
+    });
+    const persistedState: WorkerPersistedState = {
+      sessionId: 'session-1',
+      nativeSessionId: 'agy-native-1',
+      runEpoch: 2,
+      lastAckedGlobalSeq: 10,
+      nextOarSeq: 4,
+      phase: 'active',
+    };
+
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 2 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          clock: createFakeClock().clock,
+          persistedState,
+        },
+      },
+    );
+
+    expect(result.status).toBe('completed');
+    const records = appendedRecords(harness);
+    expect(records[0]?.oarSeq).toBe(4);
+    expect(records.map((record) => record.oarSeq)).toEqual(records.map((_, index) => index + 4));
+    for (const append of harness.appends) expect(append.runEpoch).toBe(2);
+  });
+
   test('runs the production session through active -> warm_idle -> disposed and persists acked snapshots', async () => {
     const fake = createFakeClock();
     const harness = createHarness();
@@ -853,7 +1088,7 @@ describe('OAR worker session lifecycle wiring', () => {
     expect(harness.session.disposed).toBe(true);
   });
 
-  test('re-enters a persisted disposed worker into the next epoch by reopening the native session', async () => {
+  test('re-enters a persisted disposed worker at the dispatched epoch by reopening the native session', async () => {
     // The cold bootstrap session gets a different id; re-entry must reopen the persisted id.
     const harness = createHarness(undefined, 'agy-native-cold', 10);
     const reopened: FakeOarSession[] = [];
@@ -867,20 +1102,24 @@ describe('OAR worker session lifecycle wiring', () => {
       phase: 'disposed',
     };
 
-    const result = await runOarWorkerSession(DISPATCH, {
-      ...adapterOptions(harness),
-      lifecycle: {
-        clock: createFakeClock().clock,
-        persistedState,
-        persist: (state) => snapshots.push(state),
-        reopenSession: (nativeSessionId) => {
-          expect(nativeSessionId).toBe('agy-native-1');
-          const next = new FakeOarSession(nativeSessionId);
-          reopened.push(next);
-          return next;
+    // The server dispatched epoch 3 after the persisted epoch 2; the Runner only adopts it.
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 3 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          clock: createFakeClock().clock,
+          persistedState,
+          persist: (state) => snapshots.push(state),
+          reopenSession: (nativeSessionId) => {
+            expect(nativeSessionId).toBe('agy-native-1');
+            const next = new FakeOarSession(nativeSessionId);
+            reopened.push(next);
+            return next;
+          },
         },
       },
-    });
+    );
 
     expect(result).toMatchObject({
       status: 'completed',
@@ -888,7 +1127,7 @@ describe('OAR worker session lifecycle wiring', () => {
       unackedRecords: [],
     });
     expect(reopened).toHaveLength(1);
-    // Re-entry advanced past the persisted epoch and streamed the reopened session there.
+    // Re-entry adopted the dispatched epoch and streamed the reopened session there.
     for (const append of harness.appends) expect(append.runEpoch).toBe(3);
     expect(reopened[0]?.promptCalls).toEqual(['Inspect the repository']);
     // The throwaway cold-open session is torn down; the resumed one is disposed at settle.
@@ -921,15 +1160,18 @@ describe('OAR worker session lifecycle wiring', () => {
       phase: 'warm_idle',
     };
 
-    const result = await runOarWorkerSession(DISPATCH, {
-      ...adapterOptions(harness),
-      lifecycle: {
-        keepaliveTtlMs: 1_000,
-        clock: createFakeClock().clock,
-        persistedState,
-        onTransition: (transition) => transitions.push(`${transition.from}->${transition.to}`),
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 2 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          keepaliveTtlMs: 1_000,
+          clock: createFakeClock().clock,
+          persistedState,
+          onTransition: (transition) => transitions.push(`${transition.from}->${transition.to}`),
+        },
       },
-    });
+    );
 
     expect(result).toMatchObject({ status: 'completed', unackedRecords: [] });
     // A warm-idle follow-up transitions back to active in the same epoch, then settles disposed.
@@ -968,6 +1210,238 @@ describe('OAR worker session lifecycle wiring', () => {
       phase: 'disposed',
       nextOarSeq: records.length,
       lastAckedGlobalSeq: records.length,
+    });
+  });
+
+  describe('warm-idle follow-up', () => {
+    async function until(predicate: () => boolean): Promise<void> {
+      const deadline = Date.now() + 1_000;
+      while (!predicate()) {
+        if (Date.now() > deadline) throw new Error('condition not met in time');
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+    }
+
+    test('a follow-up inside the warm window continues the live session: same session, same epoch, no reopen', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const inputs = new OarWorkerInputQueue();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      // Warm: the live session is still open, nothing has been disposed.
+      expect(harness.session.disposed).toBe(false);
+      inputs.push({ text: 'Now add tests', clientMessageId: 'client-follow-up' });
+      await until(
+        () => harness.statuses.filter((status) => status.status === 'warm_idle').length === 2,
+      );
+      expect(harness.session.promptCalls).toEqual(['Inspect the repository', 'Now add tests']);
+      expect(harness.openedOptions).toHaveLength(1);
+      expect(harness.session.disposed).toBe(false);
+
+      fake.advance(1_000);
+      const result = await running;
+
+      expect(result).toMatchObject({ status: 'completed', runtimeSessionId: 'agy-native-1' });
+      expect(harness.statuses.map((status) => status.status)).toEqual([
+        'active',
+        'completed',
+        'warm_idle',
+        'active',
+        'completed',
+        'warm_idle',
+        'disposed',
+      ]);
+      for (const append of harness.appends) expect(append.runEpoch).toBe(1);
+      const ownerRecords = appendedRecords(harness).filter(
+        (record) => record.kind === 'user' && 'clientMessageId' in (record.payload as object),
+      );
+      expect(ownerRecords.map((record) => record.payload)).toEqual([
+        { text: 'Now add tests', clientMessageId: 'client-follow-up' },
+      ]);
+      expect(harness.session.disposed).toBe(true);
+    });
+
+    test('terminal stream records become durable before each warm completion', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const inputs = new OarWorkerInputQueue();
+      const calls: string[] = [];
+      let receiptCount = 0;
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        append: (input) => {
+          calls.push(
+            `append:${input.records
+              .map((record) =>
+                record.kind === 'tool' &&
+                typeof record.payload === 'object' &&
+                record.payload !== null &&
+                (record.payload as { type?: unknown }).type === 'git_receipt'
+                  ? 'receipt'
+                  : record.kind,
+              )
+              .join(',')}`,
+          );
+          return harness.append(input);
+        },
+        reportStatus: (input) => {
+          calls.push(`status:${input.status}`);
+          return harness.reportStatus(input);
+        },
+        terminalStreamRecords: () => {
+          receiptCount += 1;
+          return [
+            {
+              at: 2_000 + receiptCount,
+              kind: 'tool' as const,
+              payload: { type: 'git_receipt', output: { receipt: receiptCount } },
+            },
+          ];
+        },
+        inputs,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      expect(receiptCount).toBe(1);
+      const firstReceipt = calls.indexOf('append:receipt');
+      const firstCompleted = calls.indexOf('status:completed');
+      expect(firstReceipt).toBeGreaterThan(-1);
+      expect(firstCompleted).toBeGreaterThan(firstReceipt);
+
+      inputs.push({ text: 'Now add tests' });
+      await until(
+        () => harness.statuses.filter((status) => status.status === 'warm_idle').length === 2,
+      );
+      expect(receiptCount).toBe(2);
+      const secondReceipt = calls.indexOf('append:receipt', firstReceipt + 1);
+      const secondCompleted = calls.indexOf('status:completed', firstCompleted + 1);
+      expect(secondReceipt).toBeGreaterThan(-1);
+      expect(secondCompleted).toBeGreaterThan(secondReceipt);
+
+      fake.advance(1_000);
+      await running;
+      expect(receiptCount).toBe(2);
+    });
+
+    test('draining the dispatcher releases a warm worker at once instead of waiting out the keepalive', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const dispatcher = new OarWorkerSessionDispatcher({
+        append: harness.append,
+        reportStatus: harness.reportStatus,
+        runSession: (input, options) =>
+          runOarWorkerSession(input, {
+            ...adapterOptions(harness),
+            ...options,
+            lifecycle: { keepaliveTtlMs: 5 * 60_000, clock: fake.clock },
+          }),
+      });
+      dispatcher.enqueue({ ...DISPATCH, type: 'oar.worker', runtime: 'antigravity' });
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      // A warm worker is not in flight: a self-update must not wait for it.
+      expect(dispatcher.inFlightCount).toBe(0);
+
+      const drained = await Promise.race([
+        dispatcher.dispose().then(() => 'drained'),
+        new Promise((resolve) => setTimeout(() => resolve('stuck'), 500)),
+      ]);
+      expect(drained).toBe('drained');
+      expect(harness.statuses.at(-1)?.status).toBe('disposed');
+      expect(harness.session.disposed).toBe(true);
+    });
+
+    test('a turn that finishes after the dispatcher began draining settles instead of going warm', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const dispatcher = new OarWorkerSessionDispatcher({
+        append: harness.append,
+        reportStatus: harness.reportStatus,
+        runSession: (input, options) =>
+          runOarWorkerSession(input, {
+            ...adapterOptions(harness),
+            ...options,
+            lifecycle: { keepaliveTtlMs: 5 * 60_000, clock: fake.clock },
+          }),
+      });
+      dispatcher.enqueue({ ...DISPATCH, type: 'oar.worker', runtime: 'antigravity' });
+      const drained = await Promise.race([
+        dispatcher.dispose().then(() => 'drained'),
+        new Promise((resolve) => setTimeout(() => resolve('stuck'), 500)),
+      ]);
+      expect(drained).toBe('drained');
+      expect(harness.statuses.map((status) => status.status)).not.toContain('warm_idle');
+      expect(harness.statuses.at(-1)?.status).toBe('completed');
+    });
+
+    test('the CLI process dying while warm ends the session as disposed without waiting for the keepalive', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs: new OarWorkerInputQueue(),
+        lifecycle: { keepaliveTtlMs: 5 * 60_000, clock: fake.clock },
+      });
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      harness.session.emitExited();
+      const outcome = await Promise.race([
+        running.then(() => 'ended'),
+        new Promise((resolve) => setTimeout(() => resolve('stuck'), 500)),
+      ]);
+      expect(outcome).toBe('ended');
+      expect(harness.statuses.at(-1)?.status).toBe('disposed');
+    });
+
+    test('an input queued while the keepalive expires is not replayed into the disposed lifecycle', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      let releaseWarmReport: () => void = () => {};
+      const warmReport = new Promise<void>((resolve) => {
+        releaseWarmReport = resolve;
+      });
+      const inputs = new OarWorkerInputQueue();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        reportStatus: async (input) => {
+          if (input.status === 'warm_idle') await warmReport;
+          return harness.reportStatus(input);
+        },
+        inputs,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+      await until(() => harness.statuses.some((status) => status.status === 'completed'));
+      inputs.push({ text: 'too late' });
+      fake.advance(1_000);
+      await until(() => harness.session.disposed);
+      releaseWarmReport();
+      const result = await running;
+      expect(result.status).toBe('completed');
+      expect(harness.statuses.map((status) => status.status)).not.toContain('failed');
+    });
+
+    test('the keepalive expiry closes the warm worker as disposed, not as a second completion', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs: new OarWorkerInputQueue(),
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      fake.advance(1_000);
+      await running;
+      expect(harness.statuses.map((status) => status.status)).toEqual([
+        'active',
+        'completed',
+        'warm_idle',
+        'disposed',
+      ]);
+      expect(harness.session.disposed).toBe(true);
     });
   });
 });

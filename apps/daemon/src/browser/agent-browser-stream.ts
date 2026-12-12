@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Duplex } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import type { ComputerScreenRequest } from '@cairn/shared';
 import { WebSocket } from 'undici';
 import { agentBrowserSessionName } from './agent-browser.js';
@@ -86,60 +87,102 @@ export async function connectAgentBrowserScreen(
   const socketDir = options.socketDir ?? agentBrowserSocketDir();
   const open = options.open ?? ((url: string) => new WebSocket(url));
   if (request.kind === 'terminal') throw new Error('the agent browser has no terminal');
+  if (request.signal.aborted) return closedConnection();
   const session = agentBrowserSessionName(agentBrowserScopeOfScreen(request.scopeKey));
   const port = await streamPort(socketDir, session);
-  if (port === null) return closedConnection();
+  if (port === null || request.signal.aborted) return closedConnection();
   const allowed = request.kind === 'view' ? VIEW_LINES : CONTROL_LINES;
   const socket = open(`ws://127.0.0.1:${port}/?pacing=ack&maxFps=10`);
+  let settleOpen!: (value: boolean) => void;
+  const onAbortBeforeOpen = () => settleOpen(false);
   const opened = new Promise<boolean>((resolve) => {
+    settleOpen = resolve;
     socket.addEventListener('open', () => resolve(true), { once: true });
     socket.addEventListener('error', () => resolve(false), { once: true });
-    request.signal.addEventListener('abort', () => resolve(false), { once: true });
+    request.signal.addEventListener('abort', onAbortBeforeOpen, { once: true });
   });
-  if (!(await opened)) {
+  const didOpen = await opened;
+  request.signal.removeEventListener('abort', onAbortBeforeOpen);
+  if (!didOpen || request.signal.aborted) {
     socket.close();
     return closedConnection();
   }
+  const decoder = new StringDecoder('utf8');
   let pending = '';
+  let closed = false;
+  const forwardLine = (line: string): boolean => {
+    if (Buffer.byteLength(line, 'utf8') > MAX_LINE_BYTES) return false;
+    try {
+      const parsed = JSON.parse(line) as { type?: unknown };
+      if (typeof parsed.type === 'string' && allowed.has(parsed.type) && !closed) {
+        socket.send(line);
+      }
+    } catch {}
+    return true;
+  };
   const stream = new Duplex({
     read() {},
     write(chunk, _encoding, callback) {
-      pending += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+      pending += Buffer.isBuffer(chunk) ? decoder.write(chunk) : String(chunk);
       let newline = pending.indexOf('\n');
       while (newline >= 0) {
         const line = pending.slice(0, newline);
         pending = pending.slice(newline + 1);
-        try {
-          const parsed = JSON.parse(line) as { type?: unknown };
-          if (typeof parsed.type === 'string' && allowed.has(parsed.type)) socket.send(line);
-        } catch {}
+        if (!forwardLine(line)) {
+          callback(new Error('agent browser input line too long'));
+          return;
+        }
         newline = pending.indexOf('\n');
       }
-      if (pending.length > MAX_LINE_BYTES) {
+      if (Buffer.byteLength(pending, 'utf8') > MAX_LINE_BYTES) {
         callback(new Error('agent browser input line too long'));
         return;
       }
       callback();
     },
+    final(callback) {
+      pending += decoder.end();
+      if (pending.length > 0 && !forwardLine(pending)) {
+        callback(new Error('agent browser input line too long'));
+        return;
+      }
+      pending = '';
+      callback();
+    },
   });
-  socket.addEventListener('message', (event) => {
-    if (typeof event.data !== 'string') return;
-    const line = relayedLine(event.data);
-    if (line !== null) stream.push(`${line}\n`);
-  });
-  socket.addEventListener(
-    'close',
-    () => {
-      if (stream.destroyed) return;
+  const finishClosed = () => {
+    if (closed) return;
+    closed = true;
+    request.signal.removeEventListener('abort', onAbortAfterOpen);
+    if (!stream.destroyed) {
       stream.push(AGENT_BROWSER_CLOSED_LINE);
       stream.push(null);
-    },
-    { once: true },
-  );
+    }
+  };
+  const onAbortAfterOpen = () => {
+    if (closed) return;
+    closed = true;
+    try {
+      socket.close();
+    } catch {}
+    stream.destroy();
+  };
+  request.signal.addEventListener('abort', onAbortAfterOpen, { once: true });
+  socket.addEventListener('message', (event) => {
+    if (closed || typeof event.data !== 'string') return;
+    const line = relayedLine(event.data);
+    if (line !== null && !stream.destroyed) stream.push(`${line}\n`);
+  });
+  socket.addEventListener('error', finishClosed, { once: true });
+  socket.addEventListener('close', finishClosed, { once: true });
   return {
     stream,
     close: () => {
-      socket.close();
+      closed = true;
+      request.signal.removeEventListener('abort', onAbortAfterOpen);
+      try {
+        socket.close();
+      } catch {}
       stream.destroy();
     },
   };

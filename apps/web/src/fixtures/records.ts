@@ -13,6 +13,7 @@ import {
   type MachineExecutor,
   type MachineHardware,
   type MachineOsPlatform,
+  type MachineTool,
   type MemoryRecord,
   type ModelSource,
   type OwnBrowserSetup,
@@ -329,16 +330,6 @@ export interface MachineRow {
   } | null;
   claudeLogin?: ClaudeLogin;
   providers?: MachineProvider[];
-}
-
-// A tool the runner hosts for the Coordinator (`browser_navigate`, …): the web half of s89, which replaced the boolean
-// capability flags. The shared schema that carries it lands when this branch takes integration/local.
-export interface MachineTool {
-  name: string;
-  description?: string;
-  inputSchema: Record<string, unknown>;
-  ready: boolean;
-  unavailableReason?: string;
 }
 
 // A runner's own report of its desktop (`capabilities.desktop`), as the shared contract carries it.

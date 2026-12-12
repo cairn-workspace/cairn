@@ -15,6 +15,8 @@ import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
+  'GET /api/instance',
+  'POST /api/teams',
   'GET /api/oar/coordinator/threads/{threadId}/records',
   'GET /api/oar/runtimes/antigravity',
   'GET /api/oar/sessions',
@@ -93,6 +95,7 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/im/connections/{connId}/reconnect',
   'GET /api/teams/{id}/im/pairing-requests',
   'GET /api/teams/{id}/im/diagnostics',
+  'POST /api/teams/{id}/im/pairing-requests/approve-code',
   'POST /api/teams/{id}/im/pairing-requests/{requestId}/approve',
   'POST /api/teams/{id}/im/pairing-requests/{requestId}/reject',
   'GET /api/teams/{id}/mail/accounts',
@@ -181,7 +184,16 @@ const INFERRED_ROUTES = [
   'GET /api/needs-you',
   'DELETE /api/machines/{id}',
   'POST /api/machines/{id}/revoke',
+  'POST /api/machines/{id}/desktop/install',
+  'POST /api/machines/{id}/desktop/permission-settings',
+  'POST /api/machines/{id}/desktop/start-driver',
   'GET /api/machines/{id}/own-computer/activity',
+  'GET /api/teams/{id}/machine-enrollments',
+  'POST /api/teams/{id}/machine-enrollments/{enrollId}/reject',
+  'GET /api/teams/{id}/machines/here',
+  'GET /api/teams/{id}/secrets/audit',
+  'POST /api/conversations/{id}/stop',
+  'POST /api/oar/sessions/{id}/stop',
   'GET /api/teams/{id}/memories',
   'PATCH /api/teams/{id}/memories/{mid}',
   'DELETE /api/teams/{id}/memories/{mid}',

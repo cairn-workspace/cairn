@@ -4,6 +4,8 @@ Production is read-only. The owner's `cairn-server` runs on the Linux host behin
 
 The deploy scripts fix their paths and settings in `scripts/ops/deploy-self.sh` and `deploy-watch.sh`; the only keys they still need from `~/.config/cairn/deploy.env` are `CAIRN_GITHUB_TOKEN`, `CAIRN_DEPLOY_TOKEN_FILE` and `CAIRN_DEPLOY_BUILD_CHECKOUT`. The last one stays while tw-dev's `cairn-self-deploy.service` still runs `ExecStart=/bin/bash ${CAIRN_DEPLOY_BUILD_CHECKOUT}/scripts/ops/deploy-watch.sh`; rerunning `install-self-deploy.sh` writes a fixed `ExecStart` and frees it. When production trails main by more than 2h, the watcher opens one `deploy lag: <host> is behind main` issue, comments on it once per new main head, and closes it once production catches up.
 
+For a hot local deploy, first load the deploy environment with `set -a; . ~/.config/cairn/deploy.env; set +a`, then run `scripts/ops/deploy-self.sh --local <40-hex sha> [--now]` on the server host. The SHA must be on the local repository's `integration/local` branch (`CAIRN_DEPLOY_LOCAL_REPO`, default `$HOME/Code/AgentProjects/cairn`); local mode builds locally without GitHub CI evidence or a prebuilt release artifact, then writes a watcher hold that prevents `origin/main` auto-deploys until that SHA reaches `origin/main`.
+
 ```sh
 node scripts/ops/agent-passage.mjs health --target prod --expect-sha <landed-sha> --wait-deploy
 node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
@@ -56,6 +58,15 @@ Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `gr
 | The deployed SHA lacks the landed commit | `health` fails `prod-deploy-sha` | Wait for `desktop-release` / the deploy, then check again |
 
 Keep screenshots and verification output in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.
+
+## Gate 2 resilience real-run check (isolated stack only)
+
+`scripts/ops/gate2-real-run.mjs` verifies the Gate 2 invariants on an isolated scratch stack (its own `CAIRN_HOME` and ephemeral loopback port; it refuses port `8787` and `~/.cairn-server`): server `SIGKILL` + restart, runner `SIGSTOP`/`SIGCONT` past the 45 s grace, and runner kill + restart. It exits nonzero on any non-contiguous `globalSeq`, duplicate `(runEpoch, oarSeq)`, torn JSONL line, session stuck `active`/`opening`/`stopping`, or leftover descendant process under the isolated home. Keep `--out` logs outside git.
+
+```sh
+node scripts/ops/gate2-real-run.mjs --out /tmp/gate2-logs
+node scripts/ops/gate2-real-run.mjs --audit-only --home /tmp/cairn-isolated-home
+```
 
 ## Related
 

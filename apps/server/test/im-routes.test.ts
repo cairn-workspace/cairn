@@ -219,6 +219,45 @@ describe('im routes', () => {
     expect(again.status).toBe(409);
   });
 
+  test('approves a pairing request by code and consumes the code', async () => {
+    await req(s.app, 'POST', `/api/teams/${teamId}/im/slack`, {
+      appToken: 'xapp-good',
+      botToken: 'xoxb-good',
+    });
+    sessions[0]?.handlers.onMessage(inbound('77'));
+    await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
+
+    const code = /\(([A-Z2-9]{8})\)/.exec(sessions[0]?.sent[0]?.text ?? '')?.[1] ?? '';
+    expect(code).toMatch(/^[A-Z2-9]{8}$/);
+
+    const approved = await req(
+      s.app,
+      'POST',
+      `/api/teams/${teamId}/im/pairing-requests/approve-code`,
+      { code },
+    );
+    expect(approved.status).toBe(200);
+    const body = (await approved.json()) as { request: { status: string; senderId: string } };
+    expect(body.request.status).toBe('approved');
+    expect(body.request.senderId).toBe('77');
+
+    const again = await req(
+      s.app,
+      'POST',
+      `/api/teams/${teamId}/im/pairing-requests/approve-code`,
+      { code },
+    );
+    expect(again.status).toBe(404);
+
+    const invalid = await req(
+      s.app,
+      'POST',
+      `/api/teams/${teamId}/im/pairing-requests/approve-code`,
+      { code: 'nope' },
+    );
+    expect(invalid.status).toBe(400);
+  });
+
   test('create a slack connection with app and bot tokens', async () => {
     adapters.slack = slackAdapterFake;
     const created = await req(s.app, 'POST', `/api/teams/${teamId}/im/slack`, {
@@ -516,7 +555,7 @@ describe('im routes', () => {
   });
 
   test('slack adapter surfaces reactions.add failure instead of swallowing it', async () => {
-    const slack = createSlackAdapter(env, {
+    const slack = createSlackAdapter({
       createApp: () => ({
         app: {
           client: {

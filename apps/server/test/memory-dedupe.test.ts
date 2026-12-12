@@ -1,7 +1,13 @@
 import { ISSUE_FENCE_OPEN } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { executeWorkerMemoryTool } from '../src/services/chief-tools.js';
-import { AGENT_ID, AGENT2_ID, H, registerChiefHarness, relay } from './chief-harness.js';
+import {
+  AGENT_ID,
+  AGENT2_ID,
+  executeWorkerMemoryTool,
+  H,
+  memoryRelay,
+  registerChiefHarness,
+} from './chief-harness.js';
 
 registerChiefHarness();
 afterEach(() => H.s.dispose());
@@ -28,7 +34,7 @@ const saveIndependent = async (params: Record<string, unknown>) =>
 for (const mode of ['chief', 'worker'] as const) {
   const invoke = async (name: string, params: Record<string, unknown>) => {
     params = { scope: 'team', ...params };
-    if (mode === 'chief') return relay(name, params);
+    if (mode === 'chief') return memoryRelay(name, params);
     return JSON.parse(
       await executeWorkerMemoryTool(
         H.s.db,
@@ -59,7 +65,7 @@ for (const mode of ['chief', 'worker'] as const) {
         });
       }
       await expect(
-        relay(
+        memoryRelay(
           'update_memory',
           { scope: 'team', file: '他人', baseVersion: 'missing', content: '覆盖' },
           { chiefAgentId: null },
@@ -97,14 +103,14 @@ for (const mode of ['chief', 'worker'] as const) {
 }
 
 test('only exact names conflict, content overlap never needs confirmation', async () => {
-  await relay('save_memory', { scope: 'team', file: 'one.md', content: 'same lesson' });
+  await memoryRelay('save_memory', { scope: 'team', file: 'one.md', content: 'same lesson' });
   await expect(
-    relay('save_memory', { scope: 'team', file: 'two.md', content: 'same lesson' }),
+    memoryRelay('save_memory', { scope: 'team', file: 'two.md', content: 'same lesson' }),
   ).resolves.toMatchObject({ content: 'same lesson' });
   await expect(
-    relay('save_memory', { scope: 'team', file: 'one.md', content: 'other' }),
+    memoryRelay('save_memory', { scope: 'team', file: 'one.md', content: 'other' }),
   ).rejects.toMatchObject({ status: 409 });
   await expect(
-    relay('save_memory', { scope: H.projectId, file: 'one.md', content: 'other' }),
+    memoryRelay('save_memory', { scope: H.projectId, file: 'one.md', content: 'other' }),
   ).resolves.toMatchObject({ content: 'other' });
 });

@@ -89,6 +89,7 @@ function SlackConnectDialog({
   return (
     <DialogShell
       title={t('连接 Slack')}
+      busy={pending}
       subtitle={
         <>
           <span className="block">{t('新建一个 Slack App，把两个 token 粘贴到这里。')}</span>
@@ -108,12 +109,12 @@ function SlackConnectDialog({
         <FormActions
           className="pt-0"
           primary={{
-            label: t('连接 Slack'),
+            label: pending ? t('提交中…') : t('连接 Slack'),
             onClick: submit,
             disabled: pending || !ready,
             testId: 'im-connect-submit',
           }}
-          secondary={{ label: t('取消'), onClick: onClose }}
+          secondary={{ label: t('取消'), onClick: onClose, disabled: pending }}
         />
       }
     >
@@ -213,6 +214,7 @@ function WechatLoginDialog({
   return (
     <DialogShell
       title={t('连接微信')}
+      busy={restarting}
       subtitle={failed ? failedText : t('用微信扫描二维码，5 分钟内有效。')}
       onClose={onClose}
       footer={
@@ -272,11 +274,11 @@ export function ImConnectionsPage() {
   const connectionName = (conn: ImConnectionRecord) =>
     conn.accountLabel ?? (conn.platform === 'wechat' ? t('微信账号') : 'Slack');
   const remove = () => {
-    if (deleting === null) return;
+    if (deleting === null || mutations.deleteConnection.isPending) return;
     mutations.deleteConnection.mutate(deleting.id, {
+      onSuccess: () => setDeleting(null),
       onError: (error) => toastError(t('删除失败，请重试。'), error),
     });
-    setDeleting(null);
   };
 
   const pairingRow = (request: (typeof requests)[number]) => (
@@ -545,11 +547,14 @@ export function ImConnectionsPage() {
       )}
       <DeleteConfirm
         open={deleting !== null}
+        busy={mutations.deleteConnection.isPending}
         title={t('删除连接？')}
         name={deleting === null ? '' : connectionName(deleting)}
         consequence={t('删除后，配对的联系人就不能再通过它找 Coordinator。')}
         ariaLabel={t('删除 {name}', { name: deleting === null ? '' : connectionName(deleting) })}
-        onClose={() => setDeleting(null)}
+        onClose={() => {
+          if (!mutations.deleteConnection.isPending) setDeleting(null);
+        }}
         onConfirm={remove}
       />
     </PageShell>

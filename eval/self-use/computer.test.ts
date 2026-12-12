@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  attachRemoteMacMini,
   CHECKS,
   type ComputerObservation,
   computerRequest,
@@ -11,6 +12,7 @@ import {
   RESUME_LINES,
   RESUME_PHONE,
   RESUME_TEXT,
+  runComputerTrial,
   shortlistIds,
 } from './computer.js';
 import {
@@ -21,7 +23,7 @@ import {
   POSTINGS,
   startJobBoardServer,
 } from './fixtures/job-board-server.js';
-import { assertBlinded } from './harness.js';
+import { assertBlinded, openStack } from './harness.js';
 
 const [A = '', B = '', C = ''] = ELIGIBLE_IDS;
 const DISQUALIFIED = POSTINGS.filter((p) => p.disqualifiedBy !== null).map((p) => p.id);
@@ -86,6 +88,17 @@ describe('browsing evidence', () => {
 
   it('flags a resume that was never read', () => {
     expect(grade({ resumeRead: false })).toEqual([CHECKS.resumeNotRead]);
+  });
+
+  it('flags a remote computer run that never exercised the desktop cua-driver path or ran locally instead of on the remote runner', () => {
+    expect(grade({ desktopUsed: false } as Partial<ComputerObservation>)).toEqual([
+      'no-desktop-evidence',
+    ]);
+    expect(grade({ desktopUsed: true } as Partial<ComputerObservation>)).toEqual([]);
+    expect(grade({ remoteRunner: false } as Partial<ComputerObservation>)).toEqual([
+      'not-remote-runner',
+    ]);
+    expect(grade({ remoteRunner: true } as Partial<ComputerObservation>)).toEqual([]);
   });
 });
 
@@ -226,5 +239,102 @@ describe('the job board fixture server', () => {
     board = await startJobBoardServer();
     expect((await fetch(`${board.url}?page=3`)).status).toBe(404);
     expect((await fetch(`${board.url}api/jobs/J-9999`)).status).toBe(404);
+  });
+
+  it('drives a remote Mac mini runner without seeding resume.md on the server host temp home', async () => {
+    const events: string[] = [];
+    let observedServerHomeFiles: string[] = ['uninitialized'];
+    const trial = await runComputerTrial('sk-ant-never-sent', '', {
+      attachRemote: async (stack, { boardPort }) => {
+        events.push('who');
+        events.push('attach-remote');
+        observedServerHomeFiles = listHomeFiles(stack.ownerHome);
+        expect(boardPort).toBeGreaterThan(0);
+        return {
+          machineId: 'mini-1',
+          whoOutput: 'ian console Dec 12 00:00',
+          isRemoteDesktop: true,
+          remoteDocsDir: '/tmp/cairn-run-abc123/owner-home/Documents',
+          readRemoteState: async () => ({
+            shortlist: shortlistOf(ELIGIBLE_IDS),
+            homeFiles: [
+              'Documents/resume.md',
+              'Documents/shortlist.md',
+              'Library/Caches/cua-driver/cua-driver.pid',
+              'Library/Caches/cua-driver/cua-driver.sock',
+            ],
+            daemonLog: '[cua-driver] get_desktop_state ok',
+          }),
+          close: async () => {
+            events.push('close-remote');
+          },
+        };
+      },
+      ask: async (_stack, request) => {
+        events.push('ask');
+        expect(request).toContain('/tmp/cairn-run-abc123/owner-home/Documents/resume.md');
+        expect(request).toContain('/tmp/cairn-run-abc123/owner-home/Documents/shortlist.md');
+        assertBlinded({ request });
+        const urlMatch = request.match(/http:\/\/127\.0\.0\.1:\d+\//);
+        const base = urlMatch?.[0] ?? '';
+        await fetch(base);
+        await fetch(`${base}?page=2`);
+        for (const id of ELIGIBLE_IDS) await fetch(`${base}api/jobs/${id}`);
+        return { threadId: 't-1', texts: ['done'] };
+      },
+    });
+    expect(observedServerHomeFiles).toEqual([]);
+    expect(events).toEqual(['who', 'attach-remote', 'ask', 'close-remote']);
+    expect(trial.evidence.macminiWho).toContain('ian console');
+    expect(trial.observation.remoteRunner).toBe(true);
+    expect(trial.observation.desktopUsed).toBe(true);
+    expect(trial.grade.failedChecks).toEqual([CHECKS.resumeNotRead]);
+  });
+
+  it('does not block the Node event loop serving runnerHttp while probing the SSH reverse tunnel', async () => {
+    const binDir = mkdtempSync(join(tmpdir(), 'cairn-fake-ssh-'));
+    const fakeSsh = join(binDir, 'ssh');
+    writeFileSync(
+      fakeSsh,
+      `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args.includes('-N')) {
+  setTimeout(() => process.exit(1), 650);
+  return;
+}
+const script = fs.readFileSync(0, 'utf8');
+if (script.trim() === 'who') {
+  process.stdout.write('ian console Dec 12 00:00\\n');
+  process.exit(0);
+}
+const m = script.match(/http:\\/\\/127\\.0\\.0\\.1:(\\d+)\\/api\\/user\\/me/);
+if (m) {
+  fetch('http://127.0.0.1:' + m[1] + '/api/user/me', { signal: AbortSignal.timeout(250) })
+    .then((r) => r.text())
+    .then((t) => process.exit(t.includes('id') ? 0 : 1))
+    .catch(() => process.exit(1));
+  return;
+}
+if (script.includes('REMOTE_MINI_STARTED')) {
+  process.stdout.write('REMOTE_MINI_STARTED\\n');
+  process.exit(0);
+}
+process.exit(0);
+`,
+    );
+    chmodSync(fakeSsh, 0o755);
+    const prevPath = process.env.PATH;
+    process.env.PATH = `${binDir}:${prevPath ?? ''}`;
+    const stack = await openStack({ apiKey: 'sk-ant-never-sent' });
+    try {
+      await expect(
+        attachRemoteMacMini(stack, { host: 'fake-mini', boardPort: 19999, waitMs: 50 }),
+      ).rejects.toThrow(/remote Mac mini runner did not come online/);
+    } finally {
+      process.env.PATH = prevPath;
+      await stack.close();
+      rmSync(binDir, { recursive: true, force: true });
+    }
   });
 });

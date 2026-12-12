@@ -10,9 +10,11 @@ import {
   tasksQuerySchema,
   threadMessageBodySchema,
 } from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
+import { session } from './db/schema.js';
 import { AGENTS_REMOVED_MESSAGE } from './lib/agents-removed.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { conflict, HttpError, notFound, taskArchived } from './lib/errors.js';
@@ -32,10 +34,13 @@ import {
 } from './services/builds.js';
 import { requireCoordinatorRule } from './services/chief/helpers.js';
 import { setTaskModel, taskModel } from './services/conversation-model.js';
+import { harnessRuntimeForTeamProvider } from './services/dispatch-eligibility.js';
 import { listNeedsYou } from './services/needs-you.js';
+import { oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
 import { orchestrateTodo } from './services/orchestrate.js';
 import { PhaseTransitionError } from './services/phase.js';
 import { assertProjectWritable } from './services/project-writable.js';
+import { isEndedOarSessionStatus } from './services/queued-send.js';
 import { setQuotaResume } from './services/quota-wait.js';
 import { assertPlatformUnlocked } from './services/routing-rules.js';
 import { moveTaskToMachine } from './services/task-move.js';
@@ -67,20 +72,17 @@ export function createTodoRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/todos', conditionalGet(), zodQuery(todosQuerySchema), (c) => {
       const q = c.req.valid('query');
-      const teamId = q.teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
       return c.json(listTodos(svc, { teamId, archived: q.archived === '1' }));
     })
     .get('/api/tasks', conditionalGet(), zodQuery(tasksRouteQuerySchema), (c) => {
       const q = c.req.valid('query');
-      const teamId = q.teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
       const sectionedOnly = q.sectioned === '1';
       return c.json(tasksQuerySchema.parse(listTasks(svc, teamId, { sectionedOnly })));
     })
     .get('/api/needs-you', zodQuery(teamOptionalQuerySchema), (c) => {
-      const teamId = c.req.valid('query').teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.valid('query').teamId ?? ctx.team.id);
       return c.json(needsYouQuerySchema.parse(listNeedsYou(svc, teamId)));
     })
     .get('/api/todos/:id', conditionalGet(), (c) => {
@@ -112,7 +114,32 @@ export function createTodoRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       const prior = requireTeamTodo(svc.db, id, ctx.team.id);
       assertProjectWritable(svc.db, prior.teamId, prior.projectId);
-      return c.json(setTaskModel(svc, ctx.team.id, id, body.model));
+      const result = setTaskModel(svc, ctx.team.id, id, body.model);
+      if (body.model !== null && prior.latestBuildId) {
+        const store = oarStreamStoreOf(ctx);
+        const meta = store.readSessionMetadata(prior.latestBuildId);
+        const runtime = harnessRuntimeForTeamProvider(ctx.db, ctx.team.id, body.model.provider);
+        const model =
+          runtime === 'pi' ? `${body.model.provider}/${body.model.modelId}` : body.model.modelId;
+        store.writeSessionMetadata(prior.latestBuildId, {
+          ...(meta ?? {}),
+          model,
+          accountId: undefined,
+        });
+        const row = ctx.db
+          .select({ status: session.status, runtime: session.runtime })
+          .from(session)
+          .where(and(eq(session.id, prior.latestBuildId), eq(session.teamId, ctx.team.id)))
+          .get();
+        if (row && isEndedOarSessionStatus(row.status) && row.runtime !== runtime) {
+          ctx.db
+            .update(session)
+            .set({ runtime, updatedAt: Date.now() })
+            .where(and(eq(session.id, prior.latestBuildId), eq(session.teamId, ctx.team.id)))
+            .run();
+        }
+      }
+      return c.json(result);
     })
     .post('/api/todos/:id/orchestrate', (c) => {
       const id = c.req.param('id');

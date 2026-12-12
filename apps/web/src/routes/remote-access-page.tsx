@@ -290,6 +290,7 @@ function SignInPasswordDialog({
   return (
     <DialogShell
       title={alreadySet ? t('更改登录密码') : t('设置登录密码')}
+      busy={setSignInPassword.isPending}
       onClose={onClose}
       footer={
         <Button
@@ -548,17 +549,19 @@ export function RemoteAccessPage() {
       )}
       <DeleteConfirm
         open={revokingDevice !== null}
+        busy={mutations.revokeDevice.isPending}
         title={t('撤销设备？')}
         name={revokingDevice?.name ?? ''}
         consequence={t('撤销后，这台已配对设备需要重新扫码配对才能访问。')}
         confirmLabel={t('撤销设备')}
         ariaLabel={t('撤销设备')}
-        onClose={() => setRevokingDevice(null)}
+        onClose={() => {
+          if (!mutations.revokeDevice.isPending) setRevokingDevice(null);
+        }}
         onConfirm={() => {
-          if (revokingDevice === null) return;
-          const target = revokingDevice;
-          setRevokingDevice(null);
-          mutations.revokeDevice.mutate(target.id, {
+          if (revokingDevice === null || mutations.revokeDevice.isPending) return;
+          mutations.revokeDevice.mutate(revokingDevice.id, {
+            onSuccess: () => setRevokingDevice(null),
             onError: (error) => toastError(t('撤销设备失败，请重试。'), error),
           });
         }}

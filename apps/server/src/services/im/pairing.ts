@@ -35,16 +35,16 @@ export function parseOwnerAllowlist(raw: string | undefined): Set<string> {
   return set;
 }
 
-export function isOwnerAllowlisted(senderId: string, allowlist: ReadonlySet<string>): boolean {
+export function isAllowlistedSender(senderId: string, allowlist: ReadonlySet<string>): boolean {
   return allowlist.size > 0 && allowlist.has(senderId);
 }
 
 /**
- * Separates DM chat access from admin commands (`stop`/`cancel`, `/to #N`).
- * - When an explicit owner allowlist is configured, only allowlisted owner IDs can run admin commands.
+ * Separates DM chat access from owner-only actions (`stop`/`cancel`, `/to #N`, card answers).
+ * - When an explicit owner allowlist is configured, only allowlisted owner IDs have owner access.
  * - Otherwise, paired senders default to owner unless explicitly marked `access: 'dm'`.
  */
-export function hasAdminCommandAccess(
+export function hasOwnerAccess(
   sender: ImPairedSender | undefined,
   senderId: string,
   ownerAllowlist: ReadonlySet<string>,

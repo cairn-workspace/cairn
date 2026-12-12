@@ -1,0 +1,1 @@
+ALTER TABLE `im_pairing_request` ADD `codeHash` text;

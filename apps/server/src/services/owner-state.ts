@@ -11,7 +11,6 @@ import { and, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefThread, coordinatorInput, dueEvent, message, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { deadEndBlocker } from './blockers.js';
 import { parseChiefTrigger } from './chief-store.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import { automaticRetryOwed } from './retry-policy.js';
@@ -75,24 +74,6 @@ function failedOwnership(db: Db, row: TodoRow): Ownership | null {
   const buildRow = db.select().from(build).where(eq(build.id, row.latestBuildId)).get();
   if (buildRow === undefined || automaticRetryOwed(db, buildRow)) return null;
   return { owner: 'coordinator', reason: 'failed', workKey: `failed:${phaseWork(row)}` };
-}
-
-export function heldByBlockers(db: Db, row: Pick<TodoRow, 'latestBuildId'>): boolean {
-  // The legacy `step` table is retired, so held steps no longer exist.
-  void db;
-  void row;
-  return false;
-}
-
-function blockedOwnership(db: Db, row: TodoRow): Ownership | null {
-  if (!heldByBlockers(db, row)) return null;
-  const blocker = deadEndBlocker(db, row);
-  if (blocker === null) return null;
-  return {
-    owner: 'coordinator',
-    reason: 'blocked',
-    workKey: `blocked:${blocker.id}:${blocker.phase}`,
-  };
 }
 
 type TurnState = 'running' | 'ended' | 'never-started';
@@ -184,8 +165,6 @@ function workOwnership(db: Db, row: TodoRow): Ownership | null {
       workKey: `question:${row.latestBuildId}:${pending.join(',')}`,
     };
   }
-  const blocked = blockedOwnership(db, row);
-  if (blocked !== null) return blocked;
   if (row.phase === 'confirm') {
     return { owner: 'owner', reason: 'confirm', workKey: `confirm:${phaseWork(row)}` };
   }

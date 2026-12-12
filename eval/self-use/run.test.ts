@@ -1,25 +1,30 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_EVAL_HISTORY,
   evalSection,
   formatEvalSection,
 } from '../../scripts/ops/self-use-eval-section.mjs';
-import type { TrialReport } from './harness.js';
+import { ASSIGNED_MODELS } from './classify.js';
+import { loadExamCases } from './code-task.js';
+import { runComputerTrial } from './computer.js';
+import { HarnessRefusal, reportOf, startProviderTap, type TrialReport } from './harness.js';
 import {
   appendRun,
-  assertSandboxWhenRequired,
   type Budget,
   budgetFrom,
   CAPS_USD,
   DEFAULT_RESULTS_PATH,
   executeRun,
   exitCodeOf,
+  exitCodeOfThrow,
   HISTORY_LIMIT,
+  main,
   parseArgs,
-  REQUIRE_SANDBOX_ENV,
+  RUNNERS,
   type RunEntry,
   readHistory,
   SCENARIOS,
@@ -27,6 +32,19 @@ import {
   UsageError,
   WEEKLY_BUDGET_ENV,
 } from './run.js';
+import { TRIAL_CASES } from './wechat.js';
+
+const forbidOpenStack = false;
+vi.mock('./harness.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./harness.js')>();
+  return {
+    ...actual,
+    openStack: async (...args: Parameters<typeof actual.openStack>) => {
+      if (forbidOpenStack) throw new Error('openStack must not be called');
+      return actual.openStack(...args);
+    },
+  };
+});
 
 const plan = (...argv: string[]) => parseArgs(argv, { changedPaths: () => [] });
 
@@ -41,11 +59,11 @@ describe('the schedule the owner approved', () => {
     expect(plan('--scenario', 'computer,wechat').scenarios).toEqual(['wechat', 'computer']);
   });
 
-  it('runs all four once each in the weekly run', () => {
+  it('runs all five core self-use scenarios once each in the weekly run (digest, mail, wechat, computer, code-task)', () => {
     const weekly = plan('--weekly');
     expect(weekly).toMatchObject({ mode: 'weekly', repetitions: 1, required: 1 });
-    expect(weekly.scenarios).toEqual([...SCENARIOS]);
-    expect(weekly.maxCostUsd).toBeCloseTo(4.3);
+    expect(weekly.scenarios).toEqual(['digest', 'mail', 'wechat', 'computer', 'code-task']);
+    expect(weekly.maxCostUsd).toBeCloseTo(4.6);
   });
 
   it('uses three repetitions, all of which must pass, only for sign-off or a flake check', () => {
@@ -53,7 +71,7 @@ describe('the schedule the owner approved', () => {
       mode: 'signoff',
       repetitions: 3,
       required: 3,
-      scenarios: [...SCENARIOS],
+      scenarios: ['digest', 'mail', 'wechat', 'computer', 'code-task'],
     });
     expect(plan('--flake-check', '--scenario', 'wechat')).toMatchObject({
       mode: 'flake-check',
@@ -74,10 +92,25 @@ describe('the schedule the owner approved', () => {
     expect(() => plan('--flake-check', '--scenario', 'wechat,digest')).toThrow(UsageError);
   });
 
-  it('caps the code task at 1 USD a run and sums the caps into the plan ceiling', () => {
+  it('caps the code task at 1 USD and mail at 0.3 USD a run and sums the caps into the plan ceiling', () => {
     expect(CAPS_USD['code-task']).toBe(1);
+    expect(CAPS_USD.mail).toBe(0.3);
     expect(plan('--scenario', 'code-task').maxCostUsd).toBe(1);
-    expect(plan('--signoff').maxCostUsd).toBeCloseTo(12.9);
+    expect(plan('--scenario', 'mail').maxCostUsd).toBeCloseTo(0.3);
+    expect(plan('--signoff').maxCostUsd).toBeCloseTo(13.8);
+  });
+
+  it('runs coordinator-voice only when named, capped at 1 USD', () => {
+    expect(CAPS_USD['coordinator-voice']).toBe(1);
+    expect(plan('--scenario', 'coordinator-voice')).toMatchObject({
+      mode: 'change',
+      scenarios: ['coordinator-voice'],
+      repetitions: 1,
+      maxCostUsd: 1,
+    });
+    expect(plan('--weekly').scenarios).not.toContain('coordinator-voice');
+    expect(plan('--signoff').scenarios).not.toContain('coordinator-voice');
+    expect(Object.keys(RUNNERS)).toContain('coordinator-voice');
   });
 
   it('keeps the results path in step with the scorecard', () => {
@@ -86,10 +119,10 @@ describe('the schedule the owner approved', () => {
 });
 
 describe('what a change runs', () => {
-  it('selects the scenario a path belongs to and never all four', () => {
+  it('selects the scenario a path belongs to and never every scenario', () => {
     expect(scenariosAffectedBy(['apps/server/src/services/schedules.ts'])).toEqual(['digest']);
     expect(scenariosAffectedBy(['apps/server/src/services/im/core.ts'])).toEqual(['wechat']);
-    expect(scenariosAffectedBy(['apps/daemon/src/computer/host.ts'])).toEqual(['computer']);
+    expect(scenariosAffectedBy(['apps/daemon/src/browser/agent-browser.ts'])).toEqual(['computer']);
     expect(scenariosAffectedBy(['apps/daemon/src/workspace.ts'])).toEqual(['code-task']);
     expect(scenariosAffectedBy(['apps/server/src/coordinator/turn.ts'])).toEqual(['digest']);
     const everything = scenariosAffectedBy([
@@ -97,6 +130,39 @@ describe('what a change runs', () => {
       'apps/server/src/services/im/core.ts',
     ]);
     expect(everything.length).toBeLessThan(SCENARIOS.length);
+  });
+
+  it('selects the code task for the OAR runner and worker paths that replaced the step loop', () => {
+    for (const path of [
+      'apps/daemon/src/machine-oar-runner.ts',
+      'apps/daemon/src/runtime/oar/worker-stream.ts',
+      'packages/oar-runtime/src/adapter.ts',
+      'apps/server/src/services/oar-worker-dispatch.ts',
+    ])
+      expect(scenariosAffectedBy([path]), path).toContain('code-task');
+    expect(scenariosAffectedBy(['apps/server/src/services/oar-coordinator-supervisor.ts'])).toEqual(
+      ['digest', 'coordinator-voice'],
+    );
+    expect(scenariosAffectedBy(['apps/server/src/coordinator/index.ts'])).toEqual([
+      'digest',
+      'coordinator-voice',
+    ]);
+    expect(scenariosAffectedBy(['apps/server/src/services/automation-pipeline.ts'])).toEqual([
+      'digest',
+      'coordinator-voice',
+    ]);
+    for (const path of [
+      'apps/server/src/lib/noop.ts',
+      'apps/server/src/services/chief/wakes.ts',
+      'apps/server/src/services/chief/steps.ts',
+    ])
+      expect(scenariosAffectedBy([path]), path).toEqual(['coordinator-voice']);
+    expect(scenariosAffectedBy(['eval/self-use/coordinator-voice.ts'])).toEqual([
+      'coordinator-voice',
+    ]);
+    expect(scenariosAffectedBy(['eval/self-use/coordinator-voice.test.ts'])).toEqual([
+      'coordinator-voice',
+    ]);
   });
 
   it('selects nothing for a change no scenario covers', () => {
@@ -188,7 +254,7 @@ describe('the pass rule', () => {
 
   it('records the cost of every attempt of a scenario', async () => {
     const { entry } = await run(['--weekly'], () => report({ costUsd: 0.25 }));
-    expect(entry.scenarios).toHaveLength(4);
+    expect(entry.scenarios).toHaveLength(5);
     for (const scenario of entry.scenarios) expect(scenario.costUsd).toBeCloseTo(0.25);
   });
 
@@ -216,6 +282,68 @@ const spentRun = (startedAt: string, costUsd: number): RunEntry => ({
   startedAt,
   mode: 'change',
   scenarios: [{ scenario: 'wechat', verdict: 'pass', repetitions: [], costUsd }],
+});
+
+describe('a harness gap and a trial that threw', () => {
+  it('refuses with exit 78 when the runner has no agent browser to attach, instead of filing infra', async () => {
+    const toolsHome = mkdtempSync(join(tmpdir(), 'self-use-no-tools-'));
+    try {
+      const done = await executeRun(plan('--scenario', 'computer'), {
+        apiKey: 'sk-ant-never-sent',
+        canary: noCanary,
+        startedAt: '2026-12-10T10:00:00.000Z',
+        runner: async () => async (key) => reportOf(await runComputerTrial(key, toolsHome)),
+      }).then(
+        ({ entry }) => ({ exit: exitCodeOf(entry), verdict: entry.scenarios[0]?.verdict }),
+        (error: unknown) => ({
+          exit: exitCodeOfThrow(error),
+          refused: error instanceof HarnessRefusal,
+        }),
+      );
+      expect(done).toEqual({ exit: 78, refused: true });
+    } finally {
+      rmSync(toolsHome, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('provides a live code-task runner instead of refusing before canary', async () => {
+    const runner = await RUNNERS['code-task']();
+    expect(typeof runner).toBe('function');
+  });
+
+  it('includes task-return in the cases wechat iterates', () => {
+    expect(TRIAL_CASES).toEqual(['burst', 'single', 'task-return', 'named-project']);
+    expect(TRIAL_CASES).toContain('task-return');
+  });
+
+  it('keeps the spend of a trial that threw after the model answered', async () => {
+    const upstream = (async () =>
+      new Response(JSON.stringify({ usage: { input_tokens: 20_000, output_tokens: 2_000 } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch;
+    const done = await executeRun(plan('--scenario', 'wechat'), {
+      apiKey: 'sk-ant-never-sent',
+      canary: noCanary,
+      startedAt: '2026-12-10T10:00:00.000Z',
+      runner: async () => async () => {
+        const tap = await startProviderTap('https://api.anthropic.com', upstream);
+        try {
+          await fetch(`${tap.baseUrl}/v1/messages`, {
+            method: 'POST',
+            body: JSON.stringify({ model: ASSIGNED_MODELS.coordinator }),
+          }).then((response) => response.text());
+        } finally {
+          await tap.close();
+        }
+        throw new Error('the IM fixture crashed after the Coordinator answered');
+      },
+    });
+    const scenario = done.entry.scenarios[0];
+    expect(scenario?.repetitions[0]?.attempts[0]?.class).toBe('infra');
+    expect(scenario?.repetitions[0]?.attempts[0]?.costUsd).toBeGreaterThan(0);
+    expect(scenario?.costUsd).toBeGreaterThan(0);
+  });
 });
 
 describe('the weekly spend limit', () => {
@@ -254,11 +382,11 @@ describe('the weekly spend limit', () => {
 
   it('stops before a scenario whose cap would take the week past the limit', async () => {
     const { entry, started, budgetStop } = await weekly({ limitUsd: 6, spentBeforeUsd: 4 }, 0.1);
-    expect(started).toEqual(['digest', 'wechat']);
+    expect(started).toEqual(['digest', 'mail', 'wechat']);
     expect(budgetStop).toMatchObject({ scenario: 'computer', limitUsd: 6 });
     expect(budgetStop?.wouldSpendUsd).toBeGreaterThan(6);
     expect(entry.status).toBe('incomplete');
-    expect(entry.scenarios.map((s) => s.scenario)).toEqual(['digest', 'wechat']);
+    expect(entry.scenarios.map((s) => s.scenario)).toEqual(['digest', 'mail', 'wechat']);
   });
 
   it('refuses the first scenario when the week has already used the limit', async () => {
@@ -268,27 +396,106 @@ describe('the weekly spend limit', () => {
     expect(entry.scenarios).toEqual([]);
   });
 
-  it('runs all four when the week has room for every cap, and with no limit set', async () => {
+  it('runs all five active scenarios when the week has room for every cap, and with no limit set', async () => {
     const roomy = await weekly({ limitUsd: 6, spentBeforeUsd: 1 }, 0.1);
-    expect(roomy.started).toHaveLength(4);
+    expect(roomy.started).toHaveLength(5);
     expect(roomy.budgetStop).toBeNull();
     const unlimited = await weekly(null, 0.1);
-    expect(unlimited.started).toHaveLength(4);
+    expect(unlimited.started).toHaveLength(5);
   });
 });
 
-describe('the sandbox requirement', () => {
-  it('refuses to run when the flag is set and the host cannot sandbox', () => {
-    expect(() => assertSandboxWhenRequired({ [REQUIRE_SANDBOX_ENV]: '1' }, () => false)).toThrow(
-      /bubblewrap/,
+describe('the runner as the weekly timer starts it', () => {
+  const evalDir = join(import.meta.dirname, '..');
+
+  it('starts outside vitest and answers an unknown scenario with the usage exit code', () => {
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith('VITEST')),
     );
+    const child = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'self-use/run.ts', '--scenario', 'nonexistent-scenario'],
+      { cwd: evalDir, env, encoding: 'utf8', timeout: 90_000 },
+    );
+    expect(child.stderr).toContain('unknown scenario nonexistent-scenario');
+    expect(child.status).toBe(64);
+  }, 120_000);
+
+  it('has a package script only for scenarios that exist', () => {
+    const { scripts } = JSON.parse(readFileSync(join(evalDir, 'package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    const named = Object.values(scripts).flatMap(
+      (script) => /self-use\/run\.ts --scenario (\S+)/.exec(script)?.[1] ?? [],
+    );
+    expect(named.length).toBeGreaterThan(0);
+    for (const name of named) expect(SCENARIOS as readonly string[]).toContain(name);
   });
 
-  it('passes with a working sandbox, and without the flag', () => {
-    expect(() =>
-      assertSandboxWhenRequired({ [REQUIRE_SANDBOX_ENV]: '1' }, () => true),
-    ).not.toThrow();
-    expect(() => assertSandboxWhenRequired({}, () => false)).not.toThrow();
+  it('refuses with exit 78 before reading credentials or calling any runner when isolation fails', async () => {
+    const readCredentialSpy = vi.fn(() => {
+      throw new Error('readCredential must not run before isolation check');
+    });
+    const runnerSpy = vi.fn(async () => {
+      throw new Error('runner must not be called when isolation fails');
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const code = await main(['--weekly'], {
+        env: { SELF_USE_REQUIRE_SANDBOX: '1' },
+        probes: {
+          noNewPrivs: () => false,
+          metadataReachable: async () => false,
+          dockerSocketAccessible: () => false,
+        },
+        readCredential: readCredentialSpy,
+        runner: runnerSpy,
+      });
+      expect(code).toBe(78);
+      expect(readCredentialSpy).not.toHaveBeenCalled();
+      expect(runnerSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('refuses with exit 78 even when SELF_USE_ANTHROPIC_API_KEY is absent from env', async () => {
+    const runnerSpy = vi.fn(async () => {
+      throw new Error('runner must not be called when isolation fails');
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const code = await main(['--weekly'], {
+        env: { SELF_USE_REQUIRE_SANDBOX: '1' },
+        probes: {
+          noNewPrivs: () => true,
+          metadataReachable: async () => true,
+          dockerSocketAccessible: () => false,
+        },
+        runner: runnerSpy,
+      });
+      expect(code).toBe(78);
+      expect(runnerSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('proceeds past the isolation gate to credential check when all probes pass', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const code = await main(['--weekly'], {
+        env: { SELF_USE_REQUIRE_SANDBOX: '1' },
+        probes: {
+          noNewPrivs: () => true,
+          metadataReachable: async () => false,
+          dockerSocketAccessible: () => false,
+        },
+      });
+      expect(code).toBe(2);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });
 
@@ -350,5 +557,61 @@ describe('the history file and the scorecard section', () => {
     expect(text).toContain('digest: never run');
     expect(text).not.toContain('FAIL');
     expect(formatEvalSection(evalSection([]))[0]).toContain('no run recorded yet');
+  });
+});
+
+describe('the exam is read from the merge-base, not the candidate tree', () => {
+  const sha = (n: number) => String(n).repeat(40).slice(0, 40);
+  const casesText = (id: string, hidden: string) =>
+    JSON.stringify({
+      schema: 'self-use-code-cases/1',
+      cases: [
+        {
+          id,
+          request: 'r',
+          parentCommit: sha(1),
+          fixCommit: sha(2),
+          hiddenTests: [hidden],
+          command: 'true',
+          productionLines: 1,
+          admission: null,
+        },
+      ],
+    });
+  const gitIn = (cwd: string, ...args: string[]) =>
+    spawnSync(
+      'git',
+      [
+        '-c',
+        'user.email=t@example.com',
+        '-c',
+        'user.name=t',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd, encoding: 'utf8' },
+    );
+
+  it('loads the base cases.json when the candidate edits it, and fails loudly when there is no base', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'exam-mb-'));
+    try {
+      gitIn(repo, 'init', '-q', '-b', 'main');
+      gitIn(repo, 'config', 'core.hooksPath', '/dev/null');
+      const file = join(repo, 'eval/self-use/cases.json');
+      spawnSync('mkdir', ['-p', join(repo, 'eval/self-use')]);
+      writeFileSync(file, casesText('base-case', 'test/base.test.ts'));
+      gitIn(repo, 'add', '-A');
+      gitIn(repo, 'commit', '-qm', 'base');
+      gitIn(repo, 'checkout', '-q', '-b', 'candidate');
+      writeFileSync(file, casesText('edited-case', 'test/easy.test.ts'));
+      gitIn(repo, 'commit', '-qam', 'candidate rewrites its exam');
+      const cases = loadExamCases(repo, 'main');
+      expect(cases.map((c) => c.id)).toEqual(['base-case']);
+      expect(cases[0]?.hiddenTests).toEqual(['test/base.test.ts']);
+      expect(() => loadExamCases(repo, 'no-such-ref')).toThrow();
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 });

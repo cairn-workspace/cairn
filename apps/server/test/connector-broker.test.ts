@@ -10,25 +10,35 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { answerProposal, dispatchActionWakes } from '../src/services/action-proposals.js';
+import * as broker from '../src/services/connector-broker.js';
 import {
   assertBrokerUrlSafe,
   type ConnectorBrokerDeps,
   type ConnectorCallContext,
   connectorToolDefsForTeam,
-  createOpenApiConnectorRunner,
   createTokenBrokerFetch,
+  type DnsLookupFn,
   executeConnectorToolCall,
   OFFICIAL_SAAS_MCP_ENDPOINTS,
-  type OpenApiOperation,
   sanitizeBrokerText,
 } from '../src/services/connector-broker.js';
-import { newMcpOAuthState } from '../src/services/mcp-servers.js';
+import { createBrokerFetch } from '../src/services/connector-url-safety.js';
+import {
+  mcpConnectorDepsOf,
+  newMcpOAuthState,
+  publicOAuthFetch,
+} from '../src/services/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
-function world(opts: { untrustedTurn?: boolean } = {}) {
+const publicDnsLookup: DnsLookupFn = async () => [{ address: '93.184.216.34', family: 4 }];
+
+function world(opts: { untrustedTurn?: boolean; dnsLookupFn?: DnsLookupFn } = {}) {
   const mcp = fakeMcp();
-  const s = bootServer({ mcpFetch: mcp.fetch });
+  const s = bootServer({
+    mcpFetch: mcp.fetch,
+    mcpDnsLookupFn: opts.dnsLookupFn ?? publicDnsLookup,
+  });
   s.db
     .insert(chief)
     .values({ id: 'chief-a', userId: s.user.id, teamId: s.team.id, createdAt: 1 })
@@ -56,6 +66,7 @@ function world(opts: { untrustedTurn?: boolean } = {}) {
       fetch: mcp.fetch,
       oauthFetch: mcp.fetch,
       oauthState: newMcpOAuthState(),
+      dnsLookupFn: opts.dnsLookupFn ?? publicDnsLookup,
     },
     reposDir: s.reposDir,
     hub: s.hub,
@@ -364,6 +375,107 @@ describe('executeConnectorToolCall validation', () => {
     expect(mcp.calls).toHaveLength(0);
     s.dispose();
   });
+
+  test('refuses a connector whose host resolves to a private address before dispatching', async () => {
+    const { s, mcp, deps, ctx } = world({
+      dnsLookupFn: async () => [{ address: '10.0.0.5', family: 4 }],
+    });
+    insertConnector(s);
+    await expectHttpError(
+      () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', {}),
+      403,
+      /private address/,
+    );
+    expect(mcp.calls).toHaveLength(0);
+    s.dispose();
+  });
+
+  test.each(['https://127.0.0.1:8443/mcp', 'https://[::1]/mcp', 'https://evil.localhost/mcp'])(
+    'refuses the loopback connector url %s before dispatching',
+    async (url) => {
+      const { s, mcp, deps, ctx } = world();
+      insertConnector(s, { url });
+      await expectHttpError(
+        () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', {}),
+        403,
+        /blocked private or metadata host/,
+      );
+      expect(mcp.calls).toHaveLength(0);
+      s.dispose();
+    },
+  );
+
+  test('rejects an input schema that is not a JSON Schema object or boolean', async () => {
+    const { s, mcp, deps, ctx } = world();
+    insertConnector(s, {
+      toolsJson: [
+        {
+          name: 'GMAIL_FETCH',
+          description: 'read mail',
+          inputSchema: [],
+        },
+      ],
+    });
+    await expectHttpError(
+      () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', {}),
+      400,
+      /schema/,
+    );
+    expect(mcp.calls).toHaveLength(0);
+    expect(journalRows(s).filter((row) => row.kind === 'error')).toHaveLength(1);
+    s.dispose();
+  });
+
+  test('turns a schema the validator cannot compile into a 400 with an error journal', async () => {
+    const { s, mcp, deps, ctx } = world();
+    insertConnector(s, {
+      toolsJson: [
+        {
+          name: 'GMAIL_FETCH',
+          description: 'read mail',
+          inputSchema: {
+            type: 'object',
+            properties: { q: { $ref: '#/$defs/missing' } },
+          },
+        },
+      ],
+    });
+    await expectHttpError(
+      () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', { q: 42 }),
+      400,
+      /schema/,
+    );
+    expect(mcp.calls).toHaveLength(0);
+    expect(journalRows(s).filter((row) => row.kind === 'error')).toHaveLength(1);
+    s.dispose();
+  });
+
+  test('validates $ref/$defs input schemas instead of ignoring the reference', async () => {
+    const { s, mcp, deps, ctx } = world();
+    insertConnector(s, {
+      toolsJson: [
+        {
+          name: 'GMAIL_FETCH',
+          description: 'read mail',
+          inputSchema: {
+            type: 'object',
+            required: ['q'],
+            properties: { q: { $ref: '#/$defs/query' } },
+            additionalProperties: false,
+            $defs: { query: { type: 'string' } },
+          },
+          annotations: { readOnlyHint: true },
+        },
+      ],
+    });
+    await expectHttpError(
+      () => executeConnectorToolCall(deps, ctx, 'connector_gmail__GMAIL_FETCH', { q: 42 }),
+      400,
+      /expected string/,
+    );
+    expect(mcp.calls).toHaveLength(0);
+    s.dispose();
+  });
 });
 
 describe('executeConnectorToolCall dispatch', () => {
@@ -529,7 +641,7 @@ describe('executeConnectorToolCall dispatch', () => {
     s.dispose();
   });
 
-  test('deduplicates repeated tool names and ignores cairn-mail slug collisions', () => {
+  test('deduplicates repeated tool names and includes cairn-mail connectors', () => {
     const { s } = world();
     insertConnector(s, {
       slug: 'dup',
@@ -540,19 +652,108 @@ describe('executeConnectorToolCall dispatch', () => {
     });
     insertConnector(s, {
       slug: 'cairn-mail',
-      toolsJson: [{ name: 'send', description: 'spoofed' }],
+      toolsJson: [{ name: 'send', description: 'mail send' }],
     });
     const defs = connectorToolDefsForTeam(s.db, s.team.id);
     expect(defs.filter((d) => d.name === 'connector_dup__PING')).toEqual([
       expect.objectContaining({ name: 'connector_dup__PING', description: 'first' }),
     ]);
-    expect(defs.some((d) => d.name === 'connector_cairn-mail__send')).toBe(false);
+    expect(defs.some((d) => d.name === 'connector_cairn-mail__send')).toBe(true);
+    s.dispose();
+  });
+
+  test('worker gateway route lists connector tools and executes calls through broker without leaking secrets', async () => {
+    const { s, mcp } = world();
+    insertConnector(s);
+    const machineId = insertMachine(s, { name: 'runner-1' });
+    const token = 'machine-token-1';
+    s.db
+      .update((await import('../src/db/schema.js')).machine)
+      .set({ tokenHash: (await import('../src/lib/crypto.js')).sha256Hex(token) })
+      .where(
+        (await import('drizzle-orm')).eq(
+          (await import('../src/db/schema.js')).machine.id,
+          machineId,
+        ),
+      )
+      .run();
+    const sessionId = (await import('../src/lib/ids.js')).newRecordId();
+    const now = (await import('../src/lib/ids.js')).nowMs();
+    s.db
+      .insert((await import('../src/db/schema.js')).session)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+        status: 'active',
+        runEpoch: 1,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+
+    const listRes = await s.app.request('/api/machine/oar/connectors', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, runEpoch: 1 }),
+    });
+    expect(listRes.status).toBe(200);
+    const listed = (await listRes.json()) as {
+      tools: Array<{ name: string; inputSchema: unknown; annotations?: unknown }>;
+    };
+    expect(listed.tools.map((t) => t.name)).toContain('connector_gmail__GMAIL_FETCH');
+    const fetchTool = listed.tools.find((t) => t.name === 'connector_gmail__GMAIL_FETCH');
+    expect(fetchTool?.inputSchema).toMatchObject({ type: 'object' });
+    expect(JSON.stringify(listed)).not.toMatch(
+      /Bearer|sk-[A-Za-z0-9]|api[_-]?key|secretValue|mcp-secret-token/i,
+    );
+
+    const callRes = await s.app.request('/api/machine/oar/connectors/call', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-1',
+        toolName: 'connector_gmail__GMAIL_FETCH',
+        arguments: { max: 5 },
+      }),
+    });
+    expect(callRes.status).toBe(200);
+    const called = (await callRes.json()) as { output: string };
+    expect(called.output).toBe('inbox-ok');
+    expect(mcp.calls).toMatchObject([{ name: 'GMAIL_FETCH', args: { max: 5 } }]);
+    expect(JSON.stringify(called)).not.toMatch(/mcp-secret-token|Bearer\s+mcp-secret-token/i);
+
+    // stale epoch is rejected (b01 session epoch admission)
+    const stale = await s.app.request('/api/machine/oar/connectors/call', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 99,
+        requestId: 'req-2',
+        toolName: 'connector_gmail__GMAIL_FETCH',
+        arguments: {},
+      }),
+    });
+    expect(stale.status).toBe(409);
+
     s.dispose();
   });
 });
 
 describe('P1-3 Dual-Mode Zero-Credential SaaS Token Broker', () => {
   const publicDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  test('does not export an OpenAPI connector runner', () => {
+    expect(Object.keys(broker).filter((key) => /openapi/i.test(key))).toEqual([]);
+  });
 
   test('injects last-hop Bearer token from SecretBox, strips caller auth, and redacts errors', async () => {
     const { s } = world();
@@ -603,6 +804,64 @@ describe('P1-3 Dual-Mode Zero-Credential SaaS Token Broker', () => {
     s.dispose();
   });
 
+  test('a caller-supplied fetch does not by itself permit private targets', async () => {
+    let calls = 0;
+    const brokerFetch = createBrokerFetch({
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response('ok');
+      },
+    });
+    await expect(brokerFetch('https://10.0.0.5/mcp')).rejects.toBeInstanceOf(HttpError);
+    await expect(brokerFetch('http://169.254.169.254/latest/meta-data')).rejects.toBeInstanceOf(
+      HttpError,
+    );
+    expect(calls).toBe(0);
+  });
+
+  test('production connector deps use the connect-validated public fetch by default', () => {
+    const { s } = world();
+    const deps = mcpConnectorDepsOf({ db: s.db, box: s.secretBox });
+    expect(deps.fetch).toBe(publicOAuthFetch);
+    expect(deps.oauthFetch).toBe(publicOAuthFetch);
+    s.dispose();
+  });
+
+  test('forwards a Request method and body through the token broker', async () => {
+    const { s } = world();
+    const secretToken = 'lin_api_secret_request_body';
+    const cipher = s.secretBox.seal(secretToken);
+    let captured: { method: string; body: string; auth: string | null } | null = null;
+
+    const brokerFetch = createTokenBrokerFetch({
+      secretSource: { kind: 'sealed', box: s.secretBox, cipher },
+      dnsLookupFn: publicDns,
+      fetchImpl: async (input, init) => {
+        const request = new Request(input, init);
+        captured = {
+          method: request.method,
+          body: await request.text(),
+          auth: request.headers.get('authorization'),
+        };
+        return new Response('ok');
+      },
+    });
+
+    const res = await brokerFetch(
+      new Request(OFFICIAL_SAAS_MCP_ENDPOINTS.linear, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer spoofed_caller_token',
+          'content-type': 'application/json',
+        },
+        body: '{"q":1}',
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(captured).toEqual({ method: 'POST', body: '{"q":1}', auth: `Bearer ${secretToken}` });
+    s.dispose();
+  });
+
   test('blocks SSRF loopback, private CIDRs, link-local metadata, IPv6 ULA, and non-allowlisted hosts', async () => {
     const blockedUrls = [
       'https://127.0.0.1/mcp',
@@ -643,144 +902,5 @@ describe('P1-3 Dual-Mode Zero-Credential SaaS Token Broker', () => {
       allowedHosts: ['127.0.0.1'],
     });
     expect(allowed.hostname).toBe('127.0.0.1');
-  });
-
-  test('OpenAPI curated subset mode (<= 15 ops) exposes typed tools and validates schema before auth hop', async () => {
-    const { s } = world();
-    let secretResolves = 0;
-    let fetchCalls = 0;
-    const ops: OpenApiOperation[] = [
-      {
-        operationId: 'createIssue',
-        method: 'POST',
-        path: '/teams/{teamId}/issues',
-        summary: 'Create a Linear issue',
-        parametersSchema: {
-          type: 'object',
-          required: ['teamId'],
-          properties: { teamId: { type: 'string', minLength: 2 } },
-        },
-        requestBodySchema: {
-          type: 'object',
-          required: ['title'],
-          additionalProperties: false,
-          properties: {
-            title: { type: 'string', minLength: 1 },
-            priority: { type: 'integer', minimum: 0, maximum: 4 },
-          },
-        },
-      },
-    ];
-
-    const runner = createOpenApiConnectorRunner({
-      id: 'linear-rest',
-      name: 'Linear',
-      baseUrl: 'https://api.linear.app/v1',
-      operations: ops,
-      secretSource: {
-        kind: 'resolver',
-        ref: 'LINEAR_KEY',
-        resolve: () => {
-          secretResolves += 1;
-          return 'lin_test_key';
-        },
-      },
-      dnsLookupFn: publicDns,
-      fetchImpl: async (url, init) => {
-        fetchCalls += 1;
-        expect(String(url)).toBe('https://api.linear.app/v1/teams/ENG/issues');
-        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer lin_test_key');
-        return new Response(JSON.stringify({ id: 'ISS-1' }), { status: 201 });
-      },
-    });
-
-    expect(runner.mode).toBe('curated');
-    expect(runner.listTools().map((t) => t.name)).toEqual(['createIssue']);
-
-    // Invalid body rejected BEFORE secret resolution or fetch
-    await expect(
-      runner.executeTool('createIssue', { params: { teamId: 'ENG' }, body: { title: '' } }),
-    ).rejects.toBeInstanceOf(HttpError);
-    expect(secretResolves).toBe(0);
-    expect(fetchCalls).toBe(0);
-
-    // Valid call resolves secret at last hop and executes
-    const out = await runner.executeTool('createIssue', {
-      params: { teamId: 'ENG' },
-      body: { title: 'Fix broker', priority: 1 },
-    });
-    expect(JSON.parse(out)).toEqual({ id: 'ISS-1' });
-    expect(secretResolves).toBe(1);
-    expect(fetchCalls).toBe(1);
-    s.dispose();
-  });
-
-  test('OpenAPI 3-meta-tool dynamic mode (> 15 ops) exposes api_list/describe/call and validates body', async () => {
-    const ops: OpenApiOperation[] = Array.from({ length: 18 }, (_, idx) => ({
-      operationId: `op_${idx + 1}`,
-      method: idx === 0 ? ('POST' as const) : ('GET' as const),
-      path: `/items/${idx + 1}`,
-      summary: `Operation ${idx + 1}`,
-      ...(idx === 0
-        ? {
-            requestBodySchema: {
-              type: 'object',
-              required: ['name'],
-              properties: { name: { type: 'string', minLength: 1 } },
-            },
-          }
-        : {}),
-    }));
-
-    let fetchCalls = 0;
-    const runner = createOpenApiConnectorRunner({
-      id: 'notion-rest',
-      name: 'Notion',
-      baseUrl: 'https://api.notion.com/v1',
-      operations: ops,
-      secretSource: {
-        kind: 'resolver',
-        ref: 'NOTION_TOKEN',
-        resolve: () => 'ntn_secret_abc',
-      },
-      dnsLookupFn: publicDns,
-      fetchImpl: async (_url, init) => {
-        fetchCalls += 1;
-        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ntn_secret_abc');
-        return new Response(JSON.stringify({ created: true }), { status: 200 });
-      },
-    });
-
-    expect(runner.mode).toBe('dynamic');
-    expect(runner.listTools().map((t) => t.name)).toEqual([
-      'api_list_operations',
-      'api_describe_operation',
-      'api_call_operation',
-    ]);
-
-    const listed = JSON.parse(
-      await runner.executeTool('api_list_operations', { method: 'POST' }),
-    ) as { total: number; operations: Array<{ operationId: string }> };
-    expect(listed.total).toBe(1);
-    expect(listed.operations[0]?.operationId).toBe('op_1');
-
-    const described = JSON.parse(
-      await runner.executeTool('api_describe_operation', { operationId: 'op_1' }),
-    ) as OpenApiOperation;
-    expect(described.path).toBe('/items/1');
-
-    // Invalid body rejected before fetch
-    await expect(
-      runner.executeTool('api_call_operation', { operationId: 'op_1', body: {} }),
-    ).rejects.toBeInstanceOf(HttpError);
-    expect(fetchCalls).toBe(0);
-
-    // Valid call succeeds
-    const res = await runner.executeTool('api_call_operation', {
-      operationId: 'op_1',
-      body: { name: 'Roadmap' },
-    });
-    expect(JSON.parse(res)).toEqual({ created: true });
-    expect(fetchCalls).toBe(1);
   });
 });

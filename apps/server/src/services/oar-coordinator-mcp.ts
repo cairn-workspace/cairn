@@ -1,58 +1,117 @@
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   buildCredentialFreeMcpServers,
   buildHostToolsBridgeMcpServer,
+  CAIRN_BUILTIN_SKILL_RESOURCES,
   CAIRN_MCP_SERVER_NAME,
   type CredentialFreeMcpServerSpec,
+  type HostResourceDefinition,
   type HostToolDefinition,
   type HostToolsBridge,
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
 import {
+  chiefIdFormat,
   derivePlaceholderTitle,
-  machineOarWorkerEventSchema,
+  type GitIdentity,
+  imPlatformOfTranscriptRow,
+  latestGitReceipt,
+  localCommitIdentity,
   PLACEHOLDER_TITLE_FALLBACK,
+  type SecretBox,
+  SLICE1_ACTIONS,
+  type TaskRequest,
   type TodoRecord,
   type UserRecord,
 } from '@cairn/shared';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import { BUNDLED_FORM } from '../bundle-form.js';
 import type { Db } from '../db/client.js';
-import { chiefThread, machine, project, session, todo, user } from '../db/schema.js';
+import {
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  machine,
+  project,
+  session,
+  todo,
+  user,
+} from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { proposalCardId } from './action-proposals.js';
+import { executeAction } from './action-registry.js';
 import { attachOarCoordinatorFile } from './agent-attachments.js';
+import { beginAgentBrowserActivity, pinAgentBrowserComputer } from './agent-browser-computer.js';
 import { executeAutomationsTool } from './automations-tool.js';
+import { stopOarWorker } from './build-stop.js';
 import { addChiefWatch } from './chief.js';
-import { upsertChiefMessage } from './chief-store.js';
+import { announceQuestion } from './chief-questions.js';
+import { parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
+import type { MachineWakePort } from './chief-turns.js';
+import {
+  type ConnectorBrokerDeps,
+  connectorToolDefsForTeam,
+  executeConnectorToolCall,
+} from './connector-broker.js';
+import { liveCoordinatorInputs } from './coordinator-inputs.js';
+import {
+  describeDispatchOutcome,
+  describeInspectStatus,
+  describeSteerOutcome,
+  describeStopOutcome,
+} from './coordinator-tool-summary.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import {
+  callMachineTool,
+  coordinatorMachineToolName,
+  machineToolMounts,
+  resolveMachineToolMachine,
+} from './machine-tool-calls.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import { connectorSlugs } from './mcp-servers.js';
 import { readMemoryDocument } from './memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import {
+  buildOarWorkerEvent,
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
   resolveOarWorkerRunner,
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
-import { sendOarWorkerControl, settleOarSessionAfterControl } from './queued-send.js';
+import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+import {
+  createLocalSkill,
+  FOREGROUND_SKILL_CREATOR_ID,
+  listSkillFiles,
+  readSkillFile,
+  scanLocalSkills,
+} from './skills.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
+import { turnProvenance } from './turn-provenance.js';
 
-const require = createRequire(import.meta.url);
-
+// A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
+// package's own bin.
 export function resolveCairnOarMcpBridgeScript(): string {
-  const entry = require.resolve('@cairn/oar-runtime');
-  return join(dirname(entry), '..', 'bin', 'cairn-oar-mcp-bridge.mjs');
+  return fileURLToPath(
+    BUNDLED_FORM
+      ? new URL('./cairn-oar-mcp-bridge.mjs', import.meta.url)
+      : new URL('../../../../packages/oar-runtime/bin/cairn-oar-mcp-bridge.mjs', import.meta.url),
+  );
 }
 
 export interface MemorySearchInput {
   readonly teamId: string;
-  readonly query: string;
+  /** `read` returns one file's full content and version from the same read. */
+  readonly action?: 'search' | 'read';
+  readonly query?: string;
+  readonly path?: string;
+  readonly cursor?: string;
   readonly projectId?: string | null;
   readonly limit?: number;
 }
@@ -64,7 +123,8 @@ export interface MemoryWriteInput {
   readonly title?: string;
   readonly content?: string;
   readonly projectId?: string | null;
-  readonly baseVersion?: number;
+  /** The `version` returned by the read that the write is based on. */
+  readonly baseVersion?: string;
 }
 
 export interface AutomationsInput {
@@ -84,37 +144,42 @@ export type MemorySearchHandler = (input: MemorySearchInput) => Promise<unknown>
 export type MemoryWriteHandler = (input: MemoryWriteInput) => Promise<unknown> | unknown;
 export type AutomationsHandler = (input: AutomationsInput) => Promise<unknown> | unknown;
 
-export type RemoteRunnerToolProxy = (args: {
-  readonly machineId: string;
-  readonly kind: 'cua-driver' | 'agent-browser';
-  readonly toolName: string;
-  readonly input: Readonly<Record<string, unknown>>;
-}) => Promise<unknown>;
-
 export interface CoordinatorMcpDeps {
   readonly db: Db;
   readonly store: OarStreamStore;
-  readonly machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  readonly machineHub: Pick<
+    MachineWakeHub,
+    'connectionId' | 'isConnected' | 'onDisconnect' | 'sendToMachine'
+  >;
+  readonly secretBox: SecretBox;
+  readonly githubAppIdentity?: GitIdentity | null | undefined;
   readonly convHub?: ConversationStreamHub;
   readonly hub?: TeamStreamHub;
   readonly user?: UserRecord;
   readonly dataDir?: string;
+  readonly skillsDir?: string;
   readonly agentId?: string;
   readonly teamId: string;
   readonly sessionId: string;
   readonly threadId?: string | null;
   readonly projectId?: string | null;
   readonly attachmentsDir: string;
-  readonly defaultCwd?: string;
+  readonly reposDir?: string;
   readonly logger?: Pick<Logger, 'warn'>;
   /** Injectable adapter ports (W28-A / W28-B wire into these on merge). */
   readonly memorySearch?: MemorySearchHandler;
   readonly memoryWrite?: MemoryWriteHandler;
   readonly automations?: AutomationsHandler;
-  /** Optional remote Runner proxy for `cua-driver` / `agent-browser` when a Runner is online. */
-  readonly remoteRunnerProxy?: RemoteRunnerToolProxy;
   /** Optional server-proxied external HTTP MCP servers (credential-free stdio/loopback entries). */
   readonly externalMcpServers?: readonly CredentialFreeMcpServerSpec[];
+  /** Optional connector-broker wiring to expose external MCP connectors on the single `cairn` bridge. */
+  readonly connectorBroker?: {
+    readonly deps: ConnectorBrokerDeps;
+    readonly mcpGrant?: readonly string[];
+    readonly assertTurnClaim?: () => void;
+  };
+  /** Current in-flight turn prompt getter for mail-turn tool restriction checks. */
+  readonly turnPrompt?: () => string | null;
 }
 
 export const COORDINATOR_CORE_TOOL_NAMES = [
@@ -126,6 +191,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'memory_write',
   'automations',
   'attach_file',
+  'create_skill',
 ] as const;
 
 export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
@@ -159,8 +225,10 @@ function defaultMemorySearch(deps: CoordinatorMcpDeps): MemorySearchHandler {
         ...(deps.agentId !== undefined ? { agentId: deps.agentId } : {}),
       },
       {
-        action: 'search',
-        query: input.query,
+        action: input.action ?? 'search',
+        ...(input.query !== undefined ? { query: input.query } : {}),
+        ...(input.path !== undefined ? { path: input.path } : {}),
+        ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
         ...(input.limit !== undefined ? { limit: input.limit } : {}),
         ...(input.projectId !== undefined ? { scope: { projectId: input.projectId } } : {}),
       },
@@ -194,10 +262,10 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
         path: relPath,
         actor: 'coordinator',
         projectId,
-        ...(current !== null ? { baseVersion: current.sha256 } : {}),
+        ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
       });
     }
-    if (input.action === 'create' || current === null) {
+    if (input.action === 'create' || (current === null && input.baseVersion === undefined)) {
       return executeMemoryWriteTool(toolDeps, {
         op: 'create_file',
         path: relPath,
@@ -209,9 +277,8 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
     return executeMemoryWriteTool(toolDeps, {
       op: 'replace',
       path: relPath,
-      oldText: current.content,
-      newText: input.content ?? '',
-      baseVersion: current.sha256,
+      text: input.content ?? '',
+      ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
       actor: 'coordinator',
       projectId,
     });
@@ -276,18 +343,6 @@ function defaultAutomations(deps: CoordinatorMcpDeps): AutomationsHandler {
   };
 }
 
-function onlineRunnerForTeam(deps: Pick<CoordinatorMcpDeps, 'db' | 'machineHub' | 'teamId'>) {
-  return deps.db
-    .select()
-    .from(machine)
-    .where(
-      and(eq(machine.teamId, deps.teamId), eq(machine.online, true), isNull(machine.retiredAt)),
-    )
-    .orderBy(asc(machine.id))
-    .all()
-    .find((row) => deps.machineHub.isConnected(row.id));
-}
-
 function resolveDispatchProject(
   db: Db,
   teamId: string,
@@ -321,6 +376,145 @@ function resolveDispatchProject(
   }
 }
 
+function extractChiefMessageText(content: unknown, fallback: string): string {
+  if (typeof content === 'string') {
+    return content.trim().length > 0 ? content : fallback;
+  }
+  if (Array.isArray(content)) {
+    const joined = content
+      .flatMap((part) =>
+        part !== null &&
+        typeof part === 'object' &&
+        'text' in part &&
+        typeof (part as { text?: unknown }).text === 'string'
+          ? [(part as { text: string }).text]
+          : [],
+      )
+      .join('\n')
+      .trim();
+    return joined.length > 0 ? joined : fallback;
+  }
+  if (
+    content !== null &&
+    typeof content === 'object' &&
+    'text' in content &&
+    typeof (content as { text?: unknown }).text === 'string'
+  ) {
+    const text = (content as { text: string }).text;
+    return text.trim().length > 0 ? text : fallback;
+  }
+  return fallback;
+}
+
+function resolveDispatchTodoOrigin(
+  deps: CoordinatorMcpDeps,
+  fallbackText: string,
+): {
+  readonly turnOrigin: 'typed' | 'woken';
+  readonly request?: TaskRequest;
+} {
+  const threadId = deps.threadId;
+  if (!threadId) return { turnOrigin: 'typed' };
+
+  const pickLatest = <
+    T extends {
+      readonly ownerMessageIds: readonly string[];
+      readonly createdAt: number;
+    },
+  >(
+    items: readonly T[],
+  ): T | undefined => {
+    let best: T | undefined;
+    for (const item of items) {
+      if (!best || item.createdAt >= best.createdAt) {
+        best = item;
+      }
+    }
+    return best;
+  };
+
+  const live = liveCoordinatorInputs(deps.db, threadId);
+  let matchedInput:
+    | {
+        readonly ownerMessageIds: readonly string[];
+        readonly createdAt: number;
+      }
+    | undefined;
+
+  if (live.length > 0) {
+    const activeWithOwner = live
+      .filter((entry) => entry.active && entry.input.ownerMessageIds.length > 0)
+      .map((entry) => entry.input);
+    matchedInput =
+      pickLatest(activeWithOwner) ??
+      pickLatest(
+        live.filter((entry) => entry.input.ownerMessageIds.length > 0).map((entry) => entry.input),
+      );
+  } else {
+    const rows = deps.db
+      .select({
+        ownerMessageIds: coordinatorInput.ownerMessageIds,
+        content: coordinatorInput.content,
+        createdAt: coordinatorInput.createdAt,
+        state: coordinatorInput.state,
+      })
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all();
+    matchedInput = pickLatest(
+      rows.filter(
+        (row) =>
+          (row.state === 'pending' || row.state === 'consumed') &&
+          row.ownerMessageIds.length > 0 &&
+          (turnProvenance(row.content)?.startsWith('im:') ?? false),
+      ),
+    );
+  }
+
+  if (!matchedInput || matchedInput.ownerMessageIds.length === 0) {
+    return { turnOrigin: 'typed' };
+  }
+
+  const ownerMessageIds = [...matchedInput.ownerMessageIds];
+  const transcriptRows = deps.db
+    .select({
+      id: chiefMessage.id,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(inArray(chiefMessage.id, ownerMessageIds))
+    .all();
+  const transcriptById = new Map(transcriptRows.map((row) => [row.id, row]));
+
+  const request: TaskRequest = {
+    segments: ownerMessageIds.map((messageId) => {
+      const row = transcriptById.get(messageId);
+      return {
+        author: 'owner',
+        sourceRef: null,
+        text: extractChiefMessageText(row?.content, fallbackText),
+        source: {
+          kind: 'chat',
+          threadId,
+          messageId,
+          span: 'whole',
+        },
+      };
+    }),
+    siblings: [],
+    difficulty: null,
+    titleSource: 'coordinator',
+    titleSourceRef: null,
+  };
+
+  const isImOrigin = ownerMessageIds.every((id) => imPlatformOfTranscriptRow(id) !== null);
+  return {
+    turnOrigin: isImOrigin ? 'woken' : 'typed',
+    request,
+  };
+}
+
 function linkWorkerTodoAndWatch(
   deps: CoordinatorMcpDeps,
   args: {
@@ -328,6 +522,7 @@ function linkWorkerTodoAndWatch(
     readonly prompt: string;
     readonly title: string | undefined;
     readonly projectId: string | null | undefined;
+    readonly parked?: boolean | undefined;
   },
 ): TodoRecord | null {
   const existing = deps.db
@@ -343,6 +538,7 @@ function linkWorkerTodoAndWatch(
   const hub = deps.hub ?? ({ publishTodoDoc: () => {} } as unknown as TeamStreamHub);
   const resolvedUser = resolveCoordinatorUser(deps);
   const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const origin = resolveDispatchTodoOrigin(deps, args.prompt);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
     {
@@ -352,7 +548,8 @@ function linkWorkerTodoAndWatch(
       spec: args.prompt,
       createdBy: deps.user?.id ?? null,
       ownerId: deps.user?.id ?? null,
-      turnOrigin: 'typed',
+      turnOrigin: origin.turnOrigin,
+      ...(origin.request !== undefined ? { request: origin.request } : {}),
       output: projectRow.repoKind === null ? 'info' : 'code',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
@@ -365,9 +562,9 @@ function linkWorkerTodoAndWatch(
     .update(todo)
     .set({
       latestBuildId: args.workerSessionId,
-      phase: 'building',
+      phase: args.parked ? 'queued' : 'building',
       phaseAt: now,
-      lastRunAt: now,
+      ...(args.parked ? {} : { lastRunAt: now }),
       v: created.v + 1,
     })
     .where(eq(todo.id, created.id))
@@ -402,9 +599,268 @@ function linkWorkerTodoAndWatch(
   return linked;
 }
 
+function objectSchemaWithMachine(
+  inputSchema: Readonly<Record<string, unknown>>,
+): HostToolDefinition['inputSchema'] {
+  const properties =
+    typeof inputSchema.properties === 'object' && inputSchema.properties !== null
+      ? { ...(inputSchema.properties as Record<string, unknown>) }
+      : {};
+  const required = Array.isArray(inputSchema.required)
+    ? inputSchema.required.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  return {
+    ...inputSchema,
+    type: 'object',
+    properties: {
+      machine: { type: 'string', description: 'machine name or id' },
+      ...properties,
+    },
+    required: [...new Set(['machine', ...required])],
+  } as HostToolDefinition['inputSchema'];
+}
+
+const COORDINATOR_ACTION_COPY: Record<string, string> = {
+  archive_project: 'Archive a project. It stays readable and can be unarchived.',
+  unarchive_project: 'Unarchive a project so it can be changed again.',
+  delete_project:
+    'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
+  delete_todos:
+    'Ask the owner to approve deleting todos permanently. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
+};
+
+function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSchema'] {
+  if (name === 'delete_todos') {
+    return {
+      type: 'object',
+      properties: {
+        todoIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 50,
+        },
+      },
+      required: ['todoIds'],
+      additionalProperties: false,
+    };
+  }
+  return {
+    type: 'object',
+    properties: {
+      projectId: { type: 'string', description: 'Project id' },
+    },
+    required: ['projectId'],
+    additionalProperties: false,
+  };
+}
+
+function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
+  return SLICE1_ACTIONS.flatMap((entry) => {
+    const name = entry.toolName;
+    if (name === undefined || !entry.surfaces.includes('coordinator')) return [];
+    const description = COORDINATOR_ACTION_COPY[name];
+    if (description === undefined) throw new Error(`no Coordinator MCP copy for ${name}`);
+    return [
+      {
+        name,
+        description,
+        inputSchema: coordinatorActionInputSchema(name),
+        invoke: async (args) => {
+          if (deps.reposDir === undefined) {
+            throw new Error('Coordinator action tools require reposDir');
+          }
+          const machineHub =
+            'wake' in deps.machineHub && typeof deps.machineHub.wake === 'function'
+              ? (deps.machineHub as MachineWakePort)
+              : undefined;
+          const result = executeAction(
+            {
+              db: deps.db,
+              reposDir: deps.reposDir,
+              ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+              ...(machineHub !== undefined ? { machineHub } : {}),
+              ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+            },
+            {
+              id: entry.id,
+              input: args,
+              actor: 'coordinator',
+              surface: 'coordinator',
+              teamId: deps.teamId,
+              ...(deps.threadId !== null && deps.threadId !== undefined
+                ? { threadId: deps.threadId }
+                : {}),
+              scopeProjectId: deps.projectId ?? null,
+            },
+          );
+          if (result.status === 'pending' && result.created && deps.threadId != null) {
+            announceQuestion(
+              {
+                db: deps.db,
+                ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+                ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+                ...(deps.user !== undefined ? { user: deps.user } : {}),
+              },
+              deps.threadId,
+              proposalCardId(result.proposalId),
+            );
+          }
+          return result.status === 'pending'
+            ? {
+                ...result,
+                note: 'No change was executed. The approval card is parked for the owner; the server executes it only after the owner approves there. Tell the owner you are waiting for approval and end the turn.',
+              }
+            : result;
+        },
+      },
+    ];
+  });
+}
+
+function resolveCoordinatorBrowserActivityTitle(deps: CoordinatorMcpDeps): string | null {
+  const prompt = deps.turnPrompt?.() ?? null;
+  if (prompt !== null) {
+    const body = prompt
+      .replace(/^\[(?:worker_completion|ask_user_followup|automation_wake)\]\r?\n/, '')
+      .trim();
+    const derived = derivePlaceholderTitle(body);
+    if (derived !== '') return derived;
+  }
+  if (deps.threadId) {
+    const row = deps.db
+      .select({ title: chiefThread.title })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, deps.threadId), eq(chiefThread.teamId, deps.teamId)))
+      .get();
+    if (row?.title) return row.title;
+  }
+  return PLACEHOLDER_TITLE_FALLBACK;
+}
+
+function machineToolHostTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
+  return machineToolMounts(deps.db, deps.teamId).map(({ tool, machines }) => {
+    const machineLines = machines
+      .map((machineRow) => {
+        const readiness = machineRow.ready
+          ? 'ready'
+          : `not ready: ${machineRow.unavailableReason ?? 'no reason reported'}`;
+        return `${machineRow.name} (${machineRow.online ? 'online' : 'offline'}, ${readiness})`;
+      })
+      .join('; ');
+    return {
+      name: coordinatorMachineToolName(tool.name),
+      description: `${tool.description ?? `Run ${tool.name} on a machine.`} Machines: ${machineLines}.`,
+      inputSchema: objectSchemaWithMachine(tool.inputSchema),
+      invoke: async (args) => {
+        const machineName = args.machine;
+        if (typeof machineName !== 'string' || machineName.trim() === '') {
+          throw new HttpError(400, `${coordinatorMachineToolName(tool.name)} requires machine`);
+        }
+        const toolArgs = { ...args };
+        delete toolArgs.machine;
+        const target = resolveMachineToolMachine(deps.db, deps.teamId, machineName);
+        const chiefId =
+          deps.user !== undefined ? chiefIdFormat(deps.user.id, deps.teamId) : undefined;
+        const isBrowser = tool.name.startsWith('browser_');
+        const scopePrefix = isBrowser ? 'browser' : 'desktop';
+        const scopeKey =
+          chiefId !== undefined
+            ? `${scopePrefix}:${chiefId}`
+            : `${scopePrefix}:session-${deps.sessionId}`;
+        let endBrowserActivity: (() => void) | undefined;
+        if (isBrowser && target !== undefined) {
+          if (deps.user !== undefined) {
+            pinAgentBrowserComputer(deps.db, deps.teamId, chiefId ?? '', target.id);
+          }
+          endBrowserActivity = beginAgentBrowserActivity({
+            db: deps.db,
+            hub: deps.hub,
+            teamId: deps.teamId,
+            scopeKey,
+            machineId: target.id,
+            title: resolveCoordinatorBrowserActivityTitle(deps),
+            todoId: null,
+            threadId: deps.threadId ?? null,
+          });
+        }
+        try {
+          const outcome = await callMachineTool(
+            { db: deps.db, machineHub: deps.machineHub },
+            {
+              teamId: deps.teamId,
+              machine: machineName,
+              tool: tool.name,
+              args: toolArgs,
+              scopeKey,
+            },
+          );
+          return outcome;
+        } finally {
+          endBrowserActivity?.();
+        }
+      },
+    };
+  });
+}
+
+export function buildCoordinatorSkillResources(
+  skillsDir: string | undefined,
+): HostResourceDefinition[] {
+  const builtin = CAIRN_BUILTIN_SKILL_RESOURCES;
+  if (!skillsDir) return [...builtin];
+  let skills: ReturnType<typeof scanLocalSkills> = [];
+  try {
+    skills = scanLocalSkills(skillsDir);
+  } catch {
+    skills = [];
+  }
+  const teamResources: HostResourceDefinition[] = [];
+  for (const sk of skills) {
+    let files: string[] = [];
+    try {
+      files = listSkillFiles(sk.dir);
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      let content: string | null = null;
+      try {
+        content = readSkillFile(sk.dir, f);
+      } catch {
+        content = null;
+      }
+      if (content === null) continue;
+      const uri = `skill://${sk.id}/${f}`;
+      teamResources.push({
+        uri,
+        name: f === 'SKILL.md' ? sk.id : uri,
+        ...(f === 'SKILL.md' && sk.description ? { description: sk.description } : {}),
+        mimeType: 'text/markdown',
+        text: content,
+      });
+    }
+  }
+  const seenUris = new Set(builtin.map((r) => r.uri));
+  const merged = [...builtin];
+  for (const r of teamResources) {
+    if (!seenUris.has(r.uri)) {
+      merged.push(r);
+      seenUris.add(r.uri);
+    }
+  }
+  return merged;
+}
+
+export function coordinatorToolNames(db: Db, teamId: string): string[] {
+  return [
+    ...COORDINATOR_CORE_TOOL_NAMES,
+    ...machineToolMounts(db, teamId).map(({ tool }) => coordinatorMachineToolName(tool.name)),
+  ];
+}
+
 /**
- * Build the Coordinator core MCP tool definitions, plus conditional
- * remote Runner (`cua-driver` / `agent-browser`) proxy tools when an enrolled Runner is online.
+ * Build the Coordinator core MCP tool definitions plus the machine tools reported by runners.
  */
 export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   const dispatchDeps: OarWorkerDispatchDeps = {
@@ -412,8 +868,23 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     machineHub: deps.machineHub,
     store: deps.store,
     teamId: deps.teamId,
+    secretBox: deps.secretBox,
+    commitIdentity:
+      deps.githubAppIdentity ?? localCommitIdentity(deps.user?.displayName ?? 'Cairn'),
+    ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
     ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+  };
+
+  const machineNameOf = (id: string | null | undefined): string | null => {
+    if (!id) return null;
+    return (
+      deps.db
+        .select({ name: machine.name })
+        .from(machine)
+        .where(and(eq(machine.id, id), eq(machine.teamId, deps.teamId)))
+        .get()?.name ?? null
+    );
   };
 
   const memorySearch = deps.memorySearch ?? defaultMemorySearch(deps);
@@ -430,7 +901,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         properties: {
           title: { type: 'string' },
           prompt: { type: 'string' },
-          cwd: { type: 'string' },
           projectId: { type: 'string' },
           machineId: {
             type: 'string',
@@ -446,24 +916,25 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const prompt = str(args, 'prompt');
         if (!prompt) throw new HttpError(400, 'dispatch_task requires prompt');
         const title = str(args, 'title');
-        const cwd = str(args, 'cwd') ?? deps.defaultCwd ?? process.cwd();
         const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
         const machineId = str(args, 'machineId');
         const clientMessageId = str(args, 'clientMessageId');
         const startedAt = nowMs();
         const dispatched = await dispatchOarWorker(dispatchDeps, {
           prompt,
-          cwd,
           parentChiefThreadId: deps.threadId ?? null,
           ...(projectId !== undefined ? { projectId } : {}),
           ...(machineId !== undefined ? { machineId } : {}),
           ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+          // The Coordinator's prompt is model-authored: it never authorizes attachments.
+          grantPromptAttachments: false,
         });
         const linkedTodo = linkWorkerTodoAndWatch(deps, {
           workerSessionId: dispatched.workerSessionId,
           prompt,
           title,
           projectId,
+          parked: dispatched.status === 'parked_offline' || dispatched.status === 'rate_limited',
         });
         const todoResult =
           linkedTodo !== null
@@ -512,11 +983,18 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             deps.convHub?.publishMessage(deps.threadId, storedCall);
           }
         }
+        const resolvedMachineName = machineNameOf(dispatched.machineId ?? machineId);
+        const plain = describeDispatchOutcome({
+          status: dispatched.status,
+          machineName: resolvedMachineName,
+        });
         return {
           ...dispatched,
           ...todoResult,
+          ...(resolvedMachineName !== null ? { machineName: resolvedMachineName } : {}),
           asyncDispatch: true,
-          note: 'Worker dispatched asynchronously; briefly confirm dispatch to the user and end your turn now. Cairn will wake you automatically when the Worker finishes.',
+          summary: plain.summary,
+          note: plain.note,
         };
       },
     },
@@ -530,7 +1008,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           sessionId: { type: 'string' },
           text: { type: 'string' },
           clientMessageId: { type: 'string' },
-          cwd: { type: 'string' },
         },
         required: ['sessionId', 'text'],
         additionalProperties: false,
@@ -549,31 +1026,52 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         if (!row) throw notFound(`OAR session ${targetSessionId}`);
         const clientMessageId = str(args, 'clientMessageId');
 
-        if (row.status === 'opening' || row.status === 'active') {
-          await relayOarWorkerInput(dispatchDeps, targetSessionId, {
-            text,
-            ...(clientMessageId !== undefined ? { clientMessageId } : {}),
-          });
-          return { ok: true, mode: 'live_steer', sessionId: targetSessionId };
+        if (row.status === 'stopping') {
+          throw new HttpError(409, 'Worker is stopping');
+        }
+        if (row.status === 'opening' || row.status === 'active' || row.status === 'warm_idle') {
+          await relayOarWorkerInput(
+            dispatchDeps,
+            targetSessionId,
+            {
+              text,
+              ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+            },
+            { origin: 'coordinator' },
+          );
+          return {
+            ok: true,
+            mode: 'live_steer',
+            sessionId: targetSessionId,
+            summary: describeSteerOutcome({
+              mode: 'live_steer',
+              machineName: machineNameOf(row.machineId),
+            }),
+          };
         }
 
-        // Finished / warm_idle / disposed follow-up: advance runEpoch and resume on an online runner.
+        // Finished / disposed follow-up: advance runEpoch and resume on an online runner.
         const runner = resolveOarWorkerRunner(dispatchDeps, row.machineId ?? undefined);
         const nextEpoch = row.runEpoch + 1;
         const meta = deps.store.readSessionMetadata(targetSessionId);
-        const cwd = str(args, 'cwd') ?? meta?.cwd ?? deps.defaultCwd ?? process.cwd();
-        const event = machineOarWorkerEventSchema.parse({
-          type: 'oar.worker',
+        const linkedTodoRow = deps.db
+          .select({ id: todo.id, projectId: todo.projectId, phase: todo.phase, v: todo.v })
+          .from(todo)
+          .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, deps.teamId)))
+          .get();
+        const projectId = meta?.projectId ?? linkedTodoRow?.projectId ?? null;
+        const event = buildOarWorkerEvent(dispatchDeps, {
           sessionId: row.id,
           runtime: row.runtime,
           prompt: text,
-          cwd,
           runEpoch: nextEpoch,
           clientMessageId: clientMessageId ?? `steer-followup-${row.id}-${nextEpoch}`,
+          projectId,
         });
         if (!deps.machineHub.sendToMachine(runner.id, event)) {
           throw new HttpError(409, 'Runner is offline.');
         }
+        const now = nowMs();
         deps.db
           .update(session)
           .set({
@@ -581,16 +1079,69 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             runEpoch: nextEpoch,
             machineId: runner.id,
             closedAt: null,
-            updatedAt: nowMs(),
+            updatedAt: now,
           })
           .where(eq(session.id, row.id))
           .run();
+        if (linkedTodoRow !== undefined) {
+          deps.db
+            .update(todo)
+            .set({
+              ...(linkedTodoRow.phase !== 'building' ? { phase: 'building', phaseAt: now } : {}),
+              lastRunAt: now,
+              v: linkedTodoRow.v + 1,
+            })
+            .where(eq(todo.id, linkedTodoRow.id))
+            .run();
+          const resolvedUser = resolveCoordinatorUser(deps);
+          const reopened = getTodo({ db: deps.db, user: resolvedUser }, linkedTodoRow.id);
+          if (reopened !== null) {
+            deps.hub?.publishTodoDoc(deps.teamId, reopened);
+            const watchThreadId = deps.threadId ?? row.parentChiefThreadId ?? undefined;
+            if (watchThreadId && deps.hub) {
+              const threadRow = deps.db
+                .select({ id: chiefThread.id })
+                .from(chiefThread)
+                .where(
+                  and(
+                    eq(chiefThread.id, watchThreadId),
+                    eq(chiefThread.teamId, deps.teamId),
+                    isNull(chiefThread.archivedAt),
+                  ),
+                )
+                .get();
+              if (threadRow) {
+                const projName =
+                  (reopened.projectId !== null
+                    ? deps.db
+                        .select({ name: project.name })
+                        .from(project)
+                        .where(eq(project.id, reopened.projectId))
+                        .get()?.name
+                    : undefined) ?? 'Research';
+                addChiefWatch(
+                  { db: deps.db, hub: deps.hub, user: resolvedUser, convHub: deps.convHub },
+                  {
+                    teamId: deps.teamId,
+                    todo: reopened,
+                    projectName: projName,
+                    threadId: watchThreadId,
+                  },
+                );
+              }
+            }
+          }
+        }
         return {
           ok: true,
           mode: 'followup_resume',
           sessionId: row.id,
           runEpoch: nextEpoch,
           machineId: runner.id,
+          summary: describeSteerOutcome({
+            mode: 'followup_resume',
+            machineName: machineNameOf(runner.id),
+          }),
         };
       },
     },
@@ -616,12 +1167,21 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           .get();
         if (!row) throw notFound(`OAR session ${targetSessionId}`);
         const reason = str(args, 'reason') ?? 'Stopped by Coordinator';
-        const delivered = sendOarWorkerControl({ machineHub: deps.machineHub }, row, 'abort', {
-          offlineTolerant: true,
+        const stopped = stopOarWorker(
+          { db: deps.db, machineHub: deps.machineHub, convHub: deps.convHub },
+          row,
           reason,
-        });
-        settleOarSessionAfterControl(deps.db, row.id, 'abort');
-        return { ok: true, sessionId: row.id, delivered, status: 'disposed' };
+        );
+        return {
+          ok: true,
+          sessionId: row.id,
+          delivered: stopped.delivered,
+          status: stopped.status,
+          summary: describeStopOutcome({
+            status: stopped.status,
+            delivered: stopped.delivered,
+          }),
+        };
       },
     },
     {
@@ -656,6 +1216,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         });
         const metadata = deps.store.readSessionMetadata(row.id);
         return {
+          summary: describeInspectStatus({
+            status: row.status,
+            machineName: machineNameOf(row.machineId),
+          }),
           session: {
             id: row.id,
             kind: row.kind,
@@ -667,6 +1231,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             updatedAt: row.updatedAt,
           },
           metadata,
+          gitReceipt: latestGitReceipt(deps.store.readAll(row.id)),
           records: stream.records,
           latestGlobalSeq: stream.latestGlobalSeq,
         };
@@ -674,32 +1239,43 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     {
       name: 'memory_search',
-      description: 'Search team or project Markdown memory.',
+      description:
+        'Search team or project Markdown memory. With action "read", pass a path to get that file\'s content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page\'s version: if the file changes between pages the read is refused, so start the read again. Use that version as memory_write baseVersion.',
       inputSchema: {
         type: 'object',
         properties: {
+          action: { type: 'string', enum: ['search', 'read'] },
           query: { type: 'string' },
+          path: { type: 'string' },
+          cursor: { type: 'string' },
           projectId: { type: 'string' },
           limit: { type: 'number' },
         },
-        required: ['query'],
+        required: [],
         additionalProperties: false,
       },
       invoke: async (args) => {
-        const query = typeof args.query === 'string' ? args.query : '';
+        const action = str(args, 'action') === 'read' ? 'read' : 'search';
+        const query = typeof args.query === 'string' ? args.query : undefined;
+        const path = str(args, 'path');
+        const cursor = str(args, 'cursor');
         const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
         const limit = num(args, 'limit');
         return memorySearch({
           teamId: deps.teamId,
-          query,
+          action,
           projectId,
+          ...(query !== undefined ? { query } : {}),
+          ...(path !== undefined ? { path } : {}),
+          ...(cursor !== undefined ? { cursor } : {}),
           ...(limit !== undefined ? { limit } : {}),
         });
       },
     },
     {
       name: 'memory_write',
-      description: 'Atomically write, update, or delete team/project Markdown memory.',
+      description:
+        'Atomically write, update, or delete team/project Markdown memory. Before updating an existing file, read it with memory_search action "read" and pass that response\'s version as baseVersion; write content from the same response, never from an older copy. A stale base is refused; read the file again and redo the change.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -708,7 +1284,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           title: { type: 'string' },
           content: { type: 'string' },
           projectId: { type: 'string' },
-          baseVersion: { type: 'number' },
+          baseVersion: { type: 'string' },
         },
         required: ['action'],
         additionalProperties: false,
@@ -720,7 +1296,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         const title = str(args, 'title');
         const content = typeof args.content === 'string' ? args.content : undefined;
         const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
-        const baseVersion = num(args, 'baseVersion');
+        const baseVersion = str(args, 'baseVersion');
         return memoryWrite({
           teamId: deps.teamId,
           action,
@@ -869,59 +1445,132 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
       },
     },
+    {
+      name: 'create_skill',
+      description:
+        'Create a local reusable skill (SKILL.md) when the owner explicitly asks for one. Only works on an owner-requested trusted user turn.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Skill id / directory name' },
+          description: { type: 'string', description: 'One-line skill description' },
+          content: {
+            type: 'string',
+            description: 'Full SKILL.md content including YAML frontmatter',
+          },
+        },
+        required: ['name', 'description', 'content'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const prompt = deps.turnPrompt?.() ?? null;
+        // refuse wake/background/automation turns, untrusted turns, and missing owner context
+        const trigger = prompt === null ? null : parseChiefTrigger(prompt);
+        const untrusted = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
+        if (trigger !== 'user' || untrusted || !deps.user) {
+          throw new HttpError(
+            403,
+            'create_skill is only allowed on an owner-requested trusted user turn',
+          );
+        }
+        const skillsDir = deps.skillsDir;
+        if (!skillsDir) {
+          throw new HttpError(500, 'create_skill is not configured: skillsDir is missing');
+        }
+        const name = str(args, 'name');
+        const description = str(args, 'description');
+        const content = str(args, 'content');
+        if (!name || !description || !content) {
+          throw new HttpError(400, 'create_skill requires name, description, and content');
+        }
+        const record = createLocalSkill(
+          {
+            db: deps.db,
+            skillsDir,
+            teamId: deps.teamId,
+            actor: { type: 'member', id: deps.user.id },
+          },
+          {
+            name,
+            description,
+            files: [{ path: 'SKILL.md', content }],
+          },
+        );
+        return {
+          ok: true,
+          skillId: record.id,
+          name: record.name,
+          uri: `skill://${record.id}/SKILL.md`,
+          creator: FOREGROUND_SKILL_CREATOR_ID,
+        };
+      },
+    },
   ];
 
-  // Conditional dynamic mounting: mount remote Runner `cua-driver` / `agent-browser` proxies
-  // only when an enrolled Runner is online and a proxy handler is provided.
-  const onlineRunner = onlineRunnerForTeam(deps);
-  if (onlineRunner !== undefined && deps.remoteRunnerProxy !== undefined) {
-    const proxy = deps.remoteRunnerProxy;
-    coreTools.push(
-      {
-        name: 'cua_driver',
-        description: 'Proxy desktop observation/action to the online enrolled Runner.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            action: { type: 'string' },
-            params: { type: 'object' },
-          },
-          required: ['action'],
-          additionalProperties: true,
+  const connectorTools: HostToolDefinition[] = [];
+  if (deps.connectorBroker !== undefined) {
+    const broker = deps.connectorBroker;
+    const connectorDefs = connectorToolDefsForTeam(deps.db, deps.teamId);
+    for (const def of connectorDefs) {
+      const rawParams = def.parameters;
+      const inputSchema = (
+        rawParams !== null &&
+        rawParams !== undefined &&
+        typeof rawParams === 'object' &&
+        !Array.isArray(rawParams)
+          ? rawParams
+          : { type: 'object', properties: {} }
+      ) as HostToolDefinition['inputSchema'];
+      connectorTools.push({
+        name: def.name,
+        description: def.description,
+        inputSchema,
+        alwaysLoad: false,
+        invoke: (args) => {
+          const prompt = deps.turnPrompt?.() ?? null;
+          const untrustedTurn = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
+          return executeConnectorToolCall(
+            broker.deps,
+            {
+              teamId: deps.teamId,
+              threadId: deps.threadId ?? deps.sessionId,
+              scopeProjectId: deps.projectId ?? null,
+              untrustedTurn,
+              mcpGrant: broker.mcpGrant ?? connectorSlugs(deps.db, deps.teamId),
+              ...(broker.assertTurnClaim !== undefined
+                ? { assertTurnClaim: broker.assertTurnClaim }
+                : {}),
+            },
+            def.name,
+            args,
+          );
         },
-        invoke: (args) =>
-          proxy({
-            machineId: onlineRunner.id,
-            kind: 'cua-driver',
-            toolName: 'cua_driver',
-            input: args,
-          }),
-      },
-      {
-        name: 'agent_browser',
-        description: 'Proxy browser navigation/observation/action to the online enrolled Runner.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            action: { type: 'string' },
-            url: { type: 'string' },
-            params: { type: 'object' },
-          },
-          required: ['action'],
-          additionalProperties: true,
-        },
-        invoke: (args) =>
-          proxy({
-            machineId: onlineRunner.id,
-            kind: 'agent-browser',
-            toolName: 'agent_browser',
-            input: args,
-          }),
-      },
-    );
+      });
+    }
   }
 
-  return coreTools;
+  const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
+    ...tool,
+    invoke: async (args) => {
+      const prompt = deps.turnPrompt?.() ?? null;
+      if (prompt !== null && turnForcesOutboundApproval(deps.db, prompt)) {
+        refuseRestrictedTurnTool(deps.db, prompt, tool.name, args);
+      }
+      return tool.invoke(args);
+    },
+  });
+
+  const alwaysLoadCore = coreTools.map((tool) => ({ ...tool, alwaysLoad: true }));
+  const alwaysLoadMachine = machineToolHostTools(deps).map((tool) => ({
+    ...tool,
+    alwaysLoad: true,
+  }));
+  return [
+    ...alwaysLoadCore,
+    ...coordinatorActionTools(deps),
+    ...alwaysLoadMachine,
+    ...connectorTools,
+  ].map(guardTool);
 }
 
 export interface CoordinatorMcpMount {
@@ -950,6 +1599,7 @@ export async function mountCoordinatorMcpServers(
     sessionId: deps.sessionId,
     tools,
     serverName,
+    resources: () => buildCoordinatorSkillResources(deps.skillsDir),
   });
 
   try {

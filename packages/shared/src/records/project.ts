@@ -263,6 +263,10 @@ export const projectModelOverridesSchema = z.object({
 export type ProjectModelOverrides = z.infer<typeof projectModelOverridesSchema>;
 export type ProjectModelUse = keyof ProjectModelOverrides;
 
+export const PROJECT_LANDING_MODES = ['branch', 'main'] as const;
+export const projectLandingModeSchema = z.enum(PROJECT_LANDING_MODES);
+export type ProjectLandingMode = z.infer<typeof projectLandingModeSchema>;
+
 export const projectRecordSchema = z.object({
   id: recordId,
   name: z.string(),
@@ -276,8 +280,10 @@ export const projectRecordSchema = z.object({
   repoName: z.string().optional(),
   githubRepo: z.string().optional(),
   localPath: z.string().optional(),
+  localMachineId: recordId.nullable().optional(),
   baseBranch: z.string().nullable().optional(),
   shipInstruction: z.string().nullable().optional(),
+  landingMode: projectLandingModeSchema.default('branch'),
   icon: projectIconSchema.nullable().optional(),
   color: projectColorSchema.nullable().optional(),
   archivedAt: epochMs.nullable().optional(),
@@ -286,7 +292,9 @@ export const projectRecordSchema = z.object({
 });
 export type ProjectRecord = z.infer<typeof projectRecordSchema>;
 
-export const projectMergeConfigSchema = z.object({});
+export const projectMergeConfigSchema = z.object({
+  landingMode: projectLandingModeSchema.default('branch'),
+});
 export type ProjectMergeConfig = z.infer<typeof projectMergeConfigSchema>;
 export const githubRepoRefSchema = z.object({
   owner: z.string(),
@@ -323,14 +331,25 @@ export function githubRepoInputToRef(value: string): string | null {
   return ref === null ? null : `${ref.owner}/${ref.repo}`;
 }
 
-export const createProjectBodySchema = z.object({
-  name: z.string(),
-  teamId: z.string().optional(),
-  kind: projectRepoKindSchema.optional(),
-  repoKind: projectRepoKindSchema.optional(),
-  localPath: z.string().nullish(),
-  githubRepo: z.union([z.string(), githubRepoRefSchema]).optional(),
-});
+export const createProjectBodySchema = z
+  .object({
+    name: z.string(),
+    teamId: z.string().optional(),
+    kind: projectRepoKindSchema.optional(),
+    repoKind: projectRepoKindSchema.optional(),
+    localPath: z.string().nullish(),
+    localMachineId: recordId.nullish(),
+    githubRepo: z.union([z.string(), githubRepoRefSchema]).optional(),
+    landingMode: projectLandingModeSchema.optional(),
+  })
+  .superRefine((body, ctx) => {
+    if ((body.kind ?? body.repoKind) !== 'hosted') return;
+    ctx.addIssue({
+      code: 'custom',
+      message: 'hosted projects are read-only; new hosted projects cannot be created',
+      path: [body.kind !== undefined ? 'kind' : 'repoKind'],
+    });
+  });
 export type CreateProjectBody = z.infer<typeof createProjectBodySchema>;
 
 export const PROJECT_MAX_CONCURRENT = 16;
@@ -354,6 +373,7 @@ export const patchProjectBodySchema = z
     githubRepo: z.string().optional(),
     icon: projectIconSchema.nullable().optional(),
     color: projectColorSchema.nullable().optional(),
+    landingMode: projectLandingModeSchema.optional(),
     baseBranch: z
       .string()
       .trim()

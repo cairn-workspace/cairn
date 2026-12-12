@@ -5,7 +5,7 @@ import {
   computerControlLeaseSchema,
   openComputerScreenSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { computer, machine } from './db/schema.js';
@@ -13,6 +13,7 @@ import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError } from './lib/errors.js';
 import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { zodJson } from './routes-helpers.js';
+import { readAgentBrowserActivity } from './services/agent-browser-computer.js';
 import { browserScreensOf } from './services/browser-screen.js';
 
 const leaseIdBodySchema = computerControlLeaseSchema.pick({ leaseId: true }).strict();
@@ -31,7 +32,13 @@ export function createBrowserRoutes(ctx: AppContext) {
         .select({ row: computer, machineRow: machine })
         .from(computer)
         .innerJoin(machine, eq(machine.id, computer.machineId))
-        .where(and(eq(computer.teamId, ctx.team.id), eq(computer.kind, 'browser')))
+        .where(
+          and(
+            eq(computer.teamId, ctx.team.id),
+            eq(machine.teamId, ctx.team.id),
+            inArray(computer.kind, ['browser', 'desktop']),
+          ),
+        )
         .all();
       const computers: ComputerRecord[] = rows.map(({ row, machineRow }) => ({
         id: row.id,
@@ -46,7 +53,10 @@ export function createBrowserRoutes(ctx: AppContext) {
           online: machineRow.online,
           capabilities: machineRow.capabilities,
         },
-        activity: null,
+        activity:
+          row.kind === 'browser'
+            ? readAgentBrowserActivity(ctx.db, row.scopeKey, row.machineId)
+            : null,
       }));
       return c.json({ computers });
     })
@@ -102,11 +112,18 @@ export function createBrowserRoutes(ctx: AppContext) {
         const teamId = checkedTeam(c);
         const computerId = c.req.param('computerId');
         const row = ctx.db
-          .select()
+          .select({ row: computer })
           .from(computer)
-          .where(and(eq(computer.id, computerId), eq(computer.teamId, teamId)))
-          .get();
-        if (!row || row.kind !== 'browser') throw new HttpError(404, 'browser not found');
+          .innerJoin(machine, eq(machine.id, computer.machineId))
+          .where(
+            and(
+              eq(computer.id, computerId),
+              eq(computer.teamId, teamId),
+              eq(machine.teamId, teamId),
+            ),
+          )
+          .get()?.row;
+        if (row?.kind !== 'browser') throw new HttpError(404, 'browser not found');
         if (!ctx.machineHub.isConnected(row.machineId)) {
           throw new HttpError(409, 'the browser host is not connected');
         }

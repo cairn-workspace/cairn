@@ -2,20 +2,25 @@ import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import {
+  copyProtectedLines,
   MEMORY_TRAILING_LINE_BREAK_RE,
   type MemoryDiskFile,
   type MemoryScope,
-  memoryDocKey,
   memoryLineRef,
+  memoryScopeRoot,
   normalizeMemoryDocumentPath,
   splitMemoryLines,
 } from './memory-file-layout.js';
 import {
   deleteMemoryDocument,
   listMemoryScope,
+  MEMORY_INDEX_MAX_BYTES,
   memoryVersions,
+  purgeExpiredRemovedMemorySync,
   readMemoryDocument,
   restoreMemorySnapshot,
+  rotateMemoryFileIfNeededSync,
+  softDeleteMemoryDocumentSync,
   writeMemoryDocumentAtomic,
 } from './memory-files.js';
 import { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
@@ -29,7 +34,7 @@ export interface MemoryToolDeps {
   projectId?: string | null;
 }
 
-export const memorySearchParamsSchema = z.object({
+const memorySearchParamsSchema = z.object({
   action: z.enum(['search', 'list', 'read', 'versions']),
   query: z.string().optional(),
   path: z.string().optional(),
@@ -42,9 +47,8 @@ export const memorySearchParamsSchema = z.object({
   cursor: z.string().optional(),
   limit: z.number().int().positive().max(100).optional(),
 });
-export type MemorySearchParams = z.infer<typeof memorySearchParamsSchema>;
 
-export const memoryWriteParamsSchema = z.object({
+const memoryWriteParamsSchema = z.object({
   op: z.enum([
     'append_index',
     'create_file',
@@ -67,31 +71,45 @@ export const memoryWriteParamsSchema = z.object({
   projectId: z.string().nullable().optional(),
   version: z.string().optional(),
 });
-export type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
+type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
 
 const CURSOR_PREFIX = 'memory-cursor:';
 
-function encodeCursor(offset: number): string {
-  return `${CURSOR_PREFIX}${Buffer.from(JSON.stringify({ offset }), 'utf8').toString('base64url')}`;
+interface MemoryCursor {
+  readonly offset: number;
+  /** Set by read pages so every page comes from the same file version. */
+  readonly version?: string;
 }
 
-function decodeCursor(cursor: string | undefined): number {
-  if (cursor === undefined) return 0;
+function encodeCursor(offset: number, version?: string): string {
+  return `${CURSOR_PREFIX}${Buffer.from(
+    JSON.stringify({ offset, ...(version !== undefined ? { version } : {}) }),
+    'utf8',
+  ).toString('base64url')}`;
+}
+
+function decodeCursor(cursor: string | undefined): MemoryCursor {
+  if (cursor === undefined) return { offset: 0 };
   if (!cursor.startsWith(CURSOR_PREFIX)) throw new HttpError(400, 'invalid memory cursor');
   try {
     const parsed = JSON.parse(
       Buffer.from(cursor.slice(CURSOR_PREFIX.length), 'base64url').toString('utf8'),
     ) as {
       offset?: unknown;
+      version?: unknown;
     };
     if (
       typeof parsed.offset !== 'number' ||
       parsed.offset < 0 ||
-      !Number.isInteger(parsed.offset)
+      !Number.isInteger(parsed.offset) ||
+      (parsed.version !== undefined && typeof parsed.version !== 'string')
     ) {
-      throw new Error('bad offset');
+      throw new Error('bad cursor');
     }
-    return parsed.offset;
+    return {
+      offset: parsed.offset,
+      ...(typeof parsed.version === 'string' ? { version: parsed.version } : {}),
+    };
   } catch {
     throw new HttpError(400, 'invalid memory cursor');
   }
@@ -163,7 +181,8 @@ export function executeMemorySearchTool(
     input.scope?.projectId === undefined ? (deps.projectId ?? null) : input.scope.projectId;
   const scope = resolveScope(deps, scopeProjectId);
   const limit = input.limit ?? 20;
-  const offset = decodeCursor(input.cursor);
+  const cursor = decodeCursor(input.cursor);
+  const offset = cursor.offset;
   if (input.action === 'search') {
     if (input.query === undefined || input.query.trim() === '') {
       throw new HttpError(400, 'memory search requires query');
@@ -226,6 +245,15 @@ export function executeMemorySearchTool(
   if (input.action === 'read') {
     const file = readMemoryDocument(deps.dataDir, scope, relPath);
     if (file === null) throw new HttpError(404, `memory file ${relPath}`);
+    if (offset > 0 && cursor.version === undefined) {
+      throw new HttpError(400, 'invalid memory read cursor; start the read again');
+    }
+    if (cursor.version !== undefined && cursor.version !== file.sha256) {
+      throw new HttpError(
+        409,
+        `stale memory read for ${relPath}; the file changed between pages (read ${cursor.version}, current ${file.sha256}); read it again from the start`,
+      );
+    }
     const refs = lineRefs(file.content);
     const pageRefs = refs.slice(offset, offset + Math.min(400, Math.max(1, limit * 20)));
     const selectedLines = pageRefs.map((row) => row.text).join('\n');
@@ -235,7 +263,9 @@ export function executeMemorySearchTool(
       content: offset === 0 && pageRefs.length === refs.length ? file.content : selectedLines,
       lineRefs: pageRefs.map(({ ref, line, text }) => ({ ref, line, text: text.slice(0, 240) })),
       nextCursor:
-        offset + pageRefs.length < refs.length ? encodeCursor(offset + pageRefs.length) : null,
+        offset + pageRefs.length < refs.length
+          ? encodeCursor(offset + pageRefs.length, file.sha256)
+          : null,
       totalLines: refs.length,
     };
   }
@@ -254,18 +284,25 @@ export function executeMemorySearchTool(
   };
 }
 
+function staleMemoryBase(relPath: string, current: string | null | undefined): HttpError {
+  return new HttpError(
+    409,
+    `stale memory base for ${relPath}; current ${current ?? 'missing'}; read it again and redo the change`,
+  );
+}
+
 function requireBaseVersion(
   file: MemoryDiskFile | null,
   relPath: string,
   baseVersion: string | undefined,
 ): asserts baseVersion is string {
   if (baseVersion === undefined)
-    throw new HttpError(400, `memory write requires baseVersion for ${relPath}`);
-  if (file === null || file.sha256 !== baseVersion) {
     throw new HttpError(
-      409,
-      `stale memory base for ${relPath}; current ${file?.sha256 ?? 'missing'}`,
+      400,
+      `memory write requires baseVersion for ${relPath}; read it first and redo the change with the version it returned`,
     );
+  if (file === null || file.sha256 !== baseVersion) {
+    throw staleMemoryBase(relPath, file?.sha256);
   }
 }
 
@@ -286,13 +323,37 @@ function writeResult(result: ReturnType<typeof writeMemoryDocumentAtomic>) {
   };
 }
 
+function finalizeWriteResult(
+  deps: MemoryToolDeps,
+  scope: MemoryScope,
+  result: ReturnType<typeof writeMemoryDocumentAtomic>,
+) {
+  if (result.document.relPath === 'MEMORY.md') {
+    const rotated = rotateMemoryFileIfNeededSync(deps, {
+      scope,
+      relPath: 'MEMORY.md',
+      maxBytes: MEMORY_INDEX_MAX_BYTES,
+    });
+    purgeExpiredRemovedMemorySync(deps, { scope });
+    if (rotated.rotated) {
+      const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md');
+      return {
+        ...writeResult(result),
+        version: current?.sha256 ?? result.document.sha256,
+        rotated: true,
+        trimmedBytes: rotated.trimmedBytes,
+      };
+    }
+  }
+  return writeResult(result);
+}
+
 function copyWithinScope(
   deps: MemoryToolDeps,
   scope: MemoryScope,
   source: MemoryDiskFile,
   destinationPath: string,
   actor: MemoryWriteParams['actor'],
-  protectOwnerRule?: boolean,
 ) {
   const destination = canonicalPath(destinationPath);
   if (destination === source.relPath) throw new HttpError(400, 'memory destination equals source');
@@ -305,8 +366,14 @@ function copyWithinScope(
     content: source.content,
     createOnly: true,
     actor,
-    ...(protectOwnerRule !== undefined ? { protectOwnerRule } : {}),
+    protectOwnerRule: false,
   });
+  copyProtectedLines(
+    memoryScopeRoot(deps.dataDir, scope),
+    source.relPath,
+    destination,
+    splitMemoryLines(source.content),
+  );
   deleteMemoryDocument(deps, {
     scope,
     relPath: source.relPath,
@@ -332,10 +399,7 @@ export function executeMemoryWriteTool(
       throw new HttpError(400, 'append_index requires text');
     const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md');
     if (input.baseVersion !== undefined && current?.sha256 !== input.baseVersion) {
-      throw new HttpError(
-        409,
-        `stale memory base for MEMORY.md; current ${current?.sha256 ?? 'missing'}`,
-      );
+      throw staleMemoryBase('MEMORY.md', current?.sha256);
     }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
@@ -348,7 +412,7 @@ export function executeMemoryWriteTool(
           : { createOnly: true }),
       ...actorInput,
     });
-    return writeResult(result);
+    return finalizeWriteResult(deps, scope, result);
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.op} requires path`);
   const relPath = canonicalPath(input.path);
@@ -363,7 +427,7 @@ export function executeMemoryWriteTool(
       createOnly: true,
       ...actorInput,
     });
-    return writeResult(result);
+    return finalizeWriteResult(deps, scope, result);
   }
   if (input.op === 'restore') {
     const version =
@@ -377,7 +441,7 @@ export function executeMemoryWriteTool(
       baseVersion: input.baseVersion,
       ...actorInput,
     });
-    return writeResult(result);
+    return finalizeWriteResult(deps, scope, result);
   }
   requireBaseVersion(current, relPath, input.baseVersion);
   if (current === null) throw new HttpError(404, `memory file ${relPath}`);
@@ -392,11 +456,13 @@ export function executeMemoryWriteTool(
       });
       return writeResult(result);
     }
-    const deleted = deleteMemoryDocument(deps, {
+    const deleted = softDeleteMemoryDocumentSync(deps, {
       scope,
       relPath,
       expectedBaseVersion: input.baseVersion,
+      ...actorInput,
     });
+    purgeExpiredRemovedMemorySync(deps, { scope });
     return {
       path: relPath,
       version: deleted.tombstoneVersion,
@@ -410,14 +476,7 @@ export function executeMemoryWriteTool(
     if (relPath === 'MEMORY.md') throw new HttpError(400, 'MEMORY.md cannot move or rename');
     if (input.destination === undefined)
       throw new HttpError(400, `${input.op} requires destination`);
-    const written = copyWithinScope(
-      deps,
-      scope,
-      current,
-      input.destination,
-      input.actor,
-      input.protectOwnerRule,
-    );
+    const written = copyWithinScope(deps, scope, current, input.destination, input.actor);
     return {
       ...writeResult(written),
       previousPath: relPath,
@@ -454,13 +513,10 @@ export function executeMemoryWriteTool(
       expectedBaseVersion: input.baseVersion,
       ...actorInput,
     });
-    return writeResult(result);
+    return finalizeWriteResult(deps, scope, result);
   }
   throw new HttpError(400, `unknown memory write op ${input.op}`);
 }
-
-export const memory_search = executeMemorySearchTool;
-export const memory_write = executeMemoryWriteTool;
 
 export function memoryDocumentStableId(scope: MemoryScope, relPath: string): string {
   return `mem_${Buffer.from(
@@ -472,29 +528,4 @@ export function memoryDocumentStableId(scope: MemoryScope, relPath: string): str
     ]),
     'utf8',
   ).toString('base64url')}`;
-}
-
-export function parseMemoryDocumentStableId(
-  id: string,
-): MemoryScope & { relPath: string; docKey: string } {
-  if (!id.startsWith('mem_')) throw new HttpError(404, `memory ${id}`);
-  try {
-    const parsed = JSON.parse(Buffer.from(id.slice(4), 'base64url').toString('utf8')) as unknown;
-    if (!Array.isArray(parsed) || parsed.length !== 4) throw new Error('bad id');
-    const [teamId, projectId, agentId, relPath] = parsed as [
-      string,
-      string | null,
-      string | null,
-      string,
-    ];
-    const scope = { teamId, projectId, agentId };
-    return {
-      ...scope,
-      relPath: normalizeMemoryDocumentPath(relPath),
-      docKey: memoryDocKey(scope, relPath),
-    };
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(404, `memory ${id}`);
-  }
 }

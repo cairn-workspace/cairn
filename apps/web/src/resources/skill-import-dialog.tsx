@@ -256,6 +256,7 @@ export function SkillImportDialog({
   }, [open]);
 
   const switchTab = (next: Tab) => {
+    if (busy) return;
     setTab(next);
     setSelected(new Set());
     setFailed(new Map());
@@ -305,15 +306,22 @@ export function SkillImportDialog({
   const busy = importing || mutations.importSkill.isPending;
   const submittable = !busy && (tab === 'source' ? sourceFilled : selected.size > 0);
 
-  const toggle = (c: CandidateItem) =>
+  const close = () => {
+    if (!busy) onClose();
+  };
+
+  const toggle = (c: CandidateItem) => {
+    if (busy) return;
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(c.sourcePath)) next.delete(c.sourcePath);
       else next.add(c.sourcePath);
       return next;
     });
+  };
 
   const selectAll = (all: boolean) => {
+    if (busy) return;
     const visible = tab === 'computers' ? shownComputers : shownGithub;
     setSelected((prev) => {
       const next = new Set(prev);
@@ -397,8 +405,9 @@ export function SkillImportDialog({
     });
   };
 
-  const primaryLabel =
-    (tab === 'github' || tab === 'computers') && selected.size > 0
+  const primaryLabel = busy
+    ? t('导入中…')
+    : (tab === 'github' || tab === 'computers') && selected.size > 0
       ? t('导入 {count} 个', { count: selected.size })
       : t('导入');
 
@@ -407,13 +416,14 @@ export function SkillImportDialog({
       <DialogShell
         title={t('导入技能')}
         open={open}
-        onClose={onClose}
+        busy={busy}
+        onClose={close}
         size="m"
         footer={
           <FormActions
             className="pt-0"
             primary={{ label: primaryLabel, onClick: submit, disabled: !submittable }}
-            secondary={{ label: t('取消'), onClick: onClose }}
+            secondary={{ label: t('取消'), onClick: close, disabled: busy }}
           />
         }
       >
@@ -631,6 +641,8 @@ export function SkillImportDialog({
                     id="dlg-skill-import-source"
                     data-testid="skill-import-source"
                     className={FORM_CONTROL_CLS}
+                    spellCheck={false}
+                    disabled={busy}
                     value={source}
                     onChange={(event) => setSource(event.target.value)}
                     placeholder={t(

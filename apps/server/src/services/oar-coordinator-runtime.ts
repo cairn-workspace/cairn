@@ -4,18 +4,18 @@ import { fileURLToPath } from 'node:url';
 import {
   type AvailableInstallation,
   antigravityRuntime,
-  type ControlOutcome,
   claudeRuntime,
   codexRuntime,
   createOarSessionLifecycle,
   createPiRuntime,
   type DeliverOptions,
-  type DeliverResult,
   devinRuntime,
   type InstallationSnapshot,
   type McpServer,
   mapOarRawEvent,
   type OarAppendRecords,
+  type OarControlOutcome,
+  type OarDeliverResult,
   type OarReportSessionStatus,
   type OarRuntimeClient,
   type OarRuntimeSession,
@@ -33,6 +33,7 @@ import type { HarnessRuntime, OarSessionStatus } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { session } from '../db/schema.js';
+import { CAIRN_TURN_LOCK_ENV } from './oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type {
   ProviderCredentialStateMachine,
@@ -53,7 +54,7 @@ export interface CoordinatorRuntimeRegistry {
 export interface CreateCoordinatorRuntimeRegistryOptions {
   /** Override any built-in runtime (used in tests to inject a fake `Runtime`). */
   readonly overrides?: Partial<Record<CoordinatorHarnessRuntime, Runtime>>;
-  /** Optional Pi runtime factory override; defaults to `createPiRuntime({ execution: 'subprocess' })`. */
+  /** Optional Pi runtime factory override; defaults to `createPiRuntime({ execution: 'subprocess', projectTrusted: false })`. */
   readonly piRuntime?: Runtime;
 }
 
@@ -73,8 +74,9 @@ export function createCoordinatorRuntimeRegistry(
           execution: 'subprocess',
           command: process.execPath,
           args: [siblingPiRpcEntry],
+          projectTrusted: false,
         })
-      : createPiRuntime({ execution: 'subprocess' }));
+      : createPiRuntime({ execution: 'subprocess', projectTrusted: false }));
   const registry: Record<CoordinatorHarnessRuntime, Runtime> = {
     pi: defaultPiRuntime,
     antigravity: options.overrides?.antigravity ?? antigravityRuntime,
@@ -375,8 +377,8 @@ export interface LiveCoordinatorSession {
   readonly lifecycle: OarWorkerLifecycle;
   readonly pump: OarStreamRecordPump;
   readonly recoveredFreshNative?: boolean;
-  prompt(input: string): Promise<ControlOutcome>;
-  deliver(input: string, options?: DeliverOptions): Promise<DeliverResult>;
+  prompt(input: string): Promise<OarControlOutcome>;
+  deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
   dispose(): Promise<void>;
   waitForIdle(): Promise<void>;
 }
@@ -439,18 +441,25 @@ export async function openCoordinatorOarSession(
   }
   const installation = installationSnapshot;
   const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
+  const sanitized = oarSessionOptions(
+    {
+      cwd: opts.cwd,
+      runtime: opts.runtime,
+      ...(opts.appendSystemPrompt !== undefined
+        ? { appendSystemPrompt: opts.appendSystemPrompt }
+        : {}),
+      ...(opts.model !== undefined ? { model: opts.model } : {}),
+      ...(opts.env !== undefined ? { env: opts.env } : {}),
+    },
+    opts.mcpServers,
+  );
+  const turnLockFile = opts.env?.[CAIRN_TURN_LOCK_ENV];
   const baseOptions: SessionOptions = {
-    ...oarSessionOptions(
-      {
-        cwd: opts.cwd,
-        ...(opts.appendSystemPrompt !== undefined
-          ? { appendSystemPrompt: opts.appendSystemPrompt }
-          : {}),
-      },
-      opts.mcpServers,
-    ),
-    ...(opts.model !== undefined ? { model: opts.model } : {}),
-    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...sanitized,
+    ...(opts.runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
+    ...(typeof turnLockFile === 'string'
+      ? { env: { ...(sanitized.env ?? {}), [CAIRN_TURN_LOCK_ENV]: turnLockFile } }
+      : {}),
   };
 
   const persistedState = opts.lifecycleStore.load(opts.sessionId);
@@ -515,9 +524,20 @@ export async function openCoordinatorOarSession(
     opts.lifecycleStore.save(effectivePersistedState);
   }
 
+  // Coordinator sessions run in the server process, so the server allocates their next
+  // epoch and persists it before the pump streams; the lifecycle adopts it instead of
+  // counting locally.
+  const resumesDisposed = (effectivePersistedState?.phase ?? 'active') === 'disposed';
+  const allocatedEpoch = resumesDisposed
+    ? (effectivePersistedState?.runEpoch ?? 0) + 1
+    : (effectivePersistedState?.runEpoch ?? 1);
+  opts.store.setRunEpoch(opts.sessionId, allocatedEpoch);
+
   const lifecycle = createOarSessionLifecycle(openedSession, {
     sessionId: opts.sessionId,
     ...(effectivePersistedState !== undefined ? { persistedState: effectivePersistedState } : {}),
+    initialEpoch: allocatedEpoch,
+    ...(resumesDisposed ? { initialNextOarSeq: 0 } : {}),
     ...(opts.keepaliveTtlMs !== undefined ? { keepaliveTtlMs: opts.keepaliveTtlMs } : {}),
     reopenSession: async (nativeSessionId) => {
       if (resumedSession !== undefined && resumedSession.id === nativeSessionId) {
@@ -535,18 +555,21 @@ export async function openCoordinatorOarSession(
         void host.reportStatus({
           sessionId: opts.sessionId,
           status: 'disposed',
+          runEpoch: transition.runEpoch,
           runtimeSessionId: transition.nativeSessionId,
         });
       } else if (transition.to === 'warm_idle') {
         void host.reportStatus({
           sessionId: opts.sessionId,
           status: 'warm_idle',
+          runEpoch: transition.runEpoch,
           runtimeSessionId: transition.nativeSessionId,
         });
       } else if (transition.to === 'active') {
         void host.reportStatus({
           sessionId: opts.sessionId,
           status: 'active',
+          runEpoch: transition.runEpoch,
           runtimeSessionId: transition.nativeSessionId,
         });
       }
@@ -566,6 +589,7 @@ export async function openCoordinatorOarSession(
   const pump = new OarStreamRecordPump({
     sessionId: opts.sessionId,
     runEpoch: lifecycle.runEpoch,
+    initialOarSeq: lifecycle.snapshot().nextOarSeq,
     append: (appendInput) =>
       host.append(appendInput).then((response) => {
         const lastRecord = appendInput.records.at(-1);
@@ -605,6 +629,7 @@ export async function openCoordinatorOarSession(
   await host.reportStatus({
     sessionId: opts.sessionId,
     status: 'active',
+    runEpoch: lifecycle.runEpoch,
     runtimeSessionId: activeSession.id,
   });
 
@@ -637,6 +662,7 @@ export async function openCoordinatorOarSession(
         await host.reportStatus({
           sessionId: opts.sessionId,
           status: 'disposed',
+          runEpoch: lifecycle.runEpoch,
           runtimeSessionId: activeSession.id,
         });
       }

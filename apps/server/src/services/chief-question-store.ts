@@ -11,12 +11,13 @@ import {
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   uiText,
 } from '@cairn/shared';
-import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, like, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import type { ConversationStreamHub } from './events.js';
+import { isOarWorkerCard, oarCardSessionIdOf, oarSessionMarkers } from './oar-card-markers.js';
 
 export interface StoreDeps {
   db: Db;
@@ -42,7 +43,7 @@ export function isForwardedCard(content: AskUserQuestionContent): boolean {
   return content.forwardedFrom !== undefined;
 }
 
-export function isOwnerAnswered(question: AskUserQuestionContent): boolean {
+export function isPersonAnswered(question: AskUserQuestionContent): boolean {
   return (
     question.status === 'answered' &&
     question.answeredBy !== 'coordinator' &&
@@ -218,6 +219,9 @@ export function cancelQuestion(
   if (content !== null && isForwardedCard(content)) {
     throw new HttpError(409, 'a task question is settled by answering it or closing the task');
   }
+  if (content !== null && isOarWorkerCard(content)) {
+    throw new HttpError(409, 'a task question is settled by answering it or closing the task');
+  }
   if (content === null || content.status !== 'pending') return;
   const next: AskUserQuestionContent = {
     ...content,
@@ -246,6 +250,7 @@ function pendingSingleQuestions(
         content.status === 'pending' &&
         (projectId === null || row.projectId === projectId) &&
         !row.id.startsWith(APPROVAL_CARD_ID_PREFIX) &&
+        !isOarWorkerCard(content) &&
         proposalIdOfCard(content) === null &&
         !isForwardedCard(content) &&
         content.questions.length === 1
@@ -296,6 +301,7 @@ function closableCard(row: { id: string; content: unknown }): AskUserQuestionCon
   const content = askQuestionContentOf(row.content);
   return content === null ||
     content.status !== 'pending' ||
+    isOarWorkerCard(content) ||
     proposalIdOfCard(content) !== null ||
     isForwardedCard(content)
     ? null
@@ -334,6 +340,40 @@ export function closeQuestionsForOwnerMessage(
   return closed;
 }
 
+export function closeTaskCardsForSession(
+  deps: StoreDeps,
+  sessionId: string,
+  reason: string,
+): number {
+  const patterns = oarSessionMarkers(sessionId).map((marker) => `%${marker}%`);
+  const rows = deps.db
+    .select()
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.role, 'assistant'),
+        or(...patterns.map((pattern) => like(chiefMessage.content, pattern))),
+      ),
+    )
+    .all();
+  let closed = 0;
+  for (const row of rows) {
+    const content = askQuestionContentOf(row.content);
+    if (content === null || content.status !== 'pending') continue;
+    if (oarCardSessionIdOf(content) !== sessionId) continue;
+    writeQuestion(
+      deps.db,
+      row.threadId,
+      row.id,
+      { ...content, status: 'cancelled', cancelReason: reason },
+      nowMs(),
+    );
+    publishQuestion(deps, row.threadId, row.id);
+    closed += 1;
+  }
+  return closed;
+}
+
 export function closeQuestionsOwnerWrotePast(db: Db): number {
   const rows = db.select().from(chiefMessage).all();
   const ownerWrites = rows.filter((row) => row.role === 'user' && row.origin === 'user');
@@ -366,6 +406,7 @@ export function cancelPendingQuestions(
     const content = askQuestionContentOf(row.content);
     if (content === null || content.status !== 'pending') continue;
     if (row.id.startsWith(APPROVAL_CARD_ID_PREFIX) || proposalIdOfCard(content) !== null) continue;
+    if (isOarWorkerCard(content)) continue;
     if (isForwardedCard(content)) continue;
     if (!includeParked && content.parkedAt !== undefined) continue;
     const next: AskUserQuestionContent = { ...content, status: 'cancelled', cancelReason: reason };

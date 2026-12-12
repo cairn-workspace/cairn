@@ -1,25 +1,61 @@
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import {
+  type AccountVendor,
+  capabilityMissingLabels,
+  type GitIdentity,
+  type HarnessRuntime,
+  harnessRuntimeSchema,
+  type MachineOarWorkerEvent,
+  MIN_SUPPORTED_RUNNER_PROTOCOL,
+  machineOarWorkerDisposeEventSchema,
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
   type OarWorkerDispatchRequest,
   type OarWorkerInputRequest,
+  type OarWorkerShipSpec,
+  type OarWorkerWorkspace,
   oarWorkerDispatchResponseSchema,
+  PROVIDER_OAUTH_PRESET_IDS,
+  projectMergeConfigSchema,
+  type RequiredCapabilities,
+  RUNNER_OUT_OF_WINDOW,
+  runnerOutOfWindow,
+  runnerProtocolOf,
   type SecretBox,
+  type StreamRecord,
   type TodoRecord,
 } from '@cairn/shared';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { machine, project, session, team } from '../db/schema.js';
+import {
+  attachment,
+  machine,
+  oarSessionFollowup,
+  project,
+  provider,
+  routingRule,
+  session,
+  team,
+  todo,
+} from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
+import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { coalesceClientMessage } from './client-message.js';
+import { harnessRuntimeForTeamProvider, missingCapabilityItems } from './dispatch-eligibility.js';
+import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
+import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
+import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
-import { workPolicyFor } from './routing-rules.js';
-import { openEnvSecretValues } from './secrets.js';
+import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
+import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
 
 type SessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
 type TeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
@@ -29,31 +65,277 @@ export interface OarWorkerDispatchDeps {
   machineHub: SessionHub;
   store: OarStreamStore;
   teamId: string;
-  secretBox?: SecretBox | undefined;
+  secretBox: SecretBox;
+  dataDir?: string | undefined;
   hub?: TeamHub | undefined;
   logger?: Pick<Logger, 'warn'>;
+  commitIdentity?: GitIdentity | undefined;
+  /** Clears a quota wait so an owner follow-up can resume a rate-limited session. */
+  releaseQuotaWait?: ((sessionId: string) => boolean) | undefined;
+  /** Parks a session behind a Gate 3 quota wait when all eligible runners are rate limited. */
+  applyQuotaWait?:
+    | ((input: {
+        sessionId: string;
+        teamId: string;
+        vendor: AccountVendor;
+        limitedUntil: number | null;
+      }) => void)
+    | undefined;
+}
+
+export interface ResolvedWorkerRoute {
+  runtime: HarnessRuntime;
+  model?: string;
+  accountId?: string;
+}
+
+/**
+ * Owner confirmation before a worker falls back to a metered pay-per-token key.
+ * The plan is server-built from the parked session's dispatch metadata and carries
+ * no secret: the key is opened from the provider row when the owner allows it.
+ */
+export const OAR_METERED_DISPATCH_ACTION = 'oar.metered-dispatch';
+
+export const meteredDispatchPlanSchema = z
+  .object({
+    sessionId: z.string().min(1),
+    runtime: harnessRuntimeSchema,
+    provider: z.string().min(1),
+    modelId: z.string().min(1),
+    prompt: z.string().min(1).max(100_000),
+    projectId: z.string().min(1).nullable().optional(),
+  })
+  .strict();
+export type MeteredDispatchPlan = z.infer<typeof meteredDispatchPlanSchema>;
+
+/** Proposal rows carry `cardDigest` beside the plan; strip the wrapper before parsing. */
+export function parseMeteredDispatchPlan(value: unknown): MeteredDispatchPlan {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const {
+      cardDigest: _cardDigest,
+      untrustedTurn: _untrustedTurn,
+      ...plan
+    } = value as Record<string, unknown>;
+    return meteredDispatchPlanSchema.parse(plan);
+  }
+  return meteredDispatchPlanSchema.parse(value);
+}
+
+type ProviderCredentialKind = 'subscription' | 'api_key';
+
+/**
+ * Flat-rate OAuth providers (and every non-pi harness) are subscriptions; a DB
+ * provider with an API key is metered. Decision 4A only auto-fails over between
+ * subscriptions, so this is the boundary the dispatch gate keys on.
+ */
+function providerCredentialKind(providerId: string): ProviderCredentialKind {
+  return (PROVIDER_OAUTH_PRESET_IDS as readonly string[]).includes(providerId)
+    ? 'subscription'
+    : 'api_key';
+}
+
+export function providerIdOfModel(model: string | undefined): string | undefined {
+  if (model === undefined) return undefined;
+  const slash = model.indexOf('/');
+  return slash > 0 ? model.slice(0, slash) : undefined;
+}
+
+/**
+ * Keys a pi worker may see: every subscription provider (so s48 failover stays
+ * inside flat-rate accounts) plus the provider this dispatch routes to. Other
+ * metered keys stay out of `auth.json`, so pi cannot silently spend them.
+ */
+export function allowedPiProviderIds(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  routedProvider: string | undefined,
+): Set<string> {
+  const rows = db
+    .select({ providerId: provider.providerId })
+    .from(provider)
+    .where(eq(provider.teamId, teamId))
+    .all();
+  const allowed = new Set<string>();
+  for (const row of rows) {
+    if (providerCredentialKind(row.providerId) === 'subscription') {
+      allowed.add(row.providerId);
+    }
+  }
+  if (routedProvider !== undefined) allowed.add(routedProvider);
+  return allowed;
+}
+
+/**
+ * Keys the Coordinator's own pi turns may see: every subscription provider plus the
+ * provider this turn routes to. Without a known route, the owner's `coordinator`
+ * routing rules stand in; `session`/`review` routes belong to workers and never
+ * reach the Coordinator.
+ */
+export function coordinatorPiProviderIds(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  routedProvider?: string,
+): Set<string> {
+  const allowed = allowedPiProviderIds(db, teamId, routedProvider);
+  if (routedProvider !== undefined) return allowed;
+  const routed = db
+    .select({ provider: routingRule.provider })
+    .from(routingRule)
+    .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'coordinator')))
+    .all();
+  for (const rule of routed) allowed.add(rule.provider);
+  return allowed;
+}
+
+interface MeteredFallbackRoute {
+  runtime: HarnessRuntime;
+  provider: string;
+  modelId: string;
+}
+
+/**
+ * The metered fallback for a parked session: another provider serves the same
+ * model id and no other flat-rate subscription does. Returns null when a
+ * subscription is still available (s48 failover owns that) or when nothing
+ * metered can continue the model.
+ */
+export function resolveMeteredFallback(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  input: {
+    runtime: HarnessRuntime;
+    model: string | null | undefined;
+    excludeProvider?: string | undefined;
+  },
+): MeteredFallbackRoute | null {
+  // Only pi routes can be metered here; claude/devin/antigravity are flat-rate
+  // subscriptions and their account failover belongs to s48.
+  if (input.runtime !== 'pi') return null;
+  const model = input.model?.trim();
+  if (model === undefined || model === '') return null;
+  const slash = model.indexOf('/');
+  const modelId = slash > 0 ? model.slice(slash + 1) : model;
+  if (modelId === '') return null;
+  const rows = db
+    .select({
+      providerId: provider.providerId,
+      keyed: sql<number>`${provider.apiKeyCipher} is not null`,
+      models: provider.models,
+    })
+    .from(provider)
+    .where(eq(provider.teamId, teamId))
+    .all();
+  const serving = rows.filter(
+    (row) =>
+      row.providerId !== input.excludeProvider && row.models.some((entry) => entry.id === modelId),
+  );
+  if (
+    serving.some(
+      (row) => providerCredentialKind(row.providerId) === 'subscription' && row.keyed === 1,
+    )
+  ) {
+    return null;
+  }
+  const metered = serving.find(
+    (row) => providerCredentialKind(row.providerId) === 'api_key' && row.keyed === 1,
+  );
+  return metered === undefined ? null : { runtime: 'pi', provider: metered.providerId, modelId };
+}
+
+export function resolveWorkerRoute(
+  db: Db,
+  teamId: string,
+  explicitRuntimeOrOpts?:
+    | HarnessRuntime
+    | {
+        explicitRuntime?: HarnessRuntime;
+        overrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+      },
+): ResolvedWorkerRoute {
+  const opts =
+    typeof explicitRuntimeOrOpts === 'string' || explicitRuntimeOrOpts === undefined
+      ? { explicitRuntime: explicitRuntimeOrOpts }
+      : explicitRuntimeOrOpts;
+  const override = opts.overrideModel ?? null;
+  if (override) {
+    const runtime =
+      opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, override.provider);
+    const model = runtime === 'pi' ? `${override.provider}/${override.modelId}` : override.modelId;
+    return { runtime, model };
+  }
+  const route = sessionRouteModel(db, teamId);
+  const routedRuntime: HarnessRuntime =
+    route === null ? 'antigravity' : harnessRuntimeForTeamProvider(db, teamId, route.provider);
+  const runtime = opts.explicitRuntime ?? routedRuntime;
+  const model =
+    route !== null && runtime === routedRuntime
+      ? runtime === 'pi'
+        ? `${route.provider}/${route.modelId}`
+        : route.modelId
+      : undefined;
+  return { runtime, ...(model !== undefined ? { model } : {}) };
 }
 
 /** Resolves `kind: 'env'` plaintext grants for safe worker environment injection. */
 export function workerDispatchEnv(
   db: Db,
-  secretBox: SecretBox | undefined,
+  secretBox: SecretBox,
   teamId: string,
   projectId: string | null,
 ): Record<string, string> | undefined {
-  if (secretBox === undefined) return undefined;
   const grantedIds = workPolicyFor(db, teamId, 'session').secrets;
   if (grantedIds.length === 0) return undefined;
   const env = openEnvSecretValues({ db, box: secretBox }, teamId, grantedIds, projectId);
   return Object.keys(env).length > 0 ? env : undefined;
 }
 
+export function workerDispatchSecretNames(
+  db: Db,
+  teamId: string,
+  projectId: string | null,
+): string[] {
+  return grantedSecretNames(db, teamId, workPolicyFor(db, teamId, 'session').secrets, projectId);
+}
+
 type SessionRow = typeof session.$inferSelect;
+type RunnerRow = Pick<typeof machine.$inferSelect, 'name' | 'capabilities'>;
+
+function runnerOutOfWindowError(runners: readonly RunnerRow[]): HttpError {
+  const reported = runners
+    .map((row) => `"${row.name}" (runner protocol ${runnerProtocolOf(row.capabilities)})`)
+    .join(', ');
+  return new HttpError(
+    409,
+    `${reported} ${runners.length === 1 ? 'is' : 'are'} too old for this server, which needs runner protocol ${MIN_SUPPORTED_RUNNER_PROTOCOL} or newer. Update Cairn on that computer, then retry.`,
+    RUNNER_OUT_OF_WINDOW,
+  );
+}
+
+/**
+ * Narrow connected runners to the ones whose protocol this server still speaks. Older
+ * runners would drop the frames they do not understand, so when only those are connected
+ * dispatch is refused with a typed 409 instead.
+ */
+export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly T[]): T[] {
+  const inWindow = connected.filter(
+    (row) => !runnerOutOfWindow(row.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL),
+  );
+  if (connected.length > 0 && inWindow.length === 0) throw runnerOutOfWindowError(connected);
+  return inWindow;
+}
 
 /** Owner dispatch may scope a worker to a project; instructions travel append-only. */
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   projectId?: string;
   parentChiefThreadId?: string | null;
+  runtime?: HarnessRuntime;
+  requiredCapabilities?: RequiredCapabilities | null;
+  /** Internal: extra human-authored texts (e.g. linked todo description) to scan for attachment grants. */
+  grantAttachmentTexts?: string[];
+  /** Internal: per-task model override (todo.routeOverride.model). */
+  routeOverrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  /** Internal: false when the prompt is model-authored (Coordinator dispatch), so it grants nothing. */
+  grantPromptAttachments?: boolean;
 };
 
 export interface OarWorkerReconcileScope {
@@ -101,51 +383,391 @@ function ownerMachine(
   );
 }
 
+export interface WorkerRunnerSelectionOptions {
+  runtime?: HarnessRuntime | undefined;
+  requiredCapabilities?: RequiredCapabilities | null | undefined;
+}
+
+type FullMachineRow = typeof machine.$inferSelect;
+
+const VENDOR_DISPLAY_NAMES: Record<AccountVendor, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  devin: 'Devin',
+  opencode: 'OpenCode',
+  antigravity: 'Antigravity',
+  xai: 'xAI',
+  copilot: 'Copilot',
+};
+
+function vendorDisplayName(vendor: AccountVendor): string {
+  return VENDOR_DISPLAY_NAMES[vendor];
+}
+
+function accountVendorForRuntime(runtime: HarnessRuntime): AccountVendor | null {
+  if (
+    runtime === 'claude' ||
+    runtime === 'codex' ||
+    runtime === 'devin' ||
+    runtime === 'opencode' ||
+    runtime === 'antigravity'
+  ) {
+    return runtime;
+  }
+  return null;
+}
+
+type RunnerAccountEligibility =
+  | { readonly kind: 'eligible' }
+  | {
+      readonly kind: 'limited';
+      readonly vendor: AccountVendor;
+      readonly limitedUntil: number | null;
+    }
+  | { readonly kind: 'not_signed_in'; readonly vendor: AccountVendor };
+
+function runnerAccountEligibility(
+  runner: FullMachineRow,
+  runtime: HarnessRuntime | undefined,
+): RunnerAccountEligibility {
+  if (runtime === undefined) return { kind: 'eligible' };
+  const vendor = accountVendorForRuntime(runtime);
+  if (vendor === null) return { kind: 'eligible' };
+  const accountsMap = runner.capabilities?.accounts;
+  // Runners that have not reported an `accounts` map (legacy fixtures) fall back to install checks.
+  if (accountsMap === undefined) return { kind: 'eligible' };
+  const vendorState = accountsMap[vendor];
+  const active = vendorState?.accounts.find((entry) => entry.id === vendorState.activeAccountId);
+  if (active === undefined) {
+    return { kind: 'not_signed_in', vendor };
+  }
+  const now = nowMs();
+  const limitedUntil =
+    typeof active.limitedUntil === 'number' && Number.isFinite(active.limitedUntil)
+      ? active.limitedUntil
+      : null;
+  if (active.state === 'limited' || (limitedUntil !== null && limitedUntil > now)) {
+    return { kind: 'limited', vendor, limitedUntil };
+  }
+  if (active.state === 'signed-in') {
+    return { kind: 'eligible' };
+  }
+  return { kind: 'not_signed_in', vendor };
+}
+
+type WorkerRunnerSelectionResult =
+  | { readonly kind: 'selected'; readonly runner: FullMachineRow }
+  | { readonly kind: 'offline' }
+  | {
+      readonly kind: 'rate_limited';
+      readonly vendor: AccountVendor;
+      readonly limitedUntil: number | null;
+    };
+
+function runtimeUnsupportedReason(runner: FullMachineRow, runtime: HarnessRuntime): string | null {
+  const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
+  if (matrix !== undefined) {
+    if (matrix.operations.abort === 'unsupported') {
+      return `Runner "${runner.name}" does not support abort for runtime ${runtime}.`;
+    }
+    if (
+      matrix.operations.open === 'unsupported' ||
+      matrix.operations.prompt === 'unsupported' ||
+      matrix.operations.stream === 'unsupported'
+    ) {
+      return `Runner "${runner.name}" does not support runtime ${runtime}.`;
+    }
+  }
+  if (runtime === 'claude' && runner.claudeCodeReport?.installed === false) {
+    return `Runner "${runner.name}" does not have claude installed.`;
+  }
+  if (runtime === 'devin' && runner.capabilities?.devin?.installed === false) {
+    return `Runner "${runner.name}" does not have devin installed.`;
+  }
+  if (runtime === 'antigravity' && runner.capabilities?.antigravity?.installed === false) {
+    return `Runner "${runner.name}" does not have antigravity installed.`;
+  }
+  if (
+    runtime === 'acp' &&
+    runner.capabilities?.acp !== undefined &&
+    runner.capabilities.acp.agents.length > 0 &&
+    runner.capabilities.acp.agents.every((a) => a.status === 'unavailable')
+  ) {
+    return `Runner "${runner.name}" has no available acp agent.`;
+  }
+  return null;
+}
+
+function runnerReportsRuntime(runner: FullMachineRow, runtime: HarnessRuntime): boolean {
+  const matrix = runner.capabilities?.harnesses?.find((entry) => entry.runtime === runtime);
+  if (matrix !== undefined) {
+    return (
+      matrix.operations.open !== 'unsupported' &&
+      matrix.operations.prompt !== 'unsupported' &&
+      matrix.operations.stream !== 'unsupported' &&
+      matrix.operations.abort !== 'unsupported'
+    );
+  }
+  if (runtime === 'pi') return true;
+  if (runtime === 'claude') return runner.claudeCodeReport?.installed === true;
+  if (runtime === 'devin') return runner.capabilities?.devin?.installed === true;
+  if (runtime === 'antigravity') return runner.capabilities?.antigravity?.installed === true;
+  if (runtime === 'codex') {
+    return (
+      runner.capabilities?.codexLogin?.state === 'ok' ||
+      runner.capabilities?.accounts?.codex !== undefined
+    );
+  }
+  if (runtime === 'opencode') return runner.capabilities?.accounts?.opencode !== undefined;
+  if (runtime === 'acp') {
+    return runner.capabilities?.acp?.agents.some((a) => a.status === 'available') === true;
+  }
+  return false;
+}
+
+function sessionRequiredCapabilities(db: Db, teamId: string): RequiredCapabilities | null {
+  return (
+    db
+      .select({ requiredCapabilities: routingRule.requiredCapabilities })
+      .from(routingRule)
+      .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'session')))
+      .get()?.requiredCapabilities ?? null
+  );
+}
+
 /**
  * Pick the runner an OAR worker event goes to: the explicitly requested machine
- * (validated online + connected) or the team's default/first connected runner.
+ * (validated online + connected) or the team's default/first connected runner
+ * that satisfies the required capabilities and supports the routed runtime.
  * Shared by owner dispatch and workspace handoff.
  */
 export function resolveOarWorkerRunner(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   requestedMachineId: string | undefined,
+  options?: WorkerRunnerSelectionOptions,
 ) {
-  return workerDispatchRunner(deps, requestedMachineId);
+  return workerDispatchRunner(deps, requestedMachineId, options);
 }
 
-function workerDispatchRunner(
+function tryWorkerDispatchRunner(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
   requestedMachineId: string | undefined,
-) {
+  options?: WorkerRunnerSelectionOptions,
+): WorkerRunnerSelectionResult {
+  const required =
+    options?.requiredCapabilities !== undefined
+      ? options.requiredCapabilities
+      : sessionRequiredCapabilities(deps.db, deps.teamId);
+  const runtime = options?.runtime;
+
   if (requestedMachineId !== undefined) {
     const runner = ownerMachine(deps, requestedMachineId);
     if (!runner.online || !deps.machineHub.isConnected(runner.id)) {
       throw new HttpError(409, 'Runner is offline.');
     }
-    return runner;
+    if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) {
+      throw runnerOutOfWindowError([runner]);
+    }
+    if (runtime !== undefined) {
+      const unsupported = runtimeUnsupportedReason(runner, runtime);
+      if (unsupported !== null) {
+        throw new HttpError(409, unsupported, 'runtime_unsupported');
+      }
+    }
+    const missing = capabilityMissingLabels(missingCapabilityItems(runner, required));
+    if (missing.length > 0) {
+      throw new HttpError(
+        409,
+        `Runner "${runner.name}" is missing required capabilities: ${missing.join(', ')}.`,
+        'capability_mismatch',
+      );
+    }
+    const account = runnerAccountEligibility(runner, runtime);
+    if (account.kind === 'limited') {
+      return { kind: 'rate_limited', vendor: account.vendor, limitedUntil: account.limitedUntil };
+    }
+    if (account.kind === 'not_signed_in') {
+      const label = vendorDisplayName(account.vendor);
+      throw new HttpError(
+        409,
+        `Runner "${runner.name}" is not signed in to ${label}. Ask the owner to sign in to ${label} on "${runner.name}" before retrying.`,
+        'no-signed-in-runner',
+        { vendor: account.vendor },
+      );
+    }
+    return { kind: 'selected', runner };
   }
-  const connected = deps.db
-    .select()
-    .from(machine)
-    .where(
-      and(eq(machine.teamId, deps.teamId), eq(machine.online, true), isNull(machine.retiredAt)),
-    )
-    .orderBy(asc(machine.id))
-    .all()
-    .filter((row) => deps.machineHub.isConnected(row.id));
-  if (connected.length === 0) throw new HttpError(409, 'No online runner is connected.');
+  const connected = runnersInProtocolWindow(
+    deps.db
+      .select()
+      .from(machine)
+      .where(
+        and(eq(machine.teamId, deps.teamId), eq(machine.online, true), isNull(machine.retiredAt)),
+      )
+      .orderBy(asc(machine.id))
+      .all()
+      .filter((row) => deps.machineHub.isConnected(row.id)),
+  );
+  if (connected.length === 0) return { kind: 'offline' };
+
+  const runtimeReasons: string[] = [];
+  const capabilityReasons: string[] = [];
+  const capable = connected.filter((row) => {
+    if (runtime !== undefined) {
+      const unsupported = runtimeUnsupportedReason(row, runtime);
+      if (unsupported !== null) {
+        runtimeReasons.push(unsupported);
+        return false;
+      }
+    }
+    const missing = capabilityMissingLabels(missingCapabilityItems(row, required));
+    if (missing.length > 0) {
+      capabilityReasons.push(`"${row.name}" missing ${missing.join(', ')}`);
+      return false;
+    }
+    return true;
+  });
+
+  if (capable.length === 0) {
+    if (runtimeReasons.length > 0 && capabilityReasons.length === 0) {
+      throw new HttpError(409, runtimeReasons.join(' '), 'runtime_unsupported');
+    }
+    if (runtimeReasons.length > 0) {
+      throw new HttpError(409, runtimeReasons[0] ?? 'Runtime unsupported.', 'runtime_unsupported');
+    }
+    throw new HttpError(
+      409,
+      `No online runner satisfies required capabilities (${capabilityReasons.join('; ')}).`,
+      'capability_mismatch',
+    );
+  }
+
+  const eligible: FullMachineRow[] = [];
+  const limited: Array<{ vendor: AccountVendor; limitedUntil: number | null }> = [];
+  let unsignedVendor: AccountVendor | null = null;
+  for (const row of capable) {
+    const account = runnerAccountEligibility(row, runtime);
+    if (account.kind === 'eligible') {
+      eligible.push(row);
+    } else if (account.kind === 'limited') {
+      limited.push({ vendor: account.vendor, limitedUntil: account.limitedUntil });
+    } else {
+      unsignedVendor = account.vendor;
+    }
+  }
+
+  if (eligible.length === 0) {
+    if (limited.length > 0) {
+      const firstLimited = limited[0]!;
+      const finite = limited
+        .map((entry) => entry.limitedUntil)
+        .filter((ts): ts is number => ts !== null && Number.isFinite(ts));
+      const earliestLimitedUntil = finite.length > 0 ? Math.min(...finite) : null;
+      return {
+        kind: 'rate_limited',
+        vendor: firstLimited.vendor,
+        limitedUntil: earliestLimitedUntil,
+      };
+    }
+    if (unsignedVendor !== null) {
+      const label = vendorDisplayName(unsignedVendor);
+      throw new HttpError(
+        409,
+        `No online runner is signed in to ${label}. Ask the owner to sign in to ${label} on a runner before retrying.`,
+        'no-signed-in-runner',
+        { vendor: unsignedVendor },
+      );
+    }
+  }
+
+  const preferred =
+    runtime !== undefined
+      ? (() => {
+          const reporting = eligible.filter((row) => runnerReportsRuntime(row, runtime));
+          return reporting.length > 0 ? reporting : eligible;
+        })()
+      : eligible;
+
   const defaultMachineId =
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
       ?.id ?? null;
-  const first = connected[0];
-  if (first === undefined) throw new HttpError(409, 'No online runner is connected.');
-  return connected.find((row) => row.id === defaultMachineId) ?? first;
+  const first = preferred[0];
+  if (first === undefined) return { kind: 'offline' };
+  return {
+    kind: 'selected',
+    runner: preferred.find((row) => row.id === defaultMachineId) ?? first,
+  };
+}
+
+function isRunnerEligibleForDispatch(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  runner: FullMachineRow,
+  options?: WorkerRunnerSelectionOptions,
+): boolean {
+  if (!runner.online || !deps.machineHub.isConnected(runner.id)) return false;
+  if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
+  const runtime = options?.runtime;
+  if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime) !== null) return false;
+  if (runnerAccountEligibility(runner, runtime).kind !== 'eligible') return false;
+  const required =
+    options?.requiredCapabilities !== undefined
+      ? options.requiredCapabilities
+      : sessionRequiredCapabilities(deps.db, deps.teamId);
+  return capabilityMissingLabels(missingCapabilityItems(runner, required)).length === 0;
+}
+
+function workerDispatchRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  requestedMachineId: string | undefined,
+  options?: WorkerRunnerSelectionOptions,
+) {
+  const selection = tryWorkerDispatchRunner(deps, requestedMachineId, options);
+  if (selection.kind === 'offline') throw new HttpError(409, 'No online runner is connected.');
+  if (selection.kind === 'rate_limited') {
+    const label = vendorDisplayName(selection.vendor);
+    throw new HttpError(
+      409,
+      `All online runners signed in to ${label} are currently rate limited.`,
+      'rate_limited',
+      { vendor: selection.vendor },
+    );
+  }
+  return selection.runner;
+}
+
+/**
+ * A `warm_idle` worker lives only in its runner's memory. When the runner is gone (disconnect,
+ * crash, restart) there is nothing to relay owner input to, so the session is `disposed` and a
+ * follow-up resumes through the cold epoch bump instead of landing on a queue that no longer exists.
+ */
+export function disposeWarmWorkersWithoutRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub'>,
+  scope: OarWorkerReconcileScope = {},
+): void {
+  const filters = [eq(session.kind, 'worker'), eq(session.status, 'warm_idle')];
+  if (scope.teamId !== undefined) filters.push(eq(session.teamId, scope.teamId));
+  if (scope.machineId !== undefined) filters.push(eq(session.machineId, scope.machineId));
+  const now = Date.now();
+  for (const row of deps.db
+    .select()
+    .from(session)
+    .where(and(...filters))
+    .all()) {
+    if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) continue;
+    deps.db
+      .update(session)
+      .set({ status: 'disposed', closedAt: row.closedAt ?? now, updatedAt: now })
+      .where(and(eq(session.id, row.id), eq(session.status, 'warm_idle')))
+      .run();
+  }
 }
 
 export function reconcileOpeningWorkerSessions(
   deps: OarWorkerDispatchDeps,
   scope: OarWorkerReconcileScope = {},
 ): void {
+  expireStalledStops(deps.db);
+  disposeWarmWorkersWithoutRunner(deps, scope);
   const reconciled = deps.store.reconcileOpeningSessions({
     kind: 'worker',
     isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),
@@ -167,18 +789,58 @@ function charCount(text: string): number {
   return Array.from(text).length;
 }
 
+export function grantWorkerAttachments(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'teamId'>,
+  sessionId: string,
+  opts: { texts?: readonly string[]; attachmentIds?: readonly string[]; verify?: boolean },
+): void {
+  const found = new Set<string>();
+  for (const text of opts.texts ?? []) {
+    for (const id of attachmentIdsInUserText(text, deps.teamId)) found.add(id);
+  }
+  for (const raw of opts.attachmentIds ?? []) {
+    const id = normalizeAttachmentIdRef(raw);
+    if (id) found.add(id);
+  }
+  if (found.size === 0) return;
+
+  const existing = deps.store.readSessionMetadata(sessionId);
+  const granted = new Set(existing?.grantedAttachmentIds ?? []);
+  let changed = false;
+  for (const id of found) {
+    if (granted.has(id)) continue;
+    if (opts.verify) {
+      const row = deps.db
+        .select({ id: attachment.id })
+        .from(attachment)
+        .where(and(eq(attachment.id, id), eq(attachment.teamId, deps.teamId)))
+        .get();
+      if (row === undefined) continue;
+    }
+    granted.add(id);
+    changed = true;
+  }
+  if (!changed) return;
+  deps.store.writeSessionMetadata(sessionId, {
+    ...(existing ?? {}),
+    grantedAttachmentIds: [...granted],
+  });
+}
+
 /**
  * Persist the dispatch-time prompt facts next to the worker's stream. The runtime
  * stream carries the prompt request and assistant output, but never the appended
  * project context, so the trace reads this sidecar for `promptMeta`.
  */
 function recordDispatchMetadata(
-  deps: OarWorkerDispatchDeps,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'logger'>,
   input: {
     sessionId: string;
     prompt: string;
-    cwd: string;
+    workspace?: OarWorkerWorkspace | undefined;
     projectId: string | null;
+    model?: string | undefined;
+    accountId?: string | undefined;
     appendSystemPrompt: string | null;
     memoryIds: readonly string[];
     memoriesOmitted: number;
@@ -194,10 +856,18 @@ function recordDispatchMetadata(
           .get();
   const instructions = projectRow?.instructions ?? null;
   try {
+    const existing = deps.store.readSessionMetadata(input.sessionId);
     deps.store.writeSessionMetadata(input.sessionId, {
+      ...(existing?.grantedAttachmentIds !== undefined
+        ? { grantedAttachmentIds: existing.grantedAttachmentIds }
+        : {}),
+      ...(existing?.ownerInputs !== undefined ? { ownerInputs: existing.ownerInputs } : {}),
+      ...(existing?.pendingShip !== undefined ? { pendingShip: existing.pendingShip } : {}),
       prompt: input.prompt,
-      cwd: input.cwd,
+      ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       projectId: input.projectId,
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
       appendSystemPrompt:
         input.appendSystemPrompt === null
           ? null
@@ -234,7 +904,295 @@ const UI_PROTOTYPE_WORKER_NOTE = [
   'When delivering a standalone self-contained HTML prototype via `attach_file`, size it for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.',
 ].join(' ');
 
-export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWorkerDispatchInput) {
+function usableLocalPath(path: string | null | undefined): string | undefined {
+  if (path === null || path === undefined) return undefined;
+  const trimmed = path.trim();
+  return trimmed === '' || posix.resolve(trimmed) === '/' ? undefined : path;
+}
+
+export type OarWorkerPlacement =
+  | { kind: 'repo-worktree'; workspace: OarWorkerWorkspace }
+  | { kind: 'scratch' };
+
+function resolveFreshProjectPlacement(db: Db, projectId: string): OarWorkerPlacement {
+  const projectRow = db.select().from(project).where(eq(project.id, projectId)).get();
+  if (
+    projectRow === undefined ||
+    projectRow.repoKind === null ||
+    projectRow.repoKind === 'hosted'
+  ) {
+    return { kind: 'scratch' };
+  }
+  const repo = projectRepoRef(projectRow, '');
+  const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
+  if (projectRow.repoKind === 'local') {
+    const localPath = repo?.kind === 'local' ? usableLocalPath(repo.cloneUrl) : undefined;
+    if (localPath === undefined) {
+      throw new HttpError(
+        409,
+        `Project "${projectRow.name}" has no usable local repository path; refusing to run in a scratch folder.`,
+        'project_repo_unusable',
+      );
+    }
+    const { landingMode } = projectMergeConfigSchema.parse(projectRow.autonomy ?? {});
+    return {
+      kind: 'repo-worktree',
+      workspace: {
+        repoKind: 'local',
+        projectId,
+        localPath,
+        baseBranch,
+        ...(landingMode !== 'branch' ? { landingMode } : {}),
+      },
+    };
+  }
+  if (projectRow.repoKind === 'github') {
+    if (repo?.kind !== 'github') {
+      throw new HttpError(
+        409,
+        `Project "${projectRow.name}" has no usable GitHub repository configured; refusing to run in a scratch folder.`,
+        'project_repo_unusable',
+      );
+    }
+    const { landingMode } = projectMergeConfigSchema.parse(projectRow.autonomy ?? {});
+    return {
+      kind: 'repo-worktree',
+      workspace: {
+        repoKind: 'github',
+        projectId,
+        cloneUrl: repo.cloneUrl,
+        baseBranch,
+        ...(landingMode !== 'branch' ? { landingMode } : {}),
+      },
+    };
+  }
+  return { kind: 'scratch' };
+}
+
+/**
+ * The single server-side placement decision for a worker session. A recorded
+ * workspace wins so follow-up epochs resume where the session started; a local
+ * or github project otherwise gets a runner-prepared worktree, a misconfigured
+ * repo project is refused rather than dropped into scratch, and non-repo work
+ * gets runner-owned per-session scratch.
+ */
+export function resolveOarWorkerPlacement(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  input: {
+    sessionId: string;
+    projectId: string | null;
+  },
+): OarWorkerPlacement {
+  const metadata = deps.store.readSessionMetadata(input.sessionId);
+  if (metadata?.workspace !== undefined) {
+    return { kind: 'repo-worktree', workspace: metadata.workspace };
+  }
+  if (metadata?.prompt !== undefined) return { kind: 'scratch' };
+  if (input.projectId !== null) {
+    return resolveFreshProjectPlacement(deps.db, input.projectId);
+  }
+  return { kind: 'scratch' };
+}
+
+export function buildOarWorkerEvent(
+  deps: Pick<
+    OarWorkerDispatchDeps,
+    'db' | 'store' | 'secretBox' | 'dataDir' | 'logger' | 'commitIdentity'
+  >,
+  input: {
+    sessionId: string;
+    runtime: MachineOarWorkerEvent['runtime'];
+    runEpoch: number;
+    clientMessageId: string;
+    prompt: string;
+    projectId: string | null;
+    workspaceOverride?: OarWorkerWorkspace | undefined;
+    model?: string | undefined;
+    accountId?: string | undefined;
+    ship?: OarWorkerShipSpec | undefined;
+  },
+): MachineOarWorkerEvent {
+  const row = deps.db
+    .select({ teamId: session.teamId })
+    .from(session)
+    .where(eq(session.id, input.sessionId))
+    .get();
+  if (row === undefined) throw notFound(`OAR session ${input.sessionId}`);
+  const existingMeta = deps.store.readSessionMetadata(input.sessionId);
+  const resolved =
+    input.model !== undefined || input.accountId !== undefined
+      ? { model: input.model, accountId: input.accountId }
+      : existingMeta?.model !== undefined ||
+          existingMeta?.accountId !== undefined ||
+          existingMeta?.prompt !== undefined
+        ? { model: existingMeta.model, accountId: existingMeta.accountId }
+        : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
+  const placement =
+    input.workspaceOverride !== undefined
+      ? ({ kind: 'repo-worktree', workspace: input.workspaceOverride } as const)
+      : resolveOarWorkerPlacement(deps, {
+          sessionId: input.sessionId,
+          projectId: input.projectId,
+        });
+  const projectId = input.projectId;
+  const promptContext = buildOarAppendSystemPrompt(deps.db, {
+    teamId: row.teamId,
+    agentId: null,
+    projectId,
+  });
+  const baseAppendPrompt = promptContext.appendSystemPrompt;
+  const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(input.prompt)
+    ? baseAppendPrompt === null
+      ? UI_PROTOTYPE_WORKER_NOTE
+      : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
+    : baseAppendPrompt;
+  const grantedEnv = workerDispatchEnv(deps.db, deps.secretBox, row.teamId, projectId);
+  const piEnv =
+    input.runtime === 'pi'
+      ? syncCoordinatorPiAgentDir({
+          db: deps.db,
+          box: deps.secretBox,
+          ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+          teamId: row.teamId,
+          allowedProviderIds: allowedPiProviderIds(
+            deps.db,
+            row.teamId,
+            providerIdOfModel(resolved.model),
+          ),
+        })
+      : undefined;
+  const env =
+    piEnv !== undefined || grantedEnv !== undefined ? { ...piEnv, ...grantedEnv } : undefined;
+  const workspace = placement.kind === 'repo-worktree' ? placement.workspace : undefined;
+  const event = machineOarWorkerEventSchema.parse({
+    type: 'oar.worker',
+    sessionId: input.sessionId,
+    runtime: input.runtime,
+    prompt: input.prompt,
+    ...(workspace !== undefined ? { workspace } : {}),
+    runEpoch: input.runEpoch,
+    clientMessageId: input.clientMessageId,
+    ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
+    ...(env !== undefined ? { env } : {}),
+    secretNames: workerDispatchSecretNames(deps.db, row.teamId, projectId),
+    ...(resolved.model !== undefined ? { model: resolved.model } : {}),
+    ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
+    ...(deps.commitIdentity !== undefined ? { commitIdentity: deps.commitIdentity } : {}),
+    ...(input.ship !== undefined ? { ship: input.ship } : {}),
+  });
+  recordDispatchMetadata(deps, {
+    sessionId: input.sessionId,
+    prompt: input.prompt,
+    ...(workspace !== undefined ? { workspace } : {}),
+    projectId,
+    model: resolved.model,
+    accountId: resolved.accountId,
+    appendSystemPrompt,
+    memoryIds: promptContext.memoryIds,
+    memoriesOmitted: promptContext.memoriesOmitted,
+  });
+  return event;
+}
+
+async function resolveLocalProjectDispatchTarget(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  input: {
+    projectId: string | null;
+    requestedMachineId: string | undefined;
+    runtime: HarnessRuntime;
+    requiredCapabilities?: RequiredCapabilities | null | undefined;
+  },
+): Promise<{
+  runner: FullMachineRow | null;
+  workspaceOverride?: OarWorkerWorkspace | undefined;
+  rateLimited?: { vendor: AccountVendor; limitedUntil: number | null } | undefined;
+}> {
+  const runnerOptions: WorkerRunnerSelectionOptions = {
+    runtime: input.runtime,
+    requiredCapabilities: input.requiredCapabilities,
+  };
+  const unwrapSelection = (selection: WorkerRunnerSelectionResult) => {
+    if (selection.kind === 'selected') return { runner: selection.runner };
+    if (selection.kind === 'rate_limited') {
+      return {
+        runner: null,
+        rateLimited: { vendor: selection.vendor, limitedUntil: selection.limitedUntil },
+      };
+    }
+    return { runner: null };
+  };
+  if (input.projectId === null) {
+    return unwrapSelection(tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions));
+  }
+  const freshPlacement = resolveFreshProjectPlacement(deps.db, input.projectId);
+  const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
+  if (
+    projectRow === undefined ||
+    projectRow.repoKind !== 'local' ||
+    projectRow.localMachineId === null ||
+    freshPlacement.kind !== 'repo-worktree' ||
+    freshPlacement.workspace.repoKind !== 'local'
+  ) {
+    return unwrapSelection(tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions));
+  }
+
+  const ownerMachineId = projectRow.localMachineId;
+  const ownerRow = deps.db
+    .select()
+    .from(machine)
+    .where(
+      and(
+        eq(machine.id, ownerMachineId),
+        eq(machine.teamId, deps.teamId),
+        isNull(machine.retiredAt),
+      ),
+    )
+    .get();
+  const ownerName = ownerRow?.name ?? ownerMachineId;
+
+  let selection: WorkerRunnerSelectionResult;
+  if (input.requestedMachineId === undefined) {
+    if (ownerRow !== undefined && isRunnerEligibleForDispatch(deps, ownerRow, runnerOptions)) {
+      return { runner: ownerRow };
+    }
+    selection = tryWorkerDispatchRunner(deps, undefined, runnerOptions);
+  } else {
+    selection = tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions);
+  }
+
+  if (selection.kind !== 'selected') {
+    return unwrapSelection(selection);
+  }
+  const runner = selection.runner;
+  if (runner.id === ownerMachineId) {
+    return { runner };
+  }
+
+  const originUrl = await readLocalCheckoutOriginUrl(freshPlacement.workspace.localPath);
+  if (originUrl !== null) {
+    return {
+      runner,
+      workspaceOverride: {
+        repoKind: 'github',
+        projectId: input.projectId,
+        cloneUrl: originUrl,
+        baseBranch: freshPlacement.workspace.baseBranch ?? null,
+      },
+    };
+  }
+
+  throw new HttpError(
+    409,
+    `Project "${projectRow.name}" is local to machine "${ownerName}" (${ownerMachineId}) and has no git origin to clone on another machine (reason: project-on-other-machine). Tell the owner that this project lives on "${ownerName}" and cannot run until "${ownerName}" is online or the repository has a git origin.`,
+    'project-on-other-machine',
+    { machineId: ownerMachineId },
+  );
+}
+
+export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
+  deps: OarWorkerDispatchDeps,
+  body: T,
+) {
   const dispatch = await coalesceClientMessage(
     deps.db,
     `oar-worker-dispatch:${deps.teamId}`,
@@ -250,12 +1208,25 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
             );
       if (existing !== undefined) return { row: existing, created: false };
 
-      const runner = workerDispatchRunner(deps, body.machineId);
+      const projectId = body.projectId?.trim() ? body.projectId : null;
+      const route = resolveWorkerRoute(deps.db, deps.teamId, {
+        explicitRuntime: body.runtime,
+        overrideModel: body.routeOverrideModel ?? null,
+      });
+      const { runner, workspaceOverride, rateLimited } = await resolveLocalProjectDispatchTarget(
+        deps,
+        {
+          projectId,
+          requestedMachineId: body.machineId,
+          runtime: route.runtime,
+          requiredCapabilities: body.requiredCapabilities,
+        },
+      );
       const created = await deps.store.createSessionIfAbsent({
         teamId: deps.teamId,
         kind: 'worker',
-        runtime: 'antigravity',
-        machineId: runner.id,
+        runtime: route.runtime,
+        ...(runner !== null ? { machineId: runner.id } : {}),
         ...(body.parentChiefThreadId !== undefined
           ? { parentChiefThreadId: body.parentChiefThreadId }
           : {}),
@@ -266,44 +1237,60 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
       if (!created.created) return { row: created.session, created: false };
       const row = created.session;
       const requestId = body.clientMessageId ?? row.id;
-      const projectId = body.projectId?.trim() ? body.projectId : null;
-      const promptContext =
-        projectId === null
-          ? null
-          : buildOarAppendSystemPrompt(deps.db, {
-              teamId: deps.teamId,
-              agentId: null,
-              projectId,
-            });
-      const baseAppendPrompt = promptContext?.appendSystemPrompt ?? null;
-      const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(body.prompt)
-        ? baseAppendPrompt === null
-          ? UI_PROTOTYPE_WORKER_NOTE
-          : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
-        : baseAppendPrompt;
-      const env = workerDispatchEnv(deps.db, deps.secretBox, deps.teamId, projectId);
-      const event = machineOarWorkerEventSchema.parse({
-        type: 'oar.worker',
+      const grantTexts = [
+        ...(body.grantPromptAttachments === false ? [] : [body.prompt]),
+        ...(body.grantAttachmentTexts ?? []),
+      ];
+      try {
+        grantWorkerAttachments(deps, row.id, { texts: grantTexts, verify: true });
+      } catch {
+        // Attachment grants are best-effort; dispatch must not fail on grant scan.
+      }
+      const runtimeVendor = accountVendorForRuntime(row.runtime);
+      const runnerActiveAccountId =
+        runtimeVendor !== null
+          ? runner?.capabilities?.accounts?.[runtimeVendor]?.activeAccountId
+          : undefined;
+      const effectiveAccountId = route.accountId ?? runnerActiveAccountId;
+      const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
-        prompt: body.prompt,
-        cwd: body.cwd,
         runEpoch: row.runEpoch,
         clientMessageId: requestId,
-        ...(env !== undefined ? { env } : {}),
-      });
-      // AGY/OAR workers only ever receive appended context; the base prompt is never replaced.
-      const dispatched = appendSystemPrompt === null ? event : { ...event, appendSystemPrompt };
-      recordDispatchMetadata(deps, {
-        sessionId: row.id,
         prompt: body.prompt,
-        cwd: body.cwd,
         projectId,
-        appendSystemPrompt,
-        memoryIds: promptContext?.memoryIds ?? [],
-        memoriesOmitted: promptContext?.memoriesOmitted ?? 0,
+        ...(workspaceOverride !== undefined ? { workspaceOverride } : {}),
+        model: route.model,
+        accountId: effectiveAccountId,
       });
-      if (!deps.machineHub.sendToMachine(runner.id, dispatched)) {
+      if (rateLimited !== undefined) {
+        if (deps.applyQuotaWait !== undefined) {
+          deps.applyQuotaWait({
+            sessionId: row.id,
+            teamId: deps.teamId,
+            vendor: rateLimited.vendor,
+            limitedUntil: rateLimited.limitedUntil,
+          });
+          const refreshed = sessionRow(deps.db, row.id) ?? {
+            ...row,
+            status: 'rate_limited' as const,
+          };
+          return { row: refreshed, created: true };
+        }
+        const parked = await deps.store.updateSessionStatus({
+          sessionId: row.id,
+          status: 'rate_limited',
+        });
+        return { row: parked, created: true };
+      }
+      if (runner === null) {
+        const parked = await deps.store.updateSessionStatus({
+          sessionId: row.id,
+          status: 'parked_offline',
+        });
+        return { row: parked, created: true };
+      }
+      if (!deps.machineHub.sendToMachine(runner.id, event)) {
         await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
         throw new HttpError(409, 'Runner is offline.');
       }
@@ -311,49 +1298,1574 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
     },
   );
   const row = dispatch.row;
-  if (row.machineId === null) throw new Error(`OAR worker session ${row.id} has no runner`);
+  if (row.machineId === null && row.status !== 'parked_offline' && row.status !== 'rate_limited') {
+    throw new Error(`OAR worker session ${row.id} has no runner`);
+  }
+  const dispatchedVendor = accountVendorForRuntime(row.runtime);
+  const dispatchedAccountId =
+    dispatchedVendor !== null
+      ? deps.store.readSessionMetadata(row.id)?.accountId?.trim()
+      : undefined;
   return oarWorkerDispatchResponseSchema.parse({
     requestId: body.clientMessageId ?? row.id,
     workerSessionId: row.id,
     machineId: row.machineId,
     status: row.status,
-    session: row,
+    session:
+      dispatchedVendor !== null && dispatchedAccountId
+        ? { ...row, account: { vendor: dispatchedVendor, accountId: dispatchedAccountId } }
+        : row,
   });
 }
 
+/**
+ * Deliver queued `parked_offline` OAR worker sessions (created when no runner was
+ * connected) to a newly connected runner within the supported protocol window.
+ */
+export function resumeParkedOarWorkersForMachine(
+  deps: OarWorkerDispatchDeps,
+  machineId: string,
+): number {
+  if (!deps.machineHub.isConnected(machineId)) return 0;
+  const runner = deps.db
+    .select()
+    .from(machine)
+    .where(
+      and(eq(machine.id, machineId), eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)),
+    )
+    .get();
+  if (runner === undefined || !runner.online) return 0;
+  if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return 0;
+
+  const parkedRows = deps.db
+    .select()
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, deps.teamId),
+        eq(session.kind, 'worker'),
+        eq(session.status, 'parked_offline'),
+        isNull(session.machineId),
+      ),
+    )
+    .orderBy(asc(session.createdAt))
+    .all();
+
+  let resumed = 0;
+  for (const row of parkedRows) {
+    const meta = deps.store.readSessionMetadata(row.id);
+    if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
+    if (meta.projectId !== undefined && meta.projectId !== null) {
+      const proj = deps.db
+        .select({ repoKind: project.repoKind, localMachineId: project.localMachineId })
+        .from(project)
+        .where(eq(project.id, meta.projectId))
+        .get();
+      if (
+        proj?.repoKind === 'local' &&
+        proj.localMachineId !== null &&
+        proj.localMachineId !== runner.id
+      ) {
+        continue;
+      }
+    }
+    const prompt = meta.prompt;
+    const now = nowMs();
+    const claimed = deps.db
+      .update(session)
+      .set({ machineId: runner.id, status: 'opening', updatedAt: now })
+      .where(
+        and(
+          eq(session.id, row.id),
+          eq(session.status, 'parked_offline'),
+          isNull(session.machineId),
+        ),
+      )
+      .run();
+    if (claimed.changes !== 1) continue;
+
+    const event = buildOarWorkerEvent(deps, {
+      sessionId: row.id,
+      runtime: row.runtime,
+      runEpoch: row.runEpoch,
+      clientMessageId: row.dispatchClientMessageId ?? row.id,
+      prompt,
+      projectId: meta.projectId ?? null,
+      ...(meta.model !== undefined ? { model: meta.model } : {}),
+      ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+    });
+    if (!deps.machineHub.sendToMachine(runner.id, event)) {
+      deps.db
+        .update(session)
+        .set({ machineId: null, status: 'parked_offline', updatedAt: nowMs() })
+        .where(and(eq(session.id, row.id), eq(session.machineId, runner.id)))
+        .run();
+      continue;
+    }
+    deps.db
+      .update(todo)
+      .set({ phase: 'building', phaseAt: now, lastRunAt: now })
+      .where(and(eq(todo.latestBuildId, row.id), eq(todo.phase, 'queued')))
+      .run();
+    resumed += 1;
+  }
+  return resumed;
+}
+
+/**
+ * Continue a parked worker on the metered provider the owner just allowed. The
+ * session keeps its id and stream; only the runtime/model, run epoch and runner
+ * change, so the task's history and workspace stay in one place.
+ */
+export function redispatchMeteredWorker(
+  deps: OarWorkerDispatchDeps,
+  plan: MeteredDispatchPlan,
+): { runEpoch: number } {
+  const row = sessionRow(deps.db, plan.sessionId);
+  if (row === undefined || row.teamId !== deps.teamId) {
+    throw notFound(`OAR session ${plan.sessionId}`);
+  }
+  if (row.kind !== 'worker') {
+    throw new HttpError(409, 'Only worker sessions can switch to a metered API key.');
+  }
+  if (row.status !== 'rate_limited') {
+    throw new HttpError(409, `OAR session is ${row.status}.`);
+  }
+  const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
+  const runEpoch = row.runEpoch + 1;
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const event = buildOarWorkerEvent(deps, {
+    sessionId: row.id,
+    runtime: plan.runtime,
+    prompt: plan.prompt,
+    runEpoch,
+    clientMessageId: `oar-metered-${row.id}-${runEpoch}`,
+    projectId: plan.projectId ?? null,
+    model: plan.runtime === 'pi' ? `${plan.provider}/${plan.modelId}` : plan.modelId,
+  });
+  if (!deps.machineHub.sendToMachine(runner.id, event)) {
+    // buildOarWorkerEvent already rewrote the sidecar to the metered model; a send that
+    // never left must not leave the parked session reading as if it had switched.
+    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  deps.db
+    .update(session)
+    .set({
+      runtime: plan.runtime,
+      status: 'opening',
+      runEpoch,
+      machineId: runner.id,
+      runtimeSessionId: null,
+      closedAt: null,
+      updatedAt: nowMs(),
+    })
+    .where(eq(session.id, row.id))
+    .run();
+  return { runEpoch };
+}
+
+const lastRunnerBootId = new Map<string, string>();
+
+const LIVE_STATUSES_FOR_RECONCILE = new Set([
+  'opening',
+  'active',
+  'warm_idle',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+  'rate_limited',
+  'parked_offline',
+]);
+
+const WAITING_HOLD = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
+
+export interface PresenceReconcileResult {
+  actions: Array<
+    | {
+        type: 'close';
+        sessionId: string;
+        runEpoch: number;
+        reason: 'session_closed' | 'stale_run_epoch' | 'stopping' | 'foreign' | 'duplicate';
+      }
+    | { type: 'accept_terminal'; sessionId: string; runEpoch: number }
+  >;
+}
+
+function noteLossAndMaybeInterrupt(
+  db: Db,
+  row: SessionRow,
+  now: number,
+): 'redispatch' | 'interrupted' {
+  const nextLoss = (row.dispatchLossCount ?? 0) + 1;
+  if (nextLoss >= 2) {
+    db.update(session)
+      .set({
+        dispatchLossCount: nextLoss,
+        status: 'interrupted',
+        closedAt: row.closedAt ?? now,
+        updatedAt: now,
+      })
+      .where(eq(session.id, row.id))
+      .run();
+    return 'interrupted';
+  }
+  db.update(session)
+    .set({ dispatchLossCount: nextLoss, updatedAt: now })
+    .where(eq(session.id, row.id))
+    .run();
+  return 'redispatch';
+}
+
+export function reconcileOarWorkerPresence(
+  deps: OarWorkerDispatchDeps,
+  input: {
+    machineId: string;
+    bootId?: string;
+    held?: Array<{ sessionId: string; runEpoch: number; phase: string; terminal?: boolean }>;
+  },
+): PresenceReconcileResult {
+  const actions: PresenceReconcileResult['actions'] = [];
+  const machineId = input.machineId;
+  const held = input.held ?? [];
+  const heldBySession = new Map<string, { runEpoch: number; phase: string; terminal?: boolean }>();
+  for (const h of held) heldBySession.set(h.sessionId, h);
+
+  const bootChanged =
+    input.bootId !== undefined && lastRunnerBootId.get(machineId) !== input.bootId;
+  if (input.bootId !== undefined) lastRunnerBootId.set(machineId, input.bootId);
+
+  // Accept held terminal reports through the normal status path (rule 5/8).
+  for (const h of held) {
+    if (!h.terminal) continue;
+    const row = deps.db.select().from(session).where(eq(session.id, h.sessionId)).get();
+    if (!row || row.machineId !== machineId) {
+      actions.push({
+        type: 'close',
+        sessionId: h.sessionId,
+        runEpoch: h.runEpoch,
+        reason: 'foreign',
+      });
+      continue;
+    }
+    if (row.runEpoch !== h.runEpoch) {
+      actions.push({
+        type: 'close',
+        sessionId: h.sessionId,
+        runEpoch: h.runEpoch,
+        reason: 'stale_run_epoch',
+      });
+      continue;
+    }
+    if (
+      row.status === 'completed' ||
+      row.status === 'failed' ||
+      row.status === 'disposed' ||
+      row.status === 'interrupted'
+    ) {
+      actions.push({
+        type: 'close',
+        sessionId: h.sessionId,
+        runEpoch: h.runEpoch,
+        reason: 'session_closed',
+      });
+      continue;
+    }
+    // Terminal held at current epoch: accept through status path by marking failed when no richer terminal is known.
+    try {
+      void deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
+    } catch {
+      // stale/closed - ignore
+    }
+    actions.push({
+      type: 'close',
+      sessionId: h.sessionId,
+      runEpoch: h.runEpoch,
+      reason: 'session_closed',
+    });
+  }
+
+  // Reconcile server-live sessions that runner no longer holds.
+  const rows = deps.db
+    .select()
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, deps.teamId),
+        eq(session.kind, 'worker'),
+        eq(session.machineId, machineId),
+      ),
+    )
+    .all();
+  const now = nowMs();
+  for (const row of rows) {
+    if (!LIVE_STATUSES_FOR_RECONCILE.has(row.status)) continue;
+    const heldInfo = heldBySession.get(row.id);
+    if (heldInfo && heldInfo.runEpoch === row.runEpoch) {
+      // Runner holds it at current epoch.
+      if (row.status === 'stopping') {
+        actions.push({
+          type: 'close',
+          sessionId: row.id,
+          runEpoch: row.runEpoch,
+          reason: 'stopping',
+        });
+      }
+      continue;
+    }
+    if (heldInfo && heldInfo.runEpoch !== row.runEpoch) {
+      actions.push({
+        type: 'close',
+        sessionId: row.id,
+        runEpoch: heldInfo.runEpoch,
+        reason: 'stale_run_epoch',
+      });
+      // fallthrough: server's current epoch not held
+    }
+
+    // Runner does not hold the server's current epoch.
+    if (row.status === 'stopping') {
+      // stopping: tell runner to close; server-side timeout will handle.
+      actions.push({
+        type: 'close',
+        sessionId: row.id,
+        runEpoch: row.runEpoch,
+        reason: 'stopping',
+      });
+      continue;
+    }
+    if (WAITING_HOLD.has(row.status)) {
+      // Keep waiting/rate_limited truthful. Do not redispatch, do not synthesize input.
+      continue;
+    }
+    if (row.status === 'needs_attention' || row.status === 'interrupted') continue;
+
+    // opening/active/warm_idle/parked_offline: needs re-dispatch, dispose, or resend.
+    const lost = bootChanged || !heldInfo;
+    if (!lost) continue;
+
+    const pendingFollowups = listPendingFollowupsForSession(deps.db, row.id).filter(
+      (f) => f.targetEpoch === row.runEpoch,
+    );
+
+    if (row.status === 'warm_idle') {
+      deps.db
+        .update(session)
+        .set({ status: 'disposed', closedAt: row.closedAt ?? now, updatedAt: now })
+        .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+        .run();
+      for (const f of pendingFollowups) {
+        if (f.state === 'resuming' && epochHasRecords(deps.store, row.id, row.runEpoch)) {
+          updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
+        } else {
+          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+        }
+      }
+      continue;
+    }
+
+    // Unacknowledged dispatch (opening) resent at same epoch.
+    if (row.status === 'opening') {
+      const meta = deps.store.readSessionMetadata(row.id);
+      const resuming = pendingFollowups.find((f) => f.state === 'resuming');
+      const promptText =
+        typeof meta?.prompt === 'string' && meta.prompt.trim() !== ''
+          ? meta.prompt
+          : resuming?.text;
+      if (!promptText) {
+        deps.db
+          .update(session)
+          .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
+          .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+          .run();
+        for (const f of pendingFollowups) {
+          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+        }
+        continue;
+      }
+      const pendingShip =
+        meta?.pendingShip != null
+          ? {
+              shipId: meta.pendingShip.shipId,
+              targetBranch: meta.pendingShip.targetBranch,
+              customInstruction: meta.pendingShip.customInstruction,
+            }
+          : undefined;
+      const event = buildOarWorkerEvent(deps, {
+        sessionId: row.id,
+        runtime: row.runtime,
+        runEpoch: row.runEpoch,
+        clientMessageId:
+          resuming?.clientMessageId ??
+          row.dispatchClientMessageId ??
+          `${row.id}:resend:${row.runEpoch}`,
+        prompt: promptText,
+        projectId: meta?.projectId ?? null,
+        ...(meta?.model !== undefined ? { model: meta.model } : {}),
+        ...(meta?.accountId !== undefined ? { accountId: meta.accountId } : {}),
+        ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
+      });
+      if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
+      continue;
+    }
+
+    // active/parked_offline lost by runner: re-dispatch at epoch+1, or interrupt on second loss.
+    if (row.status === 'active' || row.status === 'parked_offline') {
+      const hadEpochRecords = epochHasRecords(deps.store, row.id, row.runEpoch);
+      const unexecutedResuming: FollowupRow[] = [];
+      for (const f of pendingFollowups) {
+        if (f.state === 'resuming') {
+          if (hadEpochRecords) {
+            updateFollowup(deps.db, f.id, { state: 'delivered', userRecordEmitted: 1 });
+          } else {
+            unexecutedResuming.push(f);
+          }
+        } else if (f.state === 'relayed') {
+          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+        }
+      }
+      const decision = noteLossAndMaybeInterrupt(deps.db, row, now);
+      const meta = deps.store.readSessionMetadata(row.id);
+      if (
+        decision === 'interrupted' ||
+        meta === null ||
+        typeof meta.prompt !== 'string' ||
+        meta.prompt.trim() === ''
+      ) {
+        if (decision !== 'interrupted') {
+          deps.db
+            .update(session)
+            .set({ status: 'interrupted', closedAt: row.closedAt ?? now, updatedAt: now })
+            .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+            .run();
+        }
+        for (const f of unexecutedResuming) {
+          updateFollowup(deps.db, f.id, { state: 'queued_offline', targetEpoch: null });
+        }
+        continue;
+      }
+      const nextEpoch = row.runEpoch + 1;
+      const claimed = deps.db
+        .update(session)
+        .set({ status: 'opening', runEpoch: nextEpoch, machineId, updatedAt: now, closedAt: null })
+        .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
+        .run();
+      if (claimed.changes !== 1) continue;
+      for (const f of unexecutedResuming) {
+        updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
+      }
+      const event = buildOarWorkerEvent(deps, {
+        sessionId: row.id,
+        runtime: row.runtime,
+        runEpoch: nextEpoch,
+        clientMessageId: row.dispatchClientMessageId ?? `${row.id}:redispatch:${nextEpoch}`,
+        prompt: meta.prompt,
+        projectId: meta.projectId ?? null,
+        ...(meta.model !== undefined ? { model: meta.model } : {}),
+        ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+      });
+      if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
+    }
+  }
+
+  return { actions };
+}
+
+/**
+ * Resume a quota-parked worker session at runEpoch+1 by building a fresh `oar.worker`
+ * dispatch event (carrying env, project prompt, workspace, and model/account route)
+ * instead of sending `oar.worker.input` to a turn that has already exited.
+ */
+export function redispatchQuotaParkedWorker(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; prompt: string; clientMessageId: string },
+): { runEpoch: number } | null {
+  const row = sessionRow(deps.db, input.sessionId);
+  if (
+    row === undefined ||
+    row.teamId !== deps.teamId ||
+    row.kind !== 'worker' ||
+    row.status === 'stopping' ||
+    row.status === 'completed' ||
+    row.status === 'failed' ||
+    row.status === 'disposed' ||
+    row.status === 'interrupted'
+  ) {
+    return null;
+  }
+  if (row.machineId === null || !deps.machineHub.isConnected(row.machineId)) return null;
+  const runEpoch = row.runEpoch + 1;
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const linkedTodo = deps.db
+    .select({ projectId: todo.projectId })
+    .from(todo)
+    .where(eq(todo.latestBuildId, row.id))
+    .get();
+  const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
+  const event = buildOarWorkerEvent(deps, {
+    sessionId: row.id,
+    runtime: row.runtime,
+    prompt: input.prompt,
+    runEpoch,
+    clientMessageId: input.clientMessageId,
+    projectId,
+    ...(typeof priorMetadata?.model === 'string' ? { model: priorMetadata.model } : {}),
+    ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
+  });
+  if (!deps.machineHub.sendToMachine(row.machineId, event)) {
+    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
+    return null;
+  }
+  deps.db
+    .update(session)
+    .set({
+      status: 'opening',
+      runEpoch,
+      closedAt: null,
+      updatedAt: nowMs(),
+    })
+    .where(eq(session.id, row.id))
+    .run();
+  return { runEpoch };
+}
+
+/**
+ * Late answer to a completed worker's ask_user: resume the same session at runEpoch+1 with the
+ * owner's answer as the prompt. No-op path for the blocking case (the tool call is still held).
+ */
+export function redispatchCompletedWorkerWithPrompt(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; prompt: string; clientMessageId: string },
+): { runEpoch: number } {
+  const row = sessionRow(deps.db, input.sessionId);
+  if (row === undefined || row.teamId !== deps.teamId)
+    throw notFound(`OAR session ${input.sessionId}`);
+  if (row.kind !== 'worker') throw new HttpError(409, 'Only worker sessions can be resumed.');
+  if (row.status !== 'completed') throw new HttpError(409, `OAR session is ${row.status}.`);
+  const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
+  const runEpoch = row.runEpoch + 1;
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const linkedTodo = deps.db
+    .select({ routeOverride: todo.routeOverride, spec: todo.spec })
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, deps.teamId)))
+    .get();
+  const overrideModel = linkedTodo?.routeOverride?.model ?? null;
+  try {
+    grantWorkerAttachments(deps, row.id, {
+      texts: [input.prompt, ...(typeof linkedTodo?.spec === 'string' ? [linkedTodo.spec] : [])],
+      verify: true,
+    });
+  } catch {
+    // Attachment grants are best-effort; resume must not fail on grant scan.
+  }
+  const resolved = overrideModel
+    ? resolveWorkerRoute(deps.db, deps.teamId, { explicitRuntime: row.runtime, overrideModel })
+    : null;
+  const model =
+    resolved?.model ?? (typeof priorMetadata?.model === 'string' ? priorMetadata.model : undefined);
+  const event = buildOarWorkerEvent(deps, {
+    sessionId: row.id,
+    runtime: row.runtime,
+    prompt: input.prompt,
+    runEpoch,
+    clientMessageId: input.clientMessageId,
+    projectId: priorMetadata?.projectId ?? null,
+    ...(model !== undefined ? { model } : {}),
+    ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
+  });
+  if (!deps.machineHub.sendToMachine(runner.id, event)) {
+    if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  deps.db
+    .update(session)
+    .set({
+      status: 'opening',
+      runEpoch,
+      machineId: runner.id,
+      runtimeSessionId: null,
+      closedAt: null,
+      updatedAt: nowMs(),
+    })
+    .where(and(eq(session.id, row.id), eq(session.status, 'completed')))
+    .run();
+  return { runEpoch };
+}
+
+// `warm_idle` is deliberately absent: the runner keeps that session live, so owner
+// input re-enters the same epoch instead of paying a cold resume.
+const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
+  'completed',
+  'failed',
+  'disposed',
+  'parked_offline',
+  'rate_limited',
+  'stopping',
+];
+
+type PendingOarInput = {
+  sessionId: string;
+  teamId: string;
+  runEpoch: number;
+  machineId: string;
+  clientMessageId: string;
+  text: string;
+  sentAt: number;
+  outcome?: 'landed' | 'queued' | 'rejected';
+  confirmedAt?: number;
+};
+
+const pendingOarInputs = new Map<string, PendingOarInput>();
+let OAR_INPUT_DELIVERY_TIMEOUT_MS = 10_000;
+
+export function setOarInputDeliveryTimeoutMsForTest(ms: number): void {
+  OAR_INPUT_DELIVERY_TIMEOUT_MS = ms;
+}
+
+function pendingOarInputKey(sessionId: string, runEpoch: number, clientMessageId: string): string {
+  return `${sessionId}\0${runEpoch}\0${clientMessageId}`;
+}
+
+export function trackPendingOarWorkerInput(
+  input: Omit<PendingOarInput, 'sentAt'> & { sentAt?: number },
+): void {
+  const key = pendingOarInputKey(input.sessionId, input.runEpoch, input.clientMessageId);
+  const prev = pendingOarInputs.get(key);
+  pendingOarInputs.set(key, { ...prev, ...input, sentAt: input.sentAt ?? prev?.sentAt ?? nowMs() });
+}
+
+export function confirmPendingOarWorkerInput(input: {
+  sessionId: string;
+  runEpoch: number;
+  clientMessageId: string;
+  outcome: 'landed' | 'queued' | 'rejected';
+}): PendingOarInput | undefined {
+  const key = pendingOarInputKey(input.sessionId, input.runEpoch, input.clientMessageId);
+  const prev = pendingOarInputs.get(key);
+  if (!prev) return undefined;
+  const next = { ...prev, outcome: input.outcome, confirmedAt: nowMs() };
+  pendingOarInputs.set(key, next);
+  return next;
+}
+
+export function clearPendingOarWorkerInput(
+  sessionId: string,
+  runEpoch: number,
+  clientMessageId: string,
+): void {
+  pendingOarInputs.delete(pendingOarInputKey(sessionId, runEpoch, clientMessageId));
+}
+
+export function listUnconfirmedOarWorkerInputsForMachine(
+  machineId: string,
+  now = nowMs(),
+): PendingOarInput[] {
+  const out: PendingOarInput[] = [];
+  for (const item of pendingOarInputs.values()) {
+    if (item.machineId !== machineId) continue;
+    if (item.confirmedAt !== undefined) continue;
+    if (now - item.sentAt < OAR_INPUT_DELIVERY_TIMEOUT_MS) continue;
+    out.push(item);
+  }
+  return out;
+}
+
+export function listConfirmedRejectedOarWorkerInputsForMachine(
+  machineId: string,
+): PendingOarInput[] {
+  const out: PendingOarInput[] = [];
+  for (const item of pendingOarInputs.values()) {
+    if (item.machineId !== machineId) continue;
+    if (item.outcome === 'rejected') out.push(item);
+  }
+  return out;
+}
+
+export async function followUpRejectedOarWorkerInput(
+  deps: OarWorkerDispatchDeps,
+  pending: PendingOarInput,
+): Promise<void> {
+  const row = sessionRow(deps.db, pending.sessionId);
+  if (!row || row.teamId !== pending.teamId) return;
+  if (row.machineId === null) {
+    clearPendingOarWorkerInput(pending.sessionId, pending.runEpoch, pending.clientMessageId);
+    return;
+  }
+  if (row.runEpoch !== pending.runEpoch) {
+    // already moved; leave to resend logic
+    return;
+  }
+  const nextEpoch = row.runEpoch + 1;
+  const ts = nowMs();
+  deps.db
+    .update(session)
+    .set({ runEpoch: nextEpoch, status: 'active', updatedAt: ts, closedAt: null })
+    .where(eq(session.id, row.id))
+    .run();
+  await deps.store.updateSessionStatus({ sessionId: row.id, status: 'active' }).catch(() => {});
+  clearPendingOarWorkerInput(pending.sessionId, pending.runEpoch, pending.clientMessageId);
+  trackPendingOarWorkerInput({
+    sessionId: row.id,
+    teamId: row.teamId,
+    runEpoch: nextEpoch,
+    machineId: row.machineId,
+    clientMessageId: pending.clientMessageId,
+    text: pending.text,
+  });
+  if (deps.machineHub.isConnected(row.machineId)) {
+    try {
+      relayOarWorkerInputSync(
+        deps,
+        { ...row, runEpoch: nextEpoch, machineId: row.machineId, status: 'active', id: row.id },
+        pending.text,
+        pending.clientMessageId,
+      );
+    } catch {
+      // resent on hello/presence
+    }
+  }
+}
+
+export async function resendUnconfirmedOarWorkerInputsForMachine(
+  deps: OarWorkerDispatchDeps,
+  machineId: string,
+): Promise<void> {
+  const now = nowMs();
+  for (const item of listUnconfirmedOarWorkerInputsForMachine(machineId, now)) {
+    const row = sessionRow(deps.db, item.sessionId);
+    if (!row || row.teamId !== item.teamId || row.machineId !== machineId) {
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
+      continue;
+    }
+    if (row.runEpoch !== item.runEpoch) {
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
+      continue;
+    }
+    if (SETTLED_OAR_INPUT_STATUSES.includes(row.status)) {
+      // Turn ended and input not confirmed: start follow-up at runEpoch + 1.
+      await followUpRejectedOarWorkerInput(deps, item);
+      continue;
+    }
+    // Re-send unconfirmed input of the current epoch.
+    try {
+      trackPendingOarWorkerInput({ ...item, sentAt: nowMs() });
+      relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId);
+    } catch {
+      // next hello/presence will retry
+    }
+  }
+  // Also handle inputs confirmed as rejected but not yet followed up (e.g. missed route).
+  for (const item of listConfirmedRejectedOarWorkerInputsForMachine(machineId)) {
+    const row = sessionRow(deps.db, item.sessionId);
+    if (!row || row.machineId !== machineId) {
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
+      continue;
+    }
+    if (row.runEpoch === item.runEpoch) {
+      await followUpRejectedOarWorkerInput(deps, item);
+    } else {
+      clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Owner follow-ups: a durable ledger so a drawer message from ANY session state
+// reaches the task's own runner and workspace exactly once, even offline or
+// across a server restart.
+// ---------------------------------------------------------------------------
+
+type FollowupState = 'queued_offline' | 'relayed' | 'resuming' | 'delivered';
+
+type FollowupRow = {
+  id: string;
+  sessionId: string;
+  teamId: string;
+  machineId: string;
+  clientMessageId: string;
+  text: string;
+  state: FollowupState;
+  targetEpoch: number | null;
+  userRecordEmitted: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
+const LIVE_OAR_INPUT_STATUSES = new Set<string>([
+  'opening',
+  'active',
+  'warm_idle',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+]);
+
+const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
+  'completed',
+  'failed',
+  'disposed',
+  'parked_offline',
+  'rate_limited',
+  'aborted',
+  'interrupted',
+]);
+
+const OFFLINE_FOLLOWUP_REASON = 'Runner is offline; queued to run as soon as it reconnects.';
+
+function isLiveOarInputStatus(status: string): boolean {
+  return LIVE_OAR_INPUT_STATUSES.has(status);
+}
+
+function isSettledOarFollowupStatus(status: string): boolean {
+  return SETTLED_OAR_FOLLOWUP_STATUSES.has(status);
+}
+
+function isStoppingOarStatus(status: string): boolean {
+  return status === 'stopping';
+}
+
+/**
+ * `OarStreamStore` numbers `oarSeq` per `(sessionId, runEpoch)` and requires a gapless run.
+ * Server-authored records therefore continue the settled epoch's own sequence; the next
+ * epoch still starts at `oarSeq: 0` on the runner, so nothing collides.
+ */
+function nextFreeOarSeq(store: OarStreamStore, sessionId: string, runEpoch: number): number {
+  let max = -1;
+  for (const record of store.readAll(sessionId)) {
+    if (record.runEpoch === runEpoch && record.oarSeq > max) max = record.oarSeq;
+  }
+  return max + 1;
+}
+
+async function appendServerOarRecords(
+  store: OarStreamStore,
+  input: {
+    sessionId: string;
+    runEpoch: number;
+    records: Array<{ kind: StreamRecord['kind']; payload: unknown }>;
+  },
+): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    const base = nextFreeOarSeq(store, input.sessionId, input.runEpoch);
+    const now = nowMs();
+    try {
+      await store.appendServerOwned({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        records: input.records.map((record, index) => ({
+          oarSeq: base + index,
+          at: now + index,
+          kind: record.kind,
+          payload: record.payload,
+        })),
+      });
+      return;
+    } catch (error) {
+      const retryable =
+        error instanceof StreamSequenceConflictError || error instanceof StreamSequenceGapError;
+      if (!retryable || attempt >= 4) throw error;
+    }
+  }
+}
+
+function getFollowup(db: Db, sessionId: string, clientMessageId: string): FollowupRow | undefined {
+  return db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        eq(oarSessionFollowup.clientMessageId, clientMessageId),
+      ),
+    )
+    .get() as FollowupRow | undefined;
+}
+
+function insertFollowup(
+  db: Db,
+  input: {
+    sessionId: string;
+    teamId: string;
+    machineId: string;
+    clientMessageId: string;
+    text: string;
+    state: FollowupState;
+    targetEpoch: number | null;
+    userRecordEmitted: boolean;
+  },
+): FollowupRow {
+  const now = nowMs();
+  const row: FollowupRow = {
+    id: `ofu_${newRecordId()}`,
+    sessionId: input.sessionId,
+    teamId: input.teamId,
+    machineId: input.machineId,
+    clientMessageId: input.clientMessageId,
+    text: input.text,
+    state: input.state,
+    targetEpoch: input.targetEpoch,
+    userRecordEmitted: input.userRecordEmitted ? 1 : 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.insert(oarSessionFollowup)
+    .values({
+      id: row.id,
+      sessionId: row.sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId: row.clientMessageId,
+      text: row.text,
+      state: row.state,
+      targetEpoch: row.targetEpoch,
+      userRecordEmitted: row.userRecordEmitted,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    })
+    .run();
+  return row;
+}
+
+function updateFollowup(
+  db: Db,
+  id: string,
+  patch: Partial<Pick<FollowupRow, 'state' | 'targetEpoch' | 'userRecordEmitted' | 'machineId'>>,
+): void {
+  db.update(oarSessionFollowup)
+    .set({ ...patch, updatedAt: nowMs() })
+    .where(eq(oarSessionFollowup.id, id))
+    .run();
+}
+
+function listPendingFollowupsForSession(db: Db, sessionId: string): FollowupRow[] {
+  return db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
+      ),
+    )
+    .orderBy(asc(oarSessionFollowup.createdAt))
+    .all() as FollowupRow[];
+}
+
+function listQueuedFollowupsForMachine(db: Db, machineId: string): FollowupRow[] {
+  return db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.machineId, machineId),
+        inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
+      ),
+    )
+    .orderBy(asc(oarSessionFollowup.createdAt))
+    .all() as FollowupRow[];
+}
+
+function markFollowupDelivered(
+  db: Db,
+  sessionId: string,
+  clientMessageId: string,
+  targetEpoch?: number,
+): void {
+  const row = getFollowup(db, sessionId, clientMessageId);
+  if (!row || row.state === 'delivered') return;
+  if (targetEpoch !== undefined && row.targetEpoch !== null && row.targetEpoch !== targetEpoch) {
+    return;
+  }
+  updateFollowup(db, row.id, { state: 'delivered', userRecordEmitted: 1 });
+}
+
+/** The runner reached an epoch the follow-up targeted: that prompt is now delivered. */
+export function markOarFollowupsDeliveredForEpoch(db: Db, sessionId: string, epoch: number): void {
+  for (const row of listPendingFollowupsForSession(db, sessionId)) {
+    // Only a `resuming` follow-up was the start prompt of `epoch`. A `relayed`
+    // follow-up (`oar.worker.input`) is proven delivered only by a runner record
+    // (`user` echo or `input_delivery` landed/queued) via markOarFollowupDeliveredFromRecord.
+    if (row.state === 'resuming' && row.targetEpoch === epoch) {
+      updateFollowup(db, row.id, { state: 'delivered', userRecordEmitted: 1 });
+    }
+  }
+}
+
+function epochHasRecords(store: OarStreamStore, sessionId: string, runEpoch: number): boolean {
+  return store.readAll(sessionId).some((record) => record.runEpoch === runEpoch);
+}
+
+/**
+ * The owner's own message must appear once in the transcript. The server writes it at the
+ * epoch that just settled (the runner never appends there again); the resumed epoch then
+ * starts its own sequence at zero. `userRecordEmitted` makes the write idempotent.
+ */
+async function appendFollowupUserRecord(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<void> {
+  await appendServerOarRecords(deps.store, {
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    records: [
+      {
+        kind: 'user',
+        payload: {
+          text: followup.text,
+          ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
+        },
+      },
+    ],
+  });
+}
+
+async function appendFollowupWaitingRecord(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<void> {
+  await appendServerOarRecords(deps.store, {
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    records: [
+      {
+        kind: 'lifecycle',
+        payload: {
+          event: 'followup_waiting_for_runner',
+          machineId: row.machineId,
+          ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
+          reason: OFFLINE_FOLLOWUP_REASON,
+        },
+      },
+    ],
+  });
+}
+
+/**
+ * Queue durably; when the session epoch is already settled (runner will never emit more
+ * records at `row.runEpoch`), append the owner bubble + offline waiting notice immediately.
+ * When `row` is still live/stopping, defer the server-side stream write so we never collide
+ * with `oarSeq` records buffered on the runner for `row.runEpoch`.
+ */
+async function queueFollowupOffline(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<{ ok: true; queued: true }> {
+  if (followup.userRecordEmitted !== 1 && isSettledOarFollowupStatus(row.status)) {
+    await appendFollowupUserRecord(deps, row, followup);
+    await appendFollowupWaitingRecord(deps, row, followup);
+    updateFollowup(deps.db, followup.id, {
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: 1,
+    });
+  } else {
+    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+  }
+  return { ok: true, queued: true };
+}
+
+/** Reopen the task the worker runs so the Coordinator hears the follow-up's result too. */
+async function reopenTodoForFollowup(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub'>,
+  sessionId: string,
+): Promise<void> {
+  const linked = deps.db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
+  if (!linked) return;
+  if (linked.phase === 'building') return;
+  const ts = nowMs();
+  deps.db
+    .update(todo)
+    .set({ phase: 'building', phaseAt: ts, v: linked.v + 1 })
+    .where(eq(todo.id, linked.id))
+    .run();
+  const updated = deps.db.select().from(todo).where(eq(todo.id, linked.id)).get();
+  if (updated && deps.hub) {
+    try {
+      deps.hub.publishTodoDoc(updated.teamId, updated as unknown as TodoRecord);
+    } catch {
+      // Realtime fan-out is best-effort; the row is already committed.
+    }
+  }
+}
+
+function followupStartEvent(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+  input: { runEpoch: number; followup: FollowupRow },
+): MachineOarWorkerEvent {
+  const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const linkedTodo = deps.db
+    .select({ projectId: todo.projectId })
+    .from(todo)
+    .where(eq(todo.latestBuildId, row.id))
+    .get();
+  const pendingShip =
+    priorMetadata?.pendingShip != null &&
+    input.followup.clientMessageId === `ship-${priorMetadata.pendingShip.shipId}`
+      ? {
+          shipId: priorMetadata.pendingShip.shipId,
+          targetBranch: priorMetadata.pendingShip.targetBranch,
+          customInstruction: priorMetadata.pendingShip.customInstruction,
+        }
+      : undefined;
+  return buildOarWorkerEvent(deps, {
+    sessionId: row.id,
+    runtime: row.runtime,
+    runEpoch: input.runEpoch,
+    clientMessageId: input.followup.clientMessageId,
+    prompt: input.followup.text,
+    projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
+    ...(priorMetadata?.model !== undefined ? { model: priorMetadata.model } : {}),
+    ...(priorMetadata?.accountId !== undefined ? { accountId: priorMetadata.accountId } : {}),
+    ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
+  });
+}
+
+/**
+ * Resume a settled session at `runEpoch + 1` with the owner's follow-up as the prompt,
+ * on the task's own runner and recorded workspace. The owner's message is written at the
+ * settled epoch first so it is visible even if the start event never leaves.
+ */
+async function resumeSettledSessionWithFollowup(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<{ ok: true; queued?: boolean }> {
+  const runner = row.machineId;
+  if (runner === null) {
+    return queueFollowupOffline(deps, row, followup);
+  }
+  const fresh = sessionRow(deps.db, row.id);
+  if (!fresh || fresh.teamId !== deps.teamId) throw notFound(`OAR session ${row.id}`);
+  if (isLiveOarInputStatus(fresh.status)) {
+    return relayFollowupToLiveSession(deps, fresh, followup);
+  }
+  if (!isSettledOarFollowupStatus(fresh.status)) {
+    return queueFollowupOffline(deps, fresh, followup);
+  }
+  if (!deps.machineHub.isConnected(runner)) {
+    return queueFollowupOffline(deps, fresh, followup);
+  }
+
+  if (followup.userRecordEmitted !== 1) {
+    await appendFollowupUserRecord(deps, fresh, followup);
+    updateFollowup(deps.db, followup.id, { userRecordEmitted: 1 });
+  }
+  if (fresh.status === 'rate_limited') deps.releaseQuotaWait?.(fresh.id);
+  const priorMetaForShip = deps.store.readSessionMetadata(fresh.id);
+  const isShipFollowup =
+    priorMetaForShip?.pendingShip != null &&
+    followup.clientMessageId === `ship-${priorMetaForShip.pendingShip.shipId}`;
+  if (!isShipFollowup) {
+    await reopenTodoForFollowup(deps, fresh.id);
+  }
+
+  const nextEpoch = fresh.runEpoch + 1;
+  const claimed = deps.db
+    .update(session)
+    .set({
+      status: 'opening',
+      runEpoch: nextEpoch,
+      closedAt: null,
+      updatedAt: nowMs(),
+      machineId: runner,
+    })
+    .where(
+      and(
+        eq(session.id, fresh.id),
+        eq(session.runEpoch, fresh.runEpoch),
+        eq(session.status, fresh.status),
+      ),
+    )
+    .run();
+  if (claimed.changes !== 1) {
+    // Another path moved the session first; this row stays pending for the next drain.
+    return { ok: true };
+  }
+
+  const priorMetadata = deps.store.readSessionMetadata(fresh.id);
+  const event = followupStartEvent(
+    deps,
+    { ...fresh, runEpoch: nextEpoch, status: 'opening' },
+    {
+      runEpoch: nextEpoch,
+      followup,
+    },
+  );
+  if (!deps.machineHub.sendToMachine(runner, event)) {
+    deps.db
+      .update(session)
+      .set({
+        status: fresh.status,
+        runEpoch: fresh.runEpoch,
+        closedAt: fresh.closedAt,
+        updatedAt: nowMs(),
+      })
+      .where(and(eq(session.id, fresh.id), eq(session.runEpoch, nextEpoch)))
+      .run();
+    if (priorMetadata !== null) deps.store.writeSessionMetadata(fresh.id, priorMetadata);
+    updateFollowup(deps.db, followup.id, {
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: 1,
+    });
+    return { ok: true, queued: true };
+  }
+
+  updateFollowup(deps.db, followup.id, {
+    state: 'resuming',
+    targetEpoch: nextEpoch,
+    userRecordEmitted: 1,
+  });
+  return { ok: true };
+}
+
+/** Relay the owner's message into the live turn the runner already holds. */
+async function relayFollowupToLiveSession(
+  deps: OarWorkerDispatchDeps,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<{ ok: true; queued?: boolean }> {
+  const machineId = row.machineId;
+  if (machineId === null || !deps.machineHub.isConnected(machineId)) {
+    return queueFollowupOffline(deps, row, followup);
+  }
+  updateFollowup(deps.db, followup.id, {
+    state: 'relayed',
+    targetEpoch: row.runEpoch,
+    machineId,
+  });
+  const meta = deps.store.readSessionMetadata(row.id);
+  const pendingShip =
+    meta?.pendingShip != null && followup.clientMessageId === `ship-${meta.pendingShip.shipId}`
+      ? {
+          shipId: meta.pendingShip.shipId,
+          targetBranch: meta.pendingShip.targetBranch,
+          customInstruction: meta.pendingShip.customInstruction,
+        }
+      : undefined;
+  const event = machineOarWorkerInputEventSchema.parse({
+    type: 'oar.worker.input',
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    text: followup.text,
+    clientMessageId: followup.clientMessageId,
+    ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
+  });
+  if (!deps.machineHub.sendToMachine(machineId, event)) {
+    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+    return { ok: true, queued: true };
+  }
+  if (row.status !== 'active' && row.status !== 'opening') {
+    await deps.store.updateSessionStatus({ sessionId: row.id, status: 'active' }).catch(() => {});
+  }
+  return { ok: true };
+}
+
+/**
+ * FIFO drain for one session: relay to a live turn, resume a settled one, and wait for the
+ * stopping turn to settle. Offline runners keep rows queued until presence drains them.
+ */
+export async function drainOarSessionFollowups(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  options: { resendInFlight?: boolean } = {},
+): Promise<void> {
+  for (const followup of listPendingFollowupsForSession(deps.db, sessionId)) {
+    const row = sessionRow(deps.db, sessionId);
+    if (!row || row.teamId !== deps.teamId) return;
+    const machineId = row.machineId;
+    if (machineId === null || !deps.machineHub.isConnected(machineId)) {
+      await queueFollowupOffline(deps, row, followup);
+      continue;
+    }
+    if (isStoppingOarStatus(row.status)) {
+      updateFollowup(deps.db, followup.id, {
+        state: 'queued_offline',
+        targetEpoch: null,
+      });
+      continue;
+    }
+    if (isSettledOarFollowupStatus(row.status)) {
+      // Only the first pending follow-up becomes the next epoch's prompt; the rest drain
+      // once that epoch is live or settles so nothing is injected before the runner opened it.
+      await resumeSettledSessionWithFollowup(deps, row, followup);
+      return;
+    }
+    if (isLiveOarInputStatus(row.status)) {
+      if (followup.state === 'resuming' && followup.targetEpoch === row.runEpoch) {
+        if (
+          options.resendInFlight === true &&
+          row.status === 'opening' &&
+          !epochHasRecords(deps.store, row.id, row.runEpoch)
+        ) {
+          const event = followupStartEvent(deps, row, {
+            runEpoch: row.runEpoch,
+            followup,
+          });
+          deps.machineHub.sendToMachine(machineId, event);
+        }
+        continue;
+      }
+      if (
+        followup.state === 'relayed' &&
+        followup.targetEpoch === row.runEpoch &&
+        options.resendInFlight !== true
+      ) {
+        continue;
+      }
+      if (followup.state === 'queued_offline' && followup.targetEpoch === row.runEpoch) {
+        // Attempted on this live epoch and rejected: the terminal status resumes it.
+        continue;
+      }
+      if (followup.userRecordEmitted === 1) {
+        // The owner bubble was already appended while settled/offline. Relaying via
+        // `oar.worker.input` would make `forwardOarWorkerInputs` emit a second `user` bubble.
+        // If the prior turn is now holding `warm_idle`, ask the runner to dispose warm_idle
+        // immediately so this follow-up resumes cleanly at `runEpoch + 1` with zero duplicate.
+        if (row.status === 'warm_idle') {
+          deps.machineHub.sendToMachine(
+            machineId,
+            machineOarWorkerDisposeEventSchema.parse({
+              type: 'oar.worker.dispose',
+              sessionId: row.id,
+              runEpoch: row.runEpoch,
+            }),
+          );
+        }
+        return;
+      }
+      await relayFollowupToLiveSession(deps, row, followup);
+    }
+  }
+}
+
+/**
+ * A runner record proves what the server's own send could not: a `user` echo or an
+ * `input_delivery` landed/queued outcome. The ledger marks that follow-up delivered.
+ */
+export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord): void {
+  if (
+    record.payload === null ||
+    typeof record.payload !== 'object' ||
+    Array.isArray(record.payload)
+  ) {
+    return;
+  }
+  const payload = record.payload as Record<string, unknown>;
+  const clientMessageId =
+    typeof payload.clientMessageId === 'string' ? payload.clientMessageId : undefined;
+  if (clientMessageId === undefined) return;
+
+  if (record.kind === 'lifecycle' && payload.event === 'input_delivery') {
+    if (payload.outcome === 'landed' || payload.outcome === 'queued') {
+      markFollowupDelivered(db, record.sessionId, clientMessageId, record.runEpoch);
+    }
+    return;
+  }
+  if (record.kind === 'user') {
+    markFollowupDelivered(db, record.sessionId, clientMessageId, record.runEpoch);
+  }
+}
+
+/**
+ * Boundary race: a follow-up relayed into a turn that ended (or was refused) is still
+ * unconfirmed. Re-queue it and resume at the next epoch instead of dropping it.
+ */
+export async function resumeRelayedFollowupsOnTerminalStatus(
+  deps: OarWorkerDispatchDeps,
+  input: { sessionId: string; runEpoch: number; status: string },
+): Promise<void> {
+  if (!isSettledOarFollowupStatus(input.status)) return;
+  let retry = false;
+  for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
+    if (followup.targetEpoch !== input.runEpoch) continue;
+    if (followup.state === 'resuming') {
+      if (epochHasRecords(deps.store, input.sessionId, input.runEpoch)) {
+        updateFollowup(deps.db, followup.id, { state: 'delivered', userRecordEmitted: 1 });
+        continue;
+      }
+      updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+      retry = true;
+      continue;
+    }
+    if (followup.state === 'relayed' || followup.state === 'queued_offline') {
+      updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+      retry = true;
+    }
+  }
+  if (retry) await drainOarSessionFollowups(deps, input.sessionId);
+}
+
+/** Presence drain: every queued/unconfirmed follow-up for a reconnecting runner. */
+export async function drainQueuedOarFollowupsForMachine(
+  deps: OarWorkerDispatchDeps,
+  machineId: string,
+): Promise<void> {
+  const sessionIds = new Set(
+    listQueuedFollowupsForMachine(deps.db, machineId).map((r) => r.sessionId),
+  );
+  for (const sessionId of sessionIds) {
+    await drainOarSessionFollowups(deps, sessionId, { resendInFlight: true });
+  }
+}
+
+export function relayOarWorkerInputSync(
+  deps: { machineHub?: SessionHub | undefined },
+  row: { id: string; machineId: string | null; status: string; runEpoch: number },
+  text: string,
+  clientMessageId?: string,
+): void {
+  if (
+    row.machineId === null ||
+    deps.machineHub === undefined ||
+    !deps.machineHub.isConnected(row.machineId)
+  ) {
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  const event = machineOarWorkerInputEventSchema.parse({
+    type: 'oar.worker.input',
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    text,
+    ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+  });
+  if (!deps.machineHub.sendToMachine(row.machineId, event)) {
+    throw new HttpError(409, 'Runner is offline.');
+  }
+}
+
+/**
+ * Owner input from the session drawer. Live turns relay in place; settled ones resume at
+ * the next epoch; offline or stopping ones queue durably and are drained later. The
+ * `(sessionId, clientMessageId)` ledger makes retries idempotent.
+ */
 export async function relayOarWorkerInput(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
   body: OarWorkerInputRequest,
-): Promise<{ ok: true }> {
+  opts?: { origin?: 'user' | 'coordinator' },
+): Promise<{ ok: true; queued?: boolean }> {
+  const origin = opts?.origin ?? 'user';
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
   if (row.machineId === null) throw new HttpError(409, 'OAR session has no runner.');
-  // A worker blocked on a question or approval is still live: answering it relays
-  // through this same channel (see sendOarControlInput in routes-chief.ts). Only
-  // settled sessions refuse owner input.
-  if (
-    ['completed', 'failed', 'disposed', 'warm_idle', 'parked_offline', 'rate_limited'].includes(
-      row.status,
-    )
-  ) {
-    throw new HttpError(409, `OAR session is ${row.status}.`);
+
+  const clientMessageId = body.clientMessageId ?? `auto-${newRecordId()}`;
+  const existing = getFollowup(deps.db, sessionId, clientMessageId);
+  if (existing) {
+    const runnerOnline = deps.machineHub.isConnected(row.machineId);
+    if (existing.state === 'delivered') return { ok: true };
+    if (!runnerOnline) return { ok: true, queued: true };
+    if (existing.state === 'queued_offline') {
+      await drainOarSessionFollowups(deps, sessionId);
+      return { ok: true };
+    }
+    // Relay/resume already in flight for the current epoch: never prompt twice.
+    if (existing.targetEpoch === row.runEpoch) {
+      if (existing.state === 'relayed' && isLiveOarInputStatus(row.status)) return { ok: true };
+      if (existing.state === 'resuming') return { ok: true };
+    }
+    updateFollowup(deps.db, existing.id, { state: 'queued_offline', targetEpoch: null });
+    await drainOarSessionFollowups(deps, sessionId);
+    return { ok: true };
   }
-  const event = machineOarWorkerInputEventSchema.parse({
-    type: 'oar.worker.input',
+  if (origin === 'user') {
+    try {
+      grantWorkerAttachments(deps, sessionId, {
+        texts: [body.text],
+        attachmentIds: body.attachmentIds ?? [],
+        verify: true,
+      });
+      const existingMeta = deps.store.readSessionMetadata(sessionId);
+      const ownerInputs = [
+        ...(existingMeta?.ownerInputs ?? []),
+        { text: body.text, at: nowMs() },
+      ].slice(-100);
+      deps.store.writeSessionMetadata(sessionId, { ...(existingMeta ?? {}), ownerInputs });
+    } catch {
+      // best-effort metadata enrichment
+    }
+  }
+
+  if (!deps.machineHub.isConnected(row.machineId)) {
+    let effectiveRow = row;
+    if (row.status === 'warm_idle') {
+      effectiveRow = await deps.store.updateSessionStatus({
+        sessionId: row.id,
+        status: 'disposed',
+      });
+    }
+    const followup = insertFollowup(deps.db, {
+      sessionId,
+      teamId: effectiveRow.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    return queueFollowupOffline(deps, effectiveRow, followup);
+  }
+
+  if (isStoppingOarStatus(row.status)) {
+    insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    return { ok: true, queued: true };
+  }
+
+  if (isSettledOarFollowupStatus(row.status)) {
+    const followup = insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    return resumeSettledSessionWithFollowup(deps, row, followup);
+  }
+
+  if (!isLiveOarInputStatus(row.status)) {
+    // Unknown status: queue rather than refuse, so the message is never lost.
+    const followup = insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    return queueFollowupOffline(deps, row, followup);
+  }
+
+  const followup = insertFollowup(deps.db, {
     sessionId,
-    runEpoch: row.runEpoch,
+    teamId: row.teamId,
+    machineId: row.machineId,
+    clientMessageId,
     text: body.text,
-    ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
+    state: 'relayed',
+    targetEpoch: row.runEpoch,
+    userRecordEmitted: false,
   });
-  if (
-    !deps.machineHub.isConnected(row.machineId) ||
-    !deps.machineHub.sendToMachine(row.machineId, event)
-  ) {
-    throw new HttpError(409, 'Runner is offline.');
-  }
-  if (row.status !== 'active' && row.status !== 'opening') {
-    await deps.store.updateSessionStatus({ sessionId, status: 'active' });
-  }
-  return { ok: true };
+  return relayFollowupToLiveSession(deps, row, followup);
 }

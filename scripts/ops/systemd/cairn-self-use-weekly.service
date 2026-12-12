@@ -1,19 +1,30 @@
 [Unit]
 Description=Cairn weekly self-use acceptance run (five scenarios, one repetition, real model)
 ConditionEnvironment=!CI
-After=network-online.target
+Requires=cairn-self-use-checkout.service
+After=network-online.target cairn-self-use-checkout.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/cairn-eval/repo
+WorkingDirectory=-%h/cairn-eval/repo
 EnvironmentFile=%h/.config/cairn/self-use-acceptance.env
+Environment=HOME=%h/cairn-eval/work/home
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
 Environment=SELF_USE_WEEKLY_BUDGET_USD=6
 Environment=SELF_USE_REQUIRE_SANDBOX=1
-ExecStartPre=/usr/bin/git -C %h/cairn-eval/repo fetch --quiet origin main
-ExecStartPre=/usr/bin/git -C %h/cairn-eval/repo checkout --quiet --detach origin/main
-ExecStartPre=/usr/local/bin/pnpm --dir %h/cairn-eval/repo install --frozen-lockfile --reporter=silent
-ExecStart=/usr/local/bin/pnpm --dir %h/cairn-eval/repo/eval run eval:self-use-weekly
+Environment=NODE_USE_ENV_PROXY=1
+Environment=NO_PROXY=127.0.0.1,localhost,::1
+Environment=no_proxy=127.0.0.1,localhost,::1
+ProtectHome=tmpfs
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=5G
+MemorySwapMax=0
+BindReadOnlyPaths=%h/cairn-eval/repo %h/.cairn/tools %h/.cairn/tools:%h/cairn-eval/work/home/.cairn/tools -%h/.ssh -%h/.ssh:%h/cairn-eval/work/home/.ssh -%h/.cache/node/corepack:%h/cairn-eval/work/home/.cache/node/corepack
+BindReadOnlyPaths=%h/cairn-eval/srt %h/cairn-eval/srt-settings.json
+BindPaths=%h/cairn-eval/work %h/.local/state/cairn/self-use
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
+ExecStart=/bin/sh -c 'mkdir -p /tmp/claude %h/cairn-eval/work/tmp %h/cairn-eval/work/home && exec %h/cairn-eval/srt/node_modules/.bin/srt --settings %h/cairn-eval/srt-settings.json -c "TMPDIR=%h/cairn-eval/work/tmp NO_PROXY=127.0.0.1,localhost,::1 no_proxy=127.0.0.1,localhost,::1 exec /usr/local/bin/pnpm --dir %h/cairn-eval/repo/eval run eval:self-use-weekly"'
 TimeoutStartSec=3h
 UMask=0077
 Nice=10

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { epochMs, recordId } from './records/common.js';
 
-export const AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS = 30_000;
+export const AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS = 60_000;
 export const AUTOMATION_PRECHECK_MAX_TIMEOUT_MS = 120_000;
 export const AUTOMATION_OUTPUT_CAP_BYTES = 32 * 1024;
 export const AUTOMATION_MAX_TRANSIENT_RETRIES = 2;
@@ -20,6 +20,7 @@ export const automationRunStatusSchema = z.enum([
   'accepted',
   'skipped_precheck',
   'skipped_filter',
+  'skipped_running',
   'duplicate',
   'started',
   'no_update',

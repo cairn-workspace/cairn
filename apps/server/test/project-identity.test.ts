@@ -388,12 +388,17 @@ describe('PATCH /api/projects/{id} -- local->github conversion (#1242)', () => {
   });
 
   test('K11 converting a hosted project -> 400; K12 converting a plain project (repoKind null) -> 400', async () => {
-    const hostedRes = await req(s.app, 'POST', '/api/projects', {
-      name: 'ident-hosted',
-      kind: 'hosted',
-    });
-    expect(hostedRes.status).toBe(201);
-    const hostedId = String(((await hostedRes.json()) as ProjectReply).id);
+    const hostedId = 'proj-ident-k11';
+    s.db
+      .insert(projectTable)
+      .values({
+        id: hostedId,
+        name: 'ident-hosted',
+        teamId: s.team.id,
+        repoKind: 'hosted',
+        repoName: 'ident-hosted',
+      })
+      .run();
     const rh = await patchProject(s.app, hostedId, { repoKind: 'github', githubRepo: 'octo/conv' });
     expect(rh.status).toBe(400);
 

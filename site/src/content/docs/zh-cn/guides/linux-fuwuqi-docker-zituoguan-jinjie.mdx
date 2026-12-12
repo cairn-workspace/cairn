@@ -50,7 +50,7 @@ docker run -d --name cairn -v cairn-data:/data \
 在执行代码任务的机器上用 release 安装脚本安装 Runner（不要把 `@xiechimon/cairn` 装成全局以免 `cairn` 命令冲突），在网页 **设置 → API 密钥** 生成密钥后执行：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --api-key <cairn_...> --team <teamId> --server https://<你的服务端地址>
 ```
 

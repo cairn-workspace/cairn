@@ -201,7 +201,7 @@ const enrolled = await enrollVerifyMachine(SERVER, {
     hostname: 'segments-probe-host',
     models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }],
   },
-  capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: 1 },
+  capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: 3 },
 });
 const machineToken = enrolled.token;
 

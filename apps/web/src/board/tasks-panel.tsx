@@ -188,8 +188,8 @@ function SelectionBar({
   const [confirming, setConfirming] = useState(false);
   const [resolving, setResolving] = useState(false);
   const resolve = async () => {
-    setConfirming(false);
     if (!live) {
+      setConfirming(false);
       blockDemoWrite();
       return;
     }
@@ -218,6 +218,7 @@ function SelectionBar({
       onClear();
     } finally {
       setResolving(false);
+      setConfirming(false);
     }
   };
   const running = todos.some((todo) =>
@@ -266,7 +267,10 @@ function SelectionBar({
       </IconTooltip>
       <StopAndDoneConfirm
         open={confirming}
-        onClose={() => setConfirming(false)}
+        busy={resolving}
+        onClose={() => {
+          if (!resolving) setConfirming(false);
+        }}
         onConfirm={() => void resolve()}
       />
     </div>

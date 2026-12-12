@@ -476,6 +476,30 @@ async function smokeTestSlot(cliPath: string): Promise<void> {
   }
 }
 
+/**
+ * What a runner reports while no update is in flight: whether this install can update
+ * itself, and the rollback notice the bootstrap left on disk after a failed swap.
+ */
+export function idleRunnerAutoUpdateReport(
+  cairnHome: string,
+  install: RunnerInstallClassification,
+): RunnerAutoUpdateReport {
+  if (!install.supported) {
+    return { supported: false, state: 'unsupported', reason: install.reason };
+  }
+  const { notice } = readSelfUpdateState(cairnHome);
+  if (notice !== null) {
+    return {
+      supported: true,
+      state: 'rolled-back',
+      reason: 'blocked',
+      failedVersion: notice.failedVersion,
+      restoredVersion: notice.restoredVersion,
+    };
+  }
+  return { supported: true, state: 'idle' };
+}
+
 export interface RunnerSelfUpdater {
   report(): RunnerAutoUpdateReport;
   notifyUpdateAvailable(targetVersion: string): Promise<void>;
@@ -696,18 +720,8 @@ export function createRunnerSelfUpdater(opts: {
 
   return {
     report(): RunnerAutoUpdateReport {
-      if (!install.supported) {
-        return { supported: false, state: 'unsupported', reason: install.reason };
-      }
-      const disk = readSelfUpdateState(opts.cairnHome);
-      if (state === 'idle' && disk.notice !== null) {
-        return {
-          supported: true,
-          state: 'rolled-back',
-          reason: 'blocked',
-          failedVersion: disk.notice.failedVersion,
-          restoredVersion: disk.notice.restoredVersion,
-        };
+      if (!install.supported || state === 'idle') {
+        return idleRunnerAutoUpdateReport(opts.cairnHome, install);
       }
       return {
         supported: true,

@@ -118,4 +118,60 @@ describe('P2-6 scheduler 12h misfire coalescing & re-enable reset', () => {
     expect(updated?.pausedReason).toBeNull();
     expect(updated?.nextRunAt).toBe(Date.UTC(2026, 11, 9, 11, 0, 0));
   });
+
+  test('PATCH enabled=false then true on a past one-shot schedule sets nextRunAt=null and does not fire on tick', async () => {
+    const h = boot();
+    const projectId = await postProject(h.app, 'once-reenable-proj', {
+      localPath: '/tmp/cairn-once-reenable-test',
+    });
+    const todoRes = await req(h.app, 'POST', `/api/projects/${projectId}/todos`, {
+      title: 'Past once-schedule todo',
+      spec: 'check',
+    });
+    const todoDoc = (await todoRes.json()) as { id: string };
+    seedSessionRoute(h);
+
+    const now = Date.now();
+    const schedRes = await req(h.app, 'POST', '/api/schedules', {
+      todoId: todoDoc.id,
+      kind: 'once',
+      at: now + 60 * 60_000,
+      tz: 'UTC',
+      prompt: 'one-shot reminder',
+    });
+    expect(schedRes.status).toBe(201);
+    const schedDoc = (await schedRes.json()) as { id: string };
+
+    // Move the one-shot timestamp to 1 hour in the past.
+    const pastAt = now - 60 * 60_000;
+    h.db
+      .update(scheduleTable)
+      .set({ at: pastAt, nextRunAt: pastAt })
+      .where(eq(scheduleTable.id, schedDoc.id))
+      .run();
+
+    const disableRes = await req(h.app, 'PATCH', `/api/schedules/${schedDoc.id}`, {
+      enabled: false,
+    });
+    expect(disableRes.status).toBe(200);
+
+    const enableRes = await req(h.app, 'PATCH', `/api/schedules/${schedDoc.id}`, {
+      enabled: true,
+    });
+    expect(enableRes.status).toBe(200);
+    const enabledBody = (await enableRes.json()) as { enabled: boolean; nextRunAt: number | null };
+    expect(enabledBody.enabled).toBe(true);
+    expect(enabledBody.nextRunAt).toBeNull();
+
+    const scheduler = createScheduler(
+      { ...h.svc, oarWorkers: () => oarWorkerDispatchOf(h.ctx) },
+      { tickMs: 60_000 },
+    );
+    await scheduler.tick(Date.now());
+
+    const row = h.db.select().from(scheduleTable).where(eq(scheduleTable.id, schedDoc.id)).get();
+    expect(row?.nextRunAt).toBeNull();
+    expect(row?.lastRunAt).toBeNull();
+    expect(row?.lastRunStatus).toBeNull();
+  });
 });

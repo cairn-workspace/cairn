@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,38 +44,44 @@ function parseCli(argv) {
   return { ...opts, sinceMs: since, untilMs: until };
 }
 
-const workDir = mkdtempSync(join(tmpdir(), 'self-use-scorecard-'));
-let fileCounter = 0;
-
-function apiGet(target, path) {
-  const out = join(workDir, `r${fileCounter++}.json`);
-  const fd = openSync(out, 'w');
-  return new Promise((resolveCall, reject) => {
-    const child = spawn(
-      process.execPath,
-      [join(REPO_ROOT, 'scripts/ops/agent-passage.mjs'), 'api', '--target', target, 'GET', path],
-      { cwd: REPO_ROOT, stdio: ['ignore', fd, 'pipe'] },
-    );
-    let stderr = '';
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk;
+/**
+ * Production reads go through `agent-passage.mjs api`, the only reader of the owner token.
+ * `get` resolves the response body and rejects on any non-200 status.
+ */
+function createApi(target) {
+  const workDir = mkdtempSync(join(tmpdir(), 'self-use-scorecard-'));
+  let fileCounter = 0;
+  const get = (path) => {
+    const out = join(workDir, `r${fileCounter++}.json`);
+    const fd = openSync(out, 'w');
+    return new Promise((resolveCall, reject) => {
+      const child = spawn(
+        process.execPath,
+        [join(REPO_ROOT, 'scripts/ops/agent-passage.mjs'), 'api', '--target', target, 'GET', path],
+        { cwd: REPO_ROOT, stdio: ['ignore', fd, 'pipe'] },
+      );
+      let stderr = '';
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk;
+      });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        closeSync(fd);
+        try {
+          const report = JSON.parse(readFileSync(out, 'utf8'));
+          rmSync(out, { force: true });
+          if (code !== 0 || report.status !== 200) {
+            reject(new Error(`GET ${path} failed (exit ${code}, status ${report.status ?? '?'})`));
+          } else resolveCall(report.data);
+        } catch {
+          reject(
+            new Error(`GET ${path} failed (exit ${code}): ${redactString(stderr).slice(0, 200)}`),
+          );
+        }
+      });
     });
-    child.on('error', reject);
-    child.on('close', (code) => {
-      closeSync(fd);
-      try {
-        const report = JSON.parse(readFileSync(out, 'utf8'));
-        rmSync(out, { force: true });
-        if (code !== 0 || report.status !== 200) {
-          reject(new Error(`GET ${path} failed (exit ${code}, status ${report.status ?? '?'})`));
-        } else resolveCall(report.data);
-      } catch {
-        reject(
-          new Error(`GET ${path} failed (exit ${code}): ${redactString(stderr).slice(0, 200)}`),
-        );
-      }
-    });
-  });
+  };
+  return { get, close: () => rmSync(workDir, { recursive: true, force: true }) };
 }
 
 async function mapPool(items, fn) {
@@ -109,12 +115,12 @@ function countBy(items, keyOf) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]);
 }
 
-async function listRunsInWindow(opts) {
+async function listRunsInWindow(opts, api) {
   const rows = [];
   let before = null;
   for (;;) {
     const query = `limit=50${before === null ? '' : `&before=${encodeURIComponent(before)}`}`;
-    const page = await apiGet(opts.target, `/api/teams/${opts.team}/runs?${query}`);
+    const page = await api.get(`/api/teams/${opts.team}/runs?${query}`);
     for (const row of page.runs)
       if (row.at >= opts.sinceMs && row.at < opts.untilMs) rows.push(row);
     const last = page.runs.at(-1);
@@ -152,16 +158,51 @@ function longestStreaks(taskRuns) {
   return result.filter((entry) => entry.streak > 0).sort((a, b) => b.streak - a.streak);
 }
 
-async function collect(opts) {
-  const rows = await listRunsInWindow(opts);
+const SESSION_PAGE = 1000;
+/** Worker statuses that mean the task has not started or cannot run yet. */
+const WAITING_WORKER = new Set(['opening', 'rate_limited', 'parked_offline']);
+
+/**
+ * Worker sessions by id. A task run whose id has no worker session is a pre-OAR build row. The
+ * list is newest-updated first, so a full page that still reaches into the window would drop runs.
+ */
+async function workerSessionsById(opts, api) {
+  const { sessions } = await api.get(`/api/oar/sessions?kind=worker&limit=${SESSION_PAGE}`);
+  const oldest = sessions.at(-1);
+  if (
+    sessions.length === SESSION_PAGE &&
+    oldest !== undefined &&
+    oldest.updatedAt >= opts.sinceMs
+  ) {
+    throw new Error(
+      `more than ${SESSION_PAGE} worker sessions changed since ${new Date(opts.sinceMs).toISOString()}; pass a later --since`,
+    );
+  }
+  return new Map(sessions.map((session) => [session.id, session]));
+}
+
+/** When the runner wrote the worker's first stream record, i.e. when the worker started. */
+async function firstRecordAt(api, sessionId) {
+  const { records } = await api.get(
+    `/api/oar/sessions/${sessionId}/records?viewKind=worker&afterSeq=0&limit=1`,
+  );
+  return records[0]?.at ?? null;
+}
+
+export async function collect(opts, api) {
+  const [rows, sessions] = await Promise.all([
+    listRunsInWindow(opts, api),
+    workerSessionsById(opts, api),
+  ]);
   const taskRows = rows.filter((row) => row.kind === 'task');
   const coordRows = rows.filter((row) => row.kind === 'coordinator');
-  const fetchTrace = (row) => apiGet(opts.target, `/api/teams/${opts.team}/runs/${row.id}`);
+  const fetchTrace = (row) => api.get(`/api/teams/${opts.team}/runs/${row.id}`);
 
   const taskRuns = await mapPool(taskRows, async (row) => {
-    const [trace, steps] = await Promise.all([
+    const session = sessions.get(row.id);
+    const [trace, startedAt] = await Promise.all([
       fetchTrace(row),
-      apiGet(opts.target, `/api/builds/${row.id}/steps`),
+      session === undefined ? null : firstRecordAt(api, session.id),
     ]);
     return {
       id: row.id,
@@ -171,7 +212,15 @@ async function collect(opts) {
       title: trace.title,
       failureText: trace.failure?.text ?? null,
       models: trace.models,
-      steps,
+      worker:
+        session === undefined
+          ? null
+          : {
+              status: session.status,
+              machineId: session.machineId,
+              createdAt: session.createdAt,
+              startedAt,
+            },
     };
   });
   const coordRuns = await mapPool(coordRows, async (row) => {
@@ -182,17 +231,16 @@ async function collect(opts) {
   return { taskRuns, coordRuns };
 }
 
-async function waitingWithoutReason(opts) {
-  const { entries } = await apiGet(
-    opts.target,
-    `/api/tasks?teamId=${encodeURIComponent(opts.team)}`,
-  );
+/** Open tasks whose worker has not started or cannot run, and which of them show no reason. */
+export async function waitingWithoutReason(opts, api) {
+  const { entries } = await api.get(`/api/tasks?teamId=${encodeURIComponent(opts.team)}`);
   const checked = await mapPool(
-    entries.filter((entry) => entry.latestBuildId && entry.archivedAt == null),
+    entries.filter(
+      (entry) => entry.kind === 'todo' && entry.oarSessionId != null && entry.archivedAt == null,
+    ),
     async (entry) => {
-      const steps = await apiGet(opts.target, `/api/builds/${entry.latestBuildId}/steps`);
-      const waiting = steps.some((s) => s.status === 'pending' || s.status === 'waiting_quota');
-      if (!waiting) return null;
+      const { session } = await api.get(`/api/oar/sessions/${entry.oarSessionId}`);
+      if (!WAITING_WORKER.has(session.status)) return null;
       const hasReason =
         entry.waitingOn != null ||
         entry.quotaWait != null ||
@@ -208,15 +256,15 @@ async function waitingWithoutReason(opts) {
   };
 }
 
-function summarize(opts, { taskRuns, coordRuns }, waiting) {
+export function summarize(opts, { taskRuns, coordRuns }, waiting) {
   const done = taskRuns.filter((run) => run.status === 'done').length;
   const failed = taskRuns.filter((run) => run.status === 'failed').length;
   const stopped = taskRuns.filter((run) => run.status === 'stopped').length;
   const decided = taskRuns.length - stopped;
   const waits = taskRuns
-    .flatMap((run) => run.steps)
-    .filter((step) => step.createdAt >= opts.sinceMs && step.createdAt < opts.untilMs)
-    .map((step) => ((step.startedAt ?? null) === null ? null : step.startedAt - step.createdAt))
+    .flatMap((run) => (run.worker === null ? [] : [run.worker]))
+    .filter((worker) => worker.createdAt >= opts.sinceMs && worker.createdAt < opts.untilMs)
+    .map((worker) => (worker.startedAt === null ? null : worker.startedAt - worker.createdAt))
     .filter((ms) => ms !== null && ms >= 0)
     .sort((a, b) => a - b);
   const coordFailed = coordRuns.filter((run) => run.status === 'failed');
@@ -245,8 +293,8 @@ function summarize(opts, { taskRuns, coordRuns }, waiting) {
       successRateExcludingStops: decided === 0 ? null : done / decided,
     },
     retryStreaksOverThree: longestStreaks(taskRuns).filter((entry) => entry.streak > 3),
-    stepWaitToStartMs: {
-      steps: waits.length,
+    workerWaitToStartMs: {
+      workers: waits.length,
       p50: percentile(waits, 50),
       p90: percentile(waits, 90),
     },
@@ -268,7 +316,7 @@ function summarize(opts, { taskRuns, coordRuns }, waiting) {
 const pct = (value) => (value === null ? 'n/a' : `${(value * 100).toFixed(1)}%`);
 const minutes = (ms) => (ms === null ? 'n/a' : `${(ms / 60_000).toFixed(1)}m`);
 
-function printHuman(s) {
+export function printHuman(s) {
   const t = s.taskRuns;
   console.log(`window ${s.window.since} .. ${s.window.until} (target ${s.target})`);
   console.log(
@@ -282,10 +330,10 @@ function printHuman(s) {
     }`,
   );
   console.log(
-    `3 step wait-to-start (${s.stepWaitToStartMs.steps} steps): p50 ${minutes(s.stepWaitToStartMs.p50)}, p90 ${minutes(s.stepWaitToStartMs.p90)}`,
+    `3 worker wait-to-start (${s.workerWaitToStartMs.workers} workers): p50 ${minutes(s.workerWaitToStartMs.p50)}, p90 ${minutes(s.workerWaitToStartMs.p90)}`,
   );
   console.log(
-    `4 waiting now: ${s.waitingNow.waitingTasks} tasks with a pending step, ${s.waitingNow.withoutReason.length} with no visible reason${
+    `4 waiting now: ${s.waitingNow.waitingTasks} tasks whose worker has not started or cannot run, ${s.waitingNow.withoutReason.length} with no visible reason${
       s.waitingNow.withoutReason.length === 0 ? '' : ` (${s.waitingNow.withoutReason.join(', ')})`
     }`,
   );
@@ -302,9 +350,10 @@ function printHuman(s) {
 
 async function main() {
   const opts = parseCli(process.argv.slice(2));
+  const api = createApi(opts.target);
   try {
-    const data = await collect(opts);
-    const waiting = await waitingWithoutReason(opts);
+    const data = await collect(opts, api);
+    const waiting = await waitingWithoutReason(opts, api);
     const summary = {
       ...summarize(opts, data, waiting),
       acceptanceEvals: evalSection(readEvalHistory(opts.evals)),
@@ -312,11 +361,13 @@ async function main() {
     if (opts.json) console.log(JSON.stringify(summary, null, 2));
     else printHuman(summary);
   } finally {
-    rmSync(workDir, { recursive: true, force: true });
+    api.close();
   }
 }
 
-main().catch((err) => {
-  console.error(redactString(err?.message ?? String(err)));
-  process.exit(1);
-});
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  main().catch((err) => {
+    console.error(redactString(err?.message ?? String(err)));
+    process.exit(1);
+  });
+}

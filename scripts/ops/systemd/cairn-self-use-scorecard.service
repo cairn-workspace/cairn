@@ -4,10 +4,9 @@ ConditionEnvironment=!CI
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/cairn-eval/repo
+WorkingDirectory=-%h/cairn-eval/repo
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-ExecStartPre=-/usr/bin/git -C %h/cairn-eval/repo fetch --quiet origin main
-ExecStartPre=-/usr/bin/git -C %h/cairn-eval/repo checkout --quiet --detach origin/main
+ExecStartPre=%h/cairn-eval/eval-checkout.sh
 ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/self-use-scorecard.mjs
 TimeoutStartSec=10min
 UMask=0077

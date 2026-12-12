@@ -3,25 +3,32 @@ import { useI18n } from '../i18n/provider.js';
 
 export function StopAndDoneConfirm({
   open,
+  busy = false,
   onClose,
   onConfirm,
 }: {
   open: boolean;
+  busy?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const { t } = useI18n();
+  const handleClose = () => {
+    if (!busy) onClose();
+  };
   return (
     <AlertDialogShell
       title={t('停止并标记完成？')}
       ariaLabel={t('停止并标记完成')}
       open={open}
-      onClose={onClose}
+      busy={busy}
+      onClose={handleClose}
       footer={
         <AlertDialogActions
           cancelLabel={t('取消')}
-          confirmLabel={t('停止并完成')}
-          onCancel={onClose}
+          confirmLabel={busy ? t('停止中…') : t('停止并完成')}
+          busy={busy}
+          onCancel={handleClose}
           onConfirm={onConfirm}
         />
       }

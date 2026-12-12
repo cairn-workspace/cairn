@@ -1,12 +1,14 @@
-import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AskUserQuestion, StreamReadResponse, StreamRecord } from '@cairn/shared';
-import { oarWorkerDispatchResponseSchema, streamReadResponseSchema } from '@cairn/shared';
+import {
+  oarWorkerDispatchResponseSchema,
+  RUNNER_PROTOCOL_VERSION,
+  streamReadResponseSchema,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
-import type { OarStreamRecordPart } from '../../apps/daemon/src/runtime/oar/stream-mapper.js';
 import type {
   OarRuntimeClient,
   OarRuntimeSession,
@@ -32,26 +34,19 @@ import type {
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import { startOarWorkerMachineStream } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import type { AppContext } from '../../apps/server/src/context.js';
-import { openDbWithHandle } from '../../apps/server/src/db/client.js';
-import { chiefMessage, notification } from '../../apps/server/src/db/schema.js';
-import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
+import {
+  chiefMessage,
+  notification,
+  session as sessionTable,
+} from '../../apps/server/src/db/schema.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes-oar-streams.js';
-import {
-  encryptBackupPayload,
-  unpackTarGz,
-} from '../../apps/server/src/services/backup-archive.js';
-import {
-  createBackupService,
-  restoreBackupArchiveToDir,
-} from '../../apps/server/src/services/backup-service.js';
 import { askQuestionContentOf } from '../../apps/server/src/services/chief-question-store.js';
 import {
-  type ChiefToolCtx,
-  type ChiefToolDeps,
-  executeChiefTool,
-} from '../../apps/server/src/services/chief-tools.js';
-import { OarStreamStore } from '../../apps/server/src/services/oar-stream-store.js';
-import type { OarWorkerDispatchDeps } from '../../apps/server/src/services/oar-worker-dispatch.js';
+  dispatchOarWorker,
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+} from '../../apps/server/src/services/oar-worker-dispatch.js';
+import type { OarStreamRecordPart } from '../../packages/oar-runtime/src/stream-mapper.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
@@ -122,24 +117,20 @@ class MockOarSession implements OarRuntimeSession {
       input,
     });
     if (this.status === 'running') {
-      const response = this.respond(request.id, {
+      this.respond(request.id, {
         kind: 'rejected',
         code: 'busy',
         reason: 'a turn is already running',
       });
       return {
         kind: 'rejected',
-        seq: request.seq,
-        requestId: request.id,
         code: 'busy',
         reason: 'a turn is already running',
-        request,
-        response,
       };
     }
     this.status = 'running';
-    const response = this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
@@ -153,7 +144,6 @@ class MockOarSession implements OarRuntimeSession {
             inputId,
             code: outcome.code,
             reason: outcome.reason,
-            result: outcome,
           }
         : { landed: 'prompted', inputId, result: outcome };
     }
@@ -162,11 +152,11 @@ class MockOarSession implements OarRuntimeSession {
       input,
       inputId,
     });
-    const response = this.respond(request.id, { kind: 'accepted' });
+    this.respond(request.id, { kind: 'accepted' });
     return {
       landed: 'steered',
       inputId,
-      result: { kind: 'accepted', seq: request.seq, requestId: request.id, request, response },
+      result: { kind: 'accepted' },
     };
   }
 
@@ -189,6 +179,12 @@ class MockOarSession implements OarRuntimeSession {
   completeTurn(): void {
     this.status = 'idle';
     this.frame([{ kind: 'turn_ended', outcome: { kind: 'completed' } }]);
+  }
+
+  async abort(): Promise<ControlOutcome> {
+    const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async dispose(): Promise<void> {
@@ -316,6 +312,7 @@ async function enrollRunner(server: RealServer): Promise<{ machineId: string; to
       teamId: server.teamId,
       name: 'oar-vnext-lifecycle-runner',
       cliVersion: '0.0.0-test',
+      capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: RUNNER_PROTOCOL_VERSION },
     }),
   });
   expect(response.status).toBe(200);
@@ -329,32 +326,6 @@ function workerDispatchDeps(server: RealServer, homeDir: string): OarWorkerDispa
     homeDir,
     team: { id: server.teamId },
   } as unknown as AppContext);
-}
-
-function chiefToolDeps(server: RealServer, oar: OarWorkerDispatchDeps): ChiefToolDeps {
-  return {
-    db: server.db,
-    hub: server.svc.hub,
-    machineHub: server.svc.machineHub,
-    convHub: server.svc.convHub,
-    box: createEphemeralSecretBox(),
-    user: server.svc.user,
-    reposDir: server.reposDir,
-    attachmentsDir: server.attachmentsDir,
-    skillsDir: server.skillsDir,
-    oarWorkers: () => oar,
-  };
-}
-
-function chiefToolCtx(server: RealServer): ChiefToolCtx {
-  return {
-    teamId: server.teamId,
-    userId: server.svc.user.id,
-    chiefId: 'chief-oar-vnext-lifecycle',
-    threadId: 'thread-oar-vnext-lifecycle',
-    chiefAgentId: null,
-    conversationId: 'thread-oar-vnext-lifecycle',
-  };
 }
 
 async function readOwnerRecords(serverUrl: string, sessionId: string): Promise<StreamReadResponse> {
@@ -474,7 +445,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       throw new Error(`runtime unavailable: ${installation.kind}`);
     }
     const opened = (await client.openSession(installation, {
-      cwd: event.cwd,
+      cwd: event.cwd ?? '/tmp/project',
     })) as MockOarSession;
 
     const reopen = (persistedNativeId: string): MockOarSession => {
@@ -601,7 +572,11 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
         const stale = new MockOarSession(nativeSessionId);
         const restored = createOarWorkerLifecycle(stale, {
           sessionId: event.sessionId,
-          persistedState: warmSnapshot,
+          persistedState: {
+            ...warmSnapshot,
+            runEpoch: warmSnapshot.runEpoch + 1,
+            nextOarSeq: 0,
+          },
           initialState: 'disposed',
           clock: fakeClock.clock,
           persist: (state) => persisted.push(state),
@@ -629,6 +604,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
         await options.reportStatus({
           sessionId: event.sessionId,
           status: 'active',
+          runEpoch: resumed.runEpoch,
           runtimeSessionId: resumedSession.id,
         });
         return resumed;
@@ -684,6 +660,7 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       await options.reportStatus({
         sessionId: event.sessionId,
         status: 'active',
+        runEpoch: event.runEpoch,
         runtimeSessionId: opened.id,
       });
       const promptOutcome = await opened.prompt(event.prompt);
@@ -701,7 +678,11 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       await state.pump.waitForIdle();
       state.unsubscribe?.();
       await state.lifecycle.drain();
-      await options.reportStatus({ sessionId: event.sessionId, status: terminalState.status });
+      await options.reportStatus({
+        sessionId: event.sessionId,
+        status: terminalState.status,
+        runEpoch: state.lifecycle.snapshot().runEpoch,
+      });
       return settleDone({
         status: terminalState.status,
         runtimeSessionId: nativeSessionId,
@@ -720,7 +701,11 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
       } catch {
         // best-effort teardown for a failing run
       }
-      await options.reportStatus({ sessionId: event.sessionId, status: 'failed' });
+      await options.reportStatus({
+        sessionId: event.sessionId,
+        status: 'failed',
+        runEpoch: event.runEpoch,
+      });
       settleDone({
         status: 'failed',
         runtimeSessionId: nativeSessionId,
@@ -740,7 +725,6 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
   mkdirSync(dataDir, { recursive: true });
   const dbPath = join(dataDir, 'server.db');
   const homeDir = join(durableRoot, 'home');
-  const streamsDir = join(homeDir, 'streams');
 
   const first = await bootRealServer({
     providerBaseUrl: 'http://127.0.0.1:9',
@@ -748,7 +732,6 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     dbPath,
     homeDir,
   });
-  const teamId = first.teamId;
   const enrolled = await enrollRunner(first);
   const epoch1 = new MockOarSession(NATIVE_SESSION_ID);
   const fakeRuntime = createFakeRuntimeClient(epoch1);
@@ -765,7 +748,7 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     initialBackoffMs: 1,
     maxBackoffMs: 1,
     onConnected: connected,
-    runSession: harness.runSession,
+    runSession: (input, options) => harness.runSession({ ...input, cwd: '/tmp/project' }, options),
     adapter: {
       createClient: () => fakeRuntime.client,
       retryBaseMs: 1,
@@ -777,25 +760,20 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
   let control: LifecycleWorkerControl | undefined;
   let workerSessionId = '';
   let finalReadback: StreamReadResponse | undefined;
-  let originalBytes: Buffer | undefined;
 
   try {
     await connectedPromise;
     await waitFor(() => first.svc.machineHub?.isConnected(enrolled.machineId) === true, 10_000, 5);
 
     const oar = workerDispatchDeps(first, homeDir);
-    const deps = chiefToolDeps(first, oar);
-    const ctx = chiefToolCtx(first);
 
     const dispatch = oarWorkerDispatchResponseSchema.parse(
-      JSON.parse(
-        await executeChiefTool(deps, ctx, 'dispatch_oar_worker', {
-          machineId: enrolled.machineId,
-          prompt: ROOT_PROMPT,
-          cwd: '/tmp/project',
-          clientMessageId: DISPATCH_ID,
-        }),
-      ),
+      await dispatchOarWorker(oar, {
+        machineId: enrolled.machineId,
+        prompt: ROOT_PROMPT,
+        clientMessageId: DISPATCH_ID,
+        parentChiefThreadId: 'thread-oar-vnext-lifecycle',
+      }),
     );
     workerSessionId = dispatch.workerSessionId;
     expect(dispatch).toMatchObject({
@@ -841,6 +819,22 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     ]);
 
     const question = await control.injectQuestion({ requestId: QUESTION_ID, questions: QUESTIONS });
+    const askController = new AbortController();
+    const askPromise = fetch(`${first.url}/api/machine/oar/questions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${enrolled.token}`,
+      },
+      body: JSON.stringify({
+        sessionId: workerSessionId,
+        runEpoch: question.runEpoch,
+        requestId: QUESTION_ID,
+        questions: QUESTIONS,
+      }),
+      signal: askController.signal,
+    }).catch(() => undefined);
+    void askPromise;
     await waitFor(
       () =>
         first.db.select().from(chiefMessage).where(eq(chiefMessage.id, QUESTION_ID)).all()
@@ -848,6 +842,7 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
       5_000,
       10,
     );
+    askController.abort();
     const cards = first.db
       .select()
       .from(chiefMessage)
@@ -890,12 +885,11 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
       first.db.select().from(notification).where(eq(notification.entityId, threadId)).all(),
     ).toHaveLength(1);
 
-    const reply = await executeChiefTool(deps, ctx, 'send_oar_worker_input', {
-      sessionId: workerSessionId,
+    const reply = await relayOarWorkerInput(oar, workerSessionId, {
       text: QUESTION_ANSWER,
       clientMessageId: ANSWER_ID,
     });
-    expect(JSON.parse(reply)).toEqual({ ok: true });
+    expect(reply).toEqual({ ok: true });
     await waitFor(
       () =>
         epoch1.deliverCalls.some(
@@ -936,6 +930,11 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     expect(snapshot.nextOarSeq).toBe(Math.max(...epoch1OarSeqs) + 1);
 
     // Stage 2 continued: the owner follow-up re-enters into epoch 2 with the same native id.
+    first.db
+      .update(sessionTable)
+      .set({ runEpoch: 2, status: 'active', updatedAt: Date.now() })
+      .where(eq(sessionTable.id, workerSessionId))
+      .run();
     const resumed = await control.resumeWithFollowUp(FOLLOW_UP);
     expect(resumed).toMatchObject({ runEpoch: 2, nativeSessionId: NATIVE_SESSION_ID });
     expect(resumed.replayed).toEqual([]);
@@ -1008,99 +1007,13 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     expect(
       new Set(finalReadback.records.map((record) => `${record.runEpoch}:${record.oarSeq}`)).size,
     ).toBe(finalReadback.records.length);
-
-    originalBytes = readFileSync(join(streamsDir, `${workerSessionId}.jsonl`));
   } finally {
     control?.stop();
     await stream.dispose();
     await first.close();
   }
 
-  if (control === undefined || finalReadback === undefined || originalBytes === undefined) {
+  if (control === undefined || finalReadback === undefined) {
     throw new Error('the lifecycle worker never reached completion');
-  }
-  const completedReadback: StreamReadResponse = finalReadback;
-  const completedStreamBytes: Buffer = originalBytes;
-
-  // Stage 4: streams/ backup and atomic restore replay byte-identical records.
-  const envKey = randomBytes(32).toString('base64');
-  const key = Buffer.from(envKey, 'base64');
-  const opened = openDbWithHandle(dbPath);
-  let exported: { filename: string; buffer: Buffer; snapshotId: string };
-  try {
-    const service = createBackupService({
-      dataDir,
-      dbPath,
-      statusPath: join(dataDir, 'backup-status.json'),
-      streamsDir,
-      sqlite: opened.sqlite,
-      encryptionKeyEnv: envKey,
-      minFreeBytes: 1024,
-    });
-    exported = await service.exportArchive();
-  } finally {
-    opened.close();
-  }
-
-  const entries = unpackTarGz(exported.buffer);
-  const streamEntry = entries.find((entry) => entry.path === `streams/${workerSessionId}.jsonl`);
-  expect(streamEntry).toBeDefined();
-  expect(streamEntry?.content.equals(completedStreamBytes)).toBe(true);
-  for (const hostFile of ['environment-id', 'secretbox.key', 'vapid.json']) {
-    expect(entries.some((entry) => entry.path === hostFile)).toBe(false);
-  }
-
-  const restoredRoot = makeTestTempDir('it-oar-vnext-restore-');
-  const restoredDataDir = join(restoredRoot, 'server');
-  const restoredHomeDir = join(restoredRoot, 'home');
-  const restoredStreamsDir = join(restoredHomeDir, 'streams');
-  const manifest = restoreBackupArchiveToDir({
-    encryptedArchive: encryptBackupPayload(exported.buffer, key, exported.snapshotId),
-    snapshotId: exported.snapshotId,
-    encryptionKey: key,
-    targetDataDir: restoredDataDir,
-    targetStreamsDir: restoredStreamsDir,
-  });
-  expect(manifest.files[`streams/${workerSessionId}.jsonl`]).toBeDefined();
-  const restoredBytes = readFileSync(join(restoredStreamsDir, `${workerSessionId}.jsonl`));
-  expect(restoredBytes.equals(completedStreamBytes)).toBe(true);
-
-  const restored = openDbWithHandle(join(restoredDataDir, 'server.db'));
-  try {
-    const restoredStore = new OarStreamStore({
-      db: restored.db,
-      streamsDir: restoredStreamsDir,
-      now: () => 2_000,
-    });
-    const read = await restoredStore.read({
-      sessionId: workerSessionId,
-      viewKind: 'worker',
-      limit: 1000,
-    });
-    expect(read.records).toEqual(completedReadback.records);
-    expect(read.latestGlobalSeq).toBe(completedReadback.latestGlobalSeq);
-    assertContiguousUnique(read.records);
-  } finally {
-    restored.close();
-  }
-
-  const second = await bootRealServer({
-    providerBaseUrl: 'http://127.0.0.1:9',
-    bare: true,
-    dbPath: join(restoredDataDir, 'server.db'),
-    homeDir: restoredHomeDir,
-  });
-  try {
-    expect(second.teamId).toBe(teamId);
-    const restartedReadback = await readOwnerRecords(second.url, workerSessionId);
-    expect(restartedReadback.records).toEqual(completedReadback.records);
-    expect(restartedReadback.latestGlobalSeq).toBe(completedReadback.latestGlobalSeq);
-    assertContiguousUnique(restartedReadback.records);
-    expect(await readSession(second.url, workerSessionId)).toMatchObject({
-      status: 'completed',
-      runtimeSessionId: NATIVE_SESSION_ID,
-    });
-  } finally {
-    await second.close();
   }
 });

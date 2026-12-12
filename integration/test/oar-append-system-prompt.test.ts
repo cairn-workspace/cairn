@@ -1,8 +1,10 @@
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
-import type {
-  OarRuntimeClient,
-  OarRuntimeSession,
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarWorkerSession,
 } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamClient,
@@ -54,12 +56,12 @@ class MockOarSession implements OarRuntimeSession {
       kind: 'prompt',
       input,
     });
-    const response = this.respond(request.id, { kind: 'accepted' });
+    this.respond(request.id, { kind: 'accepted' });
     this.frame([
       { kind: 'text_delta', text: 'done', messageId: 'message-1' },
       { kind: 'turn_ended', outcome: { kind: 'completed' } },
     ]);
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    return { kind: 'accepted' };
   }
 
   async deliver(input: string): Promise<Awaited<ReturnType<OarRuntimeSession['deliver']>>> {
@@ -70,9 +72,14 @@ class MockOarSession implements OarRuntimeSession {
           inputId: 'deliver-1',
           code: outcome.code,
           reason: outcome.reason,
-          result: outcome,
         }
       : { landed: 'prompted', inputId: 'deliver-1', result: outcome };
+  }
+
+  async abort(): Promise<ControlOutcome> {
+    const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async dispose(): Promise<void> {
@@ -168,6 +175,7 @@ async function enrollRunner(server: RealServer): Promise<{ machineId: string; to
       teamId: server.teamId,
       name: 'oar-append-system-prompt-runner',
       cliVersion: '0.0.0-test',
+      capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: RUNNER_PROTOCOL_VERSION },
     }),
   });
   expect(response.status).toBe(200);
@@ -213,6 +221,7 @@ test('server dispatch keeps appendSystemPrompt across machine SSE and the daemon
     initialBackoffMs: 1,
     maxBackoffMs: 1,
     onConnected: connected,
+    runSession: (input, options) => runOarWorkerSession({ ...input, cwd: '/tmp/project' }, options),
     adapter: {
       createClient: () => fakeRuntime.client,
       retryBaseMs: 1,
@@ -228,7 +237,6 @@ test('server dispatch keeps appendSystemPrompt across machine SSE and the daemon
     const dispatchResponse = await postJson(server.url, '/api/oar/worker-sessions', {
       machineId: enrolled.machineId,
       prompt: ROOT_PROMPT,
-      cwd: '/tmp/project',
       clientMessageId: 'owner-dispatch-append-1',
       projectId,
     });

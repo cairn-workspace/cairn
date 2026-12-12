@@ -1,14 +1,15 @@
 import { connect, type Socket } from 'node:net';
 import process from 'node:process';
 import type { Readable, Writable } from 'node:stream';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
+import type { JSONRPCMessage } from '@modelcontextprotocol/server';
 import {
-  ErrorCode,
   isJSONRPCRequest,
   isJSONRPCResponse,
-  type JSONRPCMessage,
-} from '@modelcontextprotocol/sdk/types.js';
+  ProtocolErrorCode,
+  ReadBuffer,
+  serializeMessage,
+} from '@modelcontextprotocol/server';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 5_000;
 /** Field `agy` injects into tool arguments; not part of any declared host tool schema. */
@@ -223,7 +224,11 @@ export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise
     void channel
       .request(outbound)
       .then((response) => {
-        if (message.method === 'tools/list' && isJSONRPCResponse(response)) {
+        if (
+          message.method === 'tools/list' &&
+          isJSONRPCResponse(response) &&
+          'result' in response
+        ) {
           rememberToolSchemas(response.result, schemas);
         }
         return transport.send(response);
@@ -233,7 +238,7 @@ export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise
           jsonrpc: '2.0',
           id: message.id,
           error: {
-            code: ErrorCode.InternalError,
+            code: ProtocolErrorCode.InternalError,
             message: `runner host-tools channel failed: ${messageOf(error)}`,
           },
         }),
@@ -247,7 +252,7 @@ export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise
         jsonrpc: '2.0',
         id: null as unknown as string,
         error: {
-          code: ErrorCode.ParseError,
+          code: ProtocolErrorCode.ParseError,
           message: messageOf(error),
         },
       })

@@ -9,75 +9,64 @@
   "workspaces": {
     ".": {
       "entry": [],
-      "project": []
+      "project": [],
+      "vitest": false
     },
     "apps/web": {
       "entry": [
-        "src/design/main.tsx",
+        "src/design/main.tsx!",
         "e2e/*.{ts,mjs}"
       ],
       "project": [
-        "src/**/*.{ts,tsx,css}"
+        "src/**/*.{ts,tsx,css}!"
       ],
       "ignore": [
         "src/components/ui/**"
-      ]
+      ],
+      "playwright": false,
+      "vitest": false
     },
     "apps/server": {
       "entry": [
-        "src/rehearse-migrations.ts",
-        "scripts/*.mjs"
+        "src/rehearse-migrations.ts!",
+        "scripts/*.{mjs,ts}!"
       ],
       "project": [
-        "src/**/*.{ts,mts}"
-      ]
+        "src/**/*.{ts,mts}!"
+      ],
+      "vitest": false
     },
     "apps/daemon": {
       "entry": [
-        "scripts/*.mjs"
+        "scripts/*.mjs!",
+        "src/cli.ts!"
       ],
       "project": [
-        "src/**/*.{ts,mts}"
-      ]
-    },
-    "apps/desktop": {
-      "entry": [
-        "src/main.ts",
-        "src/credential-login-worker.ts",
-        "src/background-updater.ts",
-        "src/preload.ts",
-        "scripts/**/*.mjs"
+        "src/**/*.{ts,mts}!"
       ],
-      "project": [
-        "src/**/*.{ts,mts}"
-      ]
+      "vitest": false
     },
     "apps/tauri": {
       "entry": [
-        "scripts/**/*.mjs",
-        "src-tauri/src/bridge.js"
+        "scripts/**/*.mjs!",
+        "src-tauri/src/bridge.js!"
       ],
       "project": [
-        "scripts/**/*.mjs"
-      ]
+        "scripts/**/*.mjs!"
+      ],
+      "vitest": false
     },
     "packages/shared": {
       "project": [
-        "src/**/*.ts"
-      ]
+        "src/**/*.ts!"
+      ],
+      "vitest": false
     },
     "packages/oar-runtime": {
       "project": [
-        "src/**/*.ts"
-      ]
-    },
-    "packages/oar-probes": {
-      "entry": [
-        "src/ui-browser.jsx"
+        "src/**/*.ts!"
       ],
-      "project": [
-        "src/**/*.{js,mjs,jsx,ts,tsx}"
-      ]
+      "vitest": false
     }
   },
   "exclude": [
@@ -90,28 +79,54 @@
     "duplicates"
   ],
   "ignoreIssues": {
+    "apps/daemon/src/agent-reach.ts": [
+      "files"
+    ],
     "apps/daemon/src/backend/agent-browser-managed.ts": [
       "exports"
     ],
-    "apps/daemon/src/backend/browsermcp.ts": [
+    "apps/daemon/src/backend/memory-hold.ts": [
       "files"
     ],
-    "apps/daemon/src/host-permissions.ts": [
-      "exports"
+    "apps/daemon/src/backend/repo-cache-backfill.ts": [
+      "files"
+    ],
+    "apps/daemon/src/local-merge.ts": [
+      "files"
+    ],
+    "apps/daemon/src/merge-decision.ts": [
+      "files"
+    ],
+    "apps/daemon/src/github-probe.ts": [
+      "files"
+    ],
+    "apps/daemon/src/github-push-probe.ts": [
+      "files"
+    ],
+    "apps/daemon/src/process-tree.ts": [
+      "files"
     ],
     "apps/daemon/src/runtime-homes.ts": [
       "exports"
     ],
-    "apps/daemon/src/runtime/acp/config.ts": [
-      "exports"
-    ],
-    "apps/daemon/src/runtime/acp/index.ts": [
-      "exports"
-    ],
-    "apps/daemon/src/runtime/oar/adapter.ts": [
+    "apps/daemon/src/runtime/acp/adapter.ts": [
       "files"
     ],
-    "apps/daemon/src/runtime/oar/lifecycle.ts": [
+    "apps/daemon/src/runtime/acp/catalog.ts": [
+      "files"
+    ],
+    "apps/daemon/src/runtime/acp/config.ts": [
+      "exports",
+      "files"
+    ],
+    "apps/daemon/src/runtime/acp/index.ts": [
+      "exports",
+      "files"
+    ],
+    "apps/daemon/src/runtime/acp/process.ts": [
+      "files"
+    ],
+    "apps/daemon/src/runtime/acp/translate.ts": [
       "files"
     ],
     "apps/daemon/src/runtime/oar/worker-adapter.ts": [
@@ -120,13 +135,13 @@
     "apps/daemon/src/state.ts": [
       "exports"
     ],
-    "apps/server/src/coordinator/credentials.ts": [
-      "exports"
-    ],
-    "apps/server/src/coordinator/idle-memory.ts": [
+    "apps/daemon/src/task-sleep-prevention.ts": [
       "files"
     ],
-    "apps/server/src/coordinator/memory-flush.ts": [
+    "apps/daemon/src/workspace-file-read.ts": [
+      "files"
+    ],
+    "apps/server/src/coordinator/credentials.ts": [
       "exports"
     ],
     "apps/server/src/db/client.ts": [
@@ -141,6 +156,9 @@
     "apps/server/src/lib/git.ts": [
       "exports"
     ],
+    "apps/server/src/lib/github-feedback.ts": [
+      "files"
+    ],
     "apps/server/src/lib/github-rest.ts": [
       "files"
     ],
@@ -151,9 +169,6 @@
       "exports"
     ],
     "apps/server/src/lib/keys.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/receive-pack-commands.ts": [
       "exports"
     ],
     "apps/server/src/lib/ui.ts": [
@@ -183,9 +198,6 @@
     "apps/server/src/services/answer-delivery.ts": [
       "exports"
     ],
-    "apps/server/src/services/background-turn.ts": [
-      "exports"
-    ],
     "apps/server/src/services/blockers.ts": [
       "exports"
     ],
@@ -196,12 +208,6 @@
       "exports"
     ],
     "apps/server/src/services/build-lookups.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/build-step-complete.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/build-step-failure.ts": [
       "exports"
     ],
     "apps/server/src/services/build-stop.ts": [
@@ -236,6 +242,9 @@
     ],
     "apps/server/src/services/compaction-state.ts": [
       "exports"
+    ],
+    "apps/server/src/services/connector-broker.ts": [
+      "files"
     ],
     "apps/server/src/services/coordinator-context.ts": [
       "exports"
@@ -276,25 +285,13 @@
     "apps/server/src/services/machine-deps.ts": [
       "exports"
     ],
-    "apps/server/src/services/machine-relay.ts": [
-      "exports"
-    ],
     "apps/server/src/services/machine-routing.ts": [
       "exports"
     ],
     "apps/server/src/services/machines.ts": [
       "exports"
     ],
-    "apps/server/src/services/memory-file-layout.ts": [
-      "exports"
-    ],
     "apps/server/src/services/memory-files.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/memory-route-projection.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/memory-tools-vnext.ts": [
       "exports"
     ],
     "apps/server/src/services/merge-announcement.ts": [
@@ -342,34 +339,10 @@
     "apps/server/src/services/skill-lifecycle.ts": [
       "exports"
     ],
-    "apps/server/src/services/step-groups/blocker-handoff.ts": [
-      "files"
-    ],
-    "apps/server/src/services/step-groups/memory-trace.ts": [
-      "files"
-    ],
     "apps/server/src/services/step-groups/quota.ts": [
       "exports"
     ],
-    "apps/server/src/services/step-groups/schedule.ts": [
-      "exports"
-    ],
     "apps/server/src/services/step-groups/skill-injection.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-groups/subscription.ts": [
-      "files"
-    ],
-    "apps/server/src/services/step-lease.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-permission-wait.ts": [
-      "files"
-    ],
-    "apps/server/src/services/step-queue.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-route.ts": [
       "exports"
     ],
     "apps/server/src/services/task-message-queue.ts": [
@@ -390,16 +363,22 @@
     "apps/web/src/board/artifact/artifact-panel.tsx": [
       "exports"
     ],
+    "apps/web/src/board/reply-delivery.ts": [
+      "files"
+    ],
     "apps/web/src/board/screen-control.ts": [
       "exports"
     ],
-    "apps/web/src/desktop-shell.ts": [
-      "exports"
+    "apps/web/src/chief/chief-task-refs.test.ts": [
+      "files"
     ],
     "apps/web/src/components/chat/live-row.tsx": [
       "exports"
     ],
     "apps/web/src/components/chat/trace-parts.tsx": [
+      "exports"
+    ],
+    "apps/web/src/desktop-shell.ts": [
       "exports"
     ],
     "apps/web/src/detail/chat-markdown.tsx": [
@@ -424,9 +403,6 @@
       "exports"
     ],
     "apps/web/src/oar/inspector-container.tsx": [
-      "exports"
-    ],
-    "packages/oar-probes/src/common.mjs": [
       "exports"
     ]
   }

@@ -13,9 +13,9 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { executeAction, undoJournalEntry } from '../src/services/action-registry.js';
-import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
 import { bootServer, req } from './helpers.js';
+import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const ownerOnly: ActionEntry = {
   id: 'test.owner-only',
@@ -40,34 +40,11 @@ function journals(s: ReturnType<typeof world>) {
   return s.db.select().from(actionJournal).all();
 }
 
-function chiefCtx(s: ReturnType<typeof world>): ChiefToolCtx {
-  return {
-    teamId: s.team.id,
-    userId: s.user.id,
-    chiefId: 'chief-a',
-    threadId: 'thread-a',
-    chiefAgentId: 'agent-a',
-    conversationId: 'thread-a',
-  };
-}
-
 async function chiefAction(s: ReturnType<typeof world>, name: string, projectId: string) {
-  const text = await executeChiefTool(
-    {
-      db: s.db,
-      hub: s.hub,
-      machineHub: s.machineHub,
-      box: s.secretBox,
-      user: s.user,
-      reposDir: s.reposDir,
-      attachmentsDir: s.attachmentsDir,
-      skillsDir: s.skillsDir,
-    },
-    chiefCtx(s),
-    name,
-    { projectId },
-  );
-  return JSON.parse(text) as { status: string; journalId?: string; output?: unknown };
+  return (await testCoordinatorMcpTool(s, name, {
+    projectId,
+    sessionId: 'coord-session-action-registry',
+  }).invoke({ projectId })) as { status: string; journalId?: string; output?: unknown };
 }
 
 function expectStatus(run: () => void, status: number): void {

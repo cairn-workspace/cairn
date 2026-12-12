@@ -288,8 +288,8 @@ export function SkillDetailView({
   };
 
   const updateFromSource = (replaceModified: boolean) => {
-    setConfirmOverwrite(false);
     if (!live) {
+      setConfirmOverwrite(false);
       blockDemoWrite();
       return;
     }
@@ -297,6 +297,7 @@ export function SkillDetailView({
       { id: skillId, replaceModified },
       {
         onSuccess: () => {
+          setConfirmOverwrite(false);
           setActiveFile(SKILL_ENTRY_FILE);
           toastSuccess(t('已更新到来源的最新版本'));
         },
@@ -595,12 +596,18 @@ export function SkillDetailView({
         title={t('覆盖本地修改？')}
         ariaLabel={t('覆盖本地修改')}
         open={confirmOverwrite}
-        onClose={() => setConfirmOverwrite(false)}
+        busy={mutations.refreshSkill.isPending}
+        onClose={() => {
+          if (!mutations.refreshSkill.isPending) setConfirmOverwrite(false);
+        }}
         footer={
           <AlertDialogActions
             cancelLabel={t('取消')}
-            confirmLabel={t('覆盖并更新')}
-            onCancel={() => setConfirmOverwrite(false)}
+            confirmLabel={mutations.refreshSkill.isPending ? t('更新中…') : t('覆盖并更新')}
+            busy={mutations.refreshSkill.isPending}
+            onCancel={() => {
+              if (!mutations.refreshSkill.isPending) setConfirmOverwrite(false);
+            }}
             onConfirm={() => updateFromSource(true)}
           />
         }

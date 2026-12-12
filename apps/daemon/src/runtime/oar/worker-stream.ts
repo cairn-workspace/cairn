@@ -1,12 +1,17 @@
+import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import type {
   ComputerCall,
   ComputerScreenRequest,
   MachineComputerFramesBody,
   MachineComputerFramesResponse,
   MachineOarSessionStatusBody,
+  MachineOarWorkerAbortEvent,
+  MachineOarWorkerDisposeEvent,
   MachineOarWorkerEvent,
   MachineOarWorkerInputEvent,
+  MachineOarWorkerStopTaskEvent,
   MachineStreamEvent,
+  MachineToolCallEvent,
   StreamAppendRequest,
   StreamAppendResponse,
 } from '@cairn/shared';
@@ -35,6 +40,8 @@ async function rejectComputerCall(
 
 import {
   type OarWorkerAdapterOptions,
+  OarWorkerControl,
+  type OarWorkerRunInput,
   type OarWorkerRunResult,
   runOarWorkerSession,
 } from './worker-adapter.js';
@@ -43,7 +50,7 @@ const DEFAULT_STREAM_BACKOFF_MS = 1_000;
 const DEFAULT_STREAM_BACKOFF_CAP_MS = 30_000;
 
 export type OarWorkerSessionRunner = (
-  input: MachineOarWorkerEvent,
+  input: OarWorkerRunInput,
   options: OarWorkerAdapterOptions,
 ) => Promise<OarWorkerRunResult>;
 
@@ -102,31 +109,88 @@ export class OarWorkerInputQueue {
   }
 }
 
+export interface OarWorkerHeldSession {
+  sessionId: string;
+  runEpoch: number;
+  phase: string;
+  terminal?: boolean;
+}
+
 export class OarWorkerSessionDispatcher {
   private readonly tails = new Map<string, Promise<void>>();
   private readonly inputQueues = new Map<string, Map<number, OarWorkerInputQueue>>();
+  private readonly controls = new Map<string, Map<number, OarWorkerControl>>();
+  private readonly runningEpochs = new Set<string>();
+  private readonly abortedEpochs = new Set<string>();
   private accepting = true;
 
   constructor(private readonly options: OarWorkerDispatcherOptions) {}
 
+  /** Sessions with a turn running or queued; a worker held warm for a follow-up is not in flight. */
+  get inFlightCount(): number {
+    let count = 0;
+    for (const sessionId of this.tails.keys()) {
+      const held = [...(this.controls.get(sessionId)?.values() ?? [])];
+      if (held.length === 0 || held.some((control) => !control.warmIdle)) count += 1;
+    }
+    return count;
+  }
+
+  heldSessions(): OarWorkerHeldSession[] {
+    const held: OarWorkerHeldSession[] = [];
+    for (const [sessionId, epochs] of this.controls.entries()) {
+      for (const [runEpoch] of epochs.entries()) {
+        held.push({ sessionId, runEpoch, phase: 'active' });
+      }
+    }
+    return held;
+  }
+
+  private epochKey(sessionId: string, runEpoch: number): string {
+    return `${sessionId}\0${runEpoch}`;
+  }
+
   enqueue(event: MachineOarWorkerEvent): void {
     if (!this.accepting) throw new Error('the OAR worker dispatcher is disposed');
+    const key = this.epochKey(event.sessionId, event.runEpoch);
+    if (this.abortedEpochs.has(key) || this.runningEpochs.has(key)) return;
+    this.runningEpochs.add(key);
     const queue = new OarWorkerInputQueue();
+    const control = new OarWorkerControl();
     let epochQueues = this.inputQueues.get(event.sessionId);
     if (!epochQueues) {
       epochQueues = new Map();
       this.inputQueues.set(event.sessionId, epochQueues);
     }
     epochQueues.set(event.runEpoch, queue);
+    // A newer epoch means the server went around the warm session (it was already settled
+    // there): release the held one now instead of making the new epoch wait out its keepalive.
+    for (const [epoch, held] of this.controls.get(event.sessionId) ?? []) {
+      if (epoch < event.runEpoch && held.warmIdle) {
+        void held.dispose().catch((error: unknown) => this.emitError(error, event.sessionId));
+      }
+    }
+    let epochControls = this.controls.get(event.sessionId);
+    if (!epochControls) {
+      epochControls = new Map();
+      this.controls.set(event.sessionId, epochControls);
+    }
+    epochControls.set(event.runEpoch, control);
     const prior = this.tails.get(event.sessionId) ?? Promise.resolve();
-    const next = prior.then(() => this.execute(event, queue));
+    const next = prior.then(() => this.execute(event, queue, control));
     this.tails.set(event.sessionId, next);
     void next.finally(() => {
+      this.runningEpochs.delete(key);
       if (this.tails.get(event.sessionId) === next) this.tails.delete(event.sessionId);
       const liveEpochs = this.inputQueues.get(event.sessionId);
       if (liveEpochs?.get(event.runEpoch) === queue) {
         liveEpochs.delete(event.runEpoch);
         if (liveEpochs.size === 0) this.inputQueues.delete(event.sessionId);
+      }
+      const liveControls = this.controls.get(event.sessionId);
+      if (liveControls?.get(event.runEpoch) === control) {
+        liveControls.delete(event.runEpoch);
+        if (liveControls.size === 0) this.controls.delete(event.sessionId);
       }
       queue.close();
     });
@@ -141,20 +205,68 @@ export class OarWorkerSessionDispatcher {
     });
   }
 
+  abort(event: MachineOarWorkerAbortEvent): void {
+    const key = this.epochKey(event.sessionId, event.runEpoch);
+    const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
+    if (!control) {
+      // Remember abort for an epoch we do not hold yet (rule 7/8).
+      this.abortedEpochs.add(key);
+      return;
+    }
+    this.abortedEpochs.add(key);
+    void control.abort().catch((error: unknown) => this.emitError(error, event.sessionId));
+  }
+
+  stopTask(event: MachineOarWorkerStopTaskEvent): void {
+    const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
+    if (!control) return;
+    void control
+      .stopTask(event.taskId)
+      .catch((error: unknown) => this.emitError(error, event.sessionId));
+  }
+
   private emitError(error: unknown, sessionId: string): void {
     try {
       this.options.onError?.(error, sessionId);
     } catch {}
   }
 
-  private async execute(event: MachineOarWorkerEvent, inputs: OarWorkerInputQueue): Promise<void> {
+  private async execute(
+    event: MachineOarWorkerEvent,
+    inputs: OarWorkerInputQueue,
+    control: OarWorkerControl,
+  ): Promise<void> {
     let terminalAttempted: MachineOarSessionStatusBody | undefined;
     let terminalReported = false;
+    const noteClosed = (error: unknown): boolean => {
+      if (!isOarSessionCloseRejection(error)) return false;
+      if (!control.closed) void control.stopClosed();
+      return true;
+    };
     const reportStatus = async (input: MachineOarSessionStatusBody): Promise<unknown> => {
       if (isTerminalStatus(input.status)) terminalAttempted = input;
-      const result = await this.options.reportStatus(input);
-      if (isTerminalStatus(input.status)) terminalReported = true;
-      return result;
+      try {
+        const result = await this.options.reportStatus(input);
+        if (isTerminalStatus(input.status)) terminalReported = true;
+        return result;
+      } catch (error) {
+        if (isTerminalStatus(input.status) && isOarSessionCloseRejection(error)) {
+          // The server already closed this epoch; the terminal report counts as delivered.
+          control.noteClosed();
+          terminalReported = true;
+          return undefined;
+        }
+        noteClosed(error);
+        throw error;
+      }
+    };
+    const append = async (input: StreamAppendRequest): Promise<StreamAppendResponse> => {
+      try {
+        return await this.options.append(input);
+      } catch (error) {
+        noteClosed(error);
+        throw error;
+      }
     };
     const runner = this.options.runSession ?? runOarWorkerSession;
     let result: OarWorkerRunResult | undefined;
@@ -162,24 +274,29 @@ export class OarWorkerSessionDispatcher {
     try {
       result = await runner(event, {
         ...(this.options.adapter ?? {}),
-        append: (input) => this.options.append(input),
+        append,
         reportStatus,
         inputs,
+        control,
       });
     } catch (error) {
       failure = error;
     }
-    if ((failure !== undefined || result?.status === 'failed') && !terminalReported) {
+    if (failure !== undefined) noteClosed(failure);
+    const closed = control.closed;
+    if ((failure !== undefined || result?.status === 'failed') && !terminalReported && !closed) {
       const terminal = terminalAttempted ?? {
         sessionId: event.sessionId,
         status: 'failed' as const,
+        runEpoch: event.runEpoch,
       };
       try {
-        await this.options.reportStatus(terminal);
+        await reportStatus(terminal);
       } catch (error) {
         this.emitError(error, event.sessionId);
       }
     }
+    if (closed) return;
     if (failure !== undefined) {
       this.emitError(failure, event.sessionId);
     } else if (result?.status === 'failed') {
@@ -187,9 +304,27 @@ export class OarWorkerSessionDispatcher {
     }
   }
 
-  async dispose(): Promise<void> {
+  dispose(event: MachineOarWorkerDisposeEvent): void;
+  dispose(): Promise<void>;
+  dispose(event?: MachineOarWorkerDisposeEvent): void | Promise<void> {
+    if (event !== undefined) {
+      const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
+      if (!control) return;
+      void control.dispose().catch((error: unknown) => this.emitError(error, event.sessionId));
+      return;
+    }
     this.accepting = false;
-    await Promise.allSettled([...new Set(this.tails.values())]);
+    // Shutdown and self-update drain running turns but never wait out a warm keepalive: a finished
+    // turn settles instead of being held, and a worker already warm is released now.
+    for (const [sessionId, epochControls] of this.controls) {
+      for (const control of epochControls.values()) {
+        control.forbidWarm();
+        if (control.warmIdle) {
+          void control.dispose().catch((error: unknown) => this.emitError(error, sessionId));
+        }
+      }
+    }
+    return Promise.allSettled([...new Set(this.tails.values())]).then(() => {});
   }
 }
 
@@ -198,11 +333,75 @@ export interface OarWorkerComputerReceiver {
 }
 
 export interface OarWorkerStreamEventHandlerOptions {
-  readonly dispatcher: Pick<OarWorkerSessionDispatcher, 'enqueue' | 'input'>;
+  readonly dispatcher: Pick<
+    OarWorkerSessionDispatcher,
+    'enqueue' | 'input' | 'abort' | 'dispose' | 'stopTask'
+  >;
   readonly onHello?: (connectionId: string) => void;
   readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
+  ) => void | Promise<void>;
+  readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
+  readonly onWorkspaceFileRead?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
+  ) => void | Promise<void>;
+  readonly onWorkspaceFileRaw?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityUsage?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.usage' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityVerify?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.verify' }>,
+  ) => void | Promise<void>;
+  readonly onAccountLoginStart?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.start' }>,
+  ) => void | Promise<void>;
+  readonly onAccountLoginCode?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.code' }>,
+  ) => void | Promise<void>;
+  readonly onAccountLoginCancel?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.cancel' }>,
+  ) => void | Promise<void>;
+  readonly onProviderModelTest?: (
+    event: Extract<MachineStreamEvent, { type: 'provider.model-test' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeUpdate?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.update' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeCheckUpdates?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopInstall?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.install' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopPermissionSettings?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopStartDriver?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.start_driver' }>,
+  ) => void | Promise<void>;
+  readonly onPtyOpen?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.pty.open' }>,
+  ) => void | Promise<void>;
+  readonly onPtyClose?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.pty.close' }>,
+  ) => void | Promise<void>;
+  readonly onWorkerInput?: (
+    event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
+  ) => void | Promise<void>;
+  readonly onAccountSetActive?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
+  ) => void | Promise<void>;
+  readonly onAccountPatch?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.patch' }>,
+  ) => void | Promise<void>;
+  readonly onAccountOrder?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.order' }>,
+  ) => void | Promise<void>;
+  readonly onAccountDelete?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
   ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -214,48 +413,121 @@ export interface OarWorkerStreamEventHandlerOptions {
 export function createOarWorkerStreamEventHandler(
   options: OarWorkerStreamEventHandlerOptions,
 ): (event: MachineStreamEvent) => void {
+  const runAsync = (fn: (() => void | Promise<void>) | undefined): void => {
+    if (fn === undefined) return;
+    try {
+      void Promise.resolve(fn()).catch((error: unknown) => options.onError?.(error));
+    } catch (error) {
+      options.onError?.(error);
+    }
+  };
   return (event) => {
-    if (event.type === 'hello') {
-      options.onHello?.(event.connectionId);
-      return;
-    }
-    if (event.type === 'wake') {
-      options.onWake?.();
-      return;
-    }
-    if (event.type === 'shutdown') {
-      options.onShutdown?.();
-      return;
-    }
-    if (event.type === 'computer') {
-      const call = normalizeOarComputerCall(event.call);
-      if (call === null) {
-        options.onError?.(new Error('malformed OAR computer event'));
+    switch (event.type) {
+      case 'hello':
+        options.onHello?.(event.connectionId);
+        return;
+      case 'wake':
+        options.onWake?.();
+        return;
+      case 'shutdown':
+        options.onShutdown?.();
+        return;
+      case 'computer': {
+        const call = normalizeOarComputerCall(event.call);
+        if (call === null) {
+          options.onError?.(new Error('malformed OAR computer event'));
+          return;
+        }
+        runAsync(() => options.computer?.dispatch(call));
         return;
       }
-      try {
-        void Promise.resolve(options.computer?.dispatch(call)).catch((error: unknown) =>
-          options.onError?.(error),
-        );
-      } catch (error) {
-        options.onError?.(error);
+      case 'computer.screen':
+        runAsync(() => options.onComputerScreen?.(event.channel));
+        return;
+      case 'browser.action':
+        runAsync(() => options.onBrowserAction?.(event));
+        return;
+      case 'machine.tool':
+        runAsync(() => options.onMachineTool?.(event));
+        return;
+      case 'workspace.file.read':
+        runAsync(() => options.onWorkspaceFileRead?.(event));
+        return;
+      case 'workspace.file.raw':
+        runAsync(() => options.onWorkspaceFileRaw?.(event));
+        return;
+      case 'antigravity.usage':
+        runAsync(() => options.onAntigravityUsage?.(event));
+        return;
+      case 'antigravity.verify':
+        runAsync(() => options.onAntigravityVerify?.(event));
+        return;
+      case 'machine.account.login.start':
+        runAsync(() => options.onAccountLoginStart?.(event));
+        return;
+      case 'machine.account.login.code':
+        runAsync(() => options.onAccountLoginCode?.(event));
+        return;
+      case 'machine.account.login.cancel':
+        runAsync(() => options.onAccountLoginCancel?.(event));
+        return;
+      case 'provider.model-test':
+        runAsync(() => options.onProviderModelTest?.(event));
+        return;
+      case 'runtime.update':
+        runAsync(() => options.onRuntimeUpdate?.(event));
+        return;
+      case 'runtime.check-updates':
+        runAsync(() => options.onRuntimeCheckUpdates?.(event));
+        return;
+      case 'machine.desktop.install':
+        runAsync(() => options.onDesktopInstall?.(event));
+        return;
+      case 'machine.desktop.permission_settings':
+        runAsync(() => options.onDesktopPermissionSettings?.(event));
+        return;
+      case 'machine.desktop.start_driver':
+        runAsync(() => options.onDesktopStartDriver?.(event));
+        return;
+      case 'machine.pty.open':
+        runAsync(() => options.onPtyOpen?.(event));
+        return;
+      case 'machine.pty.close':
+        runAsync(() => options.onPtyClose?.(event));
+        return;
+      case 'machine.account.set_active':
+        runAsync(() => options.onAccountSetActive?.(event));
+        return;
+      case 'machine.account.patch':
+        runAsync(() => options.onAccountPatch?.(event));
+        return;
+      case 'machine.account.order':
+        runAsync(() => options.onAccountOrder?.(event));
+        return;
+      case 'machine.account.delete':
+        runAsync(() => options.onAccountDelete?.(event));
+        return;
+      case 'oar.worker':
+        options.dispatcher.enqueue(event);
+        return;
+      case 'oar.worker.input':
+        runAsync(() => options.onWorkerInput?.(event));
+        options.dispatcher.input(event);
+        return;
+      case 'oar.worker.abort':
+        options.dispatcher.abort(event);
+        return;
+      case 'oar.worker.dispose':
+        options.dispatcher.dispose(event);
+        return;
+      case 'oar.worker.stopTask':
+        options.dispatcher.stopTask(event);
+        return;
+      default: {
+        const _exhaustive: never = event;
+        void _exhaustive;
       }
-      return;
     }
-    if (event.type === 'computer.screen') {
-      void Promise.resolve(options.onComputerScreen?.(event.channel)).catch((error: unknown) =>
-        options.onError?.(error),
-      );
-      return;
-    }
-    if (event.type === 'browser.action') {
-      void Promise.resolve(options.onBrowserAction?.(event)).catch((error: unknown) =>
-        options.onError?.(error),
-      );
-      return;
-    }
-    if (event.type === 'oar.worker') options.dispatcher.enqueue(event);
-    if (event.type === 'oar.worker.input') options.dispatcher.input(event);
   };
 }
 
@@ -288,6 +560,67 @@ export interface OarWorkerMachineStreamOptions {
   readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
+  ) => void | Promise<void>;
+  readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
+  readonly onWorkspaceFileRead?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
+  ) => void | Promise<void>;
+  readonly onWorkspaceFileRaw?: (
+    event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityUsage?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.usage' }>,
+  ) => void | Promise<void>;
+  readonly onAntigravityVerify?: (
+    event: Extract<MachineStreamEvent, { type: 'antigravity.verify' }>,
+  ) => void | Promise<void>;
+  readonly onAccountLoginStart?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.start' }>,
+  ) => void | Promise<void>;
+  readonly onAccountLoginCode?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.code' }>,
+  ) => void | Promise<void>;
+  readonly onAccountLoginCancel?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.login.cancel' }>,
+  ) => void | Promise<void>;
+  readonly onProviderModelTest?: (
+    event: Extract<MachineStreamEvent, { type: 'provider.model-test' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeUpdate?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.update' }>,
+  ) => void | Promise<void>;
+  readonly onRuntimeCheckUpdates?: (
+    event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopInstall?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.install' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopPermissionSettings?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopStartDriver?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.start_driver' }>,
+  ) => void | Promise<void>;
+  readonly onPtyOpen?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.pty.open' }>,
+  ) => void | Promise<void>;
+  readonly onPtyClose?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.pty.close' }>,
+  ) => void | Promise<void>;
+  readonly onWorkerInput?: (
+    event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
+  ) => void | Promise<void>;
+  readonly onAccountSetActive?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
+  ) => void | Promise<void>;
+  readonly onAccountPatch?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.patch' }>,
+  ) => void | Promise<void>;
+  readonly onAccountOrder?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.order' }>,
+  ) => void | Promise<void>;
+  readonly onAccountDelete?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
   ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -395,6 +728,53 @@ export function startOarWorkerMachineStream(
       ? { onComputerScreen: options.onComputerScreen }
       : {}),
     ...(options.onBrowserAction !== undefined ? { onBrowserAction: options.onBrowserAction } : {}),
+    ...(options.onMachineTool !== undefined ? { onMachineTool: options.onMachineTool } : {}),
+    ...(options.onWorkspaceFileRead !== undefined
+      ? { onWorkspaceFileRead: options.onWorkspaceFileRead }
+      : {}),
+    ...(options.onWorkspaceFileRaw !== undefined
+      ? { onWorkspaceFileRaw: options.onWorkspaceFileRaw }
+      : {}),
+    ...(options.onWorkerInput !== undefined ? { onWorkerInput: options.onWorkerInput } : {}),
+    ...(options.onAntigravityUsage !== undefined
+      ? { onAntigravityUsage: options.onAntigravityUsage }
+      : {}),
+    ...(options.onAntigravityVerify !== undefined
+      ? { onAntigravityVerify: options.onAntigravityVerify }
+      : {}),
+    ...(options.onAccountLoginStart !== undefined
+      ? { onAccountLoginStart: options.onAccountLoginStart }
+      : {}),
+    ...(options.onAccountLoginCode !== undefined
+      ? { onAccountLoginCode: options.onAccountLoginCode }
+      : {}),
+    ...(options.onAccountLoginCancel !== undefined
+      ? { onAccountLoginCancel: options.onAccountLoginCancel }
+      : {}),
+    ...(options.onProviderModelTest !== undefined
+      ? { onProviderModelTest: options.onProviderModelTest }
+      : {}),
+    ...(options.onRuntimeUpdate !== undefined ? { onRuntimeUpdate: options.onRuntimeUpdate } : {}),
+    ...(options.onRuntimeCheckUpdates !== undefined
+      ? { onRuntimeCheckUpdates: options.onRuntimeCheckUpdates }
+      : {}),
+    ...(options.onDesktopInstall !== undefined
+      ? { onDesktopInstall: options.onDesktopInstall }
+      : {}),
+    ...(options.onDesktopPermissionSettings !== undefined
+      ? { onDesktopPermissionSettings: options.onDesktopPermissionSettings }
+      : {}),
+    ...(options.onDesktopStartDriver !== undefined
+      ? { onDesktopStartDriver: options.onDesktopStartDriver }
+      : {}),
+    ...(options.onPtyOpen !== undefined ? { onPtyOpen: options.onPtyOpen } : {}),
+    ...(options.onPtyClose !== undefined ? { onPtyClose: options.onPtyClose } : {}),
+    ...(options.onAccountSetActive !== undefined
+      ? { onAccountSetActive: options.onAccountSetActive }
+      : {}),
+    ...(options.onAccountPatch !== undefined ? { onAccountPatch: options.onAccountPatch } : {}),
+    ...(options.onAccountOrder !== undefined ? { onAccountOrder: options.onAccountOrder } : {}),
+    ...(options.onAccountDelete !== undefined ? { onAccountDelete: options.onAccountDelete } : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
     onShutdown: () => {
       shutdown.abort(new Error('the server told this Runner to stop'));

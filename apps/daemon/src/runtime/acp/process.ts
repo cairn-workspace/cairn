@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { StringDecoder } from 'node:string_decoder';
 
 /**
  * Zero-dep stdio JSON-RPC 2.0 client for ACP v1 agents (the ETA
@@ -101,12 +102,19 @@ function rpcErrorOf(error: unknown): AcpRpcError {
   };
 }
 
+function isRpcId(id: unknown): id is string | number {
+  return typeof id === 'string' || typeof id === 'number';
+}
+
 function isResponse(message: IncomingMessage): boolean {
-  return message.id !== undefined && (message.result !== undefined || message.error !== undefined);
+  return (
+    isRpcId(message.id) &&
+    (message.result !== undefined || (message.error !== undefined && message.error !== null))
+  );
 }
 
 function isRequest(message: IncomingMessage): boolean {
-  return typeof message.method === 'string' && message.id !== undefined;
+  return typeof message.method === 'string' && isRpcId(message.id);
 }
 
 /**
@@ -116,7 +124,7 @@ function isRequest(message: IncomingMessage): boolean {
 export function acpChildEnv(
   extra: Readonly<Record<string, string>> | undefined,
 ): NodeJS.ProcessEnv {
-  return { ...process.env, ...extra };
+  return { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', ...extra };
 }
 
 export class AcpProcess {
@@ -153,8 +161,15 @@ export class AcpProcess {
 
     const stderr = this.child.stderr;
     if (stderr) {
+      const stderrDecoder = new StringDecoder('utf8');
       stderr.on('data', (chunk: Buffer) => {
-        this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-STDERR_TAIL_LIMIT);
+        this.stderrTail = (this.stderrTail + stderrDecoder.write(chunk)).slice(-STDERR_TAIL_LIMIT);
+      });
+      stderr.on('end', () => {
+        const tail = stderrDecoder.end();
+        if (tail !== '') {
+          this.stderrTail = (this.stderrTail + tail).slice(-STDERR_TAIL_LIMIT);
+        }
       });
     }
 
@@ -202,13 +217,18 @@ export class AcpProcess {
 
   private handleLine(line: string): void {
     if (line.trim() === '') return;
-    let message: IncomingMessage;
+    let parsed: unknown;
     try {
-      message = JSON.parse(line) as IncomingMessage;
+      parsed = JSON.parse(line);
     } catch (error) {
       this.handlers.onUnparseableLine?.(line, error);
       return;
     }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      this.handlers.onUnparseableLine?.(line, new TypeError('JSON-RPC message must be an object'));
+      return;
+    }
+    const message = parsed as IncomingMessage;
     if (isResponse(message)) {
       this.settlePending(message);
       return;
@@ -231,8 +251,11 @@ export class AcpProcess {
     if (pending === undefined) return;
     this.pending.delete(key);
     if (pending.timer !== undefined) clearTimeout(pending.timer);
-    if (message.error !== undefined) {
-      const error = message.error as { code?: unknown; message?: unknown; data?: unknown };
+    if (message.error !== undefined && message.error !== null) {
+      const error =
+        typeof message.error === 'object'
+          ? (message.error as { code?: unknown; message?: unknown; data?: unknown })
+          : { message: String(message.error) };
       pending.reject(
         new AcpRequestRejectError({
           code: typeof error.code === 'number' ? error.code : ACP_RPC_ERROR_CODE.internalError,
@@ -285,10 +308,10 @@ export class AcpProcess {
   /** Send an agent-side request and await its response; no timeout by default. */
   sendRequest(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
     const id = ++this.nextRequestId;
-    let rejectRef: ((error: AcpRequestRejectError) => void) | undefined;
+    let pendingRef: PendingRequest | undefined;
     const promise = new Promise<unknown>((resolve, reject) => {
-      rejectRef = reject;
       const pending: PendingRequest = { resolve, reject, timer: undefined };
+      pendingRef = pending;
       if (timeoutMs !== undefined) {
         pending.timer = setTimeout(() => {
           this.pending.delete(id);
@@ -299,6 +322,7 @@ export class AcpProcess {
             }),
           );
         }, timeoutMs);
+        pending.timer.unref?.();
       }
       this.pending.set(id, pending);
     });
@@ -306,7 +330,8 @@ export class AcpProcess {
       this.write({ jsonrpc: '2.0', id, method, params });
     } catch (error) {
       this.pending.delete(id);
-      rejectRef?.(
+      if (pendingRef?.timer !== undefined) clearTimeout(pendingRef.timer);
+      pendingRef?.reject(
         error instanceof AcpRequestRejectError
           ? error
           : new AcpRequestRejectError(rpcErrorOf(error)),

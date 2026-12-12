@@ -12,8 +12,7 @@ const NO_STORE = { 'cache-control': 'no-store' };
 export function createRunRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/teams/:id/runs/:runId', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const download = c.req.query('download') === '1';
       const trace = readRunTrace(ctx.db, teamId, c.req.param('runId'), download, {
         streamsDir: join(ctx.homeDir, 'streams'),
@@ -39,8 +38,7 @@ export function createRunRoutes(ctx: AppContext) {
       });
     })
     .get('/api/teams/:id/runs', zodQuery(runListQuerySchema), (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       const query = c.req.valid('query');
       return c.json(
         listRuns(

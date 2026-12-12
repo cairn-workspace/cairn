@@ -2192,6 +2192,83 @@
       "when": 1796821401171,
       "tag": "0320_drop_tool_result_step_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 321,
+      "version": "6",
+      "when": 1796980521828,
+      "tag": "0321_premium_jamie_braddock",
+      "breakpoints": true
+    },
+    {
+      "idx": 322,
+      "version": "6",
+      "when": 1796990000000,
+      "tag": "0322_automation_run_skipped_running",
+      "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "6",
+      "when": 1796990500000,
+      "tag": "0323_secret_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "6",
+      "when": 1796991000000,
+      "tag": "0324_cjk_dual_fts",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "6",
+      "when": 1796991500000,
+      "tag": "0325_session_dispatch_loss_count",
+      "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "6",
+      "when": 1796992000000,
+      "tag": "0326_stdio_mcp_connectors",
+      "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "6",
+      "when": 1796992500000,
+      "tag": "0327_oar_session_followup",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "6",
+      "when": 1796993000000,
+      "tag": "0328_project_local_machine_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 329,
+      "version": "6",
+      "when": 1796993500000,
+      "tag": "0329_project_ship_instruction",
+      "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "6",
+      "when": 1797062300000,
+      "tag": "0330_team_account_switch_running_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "6",
+      "when": 1797066600000,
+      "tag": "0331_team_automatic_account_switching",
+      "breakpoints": true
     }
   ]
 }

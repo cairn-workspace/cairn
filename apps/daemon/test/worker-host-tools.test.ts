@@ -40,6 +40,16 @@ function fixture(): { config: DaemonConfig; home: string; paths: ReturnType<type
   return { config, home, paths };
 }
 
+function workerFor(paths: ReturnType<typeof statePaths>, runEpoch: () => number = () => 7) {
+  return {
+    cwd: paths.workspacesDir,
+    sessionId: 'worker-session-1',
+    runEpoch,
+    isClosed: () => false,
+    onSessionClosed: () => {},
+  };
+}
+
 function capturePosts(): {
   calls: Array<{ path: string; authorization: string | null; body: unknown }>;
 } {
@@ -64,69 +74,192 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts ask_user, request_approval, attach_file, and get_secret', () => {
+  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, and get_secret', () => {
     const { config, paths } = fixture();
-    expect(createOarHostTools(config, paths, paths.workspacesDir).map((tool) => tool.name)).toEqual(
-      ['ask_user', 'request_approval', 'attach_file', 'get_secret'],
-    );
+    expect(createOarHostTools(config, paths, workerFor(paths)).map((tool) => tool.name)).toEqual([
+      'ask_user',
+      'request_approval',
+      'attach_file',
+      'attachment',
+      'read_mention',
+      'get_secret',
+    ]);
   });
 
   test('get_secret posts secret name to /api/machine/oar/secrets with machine auth', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'get_secret');
-
-    const result = await tool.invoke({ name: 'DEPLOY_TOKEN' });
-
-    expect(JSON.parse(String(result))).toEqual({ ok: true, requestId: 'req-1', cardId: 'card-1' });
-    expect(calls[0]?.path).toBe('/api/machine/oar/secrets');
-    expect(calls[0]?.body).toEqual({ name: 'DEPLOY_TOKEN' });
-  });
-
-  test('ask_user posts a validated question card with machine auth', async () => {
-    const { config, paths } = fixture();
-    const { calls } = capturePosts();
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'ask_user');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'get_secret');
 
     const result = await tool.invoke({
-      requestId: 'req-1',
-      questions: [
-        {
-          header: 'Choice',
-          question: 'Which one?',
-          options: [{ label: 'A' }, { label: 'B' }],
-        },
-      ],
+      name: 'DEPLOY_TOKEN',
+      sessionId: 'other-session',
+      runEpoch: 99,
     });
 
     expect(JSON.parse(String(result))).toEqual({ ok: true, requestId: 'req-1', cardId: 'card-1' });
+    expect(calls[0]?.path).toBe('/api/machine/oar/secrets');
+    expect(calls[0]?.body).toMatchObject({
+      name: 'DEPLOY_TOKEN',
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      requestId: expect.any(String),
+    });
+  });
+
+  test('host-tool posts read the live run epoch on every call', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    let epoch = 7;
+    const tool = toolOf(
+      createOarHostTools(
+        config,
+        paths,
+        workerFor(paths, () => epoch),
+      ),
+      'get_secret',
+    );
+
+    await tool.invoke({ name: 'DEPLOY_TOKEN' });
+    epoch = 8;
+    await tool.invoke({ name: 'DEPLOY_TOKEN' });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.body).toMatchObject({ runEpoch: 7 });
+    expect(calls[1]?.body).toMatchObject({ runEpoch: 8 });
+  });
+
+  test('a session_closed response closes the local session and every later tool call refuses', async () => {
+    const { config, paths } = fixture();
+    let calls = 0;
+    globalThis.fetch = vi.fn(async () => {
+      calls += 1;
+      return Response.json(
+        { error: 'OAR session is closed', code: 'session_closed' },
+        { status: 409 },
+      );
+    }) as unknown as typeof fetch;
+    let closed = false;
+    let closedNotices = 0;
+    const tool = toolOf(
+      createOarHostTools(config, paths, {
+        ...workerFor(paths),
+        isClosed: () => closed,
+        onSessionClosed: () => {
+          closedNotices += 1;
+          closed = true;
+        },
+      }),
+      'get_secret',
+    );
+
+    await expect(tool.invoke({ name: 'DEPLOY_TOKEN' })).rejects.toThrow('this session is closed');
+    expect(closedNotices).toBe(1);
+    await expect(tool.invoke({ name: 'DEPLOY_TOKEN' })).rejects.toThrow('this session is closed');
+    expect(calls).toBe(1);
+    expect(closedNotices).toBe(1);
+  });
+
+  test('ask_user stays pending until the server answers, then resolves with the answer text', async () => {
+    const { config, paths } = fixture();
+    const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
+    let resolveFetch!: (value: Response) => void;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      calls.push({
+        path: url.pathname,
+        authorization: headers.get('authorization'),
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return await new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      });
+    }) as unknown as typeof fetch;
+
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'ask_user');
+    let settled = false;
+    const pending = (tool as any)
+      .invoke({
+        requestId: 'req-1',
+        sessionId: 'other-session',
+        runEpoch: 99,
+        questions: [
+          {
+            header: 'Choice',
+            question: 'Which one?',
+            options: [{ label: 'A' }, { label: 'B' }],
+          },
+        ],
+      })
+      .then((value: unknown) => {
+        settled = true;
+        return value;
+      });
+
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       path: '/api/machine/oar/questions',
       authorization: `Bearer ${'a'.repeat(64)}`,
     });
     expect(calls[0]?.body).toMatchObject({
-      questions: [
-        {
-          header: 'Choice',
-          question: 'Which one?',
-        },
-      ],
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      questions: [{ header: 'Choice', question: 'Which one?' }],
     });
+
+    resolveFetch(Response.json({ requestId: 'req-1', answer: 'Use option A.' }));
+    await expect(pending).resolves.toBe('Use option A.');
   });
 
-  test('request_approval posts an approval card', async () => {
+  test('request_approval stays pending until the server decides, then resolves approved:false on decline', async () => {
     const { config, paths } = fixture();
-    const { calls } = capturePosts();
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'request_approval');
+    const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
+    let resolveFetch!: (value: Response) => void;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      calls.push({
+        path: url.pathname,
+        authorization: headers.get('authorization'),
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return await new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      });
+    }) as unknown as typeof fetch;
 
-    await tool.invoke({ requestId: 'req-2', text: 'Deploy to production?' });
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'request_approval');
+    let settled = false;
+    const pending = (tool as any)
+      .invoke({
+        requestId: 'req-2',
+        text: 'Deploy to production?',
+        sessionId: 'other-session',
+        runEpoch: 99,
+      })
+      .then((value: unknown) => {
+        settled = true;
+        return value;
+      });
 
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
     expect(calls[0]).toMatchObject({
       path: '/api/machine/oar/approvals',
       authorization: `Bearer ${'a'.repeat(64)}`,
     });
-    expect(calls[0]?.body).toMatchObject({ requestId: 'req-2', text: 'Deploy to production?' });
+    expect(calls[0]?.body).toMatchObject({
+      requestId: 'req-2',
+      text: 'Deploy to production?',
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+    });
+
+    resolveFetch(Response.json({ requestId: 'req-2', approved: false }));
+    await expect(pending).resolves.toBe(JSON.stringify({ approved: false }));
   });
 
   test('attach_file prepares the file inside the worktree and submits it', async () => {
@@ -134,16 +267,24 @@ describe('worker HostTools', () => {
     const { calls } = capturePosts();
     mkdirSync(paths.workspacesDir, { recursive: true });
     writeFileSync(join(paths.workspacesDir, 'notes.md'), 'hello, cairn\n');
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'attach_file');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attach_file');
 
     const result = await tool.invoke({
       path: 'notes.md',
       caption: 'notes',
+      sessionId: 'other-session',
+      runEpoch: 99,
     });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.path).toBe('/api/machine/oar/attachments');
-    expect(calls[0]?.body).toMatchObject({ fileName: 'notes.md', caption: 'notes' });
+    expect(calls[0]?.body).toMatchObject({
+      fileName: 'notes.md',
+      caption: 'notes',
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      requestId: expect.any(String),
+    });
     expect(calls[0]?.body).toMatchObject({ contentBase64: expect.any(String) });
     expect(JSON.parse(String(result))).toMatchObject({ ok: true });
   });
@@ -154,7 +295,7 @@ describe('worker HostTools', () => {
     mkdirSync(paths.workspacesDir, { recursive: true });
     writeFileSync(join(paths.workspacesDir, 'notes.md'), 'inside\n');
     writeFileSync(join(paths.home, 'secret.txt'), 'outside\n');
-    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'attach_file');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attach_file');
 
     expect(tool.inputSchema.properties).not.toHaveProperty('cwd');
     expect(tool.inputSchema.additionalProperties).toBe(false);
@@ -163,5 +304,86 @@ describe('worker HostTools', () => {
       /cwd.*pinned/i,
     );
     expect(calls).toHaveLength(0);
+  });
+
+  test('attachment reads a granted file through the session-bound machine route', async () => {
+    const { config, paths } = fixture();
+    const calls: Array<{ path: string; body: unknown }> = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      calls.push({
+        path: new URL(String(input)).pathname,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return Response.json({
+        id: 'att-1',
+        filename: 'notes.txt',
+        mimeType: 'text/plain',
+        sizeBytes: 5,
+        encoding: 'utf8',
+        content: 'hello',
+      });
+    }) as unknown as typeof fetch;
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+
+    const result = await tool.invoke({ attachmentId: 'att-1', sessionId: 'other', runEpoch: 99 });
+
+    expect(calls[0]?.path).toBe('/api/machine/oar/attachments/read');
+    expect(calls[0]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      attachmentId: 'att-1',
+    });
+    expect(JSON.parse(String(result))).toMatchObject({
+      id: 'att-1',
+      encoding: 'utf8',
+      content: 'hello',
+    });
+  });
+
+  test('attachment returns an MCP image block so pasted images stay viewable', async () => {
+    const { config, paths } = fixture();
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({
+        id: 'img-1',
+        filename: 'pixel.png',
+        mimeType: 'image/png',
+        sizeBytes: 4,
+        encoding: 'base64',
+        content: 'iVBORw0=',
+      }),
+    ) as unknown as typeof fetch;
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+
+    const result = await tool.invoke({ attachmentId: 'img-1' });
+
+    expect(result).toMatchObject({
+      __mcpContent: [
+        { type: 'text', text: expect.stringContaining('pixel.png') },
+        { type: 'image', data: 'iVBORw0=', mimeType: 'image/png' },
+      ],
+    });
+  });
+
+  test('read_mention resolves skill, project and machine refs for the worker', async () => {
+    const { config, paths } = fixture();
+    const calls: Array<{ path: string; body: unknown }> = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      calls.push({
+        path: new URL(String(input)).pathname,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return Response.json({ kind: 'skill', id: 'demo', name: 'demo' });
+    }) as unknown as typeof fetch;
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_mention');
+
+    const result = await tool.invoke({ ref: 'skill:demo' });
+
+    expect(calls[0]?.path).toBe('/api/machine/oar/mentions/read');
+    expect(calls[0]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      ref: 'skill:demo',
+    });
+    expect(JSON.parse(String(result))).toMatchObject({ kind: 'skill', id: 'demo' });
   });
 });

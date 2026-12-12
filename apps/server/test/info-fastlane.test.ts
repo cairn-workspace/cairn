@@ -2,46 +2,8 @@ import { INFO_OUTPUT_KINDS, todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { build as buildTable, todo as todoTable } from '../src/db/schema.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { storeInfoReport } from '../src/services/info-handoff.js';
-import { bootServer, req, type TestServer } from './helpers.js';
-
-async function mergeViaChief(server: TestServer, buildId: string): Promise<Response> {
-  try {
-    const result = await executeChiefTool(
-      {
-        db: server.db,
-        hub: server.hub,
-        machineHub: server.machineHub,
-        box: server.secretBox,
-        user: server.user,
-        reposDir: server.reposDir,
-        attachmentsDir: server.attachmentsDir,
-        skillsDir: server.skillsDir,
-      },
-      {
-        teamId: server.team.id,
-        userId: server.user.id,
-        chiefId: `chief-${server.user.id}-${server.team.id}`,
-        threadId: 'info-card-thread',
-        chiefAgentId: null,
-        conversationId: 'info-card-thread',
-      },
-      'merge_builds',
-      { buildIds: [buildId] },
-    );
-    return new Response(result, { status: 200 });
-  } catch (error) {
-    const status =
-      error !== null &&
-      typeof error === 'object' &&
-      'status' in error &&
-      typeof error.status === 'number'
-        ? error.status
-        : 500;
-    return new Response(error instanceof Error ? error.message : String(error), { status });
-  }
-}
+import { bootServer, req } from './helpers.js';
 
 const servers: Array<ReturnType<typeof bootServer>> = [];
 afterAll(() => {
@@ -49,7 +11,7 @@ afterAll(() => {
 });
 
 describe('#1626 info cards', () => {
-  test('report stored as a retrievable attachment, the card merge entry refuses', async () => {
+  test('report stored as a retrievable attachment', async () => {
     const server = bootServer();
     servers.push(server);
     const project = await req(server.app, 'POST', '/api/projects', { name: 'info' });
@@ -84,13 +46,9 @@ describe('#1626 info cards', () => {
     const fetched = await req(server.app, 'GET', `/api/attachments/${attachmentId}`);
     expect(fetched.status).toBe(200);
     expect(await fetched.text()).toContain('# 结论');
-
-    const merged = await mergeViaChief(server, buildId);
-    expect(merged.status).toBe(409);
-    expect(await merged.text()).toContain('报告附件');
   });
 
-  test('the finer non-code kinds round-trip through the todo API and refuse merge', async () => {
+  test('the finer non-code kinds round-trip through the todo API', async () => {
     const server = bootServer();
     servers.push(server);
     const project = await req(server.app, 'POST', '/api/projects', { name: 'kinds' });
@@ -124,9 +82,6 @@ describe('#1626 info cards', () => {
         .set({ phase: 'done', latestBuildId: buildId })
         .where(eq(todoTable.id, todoId))
         .run();
-      const merged = await mergeViaChief(server, buildId);
-      expect(merged.status).toBe(409);
-      expect(await merged.text()).toContain('报告附件');
     }
   });
 

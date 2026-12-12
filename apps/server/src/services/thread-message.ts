@@ -21,7 +21,6 @@ import {
   type BuildDeps,
   endDeadBuildTurn,
   sendBuildSteer,
-  startBuilds,
 } from './builds.js';
 import { coordinatorThreadRow, ensureChief } from './chief.js';
 import { publishQuestion, readQuestion, writeQuestion } from './chief-question-store.js';
@@ -29,7 +28,6 @@ import { validateAnswers } from './chief-questions.js';
 import {
   claimClientMessage,
   coalesceClientMessage,
-  completeClientMessage,
   findClientMessage,
   removedFromQueue,
   replayAfterConflict,
@@ -89,23 +87,12 @@ function storedDelivery(
   return undefined;
 }
 
-export function startThreadBuild(
-  deps: BuildDeps,
-  row: TodoRow,
-  origin: ThreadMessageOrigin,
-  prompt?: string,
-  options?: { withPlan?: boolean },
-): string {
-  const [started] = startBuilds(deps, {
-    projectId: row.projectId,
-    todoIds: [row.id],
-    triggerSource: origin.origin === 'user' ? 'user' : 'chief',
-    prompt,
-    withPlan: options?.withPlan,
-  });
-  if (!started) throw new Error('build missing after start');
-  return started.id;
-}
+// A follow-up in these phases continues the task's own worker session: a running turn takes it
+// as a steer, and a settled session (done, stopped, or waiting at confirm) resumes with it as
+// the next turn.
+const CONTINUE_PHASES: ReadonlySet<string> = new Set(['building', 'done', 'stopped', 'confirm']);
+// No turn is running in these phases, so the follow-up always opens the next one.
+const NO_TURN_PHASES: ReadonlySet<string> = new Set(['stopped', 'confirm']);
 
 async function deliver(
   deps: BuildDeps,
@@ -134,42 +121,20 @@ async function deliver(
     );
     return { conversationId: sent.conversationId, delivered: sent.delivered };
   }
-  if (
-    running ||
-    row.phase === 'building' ||
-    row.phase === 'done' ||
-    (deadTurnEnded && row.phase === 'planning')
-  ) {
+  if (running || CONTINUE_PHASES.has(row.phase) || (deadTurnEnded && row.phase === 'planning')) {
     const sent = await sendBuildSteer(
       deps,
       buildId,
       { content: body.content, clientMessageId: nestedId },
       {
         ...(origin.origin === 'user' ? { human: true } : { human: false, actor: origin.actor }),
-        ...(deadTurnEnded ? { afterTurn: true } : {}),
+        ...(deadTurnEnded || NO_TURN_PHASES.has(row.phase) ? { afterTurn: true } : {}),
         ...(sseClientMessageId !== undefined ? { sseClientMessageId } : {}),
         replacing,
         beforeCommit,
       },
     );
     return { conversationId: sent.conversationId, delivered: sent.delivered };
-  }
-  if (row.phase === 'confirm') {
-    await applyBuildStepAction(
-      deps,
-      buildId,
-      {
-        action: 'revision',
-        feedback: body.content,
-        clientMessageId: nestedId,
-      },
-      ...stepActionAttribution(origin),
-      commitStepAction,
-      sseClientMessageId,
-    );
-    const revised = storedDelivery(findClientMessage(deps.db, buildId, nestedId));
-    if (revised === undefined) throw new Error('revision receipt missing');
-    return revised;
   }
   if (row.phase === 'failed') {
     await applyBuildStepAction(
@@ -234,30 +199,6 @@ function recordInCoordinator(
     return insertCoordinatorMarker(deps, row, body, sent, origin);
   });
   deps.convHub?.publishMessage(published.threadId, published.message);
-}
-
-function commitStoppedRestart(
-  deps: BuildDeps,
-  row: TodoRow,
-  body: ThreadMessageBody,
-  origin: ThreadMessageOrigin,
-  replacing?: Replacement,
-): ThreadMessageResult {
-  let result: ThreadMessageResult = {
-    todoId: row.id,
-    conversationId: row.latestBuildId ?? row.id,
-    delivered: 'restart',
-  };
-  const published = deps.db.transaction(() => {
-    replacing?.commit();
-    claimClientMessage(deps.db, row.id, body.clientMessageId);
-    const conversationId = startThreadBuild(deps, row, origin, body.content);
-    result = { todoId: row.id, conversationId, delivered: 'restart' };
-    completeClientMessage(deps.db, row.id, body.clientMessageId, result);
-    return insertCoordinatorMarker(deps, row, body, result, origin);
-  });
-  deps.convHub?.publishMessage(published.threadId, published.message);
-  return result;
 }
 
 function nestedSendReceipt(
@@ -365,18 +306,6 @@ export async function messageThreadAsUser(
   }
   const buildId = row.latestBuildId;
   const send = async (replacing?: Replacement): Promise<ThreadMessageResult> => {
-    if (row.phase === 'stopped') {
-      try {
-        return commitStoppedRestart(deps, row, body, origin, replacing);
-      } catch (error) {
-        return replayAfterConflict<ThreadMessageResult>(
-          deps.db,
-          row.id,
-          body.clientMessageId,
-          error,
-        );
-      }
-    }
     const bound = bindRouteReceipt(deps, row, body, origin, buildId);
     const sent = await deliver(deps, row, buildId, body, origin, bound.write, replacing);
     bound.publish();

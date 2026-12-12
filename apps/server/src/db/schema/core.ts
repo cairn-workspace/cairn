@@ -43,6 +43,8 @@ export const team = sqliteTable('team', {
   avatarStyle: text('avatarStyle'),
   defaultMachineId: text('defaultMachineId'),
   providerOrder: json<string[]>('providerOrder'),
+  accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
+  automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(false),
 });
 
 export const project = sqliteTable('project', {
@@ -60,7 +62,9 @@ export const project = sqliteTable('project', {
   repoName: text('repoName'),
   githubRepo: text('githubRepo'),
   localPath: text('localPath'),
+  localMachineId: text('localMachineId'),
   baseBranch: text('baseBranch'),
+  shipInstruction: text('shipInstruction'),
   icon: text('icon').$type<ProjectIcon>(),
   color: text('color').$type<ProjectColor>(),
   archivedAt: epochMs('archivedAt'),

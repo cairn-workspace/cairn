@@ -1,9 +1,11 @@
 import {
   ANSWERS_CONTINUE_PROMPT,
+  buildFailureRowContent,
   buildReworkNewBranchNote,
   conversationBranch,
   isWaitingPhase,
   prNumberFromUrl,
+  STOP_MESSAGE,
   TASK_ARCHIVED,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -19,6 +21,7 @@ import {
 } from './build-core.js';
 import { githubPrOf } from './build-lookups.js';
 import { probeReworkTargetPr } from './build-pr-probe.js';
+import { hasFailureRow } from './build-rows.js';
 import { assertParkedBuildIdle } from './build-step-state.js';
 import { endDeadBuildTurn } from './build-stop.js';
 import {
@@ -29,13 +32,12 @@ import {
 } from './client-message.js';
 import { projectOfTodo } from './git.js';
 import { withPublishFencedTransaction } from './machine-deps.js';
-import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
+import { relayOarWorkerInputSync } from './oar-worker-dispatch.js';
 import {
   dispatchOarWorkerSession,
   externalClientMessageId,
   isLiveOarSessionStatus,
   refuseRemovedSend,
-  relayOarWorkerInput,
   workerSessionById,
   workerSessionForBuild,
 } from './queued-send.js';
@@ -106,6 +108,7 @@ async function relayLiveOarSteer(
 ): Promise<BuildSteerResult> {
   if (task.archivedAt !== null) throw new HttpError(409, 'Task is archived', TASK_ARCHIVED);
   if (task.phase === 'closed') throw new HttpError(409, 'Task cannot accept a steer');
+  if (sessionRow.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   let sent: BuildSteerResult;
   try {
     sent = withPublishFencedTransaction(deps, (fencedDeps): BuildSteerResult => {
@@ -132,21 +135,21 @@ async function relayLiveOarSteer(
       );
       if ((continuationOptions.human ?? deps.steerOptions?.human) !== false)
         addUserMessageAttachmentGrants(fencedDeps.db, task.id, task.teamId, body.content);
-      const liveInput = isLiveOarSessionStatus(sessionRow.status);
+      const startsNextTurn =
+        continuationOptions.afterTurn === true ||
+        task.phase === 'stopped' ||
+        task.phase === 'confirm';
+      const liveInput =
+        isLiveOarSessionStatus(sessionRow.status) &&
+        !(sessionRow.status === 'warm_idle' && startsNextTurn);
       if (liveInput) {
-        relayOarWorkerInput(fencedDeps, sessionRow, body.content, body.clientMessageId);
+        relayOarWorkerInputSync(fencedDeps, sessionRow, body.content, body.clientMessageId);
       } else {
-        const append = buildOarAppendSystemPrompt(fencedDeps.db, {
-          teamId: task.teamId,
-          agentId: null,
-          projectId: task.projectId,
-        });
         dispatchOarWorkerSession(fencedDeps, {
           sessionId: sessionRow.id,
           teamId: task.teamId,
           projectId: task.projectId,
           prompt: body.content,
-          appendSystemPrompt: append.appendSystemPrompt,
           ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
         });
         if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
@@ -155,6 +158,60 @@ async function relayLiveOarSteer(
             latestBuildId: sessionRow.id,
           });
         }
+        const previousBuild = fencedDeps.db
+          .select()
+          .from(build)
+          .where(eq(build.id, conversationId))
+          .get();
+        const keepRetryEpisode = human !== true && task.phase === 'failed';
+        const retryAttempt = nextRetryAttempt(previousBuild?.retryAttempt ?? 0, keepRetryEpisode);
+        const retryStreak = carriedRetryStreak(previousBuild, keepRetryEpisode);
+        const priorStopOrError =
+          previousBuild === undefined
+            ? null
+            : previousBuild.errorMessage !== null && previousBuild.errorMessage !== STOP_MESSAGE
+              ? previousBuild.errorMessage
+              : (previousBuild.stop?.reason ?? previousBuild.errorMessage);
+        if (
+          previousBuild !== undefined &&
+          priorStopOrError !== null &&
+          !hasFailureRow(fencedDeps, conversationId, priorStopOrError)
+        ) {
+          insertMessageRow(fencedDeps, conversationId, {
+            id: newRecordId(),
+            role: 'system',
+            content: buildFailureRowContent({
+              reason: priorStopOrError,
+              pr:
+                previousBuild.prNumber !== null
+                  ? { number: previousBuild.prNumber, url: previousBuild.prUrl }
+                  : null,
+            }),
+            createdAt: now - 1,
+          });
+        }
+        // The previous run's stop or failure is settled history; the resumed run starts clean.
+        fencedDeps.db
+          .update(build)
+          .set({
+            errorMessage: null,
+            failureCode: null,
+            failureDetail: null,
+            stop: null,
+            retryAttempt,
+            ...retryStreak,
+            retryClass: null,
+            retryNextAt: null,
+            retryParkReason: null,
+          })
+          .where(eq(build.id, conversationId))
+          .run();
+        const resumedBuild = fencedDeps.db
+          .select()
+          .from(build)
+          .where(eq(build.id, conversationId))
+          .get();
+        if (resumedBuild !== undefined) publishBuild(fencedDeps, resumedBuild);
       }
       const result = {
         conversationId,
@@ -222,6 +279,7 @@ export async function sendBuildSteer(
       todoRow?.archivedAt != null ? TASK_ARCHIVED : undefined,
     );
   const oarSession = workerSessionForBuild(db, buildRow);
+  if (oarSession?.status === 'stopping') throw new HttpError(409, 'Worker is stopping');
   if (oarSession !== undefined && continuationOptions.schedule === undefined) {
     return relayLiveOarSteer(deps, conversationId, body, todoRow, oarSession, continuationOptions);
   }
@@ -358,6 +416,7 @@ export async function sendBuildSteer(
             errorMessage: null,
             failureCode: null,
             failureDetail: null,
+            stop: null,
             prevPhase: todoRow?.phase ?? 'done',
             retryAttempt,
             ...retryStreak,
@@ -418,11 +477,6 @@ export async function sendBuildSteer(
           }
         }
         const continuationStepId = scheduledStepId ?? targetBuildId;
-        const append = buildOarAppendSystemPrompt(fencedDeps.db, {
-          teamId: todoRow.teamId,
-          agentId: null,
-          projectId: todoRow.projectId,
-        });
         dispatchOarWorkerSession(fencedDeps, {
           sessionId: targetBuildId,
           teamId: todoRow.teamId,
@@ -430,7 +484,6 @@ export async function sendBuildSteer(
           prompt: [todoRow.spec, body.content, answered ? ANSWERS_CONTINUE_PROMPT : null]
             .filter((part) => part != null && part !== '')
             .join('\n\n'),
-          appendSystemPrompt: append.appendSystemPrompt,
           ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
         });
         if (continuationOptions.schedule) {

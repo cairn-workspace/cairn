@@ -6,6 +6,8 @@ dist
 *.tgz
 # pack 期 web dist 整形产物（apps/server/scripts/stage-web.mjs，不入 repo）
 apps/server/web/
+apps/daemon/.staged-runner/
+apps/daemon/release/
 .build
 
 # code coverage

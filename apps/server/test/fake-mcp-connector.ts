@@ -1,6 +1,5 @@
 import type { McpConnectorStatus, McpConnectorTool } from '@cairn/shared';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { mcpConnector } from '../src/db/schema.js';
 import type { TestServer } from './helpers.js';
@@ -91,6 +90,7 @@ export function insertConnector(
   opts: {
     slug?: string;
     status?: McpConnectorStatus;
+    url?: string;
     toolsJson?: McpConnectorTool[] | null;
     toolCount?: number | null;
     checkedAt?: number | null;
@@ -104,7 +104,7 @@ export function insertConnector(
       teamId: s.team.id,
       slug: opts.slug ?? 'gmail',
       label: 'Gmail',
-      url: 'https://mcp.test/s/sess-1',
+      url: opts.url ?? 'https://mcp.test/s/sess-1',
       headerNames: [],
       authKind: 'none',
       status: opts.status ?? 'connected',

@@ -140,7 +140,8 @@ export interface ProviderEditActions {
   listUpstream?: () => Promise<UpstreamModelsResult>;
   onSignInAgain?: () => void;
   signingInAgain?: boolean;
-  remove?: () => void;
+  remove?: () => Promise<unknown>;
+  removing?: boolean;
 }
 
 export const FAILURE_SHORT: Record<ProviderFailure, string> = {
@@ -519,6 +520,12 @@ export function ProviderMoreActionsMenu({
       .finally(() => setSaving(false));
   };
 
+  const closeReplace = () => {
+    if (saving) return;
+    setReplacing(false);
+    setDraft('');
+  };
+
   return (
     <>
       <DropdownMenu>
@@ -565,22 +572,14 @@ export function ProviderMoreActionsMenu({
           title={t('更换凭据')}
           size="s"
           open={replacing}
-          onClose={() => {
-            setReplacing(false);
-            setDraft('');
-          }}
+          busy={saving}
+          onClose={closeReplace}
           footer={
             <FormActions
               className="pt-0"
-              secondary={{
-                label: t('取消'),
-                onClick: () => {
-                  setReplacing(false);
-                  setDraft('');
-                },
-              }}
+              secondary={{ label: t('取消'), onClick: closeReplace, disabled: saving }}
               primary={{
-                label: t('保存'),
+                label: saving ? t('保存中…') : t('保存'),
                 testId: 'key-replace-save',
                 disabled: draft.trim() === '' || saving,
                 onClick: submit,
@@ -596,6 +595,7 @@ export function ProviderMoreActionsMenu({
               autoComplete="off"
               spellCheck={false}
               autoFocus
+              disabled={saving}
               placeholder={t('粘贴服务商后台生成的 key')}
               className={cn(FORM_CONTROL_CLS, 'w-full')}
               value={draft}
@@ -978,10 +978,16 @@ export function TeamProviderEditor({
         confirmLabel={t('移除')}
         ariaLabel={t('移除服务商')}
         open={confirming}
-        onClose={() => setConfirming(false)}
+        busy={actions.removing === true}
+        onClose={() => {
+          if (!actions.removing) setConfirming(false);
+        }}
         onConfirm={() => {
-          setConfirming(false);
-          actions.remove?.();
+          if (actions.removing) return;
+          void Promise.resolve(actions.remove?.()).then(
+            () => setConfirming(false),
+            () => {},
+          );
         }}
       />
     </>

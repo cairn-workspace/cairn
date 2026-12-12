@@ -1,0 +1,746 @@
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import { join } from 'node:path';
+import type { StreamAppendRequest } from '@cairn/shared';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { commitEnv, runGit, runGitOk } from '../src/git.js';
+import type { DaemonLogger } from '../src/log.js';
+import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
+import { createMachineToolService } from '../src/machine-tools/service.js';
+import type {
+  OarWorkerAdapterOptions,
+  OarWorkerRunInput,
+  OarWorkerRunResult,
+} from '../src/runtime/oar/worker-adapter.js';
+import { saveMachineJson, statePaths } from '../src/state.js';
+import { stubOutInheritedGitConfig } from './git-config-env.js';
+import { testTempDir } from './test-temp-dir.js';
+
+const HTTP_LOOPBACK = `${'ht'}tp://127.0.0.1:1`;
+const IDENTITY = { name: 'ship-agent', email: 'ship@cairn.local' };
+const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;
+
+function fakeLogger(): DaemonLogger & { lines: string[] } {
+  const lines: string[] = [];
+  const push = (msg: string) => lines.push(msg);
+  const prefixed = (prefix: string, msg: string) => push(`[${prefix}] ${msg}`);
+  return {
+    lines,
+    raw: push,
+    prefixed,
+    supervisor: (m) => prefixed('supervisor', m),
+    machine: (m) => prefixed('machine', m),
+    step: (m) => prefixed('step', m),
+    workspace: (m) => prefixed('workspace', m),
+    recover: (m) => prefixed('recover', m),
+    wake: (m) => prefixed('wake', m),
+    mcp: (m) => prefixed('mcp', m),
+    skills: (m) => prefixed('skills', m),
+    gate: (m) => prefixed('gate', m),
+    trust: (m) => prefixed('trust', m),
+  };
+}
+
+function gitReceiptOutputs(
+  appendBodies: readonly StreamAppendRequest[],
+): Array<Record<string, unknown>> {
+  return appendBodies.flatMap((body) =>
+    body.records.flatMap((record) => {
+      if (record.kind !== 'tool' || typeof record.payload !== 'object' || record.payload === null) {
+        return [];
+      }
+      const payload = record.payload as { type?: unknown; output?: unknown };
+      if (
+        payload.type !== 'git_receipt' ||
+        typeof payload.output !== 'object' ||
+        payload.output === null
+      ) {
+        return [];
+      }
+      return [payload.output as Record<string, unknown>];
+    }),
+  );
+}
+
+async function appendTerminalReceipt(
+  adapter: OarWorkerAdapterOptions,
+  event: OarWorkerRunInput,
+  firstSeq: number,
+): Promise<void> {
+  const parts = await adapter.terminalStreamRecords!({ input: event, status: 'completed' });
+  if (parts.length === 0) return;
+  await adapter.append({
+    sessionId: event.sessionId,
+    runEpoch: event.runEpoch,
+    records: parts.map((part, index) => ({ ...part, oarSeq: firstSeq + index })),
+  });
+}
+
+function treeSnapshot(dir: string): string {
+  const walk = (cur: string, rel = ''): string[] => {
+    const out: string[] = [];
+    for (const entry of fs
+      .readdirSync(cur, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name === '.git') continue;
+      const nextRel = rel ? `${rel}/${entry.name}` : entry.name;
+      const full = join(cur, entry.name);
+      if (entry.isDirectory()) {
+        out.push(...walk(full, nextRel));
+      } else {
+        const digest = createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+        out.push(`${nextRel}:${digest}`);
+      }
+    }
+    return out;
+  };
+  return walk(dir).join('\n');
+}
+
+async function runFrames(
+  home: string,
+  workspacesRoot: string,
+  frames: readonly Record<string, unknown>[],
+  onSession: (
+    event: OarWorkerRunInput,
+    adapter: OarWorkerAdapterOptions,
+    callIndex: number,
+  ) => Promise<void>,
+): Promise<{
+  receipts: Array<Record<string, unknown>>;
+  appendBodies: StreamAppendRequest[];
+  loggerLines: string[];
+}> {
+  const logger = fakeLogger();
+  const paths = statePaths(home, workspacesRoot);
+  saveMachineJson(paths, {
+    machineId: 'm-ship-test',
+    token: 'b'.repeat(64),
+    teamId: 'team-1',
+    serverUrl: HTTP_LOOPBACK,
+  });
+
+  const appendBodies: StreamAppendRequest[] = [];
+  const statusBodies: Array<Record<string, unknown>> = [];
+  const ac = new AbortController();
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let closed = false;
+  let invocations = 0;
+
+  const maybeFinish = () => {
+    if (closed) return;
+    const distinctTerminalEpochs = new Set(
+      statusBodies
+        .filter((b) => b.status === 'failed' || b.status === 'completed')
+        .map((b) => `${String(b.sessionId)}:${String(b.runEpoch)}`),
+    );
+    if (distinctTerminalEpochs.size >= frames.length) {
+      closed = true;
+      setTimeout(() => {
+        try {
+          streamController?.close();
+        } catch {}
+        ac.abort();
+      }, 20);
+    }
+  };
+
+  const sseBody = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller;
+      const enc = new TextEncoder();
+      controller.enqueue(
+        enc.encode(`data: ${JSON.stringify({ type: 'hello', connectionId: 'conn-ship-1' })}\n\n`),
+      );
+      for (const frame of frames) {
+        controller.enqueue(enc.encode(`data: ${JSON.stringify(frame)}\n\n`));
+      }
+      const fallback = setTimeout(() => {
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {}
+          ac.abort();
+        }
+      }, 8_000);
+      fallback.unref?.();
+    },
+  });
+
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.includes('/api/machine/credential/')) {
+      return new Response('not implemented', { status: 404 });
+    }
+    if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/append')) {
+      const appendBody = JSON.parse(String(init?.body ?? '{}')) as StreamAppendRequest;
+      appendBodies.push(appendBody);
+      return new Response(
+        JSON.stringify({
+          sessionId: appendBody.sessionId,
+          runEpoch: appendBody.runEpoch,
+          accepted: appendBody.records.length,
+          duplicates: 0,
+          lastGlobalSeq: appendBodies.length,
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/api/machine/oar/sessions/') && url.endsWith('/status')) {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      statusBodies.push(body);
+      maybeFinish();
+      return new Response(
+        JSON.stringify({
+          session: {
+            id: body.sessionId,
+            teamId: 'team-1',
+            kind: 'worker',
+            runtime: 'antigravity',
+            runtimeSessionId: null,
+            machineId: 'm-ship-test',
+            status: body.status,
+            runEpoch: body.runEpoch ?? 1,
+            nextGlobalSeq: 1,
+            epochCursors: {},
+            checkpointEveryRecords: 100,
+            disposeAfterIdleMs: null,
+            createdAt: 0,
+            updatedAt: 0,
+            closedAt: null,
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith('/api/machine/stream')) {
+      return new Response(sseBody, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    }
+    if (url.includes('/workspaces/reclaimable')) {
+      return new Response(JSON.stringify({ conversationIds: [] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+
+  const handle = await connectOarMachineRunner({
+    machineTools: createMachineToolService({
+      serverUrl: HTTP_LOOPBACK,
+      profilesRoot: join(home, 'browser-profiles'),
+    }),
+    config: {
+      home,
+      workspacesDir: workspacesRoot,
+      serverUrl: HTTP_LOOPBACK,
+      name: 'ship-runner',
+      foreground: true,
+      skillsDir: join(home, 'skills'),
+      mcpConfigPath: join(home, 'mcp.json'),
+      hookTimeoutMs: 5_000,
+    },
+    paths,
+    logger,
+    signal: ac.signal,
+    release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
+    probeCapabilities: async () => ({}),
+    fetchImpl,
+    freeDiskMb: () => 50_000,
+    worker: {
+      initialBackoffMs: 10,
+      maxBackoffMs: 20,
+      runSession: async (event, adapter): Promise<OarWorkerRunResult> => {
+        const idx = invocations;
+        invocations += 1;
+        await onSession(event, adapter, idx);
+        await appendTerminalReceipt(adapter, event, 0);
+        await adapter.reportStatus({
+          sessionId: event.sessionId,
+          runEpoch: event.runEpoch,
+          status: 'completed',
+        });
+        return { status: 'completed', runtimeSessionId: `rt-${idx}`, unackedRecords: [] };
+      },
+    },
+  });
+  await handle.done.catch(() => {});
+  await handle.dispose();
+
+  return { receipts: gitReceiptOutputs(appendBodies), appendBodies, loggerLines: logger.lines };
+}
+
+async function seedBareMirror(root: string): Promise<{ mirrorDir: string; seedDir: string }> {
+  const seedDir = join(root, 'seed');
+  const mirrorDir = join(root, 'mirror.git');
+  fs.mkdirSync(seedDir, { recursive: true });
+  await runGitOk(['init', '-b', 'main'], { cwd: seedDir });
+  fs.writeFileSync(join(seedDir, 'shared.txt'), 'line1: baseline\nline2: baseline\n');
+  await runGitOk(['add', '-A'], { cwd: seedDir });
+  await runGitOk(['commit', '-m', 'initial'], { cwd: seedDir, env: commitEnv(IDENTITY) });
+  await runGitOk(['clone', '--bare', seedDir, mirrorDir], { cwd: root });
+  return { mirrorDir, seedDir };
+}
+
+describe('s133: runner task ship landing (github mirror, conflict rebase, push rejected, local clean/dirty, custom branch)', () => {
+  beforeEach(() => {
+    stubOutInheritedGitConfig();
+  });
+
+  function makeDirs() {
+    const tmpRoot = testTempDir('s133-ship-');
+    const home = join(tmpRoot, 'home');
+    const workspacesRoot = join(tmpRoot, 'workspaces');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(workspacesRoot, { recursive: true });
+    return { tmpRoot, home, workspacesRoot };
+  }
+
+  test('github project ships to mirror base branch and records ship.state=shipped on receipt', async () => {
+    const { tmpRoot, home, workspacesRoot } = makeDirs();
+    const { mirrorDir } = await seedBareMirror(tmpRoot);
+    const sid = 'sess_gh_ship_00000001';
+    const workspace = {
+      repoKind: 'github',
+      projectId: 'proj-gh-1',
+      cloneUrl: mirrorDir,
+      baseBranch: 'main',
+    };
+
+    const { receipts } = await runFrames(
+      home,
+      workspacesRoot,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Add feature file',
+          workspace,
+          runEpoch: 1,
+          clientMessageId: 'cm-1',
+          commitIdentity: IDENTITY,
+        },
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Ship to main',
+          workspace,
+          runEpoch: 2,
+          clientMessageId: 'ship-1',
+          commitIdentity: IDENTITY,
+          ship: { shipId: 'ship_gh_1', targetBranch: 'main', customInstruction: false },
+        },
+      ],
+      async (event) => {
+        if (event.runEpoch === 1) {
+          fs.writeFileSync(join(event.cwd!, 'feature.txt'), 'shipped feature\n');
+        } else {
+          await runGitOk(['fetch', 'origin'], { cwd: event.cwd! });
+          await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], {
+            cwd: event.cwd!,
+          });
+        }
+      },
+    );
+
+    const shipReceipt = receipts.at(-1) as {
+      pushed?: boolean;
+      ship?: { state?: string; target?: string; headSha?: string };
+    };
+    const mirrorMain = await runGitOk(['rev-parse', 'refs/heads/main'], { cwd: mirrorDir });
+    expect(shipReceipt?.pushed).toBe(true);
+    expect(shipReceipt?.ship?.state).toBe('shipped');
+    expect(shipReceipt?.ship?.target).toBe('main');
+    expect(shipReceipt?.ship?.headSha).toBe(mirrorMain);
+    const featureContent = await runGitOk(['show', `${mirrorMain}:feature.txt`], {
+      cwd: mirrorDir,
+    });
+    expect(featureContent).toBe('shipped feature');
+  });
+
+  test('base advanced with conflicting edit -> agent rebases, resolves keeping both intents, and ships cleanly without push_refused', async () => {
+    const { tmpRoot, home, workspacesRoot } = makeDirs();
+    const { mirrorDir, seedDir } = await seedBareMirror(tmpRoot);
+    const sid = 'sess_gh_conflict_0001';
+    const workspace = {
+      repoKind: 'github',
+      projectId: 'proj-gh-2',
+      cloneUrl: mirrorDir,
+      baseBranch: 'main',
+    };
+
+    const { receipts } = await runFrames(
+      home,
+      workspacesRoot,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Edit shared.txt on task branch',
+          workspace,
+          runEpoch: 1,
+          clientMessageId: 'cm-c1',
+          commitIdentity: IDENTITY,
+        },
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Ship with rebase conflict resolution',
+          workspace,
+          runEpoch: 2,
+          clientMessageId: 'ship-c1',
+          commitIdentity: IDENTITY,
+          ship: { shipId: 'ship_gh_conflict', targetBranch: 'main', customInstruction: false },
+        },
+      ],
+      async (event) => {
+        if (event.runEpoch === 1) {
+          fs.writeFileSync(join(event.cwd!, 'shared.txt'), 'line1: baseline\nline2: task-change\n');
+          await runGitOk(['add', 'shared.txt'], { cwd: event.cwd! });
+          await runGitOk(['commit', '-m', 'task edit'], {
+            cwd: event.cwd!,
+            env: commitEnv(IDENTITY),
+          });
+          // Advance mirror's main with a conflicting edit on line2
+          await runGitOk(['remote', 'add', 'mirror', mirrorDir], { cwd: seedDir });
+          fs.writeFileSync(
+            join(seedDir, 'shared.txt'),
+            'line1: main-advance\nline2: main-change\n',
+          );
+          await runGitOk(['add', 'shared.txt'], { cwd: seedDir });
+          await runGitOk(['commit', '-m', 'concurrent main edit'], {
+            cwd: seedDir,
+            env: commitEnv(IDENTITY),
+          });
+          await runGitOk(['push', 'mirror', 'HEAD:refs/heads/main'], { cwd: seedDir });
+        } else {
+          await runGitOk(['fetch', 'origin'], { cwd: event.cwd! });
+          const rebase = await runGit(['rebase', 'origin/main'], {
+            cwd: event.cwd!,
+            env: commitEnv(IDENTITY),
+          });
+          expect(rebase.code).not.toBe(0);
+          // Agent resolves conflict keeping both intents
+          fs.writeFileSync(
+            join(event.cwd!, 'shared.txt'),
+            'line1: main-advance\nline2: main-change + task-change\n',
+          );
+          await runGitOk(['add', 'shared.txt'], { cwd: event.cwd! });
+          await runGitOk(['rebase', '--continue'], {
+            cwd: event.cwd!,
+            env: { ...commitEnv(IDENTITY), GIT_EDITOR: 'true' },
+          });
+          await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], {
+            cwd: event.cwd!,
+          });
+        }
+      },
+    );
+
+    const shipReceipt = receipts.at(-1) as {
+      pushed?: boolean;
+      reason?: string | null;
+      ship?: { state?: string; target?: string; headSha?: string };
+    };
+    const mirrorMain = await runGitOk(['rev-parse', 'refs/heads/main'], { cwd: mirrorDir });
+    expect(shipReceipt?.pushed).toBe(true);
+    expect(shipReceipt?.reason).toBeNull();
+    expect(shipReceipt?.ship?.state).toBe('shipped');
+    expect(shipReceipt?.ship?.target).toBe('main');
+    expect(shipReceipt?.ship?.headSha).toBe(mirrorMain);
+    const resolved = await runGitOk(['show', `${mirrorMain}:shared.txt`], { cwd: mirrorDir });
+    expect(resolved).toContain('main-advance');
+    expect(resolved).toContain('main-change + task-change');
+  });
+
+  test('push rejected by protected base branch -> task branch pushed and reason reported', async () => {
+    const { tmpRoot, home, workspacesRoot } = makeDirs();
+    const { mirrorDir } = await seedBareMirror(tmpRoot);
+    const hookPath = join(mirrorDir, 'hooks', 'pre-receive');
+    fs.writeFileSync(
+      hookPath,
+      '#!/bin/sh\nwhile read oldrev newrev refname; do\n  if [ "$refname" = "refs/heads/main" ]; then\n    echo "main is protected: pull request required" >&2\n    exit 1\n  fi\ndone\nexit 0\n',
+    );
+    fs.chmodSync(hookPath, 0o755);
+
+    const sid = 'sess_gh_reject_000001';
+    const workspace = {
+      repoKind: 'github',
+      projectId: 'proj-gh-3',
+      cloneUrl: mirrorDir,
+      baseBranch: 'main',
+    };
+    const mainBefore = await runGitOk(['rev-parse', 'refs/heads/main'], { cwd: mirrorDir });
+
+    const { receipts } = await runFrames(
+      home,
+      workspacesRoot,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Add guarded change',
+          workspace,
+          runEpoch: 1,
+          clientMessageId: 'cm-r1',
+          commitIdentity: IDENTITY,
+        },
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Ship guarded change',
+          workspace,
+          runEpoch: 2,
+          clientMessageId: 'ship-r1',
+          commitIdentity: IDENTITY,
+          ship: { shipId: 'ship_gh_reject', targetBranch: 'main', customInstruction: false },
+        },
+      ],
+      async (event) => {
+        if (event.runEpoch === 1) {
+          fs.writeFileSync(join(event.cwd!, 'guarded.txt'), 'needs pr\n');
+        } else {
+          const pushMain = await runGit(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], {
+            cwd: event.cwd!,
+          });
+          expect(pushMain.code).not.toBe(0);
+          await runGitOk(['push', '--no-force', 'origin', `HEAD:refs/heads/cairn/task-${sid}`], {
+            cwd: event.cwd!,
+          });
+        }
+      },
+    );
+
+    const shipReceipt = receipts.at(-1) as {
+      pushed?: boolean;
+      ship?: { state?: string; target?: string; reason?: string };
+    };
+    const mainAfter = await runGitOk(['rev-parse', 'refs/heads/main'], { cwd: mirrorDir });
+    const taskBranchTip = await runGitOk(['rev-parse', `refs/heads/cairn/task-${sid}`], {
+      cwd: mirrorDir,
+    });
+    expect(mainAfter).toBe(mainBefore);
+    expect(taskBranchTip).toMatch(/^[0-9a-f]{40}$/);
+    expect(shipReceipt?.pushed).toBe(true);
+    expect(shipReceipt?.ship?.state).toBe('failed');
+    expect(shipReceipt?.ship?.target).toBe(`cairn/task-${sid}`);
+    expect(typeof shipReceipt?.ship?.reason).toBe('string');
+    expect((shipReceipt?.ship?.reason ?? '').length).toBeGreaterThan(0);
+  });
+
+  test('local project with clean owner checkout merges into checked-out base branch; dirty checkout refuses leaving owner tree byte-identical', async () => {
+    const { tmpRoot, home, workspacesRoot } = makeDirs();
+    // 1. Clean owner checkout on main
+    const cleanOwnerDir = join(tmpRoot, 'owner-clean');
+    fs.mkdirSync(cleanOwnerDir, { recursive: true });
+    await runGitOk(['init', '-b', 'main'], { cwd: cleanOwnerDir });
+    fs.writeFileSync(join(cleanOwnerDir, 'README.md'), '# local clean\n');
+    await runGitOk(['add', '-A'], { cwd: cleanOwnerDir });
+    await runGitOk(['commit', '-m', 'init'], { cwd: cleanOwnerDir, env: commitEnv(IDENTITY) });
+
+    const cleanSid = 'sess_loc_clean_000001';
+    const cleanWs = {
+      repoKind: 'local',
+      projectId: 'proj-loc-clean',
+      localPath: cleanOwnerDir,
+      baseBranch: 'main',
+    };
+    const { receipts: cleanReceipts } = await runFrames(
+      home,
+      workspacesRoot,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: cleanSid,
+          runtime: 'antigravity',
+          prompt: 'Add local feature',
+          workspace: cleanWs,
+          runEpoch: 1,
+          clientMessageId: 'cm-lc1',
+          commitIdentity: IDENTITY,
+        },
+        {
+          type: 'oar.worker',
+          sessionId: cleanSid,
+          runtime: 'antigravity',
+          prompt: 'Ship to local main',
+          workspace: cleanWs,
+          runEpoch: 2,
+          clientMessageId: 'ship-lc1',
+          commitIdentity: IDENTITY,
+          ship: { shipId: 'ship_loc_clean', targetBranch: 'main', customInstruction: false },
+        },
+      ],
+      async (event) => {
+        if (event.runEpoch === 1) {
+          fs.writeFileSync(join(event.cwd!, 'local-feature.txt'), 'clean local merge\n');
+        }
+      },
+    );
+
+    const cleanShipReceipt = cleanReceipts.at(-1) as {
+      ship?: { state?: string; target?: string; headSha?: string };
+    };
+    expect(cleanShipReceipt?.ship?.state).toBe('shipped');
+    expect(cleanShipReceipt?.ship?.target).toBe('main');
+    expect(fs.existsSync(join(cleanOwnerDir, 'local-feature.txt'))).toBe(true);
+    expect(fs.readFileSync(join(cleanOwnerDir, 'local-feature.txt'), 'utf8')).toBe(
+      'clean local merge\n',
+    );
+    const ownerHead = await runGitOk(['rev-parse', 'HEAD'], { cwd: cleanOwnerDir });
+    expect(cleanShipReceipt?.ship?.headSha).toBe(ownerHead);
+
+    // 2. Dirty owner checkout -> refused, owner tree & refs byte-identical
+    const dirtyOwnerDir = join(tmpRoot, 'owner-dirty');
+    fs.mkdirSync(dirtyOwnerDir, { recursive: true });
+    await runGitOk(['init', '-b', 'main'], { cwd: dirtyOwnerDir });
+    fs.writeFileSync(join(dirtyOwnerDir, 'README.md'), '# local dirty\n');
+    await runGitOk(['add', '-A'], { cwd: dirtyOwnerDir });
+    await runGitOk(['commit', '-m', 'init'], { cwd: dirtyOwnerDir, env: commitEnv(IDENTITY) });
+
+    const dirtySid = 'sess_loc_dirty_000001';
+    const dirtyWs = {
+      repoKind: 'local',
+      projectId: 'proj-loc-dirty',
+      localPath: dirtyOwnerDir,
+      baseBranch: 'main',
+    };
+    const home2 = join(tmpRoot, 'home2');
+    const ws2 = join(tmpRoot, 'workspaces2');
+    fs.mkdirSync(home2, { recursive: true });
+    fs.mkdirSync(ws2, { recursive: true });
+
+    // Epoch 1 prepares and commits on task branch while clean
+    await runFrames(
+      home2,
+      ws2,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: dirtySid,
+          runtime: 'antigravity',
+          prompt: 'Add dirty test feature',
+          workspace: dirtyWs,
+          runEpoch: 1,
+          clientMessageId: 'cm-ld1',
+          commitIdentity: IDENTITY,
+        },
+      ],
+      async (event) => {
+        fs.writeFileSync(join(event.cwd!, 'should-not-land.txt'), 'blocked by dirty tree\n');
+      },
+    );
+
+    // Owner dirties checkout before clicking Ship
+    fs.appendFileSync(join(dirtyOwnerDir, 'README.md'), 'owner uncommitted line\n');
+    fs.writeFileSync(join(dirtyOwnerDir, 'untracked-wip.txt'), 'wip\n');
+    const beforeHead = await runGitOk(['rev-parse', 'HEAD'], { cwd: dirtyOwnerDir });
+    const beforeStatus = await runGitOk(['status', '--porcelain=v1', '-uall'], {
+      cwd: dirtyOwnerDir,
+    });
+    const beforeTree = treeSnapshot(dirtyOwnerDir);
+
+    const { receipts: dirtyReceipts } = await runFrames(
+      home2,
+      ws2,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: dirtySid,
+          runtime: 'antigravity',
+          prompt: 'Ship into dirty owner checkout',
+          workspace: dirtyWs,
+          runEpoch: 2,
+          clientMessageId: 'ship-ld1',
+          commitIdentity: IDENTITY,
+          ship: { shipId: 'ship_loc_dirty', targetBranch: 'main', customInstruction: false },
+        },
+      ],
+      async () => {},
+    );
+
+    const dirtyShipReceipt = dirtyReceipts.at(-1) as {
+      ship?: { state?: string; reason?: string };
+    };
+    expect(dirtyShipReceipt?.ship?.state).toBe('failed');
+    expect(typeof dirtyShipReceipt?.ship?.reason).toBe('string');
+    expect((dirtyShipReceipt?.ship?.reason ?? '').length).toBeGreaterThan(0);
+
+    const afterHead = await runGitOk(['rev-parse', 'HEAD'], { cwd: dirtyOwnerDir });
+    const afterStatus = await runGitOk(['status', '--porcelain=v1', '-uall'], {
+      cwd: dirtyOwnerDir,
+    });
+    const afterTree = treeSnapshot(dirtyOwnerDir);
+    expect(afterHead).toBe(beforeHead);
+    expect(afterStatus).toBe(beforeStatus);
+    expect(afterTree).toBe(beforeTree);
+    expect(fs.existsSync(join(dirtyOwnerDir, 'should-not-land.txt'))).toBe(false);
+  });
+
+  test('custom shipInstruction pushing to shipped/<id> is detected and recorded as shipped', async () => {
+    const { tmpRoot, home, workspacesRoot } = makeDirs();
+    const { mirrorDir } = await seedBareMirror(tmpRoot);
+    const sid = 'sess_custom_ship_0001';
+    const customTarget = `shipped/${sid}`;
+    const workspace = {
+      repoKind: 'github',
+      projectId: 'proj-gh-custom',
+      cloneUrl: mirrorDir,
+      baseBranch: 'main',
+    };
+
+    const { receipts } = await runFrames(
+      home,
+      workspacesRoot,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Add custom-shipped file',
+          workspace,
+          runEpoch: 1,
+          clientMessageId: 'cm-cust-1',
+          commitIdentity: IDENTITY,
+        },
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: `Push HEAD to origin branch ${customTarget} without force.`,
+          workspace,
+          runEpoch: 2,
+          clientMessageId: 'ship-cust-1',
+          commitIdentity: IDENTITY,
+          ship: { shipId: 'ship_custom_1', targetBranch: 'main', customInstruction: true },
+        },
+      ],
+      async (event) => {
+        if (event.runEpoch === 1) {
+          fs.writeFileSync(join(event.cwd!, 'custom.txt'), 'custom target branch\n');
+        } else {
+          await runGitOk(['push', '--no-force', 'origin', `HEAD:refs/heads/${customTarget}`], {
+            cwd: event.cwd!,
+          });
+        }
+      },
+    );
+
+    const shipReceipt = receipts.at(-1) as {
+      ship?: { state?: string; target?: string; headSha?: string };
+    };
+    const customSha = await runGitOk(['rev-parse', `refs/heads/${customTarget}`], {
+      cwd: mirrorDir,
+    });
+    expect(shipReceipt?.ship?.state).toBe('shipped');
+    expect(shipReceipt?.ship?.target).toBe(customTarget);
+    expect(shipReceipt?.ship?.headSha).toBe(customSha);
+  });
+});

@@ -334,8 +334,13 @@ export function prepareCoordinatorInput(
   const frozen = frozenInitialOwners(db, turn, conversationId, existingEntryId);
   if (prior !== undefined && prior.state === 'consumed' && !renew)
     return { ...prior, id: inputRequestId(prior) };
-  if (prior !== undefined && prior.state === 'pending')
-    return { ...prior, ownerMessageIds: frozen, id: inputRequestId(prior) };
+  if (prior !== undefined && prior.state === 'pending') {
+    db.update(coordinatorInput)
+      .set({ content, ownerMessageIds: frozen })
+      .where(eq(coordinatorInput.id, prior.id))
+      .run();
+    return { ...prior, content, ownerMessageIds: frozen, id: inputRequestId(prior) };
+  }
   if (prior === undefined) {
     const unbound = queued.find((row) => row.state === 'pending' && row.conversationId === null);
     if (unbound !== undefined) {
@@ -481,7 +486,12 @@ export function consumeCoordinatorInput(
       throw new HttpError(409, 'Coordinator input already has a different receipt');
     return unchanged;
   }
-  if (batch.state !== 'pending') throw new HttpError(409, 'Coordinator input is already released');
+  // A receipt only confirms work the runtime already accepted, so it must be idempotent.
+  // The server's own teardown (`releasePendingInitialInputs`, `releaseCoordinatorInput`)
+  // can release a still-pending row while that confirmation is in flight; failing the
+  // whole turn on the late receipt throws away an answer the model already produced and
+  // settles the turn as failed. Absorb it and leave the released row exactly as it is.
+  if (batch.state !== 'pending') return unchanged;
   db.transaction(() => {
     const owners: string[] = [];
     for (const id of batch.ownerMessageIds) {

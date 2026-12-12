@@ -210,10 +210,10 @@ describe('wechat adapter QR login', () => {
 
 describe('wechat adapter connect', () => {
   async function connectWith(script: Record<string, ScriptEntry[]>) {
-    const { env, calls, sleeps } = makeEnv(sequence(script));
+    const { env, calls, sleeps, state } = makeEnv(sequence(script));
     const { handlers, messages, statuses, secretFields } = makeHandlers();
     const connection = await wechatAdapter.connect(FIELDS, handlers, env);
-    return { env, calls, sleeps, messages, statuses, secretFields, ...connection };
+    return { env, calls, sleeps, state, messages, statuses, secretFields, ...connection };
   }
 
   test('opens the session, polls getupdates and normalizes messages', async () => {
@@ -337,6 +337,116 @@ describe('wechat adapter connect', () => {
 
     const nobody = callBody(sends[4] as RecordedCall).msg as Record<string, unknown>;
     expect('context_token' in nobody).toBe(false);
+    await stop();
+  });
+
+  test('shows and clears the typing indicator with a cached ticket', async () => {
+    const { calls, messages, typing, stop } = await connectWith({
+      notifystart: [{}],
+      getupdates: [
+        {
+          msgs: [
+            {
+              from_user_id: 'u1@im.wechat',
+              context_token: 'CTX1',
+              item_list: [{ type: 1, text_item: { text: 'hi' } }],
+            },
+          ],
+        },
+      ],
+      getconfig: [{ ret: 0, typing_ticket: 'TICKET-1' }],
+      sendtyping: [{ ret: 0 }, { ret: 0 }],
+    });
+    await waitFor(() => messages.length === 1);
+
+    await typing?.('u1@im.wechat');
+    await typing?.('u1@im.wechat', 'stop');
+
+    const configs = callsTo(calls, 'getconfig');
+    expect(configs).toHaveLength(1);
+    expect(callBody(configs[0] as RecordedCall)).toMatchObject({
+      ilink_user_id: 'u1@im.wechat',
+      context_token: 'CTX1',
+      base_info: { channel_version: '2.4.6' },
+    });
+
+    const typingCalls = callsTo(calls, 'sendtyping');
+    expect(typingCalls.map(callBody)).toEqual([
+      expect.objectContaining({
+        ilink_user_id: 'u1@im.wechat',
+        typing_ticket: 'TICKET-1',
+        status: 1,
+      }),
+      expect.objectContaining({
+        ilink_user_id: 'u1@im.wechat',
+        typing_ticket: 'TICKET-1',
+        status: 2,
+      }),
+    ]);
+    expect(callHeaders(typingCalls[0] as RecordedCall).authorization).toBe('Bearer BOT-TOKEN');
+    await stop();
+  });
+
+  test('refreshes a cached typing ticket once when WeChat refuses it', async () => {
+    const { calls, messages, typing, stop } = await connectWith({
+      notifystart: [{}],
+      getupdates: [
+        {
+          msgs: [
+            {
+              from_user_id: 'u1@im.wechat',
+              context_token: 'CTX1',
+              item_list: [{ type: 1, text_item: { text: 'hi' } }],
+            },
+          ],
+        },
+      ],
+      getconfig: [
+        { ret: 0, typing_ticket: 'TICKET-1' },
+        { ret: 0, typing_ticket: 'TICKET-2' },
+      ],
+      sendtyping: [{ ret: 0 }, { ret: 7 }, { ret: 0 }, { ret: 0 }],
+    });
+    await waitFor(() => messages.length === 1);
+
+    await typing?.('u1@im.wechat');
+    await typing?.('u1@im.wechat');
+    await typing?.('u1@im.wechat');
+
+    expect(callsTo(calls, 'getconfig')).toHaveLength(2);
+    expect(callsTo(calls, 'sendtyping').map(callBody)).toEqual([
+      expect.objectContaining({ typing_ticket: 'TICKET-1', status: 1 }),
+      expect.objectContaining({ typing_ticket: 'TICKET-1', status: 1 }),
+      expect.objectContaining({ typing_ticket: 'TICKET-2', status: 1 }),
+      expect.objectContaining({ typing_ticket: 'TICKET-2', status: 1 }),
+    ]);
+    await stop();
+  });
+
+  test('skips the stop sendtyping when the cached typing ticket has expired', async () => {
+    const { calls, state, messages, typing, stop } = await connectWith({
+      notifystart: [{}],
+      getupdates: [
+        {
+          msgs: [
+            {
+              from_user_id: 'u1@im.wechat',
+              context_token: 'CTX1',
+              item_list: [{ type: 1, text_item: { text: 'hi' } }],
+            },
+          ],
+        },
+      ],
+      getconfig: [{ ret: 0, typing_ticket: 'TICKET-1' }],
+      sendtyping: [{ ret: 0 }, { ret: 0 }],
+    });
+    await waitFor(() => messages.length === 1);
+
+    await typing?.('u1@im.wechat');
+    state.now += 24 * 60 * 60 * 1000;
+    await typing?.('u1@im.wechat', 'stop');
+
+    expect(callsTo(calls, 'sendtyping')).toHaveLength(1);
     await stop();
   });
 

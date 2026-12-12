@@ -1,27 +1,24 @@
 import { statfsSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import type { MachineWorkspaceDisk } from '@cairn/shared';
 
 export const WORKSPACE_DISK_FLOOR_MB = 5 * 1024;
 
 export function workspaceDiskFreeMb(dir: string): number | null {
-  let probe = dir;
-  for (let depth = 0; depth <= 32; depth += 1) {
+  if (dir.trim() === '') return null;
+  let current = resolve(dir);
+  for (;;) {
     try {
-      const st = statfsSync(probe);
+      const st = statfsSync(current);
       return Math.max(0, Math.floor((st.bavail * st.bsize) / (1024 * 1024)));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
-        return null;
-      }
-      const parent = dirname(probe);
-      if (parent === probe) {
-        return null;
-      }
-      probe = parent;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') return null;
+      const parent = dirname(current);
+      if (parent === current) return null;
+      current = parent;
     }
   }
-  return null;
 }
 
 export interface WorkspaceDiskGuardOpts {

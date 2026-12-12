@@ -22,25 +22,7 @@ export interface GitRefInfo {
   isDefault: boolean;
 }
 
-export interface GitCgiRequest {
-  projectRoot: string;
-  pathInfo: string;
-  queryString: string;
-  method: 'GET' | 'POST';
-  contentType?: string;
-  remoteUser?: string;
-  body: Uint8Array;
-}
-
-export interface GitCgiResponse {
-  status: number;
-  headers: [string, string][];
-  body: Uint8Array;
-}
-
 export interface GitOps {
-  initBareRepo(dir: string, initialCommitMessage?: string): Promise<void>;
-  seedInitialCommit(dir: string, message: string): Promise<string>;
   resolveCommit(dir: string, ref: string): Promise<string | null>;
   isGitRepo(dir: string): Promise<boolean>;
   lsTree(dir: string, commit: string, subPath?: string): Promise<GitTreeEntry[]>;
@@ -50,7 +32,6 @@ export interface GitOps {
   isAncestor(dir: string, ancestor: string, commit: string): Promise<boolean>;
   updateBranchRef(dir: string, branch: string, commit: string): Promise<void>;
   denyPushes(dir: string, refPrefixes: readonly string[]): Promise<void>;
-  httpBackend(req: GitCgiRequest): Promise<GitCgiResponse>;
 }
 
 export interface GitCredentials {
@@ -88,6 +69,7 @@ export interface WorktreePrepareInput {
   hookCredentials?: BoundGitCredentials | null;
   refresh?: (() => Promise<BoundGitCredentials>) | undefined;
   baseBranch?: string | null;
+  branch?: string;
   machineCredentialFallback?: boolean;
   stepKind?: StepKind;
   readonly?: boolean;

@@ -95,6 +95,7 @@ export function agentBrowserInstallRoot(cairnHome: string, name: string): string
 
 export interface AgentBrowserManagedOptions extends Omit<ManagedRuntimeOptions, 'root'> {
   root?: string;
+  cairnHome?: string;
   platform?: string;
   arch?: string;
   baseUrl?: string;
@@ -103,6 +104,7 @@ export interface AgentBrowserManagedOptions extends Omit<ManagedRuntimeOptions, 
 
 export interface ChromeManagedOptions extends Omit<ManagedRuntimeOptions, 'root'> {
   root?: string;
+  cairnHome?: string;
   platform?: string;
   arch?: string;
   baseUrl?: string;
@@ -120,8 +122,8 @@ function sha256Of(bytes: Buffer): string {
 export function createAgentBrowserManaged(
   options: AgentBrowserManagedOptions = {},
 ): ManagedRuntime {
-  const root =
-    options.root ?? agentBrowserInstallRoot(join(homedir(), BRAND.homeDirName), 'agent-browser');
+  const home = options.cairnHome ?? join(homedir(), BRAND.homeDirName);
+  const root = options.root ?? agentBrowserInstallRoot(home, 'agent-browser');
   const key = `${options.platform ?? process.platform}-${options.arch ?? process.arch}`;
   const baseUrl = options.baseUrl ?? AGENT_BROWSER_BASE;
   const target = (options.targets ?? AGENT_BROWSER_TARGETS)[key] ?? null;
@@ -157,9 +159,8 @@ export function createAgentBrowserManaged(
 }
 
 export function createChromeManaged(options: ChromeManagedOptions = {}): ManagedRuntime {
-  const root =
-    options.root ??
-    agentBrowserInstallRoot(join(homedir(), BRAND.homeDirName), 'chrome-for-testing');
+  const home = options.cairnHome ?? join(homedir(), BRAND.homeDirName);
+  const root = options.root ?? agentBrowserInstallRoot(home, 'chrome-for-testing');
   const platform = options.platform ?? process.platform;
   const key = `${platform}-${options.arch ?? process.arch}`;
   const baseUrl = options.baseUrl ?? CHROME_BASE;
@@ -200,12 +201,18 @@ export function createChromeManaged(options: ChromeManagedOptions = {}): Managed
     },
     launchFor: (binPath, args) => ({ command: binPath, args: [...args] }),
     async validate(staged) {
-      const answer = await exec(staged.binPath, ['--version'], { timeout: 30_000 }).catch(
-        () => null,
-      );
-      return answer !== null && String(answer.stdout).includes(staged.version)
-        ? { ok: true }
-        : { ok: false, reason: 'chrome for testing does not report the pinned version' };
+      try {
+        const answer = await exec(staged.binPath, ['--version'], { timeout: 30_000 });
+        return String(answer.stdout).includes(staged.version)
+          ? { ok: true }
+          : { ok: false, reason: 'chrome for testing does not report the pinned version' };
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        return {
+          ok: false,
+          reason: `chrome for testing does not report the pinned version (${detail})`,
+        };
+      }
     },
   };
 

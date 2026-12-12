@@ -1,20 +1,43 @@
 import { join } from 'node:path';
 import type { McpServer, RawEvent, Runtime } from '@cairn/oar-runtime';
 import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { otlpTraceIdOfStep } from '@cairn/shared/otel';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import { PromptReanchorTracker, splitCoordinatorPrompt } from '../coordinator/prompt-split.js';
+import {
+  assertCoordinatorStablePrefix,
+  PromptReanchorTracker,
+} from '../coordinator/prompt-split.js';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread, chiefTurnUsage, session, tokenUsage } from '../db/schema.js';
+import {
+  chiefMessage,
+  chiefThread,
+  chiefTurnUsage,
+  coordinatorInput,
+  session,
+  tokenUsage,
+} from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { emitLangfuseScore } from '../runtime-otel.js';
+import { connectorToolDefsForTeam } from './connector-broker.js';
+import { consumeCoordinatorInput, inputRequestId } from './coordinator-inputs.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
 import { readMemoryDocument } from './memory-files.js';
+import {
+  clearSessionMemoryPrefix,
+  freezeSessionMemoryPrefix,
+  type MemoryPromptEntry,
+  markSessionMemoryDelivered,
+  resolveSessionMemoryPrompt,
+} from './memory-prefix-cache.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import {
+  COORDINATOR_CORE_TOOL_NAMES,
   type CoordinatorMcpDeps,
   type CoordinatorMcpMount,
+  coordinatorToolNames,
   mountCoordinatorMcpServers,
 } from './oar-coordinator-mcp.js';
 import {
@@ -32,8 +55,17 @@ import {
   recordCoordinatorProviderFailure,
 } from './oar-coordinator-runtime.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
+import {
+  CAIRN_TURN_LOCK_ENV,
+  removeTurnLockFile,
+  turnLockFilePath,
+  writeTurnLockFile,
+} from './oar-pi-turn-lock-extension.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { coordinatorPiProviderIds, providerIdOfModel } from './oar-worker-dispatch.js';
 import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
+import { turnForcesOutboundApproval } from './report-turn.js';
+import { scanLocalSkills } from './skills.js';
 
 export type CoordinatorTurnKind =
   | 'user'
@@ -75,12 +107,15 @@ export interface OarCoordinatorSupervisorDeps {
   readonly store: OarStreamStore;
   readonly streamsDir: string;
   readonly attachmentsDir: string;
+  readonly reposDir?: string;
   readonly machineHub: CoordinatorMcpDeps['machineHub'];
   readonly convHub?: CoordinatorMcpDeps['convHub'];
   readonly hub?: TeamStreamHub;
   readonly user?: UserRecord;
-  readonly box?: SecretBox;
+  readonly githubAppIdentity?: CoordinatorMcpDeps['githubAppIdentity'];
+  readonly box: SecretBox;
   readonly dataDir?: string;
+  readonly skillsDir?: string;
   readonly stateMachine?: ProviderCredentialStateMachine;
   readonly registry?: CoordinatorRuntimeRegistry;
   readonly lifecycleStore?: CoordinatorLifecycleStore;
@@ -92,8 +127,9 @@ export interface OarCoordinatorSupervisorDeps {
   readonly loadAppendSystemPrompt?: AppendSystemPromptLoader;
   readonly mcpPorts?: Pick<
     CoordinatorMcpDeps,
-    'memorySearch' | 'memoryWrite' | 'automations' | 'remoteRunnerProxy' | 'externalMcpServers'
+    'memorySearch' | 'memoryWrite' | 'automations' | 'externalMcpServers'
   >;
+  readonly connectorBroker?: CoordinatorMcpDeps['connectorBroker'];
 }
 
 interface QueuedTurn {
@@ -113,7 +149,10 @@ interface ManagedThreadSession {
   readonly cwd: string;
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
+  readonly connectorFingerprint: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly turnLockFile?: string;
+  readonly turnPromptRef: { current: string | null };
   lastUsageTotals?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   live: LiveCoordinatorSession;
   pendingHandoff: boolean;
@@ -126,6 +165,7 @@ interface ManagedThreadSession {
   } | null;
   readonly queue: QueuedTurn[];
   processingQueue: boolean;
+  steerDeliveries: Promise<void>;
 }
 
 export function isThinkingSignatureMismatchError(error: string | undefined): boolean {
@@ -219,28 +259,111 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
-  'Delegate repo inspection, coding, UI prototyping, and verification to Workers via `dispatch_task` (never guess repo state); report concise, honest results.',
-  'Reply like a sharp human colleague in the user’s language: answer first in 1–3 crisp sentences, zero preamble and zero fluff (never say "好的，我来帮你…" or "让我查一下…" before tool calls or `dispatch_task`).',
-  'Never restate details already shown in task/approval/GenUI/attachment cards—give only the conclusion or next decision; use lists/tables/GenUI only when comparing options or collecting input.',
-  'GenUI guides live on the `cairn` MCP server (`skill://genui/SKILL.md`, `skill://genui/references/*.md`): read only needed references for interactive cards (`cairn.sendPrompt`).',
+  'Delegate repo/file/code/prototype work to Workers via `dispatch_task` (never guess); verify proof before done (`steer_task` if missing/broken; no extra attachments for plain text).',
+  'Drive native GUI via `machine_*` (background `cua-driver`, no focus steal).',
+  'Reply in user’s language: 1–3 crisp sentences, answer first, zero preamble (never "好的，我来帮你…").',
+  'Report status in plain language from tool summaries—never quote internal status codes or queue jargon.',
+  'Never restate cards/attachments. Save habits via `memory_write`, templates/skills, or linters.',
+  'GenUI guides: `skill://genui/SKILL.md`, `skill://genui/references/*.md` for `cairn.sendPrompt`.',
 ].join('\n');
 
 const MEMORY_PROMPT_MAX_LINES = 200;
 const MEMORY_PROMPT_MAX_BYTES = 25 * 1024;
 
-function boundMemoryPrompt(raw: string): string {
+function truncateUtf8Safe(value: string, maxBytes: number): string {
+  const buf = Buffer.from(value, 'utf8');
+  if (buf.length <= maxBytes) return value;
+  let end = maxBytes;
+  while (end > 0 && ((buf[end] ?? 0) & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return buf.subarray(0, end).toString('utf8');
+}
+
+export function boundMemoryPrompt(raw: string): string {
   const redacted = String(redactSecrets(raw).value ?? '').trim();
   if (redacted === '') return '';
   const lines = redacted.split(/\r\n|\r|\n/).slice(0, MEMORY_PROMPT_MAX_LINES);
   let out = lines.join('\n');
   if (Buffer.byteLength(out, 'utf8') > MEMORY_PROMPT_MAX_BYTES) {
-    out = Buffer.from(out, 'utf8').subarray(0, MEMORY_PROMPT_MAX_BYTES).toString('utf8');
+    out = truncateUtf8Safe(out, MEMORY_PROMPT_MAX_BYTES);
   }
   return out;
 }
 
-function defaultAppendSystemPromptLoader(db: Db, dataDir?: string): AppendSystemPromptLoader {
+function formatTeamSkillsCatalog(skillsDir?: string): string {
+  if (!skillsDir) return '';
+  try {
+    const skills = scanLocalSkills(skillsDir);
+    if (skills.length === 0) return '';
+    const lines = skills.map((sk) =>
+      sk.description
+        ? `- \`skill://${sk.id}/SKILL.md\`: ${sk.description}`
+        : `- \`skill://${sk.id}/SKILL.md\``,
+    );
+    return [
+      'When a request matches a team skill below, read its `SKILL.md` via `read_mcp_resource` (`server: "cairn"`) and follow its instructions:',
+      ...lines,
+    ].join('\n');
+  } catch {
+    return '';
+  }
+}
+
+function readMemoryPromptEntries(
+  dataDir: string | undefined,
+  args: { readonly teamId: string; readonly projectId: string | null; readonly skillsDir?: string },
+): MemoryPromptEntry[] {
+  const entries: MemoryPromptEntry[] = [];
+  if (dataDir !== undefined) {
+    const teamMem = readMemoryDocument(
+      dataDir,
+      { teamId: args.teamId, projectId: null },
+      'MEMORY.md',
+    );
+    if (teamMem !== null) {
+      const bounded = boundMemoryPrompt(teamMem.content);
+      if (bounded !== '') entries.push({ title: 'Team Memory (MEMORY.md)', content: bounded });
+    }
+    if (args.projectId !== null) {
+      const projectMem = readMemoryDocument(
+        dataDir,
+        { teamId: args.teamId, projectId: args.projectId },
+        'MEMORY.md',
+      );
+      if (projectMem !== null) {
+        const bounded = boundMemoryPrompt(projectMem.content);
+        if (bounded !== '') entries.push({ title: 'Project Memory (MEMORY.md)', content: bounded });
+      }
+    }
+  }
+  const skillsCatalog = formatTeamSkillsCatalog(args.skillsDir);
+  if (skillsCatalog !== '') {
+    entries.push({ title: 'Team Skills (cairn MCP)', content: skillsCatalog });
+  }
+  return entries;
+}
+
+function formatMemoryTail(tailEntries: readonly MemoryPromptEntry[]): string | null {
+  if (tailEntries.length === 0) return null;
+  return [
+    '[Memory update — these entries changed after this session opened; the session-start copy in memory is stale, so use this version]',
+    ...tailEntries.map((entry) =>
+      entry.content === ''
+        ? `## ${entry.title}\n(now empty or deleted — drop the session-start copy of this entry)`
+        : `## ${entry.title}\n${entry.content}`,
+    ),
+    '[End memory update]',
+  ].join('\n');
+}
+
+export function defaultAppendSystemPromptLoader(
+  db: Db,
+  dataDir?: string,
+  skillsDir?: string,
+): AppendSystemPromptLoader {
   return ({ teamId, projectId }) => {
+    assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
     const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT];
     if (dataDir) {
       const teamMem = readMemoryDocument(dataDir, { teamId, projectId: null }, 'MEMORY.md');
@@ -259,6 +382,10 @@ function defaultAppendSystemPromptLoader(db: Db, dataDir?: string): AppendSystem
           }
         }
       }
+    }
+    const skillsCatalog = formatTeamSkillsCatalog(skillsDir);
+    if (skillsCatalog !== '') {
+      sections.push(`## Team Skills (cairn MCP)\n${skillsCatalog}`);
     }
     const built = buildOarAppendSystemPrompt(db, {
       teamId,
@@ -287,7 +414,8 @@ export class OarCoordinatorSupervisor {
       createCoordinatorLifecycleStore({ db: deps.db, streamsDir: deps.streamsDir });
     this.defaultRuntime = deps.defaultRuntime ?? 'pi';
     this.loadAppendSystemPrompt =
-      deps.loadAppendSystemPrompt ?? defaultAppendSystemPromptLoader(deps.db, deps.dataDir);
+      deps.loadAppendSystemPrompt ??
+      defaultAppendSystemPromptLoader(deps.db, deps.dataDir, deps.skillsDir);
   }
 
   hasSession(threadId: string): boolean {
@@ -305,12 +433,6 @@ export class OarCoordinatorSupervisor {
     return managed?.inFlight !== null && managed?.inFlight !== undefined;
   }
 
-  hasQueuedMessage(threadId: string, messageId: string): boolean {
-    const managed = this.threads.get(threadId);
-    if (!managed) return false;
-    return managed.queue.some((item) => item.messageId === messageId);
-  }
-
   getThreadSessionId(threadId: string): string | undefined {
     const managed = this.threads.get(threadId);
     if (managed) return managed.sessionId;
@@ -326,14 +448,30 @@ export class OarCoordinatorSupervisor {
     readonly threadId: string;
     readonly projectId?: string | null;
     readonly runtime?: CoordinatorHarnessRuntime;
+    readonly provider?: string;
     readonly model?: string;
     readonly cwd?: string;
     readonly onRawEvent?: (record: RawEvent) => void;
     readonly onProviderFailure?: (evidence: ExtractedProviderFailure) => void;
   }): Promise<ManagedThreadSession> {
+    const connectorFingerprint = [
+      this.deps.connectorBroker !== undefined
+        ? connectorToolDefsForTeam(this.deps.db, input.teamId)
+            .map((d) => d.name)
+            .sort()
+            .join(',')
+        : '',
+      coordinatorToolNames(this.deps.db, input.teamId)
+        .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
+        .sort()
+        .join(','),
+    ].join('##');
     const existing = this.threads.get(input.threadId);
     if (existing) {
-      if (input.model !== undefined && existing.model !== input.model) {
+      if (
+        (input.model !== undefined && existing.model !== input.model) ||
+        existing.connectorFingerprint !== connectorFingerprint
+      ) {
         await this.disposeThreadSession(input.threadId);
       } else {
         return existing;
@@ -341,15 +479,6 @@ export class OarCoordinatorSupervisor {
     }
 
     const runtime = input.runtime ?? this.defaultRuntime;
-    const piEnv =
-      runtime === 'pi'
-        ? syncCoordinatorPiAgentDir({
-            db: this.deps.db,
-            ...(this.deps.box !== undefined ? { box: this.deps.box } : {}),
-            ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
-            teamId: input.teamId,
-          })
-        : undefined;
     const created = await this.deps.store.createSessionIfAbsent({
       teamId: input.teamId,
       kind: 'coordinator',
@@ -358,6 +487,27 @@ export class OarCoordinatorSupervisor {
       dispatchClientMessageId: input.threadId,
     });
     const sessionId = created.session.id;
+    const turnLockFile =
+      runtime === 'pi'
+        ? turnLockFilePath(this.deps.dataDir ?? this.deps.streamsDir, sessionId)
+        : undefined;
+    const piEnv =
+      runtime === 'pi'
+        ? {
+            ...syncCoordinatorPiAgentDir({
+              db: this.deps.db,
+              box: this.deps.box,
+              ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+              teamId: input.teamId,
+              allowedProviderIds: coordinatorPiProviderIds(
+                this.deps.db,
+                input.teamId,
+                input.provider ?? providerIdOfModel(input.model),
+              ),
+            }),
+            ...(turnLockFile !== undefined ? { [CAIRN_TURN_LOCK_ENV]: turnLockFile } : {}),
+          }
+        : undefined;
     if (!created.created && created.session.parentChiefThreadId === null) {
       this.deps.db
         .update(session)
@@ -371,38 +521,46 @@ export class OarCoordinatorSupervisor {
       this.deps.defaultCwd ??
       ensureCoordinatorWorkspace(this.deps.streamsDir, input.threadId);
 
+    const turnPromptRef: { current: string | null } = { current: null };
     const mcpMount = await mountCoordinatorMcpServers({
       db: this.deps.db,
       store: this.deps.store,
       machineHub: this.deps.machineHub,
+      secretBox: this.deps.box,
       ...(this.deps.convHub !== undefined ? { convHub: this.deps.convHub } : {}),
       ...(this.deps.hub !== undefined ? { hub: this.deps.hub } : {}),
       ...(this.deps.user !== undefined ? { user: this.deps.user } : {}),
+      ...(this.deps.githubAppIdentity !== undefined
+        ? { githubAppIdentity: this.deps.githubAppIdentity }
+        : {}),
       ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+      ...(this.deps.skillsDir !== undefined ? { skillsDir: this.deps.skillsDir } : {}),
       teamId: input.teamId,
       sessionId,
       threadId: input.threadId,
       projectId: input.projectId ?? null,
       attachmentsDir: this.deps.attachmentsDir,
-      defaultCwd: cwd,
+      ...(this.deps.reposDir !== undefined ? { reposDir: this.deps.reposDir } : {}),
       socketDirectory,
+      turnPrompt: () => turnPromptRef.current,
       ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
       ...(this.deps.mcpPorts ?? {}),
+      ...(this.deps.connectorBroker !== undefined
+        ? { connectorBroker: this.deps.connectorBroker }
+        : {}),
     });
-
-    const rawAppendSystemPrompt = await this.loadAppendSystemPrompt({
-      teamId: input.teamId,
-      threadId: input.threadId,
-      projectId: input.projectId ?? null,
-    });
-    const appendSystemPrompt =
-      rawAppendSystemPrompt !== null
-        ? splitCoordinatorPrompt({ stablePrefix: rawAppendSystemPrompt }).appendSystemPrompt
-        : null;
 
     const threadRawListeners = new Set<(record: RawEvent) => void>();
     const threadFailureListeners = new Set<(evidence: ExtractedProviderFailure) => void>();
     try {
+      // Snapshot before the prompt is built: a write in between then shows up as a tail, never gets lost.
+      clearSessionMemoryPrefix(input.threadId, this.deps.db);
+      this.freezeMemoryPrefix(input.threadId, input.teamId, input.projectId ?? null);
+      const appendSystemPrompt = await this.loadAppendSystemPrompt({
+        teamId: input.teamId,
+        threadId: input.threadId,
+        projectId: input.projectId ?? null,
+      });
       const live = await openCoordinatorOarSession({
         sessionId,
         runtime,
@@ -432,7 +590,10 @@ export class OarCoordinatorSupervisor {
         cwd,
         sessionId,
         runtime,
+        connectorFingerprint,
         ...(piEnv !== undefined ? { env: piEnv } : {}),
+        ...(turnLockFile !== undefined ? { turnLockFile } : {}),
+        turnPromptRef,
         live,
         pendingHandoff: live.recoveredFreshNative === true,
         mcpMount,
@@ -441,6 +602,7 @@ export class OarCoordinatorSupervisor {
         inFlight: null,
         queue: [],
         processingQueue: false,
+        steerDeliveries: Promise.resolve(),
       };
       this.threads.set(input.threadId, activeManaged);
       this.deps.logger?.info?.(
@@ -458,6 +620,7 @@ export class OarCoordinatorSupervisor {
       );
       return activeManaged;
     } catch (error) {
+      clearSessionMemoryPrefix(input.threadId, this.deps.db);
       await mcpMount.close();
       throw error;
     }
@@ -505,6 +668,44 @@ export class OarCoordinatorSupervisor {
     return this.runTurn(input);
   }
 
+  /**
+   * Snapshot the MEMORY.md entries that the freshly opened session's appendSystemPrompt
+   * already contains, so later changes show up as a turn-tail delta instead of mutating
+   * the cached prefix (eta#1259).
+   */
+  private freezeMemoryPrefix(threadId: string, teamId: string, projectId: string | null): void {
+    if (this.deps.dataDir === undefined && this.deps.skillsDir === undefined) return;
+    freezeSessionMemoryPrefix(
+      threadId,
+      readMemoryPromptEntries(this.deps.dataDir, {
+        teamId,
+        projectId,
+        ...(this.deps.skillsDir !== undefined ? { skillsDir: this.deps.skillsDir } : {}),
+      }),
+      nowMs(),
+      this.deps.db,
+    );
+  }
+
+  private memoryTailForTurn(
+    managed: ManagedThreadSession,
+  ): { text: string; current: MemoryPromptEntry[] } | null {
+    if (this.deps.dataDir === undefined && this.deps.skillsDir === undefined) return null;
+    const current = readMemoryPromptEntries(this.deps.dataDir, {
+      teamId: managed.teamId,
+      projectId: managed.projectId,
+      ...(this.deps.skillsDir !== undefined ? { skillsDir: this.deps.skillsDir } : {}),
+    });
+    const { tailEntries } = resolveSessionMemoryPrompt(
+      managed.threadId,
+      current,
+      nowMs(),
+      this.deps.db,
+    );
+    const text = formatMemoryTail(tailEntries);
+    return text === null ? null : { text, current };
+  }
+
   private async executeTurn(
     managed: ManagedThreadSession,
     input: CoordinatorTurnInput,
@@ -527,6 +728,10 @@ export class OarCoordinatorSupervisor {
           if (event.kind === 'text_delta') {
             assistantText += event.text;
             this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
+          } else if (event.kind === 'reasoning') {
+            if (event.content.kind === 'text') {
+              this.deps.convHub?.publishThinkingDelta(managed.threadId, event.content.text);
+            }
           } else if (event.kind === 'usage') {
             this.recordCoordinatorUsage(managed, input, event.usage);
           } else if (event.kind === 'turn_ended') {
@@ -585,6 +790,13 @@ export class OarCoordinatorSupervisor {
         }
       },
     };
+    managed.turnPromptRef.current = input.prompt;
+    if (managed.turnLockFile !== undefined) {
+      writeTurnLockFile(
+        managed.turnLockFile,
+        turnForcesOutboundApproval(this.deps.db, input.prompt) ? 'locked' : 'open',
+      );
+    }
 
     try {
       let nextPrompt = promptText;
@@ -596,16 +808,21 @@ export class OarCoordinatorSupervisor {
         if (handoff) nextPrompt = `${handoff}\n\n[Current message]\n${promptText}`;
       }
       const turnBefore = this.reanchorTracker.peekTurn(managed.threadId);
-      const { turnContextPrefix } = splitCoordinatorPrompt({
-        stablePrefix: COORDINATOR_PROTOCOL_PROMPT,
-        volatileTail: this.reanchorTracker.next(managed.threadId, managed.live.runEpoch),
-      });
+      const turnContextPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
+      const promptParts: string[] = [];
       // Turn 1 of a fresh non-handoff session already has appendSystemPrompt injected at session open.
       if (turnContextPrefix && (turnBefore > 0 || isHandoff)) {
-        nextPrompt = `${turnContextPrefix}\n\n${nextPrompt}`;
+        promptParts.push(turnContextPrefix);
       }
+      const memoryTail = this.memoryTailForTurn(managed);
+      if (memoryTail !== null) promptParts.push(memoryTail.text);
+      promptParts.push(nextPrompt);
+      nextPrompt = promptParts.join('\n\n');
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const outcome = await managed.live.prompt(nextPrompt);
+        if (attempt === 0 && memoryTail !== null && outcome.kind !== 'rejected') {
+          markSessionMemoryDelivered(managed.threadId, memoryTail.current, this.deps.db);
+        }
         if (outcome.kind === 'rejected') {
           terminalStatus = 'failed';
           terminalError = `${outcome.code}: ${outcome.reason}`;
@@ -639,7 +856,21 @@ export class OarCoordinatorSupervisor {
             },
             'Anthropic thinking signature mismatch on resumed session; opening fresh native session with bounded handoff',
           );
+          if (input.messageId !== undefined) {
+            emitLangfuseScore({
+              traceId: otlpTraceIdOfStep({
+                kind: 'chief',
+                buildId: managed.threadId,
+                stepId: input.messageId,
+              }),
+              name: 'turn_retry',
+              value: 0,
+              ...(terminalError !== undefined ? { comment: terminalError } : {}),
+            });
+          }
           await managed.live.dispose().catch(() => {});
+          clearSessionMemoryPrefix(managed.threadId, this.deps.db);
+          this.freezeMemoryPrefix(managed.threadId, managed.teamId, managed.projectId);
           const appendSystemPrompt = await this.loadAppendSystemPrompt({
             teamId: managed.teamId,
             threadId: managed.threadId,
@@ -675,10 +906,7 @@ export class OarCoordinatorSupervisor {
           });
           const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
           this.reanchorTracker.reset(managed.threadId);
-          const { turnContextPrefix: retryPrefix } = splitCoordinatorPrompt({
-            stablePrefix: COORDINATOR_PROTOCOL_PROMPT,
-            volatileTail: this.reanchorTracker.next(managed.threadId, managed.live.runEpoch),
-          });
+          const retryPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
           const baseRetryPrompt = handoff
             ? `${handoff}\n\n[Current message]\n${promptText}`
             : promptText;
@@ -688,11 +916,12 @@ export class OarCoordinatorSupervisor {
         break;
       }
 
+      const finalStatus = terminalStatus ?? 'completed';
       return {
         sessionId: managed.sessionId,
         runtimeSessionId: managed.live.runtimeSessionId,
         runEpoch: managed.live.runEpoch,
-        status: terminalStatus ?? 'completed',
+        status: finalStatus,
         assistantText,
         ...(terminalError !== undefined ? { error: terminalError } : {}),
       };
@@ -707,6 +936,7 @@ export class OarCoordinatorSupervisor {
       }
       throw error;
     } finally {
+      // Keep turnPromptRef.current latched until the next turn starts so late post-abort MCP calls still fail closed.
       managed.rawEventListeners.delete(onRaw);
       managed.providerFailureListeners.delete(onFailure);
       managed.inFlight = null;
@@ -750,68 +980,55 @@ export class OarCoordinatorSupervisor {
     return { delegated: true };
   }
 
-  /** Steer a queued/new message into the currently running OAR Coordinator turn. */
-  async steerMessage(
-    threadId: string,
-    messageId: string,
-    explicitText?: string,
-  ): Promise<{ steered: boolean }> {
+  /** Deliver pending steer inputs into the currently running OAR Coordinator turn. */
+  async deliverPendingSteers(threadId: string, stepId: string): Promise<{ steered: boolean }> {
     const managed = this.threads.get(threadId);
     if (!managed || managed.inFlight === null) return { steered: false };
-
-    let text = explicitText;
-    const queuedIndex = managed.queue.findIndex((item) => item.messageId === messageId);
-    if (queuedIndex >= 0) {
-      const [queued] = managed.queue.splice(queuedIndex, 1);
-      if (queued) {
-        text ??= queued.prompt;
-        queued.resolve({
-          sessionId: managed.sessionId,
-          runtimeSessionId: managed.live.runtimeSessionId,
-          runEpoch: managed.live.runEpoch,
-          status: 'completed',
-          assistantText: '',
-        });
+    const delivery = managed.steerDeliveries.then(async () => {
+      const stillRunning = () =>
+        this.threads.get(threadId) === managed &&
+        managed.inFlight !== null &&
+        managed.inFlight.messageId === stepId;
+      if (!stillRunning()) return { steered: false };
+      const rows = this.deps.db
+        .select()
+        .from(coordinatorInput)
+        .where(
+          and(
+            eq(coordinatorInput.threadId, threadId),
+            eq(coordinatorInput.stepId, stepId),
+            eq(coordinatorInput.kind, 'steer'),
+            eq(coordinatorInput.state, 'pending'),
+          ),
+        )
+        .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+        .all();
+      let steered = false;
+      for (const row of rows) {
+        if (!stillRunning()) break;
+        const current = this.deps.db
+          .select({ state: coordinatorInput.state })
+          .from(coordinatorInput)
+          .where(eq(coordinatorInput.id, row.id))
+          .get();
+        if (current?.state !== 'pending') continue;
+        const result = await managed.live.deliver(row.content);
+        if (result.landed === 'rejected') continue;
+        try {
+          consumeCoordinatorInput(this.deps.db, inputRequestId(row));
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) continue;
+          throw error;
+        }
+        steered = true;
       }
-    }
-    if (text === undefined) {
-      const msg = this.deps.db
-        .select({ content: chiefMessage.content })
-        .from(chiefMessage)
-        .where(and(eq(chiefMessage.id, messageId), eq(chiefMessage.threadId, threadId)))
-        .get();
-      text = typeof msg?.content === 'string' ? msg.content : undefined;
-    }
-    if (text === undefined) return { steered: false };
-
-    const result = await managed.live.deliver(text, { inputId: messageId });
-    return { steered: result.landed !== 'rejected' };
-  }
-
-  /** Withdraw a queued (not yet started) message before the Coordinator reads it. */
-  async withdrawMessage(threadId: string, messageId: string): Promise<{ ok: true }> {
-    const managed = this.threads.get(threadId);
-    if (!managed) {
-      throw new HttpError(409, 'the turn for this message already ended');
-    }
-    if (managed.inFlight?.messageId === messageId) {
-      throw new HttpError(409, 'Coordinator already read this message');
-    }
-    const index = managed.queue.findIndex((item) => item.messageId === messageId);
-    if (index < 0) {
-      throw new HttpError(409, 'the turn for this message already ended');
-    }
-    const [removed] = managed.queue.splice(index, 1);
-    removed?.resolve({
-      sessionId: managed.sessionId,
-      runtimeSessionId: managed.live.runtimeSessionId,
-      runEpoch: managed.live.runEpoch,
-      status: 'aborted',
-      assistantText: '',
-      error: 'withdrawn',
+      return { steered };
     });
-    this.deps.db.delete(chiefMessage).where(eq(chiefMessage.id, messageId)).run();
-    return { ok: true };
+    managed.steerDeliveries = delivery.then(
+      () => undefined,
+      () => undefined,
+    );
+    return delivery;
   }
 
   /**
@@ -833,6 +1050,7 @@ export class OarCoordinatorSupervisor {
 
   async disposeThreadSession(threadId: string): Promise<void> {
     this.reanchorTracker.reset(threadId);
+    clearSessionMemoryPrefix(threadId, this.deps.db);
     const managed = this.threads.get(threadId);
     if (!managed) return;
     this.threads.delete(threadId);
@@ -840,6 +1058,9 @@ export class OarCoordinatorSupervisor {
       await managed.live.dispose();
     } finally {
       await managed.mcpMount.close();
+      if (managed.turnLockFile !== undefined) {
+        removeTurnLockFile(managed.turnLockFile);
+      }
     }
   }
 

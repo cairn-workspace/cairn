@@ -26,6 +26,53 @@ export const SECRET_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
 export const SECRET_NAME_RULE =
   'name must use capital letters, digits and _, not starting with a digit';
 
+export const RESERVED_SECRET_ENV_PREFIXES = ['CAIRN_', 'OTEL_'] as const;
+
+export const RESERVED_SECRET_ENV_NAMES: ReadonlySet<string> = new Set([
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'TERM',
+  'TMPDIR',
+  'TMP',
+  'TEMP',
+  'PWD',
+  'OLDPWD',
+  'NODE_OPTIONS',
+  'NODE_PATH',
+  'LD_PRELOAD',
+  'LD_LIBRARY_PATH',
+  'DYLD_INSERT_LIBRARIES',
+  'DYLD_LIBRARY_PATH',
+  'DYLD_FRAMEWORK_PATH',
+  'PYTHONPATH',
+  'RUBYOPT',
+  'PERL5OPT',
+  'BASH_ENV',
+  'ENV',
+  'IFS',
+  'SSH_AUTH_SOCK',
+  'OAR_SUBAGENT_DEPTH',
+  'CLAUDECODE',
+  'CLAUDE_CONFIG_DIR',
+  'CODEX_HOME',
+  'GOOGLE_APPLICATION_CREDENTIALS',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'ALL_PROXY',
+]);
+
+export function isReservedSecretEnvName(name: string): boolean {
+  const upper = name.trim().toUpperCase();
+  return (
+    RESERVED_SECRET_ENV_NAMES.has(upper) ||
+    RESERVED_SECRET_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))
+  );
+}
+
 export const SECRET_TEMPLATE_SLOT = '{secret}';
 
 const HTTP_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -128,3 +175,18 @@ export const setSecretBodySchema = z.object({
 export type SetSecretBody = z.infer<typeof setSecretBodySchema>;
 
 export const SECRET_MIN_CLI_VERSION = '0.1.28';
+
+export const secretAuditOutcomeSchema = z.enum(['granted', 'denied']);
+export type SecretAuditOutcome = z.infer<typeof secretAuditOutcomeSchema>;
+
+export const secretAuditRecordSchema = z.object({
+  id: recordId,
+  teamId: recordId,
+  name: z.string(),
+  sessionId: recordId,
+  projectId: recordId.nullable(),
+  machineId: recordId.nullable(),
+  outcome: secretAuditOutcomeSchema,
+  createdAt: z.number().int(),
+});
+export type SecretAuditRecord = z.infer<typeof secretAuditRecordSchema>;

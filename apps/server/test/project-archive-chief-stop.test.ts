@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chief, chiefThread, coordinatorInput, project } from '../src/db/schema.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { isServerBusy } from '../src/services/server-version.js';
 import { bootServer, insertMachine, req } from './helpers.js';
+import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 function seedProjectWithPendingTurn(
   s: ReturnType<typeof bootServer>,
@@ -132,26 +132,12 @@ describe('archiving a project stops its queued chief turns', () => {
       })
       .run();
 
-    const raw = await executeChiefTool(
-      {
-        ...s.svc,
-        box: s.secretBox,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-      },
-      {
-        teamId: s.team.id,
-        userId: s.user.id,
-        chiefId,
-        threadId: 'thread-global',
-        chiefAgentId: null,
-        conversationId: 'thread-global',
-      },
-      'archive_project',
-      { projectId: 'proj-tool' },
-    );
-    expect(JSON.parse(raw)).toMatchObject({ status: 'executed' });
+    const result = await testCoordinatorMcpTool(s, 'archive_project', {
+      threadId: 'thread-global',
+      projectId: null,
+      sessionId: 'coord-session-project-archive-stop',
+    }).invoke({ projectId: 'proj-tool' });
+    expect(result).toMatchObject({ status: 'executed' });
     expect(inputState(s, 'input-proj-pending')).toBe('released');
     expect(inputState(s, 'input-global-pending')).toBe('pending');
     s.dispose();

@@ -44,9 +44,11 @@ test('runnerSourcesChanged filters strictly to runner paths and skips docs/web c
     mkdirSync(join(dir, 'apps/daemon/src'), { recursive: true });
     mkdirSync(join(dir, 'apps/web/src'), { recursive: true });
     mkdirSync(join(dir, 'packages/shared/src'), { recursive: true });
+    mkdirSync(join(dir, 'packages/oar-runtime/src'), { recursive: true });
     writeFileSync(join(dir, 'apps/daemon/src/cli.ts'), 'export const v = 1;\n');
     writeFileSync(join(dir, 'apps/web/src/App.tsx'), 'export const w = 1;\n');
     writeFileSync(join(dir, 'packages/shared/src/desktop-shell.ts'), 'export const s = 1;\n');
+    writeFileSync(join(dir, 'packages/oar-runtime/src/adapter.ts'), 'export const a = 1;\n');
     git('add', '.');
     git('commit', '--quiet', '-m', 'base');
     const baseSha = git('rev-parse', 'HEAD').trim();
@@ -64,6 +66,15 @@ test('runnerSourcesChanged filters strictly to runner paths and skips docs/web c
     const res = runnerSourcesChanged({ baseSha, sha: daemonSha, git });
     assert.equal(res.changed, true);
     assert.deepEqual(res.files, ['apps/daemon/src/cli.ts']);
+
+    // The daemon bundles @cairn/oar-runtime, so an OAR adapter fix alone must ship a runner.
+    writeFileSync(join(dir, 'packages/oar-runtime/src/adapter.ts'), 'export const a = 2;\n');
+    git('add', 'packages/oar-runtime/src/adapter.ts');
+    git('commit', '--quiet', '-m', 'oar runtime change');
+    const oarSha = git('rev-parse', 'HEAD').trim();
+    const oar = runnerSourcesChanged({ baseSha: daemonSha, sha: oarSha, git });
+    assert.equal(oar.changed, true);
+    assert.deepEqual(oar.files, ['packages/oar-runtime/src/adapter.ts']);
   });
 });
 
@@ -150,7 +161,7 @@ test('release-manifest --runner-only writes runner-latest.json with tag, sha, an
   execFileSync(
     process.execPath,
     [
-      resolve(repoRoot, 'apps/desktop/scripts/release-manifest.mjs'),
+      resolve(repoRoot, 'scripts/ops/release-manifest.mjs'),
       '0.1.1250',
       dir,
       '--runner-only',
@@ -222,7 +233,7 @@ test('runner-release.yml pins actions, keeps read-only top permissions, uses dis
     assert.ok(wf.jobs[jobName], `missing job ${jobName}`);
     const runText = wf.jobs[jobName].steps.map((s) => s.run ?? '').join('\n');
     assert.match(runText, /stage-runner/);
-    assert.match(runText, /check-runner-claude\.mjs/);
+    assert.match(runText, /check-runner-runtime\.mjs/);
     assert.match(runText, /--help/);
     assert.doesNotMatch(runText, /electron-builder/);
   }

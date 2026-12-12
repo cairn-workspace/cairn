@@ -11,7 +11,8 @@ const AUTHORIZE = 'https://cairn.example/app/machines/authorize?enroll=e1';
 type Poll =
   | { status: 'pending' }
   | { status: 'authorized'; machine: never }
-  | { status: 'expired' };
+  | { status: 'expired' }
+  | { status: 'rejected' };
 
 function world() {
   const home = makeTestTempDir('cairn-enroll-');
@@ -135,6 +136,24 @@ test('an expired enrollment reports a named error and leaves no machine.json', a
       },
     ),
   ).rejects.toThrow(/enrollment expired/);
+  expect(existsSync(paths.machineJson)).toBe(false);
+  expect(existsSync(join(home, 'enroll.json'))).toBe(false);
+  releaseTestTempDir(home);
+});
+
+test('a rejected enrollment names the owner and does not retry', async () => {
+  const { home, paths } = world();
+  const lines: string[] = [];
+  let polls = 0;
+  await expect(
+    enrollThroughBrowser(
+      clientOf(() => (++polls > 3 ? { status: 'expired' } : { status: 'rejected' })),
+      paths,
+      SERVER,
+      'omarchy',
+      { now: () => 1_000, sleep: async () => {}, log: (line) => lines.push(line) },
+    ),
+  ).rejects.toThrow(/owner rejected this machine/);
   expect(existsSync(paths.machineJson)).toBe(false);
   expect(existsSync(join(home, 'enroll.json'))).toBe(false);
   releaseTestTempDir(home);

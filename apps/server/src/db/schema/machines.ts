@@ -109,7 +109,7 @@ export const computer = sqliteTable(
     machineId: text('machineId')
       .notNull()
       .references(() => machine.id, { onDelete: 'cascade' }),
-    kind: text('kind').$type<'orb' | 'browser' | 'machine'>().notNull().default('orb'),
+    kind: text('kind').$type<'orb' | 'browser' | 'desktop' | 'machine'>().notNull().default('orb'),
     providerRef: text('providerRef').notNull(),
     state: text('state').$type<ComputerState>().notNull().default('stopped'),
     runningSince: epochMs('runningSince'),
@@ -233,6 +233,26 @@ export const secret = sqliteTable(
       'secret_delivery_policy',
       sql`(${t.delivery} = 'http' AND ${t.httpOrigin} IS NOT NULL AND ${t.httpHeader} IS NOT NULL AND ${t.httpTemplate} IS NOT NULL) OR (${t.delivery} = 'plaintext' AND ${t.httpOrigin} IS NULL AND ${t.httpHeader} IS NULL AND ${t.httpTemplate} IS NULL)`,
     ),
+  ],
+);
+
+export const secretAudit = sqliteTable(
+  'secret_audit',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    sessionId: text('sessionId').notNull(),
+    projectId: text('projectId'),
+    machineId: text('machineId'),
+    outcome: text('outcome').$type<'granted' | 'denied'>().notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    index('secret_audit_team_created_idx').on(t.teamId, t.createdAt),
+    index('secret_audit_session_idx').on(t.sessionId),
   ],
 );
 
@@ -418,6 +438,8 @@ export const mcpConnector = sqliteTable(
     catalogId: text('catalogId'),
     transport: text('transport').$type<McpConnectorTransport>().notNull().default('http'),
     url: text('url'),
+    command: text('command'),
+    args: json<string[]>('args'),
     headerNames: json<string[]>('headerNames').notNull(),
     valuesCipher: text('valuesCipher'),
     authKind: text('authKind').$type<McpConnectorAuthKind>().notNull().default('none'),
@@ -441,7 +463,7 @@ export const mcpConnector = sqliteTable(
       'mcp_connector_status',
       sql`${t.status} in ('unchecked', 'connected', 'needs_auth', 'error', 'revoked')`,
     ),
-    check('mcp_connector_transport', sql`${t.transport} in ('http')`),
+    check('mcp_connector_transport', sql`${t.transport} in ('http', 'stdio')`),
     check(
       'mcp_connector_auth_kind',
       sql`${t.authKind} in ('none', 'static', 'oauth', 'github-app', 'composio')`,

@@ -69,12 +69,16 @@ export function ScheduleRowMenu({
     }),
   );
   const remove = () => {
-    setConfirmingDelete(false);
-    guarded(() =>
-      mutations.deleteSchedule.mutate(schedule.id, {
-        onError: (error) => toastError(t('删除定时失败，请重试。'), error),
-      }),
-    )();
+    if (mutations.deleteSchedule.isPending) return;
+    if (!live) {
+      setConfirmingDelete(false);
+      blockDemoWrite();
+      return;
+    }
+    mutations.deleteSchedule.mutate(schedule.id, {
+      onSuccess: () => setConfirmingDelete(false),
+      onError: (error) => toastError(t('删除定时失败，请重试。'), error),
+    });
   };
   return (
     <>
@@ -148,11 +152,14 @@ export function ScheduleRowMenu({
       </DropdownMenu>
       <DeleteConfirm
         open={confirmingDelete}
+        busy={mutations.deleteSchedule.isPending}
         title={t('删除定时？')}
         name={title}
         consequence={t('此操作不可撤销。')}
         ariaLabel={t('删除定时')}
-        onClose={() => setConfirmingDelete(false)}
+        onClose={() => {
+          if (!mutations.deleteSchedule.isPending) setConfirmingDelete(false);
+        }}
         onConfirm={remove}
       />
     </>

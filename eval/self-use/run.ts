@@ -3,9 +3,10 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { EVAL_SCENARIOS } from '../../scripts/ops/self-use-eval-section.mjs';
 import { runScenarioTrials, type ScenarioRun } from './classify.js';
 import {
-  anthropicCanaryProbe,
+  canaryProbeForRun,
   HarnessInfraError,
   HarnessRefusal,
   isEntryPoint,
@@ -19,17 +20,27 @@ import {
   scenarioResultSchema,
   type TrialReport,
 } from './harness.js';
-import { sandboxAvailable } from './sandbox.js';
+import { assertIsolatedWhenRequired, type IsolationProbes, realProbes } from './isolation.js';
 
-export const SCENARIOS = ['digest', 'wechat', 'computer', 'code-task'] as const;
+export const SCENARIOS = EVAL_SCENARIOS;
 export type ScenarioName = (typeof SCENARIOS)[number];
+/** Scenarios run by --weekly and --signoff. */
+export const DEFAULT_SCENARIOS: readonly ScenarioName[] = [
+  'digest',
+  'mail',
+  'wechat',
+  'computer',
+  'code-task',
+];
 
 /** Hard cost cap of one repetition; each scenario enforces it itself and ends `incomplete` past it. */
 export const CAPS_USD: Record<ScenarioName, number> = {
   digest: 0.3,
+  mail: 0.3,
   wechat: 1,
   computer: 2,
   'code-task': 1,
+  'coordinator-voice': 1,
 };
 
 export const DEFAULT_RESULTS_PATH = join(homedir(), '.local/state/cairn/self-use/daily.json');
@@ -56,46 +67,80 @@ const USAGE = [
   'usage: node --import tsx self-use/run.ts <one of>',
   '  --scenario <name[,name]>     the scenarios a change affects, once each',
   '  --changed <git-ref>          the scenarios the files changed since <ref> affect, once each',
-  '  --weekly                     all five scenarios, 1 repetition',
-  '  --signoff                    all five scenarios, 3 repetitions, all must pass (phase sign-off)',
+  '  --weekly                     digest, mail, wechat, computer, code-task, 1 repetition',
+  '  --signoff                    digest, mail, wechat, computer, code-task, 3 repetitions, all must pass (phase sign-off)',
   '  --flake-check --scenario <n> one scenario, 3 repetitions, all must pass (tells a flake from a failure)',
   '  [--results <file>]           history file (default ~/.local/state/cairn/self-use/daily.json)',
   `scenarios: ${SCENARIOS.join(', ')}`,
   'There is no daily model run: the daily check is scripts/ops/self-use-scorecard.mjs, which costs nothing.',
 ].join('\n');
 
-const AFFECTED: readonly { pattern: RegExp; scenarios: readonly ScenarioName[] }[] = [
-  {
-    pattern:
-      /^apps\/server\/src\/services\/(schedul|thread-schedule|chief-schedule|coordinator-steps)|^eval\/self-use\/(digest|fixtures\/headlines)/,
-    scenarios: ['digest'],
-  },
-  {
-    pattern: /^apps\/server\/src\/(services\/im\/|routes-im)|^eval\/self-use\/wechat/,
-    scenarios: ['wechat'],
-  },
-  {
-    pattern:
-      /^apps\/daemon\/src\/(computer\/|backend\/agent-browser)|^apps\/server\/src\/(services\/machine-relay|routes-computers)|^eval\/self-use\/(computer|sandbox|fixtures\/job-board)/,
-    scenarios: ['computer'],
-  },
-  {
-    pattern:
-      /^apps\/daemon\/src\/(workspace|step-|machine-loop)|^apps\/server\/src\/services\/(builds|build-|local-merge|machines)|^eval\/self-use\/(code-task|cases)/,
-    scenarios: ['code-task'],
-  },
-  {
-    pattern: /^apps\/server\/src\/coordinator\/|^eval\/self-use\/(harness|classify|run)/,
-    scenarios: ['digest'],
-  },
-];
+/** Which scenario a changed path affects; every path prefix here names files that exist. */
+export const AFFECTED: readonly { paths: readonly RegExp[]; scenarios: readonly ScenarioName[] }[] =
+  [
+    {
+      paths: [
+        /^apps\/server\/src\/services\/(schedul|coordinator-steps|automation)/,
+        /^eval\/self-use\/(digest|fixtures\/headlines)/,
+      ],
+      scenarios: ['digest'],
+    },
+    {
+      paths: [
+        /^apps\/server\/src\/services\/(mcp-servers|connector-broker|connector-url-safety)/,
+        /^eval\/self-use\/(mail|fixtures\/mail-mcp)/,
+      ],
+      scenarios: ['mail'],
+    },
+    {
+      paths: [/^apps\/server\/src\/(services\/im\/|routes-im)/, /^eval\/self-use\/wechat/],
+      scenarios: ['wechat'],
+    },
+    {
+      paths: [
+        /^apps\/daemon\/src\/(browser\/|backend\/agent-browser)/,
+        /^apps\/server\/src\/services\/(agent-browser|browser-|coordinator-browser)/,
+        /^eval\/self-use\/(computer|fixtures\/job-board)/,
+      ],
+      scenarios: ['computer'],
+    },
+    {
+      paths: [
+        /^apps\/daemon\/src\/(workspace|machine-oar-runner|runtime\/oar\/)/,
+        /^packages\/oar-runtime\//,
+        /^apps\/server\/src\/services\/(oar-worker-|build-|machine-routing|machine-workspaces)/,
+        /^eval\/self-use\/(code-task|cases)/,
+      ],
+      scenarios: ['code-task'],
+    },
+    {
+      paths: [
+        /^apps\/server\/src\/coordinator\//,
+        /^apps\/server\/src\/services\/(oar-coordinator-|oar-pi-agent-dir|oar-stream-store)/,
+        /^eval\/self-use\/(harness|classify|isolation|run)/,
+      ],
+      scenarios: ['digest'],
+    },
+    {
+      paths: [
+        /^apps\/server\/src\/lib\/noop\.ts$/,
+        /^apps\/server\/src\/services\/automation-pipeline\.ts$/,
+        /^apps\/server\/src\/coordinator\/index\.ts$/,
+        /^apps\/server\/src\/services\/chief\/(?:wakes|steps)\.ts$/,
+        /^apps\/server\/src\/services\/oar-coordinator-supervisor\.ts$/,
+        /^eval\/self-use\/coordinator-voice/,
+      ],
+      scenarios: ['coordinator-voice'],
+    },
+  ];
 
-/** The scenarios a change affects; a change never selects all five. */
+/** The scenarios a change affects; a change never selects every scenario. */
 export function scenariosAffectedBy(paths: readonly string[]): ScenarioName[] {
   const hit = new Set<ScenarioName>();
   for (const path of paths)
     for (const rule of AFFECTED)
-      if (rule.pattern.test(path)) for (const name of rule.scenarios) hit.add(name);
+      if (rule.paths.some((pattern) => pattern.test(path)))
+        for (const name of rule.scenarios) hit.add(name);
   return SCENARIOS.filter((name) => hit.has(name));
 }
 
@@ -154,12 +199,12 @@ export function parseArgs(
   let repetitions = 1;
   if (weekly) {
     mode = 'weekly';
-    scenarios = [...SCENARIOS];
+    scenarios = [...DEFAULT_SCENARIOS];
   } else if (signoff) {
     mode = 'signoff';
     repetitions = SIGNOFF_REPETITIONS;
     scenarios =
-      typeof scenarioFlag === 'string' ? parseScenarioNames(scenarioFlag) : [...SCENARIOS];
+      typeof scenarioFlag === 'string' ? parseScenarioNames(scenarioFlag) : [...DEFAULT_SCENARIOS];
   } else if (flake) {
     mode = 'flake-check';
     repetitions = SIGNOFF_REPETITIONS;
@@ -218,6 +263,10 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
     const { runDigestTrial } = await import('./digest.js');
     return async (key) => reportOf(await runDigestTrial(key));
   },
+  mail: async () => {
+    const { runMailTrial } = await import('./mail.js');
+    return async (key) => reportOf(await runMailTrial(key));
+  },
   wechat: async () => {
     const { runWechatTrial } = await import('./wechat.js');
     return async (key) => reportOf(await runWechatTrial(key));
@@ -235,10 +284,13 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
       return reportOf(await runCodeTaskTrial(key, c));
     };
   },
+  'coordinator-voice': async () => {
+    const { runVoiceTrial } = await import('./coordinator-voice.js');
+    return async (key) => reportOf(await runVoiceTrial(key));
+  },
 };
 
 export const WEEKLY_BUDGET_ENV = 'SELF_USE_WEEKLY_BUDGET_USD';
-export const REQUIRE_SANDBOX_ENV = 'SELF_USE_REQUIRE_SANDBOX';
 const WEEK_MS = 7 * 86_400_000;
 
 export interface Budget {
@@ -264,17 +316,6 @@ export function budgetFrom(
   return { limitUsd, spentBeforeUsd };
 }
 
-/** With the env flag set, a host without a working sandbox refuses to run any scenario. */
-export function assertSandboxWhenRequired(
-  env: NodeJS.ProcessEnv,
-  available: () => boolean = sandboxAvailable,
-): void {
-  if ((env[REQUIRE_SANDBOX_ENV] ?? '') === '' || available()) return;
-  throw new HarnessRefusal(
-    `${REQUIRE_SANDBOX_ENV} is set and bubblewrap cannot start a sandbox on this host`,
-  );
-}
-
 export interface RunDeps {
   apiKey: string;
   budget?: Budget | null;
@@ -283,7 +324,7 @@ export interface RunDeps {
   startedAt?: string;
 }
 
-/** Runs the plan: the canary once, then each scenario's repetitions; credentials ending a scenario end the run. */
+/** Runs the plan: prepares runners first so refusals happen before spend, then canary and each scenario. */
 export async function executeRun(
   plan: RunPlan,
   deps: RunDeps,
@@ -294,9 +335,11 @@ export async function executeRun(
   budgetStop: { scenario: ScenarioName; wouldSpendUsd: number; limitUsd: number } | null;
 }> {
   const startedAt = deps.startedAt ?? new Date().toISOString();
+  const runners = new Map<ScenarioName, ScenarioRunner>();
+  for (const name of plan.scenarios) runners.set(name, await deps.runner(name));
   const canary =
     deps.canary === undefined
-      ? await runCanary({ probe: anthropicCanaryProbe(deps.apiKey) }, startedAt)
+      ? await runCanary({ probe: canaryProbeForRun(deps.apiKey) }, startedAt)
       : await deps.canary();
   if (canary !== null)
     return {
@@ -317,7 +360,7 @@ export async function executeRun(
         break;
       }
     }
-    const runner = await deps.runner(name);
+    const runner = runners.get(name) as ScenarioRunner;
     const run: ScenarioRun = await runScenarioTrials(
       async () => {
         const report = await runner(deps.apiKey);
@@ -348,7 +391,22 @@ export function exitCodeOf(entry: RunEntry): number {
   return entry.scenarios.every((s) => s.verdict === 'pass') ? 0 : 1;
 }
 
-export async function main(argv: readonly string[]): Promise<number> {
+/** Exit code of a run that threw: a harness refusal is a configuration error (78), infra is 2. */
+export function exitCodeOfThrow(error: unknown): number {
+  if (error instanceof HarnessRefusal) return 78;
+  if (error instanceof HarnessInfraError) return 2;
+  return 1;
+}
+
+export interface MainDeps {
+  env?: NodeJS.ProcessEnv;
+  probes?: IsolationProbes;
+  readCredential?: (env?: NodeJS.ProcessEnv) => string;
+  runner?: (scenario: ScenarioName) => Promise<ScenarioRunner>;
+  canary?: RunDeps['canary'];
+}
+
+export async function main(argv: readonly string[], deps: MainDeps = {}): Promise<number> {
   let plan: RunPlan;
   try {
     plan = parseArgs(argv);
@@ -363,11 +421,12 @@ export async function main(argv: readonly string[]): Promise<number> {
     console.log(JSON.stringify({ mode: plan.mode, scenarios: [], note: 'no scenario affected' }));
     return 0;
   }
+  const env = deps.env ?? process.env;
   let apiKey = '';
   try {
-    assertSandboxWhenRequired(process.env);
-    apiKey = readCredential();
-    const budget = budgetFrom(process.env, readHistory(plan.results));
+    await assertIsolatedWhenRequired(env, deps.probes ?? realProbes);
+    apiKey = (deps.readCredential ?? readCredential)(env);
+    const budget = budgetFrom(env, readHistory(plan.results));
     console.log(
       JSON.stringify({
         plan: plan.mode,
@@ -380,24 +439,21 @@ export async function main(argv: readonly string[]): Promise<number> {
     const { entry, evidence, budgetStop } = await executeRun(plan, {
       apiKey,
       budget,
-      runner: (name) => RUNNERS[name](),
+      runner: deps.runner ?? ((name) => RUNNERS[name]()),
+      ...(deps.canary === undefined ? {} : { canary: deps.canary }),
     });
     appendRun(plan.results, entry);
     console.log(redact(JSON.stringify({ ...entry, evidence, budgetStop }), apiKey));
     return budgetStop === null ? exitCodeOf(entry) : 3;
   } catch (error) {
-    if (error instanceof HarnessRefusal) {
-      console.error(error.message);
-      return 78;
-    }
-    if (error instanceof HarnessInfraError) {
+    if (error instanceof HarnessInfraError)
       console.log(JSON.stringify({ status: error.infraClass, message: error.message }));
-      return 2;
-    }
-    console.error(
-      redact(error instanceof Error ? (error.stack ?? error.message) : String(error), apiKey),
-    );
-    return 1;
+    else if (error instanceof HarnessRefusal) console.error(error.message);
+    else
+      console.error(
+        redact(error instanceof Error ? (error.stack ?? error.message) : String(error), apiKey),
+      );
+    return exitCodeOfThrow(error);
   }
 }
 

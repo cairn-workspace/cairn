@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn } from 'node:child_process';
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { readFileSync, statSync } from 'node:fs';
 import { isIP } from 'node:net';
@@ -27,38 +28,34 @@ import {
   type StartMcpConnectorOAuthBody,
 } from '@cairn/shared';
 import { isPrivateAddress } from '@cairn/shared/private-address';
-import {
-  discoverAuthorizationServerMetadata,
-  discoverOAuthProtectedResourceMetadata,
-  exchangeAuthorization,
-  refreshAuthorization,
-  registerClient,
-  startAuthorization,
-  UnauthorizedError,
-} from '@modelcontextprotocol/sdk/client/auth.js';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import {
-  StreamableHTTPClientTransport,
-  StreamableHTTPError,
-} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import {
-  InvalidClientError,
-  InvalidGrantError,
-} from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type {
   AuthorizationServerMetadata,
+  JSONRPCMessage,
   OAuthClientInformationFull,
   OAuthClientMetadata,
   OAuthTokens,
-} from '@modelcontextprotocol/sdk/shared/auth.js';
-import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js';
+  Transport,
+} from '@modelcontextprotocol/client';
 import {
-  CallToolResultSchema,
-  ErrorCode,
-  ListToolsResultSchema,
-  McpError,
-} from '@modelcontextprotocol/sdk/types.js';
+  Client,
+  checkResourceAllowed,
+  discoverAuthorizationServerMetadata,
+  discoverOAuthProtectedResourceMetadata,
+  exchangeAuthorization,
+  OAuthError,
+  ProtocolError,
+  ReadBuffer,
+  refreshAuthorization,
+  registerClient,
+  SdkError,
+  SdkErrorCode,
+  SdkHttpError,
+  StreamableHTTPClientTransport,
+  serializeMessage,
+  startAuthorization,
+  UnauthorizedError,
+} from '@modelcontextprotocol/client';
+import { getDefaultEnvironment } from '@modelcontextprotocol/client/stdio';
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 import type { Db } from '../db/client.js';
@@ -69,6 +66,13 @@ import type { FetchLike } from '../lib/github.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import { readComposioKey } from './composio.js';
+import {
+  allowedPrivateMcpHosts,
+  createBrokerFetch,
+  type DnsLookupFn,
+  isBlockedHostname,
+  isPrivateOrTailnetHost,
+} from './connector-url-safety.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
 import {
@@ -79,7 +83,7 @@ import {
   type ParsedMcpServer,
   type PasteProbeOptions,
   type PasteProbeResult,
-  parseMcpPaste,
+  parseMcpPasteWithSecretValues,
 } from './mcp-paste-parser.js';
 
 export interface McpServerDeps {
@@ -156,9 +160,25 @@ export function listMcpServers(
       source: 'local' as const,
       status: null,
     })),
-    ...connectorRows(deps.db, teamId)
-      .filter((c) => c.transport === 'http')
-      .map((c) => ({
+    ...connectorRows(deps.db, teamId).map((c) => {
+      if (c.transport === 'stdio') {
+        return {
+          teamId,
+          id: c.id,
+          label: c.label,
+          slug: c.slug,
+          transport: 'stdio' as const,
+          url: c.command ?? '',
+          hasCredential: c.headerNames.length > 0,
+          credentialKeys: c.headerNames,
+          createdBy: '',
+          createdAt: c.createdAt,
+          updatedAt: c.updatedAt,
+          source: 'connector' as const,
+          status: c.status,
+        };
+      }
+      return {
         teamId,
         id: c.id,
         label: c.label,
@@ -173,11 +193,12 @@ export function listMcpServers(
         updatedAt: c.updatedAt,
         source: 'connector' as const,
         status: c.status,
-      })),
+      };
+    }),
   ];
 }
 
-const CHECK_TIMEOUT_MS = 10_000;
+const TOOL_CALL_TIMEOUT_MS = 10_000;
 const MAX_TOOL_PAGES = 10;
 
 export type GithubConnectorTarget =
@@ -206,6 +227,46 @@ export interface McpConnectorDeps {
   githubFetch?: FetchLike | undefined;
   oauthClient?: OAuthClientConfig | null | undefined;
   checkTimeoutMs?: number;
+  dnsLookupFn?: DnsLookupFn;
+}
+
+export { allowedPrivateMcpHosts };
+
+export function assertAllowedMcpConnectorUrl(
+  rawUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const url = new URL(rawUrl);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new HttpError(
+      400,
+      'connector url must use https (or http for an allowlisted private host)',
+    );
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const allowlisted = allowedPrivateMcpHosts(env).has(host);
+  if (url.protocol === 'http:') {
+    if (!isPrivateOrTailnetHost(host) || !allowlisted) {
+      throw new HttpError(
+        400,
+        `http connector url host "${host}" is not in CAIRN_ALLOW_PRIVATE_MCP_HOSTS`,
+      );
+    }
+    return;
+  }
+  if (isBlockedHostname(host) && !allowlisted) {
+    throw new HttpError(403, `blocked private or metadata host: ${host}`);
+  }
+}
+
+/** Every connector HTTP request passes this guard before it leaves the server. */
+function brokerConnectorFetch(deps: McpConnectorDeps): typeof fetch {
+  return createBrokerFetch({
+    fetchImpl: deps.fetch,
+    isDefaultPublicFetch: deps.fetch === publicOAuthFetch,
+    allowPrivateMcpHosts: true,
+    ...(deps.dnsLookupFn !== undefined ? { dnsLookupFn: deps.dnsLookupFn } : {}),
+  });
 }
 
 export function githubAppOfDeps(deps: Pick<McpConnectorDeps, 'githubApp'>): GithubAppRegistration {
@@ -248,6 +309,8 @@ export function toConnectorRecord(
         : row.authKind === 'composio'
           ? publicOrigin(row.url)
           : publicUrl(row.url),
+    command: row.command ?? null,
+    args: row.args ?? null,
     headerNames: row.headerNames,
     authKind: row.authKind,
     account: row.authKind === 'github-app' ? githubAccountOf(deps, row.teamId) : null,
@@ -382,11 +445,49 @@ export function listMcpConnectors(
   return connectorRows(deps.db, teamId).map((row) => toConnectorRecord(deps, row));
 }
 
+function sealStdioEnv(deps: McpConnectorDeps, env: Record<string, string>) {
+  registerSecretValues(Object.values(env));
+  return {
+    headerNames: Object.keys(env),
+    valuesCipher: Object.keys(env).length === 0 ? null : deps.box.seal(JSON.stringify(env)),
+  };
+}
+
 export function createMcpConnector(
   deps: McpConnectorDeps,
   teamId: string,
   body: CreateMcpConnectorBody,
 ): McpConnectorRecord {
+  const now = nowMs();
+  const id = newRecordId();
+  if (body.kind === 'stdio') {
+    const safe = assertSafeStdioCommand(body.command, body.args ?? []);
+    assertSlugFree(deps, teamId, body.slug);
+    deps.db
+      .insert(mcpConnector)
+      .values({
+        id,
+        teamId,
+        slug: body.slug,
+        label: body.label,
+        catalogId: null,
+        transport: 'stdio',
+        url: null,
+        command: safe.command,
+        args: safe.args,
+        ...sealStdioEnv(deps, body.env ?? {}),
+        authKind: 'none',
+        status: UNCHECKED.status,
+        statusReason: null,
+        toolCount: null,
+        checkedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    return toConnectorRecord(deps, connectorRow(deps, teamId, id));
+  }
+
   let label: string;
   let target: ConnectorTarget;
   if (body.kind === 'catalog') {
@@ -399,8 +500,9 @@ export function createMcpConnector(
     target = { url: body.url, headers: body.headers ?? {} };
   }
   assertSlugFree(deps, teamId, body.slug);
-  const now = nowMs();
-  const id = newRecordId();
+  if (new URL(target.url).protocol === 'http:') {
+    assertAllowedMcpConnectorUrl(target.url);
+  }
   deps.db
     .insert(mcpConnector)
     .values({
@@ -411,6 +513,8 @@ export function createMcpConnector(
       catalogId: body.kind === 'catalog' ? body.catalogId : null,
       transport: 'http',
       url: target.url,
+      command: null,
+      args: null,
       ...sealHeaders(deps, target.headers),
       authKind: staticAuthKind(target.headers),
       status: UNCHECKED.status,
@@ -493,6 +597,9 @@ export function updateMcpConnector(
       target = { url, headers: patch.headers ?? openHeaders(deps, row) };
     }
   }
+  if (target !== null && new URL(target.url).protocol === 'http:') {
+    assertAllowedMcpConnectorUrl(target.url);
+  }
   deps.db
     .update(mcpConnector)
     .set({
@@ -535,16 +642,89 @@ interface ProbeResult {
 }
 
 function probeFailure(err: unknown): ProbeResult {
-  const code = err instanceof StreamableHTTPError ? err.code : undefined;
-  if (err instanceof UnauthorizedError || code === 401)
+  const status = err instanceof SdkHttpError ? err.status : undefined;
+  if (err instanceof UnauthorizedError || status === 401)
     return { status: 'needs_auth', statusReason: 'unauthorized', toolCount: null, tools: null };
-  if (code === 403)
+  if (status === 403)
     return { status: 'needs_auth', statusReason: 'forbidden', toolCount: null, tools: null };
-  if (err instanceof McpError && err.code === ErrorCode.RequestTimeout)
+  if (err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout)
     return { status: 'error', statusReason: 'timeout', toolCount: null, tools: null };
-  if (typeof code === 'number' && code > 0)
-    return { status: 'error', statusReason: `http_${code}`, toolCount: null, tools: null };
+  if (typeof status === 'number' && status > 0)
+    return { status: 'error', statusReason: `http_${status}`, toolCount: null, tools: null };
   return { status: 'error', statusReason: 'unreachable', toolCount: null, tools: null };
+}
+
+async function listAllTools(
+  client: Client,
+  options: { timeout?: number; signal?: AbortSignal },
+): Promise<McpConnectorTool[]> {
+  const tools: McpConnectorTool[] = [];
+  const seenNames = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
+    const result = await client.request(
+      { method: 'tools/list', params: cursor === undefined ? {} : { cursor } },
+      options,
+    );
+    for (const tool of result.tools) {
+      if (seenNames.has(tool.name)) continue;
+      seenNames.add(tool.name);
+      tools.push(tool as McpConnectorTool);
+    }
+    cursor = result.nextCursor;
+    if (cursor === undefined) break;
+  }
+  return tools;
+}
+
+interface HttpProbeOutcome {
+  result: ProbeResult;
+  // Set when the failure is an HTTP status (401/403/other), for the paste route's wording.
+  httpStatus?: number;
+  message?: string;
+}
+
+// The one HTTP probe: initialize, then every tools/list page, one deadline, one error
+// classification. The add-path check and the paste probe both map its outcome.
+async function probeHttpMcp(
+  fetchFn: typeof fetch,
+  url: string,
+  headers: Record<string, string>,
+  timeout: number,
+): Promise<HttpProbeOutcome> {
+  const deadline = AbortSignal.timeout(timeout);
+  const client = new Client({ name: BRAND.cliCommandName, version: '0.1.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers },
+    fetch: (input, init) =>
+      fetchFn(input, {
+        ...init,
+        signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline,
+      }),
+  });
+  try {
+    await client.connect(transport, { timeout });
+    const tools = await listAllTools(client, { timeout });
+    return {
+      result: { status: 'connected', statusReason: null, toolCount: tools.length, tools },
+    };
+  } catch (err) {
+    const result: ProbeResult = deadline.aborted
+      ? { status: 'error', statusReason: 'timeout', toolCount: null, tools: null }
+      : probeFailure(err);
+    const status = err instanceof SdkHttpError ? err.status : undefined;
+    return {
+      result,
+      ...(err instanceof UnauthorizedError || status === 401
+        ? { httpStatus: 401 }
+        : typeof status === 'number' && status > 0
+          ? { httpStatus: status }
+          : {}),
+      ...(err instanceof Error ? { message: err.message } : {}),
+    };
+  } finally {
+    await client.close().catch(() => {});
+  }
 }
 
 async function probeMcpServer(
@@ -552,45 +732,13 @@ async function probeMcpServer(
   url: string,
   headers: Record<string, string>,
 ): Promise<ProbeResult> {
-  const timeout = deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
-  const deadline = AbortSignal.timeout(timeout);
-  const client = new Client({ name: BRAND.cliCommandName, version: '0.1.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: { headers },
-    fetch: (input, init) =>
-      deps.fetch(input, {
-        ...init,
-        redirect: 'manual',
-        signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline,
-      }),
-  });
-  try {
-    await client.connect(transport, { timeout });
-    const tools: McpConnectorTool[] = [];
-    const seenNames = new Set<string>();
-    let cursor: string | undefined;
-    for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
-      const result = await client.request(
-        { method: 'tools/list', params: cursor === undefined ? {} : { cursor } },
-        ListToolsResultSchema,
-        { timeout },
-      );
-      for (const tool of result.tools) {
-        if (seenNames.has(tool.name)) continue;
-        seenNames.add(tool.name);
-        tools.push(tool as McpConnectorTool);
-      }
-      cursor = result.nextCursor;
-      if (cursor === undefined) break;
-    }
-    return { status: 'connected', statusReason: null, toolCount: tools.length, tools };
-  } catch (err) {
-    if (deadline.aborted)
-      return { status: 'error', statusReason: 'timeout', toolCount: null, tools: null };
-    return probeFailure(err);
-  } finally {
-    await client.close().catch(() => {});
-  }
+  const outcome = await probeHttpMcp(
+    brokerConnectorFetch(deps),
+    url,
+    headers,
+    deps.checkTimeoutMs ?? MCP_PASTE_PROBE_TIMEOUT_MS,
+  );
+  return outcome.result;
 }
 
 interface OAuthSecrets {
@@ -1060,13 +1208,14 @@ export async function completeMcpConnectorOAuth(
       metadata: pending.metadata,
       clientInformation: pending.client,
       authorizationCode: input.code,
+      iss: input.iss,
       codeVerifier: pending.codeVerifier,
       redirectUri: pending.meta.redirectUri,
       resource: new URL(pending.meta.resource),
       fetchFn: guardedOAuthFetch(deps),
     });
   } catch (err) {
-    if (err instanceof InvalidClientError)
+    if (err instanceof OAuthError && err.code === 'invalid_client')
       forgetClient(
         deps,
         registrationKey(pending.meta.issuer, pending.meta.redirectUri),
@@ -1233,6 +1382,36 @@ export async function connectorEndpointBySlug(
   return row === undefined ? null : deliverableConnector(deps, teamId, row);
 }
 
+export function stdioMcpServerSpecs(
+  deps: Pick<McpConnectorDeps, 'db' | 'box'>,
+  teamId: string,
+): Array<{ slug: string; command: string; args: string[]; env: Record<string, string> }> {
+  return connectorRows(deps.db, teamId)
+    .filter(
+      (row) =>
+        row.transport === 'stdio' &&
+        row.status !== 'revoked' &&
+        typeof row.command === 'string' &&
+        row.command.trim() !== '',
+    )
+    .map((row) => {
+      const env =
+        row.valuesCipher === null
+          ? {}
+          : (JSON.parse(deps.box.open(row.valuesCipher)) as Record<string, string>);
+      const command = row.command as string;
+      const args = Array.isArray(row.args) ? row.args : [];
+      // Defensive validation at the point of delivery (defense in depth).
+      const safe = assertSafeStdioCommand(command, args);
+      return {
+        slug: row.slug,
+        command: safe.command,
+        args: safe.args,
+        env,
+      };
+    });
+}
+
 async function callConnectorToolOnce(
   deps: McpConnectorDeps,
   endpoint: McpConnectorEndpoint,
@@ -1240,15 +1419,15 @@ async function callConnectorToolOnce(
   args: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<string> {
-  const timeout = deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS;
+  const timeout = deps.checkTimeoutMs ?? TOOL_CALL_TIMEOUT_MS;
   const deadline = signal ?? AbortSignal.timeout(timeout);
   const client = new Client({ name: BRAND.cliCommandName, version: '0.1.0' });
+  const brokerFetch = brokerConnectorFetch(deps);
   const transport = new StreamableHTTPClientTransport(new URL(endpoint.url), {
     requestInit: { headers: endpoint.headers },
     fetch: (input, init) =>
-      deps.fetch(input, {
+      brokerFetch(input, {
         ...init,
-        redirect: 'manual',
         signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline,
       }),
   });
@@ -1256,10 +1435,9 @@ async function callConnectorToolOnce(
     await client.connect(transport, { timeout });
     const result = await client.request(
       { method: 'tools/call', params: { name, arguments: args } },
-      CallToolResultSchema,
-      { timeout },
+      { signal: deadline, timeout },
     );
-    const text = result.content
+    const text = (result.content ?? [])
       .map((part) => (part.type === 'text' ? part.text : ''))
       .filter((part) => part !== '')
       .join('\n');
@@ -1295,7 +1473,7 @@ export async function callConnectorTool(
     return await callConnectorToolOnce(deps, endpoint, name, args, signal);
   } catch (err) {
     const isUnauthorized =
-      err instanceof UnauthorizedError || (err instanceof StreamableHTTPError && err.code === 401);
+      err instanceof UnauthorizedError || (err instanceof SdkHttpError && err.status === 401);
     if (!isUnauthorized || replay === undefined || row === undefined || row.authKind !== 'oauth') {
       throw err;
     }
@@ -1316,6 +1494,7 @@ export interface McpConnectorHostDeps {
   mcpOAuthState?: McpOAuthState;
   githubFetch?: FetchLike | undefined;
   oauthClient?: OAuthClientConfig | null | undefined;
+  dnsLookupFn?: DnsLookupFn;
 }
 
 export function mcpConnectorDepsOf(deps: McpConnectorHostDeps): McpConnectorDeps {
@@ -1323,11 +1502,12 @@ export function mcpConnectorDepsOf(deps: McpConnectorHostDeps): McpConnectorDeps
     db: deps.db,
     box: deps.box,
     mcpConfigPath: deps.mcpConfigPath ?? defaultMcpConfigPath(),
-    fetch: deps.mcpFetch ?? globalThis.fetch,
+    fetch: deps.mcpFetch ?? publicOAuthFetch,
     oauthFetch: deps.mcpFetch ?? publicOAuthFetch,
     oauthState: deps.mcpOAuthState ?? newMcpOAuthState(),
     ...(deps.githubFetch !== undefined ? { githubFetch: deps.githubFetch } : {}),
     ...(deps.oauthClient !== undefined ? { oauthClient: deps.oauthClient } : {}),
+    ...(deps.dnsLookupFn !== undefined ? { dnsLookupFn: deps.dnsLookupFn } : {}),
   };
 }
 
@@ -1546,8 +1726,9 @@ async function runRefresh(
       fetchFn: guardedOAuthFetch(deps),
     });
   } catch (err) {
-    const rejected = err instanceof InvalidGrantError || err instanceof InvalidClientError;
-    if (err instanceof InvalidClientError)
+    const rejected =
+      err instanceof OAuthError && (err.code === 'invalid_grant' || err.code === 'invalid_client');
+    if (err instanceof OAuthError && err.code === 'invalid_client')
       forgetClient(deps, registrationKey(meta.issuer, meta.redirectUri), secrets.client.client_id);
     deps.db.transaction(
       (tx) => {
@@ -1596,82 +1777,158 @@ async function probePasteHttpTarget(
   opts: PasteProbeOptions,
 ): Promise<PasteProbeResult> {
   const timeoutMs = opts.timeoutMs ?? MCP_PASTE_PROBE_TIMEOUT_MS;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const fetchFn = opts.fetchImpl ?? globalThis.fetch;
-
   if (target.url === undefined) {
-    clearTimeout(timer);
     return { status: 'error', statusReason: 'invalid_url', message: 'Missing MCP server URL' };
   }
-
-  const client = new Client({ name: 'cairn-paste-probe', version: '0.1.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-    requestInit: { headers: target.headers ?? {} },
-    fetch: (input, init) =>
-      fetchFn(input, {
-        ...init,
-        redirect: 'manual',
-        signal: init?.signal
-          ? AbortSignal.any([init.signal, controller.signal])
-          : controller.signal,
-      }),
-  });
-
-  try {
-    await client.connect(transport, { timeout: timeoutMs });
-    const listed = await client.request(
-      { method: 'tools/list', params: {} },
-      ListToolsResultSchema,
-      {
-        timeout: timeoutMs,
-      },
-    );
-    const tools = listed.tools as McpConnectorTool[];
+  const { result, httpStatus, message } = await probeHttpMcp(
+    opts.fetchImpl ?? globalThis.fetch,
+    target.url,
+    target.headers ?? {},
+    timeoutMs,
+  );
+  if (result.status === 'connected') {
+    const tools = result.tools ?? [];
     return {
       status: 'connected',
       toolCount: tools.length,
       tools,
       message: `Connected (${tools.length} tools)`,
     };
-  } catch (err) {
-    if (controller.signal.aborted) {
-      return {
-        status: 'error',
-        statusReason: 'timeout',
-        message: `MCP handshake timed out after ${timeoutMs}ms`,
-      };
-    }
-    const code = err instanceof StreamableHTTPError ? err.code : undefined;
-    if (err instanceof UnauthorizedError || code === 401) {
-      return {
-        status: 'needs_reauth',
-        httpStatus: 401,
-        message: 'Authentication required (HTTP 401)',
-      };
-    }
-    if (code === 403) {
-      return {
-        status: 'needs_reauth',
-        httpStatus: 403,
-        message: 'Access forbidden — check API key or permissions (HTTP 403)',
-      };
-    }
-    if (typeof code === 'number' && code > 0) {
-      return {
-        status: 'error',
-        statusReason: `http_${code}`,
-        message: `Upstream MCP server returned HTTP ${code}`,
-      };
-    }
+  }
+  if (result.statusReason === 'timeout') {
     return {
       status: 'error',
-      statusReason: 'unreachable',
-      message: err instanceof Error ? err.message : 'Unable to reach MCP server',
+      statusReason: 'timeout',
+      message: `MCP handshake timed out after ${timeoutMs}ms`,
     };
-  } finally {
-    clearTimeout(timer);
-    await client.close().catch(() => {});
+  }
+  if (result.status === 'needs_auth') {
+    return {
+      status: 'needs_reauth',
+      httpStatus: httpStatus === 403 ? 403 : 401,
+      message:
+        httpStatus === 403
+          ? 'Access forbidden — check API key or permissions (HTTP 403)'
+          : 'Authentication required (HTTP 401)',
+    };
+  }
+  if (httpStatus !== undefined) {
+    return {
+      status: 'error',
+      statusReason: `http_${httpStatus}`,
+      message: `Upstream MCP server returned HTTP ${httpStatus}`,
+    };
+  }
+  return {
+    status: 'error',
+    statusReason: 'unreachable',
+    message: message ?? 'Unable to reach MCP server',
+  };
+}
+
+/**
+ * Stdio client transport for the probe. Same wire format as the SDK's StdioClientTransport
+ * (ReadBuffer/serializeMessage, default env) but the server is spawned `detached`, which the
+ * SDK transport cannot do, so the whole tree can be killed as one process group.
+ */
+class DetachedStdioTransport implements Transport {
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+  onmessage?: (message: JSONRPCMessage) => void;
+  private child: ChildProcess | undefined;
+  private readonly readBuffer = new ReadBuffer();
+
+  constructor(
+    private readonly params: { command: string; args: string[]; env?: Record<string, string> },
+  ) {}
+
+  get pid(): number | null {
+    return this.child?.pid ?? null;
+  }
+
+  start(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const child = spawn(this.params.command, this.params.args, {
+        env: { ...getDefaultEnvironment(), ...this.params.env },
+        stdio: ['pipe', 'pipe', 'ignore'],
+        shell: false,
+        detached: process.platform !== 'win32',
+        windowsHide: process.platform === 'win32',
+      });
+      this.child = child;
+      child.once('error', (err) => {
+        reject(err);
+        this.onerror?.(err);
+      });
+      child.once('spawn', () => resolve());
+      child.once('close', () => {
+        this.child = undefined;
+        this.onclose?.();
+      });
+      child.stdin?.on('error', (err) => this.onerror?.(err));
+      child.stdout?.on('error', (err) => this.onerror?.(err));
+      child.stdout?.on('data', (chunk: Buffer) => {
+        try {
+          this.readBuffer.append(chunk);
+        } catch (err) {
+          this.onerror?.(err instanceof Error ? err : new Error(String(err)));
+          void this.close().catch(() => {});
+          return;
+        }
+        for (;;) {
+          try {
+            const message = this.readBuffer.readMessage();
+            if (message === null) break;
+            this.onmessage?.(message);
+          } catch (err) {
+            this.onerror?.(err instanceof Error ? err : new Error(String(err)));
+          }
+        }
+      });
+    });
+  }
+
+  send(message: JSONRPCMessage): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const stdin = this.child?.stdin;
+      if (!stdin || stdin.destroyed || stdin.writableEnded) {
+        reject(new Error('Not connected'));
+        return;
+      }
+      if (stdin.write(serializeMessage(message))) {
+        resolve();
+        return;
+      }
+      const cleanup = () => {
+        stdin.off('drain', onDrain);
+        stdin.off('error', onError);
+        stdin.off('close', onClose);
+      };
+      const onDrain = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = (err: Error) => {
+        cleanup();
+        reject(err);
+      };
+      const onClose = () => {
+        cleanup();
+        reject(new Error('Not connected'));
+      };
+      stdin.once('drain', onDrain);
+      stdin.once('error', onError);
+      stdin.once('close', onClose);
+    });
+  }
+
+  async close(): Promise<void> {
+    const child = this.child;
+    this.child = undefined;
+    this.readBuffer.clear();
+    if (child?.pid !== undefined && child.exitCode === null) {
+      defaultKillProcessTree(child.pid);
+    }
   }
 }
 
@@ -1685,11 +1942,10 @@ export async function probeStdioTarget(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  const transport = new StdioClientTransport({
+  const transport = new DetachedStdioTransport({
     command: safe.command,
     args: safe.args,
     ...(target.env ? { env: target.env } : {}),
-    stderr: 'pipe',
   });
   let spawnedPid: number | null = null;
   let killed = false;
@@ -1713,14 +1969,7 @@ export async function probeStdioTarget(
 
   try {
     await client.connect(transport, { signal: controller.signal });
-    const result = await client.listTools(undefined, { signal: controller.signal });
-    const tools: McpConnectorTool[] = (result.tools ?? []).map((tool) => ({
-      name: tool.name,
-      ...(tool.description !== undefined ? { description: tool.description } : {}),
-      ...(tool.inputSchema !== undefined
-        ? { inputSchema: tool.inputSchema as Record<string, unknown> }
-        : {}),
-    }));
+    const tools = await listAllTools(client, { signal: controller.signal });
     return {
       status: 'connected',
       toolCount: tools.length,
@@ -1736,7 +1985,7 @@ export async function probeStdioTarget(
       };
     }
     const msg = err instanceof Error ? err.message : String(err);
-    if (err instanceof McpError) {
+    if (err instanceof ProtocolError) {
       return {
         status: 'error',
         statusReason: 'rpc_error',
@@ -1776,6 +2025,7 @@ export async function probeMcpPasteTarget(
 export interface ParseAndProbeMcpPasteResult {
   parsed: ParsedMcpPasteResult;
   probe: PasteProbeResult | null;
+  secretValues: Record<string, string>;
 }
 
 function substituteSecretPlaceholders(
@@ -1822,11 +2072,13 @@ export async function parseAndProbeMcpPaste(
     probeOptions?: PasteProbeOptions;
   } = {},
 ): Promise<ParseAndProbeMcpPasteResult> {
-  const parsed = parseMcpPaste(rawInput);
+  const { parsed, secretValues } = parseMcpPasteWithSecretValues(rawInput);
+  registerSecretValues([...Object.values(secretValues), ...Object.values(opts.secrets ?? {})]);
+  const secrets = { ...secretValues, ...(opts.secrets ?? {}) };
   if (opts.probe !== true) {
-    return { parsed, probe: null };
+    return { parsed, probe: null, secretValues };
   }
-  const hydrated = hydrateTargetForProbe(parsed.primary, opts.secrets);
+  const hydrated = hydrateTargetForProbe(parsed.primary, secrets);
   const probe = await probeMcpPasteTarget(hydrated, opts.probeOptions);
-  return { parsed, probe };
+  return { parsed, probe, secretValues };
 }

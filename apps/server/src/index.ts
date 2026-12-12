@@ -13,7 +13,6 @@ import { BUNDLED_FORM } from './bundle-form.js';
 import {
   attachmentsDirOf,
   authStartupRefusal,
-  backupStatusPathOf,
   deployRecordPathOf,
   ensureAccessToken,
   envStr,
@@ -32,6 +31,7 @@ import { createClerkVerifier } from './lib/clerk-auth.js';
 import { createAccessVerifier } from './lib/cloudflare-access.js';
 import { installEnvProxy } from './lib/env-proxy.js';
 import { environmentIdPathOf, loadOrCreateEnvironmentId } from './lib/environment-id.js';
+import { applyServerHttpTimeouts } from './lib/http-timeouts.js';
 import { createServerLogger } from './lib/logger.js';
 import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js';
 import { createKeyfileSecretBox } from './lib/secret-box.js';
@@ -46,8 +46,6 @@ import {
   ownerPasswordStartupRefusal,
   writeLaunchdServerOwner,
 } from './server-owner.js';
-import { createS3BackupStore, loadBackupS3Config } from './services/backup-s3.js';
-import { applyPendingRestoreIfAny, createBackupService } from './services/backup-service.js';
 import { browserScreensOf } from './services/browser-screen.js';
 import {
   createStreamTicketBook,
@@ -71,11 +69,11 @@ import { liveImEnv } from './services/im/env.js';
 import { setImRuntime } from './services/im/runtime.js';
 import { createSlackAdapter } from './services/im/slack.js';
 import { createWechatAdapter } from './services/im/wechat.js';
-import { backfillImTranscriptRows } from './services/im-transcript-backfill.js';
 import { backfillInfoReportVersions } from './services/info-handoff.js';
 import { createLocalApiService } from './services/local-api.js';
 import { MachineWakeHub } from './services/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines.js';
+import { manualShellsOf } from './services/manual-shell-gateway.js';
 import { adoptGithubConnectorGrants } from './services/mcp-github-connector.js';
 import {
   hydrateMissingConnectorTools,
@@ -86,6 +84,8 @@ import { migrateRowMemoryToFiles } from './services/memory-migrate-files.js';
 import { registerNotificationDelivery } from './services/notification-router.js';
 import { seedOwnerCheckpoints } from './services/owner.js';
 import { capturePageOver, createPageThumbnails, parentPortOf } from './services/page-thumbnails.js';
+import { createPreviewTokenBook } from './services/preview-tokens.js';
+import { ProviderCredentialStateMachine } from './services/provider-state-machine.js';
 import { loadOrCreateVapidKeys } from './services/push.js';
 import { createReleaseWatcher } from './services/release-watcher.js';
 import { seedDefaultRouting } from './services/routing-migration.js';
@@ -100,7 +100,7 @@ import {
   SKILL_UPDATE_BACKGROUND_TICK_MS,
   skillImportOptsOf,
 } from './services/skill-import.js';
-import { pathsOverlap, sharedAgentSkillRoots } from './services/skills.js';
+import { sharedAgentSkillRoots } from './services/skills.js';
 import { prepareSkillsHome } from './services/skills-home.js';
 import { drainThenReleaseStreams } from './services/stream-drain.js';
 import { fillSystemAvatar } from './services/system-avatar.js';
@@ -151,21 +151,8 @@ if (!config.authOff && ensureInitialOwnerPassword(config.homeDir) === 'created')
   logger.info(`initialized sign-in password from ${ENV_VARS.password}`);
 }
 
-const managedBackupSkillsDir = sharedAgentSkillRoots().some((root) =>
-  pathsOverlap(config.skillsDir, root),
-)
-  ? undefined
-  : config.skillsDir;
-
 const opened = (() => {
   try {
-    applyPendingRestoreIfAny(
-      config.dataDir,
-      config.dbPath,
-      managedBackupSkillsDir,
-      join(config.homeDir, 'streams'),
-      logger,
-    );
     return openDbWithHandle(config.dbPath);
   } catch (error) {
     logger.fatal(
@@ -175,7 +162,7 @@ const opened = (() => {
     process.exit(1);
   }
 })();
-const { db, sqlite, close } = opened;
+const { db, close } = opened;
 const skillsHome = await prepareSkillsHome({
   db,
   skillsDir: config.skillsDir,
@@ -238,10 +225,6 @@ const originsStamped = runDataMigrationOnce(db, 'transcript-origin-backfill', ()
 );
 if (originsStamped !== undefined)
   logger.info(originsStamped, 'transcript user-row provenance backfilled');
-const imRowsWritten = runDataMigrationOnce(db, 'im-transcript-backfill', () =>
-  backfillImTranscriptRows(db),
-);
-if ((imRowsWritten ?? 0) > 0) logger.info({ rows: imRowsWritten }, 'IM turn user rows backfilled');
 const ownersSeeded = runDataMigrationOnce(db, 'owner-checkpoints-seed', () =>
   seedOwnerCheckpoints(db),
 );
@@ -292,6 +275,7 @@ const im = createImService({
   machineHub,
   convHub,
   box: secretBox,
+  oarWorkers: () => oarWorkerDispatchOf(ctx),
   user: seeded.user,
   env: liveImEnv,
   attachmentsDir,
@@ -310,31 +294,6 @@ const pageThumbnails = createPageThumbnails({
   attachmentsDir,
   capture: desktopPort === undefined ? undefined : capturePageOver(desktopPort),
 });
-const backupS3Config = loadBackupS3Config();
-const extraLogSecrets = [
-  backupS3Config?.secretAccessKey ?? '',
-  envStr('CAIRN_BACKUP_ENCRYPTION_KEY') ?? '',
-];
-logSecrets.push(...extraLogSecrets);
-registerSecretValues(extraLogSecrets);
-const backupService =
-  process.env.CAIRN_BACKUP_DISABLED === '1' || config.dbPath === ':memory:'
-    ? undefined
-    : createBackupService({
-        dataDir: config.dataDir,
-        dbPath: config.dbPath,
-        statusPath: backupStatusPathOf(config),
-        skillsDir: managedBackupSkillsDir,
-        streamsDir: join(config.homeDir, 'streams'),
-        sqlite,
-        encryptionKeyEnv: envStr('CAIRN_BACKUP_ENCRYPTION_KEY'),
-        objectStore: backupS3Config === null ? null : createS3BackupStore(backupS3Config),
-        objectPrefix: backupS3Config?.prefix,
-        onRestart: () => {
-          void shutdown();
-        },
-        logger,
-      });
 
 const isTestMode = process.env.NODE_ENV === 'test' || process.env.VITEST !== undefined;
 const releaseWatcher = createReleaseWatcher({
@@ -346,6 +305,7 @@ const releaseWatcher = createReleaseWatcher({
 });
 
 const mcpOAuthState = newMcpOAuthState();
+const providerCredentialStateMachine = new ProviderCredentialStateMachine(db);
 const ctx: AppContext = {
   remote: {
     environmentId,
@@ -366,6 +326,16 @@ const ctx: AppContext = {
   pingIntervalMs: config.pingIntervalMs,
   claimHoldMs: config.claimHoldMs,
   streamTickets: createStreamTicketBook(),
+  previewTokens: createPreviewTokenBook(),
+  manualShells: manualShellsOf({
+    db,
+    machineHub,
+    secretBox,
+    trustedProxies: new Set(config.trustedProxies),
+  }),
+  ...(process.env.CAIRN_PREVIEW_ORIGIN?.trim()
+    ? { previewOrigin: process.env.CAIRN_PREVIEW_ORIGIN.trim().replace(/\/+$/, '') }
+    : {}),
   enrollments: new Map(),
   oauthStates: new Map(),
   mcpOAuthRelayFlows: new Map(),
@@ -384,15 +354,21 @@ const ctx: AppContext = {
   },
   attachmentsDir,
   pageThumbnails,
-  backupStatusPath: backupStatusPathOf(config),
-  backupService,
   deployRecordPath: deployRecordPathOf(config),
   releaseWatcher,
   skillsDir: config.skillsDir,
   skillSourcesPath: join(config.dataDir, 'skill-sources.json'),
   homeDir: config.homeDir,
   dataDir: config.dataDir,
+  scheduleLocalStop: () => {
+    const timer = setTimeout(() => {
+      process.kill(process.pid, 'SIGTERM');
+    }, 250);
+    timer.unref();
+  },
+  providerCredentialStateMachine,
   webDir: config.webDir,
+  runnerPackagesDir: config.runnerPackagesDir,
   webOrigin: config.webOrigin,
   trustedProxies: new Set(config.trustedProxies),
   loopbackOwner: !config.requireToken,
@@ -441,6 +417,7 @@ const localApi = createLocalApiService(
     team: seeded.team,
     reposDir,
     attachmentsDir,
+    oarWorkers: () => oarWorkerDispatchOf(ctx),
     homeDir: config.homeDir,
     dataDir: config.dataDir,
     logger,
@@ -459,7 +436,7 @@ void hydrateMissingConnectorTools({
   db,
   box: secretBox,
   mcpConfigPath: config.mcpConfigPath,
-  fetch: globalThis.fetch,
+  fetch: publicOAuthFetch,
   oauthFetch: publicOAuthFetch,
   oauthState: mcpOAuthState,
   githubFetch,
@@ -489,6 +466,7 @@ const scheduler = createScheduler(
     oauthClient: config.githubOauth,
     githubAppTokenSocket: config.githubAppTokenSocket,
     githubAppIdentity: config.githubAppIdentity,
+    oarWorkers: () => oarWorkerDispatchOf(ctx),
   },
   {
     tickMs: config.schedulerTickMs,
@@ -523,6 +501,7 @@ const coordinator = startCoordinator({
   }),
   storageDir: coordinatorStoreDir(config.dataDir),
   oarStreamStore: oarStreamStoreOf(ctx),
+  stateMachine: providerCredentialStateMachine,
   logger,
 });
 ctx.oarCoordinatorSupervisor = coordinator.supervisor;
@@ -566,8 +545,7 @@ const server = serve(
   },
 );
 
-backupService?.start();
-
+applyServerHttpTimeouts(server);
 const drainHttp = createHttpDrain(server);
 const browserScreens = browserScreensOf({
   db,
@@ -581,7 +559,14 @@ void reconcileEffects(db, effectRegistry)
   .catch((error: unknown) => {
     logger.warn({ err: error }, 'external effects could not be reconciled');
   });
+const manualShells = manualShellsOf({
+  db,
+  machineHub,
+  secretBox,
+  trustedProxies: new Set(config.trustedProxies),
+});
 browserScreens.attach(server);
+manualShells.attach(server);
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -611,13 +596,13 @@ async function shutdown(): Promise<void> {
   releaseWatcher.stop();
   clearInterval(hostUpdateIdleWatch);
   clearInterval(skillUpdateWatch);
-  backupService?.stop();
   scheduler.stop();
   killInFlightPick();
   const drained = drainThenReleaseStreams({
     drain: drainHttp,
     release: () => {
       browserScreens.close();
+      manualShells.close();
       stopTeamStreams();
       stopUnclaimedUpgrades();
     },

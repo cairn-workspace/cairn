@@ -76,6 +76,7 @@ export interface ImLiveSession {
     emoji: string,
     action: 'add' | 'remove',
   ): Promise<void>;
+  typing?(chatKey: string, state?: 'start' | 'stop'): Promise<void>;
   postStatus?(chatKey: string, text: string): Promise<ImCardMessageRef | null>;
   replaceStatus?(ref: ImCardMessageRef, msg: ImOutboundMessage): Promise<boolean>;
   clearStatus?(ref: ImCardMessageRef): Promise<void>;

@@ -1,5 +1,5 @@
+import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import { describe, expect, test, vi } from 'vitest';
-import type { OarStreamRecordPart } from '../src/runtime/oar/stream-mapper.js';
 import type {
   WorkerLifecycleClock,
   WorkerLifecycleTimer,
@@ -124,7 +124,7 @@ describe('OarWorkerLifecycle', () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
 
-  test('resume across epochs preserves nativeSessionId, resets oarSeq, and replays only unacked records', async () => {
+  test('resume keeps the dispatched epoch, preserves nativeSessionId, continues oarSeq, and replays only unacked records', async () => {
     const fake = createFakeClock();
     const { handle } = createHandle('native-9');
     const reopened: string[] = [];
@@ -151,31 +151,32 @@ describe('OarWorkerLifecycle', () => {
     await lifecycle.drain();
 
     const resume2 = await lifecycle.resume();
-    expect(resume2).toMatchObject({ runEpoch: 2, nativeSessionId: 'native-9' });
+    // Only the server allocates epochs; resume never bumps the epoch itself.
+    expect(resume2).toMatchObject({ runEpoch: 1, nativeSessionId: 'native-9' });
     expect(
       resume2.replayed.map((record) => [record.runEpoch, record.oarSeq, record.globalSeq]),
     ).toEqual([[1, 2, 3]]);
     expect(reopened).toEqual(['native-9']);
 
-    // The new epoch restarts oarSeq at zero while globalSeq stays monotonic.
+    // The same epoch keeps counting oarSeq (the server's cursor for epoch 1) while globalSeq stays monotonic.
     const epoch2 = lifecycle.enqueue([part(4)]);
     expect(epoch2.map((record) => [record.runEpoch, record.oarSeq, record.globalSeq])).toEqual([
-      [2, 0, 4],
+      [1, 3, 4],
     ]);
     lifecycle.ack(3);
     expect(lifecycle.unackedBuffer.map((record) => record.globalSeq)).toEqual([4]);
     await lifecycle.drain();
 
     const resume3 = await lifecycle.resume();
-    expect(resume3).toMatchObject({ runEpoch: 3, nativeSessionId: 'native-9' });
+    expect(resume3).toMatchObject({ runEpoch: 1, nativeSessionId: 'native-9' });
     expect(
       resume3.replayed.map((record) => [record.runEpoch, record.oarSeq, record.globalSeq]),
-    ).toEqual([[2, 0, 4]]);
+    ).toEqual([[1, 3, 4]]);
     expect(reopened).toEqual(['native-9', 'native-9']);
 
     const epoch3 = lifecycle.enqueue([part(5)]);
     expect(epoch3.map((record) => [record.runEpoch, record.oarSeq, record.globalSeq])).toEqual([
-      [3, 0, 5],
+      [1, 4, 5],
     ]);
     lifecycle.ack(5);
     expect(lifecycle.unackedBuffer).toEqual([]);
@@ -191,7 +192,7 @@ describe('OarWorkerLifecycle', () => {
     );
   });
 
-  test('restart re-entry from persisted disposed state resumes into the next epoch without resetting identity', async () => {
+  test('restart re-entry from persisted disposed state resumes at the persisted epoch without resetting identity', async () => {
     const fake = createFakeClock();
     const { handle } = createHandle('native-stale');
     const reopened: string[] = [];
@@ -221,14 +222,14 @@ describe('OarWorkerLifecycle', () => {
     expect(lifecycle.phase).toBe('disposed');
 
     const resumed = await lifecycle.resume();
-    expect(resumed).toMatchObject({ runEpoch: 4, nativeSessionId: 'native-xyz' });
+    expect(resumed).toMatchObject({ runEpoch: 3, nativeSessionId: 'native-xyz' });
     expect(resumed.replayed).toEqual([]);
     expect(reopened).toEqual(['native-xyz']);
 
-    // The new epoch starts at oarSeq 0 while globalSeq continues past the persisted watermark.
+    // The epoch is unchanged; globalSeq continues past the persisted watermark.
     const assigned = lifecycle.enqueue([part(1)]);
     expect(assigned.map((record) => [record.runEpoch, record.oarSeq, record.globalSeq])).toEqual([
-      [4, 0, 43],
+      [3, 0, 43],
     ]);
   });
 
@@ -313,7 +314,7 @@ describe('OarWorkerLifecycle', () => {
     await draining;
     const resumed = await resumePromise;
     expect(resumeResolved).toBe(true);
-    expect(resumed).toMatchObject({ runEpoch: 2, nativeSessionId: 'native-sync' });
+    expect(resumed).toMatchObject({ runEpoch: 1, nativeSessionId: 'native-sync' });
     expect(events).toEqual(['transition', 'cleanup-start', 'cleanup-end']);
     expect(lifecycle.phase).toBe('active');
   });

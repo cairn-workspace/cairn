@@ -5,7 +5,6 @@ import {
   routingRule as routingRuleTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import {
   listAntigravitySources,
   listClaudeCodeSources,
@@ -22,19 +21,6 @@ function boot(opts: { authToken?: string } = {}): TestServer {
   const s = bootServer({ claimHoldMs: 100, ...opts });
   servers.push(s);
   return s;
-}
-
-function toolDepsOf(s: TestServer) {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-  };
 }
 
 describe('machines list tolerates legacy or unknown stored capabilities.computerKind', () => {
@@ -68,7 +54,6 @@ describe('machines list tolerates legacy or unknown stored capabilities.computer
           capabilities: {
             mcpServers: [],
             skills: [],
-            computer: true,
             computerKind: 'host',
           },
         },
@@ -87,12 +72,10 @@ describe('machines list tolerates legacy or unknown stored capabilities.computer
     expect(vmRow?.capabilities).toEqual({
       mcpServers: ['figma'],
       skills: ['verify-cairn'],
-      computer: true,
     });
     expect(hostRow?.capabilities).toEqual({
       mcpServers: [],
       skills: [],
-      computer: true,
       computerKind: 'host',
     });
   });
@@ -143,7 +126,6 @@ describe('machines list tolerates legacy or unknown stored capabilities.computer
     expect(unknownRow?.capabilities).toEqual({
       mcpServers: ['docs'],
       skills: [],
-      computer: true,
     });
   });
 
@@ -198,7 +180,7 @@ describe('machines list tolerates legacy or unknown stored capabilities.computer
 });
 
 describe('retired machines are excluded from user-facing lists and re-enroll deduplicates by normalized hostname', () => {
-  test('a retired machine row is not returned by GET /api/teams/:id/machines, chief tools, MCP face, or model sources', async () => {
+  test('a retired machine row is not returned by GET /api/teams/:id/machines or model sources', async () => {
     const s = boot();
     const now = Date.now();
     s.db
@@ -242,24 +224,6 @@ describe('retired machines are excluded from user-facing lists and re-enroll ded
     expect(listRes.status).toBe(200);
     const list = (await listRes.json()) as { id: string }[];
     expect(list.map((m) => m.id)).toEqual(['active-row']);
-
-    const deps = toolDepsOf(s);
-    const chiefOut = JSON.parse(
-      await executeChiefTool(
-        deps,
-        {
-          teamId: s.team.id,
-          userId: s.user.id,
-          chiefId: 'chief-1',
-          threadId: 'chief-thread-1',
-          chiefAgentId: 'agent-1',
-          conversationId: 'chief-thread-1',
-        },
-        'machines',
-        {},
-      ),
-    ) as { id: string }[];
-    expect(chiefOut.map((m) => m.id)).toEqual(['active-row']);
 
     expect(listClaudeCodeSources(s.db, s.team.id).map((m) => m.machineId)).toEqual(['active-row']);
     expect(listDevinSources(s.db, s.team.id).map((m) => m.machineId)).toEqual(['active-row']);

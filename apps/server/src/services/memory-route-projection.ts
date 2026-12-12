@@ -2,7 +2,7 @@ import type { MemoryRecord } from '@cairn/shared';
 import type { Db } from '../db/client.js';
 import { listAllMemoryFiles, type MemoryDiskFile, type MemoryScope } from './memory-file-layout.js';
 import { reconcileMemoryFts } from './memory-index.js';
-import { migratedMemoryRowIds } from './memory-migrate-files.js';
+import { legacyRowFile, migrateUnmigratedMemoryRows } from './memory-migrate-files.js';
 import { memoryDocumentStableId } from './memory-tools-vnext.js';
 
 export function memoryFileRecord(file: MemoryDiskFile): MemoryRecord {
@@ -27,15 +27,12 @@ export function memoryFileRecord(file: MemoryDiskFile): MemoryRecord {
 }
 
 export function listProjectedMemoryFiles(db: Db, dataDir: string, teamId: string): MemoryRecord[] {
+  migrateUnmigratedMemoryRows({ db, dataDir }, teamId);
   reconcileMemoryFts(db, dataDir, { teamId });
   return listAllMemoryFiles(dataDir, teamId)
     .filter((file) => file.scope !== 'agent' && file.kind !== 'journal')
     .sort((a, b) => b.updatedAt - a.updatedAt || a.relPath.localeCompare(b.relPath))
     .map(memoryFileRecord);
-}
-
-export function unmigratedMemoryIds(dataDir: string, teamId: string): Set<string> {
-  return migratedMemoryRowIds(dataDir, teamId);
 }
 
 export function decodeProjectedMemoryId(
@@ -44,10 +41,18 @@ export function decodeProjectedMemoryId(
   teamId: string,
   id: string,
 ): { scope: MemoryScope; file: MemoryDiskFile } | null {
+  migrateUnmigratedMemoryRows({ db, dataDir }, teamId);
   reconcileMemoryFts(db, dataDir, { teamId });
+  const legacy = legacyRowFile(dataDir, teamId, id);
   for (const file of listAllMemoryFiles(dataDir, teamId)) {
     if (file.scope === 'agent' || file.kind === 'journal') continue;
     if (memoryDocumentStableId(file, file.relPath) === id) return { scope: file, file };
+    if (
+      legacy !== null &&
+      file.relPath === legacy.relPath &&
+      (file.projectId ?? null) === (legacy.scope.projectId ?? null)
+    )
+      return { scope: file, file };
   }
   return null;
 }

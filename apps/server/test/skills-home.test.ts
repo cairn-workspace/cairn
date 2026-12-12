@@ -18,7 +18,6 @@ import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import { dataMigration } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import { readSkillSource, writeSkillSource } from '../src/services/skill-source-store.js';
 import { pathsOverlap, rollbackLocalSkillCreate } from '../src/services/skills.js';
 import { prepareSkillsHome, SKILLS_HOME_MIGRATION_ID } from '../src/services/skills-home.js';
@@ -282,41 +281,6 @@ describe('Cairn never writes into a skills directory other agent tools share', (
       expect(imported.status).toBe(409);
       const refreshed = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/deploy/refresh`);
       expect(refreshed.status).toBe(409);
-      expect(snapshot(shared)).toEqual(before);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('Coordinator create_skill and update_skill answer 409', async () => {
-    const { shared, s, before } = sharedWorld();
-    try {
-      const ctx: ChiefToolCtx = {
-        teamId: s.team.id,
-        userId: s.user.id,
-        chiefId: 'chief-x',
-        threadId: 'chief-thread-x',
-        chiefAgentId: null,
-        conversationId: 'chief-thread-x',
-      };
-      const deps = {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: shared,
-      };
-      await expect(
-        executeChiefTool(deps, ctx, 'create_skill', body('chief', '总管')),
-      ).rejects.toMatchObject({
-        status: 409,
-      });
-      await expect(
-        executeChiefTool(deps, ctx, 'update_skill', { skillId: 'deploy', ...body('deploy', '改') }),
-      ).rejects.toMatchObject({ status: 409 });
       expect(snapshot(shared)).toEqual(before);
     } finally {
       s.dispose();

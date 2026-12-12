@@ -20,6 +20,187 @@
     return () => unlisten();
   };
 
+  const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
+  const NO_AUTO_RETRY_PATHS = new Set([
+    '/api/auth/access',
+    '/api/auth/password',
+    '/api/auth/signout',
+    '/api/remote/pair',
+  ]);
+  let cachedOrigin = null;
+  let cachedTokenLoaded = false;
+  let cachedDeviceToken = null;
+  let inFlightExchange = null;
+
+  const currentHttpOrigin = () => {
+    const protocol = window.location?.protocol;
+    if (protocol !== 'http:' && protocol !== 'https:') return null;
+    const origin = window.location?.origin;
+    return typeof origin === 'string' && origin !== '' && origin !== 'null' ? origin : null;
+  };
+
+  const loadOriginDeviceToken = async (origin) => {
+    if (!origin) return null;
+    if (cachedOrigin === origin && cachedTokenLoaded) return cachedDeviceToken;
+    try {
+      const token = await invoke('host_get_device_token', { origin });
+      cachedOrigin = origin;
+      cachedTokenLoaded = true;
+      cachedDeviceToken =
+        typeof token === 'string' && token.startsWith(DEVICE_TOKEN_PREFIX) ? token : null;
+      return cachedDeviceToken;
+    } catch {
+      return null;
+    }
+  };
+
+  const saveOriginDeviceToken = async (origin, token) => {
+    if (!origin || typeof token !== 'string' || !token.startsWith(DEVICE_TOKEN_PREFIX)) return;
+    cachedOrigin = origin;
+    cachedTokenLoaded = true;
+    cachedDeviceToken = token;
+    try {
+      await invoke('host_save_device_token', { origin, token });
+    } catch {
+      // ignore persistence error when store is unavailable
+    }
+  };
+
+  const clearOriginDeviceToken = async (origin) => {
+    if (!origin) return;
+    if (cachedOrigin === origin) {
+      cachedTokenLoaded = true;
+      cachedDeviceToken = null;
+    }
+    try {
+      await invoke('host_clear_device_token', { origin });
+    } catch {
+      // ignore persistence error when store is unavailable
+    }
+  };
+
+  const rawFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+  if (rawFetch !== null) {
+    const exchangeDeviceSession = (origin, token) => {
+      if (inFlightExchange !== null) return inFlightExchange;
+      inFlightExchange = (async () => {
+        try {
+          const res = await rawFetch('/api/auth/access', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (res.status === 200) return true;
+          if (res.status === 401 || res.status === 403) {
+            await clearOriginDeviceToken(origin);
+          }
+          return false;
+        } catch {
+          return false;
+        } finally {
+          inFlightExchange = null;
+        }
+      })();
+      return inFlightExchange;
+    };
+
+    window.fetch = async (input, init) => {
+      const pageOrigin = currentHttpOrigin();
+      if (pageOrigin === null) return rawFetch(input, init);
+
+      let parsedUrl = null;
+      try {
+        const rawUrl =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.href
+              : typeof input?.url === 'string'
+                ? input.url
+                : '';
+        if (rawUrl !== '') {
+          parsedUrl = new URL(rawUrl, window.location.href);
+        }
+      } catch {
+        parsedUrl = null;
+      }
+
+      if (parsedUrl === null || parsedUrl.origin !== pageOrigin) {
+        return rawFetch(input, init);
+      }
+
+      const pathname = parsedUrl.pathname;
+      const method = String(
+        init?.method ??
+          (typeof input === 'object' && input !== null ? input.method : 'GET') ??
+          'GET',
+      ).toUpperCase();
+
+      if (pathname === '/api/auth/access' && method === 'POST') {
+        const headers = new Headers(
+          init?.headers ??
+            (typeof Request !== 'undefined' && input instanceof Request
+              ? input.headers
+              : undefined),
+        );
+        let injectedDeviceToken = false;
+        if (!headers.has('authorization')) {
+          const token = await loadOriginDeviceToken(pageOrigin);
+          if (token !== null) {
+            headers.set('Authorization', `Bearer ${token}`);
+            injectedDeviceToken = true;
+          }
+        }
+        const nextInit = { ...init, headers };
+        const res = await rawFetch(input, nextInit);
+        if (injectedDeviceToken && (res.status === 401 || res.status === 403)) {
+          await clearOriginDeviceToken(pageOrigin);
+        }
+        return res;
+      }
+
+      const canRetryRequest =
+        pathname.startsWith('/api/') &&
+        !NO_AUTO_RETRY_PATHS.has(pathname) &&
+        !(typeof Request !== 'undefined' && input instanceof Request && input.bodyUsed);
+      const retryClone =
+        canRetryRequest && typeof Request !== 'undefined' && input instanceof Request
+          ? input.clone()
+          : null;
+
+      const res = await rawFetch(input, init);
+
+      if (pathname === '/api/remote/pair' && method === 'POST' && res.ok) {
+        try {
+          const body = await res.clone().json();
+          if (typeof body?.token === 'string' && body.token.startsWith(DEVICE_TOKEN_PREFIX)) {
+            await saveOriginDeviceToken(pageOrigin, body.token);
+          }
+        } catch {
+          // ignore non-JSON responses
+        }
+        return res;
+      }
+
+      if (pathname === '/api/auth/signout' && method === 'POST') {
+        await clearOriginDeviceToken(pageOrigin);
+        return res;
+      }
+
+      if (res.status === 401 && canRetryRequest) {
+        const token = await loadOriginDeviceToken(pageOrigin);
+        if (token !== null) {
+          const restored = await exchangeDeviceSession(pageOrigin, token);
+          if (restored) {
+            return rawFetch(retryClone ?? input, init);
+          }
+        }
+      }
+
+      return res;
+    };
+  }
+
   let presenceSeq = 0;
   const toPresenceState = (raw) => ({
     clientId: 'tauri-mac',
@@ -28,6 +209,69 @@
     screenLocked: Boolean(raw?.locked || raw?.sleeping),
     systemIdleSec: 0,
   });
+
+  const asText = (value) => (typeof value === 'string' ? value : '');
+  const asBool = (value) => value === true;
+  const withId = (item) => {
+    if (typeof item !== 'object' || item === null) return null;
+    return typeof item.id === 'string' && item.id !== '' ? item : null;
+  };
+  const checkItem = (item) => ({
+    id: item.id,
+    label: asText(item.title),
+    kind: 'check',
+    enabled: item.enabled !== false,
+    checked: asBool(item.on),
+  });
+
+  const trayMenuItemSpecs = (item) => {
+    const source = withId(item);
+    if (source === null) return [];
+    const title = asText(source.title);
+    switch (source.kind) {
+      case 'header':
+        return [{ id: source.id, label: title, kind: 'item', enabled: false }];
+      case 'row': {
+        const status = asText(source.status);
+        const open =
+          typeof source.open === 'object' && source.open !== null ? source.open : undefined;
+        return [
+          {
+            id: source.id,
+            label: status === '' ? title : `${title} · ${status}`,
+            kind: 'item',
+            enabled: open !== undefined,
+            ...(open?.kind === 'path' && typeof open.path === 'string' ? { route: open.path } : {}),
+          },
+        ];
+      }
+      case 'switch':
+      case 'choice':
+        return [checkItem(source)];
+      case 'disclosure': {
+        const children = Array.isArray(source.children) ? source.children : [];
+        return [
+          { id: source.id, label: title, kind: 'item', enabled: false },
+          ...children.flatMap((child) => {
+            const choice = withId(child);
+            return choice?.kind === 'choice' ? [checkItem(choice)] : [];
+          }),
+        ];
+      }
+      case 'command':
+        return [{ id: source.id, label: title, kind: 'item', enabled: true }];
+      case 'separator':
+        return [{ id: source.id, kind: 'separator' }];
+      default:
+        return [];
+    }
+  };
+
+  const nativeTrayMenuToTauriItems = (menu) => {
+    if (typeof menu !== 'object' || menu === null || !Array.isArray(menu.items)) return null;
+    const items = menu.items.flatMap(trayMenuItemSpecs);
+    return menu.items.length > 0 && items.length === 0 ? null : items;
+  };
 
   window.cairnDesktop = {
     shell: {
@@ -94,13 +338,23 @@
       resize: () => {},
       hide: () => {},
       quit: () => invoke('quit_app'),
-      publish: () => {},
+      publish: (menu) => {
+        const items = nativeTrayMenuToTauriItems(menu);
+        if (items === null) {
+          console.error('[cairn-tauri] invalid tray menu; not replacing the current menu');
+          return undefined;
+        }
+        return invoke('set_tray_menu', { items });
+      },
       onOpened: () => () => {},
     },
     host: {
       status: () => invoke('host_status'),
       addRemote: ({ name, url }) => invoke('host_add_remote', { name, url }),
       removeRemote: (id) => invoke('host_remove_remote', { id }),
+      saveDeviceToken: (origin, token) => invoke('host_save_device_token', { origin, token }),
+      getDeviceToken: (origin) => invoke('host_get_device_token', { origin }),
+      clearDeviceToken: (origin) => invoke('host_clear_device_token', { origin }),
       switch: (id, pressedAtMs) => invoke('host_switch', { id, pressedAtMs: pressedAtMs ?? null }),
       setResident: (enabled) => invoke('host_set_resident', { enabled }),
       // The steps of opening or changing the host, with the seconds since they began (host_switch.rs); null when

@@ -19,7 +19,7 @@ import type { WorkerPersistedState } from '../src/runtime/oar/worker-lifecycle.j
 
 // Opt-in only: the real agy CLI consumes quota and needs local auth. The
 // default suite collects this file but never invokes the runtime.
-const REAL_AGY = process.env.CAIRN_REAL_AGY === '1';
+const REAL_AGY = process.env.CAIRN_REAL_AGY === '1' || process.env.REAL_AGY === '1';
 const PROBE_PROMPT = 'Reply with exactly AGY_OAR_PROBE_OK and do not edit any files.';
 const ABORT_PROMPT =
   'Write a very long detailed numbered essay about distributed systems. Start immediately, keep writing, do not use tools, and do not stop early.';

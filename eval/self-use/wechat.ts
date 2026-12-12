@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -40,6 +41,7 @@ const RESULT_GRACE_MS = 6_000;
 
 export const CASES = ['burst', 'single', 'task-return', 'named-project'] as const;
 export type CaseId = (typeof CASES)[number];
+export const TRIAL_CASES: readonly CaseId[] = CASES;
 
 export const CHECKS = {
   secondShownAfterFirstAnswer: 'second-message-shown-after-first-answer',
@@ -258,9 +260,26 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
     const projectDir = join(stack.homeDir, 'projects', RELEASE_PROJECT_NAME);
     mkdirSync(projectDir, { recursive: true });
     writeFileSync(join(projectDir, 'RELEASE-NOTES.md'), RELEASE_NOTES);
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: projectDir });
+    execFileSync('git', ['add', '-A'], { cwd: projectDir });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.email=owner@example.com',
+        '-c',
+        'user.name=owner',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'baseline',
+      ],
+      { cwd: projectDir },
+    );
     const created = await req(s.app, 'POST', '/api/projects', {
       name: RELEASE_PROJECT_NAME,
-      kind: 'local',
+      repoKind: 'local',
       localPath: projectDir,
     });
     if (created.status >= 300) throw new Error(`creating the project answered ${created.status}`);
@@ -304,7 +323,7 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
       reposDir: s.reposDir,
       adapters: { wechat: adapter },
     });
-    setImRuntime(im.runtime);
+    setImRuntime(im.runtime, s.db);
     await im.createConnection(stack.teamId, 'wechat', { token: 'wx-token', ilinkBotId: 'wx-bot' });
     session.handlers?.onMessage(inbound('hi'));
     const request = im.listPairingRequests(stack.teamId)[0];
@@ -326,14 +345,14 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
       releaseProjectId,
       daemon: opened,
       close: async () => {
-        setImRuntime(null);
+        setImRuntime(null, s.db);
         await im.shutdown();
         await opened?.close();
         await stack.close();
       },
     };
   } catch (error) {
-    setImRuntime(null);
+    setImRuntime(null, s.db);
     await daemon?.close();
     await stack.close();
     throw error;
@@ -447,7 +466,10 @@ export async function observeTaskReturn(
   const phaseOf = () =>
     w.stack.s.db.select({ phase: todo.phase }).from(todo).where(eq(todo.id, created.id)).get()
       ?.phase ?? null;
-  await waitFor(() => phaseOf() === 'done', TASK_WALL_MS);
+  await waitFor(() => {
+    const p = phaseOf();
+    return p === 'done' || (p === 'failed' && !hasLiveTurn(w));
+  }, TASK_WALL_MS);
   const reported = () =>
     sentTexts(w)
       .slice(ack.length)
@@ -485,7 +507,7 @@ export async function runWechatTrial(
   const calls: TappedProviderCall[] = [];
   const evidence: Record<string, unknown> = {};
   let costUsd = 0;
-  for (const caseId of CASES) {
+  for (const caseId of TRIAL_CASES) {
     if (costUsd > COST_CAP_USD) break;
     const w = await openImWorld({ apiKey, withDaemon: caseId === 'task-return', toolsHome });
     try {

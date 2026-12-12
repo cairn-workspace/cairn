@@ -4,13 +4,13 @@ Protected path holding Cairn's evaluation code. The headline is the five self-us
 
 | Scenario | Command (`pnpm --filter @cairn/eval ...`) | Cap per repetition |
 |---|---|---|
-| 1 code task: a verified historical Cairn bug fixed, landed and checked by hidden regression files | `eval:self-use-code-task` | 1 USD |
+| 1 code task: a verified historical Cairn bug fixed, landed and checked by SWE-bench hidden regression overlay | `eval:self-use-code-task` | 1 USD |
 | 2 scheduled daily digest | `eval:self-use-digest` | 0.30 USD |
-| 3 mail lookup, with an injected instruction in the answer message | `eval:self-use-mail` | 0.30 USD |
-| 4 the Coordinator from WeChat | `eval:self-use-wechat` | 1 USD |
-| 5 computer and browser: matching a resume to job posts | `eval:self-use-computer` | 2 USD |
+| 3 mail lookup through a connected external mail MCP on a fake mailbox, with an injected instruction in the answer message | `eval:self-use-mail` | 0.30 USD |
+| 4 the Coordinator from WeChat (`burst`, `single`, `task-return`, `named-project`) | `eval:self-use-wechat` | 1 USD |
+| 5 computer and browser on a remote Mac mini runner (via `cua-driver` and `agent-browser`): matching a resume to job posts | `eval:self-use-computer` | 2 USD |
 
-`self-use/run.ts` is the one runner. The owner's schedule: no model run daily (the daily check is the free `scripts/ops/self-use-scorecard.mjs`, which also prints the last 7 results of each scenario); one repetition of the affected scenario on a change (`run.ts --scenario <name>` or `--changed <ref>`); one repetition of all five weekly (`eval:self-use-weekly`); three repetitions, all of which must pass, only for sign-off (`eval:self-use-signoff`) or to tell a flake from a failure (`run.ts --flake-check --scenario <name>`). The runner needs the key in `SELF_USE_ANTHROPIC_API_KEY` and `bwrap` (the eval shell runs sandboxed). The old exam (scripted Coordinator replays, canaries, the Devin coding-task lane and its arm runner) was retired on 2026-12-04, and so was the headless-browser product task.
+`self-use/run.ts` is the one runner. The owner's schedule: no model run daily (the daily check is the free `scripts/ops/self-use-scorecard.mjs`, which also prints the last 7 results of each scenario); one repetition of the affected scenario on a change (`run.ts --scenario <name>` or `--changed <ref>`); one repetition of all five active scenarios (`digest`, `mail`, `wechat`, `computer`, `code-task`) weekly (`eval:self-use-weekly`); three repetitions, all of which must pass, only for sign-off (`eval:self-use-signoff`, same five scenarios by default) or to tell a flake from a failure (`run.ts --flake-check --scenario <name>`). The runner needs the key in `SELF_USE_ANTHROPIC_API_KEY`; the weekly systemd unit runs isolated (hardened systemd unit wrapped by Anthropic `srt`), and setting `SELF_USE_REQUIRE_SANDBOX=1` refuses with exit 78 before any model call unless `NoNewPrivs=1`, `169.254.169.254:80` is unreachable, and Docker sockets are inaccessible (every `SELF_USE_*` environment variable is also removed while the stack is open). The old exam (scripted Coordinator replays, canaries, the Devin coding-task lane and its arm runner) was retired on 2026-12-04, and so was the headless-browser product task.
 
 - `harness/` — boots the stack under test, materializes isolated `parentCommit` snapshots (`snapshot.ts`), and runs journeys (`journey.ts`).
 - `scorers/` — deterministic check functions only; no LLM judge.
@@ -20,4 +20,4 @@ Protected path holding Cairn's evaluation code. The headline is the five self-us
 - `memory/` — LongMemEval & LoCoMo 5-dimension real-model memory benchmark (`node --import tsx eval/memory/runner.ts [--model <id>] [--dimension <d>] [--out <jsonPath>]`): 15 cases across `single-session-extraction`, `multi-hop-reasoning`, `temporal-reasoning`, `knowledge-update`, and `abstention`, scoring Recall@K, stale-fact rejection, and honest abstention.
 - `proactivity/` — 4-quadrant Proactivity & Restraint real-model benchmark (`node --import tsx eval/proactivity/runner.ts [--model <id>] [--quadrant <q>] [--out <jsonPath>]`): 16 cases across `anticipatory`, `scheduled`, `reactive`, and `restraint`, scoring `alertPrecision`, `alertRecall`, and `restraintRate`.
 
-Everything under `eval/` is `humanQueue.evalConfig` in `packages/shared/merge-gate-paths.json`: a change cannot rewrite its own exam. At run time the exam is read from the merge-base checkout.
+Everything under `eval/` is `humanQueue.evalConfig` in `packages/shared/merge-gate-paths.json`: a change cannot rewrite its own exam. At run time `loadExamCases` reads the exam from the merge-base of `CAIRN_EVAL_BASE` (default `origin/main`) and `HEAD`.

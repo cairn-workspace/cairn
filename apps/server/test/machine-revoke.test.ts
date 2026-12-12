@@ -378,8 +378,8 @@ describe('MachineWakeHub.revokeMachine', () => {
         },
       );
       hub.revokeMachine('m-1');
-      hub.steerSignal('team-1', 'after-revoke');
-      hub.steerSignal('team-2', 'after-revoke');
+      hub.wake('team-1');
+      hub.wake('team-2');
       expect(oldEvents).toEqual([{ type: 'shutdown' }]);
       expect(newEvents).toEqual([{ type: 'shutdown' }]);
       expect([oldClosed, newClosed]).toEqual([1, 1]);

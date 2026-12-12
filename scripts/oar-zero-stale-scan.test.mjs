@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
@@ -38,6 +38,17 @@ function json(root, args = []) {
 
 function area(body, name) {
   return body.areas.find((entry) => entry.area === name);
+}
+
+function mergeGatePaths(overrides = {}) {
+  return JSON.stringify({
+    autoMerge: [],
+    protected: [],
+    humanQueue: {},
+    mergeGateSource: [],
+    limits: { maxLines: 800, maxFiles: 40, maxQueueFiles: 3000, maxLinesEachWay: 8000 },
+    ...overrides,
+  });
 }
 
 afterEach(() => {
@@ -131,7 +142,7 @@ describe('oar zero-stale scan', () => {
     assert.equal(body.strict.ok, true);
     assert.equal(area(body, 'apps/server/src').stepTableDefinitions.count, 1);
     assert.equal(area(body, 'apps/server/src').legacyStepSymbols.count, 0);
-    assert.equal(body.strict.checks.length, 29);
+    assert.equal(body.strict.checks.length, 34);
     assert.deepEqual(
       body.strict.checks.map((check) => `${check.area}:${check.detector}:${check.ok}`),
       [
@@ -164,6 +175,11 @@ describe('oar zero-stale scan', () => {
         'eval:stepTableDefinitions:true',
         'eval:legacyCoordinatorSymbols:true',
         'eval:retiredRuntimeDeps:true',
+        'packages/oar-runtime/src:retiredRuntimeDeps:true',
+        'repo:agents-md-path:true',
+        'repo:merge-gate-exact-path:true',
+        'repo:merge-gate-empty-glob:true',
+        'repo:scripts-stale-reference:true',
       ],
     );
   });
@@ -176,7 +192,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 29);
+    assert.equal(body.strict.checks.length, 34);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -196,7 +212,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 29);
+    assert.equal(body.strict.checks.length, 34);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -380,9 +396,20 @@ describe('oar zero-stale scan', () => {
     ]);
   });
 
-  test('--strict fails on @earendil-works/pi-durable, @cpajs/cpa, and coordinator/runtime', () => {
+  test('--strict fails on retired runtime dependencies including jsonpath-plus', () => {
     const cases = [
       ['apps/server/src/index.ts', 'apps/server/src', "import '@earendil-works/pi-durable';\n"],
+      [
+        'apps/server/src/jsonpath.ts',
+        'apps/server/src',
+        "import { JSONPath } from 'jsonpath-plus';\n",
+      ],
+      [
+        'apps/server/test/jsonpath.test.ts',
+        'apps/server/test',
+        "const { JSONPath } = require('jsonpath-plus');\n",
+      ],
+      ['apps/web/src/jsonpath.ts', 'apps/web/src', "const dependency = 'jsonpath-plus';\n"],
       ['apps/server/test/smoke.test.ts', 'apps/server/test', "import { cpa } from '@cpajs/cpa';\n"],
       [
         'eval/suggest-replies/run.ts',
@@ -392,6 +419,11 @@ describe('oar zero-stale scan', () => {
       ['apps/daemon/src/main.ts', 'apps/daemon/src', "import '@cpajs/cpa';\n"],
       ['apps/web/src/app.ts', 'apps/web/src', "const path = 'coordinator/runtime';\n"],
       ['integration/e2e.test.ts', 'integration', "import '@earendil-works/pi-durable';\n"],
+      [
+        'packages/oar-runtime/src/gate.ts',
+        'packages/oar-runtime/src',
+        "import { JSONPath } from 'jsonpath-plus';\n",
+      ],
     ];
 
     for (const [path, areaName, body] of cases) {
@@ -404,6 +436,13 @@ describe('oar zero-stale scan', () => {
       assert.equal(result.body.strict.violations[0].detector, 'retiredRuntimeDeps', path);
       assert.deepEqual(result.body.strict.violations[0].files, [path], path);
     }
+
+    const longerNameRoot = fixture({
+      'apps/server/src/jsonpath.ts': "import { JSONPath } from 'jsonpath-plus-extra';\n",
+    });
+    const longerNameResult = json(longerNameRoot, ['--strict']);
+    assert.equal(longerNameResult.status, 0);
+    assert.equal(longerNameResult.body.strict.ok, true);
   });
 
   test('--strict fails on retired coordinator table symbols across guarded areas and respects historical exclusions', () => {
@@ -441,5 +480,227 @@ describe('oar zero-stale scan', () => {
     const cleanResult = json(cleanRoot, ['--strict']);
     assert.equal(cleanResult.status, 0);
     assert.equal(cleanResult.body.strict.ok, true);
+  });
+
+  test('--strict fails when an AGENTS.md backticked repo path does not exist', () => {
+    const root = fixture({
+      'AGENTS.md': 'See `docs/missing.md`; `origin/main` is a git ref, not a path.\n',
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    assert.equal(body.strict.ok, false);
+    assert.deepEqual(body.pathIntegrity.violations, [
+      {
+        kind: 'agents-md-path',
+        sourceFile: 'AGENTS.md',
+        path: 'docs/missing.md',
+      },
+    ]);
+  });
+
+  test('--strict fails when exact merge-gate entries do not exist', () => {
+    const root = fixture({
+      'packages/shared/merge-gate-paths.json': mergeGatePaths({
+        protected: ['docs/missing.md'],
+        humanQueue: { credentials: ['scripts/missing.sh'] },
+      }),
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    assert.equal(body.strict.ok, false);
+    assert.deepEqual(body.pathIntegrity.violations, [
+      {
+        kind: 'merge-gate-exact-path',
+        sourceFile: 'packages/shared/merge-gate-paths.json',
+        list: 'protected',
+        path: 'docs/missing.md',
+      },
+      {
+        kind: 'merge-gate-exact-path',
+        sourceFile: 'packages/shared/merge-gate-paths.json',
+        list: 'humanQueue.credentials',
+        path: 'scripts/missing.sh',
+      },
+    ]);
+  });
+
+  test('--strict fails when autoMerge or mergeGateSource globs match no files', () => {
+    const root = fixture({
+      'packages/shared/merge-gate-paths.json': mergeGatePaths({
+        autoMerge: ['docs/verify/**'],
+        protected: ['defensive-but-unmatched/**'],
+        mergeGateSource: ['missing-source/**'],
+      }),
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    assert.equal(body.strict.ok, false);
+    assert.deepEqual(body.pathIntegrity.violations, [
+      {
+        kind: 'merge-gate-empty-glob',
+        sourceFile: 'packages/shared/merge-gate-paths.json',
+        list: 'autoMerge',
+        path: 'docs/verify/**',
+      },
+      {
+        kind: 'merge-gate-empty-glob',
+        sourceFile: 'packages/shared/merge-gate-paths.json',
+        list: 'mergeGateSource',
+        path: 'missing-source/**',
+      },
+    ]);
+  });
+
+  test('merge-gate globs use tracked files when the root is a git repository', () => {
+    const root = fixture({
+      'docs/existing.md': '# Existing but initially untracked\n',
+      'packages/shared/merge-gate-paths.json': mergeGatePaths({
+        autoMerge: ['docs/**/*.md'],
+      }),
+    });
+    execFileSync('git', ['init'], { cwd: root, stdio: 'ignore' });
+    execFileSync('git', ['add', 'packages/shared/merge-gate-paths.json'], {
+      cwd: root,
+      stdio: 'ignore',
+    });
+
+    const untracked = json(root, ['--strict']);
+    assert.equal(untracked.status, 1);
+    assert.deepEqual(untracked.body.pathIntegrity.violations, [
+      {
+        kind: 'merge-gate-empty-glob',
+        sourceFile: 'packages/shared/merge-gate-paths.json',
+        list: 'autoMerge',
+        path: 'docs/**/*.md',
+      },
+    ]);
+
+    execFileSync('git', ['add', 'docs/existing.md'], { cwd: root, stdio: 'ignore' });
+    const tracked = json(root, ['--strict']);
+    assert.equal(tracked.status, 0);
+    assert.equal(tracked.body.pathIntegrity.ok, true);
+  });
+
+  test('git path integrity ignores gitignored AGENTS.md files and basenames', () => {
+    const root = fixture({
+      '.gitignore': '.claude/\n',
+      'AGENTS.md': 'See `orphan.ts` and `deleted-indexed.ts`.\n',
+      '.claude/worktrees/sibling/AGENTS.md': 'See `docs/ignored-stale.md`.\n',
+      '.claude/worktrees/sibling/orphan.ts': 'export const ignored = true;\n',
+      'deleted-indexed.ts': 'export const deleted = true;\n',
+    });
+    execFileSync('git', ['init'], { cwd: root, stdio: 'ignore' });
+    execFileSync('git', ['add', '.gitignore', 'AGENTS.md', 'deleted-indexed.ts'], {
+      cwd: root,
+      stdio: 'ignore',
+    });
+    rmSync(join(root, 'deleted-indexed.ts'));
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    assert.deepEqual(body.pathIntegrity.violations, [
+      {
+        kind: 'agents-md-path',
+        sourceFile: 'AGENTS.md',
+        path: 'orphan.ts',
+      },
+      {
+        kind: 'agents-md-path',
+        sourceFile: 'AGENTS.md',
+        path: 'deleted-indexed.ts',
+      },
+    ]);
+  });
+
+  test('the scan script itself is checked for missing docs citations', () => {
+    const root = fixture({
+      'scripts/oar-zero-stale-scan.mjs': '// See docs/missing-scan-header.md for usage.\n',
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    assert.deepEqual(body.pathIntegrity.violations, [
+      {
+        kind: 'scripts-stale-reference',
+        sourceFile: 'scripts/oar-zero-stale-scan.mjs',
+        path: 'docs/missing-scan-header.md',
+      },
+    ]);
+  });
+
+  test('the scan script itself is exempt only from the retired route self-match', () => {
+    const root = fixture({
+      'scripts/oar-zero-stale-scan.mjs': "const route = '/api/builds/:id/steps';\n",
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 0);
+    assert.equal(body.pathIntegrity.ok, true);
+    assert.equal(body.pathIntegrity.scanned.scriptFiles, 1);
+  });
+
+  test('--strict fails on retired build-steps routes and missing docs citations under scripts', () => {
+    const root = fixture({
+      'scripts/bad.mjs': [
+        "const retired = '/api/builds/:id/steps';",
+        '// See docs/missing.md for the migration notes.',
+      ].join('\n'),
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    assert.equal(body.strict.ok, false);
+    assert.deepEqual(body.pathIntegrity.violations, [
+      {
+        kind: 'scripts-stale-reference',
+        sourceFile: 'scripts/bad.mjs',
+        path: '/api/builds/:id/steps',
+      },
+      {
+        kind: 'scripts-stale-reference',
+        sourceFile: 'scripts/bad.mjs',
+        path: 'docs/missing.md',
+      },
+    ]);
+
+    const text = run(root, ['--strict']);
+    assert.equal(text.status, 1);
+    assert.match(
+      text.stdout,
+      /scripts-stale-reference: scripts\/bad\.mjs references docs\/missing\.md/,
+    );
+  });
+
+  test('--strict passes a fixture whose referenced paths and glob targets exist', () => {
+    const root = fixture({
+      'AGENTS.md':
+        'See `docs/existing.md` and `existing.ts`; `origin/main` is a git ref, not a path.\n',
+      'apps/server/src/existing.ts': 'export {};\n',
+      'docs/existing.md': '# Existing\n',
+      'packages/shared/merge-gate-paths.json': mergeGatePaths({
+        autoMerge: ['docs/**/*.md'],
+        protected: ['**/.pi/**'],
+        humanQueue: { scripts: ['scripts/existing.sh'] },
+        mergeGateSource: ['docs/existing.md'],
+      }),
+      'scripts/existing.sh': '# See docs/existing.md\n',
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 0);
+    assert.equal(body.strict.ok, true);
+    assert.equal(body.pathIntegrity.ok, true);
+    assert.deepEqual(body.pathIntegrity.violations, []);
+  });
+
+  test('the repository itself passes strict path integrity', () => {
+    const repositoryRoot = resolve(import.meta.dirname, '..');
+    const { status, body } = json(repositoryRoot, ['--strict']);
+    assert.equal(body.pathIntegrity.ok, true);
+    assert.equal(status, 0);
+    assert.equal(body.strict.ok, true);
   });
 });

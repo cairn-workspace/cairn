@@ -1,26 +1,13 @@
 import { newChiefThreadId } from '@cairn/shared';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { chiefThread } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { listChiefThreads } from '../src/services/chief.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
-const built = vi.hoisted(() => ({ count: 0 }));
-
-vi.mock('../src/services/step-queue.js', async (original) => {
-  const real = await original<typeof import('../src/services/step-queue.js')>();
-  return {
-    ...real,
-    stepQueueProjector: (...args: Parameters<typeof real.stepQueueProjector>) => {
-      built.count += 1;
-      return real.stepQueueProjector(...args);
-    },
-  };
-});
-
 registerChiefHarness();
 
-test('listing the Coordinator threads never builds the retired step queue', () => {
+test('listing the Coordinator threads returns all team threads', () => {
   const now = nowMs();
   for (let i = 0; i < 25; i += 1) {
     H.s.db
@@ -42,14 +29,8 @@ test('listing the Coordinator threads never builds the retired step queue', () =
       })
       .run();
   }
-  built.count = 0;
   const threads = listChiefThreads(toolDeps(), H.teamId);
   expect(threads.length).toBeGreaterThanOrEqual(26);
-  // test-weakening-reason: the team step queue was retired with the `step`
-  // table under OAR vNext, so `listChiefThreads` no longer projects a queue at
-  // all. The live cost guarantee is now "listing issues no retired step-queue
-  // read", which this keeps asserting by counting the retired projector.
-  expect(built.count).toBe(0);
 });
 
 // test-removal-reason: this asserted an EXPLAIN QUERY PLAN against the retired

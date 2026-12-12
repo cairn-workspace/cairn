@@ -1,4 +1,4 @@
-import type { HarnessRuntime, StreamViewCheckpoint } from '@cairn/shared';
+import type { HarnessRuntime, StreamViewCheckpoint, TaskShip } from '@cairn/shared';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { team } from './core.js';
 import { epochMs, json } from './helpers.js';
@@ -21,6 +21,7 @@ export const session = sqliteTable(
       .$type<
         | 'opening'
         | 'active'
+        | 'stopping'
         | 'warm_idle'
         | 'disposed'
         | 'waiting_approval'
@@ -30,6 +31,7 @@ export const session = sqliteTable(
         | 'parked_offline'
         | 'completed'
         | 'failed'
+        | 'interrupted'
       >()
       .notNull()
       .default('opening'),
@@ -38,9 +40,11 @@ export const session = sqliteTable(
     epochCursors: json<Record<string, number>>('epochCursors').notNull(),
     checkpointEveryRecords: integer('checkpointEveryRecords').notNull().default(1000),
     disposeAfterIdleMs: integer('disposeAfterIdleMs'),
+    dispatchLossCount: integer('dispatchLossCount').notNull().default(0),
     createdAt: epochMs('createdAt').notNull(),
     updatedAt: epochMs('updatedAt').notNull(),
     closedAt: epochMs('closedAt'),
+    ship: json<TaskShip | null>('ship'),
   },
   (t) => [
     index('session_team_kind_status_idx').on(t.teamId, t.kind, t.status),
@@ -77,5 +81,27 @@ export const streamCheckpoint = sqliteTable(
       t.globalSeq,
     ),
     index('stream_checkpoint_team_session_idx').on(t.teamId, t.sessionId),
+  ],
+);
+
+export const oarSessionFollowup = sqliteTable(
+  'oar_session_followup',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').notNull(),
+    teamId: text('team_id').notNull(),
+    machineId: text('machine_id').notNull(),
+    clientMessageId: text('client_message_id').notNull(),
+    text: text('text').notNull(),
+    state: text('state').$type<'queued_offline' | 'relayed' | 'resuming' | 'delivered'>().notNull(),
+    targetEpoch: integer('target_epoch'),
+    userRecordEmitted: integer('user_record_emitted').notNull().default(0),
+    createdAt: epochMs('created_at').notNull(),
+    updatedAt: epochMs('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('oar_session_followup_session_client_idx').on(t.sessionId, t.clientMessageId),
+    index('oar_session_followup_machine_state_idx').on(t.machineId, t.state),
+    index('oar_session_followup_session_state_idx').on(t.sessionId, t.state),
   ],
 );

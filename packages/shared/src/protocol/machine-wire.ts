@@ -13,6 +13,7 @@ import {
   transcriptRowSchema,
 } from '../records/message.js';
 import { claudeCodeReportSchema, managedUpdateRuntimeSchema } from '../records/model-source.js';
+import { projectLandingModeSchema } from '../records/project.js';
 import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
 import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.js';
@@ -48,15 +49,16 @@ import {
   machineClaimBodySchema,
   machineClaimResponseSchema,
 } from './claim-payload.js';
-import {
-  computerCallSchema,
-  machineComputerFramesBodySchema,
-  machineComputerFramesResponseSchema,
-} from './computer.js';
+import { computerCallSchema } from './computer.js';
 import { computerPresenceListSchema } from './computer-presence.js';
 import { computerScreenRequestSchema } from './computer-screen.js';
 import { machineJsonSchema } from './executor.js';
-import { workspaceFileInstanceSchema, workspaceFileReadEventSchema } from './workspace-file.js';
+import { machineToolCallEventSchema } from './machine-tool.js';
+import {
+  workspaceFileInstanceSchema,
+  workspaceFileRawReadEventSchema,
+  workspaceFileReadEventSchema,
+} from './workspace-file.js';
 
 const legacyHostKeysSchema = z.array(hostKeySchema).max(8);
 const retireMachineTokenSchema = z.string().regex(MACHINE_TOKEN_PATTERN);
@@ -117,8 +119,21 @@ export const machineEnrollPollResponseSchema = z.union([
     name: z.string().optional(),
   }),
   z.object({ status: z.literal('expired') }),
+  z.object({ status: z.literal('rejected') }),
 ]);
 export type MachineEnrollPollResponse = z.infer<typeof machineEnrollPollResponseSchema>;
+
+export const pendingMachineEnrollmentSchema = z.object({
+  enrollId: z.string(),
+  name: z.string().optional(),
+  code: z.string(),
+  createdAt: z.number().int(),
+  expiresAt: z.number().int(),
+});
+export type PendingMachineEnrollment = z.infer<typeof pendingMachineEnrollmentSchema>;
+export const pendingMachineEnrollmentsResponseSchema = z.object({
+  enrollments: z.array(pendingMachineEnrollmentSchema),
+});
 
 export function enrollDisplayName(name: string | undefined): string | undefined {
   if (name === undefined || name.trim() === '' || name.length > 253 || /\p{C}/u.test(name))
@@ -163,6 +178,14 @@ export const machineCredentialTokenResponseSchema = z.object({
 });
 export type MachineCredentialTokenResponse = z.infer<typeof machineCredentialTokenResponseSchema>;
 
+export const machinePresenceHeldSessionSchema = z.object({
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  phase: z.string().min(1).max(64),
+  terminal: z.boolean().optional(),
+});
+export type MachinePresenceHeldSession = z.infer<typeof machinePresenceHeldSessionSchema>;
+
 export const machinePresenceBodySchema = z.object({
   computers: computerPresenceListSchema.optional(),
   cliVersion: z.string().optional(),
@@ -171,9 +194,28 @@ export const machinePresenceBodySchema = z.object({
   connectionId: z.string().min(1).max(64).nullable().optional(),
   hostKey: hostKeySchema.optional(),
   legacyHostKeys: legacyHostKeysSchema.optional(),
+  bootId: z.string().min(1).max(128).optional(),
+  held: z.array(machinePresenceHeldSessionSchema).max(500).optional(),
 });
 export type MachinePresenceBody = z.infer<typeof machinePresenceBodySchema>;
 export const machineOkResponseSchema = z.object({ ok: z.literal(true) });
+
+export const machinePresenceActionSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('close'),
+    sessionId: recordId,
+    runEpoch: z.number().int().positive(),
+    reason: z
+      .enum(['session_closed', 'stale_run_epoch', 'stopping', 'foreign', 'duplicate'])
+      .optional(),
+  }),
+  z.object({
+    type: z.literal('accept_terminal'),
+    sessionId: recordId,
+    runEpoch: z.number().int().positive(),
+  }),
+]);
+export type MachinePresenceAction = z.infer<typeof machinePresenceActionSchema>;
 
 export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   installDevin: z.boolean().optional(),
@@ -181,6 +223,7 @@ export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   update: z
     .object({ targetVersion: z.string().min(1).max(64), required: z.boolean().optional() })
     .optional(),
+  actions: z.array(machinePresenceActionSchema).max(500).optional(),
 });
 export type MachinePresenceResponse = z.infer<typeof machinePresenceResponseSchema>;
 
@@ -383,6 +426,7 @@ export const machineModelTurnBodySchema = z.discriminatedUnion('phase', [
     result: machineModelTurnResultSchema,
   }),
 ]);
+export type MachineModelTurnBody = z.infer<typeof machineModelTurnBodySchema>;
 
 export const machineAntigravityUsageProbeClaimSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('host') }),
@@ -435,18 +479,91 @@ export type AntigravityRemoteLoginFailReason = z.infer<
   typeof antigravityRemoteLoginFailReasonSchema
 >;
 
+export const oarWorkerLocalWorkspaceSchema = z.object({
+  repoKind: z.literal('local'),
+  projectId: recordId,
+  localPath: z.string().min(1).max(4096),
+  baseBranch: z.string().min(1).max(256).nullable().optional(),
+  landingMode: projectLandingModeSchema.optional(),
+});
+export type OarWorkerLocalWorkspace = z.infer<typeof oarWorkerLocalWorkspaceSchema>;
+
+export const oarWorkerGithubWorkspaceSchema = z.object({
+  repoKind: z.literal('github'),
+  projectId: recordId,
+  cloneUrl: z.string().min(1).max(4096),
+  baseBranch: z.string().min(1).max(256).nullable().optional(),
+  landingMode: projectLandingModeSchema.optional(),
+});
+export type OarWorkerGithubWorkspace = z.infer<typeof oarWorkerGithubWorkspaceSchema>;
+
+export const oarWorkerWorkspaceSchema = z.discriminatedUnion('repoKind', [
+  oarWorkerLocalWorkspaceSchema,
+  oarWorkerGithubWorkspaceSchema,
+]);
+export type OarWorkerWorkspace = z.infer<typeof oarWorkerWorkspaceSchema>;
+
+export const oarWorkerShipSpecSchema = z.object({
+  shipId: z.string().min(1).max(128),
+  targetBranch: z.string().min(1).max(256),
+  customInstruction: z.boolean(),
+});
+export type OarWorkerShipSpec = z.infer<typeof oarWorkerShipSpecSchema>;
+
 export const machineOarWorkerEventSchema = z.object({
   type: z.literal('oar.worker'),
   sessionId: recordId,
   runtime: harnessRuntimeSchema,
   prompt: oarWorkerDispatchRequestSchema.shape.prompt,
-  cwd: oarWorkerDispatchRequestSchema.shape.cwd,
+  workspace: oarWorkerWorkspaceSchema.optional(),
   runEpoch: z.number().int().positive(),
   clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
   appendSystemPrompt: z.string().min(1).optional(),
   env: z.record(z.string(), z.string()).optional(),
+  secretNames: z.array(z.string().min(1).max(200)).optional(),
+  model: z.string().min(1).optional(),
+  accountId: z.string().min(1).max(200).optional(),
+  commitIdentity: z
+    .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
+    .optional(),
+  ship: oarWorkerShipSpecSchema.optional(),
 });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
+
+export const machineOarWorkerCredentialRequestSchema = z.object({
+  sessionId: z.string().min(1).max(256),
+  runEpoch: z.number().int().positive(),
+  requestId: z.string().min(1).max(256),
+});
+export type MachineOarWorkerCredentialRequest = z.infer<
+  typeof machineOarWorkerCredentialRequestSchema
+>;
+
+export const machineOarWorkerCredentialPiAgentSchema = z.object({
+  allowedProviderIds: z.array(z.string()),
+  providers: z.record(z.string(), z.unknown()),
+  auth: z.record(z.string(), z.object({ type: z.literal('api_key'), key: z.string() })),
+});
+export type MachineOarWorkerCredentialPiAgent = z.infer<
+  typeof machineOarWorkerCredentialPiAgentSchema
+>;
+
+export const machineOarStdioMcpServerSchema = z.object({
+  slug: z.string().min(1).max(120),
+  command: z.string().min(1).max(500),
+  args: z.array(z.string().max(2000)).max(200).default([]),
+  env: z.record(z.string().min(1).max(200), z.string().max(32_768)).default({}),
+});
+export type MachineOarStdioMcpServer = z.infer<typeof machineOarStdioMcpServerSchema>;
+
+export const machineOarWorkerCredentialResponseSchema = z.object({
+  env: z.record(z.string(), z.string()),
+  piAgent: machineOarWorkerCredentialPiAgentSchema.optional(),
+  stdioMcpServers: z.array(machineOarStdioMcpServerSchema).max(64).optional(),
+});
+export type MachineOarWorkerCredentialResponse = z.infer<
+  typeof machineOarWorkerCredentialResponseSchema
+>;
 
 export const machineOarWorkerInputEventSchema = z.object({
   type: z.literal('oar.worker.input'),
@@ -454,13 +571,45 @@ export const machineOarWorkerInputEventSchema = z.object({
   runEpoch: z.number().int().positive(),
   text: oarWorkerInputRequestSchema.shape.text,
   clientMessageId: oarWorkerInputRequestSchema.shape.clientMessageId,
+  ship: oarWorkerShipSpecSchema.optional(),
 });
 export type MachineOarWorkerInputEvent = z.infer<typeof machineOarWorkerInputEventSchema>;
+
+export const machineOarWorkerAbortEventSchema = z.object({
+  type: z.literal('oar.worker.abort'),
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  reason: z.string().optional(),
+});
+export type MachineOarWorkerAbortEvent = z.infer<typeof machineOarWorkerAbortEventSchema>;
+
+export const machineOarWorkerDisposeEventSchema = z.object({
+  type: z.literal('oar.worker.dispose'),
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  reason: z.string().optional(),
+});
+export type MachineOarWorkerDisposeEvent = z.infer<typeof machineOarWorkerDisposeEventSchema>;
+
+export const machineOarWorkerStopTaskEventSchema = z.object({
+  type: z.literal('oar.worker.stopTask'),
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  taskId: backgroundTaskSchema.shape.taskId,
+});
+export type MachineOarWorkerStopTaskEvent = z.infer<typeof machineOarWorkerStopTaskEventSchema>;
 
 export const machineOarSessionStatusBodySchema = z.object({
   sessionId: recordId,
   status: oarSessionStatusSchema,
+  runEpoch: z.number().int().positive(),
   runtimeSessionId: z.string().min(1).optional(),
+  error: z
+    .object({
+      code: z.string().min(1).max(200),
+      message: z.string().min(1).max(2000),
+    })
+    .optional(),
 });
 export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
 
@@ -471,30 +620,60 @@ export const browserActionSchema = z.object({
 });
 export type BrowserActionBody = z.infer<typeof browserActionSchema>;
 
+export const manualShellRequestSchema = z.object({
+  id: z.string().regex(/^[a-f0-9]{64}$/),
+  machineId: recordId,
+  sessionKey: z.string().min(1).max(256),
+  cwd: z.string().min(1).max(4096).optional(),
+  cols: z.number().int().min(10).max(500).optional(),
+  rows: z.number().int().min(4).max(300).optional(),
+  warmIdleMs: z.number().int().min(100).max(300_000),
+  expiresAt: z.number().int().nonnegative(),
+});
+export type ManualShellRequest = z.infer<typeof manualShellRequestSchema>;
+
+export const openManualShellBodySchema = z
+  .object({
+    sessionKey: z.string().max(256).optional(),
+    cwd: z.string().max(4096).optional(),
+    cols: z.number().int().min(10).max(500).optional(),
+    rows: z.number().int().min(4).max(300).optional(),
+    warmIdleMs: z.number().int().min(100).max(300_000).optional(),
+  })
+  .strict();
+export type OpenManualShellBody = z.infer<typeof openManualShellBodySchema>;
+
 export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wake') }),
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
+  machineOarWorkerAbortEventSchema,
+  machineOarWorkerDisposeEventSchema,
+  machineOarWorkerStopTaskEventSchema,
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
-  z.object({ type: z.literal('steer'), stepId: recordId }),
-  z.object({ type: z.literal('stop'), stepId: recordId }),
-  z.object({
-    type: z.literal('task.stop'),
-    stepId: recordId,
-    taskId: backgroundTaskSchema.shape.taskId,
-  }),
   z.object({ type: z.literal('provider.model-test'), requestId: z.string().uuid() }),
   z.object({ type: z.literal('antigravity.usage'), requestId: z.string().uuid() }),
   workspaceFileReadEventSchema,
+  workspaceFileRawReadEventSchema,
+  machineToolCallEventSchema,
   z.object({ type: z.literal('antigravity.verify'), checkId: antigravityCheckIdSchema }),
-  z.object({ type: z.literal('antigravity.login.start'), loginId: antigravityLoginIdSchema }),
   z.object({
-    type: z.literal('antigravity.login.code'),
-    loginId: antigravityLoginIdSchema,
-    code: z.string().min(8).max(2048),
+    type: z.literal('machine.account.login.start'),
+    loginId: z.string().min(1).max(64),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    label: z.string().min(1).max(120).optional(),
+    accountId: z.string().min(1).max(64).optional(),
   }),
-  z.object({ type: z.literal('antigravity.login.cancel'), loginId: antigravityLoginIdSchema }),
+  z.object({
+    type: z.literal('machine.account.login.code'),
+    loginId: z.string().min(1).max(64),
+    code: z.string().min(1).max(4096),
+  }),
+  z.object({
+    type: z.literal('machine.account.login.cancel'),
+    loginId: z.string().min(1).max(64),
+  }),
   z.object({ type: z.literal('computer'), call: computerCallSchema }),
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
   z.object({
@@ -508,8 +687,62 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     type: z.literal('runtime.check-updates'),
     runtime: managedUpdateRuntimeSchema.optional(),
   }),
+  z.object({ type: z.literal('machine.desktop.install') }),
+  z.object({
+    type: z.literal('machine.desktop.permission_settings'),
+    permission: z.enum(['accessibility', 'screenRecording']).optional(),
+  }),
+  z.object({ type: z.literal('machine.desktop.start_driver') }),
+  z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
+  z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
+  z.object({
+    type: z.literal('machine.account.set_active'),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    accountId: z.string().min(1).max(64),
+  }),
+  z.object({
+    type: z.literal('machine.account.patch'),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    accountId: z.string().min(1).max(64),
+    label: z.string().min(1).max(120).optional(),
+    paused: z.boolean().optional(),
+    limitedUntil: z.number().int().nonnegative().nullable().optional(),
+    cooldownUntil: z.number().int().nonnegative().nullable().optional(),
+  }),
+  z.object({
+    type: z.literal('machine.account.order'),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    accountIds: z.array(z.string().min(1).max(64)).max(32),
+  }),
+  z.object({
+    type: z.literal('machine.account.delete'),
+    vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+    accountId: z.string().min(1).max(64),
+  }),
 ]);
 export type MachineStreamEvent = z.infer<typeof machineStreamEventSchema>;
+
+export const machineAccountLoginEventBodySchema = z.object({
+  loginId: z.string().min(1).max(64),
+  vendor: z.enum(['claude', 'codex', 'devin', 'opencode', 'antigravity', 'xai', 'copilot']),
+  state: z.enum(['starting', 'open-url', 'enter-code', 'completed', 'failed', 'cancelled']),
+  url: z.string().min(1).max(4096).optional(),
+  userCode: z.string().min(1).max(256).optional(),
+  accountId: z.string().min(1).max(64).optional(),
+  error: z.string().max(1000).optional(),
+});
+export type MachineAccountLoginEventBody = z.infer<typeof machineAccountLoginEventBodySchema>;
+
+export const startAccountLoginBodySchema = z.object({
+  label: z.string().trim().min(1).max(120).optional(),
+  accountId: z.string().trim().min(1).max(64).optional(),
+});
+export type StartAccountLoginBody = z.infer<typeof startAccountLoginBodySchema>;
+
+export const submitAccountLoginCodeBodySchema = z.object({
+  code: z.string().min(1).max(4096),
+});
+export type SubmitAccountLoginCodeBody = z.infer<typeof submitAccountLoginCodeBodySchema>;
 
 export const machineAntigravityLoginEventBodySchema = z.discriminatedUnion('status', [
   z.object({
@@ -889,13 +1122,13 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/oar/attachments',
-    reason: '[design] OAR runner host-tool attach_file upload for its owned session',
+    path: '/api/machine/oar/credential',
+    reason: '[design] OAR runner worker-scoped runtime credential request for its owned session',
   },
   {
     method: 'POST',
-    path: '/api/machine/oar/sessions/{id}/attachments',
-    reason: '[design] OAR runner session-scoped attachment upload',
+    path: '/api/machine/oar/attachments',
+    reason: '[design] OAR runner host-tool attach_file upload for its owned session',
   },
   {
     method: 'POST',
@@ -953,15 +1186,20 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/tool/{requestId}',
+    reason: '[design] Correlated runner response for a machine tool call the server dispatched',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/antigravity/verify',
     reason:
       '[design] live Antigravity Runner sign-in probe reply correlated by checkId and scoped to the authenticated machine',
   },
   {
     method: 'POST',
-    path: '/api/machine/antigravity/login/event',
+    path: '/api/machine/accounts/login/event',
     reason:
-      '[design] remote agy acp --login lifecycle event reply correlated by loginId and scoped to the authenticated machine',
+      '[design] unified runner account login relay lifecycle event correlated by loginId and scoped to the authenticated machine',
   },
   {
     method: 'GET',

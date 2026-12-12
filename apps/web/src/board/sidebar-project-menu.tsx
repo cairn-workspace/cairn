@@ -43,6 +43,7 @@ function _NameDialog({
   const fieldId = useId();
   const trimmed = name.trim();
   const close = () => {
+    if (pending) return;
     setName(initial);
     onClose();
   };
@@ -64,10 +65,11 @@ function _NameDialog({
       title={title}
       open={open}
       onClose={close}
+      busy={pending}
       size="s"
       footer={
         <>
-          <Button variant="secondary" className={DIALOG_BUTTON} onClick={close}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={close} disabled={pending}>
             {t('取消')}
           </Button>
           <Button
@@ -77,7 +79,7 @@ function _NameDialog({
             className={DIALOG_BUTTON}
             disabled={trimmed === '' || trimmed === initial || pending}
           >
-            {confirmLabel}
+            {pending ? t('保存中…') : confirmLabel}
           </Button>
         </>
       }
@@ -91,6 +93,7 @@ function _NameDialog({
             id={fieldId}
             autoFocus
             value={name}
+            disabled={pending}
             onChange={(event) => setName(event.target.value)}
           />
         </div>

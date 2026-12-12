@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { ASK_USER_QUESTION_KIND, CHIEF_TURN_ERROR_KIND, runTraceSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import {
@@ -14,6 +15,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
+import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { OarStreamStore } from '../src/services/oar-stream-store.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { resolveRunTarget } from '../src/services/run-target.js';
@@ -40,7 +42,14 @@ function world() {
       instructions: 'Always run tests.',
     })
     .run();
-  return { db, teamId: seeded.team.id, userId: seeded.user.id, store, streamsDir };
+  return {
+    db,
+    teamId: seeded.team.id,
+    userId: seeded.user.id,
+    store,
+    streamsDir,
+    secretBox: createEphemeralSecretBox(),
+  };
 }
 
 type World = ReturnType<typeof world>;
@@ -586,7 +595,7 @@ describe('dispatch metadata', () => {
     const w = world();
     w.db
       .insert(machine)
-      .values({ id: 'machine-1', teamId: w.teamId, name: 'Runner', online: true })
+      .values(readyMachine({ id: 'machine-1', teamId: w.teamId, name: 'Runner', online: true }))
       .run();
     const sent: unknown[] = [];
     const response = await dispatchOarWorker(
@@ -601,10 +610,10 @@ describe('dispatch metadata', () => {
         },
         store: w.store,
         teamId: w.teamId,
+        secretBox: w.secretBox,
       },
       {
         prompt: 'Fix the bug',
-        cwd: '/tmp/project',
         clientMessageId: 'client-1',
         projectId: 'project-1',
       },
@@ -613,7 +622,6 @@ describe('dispatch metadata', () => {
     const metadata = w.store.readSessionMetadata(response.workerSessionId);
     expect(metadata).toMatchObject({
       prompt: 'Fix the bug',
-      cwd: '/tmp/project',
       projectId: 'project-1',
       appendSystemPrompt: {
         present: true,
@@ -627,6 +635,7 @@ describe('dispatch metadata', () => {
         name: 'Demo',
       },
     });
+    expect('cwd' in (metadata ?? {})).toBe(false);
     expect(metadata?.appendSystemPrompt?.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(metadata?.appendSystemPrompt?.chars).toBeGreaterThan(0);
     const event = sent[0] as { appendSystemPrompt?: string };

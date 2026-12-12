@@ -33,7 +33,7 @@ import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
 import { includingArchived } from './active-records.js';
-import { checkBlockedBy, holdBlockedBuild, releaseBlockedSteps } from './blockers.js';
+import { checkBlockedBy } from './blockers.js';
 import { triggerChiefWakes } from './chief.js';
 import { assertCorrectionDone } from './correction.js';
 import { projectOfTodo } from './git.js';
@@ -427,9 +427,6 @@ export function updateAutonomousTodo(
     }
   });
 
-  if (sets.blockedBy !== undefined && row.latestBuildId !== null)
-    holdBlockedBuild(db, row.latestBuildId);
-  if (sets.blockedBy !== undefined) releaseBlockedSteps(deps);
   const record = getTodo(deps, id);
   if (!record) return null;
   hub.publishTodoDoc(record.teamId, record);
@@ -552,7 +549,6 @@ export function setTodoPhase(
           : {}),
       });
     if (to === 'done') settleSplitOnDone(txDeps, id);
-    if (to === 'done') releaseBlockedSteps(txDeps);
     return record;
   });
 }

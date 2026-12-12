@@ -7,7 +7,7 @@
 | `apps/server/` | Control plane: API, Coordinator, tasks, persistence, channels | `apps/server/AGENTS.md` |
 | `apps/daemon/` | Runner: execution, machines, workspaces, computer tools | `apps/daemon/AGENTS.md` |
 | `apps/web/` | Shared UI for browser/PWA/desktop | `apps/web/AGENTS.md`, `apps/web/DESIGN.md` |
-| `apps/desktop/` | Desktop shell and native integration only | `apps/desktop/README.md` |
+| `apps/tauri/` | Tauri 2 desktop shell and native integration only | `apps/tauri/README.md` |
 | `packages/shared/` | Cross-package types and utilities | — |
 | `workers/` | Small edge workers used by the product | — |
 | `integration/` | Cross-process integration tests | — |
@@ -23,7 +23,7 @@
 
 Cairn is a personal agent desktop environment: one always-on control plane coordinates work, and one or more runners execute that work close to the repositories, browsers, files and devices they need.
 
-- Presentation: `apps/web`, `apps/desktop` — rendering, interaction, notifications.
+- Presentation: `apps/web`, `apps/tauri` — rendering, interaction, notifications.
 - Control plane: `apps/server` — Coordinator, tasks, schedules, memory, channels, machine registry, stored state, API and realtime fan-out. It is the only coordination point; runners connect outward to it and never coordinate directly with one another.
 - Execution plane: `apps/daemon` — workspace preparation, runtime processes, git operations, computer/browser tools, upload of results.
 - Shared contracts: `packages/*`, `workers/*`.
@@ -49,6 +49,7 @@ Rules of thumb:
 ## Judgment
 
 - Judge design from any Cairn user's seat; keep owner preferences out.
+- **Reference products, in this order: [Amp](https://ampcode.com/manual), then [Paseo](https://github.com/getpaseo/paseo), then [Orca](https://github.com/stablyai/orca).** Before designing a feature, changing an architecture or fixing a bug whose cause is structural, look at Amp; move to the next only when the one before gives no satisfying answer, and cite the one you followed (file and line, or manual section). Subscriptions and accounts are already decided on Orca's model.
 - Read before editing; check all consumers before renaming or deleting; fix the whole bug class across touched paths; regression tests must fail on the parent source.
 - Run one focused test file locally (`CAIRN_LOCAL_HEAVY=1` for full suites) and `pnpm exec biome check <paths>` before committing.
 - Keep secrets on the server or in the approved secret channel; never write them into transcripts, docs, fixtures or git.

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+LOCAL_REPO=${CAIRN_LOCAL_REPO:-$HOME/Code/AgentProjects/cairn}
+CHECKOUT=${CAIRN_EVAL_CHECKOUT:-$HOME/cairn-eval/repo}
+DEPLOYED_SHA_FILE=${CAIRN_DEPLOYED_SHA_FILE:-$HOME/cairn-server/DEPLOYED_SHA}
+
+if [[ $# -gt 1 ]] || { [[ $# -eq 1 ]] && [[ $1 != --install ]]; }; then
+  echo "usage: eval-checkout.sh [--install]" >&2
+  exit 2
+fi
+
+if [[ ! -f "$DEPLOYED_SHA_FILE" ]]; then
+  echo "error: deployed sha file not found: $DEPLOYED_SHA_FILE" >&2
+  exit 1
+fi
+
+sha="$(tr -d '[:space:]' <"$DEPLOYED_SHA_FILE")"
+if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
+  echo "error: invalid deployed sha in $DEPLOYED_SHA_FILE: $sha" >&2
+  exit 1
+fi
+
+if [[ ! -e "$CHECKOUT/.git" ]]; then
+  mkdir -p "$(dirname "$CHECKOUT")"
+  git clone --quiet --no-checkout "$LOCAL_REPO" "$CHECKOUT"
+fi
+
+git -C "$CHECKOUT" remote set-url origin "$LOCAL_REPO"
+git -C "$CHECKOUT" fetch --quiet origin \
+  +refs/heads/integration/local:refs/remotes/origin/integration/local \
+  +refs/heads/main:refs/remotes/origin/main
+
+if ! git -C "$CHECKOUT" cat-file -e "${sha}^{commit}"; then
+  echo "error: deployed sha $sha is not a commit in $CHECKOUT" >&2
+  exit 1
+fi
+
+git -C "$CHECKOUT" checkout --quiet --force --detach "$sha"
+head="$(git -C "$CHECKOUT" rev-parse HEAD)"
+if [[ "$head" != "$sha" ]]; then
+  echo "error: checkout HEAD is $head, expected $sha" >&2
+  exit 1
+fi
+
+if [[ ${1:-} == --install ]]; then
+  eval_root="$(dirname "$CHECKOUT")"
+  mkdir -p "$eval_root/work/home/.cairn/tools" "$eval_root/work/home/.ssh" "$eval_root/work/home/.cache/node/corepack"
+  pnpm --dir "$CHECKOUT" install --frozen-lockfile --ignore-scripts --reporter=silent
+fi
+
+echo "eval checkout at $sha"

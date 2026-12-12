@@ -150,9 +150,6 @@ export function buildLinuxSuiteCommands(suite) {
   if (suite === 'runner' || suite === 'all') {
     cmds.push('CAIRN_MINI_TEST=1 pnpm --filter @xiechimon/cairn-cli test');
   }
-  if (suite === 'desktop' || suite === 'all') {
-    cmds.push('CAIRN_MINI_TEST=1 pnpm exec vitest run --project @cairn/desktop');
-  }
   return cmds;
 }
 
@@ -164,9 +161,6 @@ export function buildWindowsSuiteCommands(suite) {
   ];
   if (suite === 'runner' || suite === 'all') {
     cmds.push('call pnpm --filter @xiechimon/cairn-cli test');
-  }
-  if (suite === 'desktop' || suite === 'all') {
-    cmds.push('call pnpm exec vitest run --project @cairn/desktop');
   }
   return cmds;
 }

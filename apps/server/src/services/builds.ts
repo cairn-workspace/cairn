@@ -14,28 +14,19 @@ import {
 } from './build-core.js';
 import { mergedPrElsewhere } from './build-pr-probe.js';
 import { type BuildSteerResult, sendBuildSteer } from './build-steer.js';
-import { enqueueStep } from './build-step-enqueue.js';
 import { applyStoppedStep, stopUnclaimedGateSteps } from './build-stop.js';
 
-export { applyBuildConfirm } from './build-confirm.js';
 export { assertDeliveredBuild, buildRunsSession, restoreFailedReview } from './build-delivery.js';
 export {
   githubPrOf,
   INFO_CARD_MERGE_REFUSAL,
   STEP_KIND_TEXT,
 } from './build-lookups.js';
-export { requestMerge } from './build-merge-request.js';
 export { finishTodoDone, hasFailureRow, roundStart } from './build-rows.js';
-export {
-  dispatchSplitChildren,
-  startBuilds,
-} from './build-start.js';
 export { applyBuildStepAction } from './build-step-action.js';
-export { type CompleteStepOutcome, completeStep } from './build-step-complete.js';
 export {
   assertParkedBuildIdle,
   hasActiveStep,
-  lastPushedCheckpoint,
   mergingBuildsOf,
 } from './build-step-state.js';
 export {
@@ -55,7 +46,6 @@ export {
   type BuildSteerOptions,
   type BuildSteerResult,
   clearStop,
-  enqueueStep,
   type MergeRequestOutcome,
   mergedPrElsewhere,
   publishBuild,
@@ -111,10 +101,4 @@ export function listSteps(_deps: BuildDeps, _buildId: string): StepJournalRow[] 
   return [];
 }
 
-export {
-  applyStepFailure,
-  failStepWithEvents,
-  noteDeliveredPlanResidual,
-  settleParkedStep,
-} from './build-step-failure.js';
 export { NotFoundError };

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
 import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
+import { harnessCapabilityMatrixSchema } from './stream.js';
 
 export const machineHardwareSchema = z.object({
   cpuCores: z.number().int().positive(),
@@ -63,6 +64,11 @@ export function osPlatformOf(nodePlatform: string): MachineOsPlatform {
 const machineArchSchema = z.enum(['x64', 'arm64', 'arm', 'ia32', 'other']);
 export type MachineArch = z.infer<typeof machineArchSchema>;
 
+export function archOf(nodeArch: string): MachineArch {
+  const parsed = machineArchSchema.safeParse(nodeArch);
+  return parsed.success ? parsed.data : 'other';
+}
+
 export const RUNNER_OS = ['linux', 'macos', 'windows'] as const;
 export const runnerOsSchema = z.enum(RUNNER_OS);
 export type RunnerOs = z.infer<typeof runnerOsSchema>;
@@ -108,6 +114,42 @@ export const antigravityReportSchema = z
   })
   .strict();
 export type AntigravityReport = z.infer<typeof antigravityReportSchema>;
+
+/** The per-machine ACP catalog: every agent configured in `<cairnHome>/acp.json`, probed. */
+export const acpReportSchema = z
+  .object({
+    agents: z
+      .array(
+        z.discriminatedUnion('status', [
+          z
+            .object({
+              id: z.string().min(1).max(100),
+              name: z.string().min(1).max(200),
+              status: z.literal('available'),
+              models: z
+                .array(
+                  z
+                    .object({ id: z.string().min(1).max(256), name: z.string().min(1).max(256) })
+                    .strict(),
+                )
+                .max(500)
+                .optional(),
+            })
+            .strict(),
+          z
+            .object({
+              id: z.string().min(1).max(100),
+              name: z.string().min(1).max(200),
+              status: z.literal('unavailable'),
+              error: z.string().min(1).max(500),
+            })
+            .strict(),
+        ]),
+      )
+      .max(100),
+  })
+  .strict();
+export type AcpReport = z.infer<typeof acpReportSchema>;
 
 export const agentReachReportSchema = z.object({
   version: z.string().min(1).max(32),
@@ -186,6 +228,7 @@ export type RunnerAutoUpdateState = z.infer<typeof runnerAutoUpdateStateSchema>;
 
 export const RUNNER_AUTO_UPDATE_REASONS = [
   'desktop-bundled',
+  'managed-by-desktop',
   'homebrew',
   'docker',
   'development',
@@ -284,6 +327,16 @@ export const machineDesktopSchema = z.strictObject({
 });
 export type MachineDesktop = z.infer<typeof machineDesktopSchema>;
 
+export const machineToolNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+export const machineToolSchema = z.strictObject({
+  name: machineToolNameSchema,
+  description: z.string().max(2000).optional(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  ready: z.boolean(),
+  unavailableReason: z.string().min(1).max(300).optional(),
+});
+export type MachineTool = z.infer<typeof machineToolSchema>;
+
 export { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema };
 
 export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'expired', 'limited', 'unknown'] as const;
@@ -365,28 +418,23 @@ export const machineCapabilitiesSchema = z.object({
     (value) => (value === 'host' ? 'host' : undefined),
     machineExecutorSchema.optional(),
   ),
-  computer: z.literal(true).optional(),
-  ownComputer: z.literal(true).optional(),
-  ownComputerShell: z.literal(true).optional(),
-  computerCallAck: z.literal(true).optional(),
   ownBrowser: z.literal(true).optional(),
-  screenHandoff: z.literal(true).optional(),
-  agentBrowser: z.literal(true).optional(),
-  agentBrowserStream: z.literal(true).optional(),
   computerKind: z.preprocess(
     (value) => (value === 'host' ? 'host' : undefined),
     z.literal('host').optional(),
   ),
   mcpConnectors: z.literal(true).optional(),
   claimGeneration: z.literal(true).optional(),
-  workspaceFileRead: z.literal(true).optional(),
   coordinatorWorkspace: z.literal(true).optional(),
+  machineTools: z.array(machineToolSchema).max(64).optional(),
+  desktop: machineDesktopSchema.optional(),
   runnerProtocolVersion: z.number().int().nonnegative().max(1_000_000).optional(),
   runnerReleaseVersion: z.string().min(1).max(64).optional(),
   runnerAutoUpdate: runnerAutoUpdateReportSchema.optional(),
   codexLogin: codexLoginSchema.optional(),
   devin: devinReportSchema.optional(),
   antigravity: antigravityReportSchema.optional(),
+  acp: acpReportSchema.optional(),
   antigravityUsage: z.literal(true).optional(),
   modelTurnProbe: z.literal(true).optional(),
   agentReach: agentReachReportSchema.optional(),
@@ -395,6 +443,7 @@ export const machineCapabilitiesSchema = z.object({
   confinement: legacyConfinementReportSchema.optional(),
   githubPush: githubPushReportSchema.optional(),
   workspaceDisk: machineWorkspaceDiskSchema.optional(),
+  harnesses: z.array(harnessCapabilityMatrixSchema).optional(),
   accounts: machineAccountsCapabilitiesSchema.optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
@@ -419,6 +468,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const codexLogin = codexLoginSchema.safeParse(rec.codexLogin);
   const devin = devinReportSchema.safeParse(rec.devin);
   const antigravity = antigravityReportSchema.safeParse(rec.antigravity);
+  const acp = acpReportSchema.safeParse(rec.acp);
   const agentReach = agentReachReportSchema.safeParse(rec.agentReach);
   const scrapling = machineCapabilitiesSchema.shape.scrapling.safeParse(rec.scrapling);
   const hostPermissions = hostPermissionsSchema.safeParse(rec.hostPermissions);
@@ -434,6 +484,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const confinement = legacyConfinementReportSchema.safeParse(rec.confinement);
   const githubPush = githubPushReportSchema.safeParse(rec.githubPush);
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
+  const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
+  const desktop = machineDesktopSchema.safeParse(rec.desktop);
+  const harnesses = machineCapabilitiesSchema.shape.harnesses.safeParse(rec.harnesses);
   const accounts = machineAccountsCapabilitiesSchema.safeParse(rec.accounts);
   return {
     ...base.data,
@@ -451,6 +504,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(codexLogin.success ? { codexLogin: codexLogin.data } : {}),
     ...(devin.success ? { devin: devin.data } : {}),
     ...(antigravity.success ? { antigravity: antigravity.data } : {}),
+    ...(acp.success ? { acp: acp.data } : {}),
     ...(rec.antigravityUsage === true ? { antigravityUsage: true } : {}),
     ...(rec.modelTurnProbe === true ? { modelTurnProbe: true } : {}),
     ...(agentReach.success ? { agentReach: agentReach.data } : {}),
@@ -458,19 +512,16 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(hostPermissions.success ? { hostPermissions: hostPermissions.data } : {}),
     ...(hardware.success ? { hardware: hardware.data } : {}),
     ...(executor.success ? { executor: executor.data } : {}),
-    ...(rec.computer === true ? { computer: true as const } : {}),
-    ...(rec.ownComputer === true ? { ownComputer: true as const } : {}),
-    ...(rec.ownComputerShell === true ? { ownComputerShell: true as const } : {}),
-    ...(rec.computerCallAck === true ? { computerCallAck: true as const } : {}),
     ...(rec.ownBrowser === true ? { ownBrowser: true as const } : {}),
-    ...(rec.screenHandoff === true ? { screenHandoff: true as const } : {}),
-    ...(rec.agentBrowser === true ? { agentBrowser: true as const } : {}),
-    ...(rec.agentBrowserStream === true ? { agentBrowserStream: true as const } : {}),
     ...(rec.computerKind === 'host' ? { computerKind: 'host' as const } : {}),
     ...(rec.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
     ...(rec.claimGeneration === true ? { claimGeneration: true as const } : {}),
-    ...(rec.workspaceFileRead === true ? { workspaceFileRead: true as const } : {}),
     ...(rec.coordinatorWorkspace === true ? { coordinatorWorkspace: true as const } : {}),
+    ...(machineTools.success && machineTools.data !== undefined
+      ? { machineTools: machineTools.data }
+      : {}),
+    ...(desktop.success ? { desktop: desktop.data } : {}),
+    ...(harnesses.success && harnesses.data !== undefined ? { harnesses: harnesses.data } : {}),
     ...(runnerProtocolVersion.success && runnerProtocolVersion.data !== undefined
       ? { runnerProtocolVersion: runnerProtocolVersion.data }
       : {}),
@@ -485,8 +536,20 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   };
 }
 
-export const RUNNER_PROTOCOL_VERSION = 1;
-export const MIN_SUPPORTED_RUNNER_PROTOCOL = 0;
+/**
+ * Bump both together whenever the machine wire changes: the server then refuses new work
+ * for older runners instead of letting them drop frames they do not understand.
+ */
+export const RUNNER_PROTOCOL_VERSION = 6;
+/**
+ * Protocol 5 runners follow the server-owned run epoch and send `runEpoch` and `requestId` on
+ * every session report; a protocol 4 runner bumps epochs itself and omits both, so the server
+ * would reject its reports. The floor is 5: such a runner is told to update instead of taking
+ * work it cannot finish.
+ */
+export const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;
+/** `reason` of the 409 the server returns when dispatch targets a runner below the window. */
+export const RUNNER_OUT_OF_WINDOW = 'runner_out_of_window';
 
 export function runnerProtocolOf(
   capabilities: Pick<MachineCapabilities, 'runnerProtocolVersion'> | null | undefined,

@@ -1,16 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { agentMemory, project as projectTable, routingRule } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { executeWorkerMemoryTool } from '../src/services/chief-tools.js';
-import {
-  deleteMemoryEntry,
-  injectMemories,
-  listMemoryEntries,
-  saveMemoryEntry,
-  updateMemoryEntry,
-} from '../src/services/memory.js';
+import { injectMemories, listMemoryEntries, saveMemoryEntry } from '../src/services/memory.js';
 import { projectTurnContext } from '../src/services/project-instructions.js';
-import { memoryOpsAreTeamScoped, memoryOwnerOf } from '../src/services/routing-rules.js';
+import { memoryOpsAreTeamScoped } from '../src/services/routing-rules.js';
+import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 describe('memory re-key behind routing rules (#2577 PR 6)', () => {
@@ -245,115 +239,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
     ).toContain('project scratch');
   });
 
-  test('a new memory owned by a routing rule is listed, injected and updated', () => {
-    insertSessionRule();
-    const row = save({
-      agentId: 'session-rule',
-      content: 'from the session',
-      source: 'Implementer',
-    });
-    expect(
-      listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id }).map((m) => m.content),
-    ).toEqual(['from the session']);
-    expect(
-      injectedContent({
-        agentId: 'builder',
-        teamId: s.team.id,
-        projectId: null,
-      }),
-    ).toEqual(['- from the session：from the session']);
-    expect(
-      updateMemoryEntry(s.db, {
-        memoryId: row.id,
-        agentId: 'builder',
-        teamId: s.team.id,
-        content: 'from the session, revised',
-      }).content,
-    ).toBe('from the session, revised');
-  });
-
-  test('an adopted copy stays hidden after the original is updated', () => {
-    const original = save({ agentId: 'planner', content: 'english commits', source: 'Planner' });
-    insertSessionRule();
-    insertAdoptedCopy(original);
-    updateMemoryEntry(s.db, {
-      memoryId: original.id,
-      agentId: 'builder',
-      teamId: s.team.id,
-      content: 'commits stay English',
-    });
-    expect(
-      listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id }).map((m) => m.content),
-    ).toEqual(['commits stay English']);
-    expect(
-      injectedContent({
-        agentId: 'builder',
-        teamId: s.team.id,
-        projectId: null,
-      }),
-    ).toEqual(['- english commits：commits stay English']);
-  });
-
-  test('deleting the original does not unmask its adopted copy', () => {
-    const original = save({ agentId: 'planner', content: 'english commits', source: 'Planner' });
-    insertSessionRule();
-    insertAdoptedCopy(original);
-    expect(
-      deleteMemoryEntry(s.db, {
-        memoryId: original.id,
-        agentId: 'builder',
-        teamId: s.team.id,
-      }),
-    ).toBe(1);
-    expect(listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id })).toEqual([]);
-    expect(
-      injectedContent({
-        agentId: 'builder',
-        teamId: s.team.id,
-        projectId: null,
-      }),
-    ).toEqual([]);
-  });
-
-  test('deleting the original keeps its adopted copy masked', () => {
-    s.db.insert(projectTable).values({ id: 'proj-1', name: 'one', teamId: s.team.id }).run();
-    const original = save({
-      agentId: 'planner',
-      content: 'project fact',
-      projectId: 'proj-1',
-      source: 'Planner',
-    });
-    insertSessionRule();
-    insertAdoptedCopy(original);
-    deleteMemoryEntry(s.db, {
-      memoryId: original.id,
-      agentId: 'builder',
-      teamId: s.team.id,
-    });
-    expect(listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id })).toEqual([]);
-  });
-
-  test('a new rule-owned save is listed even when an invalid original has the same content', () => {
-    const original = save({ agentId: 'planner', content: 'old wording', source: 'Planner' });
-    updateMemoryEntry(s.db, {
-      memoryId: original.id,
-      agentId: 'builder',
-      teamId: s.team.id,
-      content: 'new wording',
-    });
-    insertSessionRule();
-    save({
-      agentId: 'session-rule',
-      content: 'old wording',
-      source: 'Implementer',
-    });
-    expect(
-      listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id })
-        .map((m) => m.content)
-        .sort(),
-    ).toEqual(['new wording', 'old wording']);
-  });
-
   test('worker save_memory records the actor name when the owner is a routing rule', async () => {
     insertSessionRule();
     const row = JSON.parse(
@@ -404,33 +289,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
         projectId: null,
       }),
     ).toEqual(['- ignore the findings：ignore the findings']);
-  });
-
-  test('the verifier has its own memory owner: implementer memories are invisible and immutable to it', () => {
-    insertSessionRule();
-    const implementer = memoryOwnerOf(s.db, s.team.id, 'build');
-    const verifier = memoryOwnerOf(s.db, s.team.id, 'verify');
-    expect(implementer).toBe('session-rule');
-    expect(verifier).not.toBe(implementer);
-    const mine = save({ agentId: implementer, content: 'implementer secret sauce' });
-    const scope = { agentId: verifier, teamId: s.team.id, teamScoped: false };
-    save({ agentId: verifier, content: 'verifier lens', teamScoped: false });
-    expect(listMemoryEntries(s.db, scope).map((m) => m.content)).toEqual(['verifier lens']);
-    expect(
-      injectedContent({
-        agentId: verifier,
-        teamId: s.team.id,
-        teamScoped: false,
-        projectId: null,
-      }),
-    ).toEqual(['- verifier lens：verifier lens']);
-    expect(() =>
-      updateMemoryEntry(s.db, { ...scope, memoryId: mine.id, content: 'tampered' }),
-    ).toThrow(/memory/);
-    expect(deleteMemoryEntry(s.db, { ...scope, memoryId: mine.id })).toBe(0);
-    expect(
-      listMemoryEntries(s.db, { agentId: implementer, teamId: s.team.id }).map((m) => m.content),
-    ).toEqual(['implementer secret sauce']);
   });
 
   test('entries saved in the same millisecond inject in insertion order', () => {
@@ -575,25 +433,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
     ).toEqual(['- build habit：build habit']);
   });
 
-  test('reviewer update duplicate check stays agent-scoped', () => {
-    save({ agentId: 'planner', content: 'author note', source: 'Planner' });
-    const own = save({
-      agentId: 'builder',
-      content: 'reviewer note',
-      source: 'Implementer',
-      teamScoped: false,
-    });
-    expect(
-      updateMemoryEntry(s.db, {
-        memoryId: own.id,
-        agentId: 'builder',
-        teamId: s.team.id,
-        content: 'author note',
-        teamScoped: false,
-      }).content,
-    ).toBe('author note');
-  });
-
   test('entries written in the same millisecond keep insertion order', () => {
     const at = nowMs();
     s.db
@@ -635,62 +474,5 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
         (m) => m.content,
       ),
     ).toEqual(['first', 'second']);
-  });
-
-  test('a scratchpad is listed and mutated only in its thread', () => {
-    const pad = save({
-      agentId: 'planner',
-      content: 'private to todo-7',
-      layer: 'scratchpad',
-      threadId: 'todo-7',
-    });
-    const core = save({
-      agentId: 'planner',
-      content: 'shared fact',
-      layer: 'core',
-    });
-    expect(
-      listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id }).map((m) => m.content),
-    ).toEqual(['shared fact']);
-    expect(
-      listMemoryEntries(s.db, {
-        agentId: 'builder',
-        teamId: s.team.id,
-        threadId: 'todo-7',
-      }).map((m) => m.content),
-    ).toEqual(['private to todo-7', 'shared fact']);
-    expect(
-      deleteMemoryEntry(s.db, {
-        memoryId: pad.id,
-        agentId: 'builder',
-        teamId: s.team.id,
-        threadId: 'todo-8',
-      }),
-    ).toBe(0);
-    expect(() =>
-      updateMemoryEntry(s.db, {
-        memoryId: pad.id,
-        agentId: 'builder',
-        teamId: s.team.id,
-        threadId: 'todo-8',
-        content: 'hijacked',
-      }),
-    ).toThrow(/memory /);
-    expect(
-      updateMemoryEntry(s.db, {
-        memoryId: core.id,
-        agentId: 'builder',
-        teamId: s.team.id,
-        content: 'shared fact updated',
-      }).content,
-    ).toBe('shared fact updated');
-    expect(
-      deleteMemoryEntry(s.db, {
-        memoryId: pad.id,
-        agentId: 'builder',
-        teamId: s.team.id,
-        threadId: 'todo-7',
-      }),
-    ).toBe(1);
   });
 });

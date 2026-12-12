@@ -1,11 +1,41 @@
 use crate::locale::{self, Locale};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{App, AppHandle, Manager, Wry};
+use tauri::{App, AppHandle, Emitter, Manager, Wry};
 
 const TRAY_ID: &str = "cairn-tray";
+
+/// One item of a menu the page publishes for the tray (bridge.js translates the shared NativeTrayMenu into these).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrayMenuItemKind {
+    Item,
+    Check,
+    Separator,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayMenuItemSpec {
+    #[serde(default)]
+    pub id: String,
+    pub label: Option<String>,
+    pub kind: TrayMenuItemKind,
+    pub enabled: Option<bool>,
+    pub checked: Option<bool>,
+    pub route: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrayActionPayload {
+    id: String,
+    route: Option<String>,
+}
 
 /// Which host the window shows, for the tray's 主机 row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,10 +88,20 @@ struct TrayHandles {
     quit: MenuItem<Wry>,
 }
 
+/// The items of a page-published menu the shell keeps current, and where each published item leads.
+#[derive(Default)]
+struct Published {
+    host: Option<MenuItem<Wry>>,
+    keep_awake: Option<CheckMenuItem<Wry>>,
+    routes: HashMap<String, String>,
+}
+
 #[derive(Default)]
 pub struct TrayState {
+    /// The shell's own menu; gone once the page publishes its menu.
     handles: Mutex<Option<TrayHandles>>,
     host: Mutex<HostShown>,
+    published: Mutex<Published>,
 }
 
 pub(crate) fn focus_main_window(app: &AppHandle) {
@@ -118,12 +158,105 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Replaces the tray menu with the one the page publishes. The items `host` and `keep-awake` stay current as the shell's
+/// own do; clicks reach `menu::on_menu_event`, which sends ids it does not know to `on_published_item`.
+#[tauri::command]
+pub fn set_tray_menu(app: AppHandle, items: Vec<TrayMenuItemSpec>) -> Result<(), String> {
+    let tray = app
+        .tray_by_id(TRAY_ID)
+        .ok_or_else(|| format!("Tray icon '{TRAY_ID}' not found"))?;
+
+    let menu = Menu::new(&app).map_err(|e| format!("Failed to create tray menu: {e}"))?;
+    let mut published = Published::default();
+
+    for spec in items {
+        match spec.kind {
+            TrayMenuItemKind::Separator => {
+                let sep = PredefinedMenuItem::separator(&app)
+                    .map_err(|e| format!("Failed to create separator: {e}"))?;
+                menu.append(&sep)
+                    .map_err(|e| format!("Failed to append separator: {e}"))?;
+            }
+            TrayMenuItemKind::Check => {
+                let label = spec.label.as_deref().unwrap_or(spec.id.as_str());
+                let enabled = spec.enabled.unwrap_or(true);
+                let checked = if spec.id == "keep-awake" {
+                    spec.checked.unwrap_or_else(|| crate::awake::is_awake(&app))
+                } else {
+                    spec.checked.unwrap_or(false)
+                };
+                let item =
+                    CheckMenuItem::with_id(&app, &spec.id, label, enabled, checked, None::<&str>)
+                        .map_err(|e| {
+                            format!("Failed to create check menu item '{}': {e}", spec.id)
+                        })?;
+                if spec.id == "keep-awake" {
+                    published.keep_awake = Some(item.clone());
+                }
+                if let Some(route) = spec.route.filter(|r| !r.is_empty()) {
+                    published.routes.insert(spec.id, route);
+                }
+                menu.append(&item).map_err(|e| {
+                    format!("Failed to append check menu item '{}': {e}", item.id().as_ref())
+                })?;
+            }
+            TrayMenuItemKind::Item => {
+                let label = spec.label.as_deref().unwrap_or(spec.id.as_str());
+                let enabled = spec.enabled.unwrap_or(true);
+                let item = MenuItem::with_id(&app, &spec.id, label, enabled, None::<&str>)
+                    .map_err(|e| format!("Failed to create menu item '{}': {e}", spec.id))?;
+                if spec.id == "host" {
+                    published.host = Some(item.clone());
+                }
+                if let Some(route) = spec.route.filter(|r| !r.is_empty()) {
+                    published.routes.insert(spec.id, route);
+                }
+                menu.append(&item).map_err(|e| {
+                    format!("Failed to append menu item '{}': {e}", item.id().as_ref())
+                })?;
+            }
+        }
+    }
+
+    tray.set_menu(Some(menu))
+        .map_err(|e| format!("Failed to update tray menu: {e}"))?;
+
+    let state = app.state::<TrayState>();
+    *state.handles.lock().expect("tray mutex poisoned") = None;
+    *state.published.lock().expect("tray mutex poisoned") = published;
+    relabel(&app);
+    Ok(())
+}
+
+/// A click on a published item the shell has no command for: the page hears it, and an item with a route opens it.
+pub fn on_published_item(app: &AppHandle, id: &str) {
+    let route = {
+        let state = app.state::<TrayState>();
+        let guard = state.published.lock().expect("tray mutex poisoned");
+        guard.routes.get(id).cloned()
+    };
+    let _ = app.emit(
+        "cairn:tray-action",
+        TrayActionPayload {
+            id: id.to_string(),
+            route: route.clone(),
+        },
+    );
+    if let Some(route) = route.filter(|r| !r.is_empty()) {
+        focus_main_window(app);
+        let _ = app.emit("cairn:navigate", route);
+    }
+}
+
 /// Puts every tray item in the current app language and state.
 pub fn relabel(app: &AppHandle) {
     let locale = locale::current(app);
     let state = app.state::<TrayState>();
     let host = state.host.lock().expect("tray mutex poisoned").clone();
     let labels = tray_labels(locale, &host);
+    if let Some(item) = &state.published.lock().expect("tray mutex poisoned").host {
+        let _ = item.set_text(&labels.host);
+    }
     let guard = state.handles.lock().expect("tray mutex poisoned");
     let Some(handles) = guard.as_ref() else {
         return;
@@ -161,6 +294,9 @@ pub fn sync_awake_indicator(app: &AppHandle, active: bool) {
         }
     }
     let state = app.state::<TrayState>();
+    if let Some(item) = &state.published.lock().expect("tray mutex poisoned").keep_awake {
+        let _ = item.set_checked(active);
+    }
     let guard = state.handles.lock().expect("tray mutex poisoned");
     if let Some(handles) = guard.as_ref() {
         let _ = handles.keep_awake.set_checked(active);
@@ -210,5 +346,32 @@ mod tests {
             }
         );
         assert_eq!(tray_labels(Locale::En, &remote).host, "Host: gcloud-devbox.tailac09a9.ts.net");
+    }
+
+    #[test]
+    fn tray_menu_item_spec_deserializes_all_kinds() {
+        let raw = r#"[
+            {"id":"open","label":"Open Cairn","kind":"item","enabled":true,"route":"/"},
+            {"id":"sep1","kind":"separator"},
+            {"id":"keep-awake","label":"Keep Awake","kind":"check","enabled":true,"checked":false}
+        ]"#;
+        let specs: Vec<TrayMenuItemSpec> = serde_json::from_str(raw).expect("valid specs");
+        assert_eq!(specs.len(), 3);
+        assert_eq!(specs[0].kind, TrayMenuItemKind::Item);
+        assert_eq!(specs[0].route.as_deref(), Some("/"));
+        assert_eq!(specs[1].kind, TrayMenuItemKind::Separator);
+        assert_eq!(specs[1].label, None);
+        assert_eq!(specs[2].kind, TrayMenuItemKind::Check);
+        assert_eq!(specs[2].checked, Some(false));
+    }
+
+    #[test]
+    fn tray_action_payload_serializes_camel_case() {
+        let payload = TrayActionPayload {
+            id: "session-1".to_string(),
+            route: Some("/sessions/1".to_string()),
+        };
+        let json = serde_json::to_string(&payload).expect("serialize payload");
+        assert_eq!(json, r#"{"id":"session-1","route":"/sessions/1"}"#);
     }
 }

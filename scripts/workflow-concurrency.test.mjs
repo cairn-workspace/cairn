@@ -85,30 +85,6 @@ test('a pull request never shares a group with a main push', () => {
   assert.match(pr.group, /^ci-pr-\d+$/);
 });
 
-test('desktop release serializes the two writers and does not evict queued finalizers', () => {
-  const text = readFileSync(join(WORKFLOWS, 'desktop-release.yml'), 'utf8');
-  assert.doesNotMatch(text, /^concurrency:/m);
-  assert.match(
-    text,
-    /workflow_run:\s*\n\s*workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/,
-  );
-  assert.match(text, /^ {2}schedule:\s*\n\s*- cron: '\*\/15 \* \* \* \*'/m);
-  assert.match(text, /^ {2}workflow_dispatch:/m);
-  for (const [job, group] of [
-    ['decide', 'desktop-release-reserve'],
-    ['finalize', 'desktop-release'],
-  ]) {
-    const block = new RegExp(`^  ${job}:\\n((?:^    .*\\n|^\\n)*)`, 'm').exec(text)?.[1];
-    assert.ok(block, job);
-    assert.ok(
-      block.includes(
-        `    concurrency:\n      group: ${group}\n      queue: max\n      cancel-in-progress: false\n`,
-      ),
-      job,
-    );
-  }
-});
-
 test('preflight pushes get per-commit groups so a newer push never cancels the run it replaces', () => {
   const first = decision('ci', push('refs/heads/preflight/m-1/lane', 'aaaaaaa'));
   const second = decision('ci', push('refs/heads/preflight/m-1/lane', 'bbbbbbb'));

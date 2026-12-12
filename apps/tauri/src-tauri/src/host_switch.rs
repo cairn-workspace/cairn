@@ -157,13 +157,19 @@ pub fn load(path: &Path) -> HostFile {
 }
 
 /// Written whole to a temporary file, flushed, then renamed over the old one: a crash leaves the old file or the new one,
-/// never part of either.
+/// never part of either. Only the owner reads it (0600 on Unix): it holds the device tokens paired hosts issued.
 pub fn save(path: &Path, file: &HostFile) -> Result<(), String> {
     let dir = path.parent().ok_or("the host file has no folder")?;
     fs::create_dir_all(dir).map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
     let bytes = serde_json::to_vec_pretty(file).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.tmp");
     let mut out = fs::File::create(&tmp).map_err(|e| format!("Failed to write {}: {e}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("Failed to protect {}: {e}", tmp.display()))?;
+    }
     out.write_all(&bytes)
         .and_then(|()| out.sync_all())
         .map_err(|e| format!("Failed to write {}: {e}", tmp.display()))?;
@@ -444,6 +450,7 @@ mod tests {
                     name: "gcloud-devbox".to_string(),
                     url: "https://gcloud-devbox.tailac09a9.ts.net:8443".to_string(),
                 }],
+                device_tokens: Default::default(),
             },
             journal: None,
         }
@@ -573,6 +580,23 @@ mod tests {
         stale.begin("remote-gone", Step::Probe, 1);
         save(&path, &stale).unwrap();
         assert_eq!(load(&path).journal, None);
+
+        // A paired host's device token survives the next launch, and only the owner can read the file.
+        let mut paired = load(&path);
+        paired
+            .hosts
+            .set_device_token("https://gcloud-devbox.tailac09a9.ts.net:8443", "cairn_dev_abc123")
+            .unwrap();
+        save(&path, &paired).unwrap();
+        assert_eq!(
+            load(&path).hosts.get_device_token("https://gcloud-devbox.tailac09a9.ts.net:8443/app/").unwrap(),
+            Some("cairn_dev_abc123".to_string())
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 

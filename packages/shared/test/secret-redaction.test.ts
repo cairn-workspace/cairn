@@ -214,3 +214,36 @@ test('redactPostText and redactPostContent mask known key prefixes and registere
     { type: 'text', text: 'Send email to ops@example.com' },
   ]);
 });
+
+test('task branch names cairn/task-<id> pass through unchanged', () => {
+  const id = '8sQmfu2OHk7duEx3FgMIG';
+  const words = [`branch cairn/task-${id} pushed`, `cairn/task-${id}`, `cairn/task-${id}.`];
+  for (const text of words) {
+    expect(redactText(text)).toBe(text);
+    expect(redactPostText(text)).toBe(text);
+  }
+});
+
+test('keys stay redacted after separators, quotes, line starts, Bearer, JSON and env lines', () => {
+  const key = `sk-${'a1B2c3D4e5'.repeat(3)}`;
+  const gh = `ghp_${'A'.repeat(36)}`;
+  const cases: Array<[string, string]> = [
+    [`token ${key} end`, 'token [REDACTED] end'],
+    [`"${key}"`, '"[REDACTED]"'],
+    [`'${key}'`, "'[REDACTED]'"],
+    [`key=${key}`, 'key=[REDACTED]'],
+    [`key:${key}`, 'key:[REDACTED]'],
+    [`call(${key})`, 'call([REDACTED])'],
+    [`${key}`, '[REDACTED]'],
+    [`first\n${key}\nlast`, 'first\n[REDACTED]\nlast'],
+    [`Authorization: Bearer ${key}`, 'Authorization: [REDACTED]'],
+    [`OPENAI_API_KEY=${key}`, 'OPENAI_API_KEY=[REDACTED]'],
+    [`{"apiKey":"sk-ant-${'x9Y8z7W6v5'.repeat(3)}"}`, '{"apiKey":"[REDACTED]"}'],
+    [`中文密钥${key}`, '中文密钥[REDACTED]'],
+    [`export GH=${gh}`, 'export GH=[REDACTED]'],
+    [`Bearer abc-${key}`, '[REDACTED][REDACTED]'],
+  ];
+  for (const [input, expected] of cases) {
+    expect(redactText(input)).toBe(expected);
+  }
+});

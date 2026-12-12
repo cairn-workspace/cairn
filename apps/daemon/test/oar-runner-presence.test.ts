@@ -11,10 +11,14 @@ describe('OAR runner presence capabilities', () => {
   test('reports OS platform, arch, hostname, hardware and current runner protocol version', () => {
     const raw = buildOarRunnerPresenceCapabilities(
       {
-        freeMb: 40_960,
-        floorMb: 2_048,
-        blocked: false,
-        reclaimed: 0,
+        disk: { freeMb: 40_960, floorMb: 2_048, blocked: false, reclaimed: 0 },
+        runtimes: {},
+        release: {
+          version: null,
+          autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
+        },
+        machineTools: undefined,
+        desktop: undefined,
       },
       {
         platform: 'linux',

@@ -20,12 +20,17 @@ export function FeedbackDialog({
   const { t } = useI18n();
   const submit = useSubmitFeedback();
   const [message, setMessage] = useState(errorSummary ?? '');
+  const pending = submit.isPending;
 
   if (!open) return null;
 
+  const close = () => {
+    if (!pending) onClose();
+  };
+
   const handleSubmit = () => {
     const trimmed = message.trim();
-    if (trimmed === '') return;
+    if (trimmed === '' || pending) return;
     submit.mutate(
       {
         message: trimmed,
@@ -47,20 +52,21 @@ export function FeedbackDialog({
     <DialogShell
       title={t('反馈问题')}
       subtitle={t('自动附带系统平台、当前页面与脱敏状态，不会上传密钥或代码。')}
-      onClose={onClose}
+      onClose={close}
+      busy={pending}
       footer={
         <>
-          <Button variant="secondary" className={DIALOG_BUTTON} onClick={onClose}>
+          <Button variant="secondary" className={DIALOG_BUTTON} onClick={close} disabled={pending}>
             {t('取消')}
           </Button>
           <Button
             variant="primary"
             className={DIALOG_BUTTON}
-            disabled={submit.isPending || message.trim() === ''}
+            disabled={pending || message.trim() === ''}
             onClick={handleSubmit}
             data-testid="feedback-submit"
           >
-            {t('提交反馈')}
+            {pending ? t('提交中…') : t('提交反馈')}
           </Button>
         </>
       }
@@ -73,6 +79,7 @@ export function FeedbackDialog({
         )}
         <Textarea
           value={message}
+          disabled={pending}
           onChange={(event) => setMessage(event.target.value)}
           placeholder={t('简单描述遇到了什么问题…')}
           rows={4}

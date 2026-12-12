@@ -4,7 +4,6 @@ import {
   buildBigramMatchQuery,
   clearCjkDualFts,
   deleteCjkDualFts,
-  ensureCjkDualFts,
   searchCjkDualFts,
   tokenizeCjkBigrams,
   upsertCjkDualFts,
@@ -50,7 +49,7 @@ function ftsTableState(sqlite: BetterSqlite3.Database): 'missing' | 'fts5' | 'wr
   return row.sql.toLowerCase().includes('using fts5') ? 'fts5' : 'wrong';
 }
 
-export function ensureMemoryFts(db: Db): void {
+function ensureMemoryFts(db: Db): void {
   const sqlite = sqliteOf(db);
   sqlite.exec(`CREATE TABLE IF NOT EXISTS memory_fts_meta (
     docKey text PRIMARY KEY NOT NULL,
@@ -84,10 +83,9 @@ export function ensureMemoryFts(db: Db): void {
       tokenize='unicode61'
     )`);
   }
-  ensureCjkDualFts(sqlite);
 }
 
-export function memoryFtsTerms(text: string): string {
+function memoryFtsTerms(text: string): string {
   return tokenizeCjkBigrams(text).join(' ');
 }
 
@@ -320,15 +318,16 @@ export function searchMemoryFts(
   const match = memoryFtsMatchQuery(input.query);
   if (match === '') return { hits: [], total: 0 };
   const sqlite = sqliteOf(db);
-  const params: unknown[] = [match, input.teamId];
+  const scopeParams: unknown[] = [];
   let scopeSql = '';
   if (input.projectId === null) {
     scopeSql = 'AND f.projectId IS NULL';
   } else if (typeof input.projectId === 'string') {
     scopeSql = 'AND (f.projectId IS NULL OR f.projectId = ?)';
-    params.push(input.projectId);
+    scopeParams.push(input.projectId);
   }
   if (input.includeJournal !== true) scopeSql += " AND f.relPath NOT LIKE 'journal/%'";
+  const params: unknown[] = [match, input.teamId, ...scopeParams];
   const rows = sqlite
     .prepare(
       `SELECT f.docKey, f.teamId, f.projectId, f.scope, f.relPath, f.title, f.content,
@@ -341,23 +340,31 @@ export function searchMemoryFts(
     )
     .all(...params) as Array<Omit<MemoryFtsHit, 'score'>>;
   const byDocKey = new Map(rows.map((row) => [row.docKey, row]));
-  const dualHits = searchCjkDualFts(sqlite, input.query);
-  for (const hit of dualHits) {
-    if (byDocKey.has(hit.docKey)) continue;
-    const extraParams: unknown[] = [hit.docKey, input.teamId];
-    if (typeof input.projectId === 'string') extraParams.push(input.projectId);
-    const extra = sqlite
+  const dualHits = searchCjkDualFts(sqlite, input.query, 'memory_fts', input.teamId);
+  const dualRankByKey = new Map(dualHits.map((hit) => [hit.docKey, hit.rank]));
+  const missingDualKeys = dualHits
+    .map((hit) => hit.docKey)
+    .filter((docKey) => !byDocKey.has(docKey));
+  for (let start = 0; start < missingDualKeys.length; start += 200) {
+    const chunk = missingDualKeys.slice(start, start + 200);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const extraRows = sqlite
       .prepare(
         `SELECT f.docKey, f.teamId, f.projectId, f.scope, f.relPath, f.title, f.content,
-                m.updatedAt, m.sha256, m.size, ? AS rank
+                m.updatedAt, m.sha256, m.size, 0 AS rank
          FROM memory_fts f
          JOIN memory_fts_meta m ON m.docKey = f.docKey
-         WHERE f.docKey = ?
-           AND f.teamId = ?
+         WHERE f.teamId = ?
+           AND f.docKey IN (${placeholders})
            ${scopeSql}`,
       )
-      .get(hit.rank, ...extraParams) as Omit<MemoryFtsHit, 'score'> | undefined;
-    if (extra !== undefined) byDocKey.set(extra.docKey, extra);
+      .all(input.teamId, ...chunk, ...scopeParams) as Array<Omit<MemoryFtsHit, 'score'>>;
+    for (const extra of extraRows) {
+      byDocKey.set(extra.docKey, {
+        ...extra,
+        rank: dualRankByKey.get(extra.docKey) ?? extra.rank,
+      });
+    }
   }
   const ranked = [...byDocKey.values()]
     .map((row) => {

@@ -1,11 +1,15 @@
 import {
   ATTACHMENT_MAX_BYTES,
   COMPUTER_ACK_HEADER,
+  type MachineAccountLoginEventBody,
+  type MachineAntigravityUsageProbeResult,
+  type MachineAntigravityVerifyBody,
   type MachineBrowserSecretsResponse,
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
   type MachineEnrollBody,
   type MachineEnrollResponse,
+  type MachineModelTurnBody,
   type MachineOarSessionStatusBody,
   type MachineOfflineBody,
   type MachineOfflineResponse,
@@ -13,6 +17,9 @@ import {
   type MachinePresenceResponse,
   type MachineRecord,
   type MachineStreamEvent,
+  type MachineToolResultBody,
+  type MachineWorkspaceFileRawError,
+  type MachineWorkspaceFileReply,
   type MachineWorkspaceReclaimResponse,
   machineBrowserSecretsResponseSchema,
   machineComputerFramesResponseSchema,
@@ -34,16 +41,23 @@ import {
 import { type DeviceKey, type DeviceProof, proveDeviceKey } from '@cairn/shared/runner-credential';
 
 export class MachineApiError extends Error {
+  readonly code?: string;
+
   constructor(
     readonly status: number,
     readonly body: string,
   ) {
     super(`machine api ${status}: ${body.slice(0, 200)}`);
     this.name = 'MachineApiError';
+    try {
+      const parsed = JSON.parse(body) as { code?: unknown };
+      if (typeof parsed.code === 'string' && parsed.code !== '') this.code = parsed.code;
+    } catch {}
   }
 }
 
 const STREAM_SILENCE_MS = 3 * TEAM_STREAM_PING_INTERVAL_MS;
+const MAX_SSE_BUFFER_CHARS = 4 * 1024 * 1024;
 
 class MachineStreamSilentError extends Error {
   constructor() {
@@ -92,6 +106,7 @@ export interface MachineApi {
     | { status: 'pending'; name?: string; code?: string }
     | { status: 'authorized'; machine?: MachineEnrollResponse; name?: string }
     | { status: 'expired' }
+    | { status: 'rejected' }
   >;
   me(): Promise<MachineRecord>;
   presence(body: MachinePresenceBody, signal?: AbortSignal): Promise<MachinePresenceResponse>;
@@ -126,6 +141,11 @@ export interface MachineApi {
     body: MachineOarSessionStatusBody,
     signal?: AbortSignal,
   ): Promise<StreamCreateSessionResponse>;
+  machineToolResult(
+    requestId: string,
+    body: MachineToolResultBody,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
   stream(
     signal: AbortSignal,
     onEvent: (ev: MachineStreamEvent) => void,
@@ -135,6 +155,7 @@ export interface MachineApi {
 
 export class MachineClient implements MachineApi {
   private readonly fetchImpl: typeof fetch;
+  private readonly unknownStreamEventWarnings = new Set<string>();
 
   constructor(private readonly opts: MachineClientOpts) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
@@ -212,6 +233,7 @@ export class MachineClient implements MachineApi {
     | { status: 'pending'; name?: string; code?: string }
     | { status: 'authorized'; machine?: MachineEnrollResponse; name?: string }
     | { status: 'expired' }
+    | { status: 'rejected' }
   > {
     return this.request('POST', '/api/machine/enroll/poll', {
       body: { enrollId, ...(pollSecret !== undefined ? { pollSecret } : {}) },
@@ -343,6 +365,145 @@ export class MachineClient implements MachineApi {
     return (await res.json()) as { id: string; key: string; token: string; sha256: string };
   }
 
+  async machineToolResult(
+    requestId: string,
+    body: MachineToolResultBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/tool/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async workspaceFileReply(
+    requestId: string,
+    body: MachineWorkspaceFileReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/workspace-file/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async workspaceFileRawError(
+    requestId: string,
+    body: MachineWorkspaceFileRawError,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/workspace-file-raw/${encodeURIComponent(requestId)}`,
+      {
+        body,
+        ...(signal ? { signal } : {}),
+      },
+    );
+  }
+
+  async workspaceFileRawStream(
+    requestId: string,
+    meta: {
+      connectionId: string;
+      totalSize: number;
+      start: number;
+      end: number;
+      partial: boolean;
+    },
+    body: ReadableStream<Uint8Array>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const token = this.opts.getToken?.();
+    const headers: Record<string, string> = {
+      'content-type': 'application/octet-stream',
+      'x-cairn-connection-id': meta.connectionId,
+      'x-cairn-total-size': String(meta.totalSize),
+      'x-cairn-range-start': String(meta.start),
+      'x-cairn-range-end': String(meta.end),
+      'x-cairn-partial': meta.partial ? '1' : '0',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    };
+    const init: RequestInit & { duplex: 'half' } = {
+      method: 'POST',
+      headers,
+      body,
+      duplex: 'half',
+      ...(signal ? { signal } : {}),
+    };
+    const res = await this.fetchImpl(
+      this.url(`/api/machine/workspace-file-raw/${encodeURIComponent(requestId)}`),
+      init,
+    );
+    if (!res.ok) throw new MachineApiError(res.status, await res.text());
+    return (await res.json()) as unknown;
+  }
+
+  async claimAntigravityUsageProbe(
+    requestId: string,
+    body: { connectionId: string },
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/antigravity/usage/${encodeURIComponent(requestId)}/claim`,
+      {
+        body,
+        ...(signal ? { signal } : {}),
+      },
+    );
+  }
+
+  async reportAntigravityUsageProbe(
+    requestId: string,
+    body: { connectionId: string; result: MachineAntigravityUsageProbeResult },
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/antigravity/usage/${encodeURIComponent(requestId)}/result`,
+      {
+        body,
+        ...(signal ? { signal } : {}),
+      },
+    );
+  }
+
+  async reportAntigravityVerify(
+    body: MachineAntigravityVerifyBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', '/api/machine/antigravity/verify', {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async reportAccountLoginEvent(
+    body: MachineAccountLoginEventBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', '/api/machine/accounts/login/event', {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async postModelTest(
+    requestId: string,
+    body: MachineModelTurnBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      'POST',
+      `/api/machine/provider/model-test/${encodeURIComponent(requestId)}`,
+      {
+        body,
+        ...(signal ? { signal } : {}),
+      },
+    );
+  }
+
   async appendOarSessionRecords(
     sessionId: string,
     body: StreamAppendRequest,
@@ -375,6 +536,27 @@ export class MachineClient implements MachineApi {
     );
   }
 
+  private reportUnknownStreamEvent(raw: unknown): void {
+    const record = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const sessionId = typeof record.sessionId === 'string' ? record.sessionId.trim() : undefined;
+    const runEpoch =
+      typeof record.runEpoch === 'number' &&
+      Number.isInteger(record.runEpoch) &&
+      record.runEpoch > 0
+        ? record.runEpoch
+        : undefined;
+    if (sessionId && runEpoch !== undefined) {
+      void this.reportOarSessionStatus(sessionId, { sessionId, runEpoch, status: 'failed' }).catch(
+        () => {},
+      );
+      return;
+    }
+    const key = typeof record.type === 'string' ? record.type : '<missing>';
+    if (this.unknownStreamEventWarnings.has(key)) return;
+    this.unknownStreamEventWarnings.add(key);
+    console.warn(`dropping unknown machine stream event type ${key}`);
+  }
+
   async stream(
     signal: AbortSignal,
     onEvent: (ev: MachineStreamEvent) => void,
@@ -403,21 +585,39 @@ export class MachineClient implements MachineApi {
       reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffered = '';
+      let pendingCr = false;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) return;
         heard();
-        buffered += decoder.decode(value, { stream: true });
+        let text = decoder.decode(value, { stream: true });
+        if (pendingCr) {
+          if (text.startsWith('\n')) text = text.slice(1);
+          pendingCr = false;
+        }
+        if (text.endsWith('\r')) {
+          pendingCr = true;
+        }
+        buffered += text.replace(/\r\n?/g, '\n');
+        if (buffered.length > MAX_SSE_BUFFER_CHARS) {
+          throw new MachineApiError(502, 'stream frame exceeded buffer limit');
+        }
         let index = buffered.indexOf('\n\n');
         while (index >= 0) {
           const frame = buffered.slice(0, index);
           buffered = buffered.slice(index + 2);
+          const dataLines: string[] = [];
           for (const line of frame.split('\n')) {
             if (!line.startsWith('data:')) continue;
-            const raw: unknown = JSON.parse(line.slice(5).trim());
+            const payload = line.slice(5);
+            dataLines.push(payload.startsWith(' ') ? payload.slice(1) : payload);
+          }
+          if (dataLines.length > 0) {
+            const raw: unknown = JSON.parse(dataLines.join('\n').trim());
             const parsed = machineStreamEventSchema.safeParse(raw);
             if (parsed.success) onEvent(parsed.data);
             else if (hasKnownStreamEventType(raw)) throw parsed.error;
+            else this.reportUnknownStreamEvent(raw);
           }
           index = buffered.indexOf('\n\n');
         }

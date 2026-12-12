@@ -58,7 +58,7 @@ The bundled Runner includes **pi**, which can run tasks with your Codex subscrip
 
 **On Windows**, download the x64 installer or ZIP from the same [latest release](https://github.com/xiechimon/cairn/releases/latest). It starts its own server and Runner and signs you in, and updates itself in place.
 
-**On Linux**, download the x64 portable archive from the same [latest release](https://github.com/xiechimon/cairn/releases/latest), or [build it from source](./apps/desktop/README.md#linux-x64-archive). There is no Linux automatic update. The archive needs a graphical Linux session and Git, and like the Mac app it starts its own server and Runner and signs you in locally.
+**On Linux**, download the x64 portable archive from the same [latest release](https://github.com/xiechimon/cairn/releases/latest), or [build it from source](./apps/tauri/). There is no Linux automatic update. The archive needs a graphical Linux session and Git, and like the Mac app it starts its own server and Runner and signs you in locally.
 
 **For a standalone server or an extra Runner**, use Node.js 22.19+ on the 22 or 24 LTS line, pnpm and Git:
 
@@ -72,7 +72,7 @@ pnpm start
 This serves Cairn at **<http://127.0.0.1:8787/app>** and creates the database under `~/.cairn`. Then, on each machine where agents should work (the script downloads the Runner from the latest GitHub release, which then updates itself):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 

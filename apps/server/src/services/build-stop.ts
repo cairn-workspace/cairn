@@ -1,8 +1,8 @@
-import type { StepKind } from '@cairn/shared';
+import type { OarSessionStatus, StepKind } from '@cairn/shared';
 import { NOTHING_TO_STOP, STOP_MESSAGE, type StopAttribution } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, todo } from '../db/schema.js';
+import { build, session, todo } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
@@ -12,11 +12,16 @@ import {
   releaseUnissuedMergeAdmission,
   settleAfterStopPhase,
 } from './build-stop-phase.js';
+import { closeOarWorkerCardsForSession } from './oar-control-plane-hooks.js';
+import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from './oar-stop-timeout.js';
+import { notifyCoordinatorOfStoppedWorker } from './oar-worker-todo-sync.js';
 import {
+  isEndedOarSessionStatus,
   liveWorkerSessionForBuild,
-  liveWorkerSessionForTodo,
+  type OarSessionControlDeps,
   sendOarWorkerControl,
-  settleOarSessionAfterControl,
+  workerSessionForBuild,
+  workerSessionForTodo,
 } from './queued-send.js';
 import { automaticRetryOwed } from './retry-policy.js';
 import { setTodoPhase } from './todos.js';
@@ -33,6 +38,76 @@ function recordStop(db: Db, buildId: string, by: StopAttribution): void {
     .run();
 }
 
+type WorkerSessionStopRow = Pick<
+  typeof session.$inferSelect,
+  'id' | 'machineId' | 'status' | 'runEpoch'
+>;
+
+export function stopOarWorker(
+  deps: Pick<BuildDeps, 'db' | 'convHub'> & OarSessionControlDeps,
+  sessionRow: WorkerSessionStopRow,
+  reason: string,
+  options: { timeoutMs?: number } = {},
+): { delivered: boolean; status: OarSessionStatus } {
+  if (isEndedOarSessionStatus(sessionRow.status) || sessionRow.status === 'stopping') {
+    return { delivered: false, status: sessionRow.status as OarSessionStatus };
+  }
+  const now = nowMs();
+  if (sessionRow.status === 'warm_idle') {
+    const delivered = sendOarWorkerControl(deps, sessionRow, 'dispose', {
+      reason,
+      offlineTolerant: true,
+    });
+    deps.db
+      .update(session)
+      .set({ status: 'disposed', closedAt: now, updatedAt: now })
+      .where(eq(session.id, sessionRow.id))
+      .run();
+    closeOarWorkerCardsForSession(deps, sessionRow.id);
+    return { delivered, status: 'disposed' };
+  }
+
+  const delivered = sendOarWorkerControl(deps, sessionRow, 'abort', {
+    reason,
+    offlineTolerant: true,
+  });
+  const status: OarSessionStatus = delivered ? 'stopping' : 'needs_attention';
+  deps.db
+    .update(session)
+    .set({ status, closedAt: null, updatedAt: now })
+    .where(eq(session.id, sessionRow.id))
+    .run();
+  closeOarWorkerCardsForSession(deps, sessionRow.id);
+  if (delivered) {
+    const timeoutMs = options.timeoutMs ?? STOP_ACK_TIMEOUT_MS;
+    const timer = setTimeout(() => {
+      try {
+        expireStoppingSession(deps.db, sessionRow.id, { runEpoch: sessionRow.runEpoch });
+      } catch {
+        // Ignore callback failures if the server/database has already closed.
+      }
+    }, timeoutMs);
+    timer.unref();
+  }
+  return { delivered, status };
+}
+
+function stoppableWorkerSessionForBuild(
+  db: Db,
+  buildRow: { id: string; todoId?: string },
+): ReturnType<typeof workerSessionForBuild> {
+  const row = workerSessionForBuild(db, buildRow);
+  return row !== undefined && !isEndedOarSessionStatus(row.status) ? row : undefined;
+}
+
+function stoppableWorkerSessionForTodo(
+  db: Db,
+  row: { latestBuildId: string | null },
+): ReturnType<typeof workerSessionForTodo> {
+  const linked = workerSessionForTodo(db, row);
+  return linked !== undefined && !isEndedOarSessionStatus(linked.status) ? linked : undefined;
+}
+
 function stopLiveOarSession(
   deps: BuildDeps,
   todoRow: TodoRow,
@@ -41,15 +116,10 @@ function stopLiveOarSession(
 ): boolean {
   const sessionRow =
     options.buildRow !== undefined
-      ? liveWorkerSessionForBuild(deps.db, options.buildRow)
-      : liveWorkerSessionForTodo(deps.db, todoRow);
+      ? stoppableWorkerSessionForBuild(deps.db, options.buildRow)
+      : stoppableWorkerSessionForTodo(deps.db, todoRow);
   if (sessionRow === undefined) return false;
-  const control = sessionRow.status === 'warm_idle' ? 'dispose' : 'abort';
-  sendOarWorkerControl(deps, sessionRow, control, {
-    reason: by.reason,
-    offlineTolerant: true,
-  });
-  settleOarSessionAfterControl(deps.db, sessionRow.id, control);
+  stopOarWorker(deps, sessionRow, by.reason);
   if (options.buildRow !== undefined) {
     recordStop(deps.db, options.buildRow.id, by);
     if (options.buildRow.errorMessage === null) {
@@ -70,6 +140,14 @@ function stopLiveOarSession(
     todoRow.phase !== 'todo'
   ) {
     setTodoPhase(deps, todoRow.id, 'stopped', {}, { cause: 'stop' });
+  }
+  if (by.actor === 'person') {
+    notifyCoordinatorOfStoppedWorker(deps, {
+      todoId: todoRow.id,
+      sessionId: sessionRow.id,
+      parentChiefThreadId: sessionRow.parentChiefThreadId,
+      reason: by.reason,
+    });
   }
   return true;
 }
@@ -107,12 +185,11 @@ function cancelScheduledRetry(deps: BuildDeps, buildRow: BuildRow, by: StopAttri
 }
 
 export function requestBackgroundTaskStop(deps: BuildDeps, buildId: string, taskId: string): void {
-  void taskId;
   const sessionRow = liveWorkerSessionForBuild(deps.db, { id: buildId });
   if (sessionRow === undefined) {
     throw new HttpError(409, 'no live OAR execution on this build', NOTHING_TO_STOP);
   }
-  sendOarWorkerControl(deps, sessionRow, 'stopTask');
+  sendOarWorkerControl(deps, sessionRow, 'stopTask', { taskId });
 }
 
 export function applyStoppedStep(_deps: BuildDeps, stepId: string): void {

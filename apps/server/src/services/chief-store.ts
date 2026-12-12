@@ -48,7 +48,7 @@ export function parseChiefTrigger(prompt: string | null): 'user' | ChiefWakeKind
     : 'wake';
 }
 
-export function isOwnerTurn(turn: {
+export function isPersonTurn(turn: {
   prompt: string | null;
   ownerMessageIds: readonly string[] | null;
 }): boolean {

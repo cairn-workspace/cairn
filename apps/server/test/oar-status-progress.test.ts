@@ -8,14 +8,12 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { roundStart } from '../src/services/build-rows.js';
 import { ensureChief } from '../src/services/chief-store.js';
-import type { ChiefToolCtx, ChiefToolDeps } from '../src/services/chief-tools.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
 import { taskModel } from '../src/services/conversation-model.js';
 import { newestMessagePage } from '../src/services/message-page.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -23,32 +21,6 @@ afterEach(() => {
 });
 
 const THREAD_ID = 'chief-thread-oar-status-progress';
-
-function toolDeps(s: TestServer): ChiefToolDeps {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-    convHub: s.convHub,
-    oarWorkers: () => oarWorkerDispatchOf(s.ctx),
-  };
-}
-
-function toolCtx(s: TestServer): ChiefToolCtx {
-  return {
-    teamId: s.team.id,
-    userId: s.user.id,
-    chiefId: 'chief-oar-status-progress',
-    threadId: THREAD_ID,
-    chiefAgentId: null,
-    conversationId: THREAD_ID,
-  };
-}
 
 function seedCoordinatorThread(s: TestServer): string {
   const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
@@ -95,12 +67,14 @@ async function appendRecords(
 }
 
 async function dispatchTask(s: TestServer, machineId: string, title = 'Inspect the queue') {
-  const text = await executeChiefTool(toolDeps(s), toolCtx(s), 'dispatch_task', {
+  return (await testCoordinatorMcpTool(s, 'dispatch_task', {
+    threadId: THREAD_ID,
+    sessionId: 'coord-session-oar-status-progress',
+  }).invoke({
     title,
     prompt: `Do ${title} and report the result.`,
     machineId,
-  });
-  return JSON.parse(text) as { id: string; workerSessionId: string };
+  })) as { id: string; workerSessionId: string };
 }
 
 function boot() {

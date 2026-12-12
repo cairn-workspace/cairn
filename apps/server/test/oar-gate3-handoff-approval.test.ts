@@ -7,7 +7,10 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   chiefMessage,
   machine as machineTable,
+  project as projectTable,
   session as sessionTable,
+  todo as todoTable,
+  workPolicy,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
@@ -18,7 +21,9 @@ import {
   type HandoffFacts,
 } from '../src/services/oar-session-handoff.js';
 import { readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
+import * as quotaWaitService from '../src/services/quota-wait.js';
 import { quotaWaitForSession } from '../src/services/quota-wait.js';
+import { createSecret } from '../src/services/secrets.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-gate3';
@@ -134,11 +139,18 @@ async function markStatus(
   status: string,
   runtimeSessionId?: string,
 ) {
+  const runEpoch =
+    s.db
+      .select({ runEpoch: sessionTable.runEpoch })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runEpoch ?? 1;
   const response = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
     method: 'POST',
     headers: machineHeaders(token),
     body: JSON.stringify({
       sessionId,
+      runEpoch,
       status,
       ...(runtimeSessionId !== undefined ? { runtimeSessionId } : {}),
     }),
@@ -198,25 +210,26 @@ describe('Gate 3: ask_user pause/resume', () => {
     const dispatched = await dispatchWorker(s, machineId, '/tmp/gate3-question');
     const sessionId = dispatched.workerSessionId;
 
-    await appendRecords(s, token, sessionId, 1, [
-      {
-        oarSeq: 0,
-        at: 1,
-        kind: 'question',
-        payload: {
-          requestId: 'gate3-question-1',
-          kind: 'ask_user',
-          questions: [
-            {
-              header: 'Scope',
-              question: `Export which range with key ${SECRET}?`,
-              options: [{ label: 'this week' }, { label: 'this month' }],
-            },
-          ],
-        },
-      },
-    ]);
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'gate3-question-1',
+        questions: [
+          {
+            header: 'Scope',
+            question: `Export which range with key ${SECRET}?`,
+            options: [{ label: 'this week' }, { label: 'this month' }],
+          },
+        ],
+      }),
+    });
 
+    for (let i = 0; i < 60 && sessionRow(s, sessionId)?.status !== 'waiting_question'; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
     expect(sessionRow(s, sessionId)?.status).toBe('waiting_question');
     const cardRow = s.db
       .select()
@@ -234,11 +247,16 @@ describe('Gate 3: ask_user pause/resume', () => {
       { header: 'Scope', choices: ['this month'] },
     ]);
     expect(answer.status).toBe(200);
+
+    const questionResponse = await pending;
+    expect(questionResponse.status).toBe(200);
+    expect(await questionResponse.json()).toMatchObject({
+      requestId: 'gate3-question-1',
+      answer: expect.stringContaining('this month'),
+    });
     expect(sessionRow(s, sessionId)?.status).toBe('active');
-    const inputs = eventsOfKind(events, 'oar.worker.input');
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]?.sessionId).toBe(sessionId);
-    expect(String(inputs[0]?.text)).toContain('this month');
+    // Answer is resolved through the blocking host-tool call, not via oar.worker.input.
+    expect(eventsOfKind(events, 'oar.worker.input')).toHaveLength(0);
 
     await markStatus(s, token, sessionId, 'completed');
     const row = sessionRow(s, sessionId);
@@ -257,19 +275,21 @@ describe('Gate 3: sensitive approval', () => {
     const dispatched = await dispatchWorker(s, machineId, '/tmp/gate3-approve');
     const sessionId = dispatched.workerSessionId;
 
-    await appendRecords(s, token, sessionId, 1, [
-      {
-        oarSeq: 0,
-        at: 1,
-        kind: 'approval',
-        payload: {
-          requestId: 'gate3-approval-1',
-          type: 'exec_command',
-          text: `Deploy with token ${SECRET}?`,
-        },
-      },
-    ]);
+    const pending = s.app.request('/api/machine/oar/approvals', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'gate3-approval-1',
+        type: 'exec_command',
+        text: `Deploy with token ${SECRET}?`,
+      }),
+    });
 
+    for (let i = 0; i < 60 && sessionRow(s, sessionId)?.status !== 'waiting_approval'; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
     expect(sessionRow(s, sessionId)?.status).toBe('waiting_approval');
     const cardId = oarApprovalCardId(sessionId, 'gate3-approval-1');
     const cardRow = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get();
@@ -285,17 +305,23 @@ describe('Gate 3: sensitive approval', () => {
       { header: 'Sensitive approval', choices: ['Approve'] },
     ]);
     expect(answer.status).toBe(200);
+
+    const approvalResponse = await pending;
+    expect(approvalResponse.status).toBe(200);
+    expect(await approvalResponse.json()).toMatchObject({
+      requestId: 'gate3-approval-1',
+      approved: true,
+    });
     expect(sessionRow(s, sessionId)?.status).toBe('active');
-    const inputs = eventsOfKind(events, 'oar.worker.input');
-    expect(inputs).toHaveLength(1);
-    expect(String(inputs[0]?.text)).toContain('approved');
+    // Decision is resolved through the blocking host-tool call, not via oar.worker.input.
+    expect(eventsOfKind(events, 'oar.worker.input')).toHaveLength(0);
 
     await markStatus(s, token, sessionId, 'completed');
     expect(sessionRow(s, sessionId)).toMatchObject({ status: 'completed' });
     expect(sessionRow(s, sessionId)?.closedAt).toEqual(expect.any(Number));
   });
 
-  test('declining an approval aborts the run cleanly through failed', async () => {
+  test('declining an approval resolves the blocking call with approved:false', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'gate3-decline-runner' });
@@ -304,14 +330,20 @@ describe('Gate 3: sensitive approval', () => {
     const dispatched = await dispatchWorker(s, machineId, '/tmp/gate3-decline');
     const sessionId = dispatched.workerSessionId;
 
-    await appendRecords(s, token, sessionId, 1, [
-      {
-        oarSeq: 0,
-        at: 1,
-        kind: 'approval',
-        payload: { requestId: 'gate3-approval-2', text: 'Wipe the staging database?' },
-      },
-    ]);
+    const pending = s.app.request('/api/machine/oar/approvals', {
+      method: 'POST',
+      headers: machineHeaders(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'gate3-approval-2',
+        text: 'Wipe the staging database?',
+      }),
+    });
+
+    for (let i = 0; i < 60 && sessionRow(s, sessionId)?.status !== 'waiting_approval'; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
     expect(sessionRow(s, sessionId)?.status).toBe('waiting_approval');
 
     const cardId = oarApprovalCardId(sessionId, 'gate3-approval-2');
@@ -320,10 +352,15 @@ describe('Gate 3: sensitive approval', () => {
       { header: 'Sensitive approval', choices: ['Decline'] },
     ]);
     expect(answer.status).toBe(200);
+
+    const approvalResponse = await pending;
+    expect(approvalResponse.status).toBe(200);
+    expect(await approvalResponse.json()).toMatchObject({
+      requestId: 'gate3-approval-2',
+      approved: false,
+    });
     expect(sessionRow(s, sessionId)?.status).toBe('active');
-    const inputs = eventsOfKind(events, 'oar.worker.input');
-    expect(inputs).toHaveLength(1);
-    expect(String(inputs[0]?.text)).toContain('declined');
+    expect(eventsOfKind(events, 'oar.worker.input')).toHaveLength(0);
 
     await markStatus(s, token, sessionId, 'failed');
     const row = sessionRow(s, sessionId);
@@ -409,7 +446,7 @@ describe('Gate 3: workspace handoff', () => {
     };
     expect(mockInput.goal).toContain('Ship the export fix');
     expect(mockInput.tail).toContain('assistant: Export written to out/report.csv');
-    expect(mockInput.diffStat).toContain('notes.md');
+    expect(mockInput.diffStat).toBe('(diff unavailable: the worktree lives on the runner)');
     expect(mockInput.rateLimitLine).toContain('usage limit reached');
     // Briefs never carry the raw secret.
     expect(body.brief).not.toContain(SECRET);
@@ -419,8 +456,8 @@ describe('Gate 3: workspace handoff', () => {
     expect(dispatches[0]).toMatchObject({
       sessionId,
       runEpoch: 2,
-      cwd: workspace,
     });
+    expect('cwd' in (dispatches[0] ?? {})).toBe(false);
     expect(dispatches[0]?.clientMessageId).toBe(`oar-handoff-${sessionId}-2`);
     // The workspace directory stayed untouched on disk.
     expect(workspaceEntries(workspace)).toEqual(entriesBefore);
@@ -469,7 +506,7 @@ describe('Gate 3: workspace handoff', () => {
     expect(body.summaryKind).toBe('deterministic');
     expect(body.brief).toContain('Task goal: Ship the export fix');
     expect(body.brief).toContain('assistant: Export written to out/report.csv');
-    expect(body.brief).toContain('notes.md');
+    expect(body.brief).toContain('(diff unavailable: the worktree lives on the runner)');
     expect(body.brief).toContain('usage limit reached');
     // The store redacts at append and the brief redacts again: no raw secret.
     expect(body.brief).not.toContain(SECRET);
@@ -477,8 +514,57 @@ describe('Gate 3: workspace handoff', () => {
 
     const dispatches = handoffDispatches(events, sessionId);
     expect(dispatches).toHaveLength(1);
-    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2, cwd: workspace });
+    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2 });
+    expect('cwd' in (dispatches[0] ?? {})).toBe(false);
     expect(String(dispatches[0]?.prompt)).toBe(body.brief);
+  });
+
+  test('handoff carries env grants onto the resumed worker event', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'gate3-env-handoff-runner' });
+    const token = machineToken(s, machineId);
+    const events = machineEvents(s, machineId);
+    const workspace = makeGitWorkspace();
+    const envGrant = createSecret(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        name: 'GH_TOKEN',
+        value: 'ghp-handoff-resume',
+        kind: 'env',
+      },
+    );
+    s.db
+      .insert(workPolicy)
+      .values({
+        id: 'wp-session-handoff-env-test',
+        teamId: s.team.id,
+        use: 'session',
+        tools: [],
+        mcpServers: [],
+        skillsAllowlist: null,
+        defaultSkill: null,
+        secrets: [envGrant.id],
+        seededFromAgentId: null,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
+    const dispatched = await dispatchWorker(s, machineId, workspace);
+    const sessionId = dispatched.workerSessionId;
+    await parkRateLimited(s, token, sessionId);
+
+    const response = await s.app.request(`/api/oar/sessions/${sessionId}/handoff`, {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({}),
+    });
+
+    expect(response.status).toBe(200);
+    const dispatches = handoffDispatches(events, sessionId);
+    expect(dispatches).toHaveLength(1);
+    expect(dispatches[0]?.env).toEqual({ GH_TOKEN: 'ghp-handoff-resume' });
   });
 
   test('handoff can retarget the resumed run to another configured runner', async () => {
@@ -508,7 +594,8 @@ describe('Gate 3: workspace handoff', () => {
     expect(handoffDispatches(eventsA, sessionId)).toHaveLength(0);
     const dispatches = handoffDispatches(eventsB, sessionId);
     expect(dispatches).toHaveLength(1);
-    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2, cwd: workspace });
+    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2 });
+    expect('cwd' in (dispatches[0] ?? {})).toBe(false);
 
     // The resumed epoch streams back from the new runner.
     await markStatus(s, tokenB, sessionId, 'completed');
@@ -576,7 +663,6 @@ describe('Gate 3: deterministic fallback section balance', () => {
   test('a giant diff or tool result cannot starve the goal, steps, or error evidence', () => {
     const facts: HandoffFacts = {
       goal: 'Ship the export fix before Friday',
-      cwd: '/tmp/workspace',
       stepLines: [
         `assistant: wrote out/report.csv ${'padding '.repeat(4_000)}`,
         'tool shell: export finished, 0 rows failed',
@@ -592,5 +678,163 @@ describe('Gate 3: deterministic fallback section balance', () => {
     expect(brief).toContain('notes.md');
     expect(brief).toContain('rate limited: usage limit reached');
     expect(brief).toContain('Continue the task from here');
+  });
+});
+
+describe('s46: todoRelations.quotaWait, handoff env+prompt, and removal of releaseQuotaWaitsForModelSwitch', () => {
+  test('GET /api/todos/:id returns quotaWait for a linked rate_limited worker and clears it on handoff', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 's46-quota-runner' });
+    const token = machineToken(s, machineId);
+    machineEvents(s, machineId);
+    const dispatched = await dispatchWorker(s, machineId, '/tmp/s46-quota');
+    const sessionId = dispatched.workerSessionId;
+
+    const projectId = 'proj-s46-quota';
+    const todoId = 'todo-s46-quota';
+    const now = Date.now();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'S46 Quota Project',
+        repoKind: 'local',
+        localPath: '/tmp/s46-quota',
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        projectId,
+        title: 'Rate-limited task',
+        spec: 'Do the work',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 1,
+        orderIndex: 1,
+        latestBuildId: sessionId,
+      })
+      .run();
+
+    await parkRateLimited(s, token, sessionId);
+
+    const res = await s.app.request(`/api/todos/${todoId}`, {
+      headers: ownerHeaders(),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      quotaWait: { kind: string; providerId: string; probeAt: number } | null;
+      waitingOn?: { kind: string; retryAt?: number | null };
+    };
+    expect(body.quotaWait).toMatchObject({
+      kind: 'quota',
+      providerId: 'antigravity',
+      probeAt: expect.any(Number),
+    });
+
+    const handoffRes = await s.app.request(`/api/oar/sessions/${sessionId}/handoff`, {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(handoffRes.status).toBe(200);
+
+    const afterRes = await s.app.request(`/api/todos/${todoId}`, {
+      headers: ownerHeaders(),
+    });
+    expect(afterRes.status).toBe(200);
+    const afterBody = (await afterRes.json()) as { quotaWait: unknown };
+    expect(afterBody.quotaWait).toBeNull();
+  });
+
+  test('handoff oar.worker event carries the project env grant and appendSystemPrompt', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 's46-handoff-env-runner' });
+    const token = machineToken(s, machineId);
+    const events = machineEvents(s, machineId);
+    const workspace = makeGitWorkspace();
+
+    const projectId = 'proj-s46-handoff';
+    const now = Date.now();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'S46 Handoff Project',
+        instructions: 'Always run strict typecheck before committing.',
+        repoKind: 'local',
+        localPath: workspace,
+      })
+      .run();
+
+    const secret = createSecret(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        name: 'S46_HANDOFF_TOKEN',
+        value: 's46-secret-value-xyz',
+        kind: 'env',
+      },
+    );
+    s.db
+      .insert(workPolicy)
+      .values({
+        id: 'wp-s46-handoff-env',
+        teamId: s.team.id,
+        use: 'session',
+        tools: [],
+        mcpServers: [],
+        skillsAllowlist: null,
+        defaultSkill: null,
+        secrets: [secret.id],
+        seededFromAgentId: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const dispatchRes = await s.app.request('/api/oar/worker-sessions', {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({
+        machineId,
+        projectId,
+        prompt: 'Ship the export fix',
+        cwd: workspace,
+        clientMessageId: 'dispatch-s46-handoff',
+      }),
+    });
+    expect(dispatchRes.status).toBe(200);
+    const { workerSessionId: sessionId } = (await dispatchRes.json()) as {
+      workerSessionId: string;
+    };
+
+    await parkRateLimited(s, token, sessionId);
+
+    const handoffRes = await s.app.request(`/api/oar/sessions/${sessionId}/handoff`, {
+      method: 'POST',
+      headers: ownerHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(handoffRes.status).toBe(200);
+
+    const dispatches = handoffDispatches(events, sessionId);
+    expect(dispatches).toHaveLength(1);
+    const handoffEvent = dispatches[0] as Record<string, unknown>;
+    expect(handoffEvent.env).toMatchObject({ S46_HANDOFF_TOKEN: 's46-secret-value-xyz' });
+    expect(typeof handoffEvent.appendSystemPrompt).toBe('string');
+    expect(String(handoffEvent.appendSystemPrompt)).toContain(
+      'Always run strict typecheck before committing.',
+    );
+  });
+
+  test('releaseQuotaWaitsForModelSwitch is removed from quota-wait service', () => {
+    expect('releaseQuotaWaitsForModelSwitch' in quotaWaitService).toBe(false);
   });
 });

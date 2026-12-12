@@ -236,6 +236,7 @@ export function attachOarWorkerFile(
   deps: Pick<MachineDeps, 'db' | 'attachmentsDir' | 'convHub'>,
   input: {
     sessionId: string;
+    requestId: string;
     todoId?: string | null;
     threadId?: string | null;
     fileName: string;
@@ -268,21 +269,44 @@ export function attachOarWorkerFile(
     { db: deps.db, teamId },
     { fileName, mimeType, size: bytes.length, scope: 'message' },
   );
-  const id = newRecordId();
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const requestHash = createHash('sha256')
+    .update(`${sessionId}\0${input.requestId}`)
+    .digest('hex')
+    .slice(0, 32);
+  const id = `oar-${requestHash}`;
   const key = `${teamId}/${id}.${extOf(fileName)}`;
   const caption = (input.caption && input.caption.trim() !== '' ? input.caption : fileName).replace(
     /[[\]\r\n]/g,
     ' ',
   );
   const token = formatAttachmentToken(caption, key);
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const responseFor = (row: typeof attachment.$inferSelect) => ({
+    id: row.id,
+    key: row.storageKey,
+    token: formatAttachmentToken(caption, row.storageKey),
+    sha256: row.sha256 ?? sha256,
+  });
+  const matchesRequest = (row: typeof attachment.$inferSelect) =>
+    row.teamId === teamId &&
+    row.createdBy === `oar-session:${sessionId}` &&
+    row.fileName === fileName &&
+    row.sha256 === sha256 &&
+    row.storageKey === key;
+  const existing = deps.db.select().from(attachment).where(eq(attachment.id, id)).get();
+  if (existing !== undefined) {
+    if (!matchesRequest(existing)) {
+      throw new HttpError(409, 'attachment requestId conflicts with a different upload');
+    }
+    return responseFor(existing);
+  }
   const outputId = `attachment-output-${sessionId}`;
   const prior = deps.db.select().from(message).where(eq(message.id, outputId)).get();
   const now = nowMs();
   writeAttachmentFile(deps.attachmentsDir, key, bytes);
   try {
-    deps.db.transaction(() => {
-      deps.db
+    const repeated = deps.db.transaction(() => {
+      const inserted = deps.db
         .insert(attachment)
         .values({
           id,
@@ -299,7 +323,15 @@ export function attachOarWorkerFile(
           status: 'ready',
           createdAt: now,
         })
+        .onConflictDoNothing()
         .run();
+      if (inserted.changes === 0) {
+        const raced = deps.db.select().from(attachment).where(eq(attachment.id, id)).get();
+        if (raced === undefined || !matchesRequest(raced)) {
+          throw new HttpError(409, 'attachment requestId conflicts with a different upload');
+        }
+        return responseFor(raced);
+      }
       if (isArtifactName(fileName)) {
         recordDesignVersion(deps.db, {
           teamId,
@@ -319,9 +351,14 @@ export function attachOarWorkerFile(
         content: typeof prior?.content === 'string' ? `${prior.content}\n${token}` : token,
         createdAt: prior?.createdAt ?? now,
       });
+      return null;
     });
+    if (repeated !== null) return repeated;
   } catch (error) {
-    rmSync(join(deps.attachmentsDir, key), { force: true });
+    const raced = deps.db.select().from(attachment).where(eq(attachment.id, id)).get();
+    if (raced === undefined || !matchesRequest(raced)) {
+      rmSync(join(deps.attachmentsDir, key), { force: true });
+    }
     throw error;
   }
   return { id, key, token, sha256 };

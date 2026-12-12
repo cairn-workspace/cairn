@@ -7,7 +7,7 @@ import type { MemoryScope } from './memory-file-layout.js';
 import { appendMemoryJournal, readMemoryDocument } from './memory-files.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 
-export const WORKER_CLOSE_JOURNAL_REPORT_BYTES = 2 * 1024;
+const WORKER_CLOSE_JOURNAL_REPORT_BYTES = 2 * 1024;
 
 export interface WorkerCloseJournalDeps {
   db: Db;

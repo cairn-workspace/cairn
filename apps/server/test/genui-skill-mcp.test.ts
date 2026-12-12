@@ -85,6 +85,7 @@ describe('genui bundled skill and unified cairn MCP resources', () => {
     server = s;
     const socketDirectory = mkdtempSync(join('/tmp', 'genui-mcp-'));
     const mount = await mountCoordinatorMcpServers({
+      secretBox: s.secretBox,
       db: s.db,
       store: new OarStreamStore({ db: s.db, streamsDir: s.dataDir }),
       machineHub: s.machineHub,
@@ -133,6 +134,7 @@ describe('genui bundled skill and unified cairn MCP resources', () => {
         'skill://genui/references/expressions.md',
         'skill://genui/references/layout-text.md',
         'skill://genui/references/svg.md',
+        'skill://skill-creator/SKILL.md',
       ]);
 
       peer.send({
@@ -184,6 +186,12 @@ describe('genui bundled skill and unified cairn MCP resources', () => {
           'references/layout-text.md',
           'references/svg.md',
         ],
+      },
+      {
+        name: 'skill-creator',
+        description: expect.any(String),
+        entryPath: 'SKILL.md',
+        referencePaths: [],
       },
     ]);
   });

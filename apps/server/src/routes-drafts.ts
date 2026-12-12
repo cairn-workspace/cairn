@@ -10,21 +10,27 @@ import {
   writeComposerDraft,
 } from './services/composer-drafts.js';
 import { readComposerHistory } from './services/composer-history.js';
+import { oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
 
 const putDraftBodySchema = z.object({ content: z.string().max(COMPOSER_DRAFT_MAX_CHARS) });
 
 export function createDraftRoutes(ctx: AppContext) {
   function ownerOf(teamId: string, scope: string) {
-    requireTeam(ctx, teamId);
+    const resolvedTeamId = requireTeam(ctx, teamId);
     if (!COMPOSER_DRAFT_SCOPE_RE.test(scope)) throw new HttpError(400, 'invalid draft scope');
-    return { teamId, userId: ctx.user.id, scope };
+    return { teamId: resolvedTeamId, userId: ctx.user.id, scope };
   }
 
   return new Hono()
     .get('/api/teams/:id/composer-history', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
-      return c.json(readComposerHistory(ctx.db, { teamId, userId: ctx.user.id }));
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(
+        readComposerHistory(
+          ctx.db,
+          { teamId, userId: ctx.user.id },
+          { store: oarStreamStoreOf(ctx) },
+        ),
+      );
     })
     .get('/api/teams/:id/drafts/:scope', (c) =>
       c.json(readComposerDraft(ctx.db, ownerOf(c.req.param('id'), c.req.param('scope')))),

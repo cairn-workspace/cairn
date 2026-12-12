@@ -86,6 +86,7 @@ export function SecretDialog({
     <DialogShell
       title={title}
       open={open}
+      busy={pending}
       onClose={() => {
         if (!pending) onClose();
       }}

@@ -19,15 +19,21 @@ import {
   uiText,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { actionJournal, actionProposal, project, todo } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { safeParseJson } from '../lib/safe-json.js';
 import { proposeAction, settlePendingProposal } from './action-proposals.js';
-import { stopProjectChiefTurns } from './chief-turns.js';
+import { type MachineWakePort, stopProjectChiefTurns } from './chief-turns.js';
 import type { ConversationStreamHub } from './events.js';
-import { isOwnerDecider } from './instance-owner.js';
-import type { MachineWakeHub } from './machine-wake-hub.js';
+import {
+  type MeteredDispatchPlan,
+  meteredDispatchPlanSchema,
+  OAR_METERED_DISPATCH_ACTION,
+} from './oar-worker-dispatch.js';
+import { isPersonDecider } from './person-decider.js';
 import { isPersonalSpace } from './project-scope.js';
 import { deleteProject } from './projects.js';
 import { localeOfTeam } from './user-locale.js';
@@ -36,7 +42,7 @@ export interface ExecuteActionDeps {
   db: Db;
   reposDir: string;
   hub?: { publish(teamId: string, frame: () => object): void };
-  machineHub?: MachineWakeHub;
+  machineHub?: MachineWakePort;
   convHub?: ConversationStreamHub;
   locale?: Locale;
 }
@@ -83,6 +89,42 @@ function cardText(raw: string, max: number): string {
 interface BoundProposal {
   input: unknown;
   card?: AskUserQuestion[];
+}
+
+/**
+ * Confirm-once spend gate for a worker that can only continue on a metered API
+ * key. The plan names the provider, never the key; approval re-dispatches the
+ * parked session and the key is opened from the provider row then.
+ */
+export const oarMeteredDispatchAction: ActionEntry<
+  MeteredDispatchPlan,
+  { sessionId: string; runEpoch: number }
+> = {
+  id: OAR_METERED_DISPATCH_ACTION,
+  inputSchema: meteredDispatchPlanSchema,
+  outputSchema: z
+    .object({ sessionId: z.string().min(1), runEpoch: z.number().int().positive() })
+    .strict(),
+  scope: 'team',
+  class: 'confirm-once',
+  standingGrant: false,
+  inverse: null,
+  surfaces: ['web', 'coordinator'],
+  targetOf: (input) => input.sessionId,
+};
+
+export function meteredDispatchCard(
+  locale: Locale,
+  provider: string,
+  modelId: string,
+): AskUserQuestion[] {
+  return [
+    {
+      header: uiText(locale, 'card.header.approval'),
+      question: uiText(locale, 'card.meteredKey.question', { provider, model: modelId }),
+      options: approvalOptions(locale, ['approve', 'refuse']),
+    },
+  ];
 }
 
 function bindTodoDelete(
@@ -345,7 +387,9 @@ function requireOwnedProject(db: Pick<Db, 'select'>, projectId: string, teamId: 
 type ProposalRow = typeof actionProposal.$inferSelect;
 
 function storedInputOf(row: ProposalRow): unknown {
-  const stored = JSON.parse(row.inputJson) as unknown;
+  const parsed = safeParseJson(row.inputJson);
+  if (!parsed.ok) return null;
+  const stored = parsed.value;
   if (stored !== null && typeof stored === 'object' && !Array.isArray(stored)) {
     const { cardDigest: _, untrustedTurn: __, ...rest } = stored as Record<string, unknown>;
     return rest;
@@ -397,7 +441,7 @@ function coveringGrant(
       ),
     )
     .all()
-    .filter((row) => row.decidedBy !== null && isOwnerDecider(db, row.decidedBy, teamId));
+    .filter((row) => row.decidedBy !== null && isPersonDecider(db, row.decidedBy, teamId));
   const standing = rows.find((row) => row.decision === 'always');
   if (standing !== undefined) return standing;
   const hash = inputHash(input);
@@ -442,7 +486,7 @@ export function executeAction(
   if (request.actor === 'coordinator' && asks) {
     const covered =
       isExternalActionClass(entry.class) &&
-      (request.untrustedTurn !== true ||
+      ((entry.class === 'send' && request.untrustedTurn !== true) ||
         coveringGrant(deps.db, request.teamId, entry, targetId, input) !== undefined);
     if (!covered) {
       if (!request.threadId)
@@ -530,7 +574,7 @@ export function undoJournalEntry(
   deps: {
     db: Db;
     hub?: { publish(teamId: string, frame: () => object): void };
-    machineHub?: MachineWakeHub;
+    machineHub?: MachineWakePort;
     convHub?: ConversationStreamHub;
   },
   input: UndoJournalInput,

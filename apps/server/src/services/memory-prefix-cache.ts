@@ -3,10 +3,11 @@ export interface MemoryPromptEntry {
   content: string;
 }
 
-export interface SessionMemorySnapshot {
+interface SessionMemorySnapshot {
   frozenAt: number;
   entries: MemoryPromptEntry[];
-  fingerprints: Map<string, string>;
+  /** What the session has been told so far; starts as the open-time prompt, advances on delivery. */
+  delivered: Map<string, string>;
 }
 
 const DEFAULT_CACHE_SCOPE = {};
@@ -19,6 +20,10 @@ function prefixesFor(scope: object): Map<string, SessionMemorySnapshot> {
     scopedSessionPrefixes.set(scope, map);
   }
   return map;
+}
+
+function fingerprintsOf(entries: readonly MemoryPromptEntry[]): Map<string, string> {
+  return new Map(entries.map((e) => [e.title, fingerprintOf(e)]));
 }
 
 function fingerprintOf(entry: MemoryPromptEntry): string {
@@ -39,14 +44,10 @@ export function freezeSessionMemoryPrefix(
   const existing = sessionPrefixes.get(sessionKey);
   if (existing !== undefined) return existing;
   const cloned = entries.map((e) => ({ title: e.title, content: e.content }));
-  const fingerprints = new Map<string, string>();
-  for (const entry of cloned) {
-    fingerprints.set(entry.title, fingerprintOf(entry));
-  }
   const snapshot: SessionMemorySnapshot = {
     frozenAt: now,
     entries: cloned,
-    fingerprints,
+    delivered: fingerprintsOf(cloned),
   };
   sessionPrefixes.set(sessionKey, snapshot);
   return snapshot;
@@ -77,17 +78,35 @@ export function resolveSessionMemoryPrompt(
     };
   }
   const tailEntries: MemoryPromptEntry[] = [];
+  const currentTitles = new Set<string>();
   for (const entry of currentEntries) {
-    const prev = existing.fingerprints.get(entry.title);
-    if (prev !== fingerprintOf(entry)) {
+    currentTitles.add(entry.title);
+    if (existing.delivered.get(entry.title) !== fingerprintOf(entry)) {
       tailEntries.push({ title: entry.title, content: entry.content });
     }
+  }
+  // An entry the session was told about that is now deleted or empty is a change too.
+  for (const title of existing.delivered.keys()) {
+    if (!currentTitles.has(title)) tailEntries.push({ title, content: '' });
   }
   return {
     prefixEntries: existing.entries,
     tailEntries,
     frozen: true,
   };
+}
+
+/**
+ * Record that the session has now been told `entries`, so the next turn only
+ * carries what changed after this point.
+ */
+export function markSessionMemoryDelivered(
+  sessionKey: string,
+  entries: readonly MemoryPromptEntry[],
+  scope: object = DEFAULT_CACHE_SCOPE,
+): void {
+  const existing = prefixesFor(scope).get(sessionKey);
+  if (existing !== undefined) existing.delivered = fingerprintsOf(entries);
 }
 
 export function clearSessionMemoryPrefix(

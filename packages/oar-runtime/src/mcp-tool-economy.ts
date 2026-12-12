@@ -44,8 +44,11 @@ export interface ToolSearchMatch {
   readonly score: number;
 }
 
+/** initialize clientInfo.name sent by Claude Code (measured on claude 2.1.345). */
+export const CLAUDE_CODE_CLIENT_NAME = 'claude-code';
+
 export function isClaudeCodeClient(clientName: string | undefined): boolean {
-  return clientName !== undefined && /claude/i.test(clientName);
+  return clientName === CLAUDE_CODE_CLIENT_NAME;
 }
 
 function tokenizeText(text: string): string[] {
@@ -252,10 +255,11 @@ export interface BuildToolsListInput {
 
 /**
  * Computes the `tools/list` response for the active MCP client:
- * - Claude Code (`/claude/i`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
+ * - Claude Code (clientInfo.name `claude-code`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
  * - Non-Claude CLI over threshold (`count > maxDirectTools` or `schemaBytes >= maxDirectSchemaBytes`):
  *   returns only `alwaysLoad` tools + `mcp_search_tools` + `mcp_call_tool` + `query_result`.
- * - Otherwise: returns all permitted tools directly (plus `query_result` once a result has been gated).
+ * - Otherwise: returns all permitted tools directly plus `query_result`.
+ * `query_result` is always listed from session start.
  */
 export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescriptor[] {
   const enabled = input.economy?.enabled !== false;
@@ -264,21 +268,16 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
     input.economy?.maxDirectSchemaBytes ?? DEFAULT_MAX_DIRECT_SCHEMA_BYTES;
 
   const directTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, false));
+  const queryResultForClaude = formatToolDescriptor(input.queryResultTool, true);
+  const queryResultForGeneric = formatToolDescriptor(input.queryResultTool, false);
 
   if (!enabled) {
-    return input.hasStoredResults
-      ? [...directTools, formatToolDescriptor(input.queryResultTool, false)]
-      : directTools;
+    return [...directTools, queryResultForGeneric];
   }
 
   if (isClaudeCodeClient(input.clientName)) {
     const claudeTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, true));
-    const overThreshold =
-      input.permittedTools.length > maxDirectTools ||
-      Buffer.byteLength(JSON.stringify(directTools), 'utf8') >= maxDirectSchemaBytes;
-    if (input.hasStoredResults || overThreshold) {
-      claudeTools.push(formatToolDescriptor(input.queryResultTool, true));
-    }
+    claudeTools.push(queryResultForClaude);
     return claudeTools;
   }
 
@@ -291,11 +290,9 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
       ...alwaysLoadTools,
       MCP_SEARCH_TOOLS_DESCRIPTOR,
       MCP_CALL_TOOL_DESCRIPTOR,
-      formatToolDescriptor(input.queryResultTool, false),
+      queryResultForGeneric,
     ];
   }
 
-  return input.hasStoredResults
-    ? [...directTools, formatToolDescriptor(input.queryResultTool, false)]
-    : directTools;
+  return [...directTools, queryResultForGeneric];
 }

@@ -12,7 +12,7 @@ import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, schedule } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { type MachineDeps, upsertChiefRow } from './machine-deps.js';
-import { createSchedule, serverTimezone } from './schedules.js';
+import { createSchedule, ownerTimeZone } from './schedules.js';
 import { localeOfTeam } from './user-locale.js';
 
 type StepRow = {
@@ -97,6 +97,7 @@ function createConverted(
   stepRow: StepRow,
   request: ProviderScheduleRequest,
   teamId: string,
+  tz: string,
 ): { nextRunAt: number | null } {
   const record = createSchedule(
     deps,
@@ -107,7 +108,7 @@ function createConverted(
           kind: 'once',
           at: request.at ?? nowMs(),
           prompt: request.prompt,
-          tz: serverTimezone(),
+          tz,
           createdBy: 'coordinator',
         }
       : {
@@ -116,7 +117,7 @@ function createConverted(
           kind: 'cron',
           cron: request.cron ?? '',
           prompt: request.prompt,
-          tz: serverTimezone(),
+          tz,
           createdBy: 'coordinator',
         },
   );
@@ -161,6 +162,7 @@ export function convertProviderSchedules(
   if (providerCalls.length === 0) return;
   const locale = localeOfTeam(deps.db);
   const label = runtimeLabel(locale, runtime);
+  const tz = ownerTimeZone(deps.db, thread.teamId);
   const cairnCreated = calls.some(isCairnScheduleCreation);
   const creations = providerCalls.filter(
     (call) => providerScheduleToolKind(call.name) === 'create',
@@ -178,7 +180,7 @@ export function convertProviderSchedules(
   }
 
   creations.forEach((call, index) => {
-    const request = providerScheduleRequestOf(call.name, call.arguments, now, serverTimezone());
+    const request = providerScheduleRequestOf(call.name, call.arguments, now, tz);
     const title =
       request?.title ??
       (typeof call.arguments === 'object' &&
@@ -207,7 +209,7 @@ export function convertProviderSchedules(
       return;
     }
     try {
-      const created = createConverted(deps, stepRow, request, thread.teamId);
+      const created = createConverted(deps, stepRow, request, thread.teamId, tz);
       const next =
         created.nextRunAt === null
           ? ''

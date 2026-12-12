@@ -218,7 +218,10 @@ export function sweepStepSessions(
         .select({ id: session.id })
         .from(session)
         .where(
-          and(eq(session.id, stepId), sql`${session.status} in ('opening', 'active', 'warm_idle')`),
+          and(
+            eq(session.id, stepId),
+            sql`${session.status} in ('opening', 'active', 'stopping', 'warm_idle')`,
+          ),
         )
         .get() !== undefined;
     if (live) continue;

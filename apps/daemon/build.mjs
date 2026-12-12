@@ -1,10 +1,12 @@
-import { dirname } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { resolveBuildVersion } from '../server/build-info-resolve.mjs';
+import { buildPiRpcEntry } from '../server/pi-rpc-build.mjs';
 import { EXTERNALS } from './externals.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
+const outDir = process.env.CAIRN_DAEMON_BUILD_OUTDIR?.trim() || 'dist';
 const releaseVersionPlugin = {
   name: 'cairn-daemon-build-info',
   setup(b) {
@@ -27,7 +29,7 @@ const banner = [
 
 await build({
   entryPoints: ['src/cli.ts'],
-  outfile: 'dist/cli.mjs',
+  outfile: join(outDir, 'cli.mjs'),
   bundle: true,
   platform: 'node',
   target: 'node22',
@@ -38,3 +40,5 @@ await build({
   sourcemap: true,
   logLevel: 'info',
 });
+
+await buildPiRpcEntry(resolve(root, 'dist/pi-rpc-entry.mjs'));

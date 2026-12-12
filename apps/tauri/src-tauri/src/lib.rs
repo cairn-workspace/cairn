@@ -73,6 +73,9 @@ pub fn run() {
             host::host_status,
             host::host_add_remote,
             host::host_remove_remote,
+            host::host_save_device_token,
+            host::host_get_device_token,
+            host::host_clear_device_token,
             host::host_switch,
             host::host_set_resident,
             host::host_transition,
@@ -87,6 +90,7 @@ pub fn run() {
             get_boot_error,
             retry_boot,
             set_window_controls_visible,
+            tray::set_tray_menu,
             quit_app,
         ])
         .setup(|app| {

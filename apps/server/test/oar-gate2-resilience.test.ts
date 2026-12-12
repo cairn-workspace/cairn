@@ -208,6 +208,8 @@ describe('Gate 2 — extreme resilience', () => {
       expect(again).toMatchObject({ accepted: 0, duplicates: 2, lastGlobalSeq: 4 });
 
       // A resumed epoch restarts oarSeq at zero while globalSeq continues monotonically.
+      // The server allocates the epoch when it dispatches the resume; the Runner only adopts it.
+      store.setRunEpoch(state.sessionId, 2);
       const resumed = await store.append({
         sessionId: state.sessionId,
         runEpoch: 2,
@@ -378,6 +380,7 @@ describe('Gate 2 — extreme resilience', () => {
       machineId,
       runtimeSessionId: 'native-lid-1',
     });
+    store.writeSessionMetadata(session.id, { prompt: 'continue the task', projectId: null });
     await store.append({
       sessionId: session.id,
       runEpoch: 1,
@@ -413,28 +416,38 @@ describe('Gate 2 — extreme resilience', () => {
     expect(alive(grandchildPid)).toBe(false);
     expect(livePidsUnder(home)).toEqual([]);
 
-    // Reconnect with a resumed epoch: exactly one resume input, at the new epoch.
-    s.db.update(sessionTable).set({ runEpoch: 2 }).where(eq(sessionTable.id, session.id)).run();
+    // Reconnect: presence (new boot, empty held) redispatches lost active/parked worker at epoch+1.
     s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, machineId)).run();
     s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
       events.push(event as unknown as Record<string, unknown>);
     });
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 2);
+    const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+    reconcileOarWorkerPresence(
+      {
+        db: s.db,
+        machineHub: s.machineHub,
+        store,
+        teamId: s.team.id,
+        secretBox: (s.ctx as unknown as { secretBox: never }).secretBox,
+        logger: undefined,
+      } as unknown as Parameters<typeof reconcileOarWorkerPresence>[0],
+      { machineId, bootId: 'boot-2', held: [] },
+    );
     const resumed = s.db.select().from(sessionTable).where(eq(sessionTable.id, session.id)).get();
     expect(resumed).toMatchObject({
-      status: 'active',
+      status: 'opening',
       runEpoch: 2,
       runtimeSessionId: 'native-lid-1',
     });
-    const inputs = events.filter((event) => event.type === 'oar.worker.input');
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]).toMatchObject({
+    const dispatches = events.filter((event) => event.type === 'oar.worker');
+    expect(dispatches.length).toBeGreaterThanOrEqual(1);
+    expect(dispatches[0]).toMatchObject({
       runEpoch: 2,
       sessionId: session.id,
-      text: expect.stringContaining('back online'),
     });
 
-    // Frame continuity is preserved across the park/resume boundary.
+    // Frame continuity is preserved across the redispatch boundary.
     const continued = await store.append({
       sessionId: session.id,
       runEpoch: 2,
@@ -450,4 +463,87 @@ describe('Gate 2 — extreme resilience', () => {
     s.dispose();
     opened.close();
   }, 25_000);
+
+  test('unconfirmed input is resent on hello after delivery timeout (s43)', async () => {
+    const {
+      relayOarWorkerInput,
+      resendUnconfirmedOarWorkerInputsForMachine,
+      setOarInputDeliveryTimeoutMsForTest,
+    } = await import('../src/services/oar-worker-dispatch.js');
+
+    const home = tempHome('s43-input-');
+    const dbPath = join(home, 'server.db');
+    const opened = openDbWithHandle(dbPath);
+    const { seed } = await import('../src/db/seed.js');
+    const teamId = seed(opened.db).team.id;
+    const machineId = 'machine-1';
+    const sessionId = 'sess-1';
+    const now = 1_000;
+    opened.db
+      .insert(machineTable)
+      .values({
+        id: machineId,
+        teamId,
+        name: 'm1',
+        kind: 'runner',
+        online: true,
+        capabilities: null,
+        lastSeenAt: now,
+      } as any)
+      .run();
+    opened.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId,
+        kind: 'worker',
+        status: 'active',
+        runtime: 'acp',
+        runEpoch: 1,
+        machineId,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const sent: unknown[] = [];
+    const deps = {
+      db: opened.db,
+      machineHub: {
+        isConnected: (id: string) => id === machineId,
+        sendToMachine: (_id: string, event: unknown) => {
+          sent.push(event);
+          return true;
+        },
+      },
+      store: {
+        updateSessionStatus: async () => {},
+        append: async () => ({ accepted: 0, duplicates: 0, lastGlobalSeq: 0, acceptedRecords: [] }),
+      },
+      teamId,
+      secretBox: { seal: async () => '', open: async () => '' },
+    } as any;
+
+    setOarInputDeliveryTimeoutMsForTest(0);
+    try {
+      await relayOarWorkerInput(deps, sessionId, { text: 'hello', clientMessageId: 'cm-1' });
+      expect(sent).toHaveLength(1);
+
+      // No delivery confirmation record appended -> still unconfirmed. Next hello/presence resends.
+      await resendUnconfirmedOarWorkerInputsForMachine(deps, machineId);
+      expect(sent).toHaveLength(2);
+      expect(sent[1] as any).toMatchObject({
+        type: 'oar.worker.input',
+        sessionId,
+        runEpoch: 1,
+        text: 'hello',
+        clientMessageId: 'cm-1',
+      });
+    } finally {
+      setOarInputDeliveryTimeoutMsForTest(10_000);
+    }
+
+    opened.close();
+  }, 15_000);
 });

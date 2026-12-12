@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   BRAND,
   DEVICE_ID_PATTERN,
@@ -78,21 +78,37 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     );
   });
 
-  test('env layer: the CAIRN_* five-item vocabulary (r3 §1.1 observed under the original TDS_* names, same shape at the replacement phase)', () => {
-    const home = tmp();
+  test('env layer: server, apiKey, and CAIRN_HOME honor env while workspacesDir/skillsDir/mcpConfig stay derived from home/defaults', () => {
+    const envHome = resolve('/tmp/isolated-env-home');
     const cfg = loadDaemonConfig(
       {},
       {
         [ENV_VARS.server]: 'http://10.0.0.2:9999/',
         [ENV_VARS.apiKey]: 'cairn_key',
         [ENV_VARS.team]: 'team-1',
-        [ENV_VARS.home]: home,
+        [ENV_VARS.home]: envHome,
+        [ENV_VARS.workspacesDir]: '/tmp/ignored-missing-parent/workspaces',
+        [ENV_VARS.skillsDir]: '/tmp/ignored-skills',
+        [ENV_VARS.mcpConfig]: '/tmp/ignored-mcp.json',
       },
     );
     expect(cfg.serverUrl).toBe('http://10.0.0.2:9999');
     expect(cfg.apiKey).toBe('cairn_key');
-    expect(cfg.teamId).toBe('team-1');
-    expect(cfg.home).toBe(home);
+    expect(cfg.teamId).toBeUndefined();
+    expect(cfg.home).toBe(envHome);
+    expect(cfg.workspacesDir).toBe(resolve(join(envHome, 'workspaces')));
+    expect(cfg.skillsDir).toBe(resolve(join(homedir(), '.agents', 'skills')));
+    expect(cfg.mcpConfigPath).toBe(resolve(join(envHome, 'mcp.json')));
+    expect(statePaths(cfg.home).daemonLog).toBe(resolve(join(envHome, 'daemon.log')));
+  });
+
+  test('explicit home overrides CAIRN_HOME and blank CAIRN_HOME falls back to ~/.cairn', () => {
+    const defaultHome = resolve(join(homedir(), BRAND.homeDirName));
+    const explicitHome = tmp();
+    expect(
+      loadDaemonConfig({ home: explicitHome }, { [ENV_VARS.home]: '/tmp/ignored-env-home' }).home,
+    ).toBe(resolve(explicitHome));
+    expect(loadDaemonConfig({}, { [ENV_VARS.home]: '   ' }).home).toBe(defaultHome);
   });
 
   test('explicit args > env', () => {
@@ -104,13 +120,13 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     expect(cfg.name).toBe('explicit-name');
   });
 
-  test('skillsDir (spec 14/#371): default = ~/.agents/skills; env overrides; explicit args > env', () => {
+  test('skillsDir: fixed default = ~/.agents/skills; CAIRN_SKILLS_DIR env is ignored; programmatic input works', () => {
     const cfg = loadDaemonConfig({}, {});
     expect(cfg.skillsDir).toBe(join(homedir(), '.agents', 'skills'));
 
     const envDir = tmp();
     const viaEnv = loadDaemonConfig({}, { [ENV_VARS.skillsDir]: envDir });
-    expect(viaEnv.skillsDir).toBe(envDir);
+    expect(viaEnv.skillsDir).toBe(join(homedir(), '.agents', 'skills'));
 
     const explicitDir = tmp();
     const viaInput = loadDaemonConfig({ skillsDir: explicitDir }, { [ENV_VARS.skillsDir]: envDir });
@@ -136,9 +152,9 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     expect(cfg.mcpConfigPath).toBe(join(homedir(), '.cairn', 'mcp.json'));
   });
 
-  test('mcpConfigPath env override (CAIRN_MCP_CONFIG)', () => {
+  test('mcpConfigPath ignores CAIRN_MCP_CONFIG env override and stays fixed to <home>/mcp.json', () => {
     const cfg = loadDaemonConfig({}, { [ENV_VARS.mcpConfig]: '/tmp/custom-claude.json' });
-    expect(cfg.mcpConfigPath).toBe('/tmp/custom-claude.json');
+    expect(cfg.mcpConfigPath).toBe(join(homedir(), '.cairn', 'mcp.json'));
   });
 
   test('mcpConfigPath explicit args > env', () => {

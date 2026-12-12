@@ -168,6 +168,7 @@ async function main() {
       CAIRN_SKILLS_DIR: SKILLS_DIR,
       CAIRN_AUTH: 'off',
       CAIRN_WEB_ORIGIN: `http://127.0.0.1:${WEB_PORT}`,
+      PI_CODING_AGENT_DIR: join(HOME_DIR, 'homes', 'pi'),
       [STACK_ID_ENV]: stackId,
     },
     stdio: ['ignore', serverLog, serverLog],
@@ -309,6 +310,7 @@ async function main() {
       ...process.env,
       CAIRN_HOME: DAEMON_HOME,
       CAIRN_AGENT_IMPORT_HOME: HOME_DIR,
+      PI_CODING_AGENT_DIR: join(DAEMON_HOME, 'homes', 'pi'),
       NO_PROXY: '*',
       [STACK_ID_ENV]: stackId,
     };

@@ -73,6 +73,8 @@ export function ConnectAppsView({
   onConnectComposio,
   onManageConnector,
   onOpenPlugins,
+  catalogError = false,
+  onRetryCatalog,
 }: {
   items: readonly DirectoryAppItem[];
   connectors: readonly McpConnectorRecord[];
@@ -82,6 +84,8 @@ export function ConnectAppsView({
   onConnectComposio: (item: DirectoryAppItem) => void;
   onManageConnector: (connector: McpConnectorRecord) => void;
   onOpenPlugins: () => void;
+  catalogError?: boolean;
+  onRetryCatalog?: () => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
@@ -290,7 +294,19 @@ export function ConnectAppsView({
       )}
 
       <section aria-label={t('可接入')} className="flex flex-col gap-2">
-        <h3 className="m-0 pt-1 text-ui font-semibold text-foreground">{t('应用')}</h3>
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <h3 className="m-0 text-ui font-semibold text-foreground">{t('应用')}</h3>
+          {catalogError && onRetryCatalog !== undefined && (
+            <button
+              type="button"
+              data-testid="connect-apps-catalog-retry"
+              onClick={onRetryCatalog}
+              className="inline-flex h-7 items-center rounded-(--radius-control) px-2 text-meta font-medium text-content-secondary select-none pointer-coarse:h-11 hover:bg-menu-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+            >
+              {t('未能加载，重试')}
+            </button>
+          )}
+        </div>
         <div data-testid="mcp-catalog" className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
           {visibleItems.map((item, index) => {
             const connected = findConnectedRecord(item, connectors);

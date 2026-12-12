@@ -33,6 +33,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { safeParseJson, safeParseJsonObject } from '../lib/safe-json.js';
 import {
   BROWSER_SECRET_AUTHORIZE_ACTION,
   browserSecretWakePrompt,
@@ -49,8 +50,15 @@ import {
 } from './chief-question-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
-import { isOwnerDecider } from './instance-owner.js';
+import {
+  OAR_METERED_DISPATCH_ACTION,
+  type OarWorkerDispatchDeps,
+  parseMeteredDispatchPlan,
+  redispatchMeteredWorker,
+} from './oar-worker-dispatch.js';
+import { isPersonDecider } from './person-decider.js';
 import { deleteProject, type ProjectTx } from './projects.js';
+import { releaseOarQuotaWaitForHandoff } from './quota-wait.js';
 import { deleteTodo } from './todos.js';
 import { localeOfTeam } from './user-locale.js';
 
@@ -95,6 +103,8 @@ export interface AnswerDeps {
   hub: TeamStreamHub;
   user: UserRecord;
   registry?: readonly ActionEntry[];
+  /** Needed to re-dispatch a worker the owner allowed onto a metered key. */
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 
 function entryOf(deps: AnswerDeps, actionId: string): ActionEntry | undefined {
@@ -115,13 +125,15 @@ function approvedOnlyInteractively(deps: AnswerDeps, actionId: string): boolean 
   return sendsOutside(deps, actionId) || actionId === BROWSER_SECRET_AUTHORIZE_ACTION;
 }
 
-export function isOwnerOnlyProposalAction(
+export function requiresPersonInAppAction(
   actionId: string,
   registry: readonly ActionEntry[] = SLICE1_ACTIONS,
 ): boolean {
   const entry = registry.find((item) => item.id === actionId) ?? connectorActionForId(actionId);
   return (
-    (entry !== undefined && isExternalActionClass(entry.class)) || isConnectorActionId(actionId)
+    (entry !== undefined && isExternalActionClass(entry.class)) ||
+    isConnectorActionId(actionId) ||
+    actionId === BROWSER_SECRET_AUTHORIZE_ACTION
   );
 }
 
@@ -130,8 +142,8 @@ export const proposalCardId = (proposalId: string) => `${APPROVAL_CARD_ID_PREFIX
 const cardDigest = (questions: readonly AskUserQuestion[]) => hashInput(questions);
 
 function storedCardDigest(row: ProposalRow): string | null {
-  const stored = JSON.parse(row.inputJson) as { cardDigest?: unknown };
-  return typeof stored.cardDigest === 'string' ? stored.cardDigest : null;
+  const stored = safeParseJsonObject(row.inputJson);
+  return stored !== null && typeof stored.cardDigest === 'string' ? stored.cardDigest : null;
 }
 
 function requireIntactCard(tx: ProjectTx, row: ProposalRow, digest: string) {
@@ -478,8 +490,27 @@ export function proposeAction(
   );
 }
 
+function parseProposalInputOrThrow(row: ProposalRow): unknown {
+  const parsed = safeParseJson(row.inputJson);
+  if (!parsed.ok) {
+    throw new HttpError(409, `proposal ${row.id} has corrupted input payload`);
+  }
+  return parsed.value;
+}
+
 function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
-  const bound = JSON.parse(row.inputJson) as {
+  const raw = safeParseJsonObject(row.inputJson);
+  if (
+    raw === null ||
+    !Array.isArray(raw.todoIds) ||
+    !raw.todoIds.every((id) => typeof id === 'string') ||
+    typeof raw.versions !== 'object' ||
+    raw.versions === null ||
+    Array.isArray(raw.versions)
+  ) {
+    throw new HttpError(409, `proposal ${row.id} has corrupted input payload`);
+  }
+  const bound = raw as {
     todoIds: string[];
     versions: Record<string, number>;
   };
@@ -512,7 +543,7 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
       .where(
         and(
           inArray(session.id, sessionIds),
-          inArray(session.status, ['opening', 'active', 'warm_idle', 'disposed']),
+          inArray(session.status, ['opening', 'active', 'stopping', 'warm_idle', 'disposed']),
         ),
       )
       .all();
@@ -525,8 +556,20 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
 }
 
 function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
+  if (row.actionId === OAR_METERED_DISPATCH_ACTION) {
+    const plan = parseMeteredDispatchPlan(parseProposalInputOrThrow(row));
+    const current = tx
+      .select({ status: session.status })
+      .from(session)
+      .where(eq(session.id, plan.sessionId))
+      .get();
+    if (current === undefined || current.status !== 'rate_limited') {
+      throw new HttpError(409, `OAR session ${plan.sessionId} is not rate limited`);
+    }
+    return;
+  }
   if (row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION) {
-    validateBrowserSecretApproval(tx, row.teamId, JSON.parse(row.inputJson));
+    validateBrowserSecretApproval(tx, row.teamId, parseProposalInputOrThrow(row));
     return;
   }
   if (sendsOutside(deps, row.actionId)) return;
@@ -549,7 +592,16 @@ function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: numb
 export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: ProposalStatus } {
   const now = input.now ?? nowMs();
   const locale: Locale = deps.user.locale ?? 'zh';
-  const outcome: { status: ProposalStatus; expired: boolean; actionId: string | null } = {
+  const pending = proposalById(deps.db, input.proposalId);
+  if (pending?.actionId === OAR_METERED_DISPATCH_ACTION && deps.oarWorkers === undefined) {
+    throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+  }
+  const outcome: {
+    status: ProposalStatus;
+    expired: boolean;
+    actionId: string | null;
+    switchedSessionId?: string;
+  } = {
     status: 'pending',
     expired: false,
     actionId: null,
@@ -568,9 +620,12 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       }
       if (
         row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION &&
-        !isOwnerDecider(tx, input.decidedBy, input.teamId)
+        !isPersonDecider(tx, input.decidedBy, input.teamId)
       ) {
-        throw new HttpError(403, 'only the owner can approve filling a secret into a browser page');
+        throw new HttpError(
+          403,
+          'only a signed-in person in the app can approve filling a secret into a browser page',
+        );
       }
       const digest = storedCardDigest(row);
       if (digest !== null && input.viaCard !== true) {
@@ -590,7 +645,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       ) {
         throw new HttpError(
           403,
-          `proposal ${input.proposalId} is approved only by the owner on its card`,
+          `proposal ${input.proposalId} must be approved by a person on its card`,
         );
       }
       const standing =
@@ -619,6 +674,17 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
         outcome.status = 'failed';
         return;
       }
+      if (row.actionId === OAR_METERED_DISPATCH_ACTION && deps.oarWorkers !== undefined) {
+        // A send that fails throws out of the transaction: the approval rolls back, the
+        // card stays pending, and the owner can retry once the runner is back.
+        const plan = parseMeteredDispatchPlan(parseProposalInputOrThrow(row));
+        redispatchMeteredWorker(deps.oarWorkers(), plan);
+        releaseOarQuotaWaitForHandoff(
+          { db: deps.db, hub: deps.hub, user: deps.user },
+          plan.sessionId,
+        );
+        outcome.switchedSessionId = plan.sessionId;
+      }
       closeProposal(tx, row, 'executed', granted, input.decidedBy, now, locale);
       outcome.status = 'executed';
     },
@@ -627,6 +693,9 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
   if (outcome.expired) throw new HttpError(409, `proposal ${input.proposalId} expired`);
   if (outcome.status === 'executed' && outcome.actionId === 'project.delete') {
     dispatchHostedCleanup(deps.db, deps.reposDir);
+  }
+  if (outcome.switchedSessionId !== undefined) {
+    deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
   }
   return { status: outcome.status };
 }
@@ -662,7 +731,9 @@ function markWake(db: Db, id: string, state: 'delivered' | 'undeliverable') {
 
 function approvedArguments(row: ProposalRow | undefined): unknown {
   if (row === undefined) return null;
-  const stored = JSON.parse(row.inputJson) as unknown;
+  const parsed = safeParseJson(row.inputJson);
+  if (!parsed.ok) return null;
+  const stored = parsed.value;
   if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return stored;
   const {
     cardDigest: _card,

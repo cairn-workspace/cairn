@@ -39,9 +39,15 @@ describe('OAR attach_file & Coordinator MCP hostile-input regression', () => {
 
     await expect(
       mountCoordinatorMcpServers({
+        secretBox: s.secretBox,
         db: s.db,
         store,
-        machineHub: { isConnected: () => false, sendToMachine: () => false },
+        machineHub: {
+          isConnected: () => false,
+          sendToMachine: () => false,
+          connectionId: () => undefined,
+          onDisconnect: () => () => {},
+        },
         teamId: s.team.id,
         sessionId: coord.id,
         attachmentsDir: s.attachmentsDir,
@@ -87,7 +93,12 @@ describe('OAR attach_file & Coordinator MCP hostile-input regression', () => {
     expect(() =>
       attachOarWorkerFile(
         { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.ctx.convHub },
-        { sessionId: worker.id, fileName: 'empty.txt', contentBase64: '' },
+        {
+          sessionId: worker.id,
+          requestId: 'empty-upload',
+          fileName: 'empty.txt',
+          contentBase64: '',
+        },
       ),
     ).toThrow(/1 byte to the 10 MiB/);
 

@@ -315,7 +315,7 @@ export function ProvidersSection() {
             models: record.models.map((model) => ({ id: model.id, name: model.name })),
           }),
         ...(needsOAuthSignIn ? { onSignInAgain: () => setAddView('picker') } : {}),
-        remove: () => undefined,
+        remove: () => Promise.resolve(undefined),
       };
     }
     return {
@@ -361,10 +361,16 @@ export function ProvidersSection() {
           }
         : {}),
       remove: () =>
-        mutations.deleteProvider.mutate(record.id, {
-          onSuccess: () => toastSuccess(t('已移除服务商')),
-          onError: (error) => toastError(t('移除失败，请重试。'), error),
-        }),
+        mutations.deleteProvider.mutateAsync(record.id).then(
+          () => {
+            toastSuccess(t('已移除服务商'));
+          },
+          (error) => {
+            toastError(t('移除失败，请重试。'), error);
+            throw error;
+          },
+        ),
+      removing: mutations.deleteProvider.isPending,
     };
   };
 

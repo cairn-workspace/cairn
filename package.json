@@ -20,15 +20,17 @@
     "prepush": "node scripts/prepush.mjs",
     "test:changed": "node scripts/test-changed.mjs",
     "check:oar-zero-stale": "node scripts/oar-zero-stale-scan.mjs --strict",
-    "check:dead-code": "knip",
+    "check:dead-code": "knip --production --include files",
     "spec:parse": "node scripts/spec-parse-gate.mjs",
     "format": "biome format --write ."
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@playwright/test": "catalog:",
+    "@swc/core": "^1.16.30",
     "concurrently": "^10.0.7",
     "dependency-cruiser": "18.7.2",
+    "fast-check": "4.11.0",
     "knip": "^6.53.0",
     "lucide-static": "^1.48.0",
     "tsx": "4.23.15",

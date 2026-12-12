@@ -95,6 +95,7 @@ interface DialogShellProps {
   backdropClassName?: string;
   stacked?: boolean;
   dismissible?: boolean;
+  busy?: boolean;
   initialFocus?: DialogPrimitive.Popup.Props['initialFocus'];
   returnFocusTo?: HTMLElement;
 }
@@ -229,13 +230,15 @@ export function DialogShell({
   backdropClassName,
   stacked = false,
   dismissible = true,
+  busy = false,
 }: DialogShellProps) {
   const { t } = useI18n();
+  const canDismiss = dismissible && !busy;
   const { shellId, restore } = useReturnFocus(open, returnFocusTo);
-  useViewportDismissal(shellId, viewportRoot && dismissible && open, onClose);
+  useViewportDismissal(shellId, viewportRoot && canDismiss && open, onClose);
 
   const handleOpenChange = (next: boolean, details?: { reason?: string; event?: Event }) => {
-    if (next || !dismissible) return;
+    if (next || !canDismiss) return;
     if (details?.reason === 'escape-key' && onEscapeWhileNested != null) {
       onEscapeWhileNested();
       return;
@@ -262,10 +265,28 @@ export function DialogShell({
             data-slot="dialog-overlay"
             style={{ zIndex: backdropZ }}
             className={backdropClass}
-            onClick={dismissible ? (onBackdropClick ?? (() => onClose())) : undefined}
+            onClick={
+              canDismiss
+                ? () => {
+                    if (
+                      document.querySelector(
+                        `[data-shell-id="${shellId}"][data-nested-dialog-open]`,
+                      ) !== null
+                    ) {
+                      return;
+                    }
+                    if (onBackdropClick != null) {
+                      onBackdropClick();
+                    } else {
+                      onClose();
+                    }
+                  }
+                : undefined
+            }
           />
           <DialogPrimitive.Popup
             data-slot="dialog-content"
+            aria-busy={busy || undefined}
             initialFocus={initialFocus}
             finalFocus={restore}
             data-shell-id={shellId}
@@ -322,6 +343,7 @@ export function DialogShell({
         data-shell-id={shellId}
         showCloseButton={false}
         aria-label={title}
+        aria-busy={busy || undefined}
         data-size={size}
         style={{ width: width ?? dialogWidth(size), ...(zIndex === undefined ? {} : { zIndex }) }}
         {...(zIndex === undefined ? {} : { overlayStyle: { zIndex: backdropZ } })}
@@ -350,6 +372,7 @@ export function DialogShell({
                       variant="ghost"
                       size="icon-sm"
                       data-testid="dialog-back"
+                      disabled={busy}
                       className="-ml-2 flex-none text-content-secondary"
                       onClick={onBack}
                     />
@@ -384,7 +407,12 @@ export function DialogShell({
           data-testid="dialog-body"
           className={cn(DIALOG_BODY_CLS, (footer != null || hint != null) && 'pb-2')}
         >
-          {children}
+          <fieldset
+            disabled={busy}
+            className="m-0 min-w-0 border-0 p-0 disabled:pointer-events-none disabled:opacity-60"
+          >
+            {children}
+          </fieldset>
         </div>
         {(footer != null || hint != null) && <DialogFootRow hint={hint}>{footer}</DialogFootRow>}
         {dismissible && (
@@ -393,7 +421,15 @@ export function DialogShell({
             side="bottom"
             trigger={
               <DialogClose
-                render={<Button variant="ghost" size="icon-sm" className={DIALOG_CLOSE_CLS} />}
+                disabled={busy}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={busy}
+                    className={DIALOG_CLOSE_CLS}
+                  />
+                }
               />
             }
           >

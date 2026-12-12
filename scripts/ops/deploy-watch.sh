@@ -9,7 +9,6 @@ DB="$HOME/.cairn-server/server/server.db"
 REPO=xiechimon/cairn
 REQUIRED_CHECKS="check"
 SCAN_COMMITS=50
-MIN_INTERVAL_SECONDS=900
 LAG_LIMIT_SECONDS=7200
 MACHINE_NAME="$(hostname -s)"
 DEPLOY_NOW=0
@@ -35,59 +34,6 @@ done
 [ ! -e "$STATE/deploy-now" ] || DEPLOY_NOW=1
 
 log() { echo "$(date -u +%FT%TZ) $*"; }
-
-sqlite_ro() {
-  local path="$1" sql="$2"
-  if [ ! -e "${path}-shm" ] && [ ! -e "${path}-wal" ]; then
-    sqlite3 "file:${path}?immutable=1" "$sql"
-  else
-    sqlite3 -readonly "$path" "$sql"
-  fi
-}
-
-has_table() {
-  [ "$(sqlite_ro "$DB" "select count(*) from sqlite_master where type='table' and name='$1'" 2>/dev/null || echo 0)" = 1 ]
-}
-
-precheck_cadence_and_work() {
-  if [ -s "$STATE/deployed.json" ]; then
-    local elapsed_since_deploy
-    elapsed_since_deploy="$(node -e '
-      const fs = require("node:fs");
-      try {
-        const row = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-        if (row.result === "deployed" && typeof row.at === "string") {
-          const ts = Date.parse(row.at);
-          if (Number.isFinite(ts)) process.stdout.write(String(Math.floor((Date.now() - ts) / 1000)));
-        }
-      } catch {}
-    ' "$STATE/deployed.json" 2>/dev/null || true)"
-    if [ -n "$elapsed_since_deploy" ] && [ "$elapsed_since_deploy" -ge 0 ] && [ "$elapsed_since_deploy" -lt "$MIN_INTERVAL_SECONDS" ]; then
-      log "skipping auto deploy during min-interval (${elapsed_since_deploy}s < ${MIN_INTERVAL_SECONDS}s)"
-      return 1
-    fi
-  fi
-  [ -s "$DB" ] || return 0
-  local active_count=0 scope="status='claimed' and machineId is null"
-  if has_table step; then
-    active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from step where $scope" 2>/dev/null || echo 0)))
-  fi
-  if has_table computer_call; then
-    active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)))
-  fi
-  if [ "$active_count" -gt 0 ]; then
-    local open_work=""
-    if has_table step; then
-      open_work="$(sqlite_ro "$DB" "select 'step:' || id from step where $scope" 2>/dev/null || true)"
-    fi
-    if has_table computer_call; then
-      open_work="$open_work"$'\n'"$(sqlite_ro "$DB" "select 'call:' || id || ' ' || tool || ' ' || state from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || true)"
-    fi
-    log "skipping auto deploy while active work is running (active=$active_count): $(printf '%s\n' "$open_work" | sed '/^$/d' | awk 'NR<=5' | paste -sd ';' - | sed 's/;/; /g')"
-    return 1
-  fi
-  return 0
-}
 
 lag_reason() {
   if [ -e "$STATE/hold" ]; then
@@ -140,6 +86,19 @@ git -C "$BUILD_CHECKOUT" fetch -q --tags --force origin main
 if [ ! -e "$STATE/lock" ]; then
   git -C "$BUILD_CHECKOUT" checkout -q --detach origin/main >/dev/null 2>&1 || true
 fi
+if [ -e "$STATE/hold" ]; then
+  hold_first="$(head -n1 "$STATE/hold")"
+  case "$hold_first" in
+    "local-deploy "*)
+      hold_sha="${hold_first#local-deploy }"
+      if [[ "$hold_sha" =~ ^[0-9a-f]{40}$ ]] &&
+        git -C "$BUILD_CHECKOUT" merge-base --is-ancestor "$hold_sha" origin/main 2>/dev/null; then
+        rm -f "$STATE/hold"
+        log "cleared local deploy hold: $hold_sha is on origin/main"
+      fi
+      ;;
+  esac
+fi
 raw=""
 [ -f "$APP_ROOT/DEPLOYED_SHA" ] && raw="$(head -n1 "$APP_ROOT/DEPLOYED_SHA" | tr -d '[:space:]')"
 [ -n "$raw" ] || { echo "cannot read $APP_ROOT/DEPLOYED_SHA" >&2; exit 1; }
@@ -156,25 +115,10 @@ if [ -e "$STATE/hold" ]; then
   log "holding: $(head -n1 "$STATE/hold")"
   exit 0
 fi
-if [ "$DEPLOY_NOW" = 0 ] && ! precheck_cadence_and_work; then
+if [ "$DEPLOY_NOW" = 0 ] && ! bash "$OPS_DIR/deploy-self.sh" --precheck; then
   exit 0
 fi
 
-marker_required=0
-probe_sql="select count(*) from sqlite_master where type = 'trigger' and name = 'step_require_writer_generation_update'"
-if [ -e "$DB-shm" ] || [ -e "$DB-wal" ]; then
-  live_marker="$(sqlite3 -readonly "$DB" "$probe_sql" 2>&1)" || live_marker=error
-else
-  live_marker="$(sqlite3 "file:$DB?immutable=1" "$probe_sql" 2>&1)" || live_marker=error
-fi
-if [ "$live_marker" = error ] || { [ "$live_marker" != 0 ] && [ "$live_marker" != 1 ]; }; then
-  log "step marker probe failed: $live_marker; not deploying"
-  exit 0
-fi
-if [ "$live_marker" = 1 ] && ! bash "$OPS_DIR/deploy-self.sh" --marker-aware "$APP_ROOT"; then
-  marker_required=1
-  log "live step storage is marked but the active release cannot write it; deploying only marker-aware builds"
-fi
 
 range="$deployed..origin/main"
 if ! git -C "$BUILD_CHECKOUT" merge-base --is-ancestor "$deployed" origin/main; then
@@ -187,7 +131,6 @@ not_green=0
 api_error=""
 while read -r sha; do
   [ ! -e "$STATE/failed/$sha" ] || continue
-  [ "$marker_required" = 0 ] || git -C "$BUILD_CHECKOUT" grep -qiF step_require_writer_generation_update "$sha" -- 'apps/server/drizzle/*.sql' || continue
   superseded=()
   [ "$sha" = "$head_sha" ] || superseded=(--superseded)
   status=0

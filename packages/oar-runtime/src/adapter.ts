@@ -1,20 +1,13 @@
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Cursor } from '@botiverse/oar';
 import {
-  type AvailableInstallation,
-  antigravityRuntime,
-  type ControlOutcome,
-  type Cursor,
-  type DeliverOptions,
-  type DeliverResult,
-  type InstallationSnapshot,
-  type RawEvent,
-  type Runtime,
-  type SessionOptions,
-  UnsupportedOptionError,
-} from '@botiverse/oar';
-import type {
-  MachineOarSessionStatusBody,
-  MachineOarWorkerEvent,
-  StreamRecordInput,
+  type HarnessRuntime,
+  type MachineOarSessionStatusBody,
+  type MachineOarWorkerEvent,
+  redactSecrets,
+  type StreamRecordInput,
 } from '@cairn/shared';
 import {
   type OarBufferedRecord,
@@ -34,9 +27,45 @@ import {
   type HostToolsBridge,
   startHostToolsBridge,
 } from './mcp.js';
-import { type OarAppendRecords, type OarPumpSleep, OarStreamRecordPump } from './record-pump.js';
+import {
+  isTerminalOarAppendError,
+  type OarAppendRecords,
+  type OarPumpSleep,
+  OarStreamRecordPump,
+} from './record-pump.js';
+import {
+  type AvailableInstallation,
+  antigravityRuntime,
+  claudeRuntime,
+  codexRuntime,
+  createPiRuntime,
+  type DeliverOptions,
+  devinRuntime,
+  type InstallationSnapshot,
+  opencodeRuntime,
+  type RawEvent,
+  type Runtime,
+  type SessionOptions,
+  UnsupportedOptionError,
+} from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
+import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/genui/index.js';
+import {
+  type StdioMcpProxy,
+  type StdioMcpServerSpec,
+  startStdioMcpProxy,
+} from './stdio-mcp-proxy.js';
 import { mapOarRawEvent, type OarStreamRecordPart } from './stream-mapper.js';
+import {
+  detectOutOfWorktreeAccess,
+  formatWorktreeBoundarySteer,
+  type OarWorktreeBoundary,
+} from './worktree-boundary.js';
+
+export const CAIRN_WORKER_DELIVERY_INSTRUCTIONS = [
+  'Before finishing, lightly verify what you produced using whatever check is already handy in this environment (run a focused check/test, open or render the page, or export key slides/pages as preview images to check layout); if no check exists or unrelated errors predate your work, do not get stuck—state honestly what you verified.',
+  'Hand back natural proof alongside your work: call `attach_file` on generated deliverables (PPTX, XLSX, DOCX, PDF, HTML, etc.) and visual verification images (screenshots or slide/page previews) so Cairn surfaces them directly in chat; include brief actual command/data output in your final reply for code or data tasks; attach nothing extra for plain text answers.',
+].join(' ');
 
 export interface OarWorkerInput {
   readonly text: string;
@@ -48,17 +77,236 @@ export interface OarWorkerInputQueue {
   next(): Promise<OarWorkerInput | null>;
 }
 
+/**
+ * Owner input the run consumes across turns. A cancelled wait never swallows a later input,
+ * and an input that raced a terminal is handed back so a warm follow-up still receives it.
+ */
+export class OarWorkerInputSource {
+  private readonly held: OarWorkerInput[] = [];
+  private readonly waiters: Array<(value: OarWorkerInput | null) => void> = [];
+  private done = false;
+
+  constructor(private readonly inner: OarWorkerInputQueue) {
+    void this.pull();
+  }
+
+  private async pull(): Promise<void> {
+    for (;;) {
+      const item = await this.inner.next();
+      if (item === null) {
+        this.done = true;
+        for (const waiter of this.waiters.splice(0)) waiter(null);
+        return;
+      }
+      const waiter = this.waiters.shift();
+      if (waiter !== undefined) waiter(item);
+      else this.held.push(item);
+    }
+  }
+
+  /** The next input, or null once the queue closes or `cancel` settles first. */
+  nextUnless(cancel: Promise<unknown>): Promise<OarWorkerInput | null> {
+    const held = this.held.shift();
+    if (held !== undefined) return Promise.resolve(held);
+    if (this.done) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      this.waiters.push(resolve);
+      void cancel.then(() => {
+        const index = this.waiters.indexOf(resolve);
+        if (index < 0) return;
+        this.waiters.splice(index, 1);
+        resolve(null);
+      });
+    });
+  }
+
+  putBack(input: OarWorkerInput): void {
+    this.held.unshift(input);
+  }
+}
+
 export { buildCredentialFreeMcpServers } from './mcp.js';
 export { OarStreamRecordPump } from './record-pump.js';
 export { mapOarRawEvent } from './stream-mapper.js';
 
+/** What the worker loop reads off a control call; an OAR `ControlOutcome` satisfies it. */
+export type OarControlOutcome =
+  | { readonly kind: 'accepted' }
+  | { readonly kind: 'rejected'; readonly code: string; readonly reason: string };
+
+/** What the worker loop reads off a delivery; an OAR `DeliverResult` satisfies it. */
+export type OarDeliverResult =
+  | {
+      readonly landed: 'prompted' | 'steered' | 'queued';
+      readonly inputId: string;
+      readonly result: OarControlOutcome;
+    }
+  | {
+      readonly landed: 'rejected';
+      readonly inputId: string;
+      readonly code: string;
+      readonly reason: string;
+    };
+
+/** The terminal state a runtime session reports for its root turn. */
+export type OarSessionTerminal = {
+  readonly status: 'completed' | 'failed';
+  readonly error?: string;
+};
+
 export interface OarRuntimeSession {
   readonly id: string;
   rawEvents(observer: (record: RawEvent) => void, cursor?: Cursor): () => void;
-  prompt(input: string): Promise<ControlOutcome>;
+  /**
+   * A runtime that is not an OAR record stream (the generic ACP adapter) emits stream parts and its
+   * own terminal directly; the worker loop then subscribes here instead of `rawEvents`.
+   */
+  streamParts?(
+    observer: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void,
+  ): () => void;
+  prompt(input: string): Promise<OarControlOutcome>;
   /** The OAR delivery face: prompt when idle, steer or queue the running turn (contract: prompt rejects busy while running). */
-  deliver(input: string, options?: DeliverOptions): Promise<DeliverResult>;
+  deliver(input: string, options?: DeliverOptions): Promise<OarDeliverResult>;
+  stopTask?(taskId: string): Promise<OarControlOutcome>;
+  abort(): Promise<OarControlOutcome>;
   dispose(): Promise<void>;
+}
+
+export type OarWorkerControlTerminal = {
+  readonly status: 'failed';
+  readonly error: string;
+};
+
+function controlDeferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T | PromiseLike<T>) => void;
+  reject: (error: unknown) => void;
+} {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+export class OarWorkerControl {
+  private session: OarRuntimeSession | undefined;
+  private abortRequested = false;
+  private abortStarted = false;
+  private disposeRequested = false;
+  private disposeStarted = false;
+  private terminalSettled = false;
+  private terminalStateValue: OarWorkerControlTerminal | undefined;
+  private sessionClosed = false;
+  private readonly abortDeferred = controlDeferred<OarControlOutcome>();
+  private readonly disposeDeferred = controlDeferred<void>();
+  private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
+  readonly terminal = this.terminalDeferred.promise;
+  private warmIdleValue = false;
+
+  /** True while the run holds a finished session warm, waiting for a follow-up or its keepalive. */
+  get warmIdle(): boolean {
+    return this.warmIdleValue;
+  }
+
+  setWarmIdle(warm: boolean): void {
+    this.warmIdleValue = warm;
+  }
+
+  private warmForbiddenValue = false;
+
+  /** True once the host is shutting down: a finished turn settles instead of being held warm. */
+  get warmForbidden(): boolean {
+    return this.warmForbiddenValue;
+  }
+
+  forbidWarm(): void {
+    this.warmForbiddenValue = true;
+  }
+
+  get terminalState(): OarWorkerControlTerminal | undefined {
+    return this.terminalStateValue;
+  }
+
+  /** True once the server refused this `(sessionId, runEpoch)` as closed. */
+  get closed(): boolean {
+    return this.sessionClosed;
+  }
+
+  /**
+   * The server closed this session: stop it once. Abort the live turn when the runtime is
+   * attached; otherwise there is nothing to abort and the control disposes.
+   */
+  stopClosed(): void {
+    this.sessionClosed = true;
+    if (this.session === undefined) void this.dispose();
+    else void this.abort();
+  }
+
+  /** A terminal status answered with `session_closed` is delivered; only record the closure. */
+  noteClosed(): void {
+    this.sessionClosed = true;
+  }
+
+  attach(session: OarRuntimeSession): void {
+    this.session = session;
+    if (this.abortRequested) this.startAbort();
+    if (this.disposeRequested) this.startDispose();
+  }
+
+  abort(): Promise<OarControlOutcome> {
+    this.abortRequested = true;
+    this.settleTerminal();
+    this.startAbort();
+    return this.abortDeferred.promise;
+  }
+
+  dispose(): Promise<void> {
+    this.disposeRequested = true;
+    this.settleTerminal();
+    this.startDispose();
+    return this.disposeDeferred.promise;
+  }
+
+  async stopTask(taskId: string): Promise<OarControlOutcome> {
+    const session = this.session;
+    if (session?.stopTask === undefined) {
+      throw new Error('the live worker session does not support stopping an individual task');
+    }
+    return session.stopTask(taskId);
+  }
+
+  private settleTerminal(): void {
+    if (this.terminalSettled) return;
+    this.terminalSettled = true;
+    this.terminalStateValue = {
+      status: 'failed',
+      error: 'the worker session was aborted by the server',
+    };
+    this.terminalDeferred.resolve(this.terminalStateValue);
+  }
+
+  private startAbort(): void {
+    if (!this.abortRequested || this.abortStarted || this.session === undefined) return;
+    this.abortStarted = true;
+    try {
+      void this.session.abort().then(this.abortDeferred.resolve, this.abortDeferred.reject);
+    } catch (error) {
+      this.abortDeferred.reject(error);
+    }
+  }
+
+  private startDispose(): void {
+    if (!this.disposeRequested || this.disposeStarted || this.session === undefined) return;
+    this.disposeStarted = true;
+    try {
+      void this.session.dispose().then(this.disposeDeferred.resolve, this.disposeDeferred.reject);
+    } catch (error) {
+      this.disposeDeferred.reject(error);
+    }
+  }
 }
 
 export interface OarRuntimeClient {
@@ -69,13 +317,14 @@ export interface OarRuntimeClient {
   ): Promise<OarRuntimeSession>;
 }
 
-export function createBotiverseAntigravityClient(
-  runtime: Pick<Runtime, 'installation' | 'session'> = antigravityRuntime,
+function wrapOarRuntime(
+  runtime: Pick<Runtime, 'installation' | 'session'>,
+  label: string,
 ): OarRuntimeClient {
   return {
     async probeInstallation() {
       if (!runtime.installation) {
-        throw new Error('the antigravity runtime has no installation probe');
+        throw new Error(`the ${label} runtime has no installation probe`);
       }
       return runtime.installation();
     },
@@ -83,6 +332,50 @@ export function createBotiverseAntigravityClient(
       return runtime.session(installation, options);
     },
   };
+}
+
+export function createBotiverseAntigravityClient(
+  runtime: Pick<Runtime, 'installation' | 'session'> = antigravityRuntime,
+): OarRuntimeClient {
+  return wrapOarRuntime(runtime, 'antigravity');
+}
+
+export function resolveDefaultPiRuntime(
+  entryDir = dirname(fileURLToPath(import.meta.url)),
+): Runtime {
+  const siblingPiRpcEntry = join(entryDir, 'pi-rpc-entry.mjs');
+  return existsSync(siblingPiRpcEntry)
+    ? createPiRuntime({
+        execution: 'subprocess',
+        command: process.execPath,
+        args: [siblingPiRpcEntry],
+      })
+    : createPiRuntime({ execution: 'subprocess' });
+}
+
+export function createOarRuntimeClientFor(
+  runtime: HarnessRuntime = 'antigravity',
+  opts?: { readonly piRuntime?: Runtime; readonly acpClient?: OarRuntimeClient },
+): OarRuntimeClient {
+  switch (runtime) {
+    case 'antigravity':
+      return wrapOarRuntime(antigravityRuntime, runtime);
+    case 'claude':
+      return wrapOarRuntime(claudeRuntime, runtime);
+    case 'codex':
+      return wrapOarRuntime(codexRuntime, runtime);
+    case 'devin':
+      return wrapOarRuntime(devinRuntime, runtime);
+    case 'opencode':
+      return wrapOarRuntime(opencodeRuntime, runtime);
+    case 'pi':
+      return wrapOarRuntime(opts?.piRuntime ?? resolveDefaultPiRuntime(), runtime);
+    case 'acp':
+      if (opts?.acpClient === undefined) {
+        throw new Error("OAR runtime 'acp' needs the host's ACP client (opts.acpClient)");
+      }
+      return opts.acpClient;
+  }
 }
 
 export type OarWorkerLifecycleBindingOptions = Omit<
@@ -144,21 +437,38 @@ export function createOarWorkerLifecycle(
   });
 }
 
-export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'>;
+export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'> & {
+  readonly runtime?: HarnessRuntime;
+  readonly cwd?: string;
+  readonly worktreeBoundary?: OarWorktreeBoundary;
+};
 
 export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Promise<unknown>;
+
+export interface OarWorkerHostToolsLive {
+  /** Current lifecycle epoch, read when a host tool posts rather than when the bridge opens. */
+  readonly runEpoch: () => number;
+  /** True once the server refused this session; tools must stop posting. */
+  readonly isClosed: () => boolean;
+  /** A host-tool request was refused as closed; abort the live turn once. */
+  readonly onSessionClosed: () => void;
+}
 
 export interface OarWorkerHostToolsBridgeOptions {
   /** Runner-private directory that will hold the 0600 host-tools socket. */
   readonly directory: string;
   readonly tools?: readonly HostToolDefinition[];
   /** Builds session-bound tools after the dispatched worker facts (notably cwd) are known. */
-  readonly createTools?: (input: OarWorkerRunInput) => readonly HostToolDefinition[];
+  readonly createTools?: (
+    input: OarWorkerRunInput & { readonly cwd: string },
+    live: OarWorkerHostToolsLive,
+  ) => Promise<readonly HostToolDefinition[]> | readonly HostToolDefinition[];
   /** Runner executable the runtime spawns, e.g. `cairn`. */
   readonly runnerCommand: string;
   /** Arguments before the fixed `--socket <path>` pair; defaults to `["mcp-bridge"]`. */
   readonly runnerArgs?: readonly string[];
   readonly serverName?: string;
+  readonly instructions?: string;
 }
 
 /** The live runtime context a durable `reopenSession` needs to reopen a persisted native id. */
@@ -189,6 +499,10 @@ export interface OarWorkerLifecycleAdapterOptions {
    * this lets each run restore its own durable state without a fake per-run injection.
    */
   readonly stateForSession?: (sessionId: string) => WorkerPersistedState | undefined;
+  /** Durable unacked-record lookup paired with `stateForSession`. */
+  readonly unackedBufferFor?: (sessionId: string) => readonly OarBufferedRecord[];
+  /** Persists the unacked record buffer so a restart can replay it without loss. */
+  readonly persistUnacked?: (sessionId: string, records: readonly OarBufferedRecord[]) => void;
   /** Durable snapshot captured before the daemon stopped; takes precedence over `stateForSession`. */
   readonly persistedState?: WorkerPersistedState;
   /** Epoch for a fresh (non-restored) run; defaults to the dispatched `runEpoch`. */
@@ -199,10 +513,24 @@ export interface OarWorkerLifecycleAdapterOptions {
   readonly onTransition?: (transition: WorkerLifecycleTransition) => void;
 }
 
+export interface OarWorkerTerminalStreamContext {
+  readonly input: OarWorkerRunInput;
+  readonly status: 'completed' | 'failed';
+  readonly error?: string;
+}
+
 export interface OarWorkerAdapterOptions {
-  readonly createClient?: () => OarRuntimeClient;
+  readonly createClient?: (runtime?: HarnessRuntime) => OarRuntimeClient;
   readonly append: OarAppendRecords;
   readonly reportStatus: OarReportSessionStatus;
+  /**
+   * Records owned by the host that must be durable before the terminal status.
+   * They are enqueued through the same epoch-local pump as runtime output; if
+   * producing or flushing them fails, the terminal status is not reported.
+   */
+  readonly terminalStreamRecords?: (
+    context: OarWorkerTerminalStreamContext,
+  ) => Promise<readonly OarStreamRecordPart[]> | readonly OarStreamRecordPart[];
   readonly mcpServers?: readonly CredentialFreeMcpServerSpec[];
   /** Start a runner-private host-tools bridge and pass its credential-free stdio entry to `open`. */
   readonly hostToolsBridge?: OarWorkerHostToolsBridgeOptions;
@@ -211,6 +539,18 @@ export interface OarWorkerAdapterOptions {
   readonly retryMaxMs?: number;
   readonly sleep?: OarPumpSleep;
   readonly inputs?: OarWorkerInputQueue;
+  readonly control?: OarWorkerControl;
+  readonly resolveRuntimeEnv?: (input: {
+    runtime: HarnessRuntime;
+    accountId: string | undefined;
+    sessionId: string;
+    runEpoch: number;
+    dispatchedEnv?: Readonly<Record<string, string>>;
+  }) => Promise<Readonly<Record<string, string>>>;
+  readonly resolveStdioMcpServers?: (input: {
+    sessionId: string;
+    runEpoch: number;
+  }) => Promise<readonly StdioMcpServerSpec[]>;
   /** Optional durable lifecycle state; without it the run still drives the lifecycle in memory. */
   readonly lifecycle?: OarWorkerLifecycleAdapterOptions;
 }
@@ -229,6 +569,32 @@ type TerminalState = {
 
 function messageOf(error: unknown): string {
   return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
+}
+
+function defaultStatusSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref();
+  });
+}
+
+async function reportStatusWithRetry(
+  reportStatus: OarReportSessionStatus,
+  input: MachineOarSessionStatusBody,
+  options: Pick<OarWorkerAdapterOptions, 'retryBaseMs' | 'retryMaxMs' | 'sleep'>,
+): Promise<unknown> {
+  let backoff = options.retryBaseMs ?? 100;
+  const retryMaxMs = options.retryMaxMs ?? 2_000;
+  const sleep = options.sleep ?? defaultStatusSleep;
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      return await reportStatus(input);
+    } catch (error) {
+      if (isTerminalOarAppendError(error) || attempt === 7) throw error;
+      await sleep(backoff);
+      backoff = Math.min(Math.max(backoff * 2, 1), retryMaxMs);
+    }
+  }
 }
 
 function appendSystemPromptUnsupported(error: unknown): boolean {
@@ -269,20 +635,25 @@ async function openOarRuntimeSession(
   }
 }
 
-function unavailableInstallationMessage(snapshot: InstallationSnapshot): string {
-  if (snapshot.kind === 'not_found')
-    return 'antigravity is not installed or unavailable: not_found';
-  if (snapshot.kind === 'unsupported') return `antigravity is unavailable: ${snapshot.code}`;
-  return 'antigravity is unavailable';
+function unavailableInstallationMessage(
+  snapshot: InstallationSnapshot,
+  runtime: HarnessRuntime = 'antigravity',
+): string {
+  if (snapshot.kind === 'not_found') return `${runtime} is not installed or unavailable: not_found`;
+  if (snapshot.kind === 'unsupported') return `${runtime} is unavailable: ${snapshot.code}`;
+  return `${runtime} is unavailable`;
 }
 
-function turnFailureMessage(outcome: {
-  readonly kind: 'aborted' | 'failed';
-  readonly failure?: string;
-  readonly reason?: string;
-}): string {
-  if (outcome.kind === 'aborted') return 'the antigravity turn was aborted';
-  return `${outcome.failure ?? 'unknown'}: ${outcome.reason ?? 'the antigravity turn failed'}`;
+function turnFailureMessage(
+  outcome: {
+    readonly kind: 'aborted' | 'failed';
+    readonly failure?: string;
+    readonly reason?: string;
+  },
+  runtime: HarnessRuntime = 'antigravity',
+): string {
+  if (outcome.kind === 'aborted') return `the ${runtime} turn was aborted`;
+  return `${outcome.failure ?? 'unknown'}: ${outcome.reason ?? `the ${runtime} turn failed`}`;
 }
 
 type TerminalRace<T> =
@@ -303,7 +674,7 @@ async function raceTerminal<T>(
 export async function forwardOarWorkerInputs(args: {
   readonly session: OarRuntimeSession;
   readonly pump: OarStreamRecordPump;
-  readonly inputs: OarWorkerInputQueue;
+  readonly inputs: OarWorkerInputSource;
   readonly terminalSeen: Promise<unknown>;
   readonly isTerminal: () => boolean;
   readonly rejectInput: (error: string) => void;
@@ -314,8 +685,12 @@ export async function forwardOarWorkerInputs(args: {
     args.enqueue ?? ((parts: readonly OarStreamRecordPart[]) => args.pump.enqueue(parts));
   for (;;) {
     if (args.isTerminal()) return;
-    const input = await Promise.race([args.inputs.next(), args.terminalSeen.then(() => null)]);
-    if (input === null || args.isTerminal()) return;
+    const input = await args.inputs.nextUnless(args.terminalSeen);
+    if (input === null) return;
+    if (args.isTerminal()) {
+      args.inputs.putBack(input);
+      return;
+    }
     enqueue([
       {
         kind: 'user',
@@ -339,11 +714,36 @@ export async function forwardOarWorkerInputs(args: {
       }),
       args.terminalSeen,
     );
-    if (delivered.terminal || args.isTerminal()) return;
-    if (delivered.value.landed === 'rejected') {
-      args.rejectInput(`${delivered.value.code}: ${delivered.value.reason}`);
-      return;
+    if (delivered.terminal) return;
+    const outcome =
+      delivered.value.landed === 'rejected'
+        ? 'rejected'
+        : delivered.value.landed === 'queued'
+          ? 'queued'
+          : 'landed';
+    if (input.clientMessageId !== undefined) {
+      enqueue([
+        {
+          kind: 'lifecycle',
+          at: Date.now(),
+          payload: {
+            event: 'input_delivery',
+            clientMessageId: input.clientMessageId,
+            outcome,
+            ...(delivered.value.landed === 'rejected'
+              ? { code: delivered.value.code, reason: delivered.value.reason }
+              : {}),
+          },
+        },
+      ]);
+      // The delivery landed; record its confirmation even if the turn ended meanwhile.
+      await args.pump.waitForIdle().catch(() => {});
     }
+    if (delivered.value.landed === 'rejected') {
+      // A rejected delivery must not strand later queued inputs; the server owns follow-up.
+      continue;
+    }
+    if (args.isTerminal()) return;
   }
 }
 
@@ -351,7 +751,10 @@ export async function runOarWorkerSession(
   input: OarWorkerRunInput,
   options: OarWorkerAdapterOptions,
 ): Promise<OarWorkerRunResult> {
-  const client = (options.createClient ?? createBotiverseAntigravityClient)();
+  const runtime = input.runtime ?? 'antigravity';
+  const client = options.createClient
+    ? options.createClient(runtime)
+    : createOarRuntimeClientFor(runtime);
 
   let lifecycle: OarWorkerLifecycle | undefined;
   let pump: OarStreamRecordPump | undefined;
@@ -360,11 +763,15 @@ export async function runOarWorkerSession(
   let runtimeSessionId: string | null = null;
   let unsubscribe: (() => void) | undefined;
   let hostToolsBridge: HostToolsBridge | undefined;
+  const stdioMcpProxies: StdioMcpProxy[] = [];
   // An unsupported `appendSystemPrompt` is recorded before the lifecycle exists, then
   // replayed into the epoch the lifecycle actually runs (a resumed epoch may differ).
   const openDropParts: OarStreamRecordPart[] = [];
 
   const enqueueParts = (parts: readonly OarStreamRecordPart[]): void => {
+    // Once the pump hits a terminal append error (e.g. 409/404), the epoch is closed and must not
+    // accept further records or advance sequence numbers.
+    if (pump?.failure !== undefined) return;
     // The lifecycle stamps epoch/globalSeq while active; records that trail a disposal still
     // go straight to the pump so nothing accepted by the server is dropped.
     if (lifecycle?.phase === 'active') lifecycle.enqueue(parts);
@@ -374,9 +781,25 @@ export async function runOarWorkerSession(
   let runtimeTerminal: TerminalState | undefined;
   let failureOverride: string | undefined;
   let resolveTerminalSeen!: (state: TerminalState) => void;
-  const terminalSeen = new Promise<TerminalState>((resolve) => {
+  let terminalSeen = new Promise<TerminalState>((resolve) => {
     resolveTerminalSeen = resolve;
   });
+  // A warm follow-up starts a new turn on the same session: the previous turn's terminal
+  // must not settle it, so each turn gets its own terminal and its own wait.
+  function armNextTurn(): void {
+    runtimeTerminal = undefined;
+    terminalSeen = new Promise<TerminalState>((resolve) => {
+      resolveTerminalSeen = resolve;
+    });
+  }
+  const inputSource =
+    options.inputs !== undefined ? new OarWorkerInputSource(options.inputs) : undefined;
+  // The keepalive only holds a session when the host wires both a live input channel and a
+  // lifecycle (which carries the keepalive TTL); otherwise the run settles at turn end.
+  const holdWarm = inputSource !== undefined && options.lifecycle !== undefined;
+  let resolveWarmExpired: () => void = () => {};
+  let warmEnded = false;
+  let warmHolding = false;
 
   function signalRuntimeTerminal(state: TerminalState): void {
     if (runtimeTerminal) return;
@@ -384,20 +807,32 @@ export async function runOarWorkerSession(
     resolveTerminalSeen(state);
   }
 
+  void options.control?.terminal.then((state) => signalRuntimeTerminal(state));
+
   function failRun(error: unknown): void {
     const message = messageOf(error);
     failureOverride ??= message;
     signalRuntimeTerminal({ status: 'failed', error: message });
   }
 
+  const stopTaskRequestIds = new Set<string>();
+
   function observeTerminal(record: RawEvent): void {
+    const controlTerminal = options.control?.terminalState;
+    if (controlTerminal !== undefined) {
+      signalRuntimeTerminal(controlTerminal);
+      return;
+    }
     if (record.kind === 'frame') {
       for (const event of record.body.events) {
         if (event.kind === 'turn_ended' && record.agentPath.length === 0) {
           if (event.outcome.kind === 'completed') {
             signalRuntimeTerminal({ status: 'completed' });
           } else {
-            signalRuntimeTerminal({ status: 'failed', error: turnFailureMessage(event.outcome) });
+            signalRuntimeTerminal({
+              status: 'failed',
+              error: turnFailureMessage(event.outcome, runtime),
+            });
           }
         } else if (event.kind === 'input_dropped' && record.agentPath.length === 0) {
           signalRuntimeTerminal({
@@ -408,40 +843,172 @@ export async function runOarWorkerSession(
       }
       return;
     }
+    if (record.kind === 'request') {
+      if (record.body.kind === 'stop_task') stopTaskRequestIds.add(record.id);
+      return;
+    }
     if (record.kind !== 'response') return;
     if (record.body.kind === 'rejected') {
+      if (stopTaskRequestIds.has(record.requestId)) return;
       signalRuntimeTerminal({
         status: 'failed',
         error: `${record.body.code}: ${record.body.reason}`,
       });
     } else if (record.body.kind === 'released') {
+      if (warmHolding) {
+        resolveWarmExpired();
+        return;
+      }
       signalRuntimeTerminal({
         status: 'failed',
         error: `the runtime released the session before completion: ${record.body.reason}`,
       });
     } else if (record.body.kind === 'exited') {
+      if (warmHolding) {
+        resolveWarmExpired();
+        return;
+      }
       const code = record.body.code === null ? 'unknown' : String(record.body.code);
       const reason = record.body.reason !== undefined ? `: ${record.body.reason}` : '';
       signalRuntimeTerminal({
         status: 'failed',
-        error: `the antigravity runtime exited before completion (${code})${reason}`,
+        error: `the ${runtime} runtime exited before completion (${code})${reason}`,
       });
     }
   }
 
+  /**
+   * Settle the finished turn on the server, then keep the session warm for a follow-up. Resolves
+   * with the follow-up input, or null once the keepalive expires or the server stops the worker.
+   */
+  async function holdWarmIdle(
+    warming: OarWorkerLifecycle,
+    liveSession: OarRuntimeSession,
+  ): Promise<OarWorkerInput | null> {
+    if (inputSource === undefined) return null;
+    const expired = new Promise<null>((resolve) => {
+      resolveWarmExpired = () => resolve(null);
+    });
+    warming.enterWarmIdle();
+    // `completed` fires the turn's completion effects (notification, todo, automation); the
+    // `warm_idle` that follows reopens the session for owner input in the same epoch.
+    await reportStatusWithRetry(
+      options.reportStatus,
+      {
+        sessionId: input.sessionId,
+        status: 'completed',
+        runEpoch: warming.runEpoch,
+        runtimeSessionId: liveSession.id,
+      },
+      options,
+    );
+    await reportStatusWithRetry(
+      options.reportStatus,
+      {
+        sessionId: input.sessionId,
+        status: 'warm_idle',
+        runEpoch: warming.runEpoch,
+        runtimeSessionId: liveSession.id,
+      },
+      options,
+    );
+    options.control?.setWarmIdle(true);
+    warmHolding = true;
+    try {
+      const stopped = (options.control?.terminal ?? new Promise<never>(() => {})).then(() => null);
+      const ended = Promise.race([expired, stopped]);
+      // The keepalive may have expired, or the host stopped the worker, while the status reports
+      // were in flight: a queued input must not reopen a lifecycle that is already disposed.
+      const settled = () =>
+        warming.phase !== 'warm_idle' ||
+        options.control?.terminalState !== undefined ||
+        options.control?.warmForbidden === true;
+      if (settled()) return null;
+      const followUp = await Promise.race([inputSource.nextUnless(ended), ended]);
+      return followUp !== null && settled() ? null : followUp;
+    } finally {
+      warmHolding = false;
+      options.control?.setWarmIdle(false);
+    }
+  }
+
+  const emitTerminalStreamRecords = async (
+    status: 'completed' | 'failed',
+    error?: string,
+  ): Promise<void> => {
+    if (options.terminalStreamRecords === undefined) return;
+    const parts = await options.terminalStreamRecords({
+      input,
+      status,
+      ...(error !== undefined ? { error } : {}),
+    });
+    if (parts.length === 0) return;
+    const receiptPump =
+      pump ??
+      new OarStreamRecordPump({
+        sessionId: input.sessionId,
+        runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+        initialOarSeq: lifecycle?.snapshot().nextOarSeq ?? 0,
+        append: (appendInput) =>
+          options.append(appendInput).then((response) => {
+            const lastRecord = appendInput.records.at(-1);
+            lifecycle?.ack(response.lastGlobalSeq, lastRecord ? lastRecord.oarSeq + 1 : undefined);
+            return response;
+          }),
+        ...(options.appendBatchSize !== undefined ? { batchSize: options.appendBatchSize } : {}),
+        ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
+        ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
+        ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
+        onTerminalFailure: (appendError) => failRun(`stream append failed: ${appendError.message}`),
+      });
+    receiptPump.enqueue(parts);
+    await receiptPump.waitForIdle();
+  };
+
   try {
+    const cwd = input.cwd;
+    if (cwd === undefined) {
+      throw new Error(`OAR worker session ${input.sessionId} requires a resolved cwd`);
+    }
+    const resolvedInput: OarWorkerRunInput & { readonly cwd: string } = { ...input, cwd };
     const installation = await client.probeInstallation();
     if (installation.kind !== 'available') {
-      throw new Error(unavailableInstallationMessage(installation));
+      throw new Error(unavailableInstallationMessage(installation, runtime));
     }
     const mcpServers = buildCredentialFreeMcpServers(options.mcpServers ?? []);
     const bridgeOptions = options.hostToolsBridge;
     if (bridgeOptions !== undefined) {
-      const hostTools = bridgeOptions.createTools?.(input) ?? bridgeOptions.tools ?? [];
+      const live = {
+        runEpoch: () => lifecycle?.runEpoch ?? input.runEpoch,
+        isClosed: () => options.control?.closed === true,
+        onSessionClosed: () => {
+          void options.control?.stopClosed();
+        },
+      };
+      const baseTools =
+        (await bridgeOptions.createTools?.(resolvedInput, live)) ?? bridgeOptions.tools ?? [];
+      const stdioSpecs =
+        options.resolveStdioMcpServers !== undefined
+          ? await options.resolveStdioMcpServers({
+              sessionId: resolvedInput.sessionId,
+              runEpoch: resolvedInput.runEpoch,
+            })
+          : [];
+      for (const spec of stdioSpecs) {
+        stdioMcpProxies.push(await startStdioMcpProxy(spec));
+      }
+      const extraTools = stdioMcpProxies.flatMap((proxy) => proxy.tools);
+      const hostTools = extraTools.length > 0 ? [...baseTools, ...extraTools] : baseTools;
       hostToolsBridge = await startHostToolsBridge({
         directory: bridgeOptions.directory,
         sessionId: input.sessionId,
         tools: hostTools,
+        instructions:
+          bridgeOptions.instructions ??
+          `${CAIRN_BUILTIN_SKILL_INSTRUCTIONS}\n\n${CAIRN_WORKER_DELIVERY_INSTRUCTIONS}`,
+        ...(input.secretNames !== undefined
+          ? { acl: { allowedSecretNames: new Set(input.secretNames) } }
+          : {}),
         ...(bridgeOptions.serverName !== undefined ? { serverName: bridgeOptions.serverName } : {}),
       });
       mcpServers.push(
@@ -455,11 +1022,28 @@ export async function runOarWorkerSession(
         }),
       );
     }
-    const sessionOptions = oarWorkerSessionOptions(input, mcpServers);
-    openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
-      openDropParts.push(...parts),
+    const runtimeEnv =
+      options.resolveRuntimeEnv !== undefined
+        ? await options.resolveRuntimeEnv({
+            runtime,
+            accountId: resolvedInput.accountId,
+            sessionId: resolvedInput.sessionId,
+            runEpoch: resolvedInput.runEpoch,
+            ...(resolvedInput.env !== undefined ? { dispatchedEnv: resolvedInput.env } : {}),
+          })
+        : undefined;
+    const mergedEnv =
+      resolvedInput.env !== undefined || runtimeEnv !== undefined
+        ? { ...resolvedInput.env, ...runtimeEnv }
+        : undefined;
+    const sessionOptions = oarWorkerSessionOptions(
+      {
+        ...resolvedInput,
+        runtime,
+        ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
+      },
+      mcpServers,
     );
-
     // Bind the opened runtime to the 3-stage lifecycle. Without a persisted snapshot this is a
     // fresh epoch-1 worker; with one it restores the epoch/watermark and re-enters rather than
     // cold-starting. The opened session is authoritative only when it carries the persisted id.
@@ -467,16 +1051,74 @@ export async function runOarWorkerSession(
     const binding = options.lifecycle;
     // The adapter-level reopen/state lookup are context-bound; strip them before handing the
     // remaining options to the low-level lifecycle binder.
-    const { reopenSession, stateForSession, ...bindingOptions } = binding ?? {};
+    const { reopenSession, stateForSession, unackedBufferFor, persistUnacked, ...bindingOptions } =
+      binding ?? {};
     // A daemon-wide adapter restores each session from its own durable snapshot; an explicit
     // `persistedState` still wins for callers that inject one directly.
     const persistedState = binding?.persistedState ?? stateForSession?.(input.sessionId);
-    // A fresh run keeps the dispatched epoch; a restored snapshot keeps its persisted epoch.
-    const initialEpoch =
-      binding?.initialEpoch ?? (persistedState === undefined ? input.runEpoch : undefined);
+    // Only the server allocates epochs. Adopt the dispatched epoch; a restored snapshot only
+    // keeps its oarSeq high-water mark when it describes that same epoch. A new epoch starts
+    // its epoch-local sequence at zero.
+    const initialEpoch = binding?.initialEpoch ?? input.runEpoch;
+    const restoresSameEpoch =
+      persistedState !== undefined && persistedState.runEpoch === initialEpoch;
+    const restoredUnacked = restoresSameEpoch
+      ? (binding?.unackedBuffer ?? unackedBufferFor?.(input.sessionId) ?? [])
+      : (binding?.unackedBuffer ?? []);
+
+    const isNewEpochAfterDisposed =
+      persistedState !== undefined &&
+      (persistedState.phase === 'disposed' || persistedState.cleanupPending === true) &&
+      initialEpoch > persistedState.runEpoch;
+
+    const canDirectResumeDisposed =
+      isNewEpochAfterDisposed &&
+      persistedState.nativeSessionId !== '' &&
+      reopenSession !== undefined;
+
+    let directResumed = false;
+    let coldFallbackForNewEpoch = false;
+    if (canDirectResumeDisposed) {
+      try {
+        openedSession = await reopenSession(persistedState.nativeSessionId, {
+          client,
+          installation,
+          sessionOptions,
+          input,
+        });
+        resumedSession = openedSession;
+        directResumed = true;
+      } catch {
+        // Native transcript may be missing/corrupt (e.g. switched account dir); fall back to a cold open.
+        openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
+          openDropParts.push(...parts),
+        );
+        coldFallbackForNewEpoch = true;
+      }
+    } else {
+      openedSession = await openOarRuntimeSession(client, installation, sessionOptions, (parts) =>
+        openDropParts.push(...parts),
+      );
+      if (isNewEpochAfterDisposed && reopenSession === undefined) {
+        coldFallbackForNewEpoch = true;
+      }
+    }
+
     lifecycle = createOarWorkerLifecycle(openedSession, {
       ...bindingOptions,
+      onTransition: (transition) => {
+        bindingOptions.onTransition?.(transition);
+        if (transition.to === 'disposed') resolveWarmExpired();
+      },
       ...(persistedState !== undefined ? { persistedState } : {}),
+      ...(coldFallbackForNewEpoch ? { initialNativeSessionId: openedSession.id } : {}),
+      ...(restoredUnacked.length > 0 ? { unackedBuffer: restoredUnacked } : {}),
+      ...(persistUnacked !== undefined
+        ? { persistUnacked: (records) => persistUnacked(input.sessionId, records) }
+        : {}),
+      ...(persistedState !== undefined
+        ? { initialNextOarSeq: restoresSameEpoch ? persistedState.nextOarSeq : 0 }
+        : {}),
       ...(initialEpoch !== undefined ? { initialEpoch } : {}),
       sessionId: input.sessionId,
       ...(reopenSession !== undefined
@@ -500,11 +1142,15 @@ export async function runOarWorkerSession(
       // A warm-idle follow-up reuses the live session: no cold start and no epoch bump.
       lifecycle.reuse();
     } else if (lifecycle.phase === 'disposed') {
-      // Restart re-entry resumes the persisted native session into the next epoch.
+      // Restart re-entry resumes the persisted native session at the dispatched epoch.
+      // When we direct-resumed or cold-opened a new-epoch fallback above, pass the already-opened
+      // handle so lifecycle.resume() adopts it without reopening a second time.
       const resumeHandle =
-        lifecycle.nativeSessionId === openedSession.id
+        directResumed || coldFallbackForNewEpoch
           ? oarWorkerSessionHandle(openedSession)
-          : undefined;
+          : lifecycle.nativeSessionId === openedSession.id
+            ? oarWorkerSessionHandle(openedSession)
+            : undefined;
       await lifecycle.resume(resumeHandle);
       currentSession = resumedSession ?? (resumeHandle !== undefined ? openedSession : undefined);
       if (currentSession === undefined) {
@@ -519,10 +1165,16 @@ export async function runOarWorkerSession(
     }
 
     const session = currentSession;
+    options.control?.attach(session);
     runtimeSessionId = session.id;
+    const pendingReplay = lifecycle?.unackedBuffer
+      .filter((record) => record.runEpoch === lifecycle?.runEpoch)
+      .map(({ oarSeq, at, kind, payload }) => ({ oarSeq, at, kind, payload }));
     pump = new OarStreamRecordPump({
       sessionId: input.sessionId,
-      runEpoch: lifecycle.runEpoch,
+      runEpoch: lifecycle?.runEpoch,
+      initialOarSeq: lifecycle?.snapshot().nextOarSeq,
+      ...(pendingReplay.length > 0 ? { initialPending: pendingReplay } : {}),
       append: (appendInput) =>
         options.append(appendInput).then((response) => {
           // Durable immediately: the server accepted these records, so a restart must not
@@ -541,53 +1193,196 @@ export async function runOarWorkerSession(
       },
     });
 
+    if (resolvedInput.model) {
+      enqueueParts([
+        {
+          at: Date.now(),
+          kind: 'lifecycle',
+          payload: { event: 'model', model: resolvedInput.model },
+        },
+      ]);
+    }
     if (openDropParts.length > 0) enqueueParts(openDropParts);
 
-    unsubscribe = session.rawEvents(
-      (record) => {
-        try {
-          enqueueParts(mapOarRawEvent(record));
-          observeTerminal(record);
-        } catch (error) {
-          pump?.fail(error);
-        }
-      },
-      { sessionId: session.id, afterSeq: -1 },
-    );
+    const steeredBoundaryPaths = new Set<string>();
+    const enforceWorktreeBoundary = (parts: readonly OarStreamRecordPart[]): void => {
+      if (input.worktreeBoundary === undefined || runtimeTerminal !== undefined) return;
+      for (const part of parts) {
+        const violation = detectOutOfWorktreeAccess(part, input.worktreeBoundary);
+        if (violation === null || steeredBoundaryPaths.has(violation.path)) continue;
+        steeredBoundaryPaths.add(violation.path);
+        enqueueParts([
+          {
+            at: Date.now(),
+            kind: 'lifecycle',
+            payload: {
+              event: 'worktree_boundary_violation',
+              tool: violation.tool,
+              path: violation.path,
+              worktreeCwd: violation.worktreeCwd,
+            },
+          },
+        ]);
+        void session
+          .deliver(formatWorktreeBoundarySteer(violation), { when: 'now' })
+          .catch(() => {});
+      }
+    };
+
+    unsubscribe =
+      session.streamParts !== undefined
+        ? session.streamParts((parts, terminal) => {
+            try {
+              enqueueParts(parts);
+              enforceWorktreeBoundary(parts);
+              const controlTerminal = options.control?.terminalState;
+              if (controlTerminal !== undefined) signalRuntimeTerminal(controlTerminal);
+              else if (terminal !== undefined) signalRuntimeTerminal(terminal);
+            } catch (error) {
+              pump?.fail(error);
+            }
+          })
+        : session.rawEvents(
+            (record) => {
+              try {
+                const mapped = mapOarRawEvent(record);
+                enqueueParts(mapped);
+                enforceWorktreeBoundary(mapped);
+                observeTerminal(record);
+              } catch (error) {
+                pump?.fail(error);
+              }
+            },
+            { sessionId: session.id, afterSeq: -1 },
+          );
 
     // The open control records are the head of this epoch. They must be durable
     // before work starts; a sequence conflict here means the epoch is unusable.
     await pump.waitForIdle();
-    await options.reportStatus({
-      sessionId: input.sessionId,
-      status: 'active',
-      runtimeSessionId: session.id,
-    });
-
-    const promptOutcome = await session.prompt(input.prompt);
-    if (promptOutcome.kind === 'rejected') {
-      signalRuntimeTerminal({
-        status: 'failed',
-        error: `${promptOutcome.code}: ${promptOutcome.reason}`,
-      });
+    if (runtimeTerminal === undefined) {
+      await reportStatusWithRetry(
+        options.reportStatus,
+        {
+          sessionId: input.sessionId,
+          status: 'active',
+          runEpoch: lifecycle.runEpoch,
+          runtimeSessionId: session.id,
+        },
+        options,
+      );
     }
-    const inputForwarder =
-      options.inputs === undefined
-        ? undefined
-        : forwardOarWorkerInputs({
-            session,
-            pump,
-            inputs: options.inputs,
-            terminalSeen,
-            isTerminal: () => runtimeTerminal !== undefined,
-            rejectInput: (error) =>
-              signalRuntimeTerminal({ status: 'failed', error: `worker input rejected: ${error}` }),
-            enqueue: enqueueParts,
-          }).catch((error) => failRun(error));
-    await terminalSeen;
-    if (inputForwarder !== undefined) await inputForwarder;
+
+    if (runtimeTerminal === undefined) {
+      const promptOutcome = await raceTerminal(session.prompt(input.prompt), terminalSeen);
+      if (!promptOutcome.terminal && promptOutcome.value.kind === 'rejected') {
+        signalRuntimeTerminal({
+          status: 'failed',
+          error: `${promptOutcome.value.code}: ${promptOutcome.value.reason}`,
+        });
+      }
+    }
+    for (;;) {
+      const inputForwarder =
+        inputSource === undefined || runtimeTerminal !== undefined
+          ? undefined
+          : forwardOarWorkerInputs({
+              session,
+              pump,
+              inputs: inputSource,
+              terminalSeen,
+              isTerminal: () => runtimeTerminal !== undefined,
+              rejectInput: (error) =>
+                signalRuntimeTerminal({
+                  status: 'failed',
+                  error: `worker input rejected: ${error}`,
+                }),
+              enqueue: enqueueParts,
+            }).catch((error) => failRun(error));
+      await terminalSeen;
+      if (inputForwarder !== undefined) await inputForwarder;
+      if (
+        !holdWarm ||
+        options.control?.warmForbidden === true ||
+        lifecycle.phase !== 'active' ||
+        runtimeTerminal?.status !== 'completed' ||
+        failureOverride !== undefined
+      ) {
+        break;
+      }
+      await pump.waitForIdle();
+      await emitTerminalStreamRecords('completed');
+      const followUp = await holdWarmIdle(lifecycle, session);
+      if (followUp === null) {
+        warmEnded = true;
+        break;
+      }
+      // The follow-up continues the live session in the same epoch: no cold start, no bump.
+      lifecycle.reuse();
+      armNextTurn();
+      await reportStatusWithRetry(
+        options.reportStatus,
+        {
+          sessionId: input.sessionId,
+          status: 'active',
+          runEpoch: lifecycle.runEpoch,
+          runtimeSessionId: session.id,
+        },
+        options,
+      );
+      enqueueParts([
+        {
+          kind: 'user',
+          at: Date.now(),
+          payload: {
+            text: followUp.text,
+            ...(followUp.clientMessageId !== undefined
+              ? { clientMessageId: followUp.clientMessageId }
+              : {}),
+          },
+        },
+      ]);
+      await pump.waitForIdle();
+      const followUpOutcome = await raceTerminal(session.prompt(followUp.text), terminalSeen);
+      if (!followUpOutcome.terminal && followUpOutcome.value.kind === 'rejected') {
+        signalRuntimeTerminal({
+          status: 'failed',
+          error: `${followUpOutcome.value.code}: ${followUpOutcome.value.reason}`,
+        });
+      }
+    }
   } catch (error) {
+    const message = messageOf(error);
     failRun(error);
+    const redacted = String(redactSecrets(message).value);
+    const alreadyEmitted =
+      pump?.unackedRecords.some(
+        (r) =>
+          r.kind === 'error' &&
+          typeof (r.payload as { reason?: unknown })?.reason === 'string' &&
+          (r.payload as { reason: string }).reason === redacted,
+      ) ?? false;
+    const streamTerminated = pump?.failure !== undefined || isTerminalOarAppendError(error);
+    if (!alreadyEmitted && !streamTerminated) {
+      const errorRecord = {
+        at: Date.now(),
+        kind: 'error' as const,
+        payload: { code: 'runtime_exit', reason: redacted },
+      };
+      if (pump !== undefined && lifecycle !== undefined) {
+        enqueueParts([errorRecord]);
+      } else {
+        // Open failed before pump/lifecycle creation: append directly so the failure is durable.
+        try {
+          await options.append({
+            sessionId: input.sessionId,
+            runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+            records: [{ ...errorRecord, oarSeq: lifecycle?.snapshot().nextOarSeq ?? 0 }],
+          });
+        } catch {
+          // Best effort; status report below will still carry the failure.
+        }
+      }
+    }
   }
 
   try {
@@ -606,7 +1401,7 @@ export async function runOarWorkerSession(
       try {
         await lifecycle.drain();
       } catch (error) {
-        failureOverride ??= `disposing the antigravity session failed: ${messageOf(error)}`;
+        failureOverride ??= `disposing the ${runtime} session failed: ${messageOf(error)}`;
       }
     } else {
       const fallback = currentSession ?? openedSession;
@@ -614,7 +1409,7 @@ export async function runOarWorkerSession(
         try {
           await fallback.dispose();
         } catch (error) {
-          failureOverride ??= `disposing the antigravity session failed: ${messageOf(error)}`;
+          failureOverride ??= `disposing the ${runtime} session failed: ${messageOf(error)}`;
         }
       }
     }
@@ -632,11 +1427,26 @@ export async function runOarWorkerSession(
 
     const terminal = runtimeTerminal ?? {
       status: 'failed' as const,
-      error: 'the antigravity runtime produced no terminal signal',
+      error: `the ${runtime} runtime produced no terminal signal`,
     };
     const terminalStatus = failureOverride !== undefined ? 'failed' : terminal.status;
     const terminalError = failureOverride ?? terminal.error;
-    await options.reportStatus({ sessionId: input.sessionId, status: terminalStatus });
+    // Warm-ended sessions already emitted their turn's terminal records before reporting
+    // `completed`; emitting again here would duplicate them on keepalive expiry or stop.
+    if (!(warmEnded && failureOverride === undefined)) {
+      await emitTerminalStreamRecords(terminalStatus, terminalError);
+    }
+    // A warm session that ended by keepalive or stop was already reported `completed` at its
+    // last turn end; closing it must not fire a second completion.
+    await reportStatusWithRetry(
+      options.reportStatus,
+      {
+        sessionId: input.sessionId,
+        status: warmEnded && failureOverride === undefined ? 'disposed' : terminalStatus,
+        runEpoch: lifecycle?.runEpoch ?? input.runEpoch,
+      },
+      options,
+    );
     return {
       status: terminalStatus,
       runtimeSessionId,
@@ -645,6 +1455,7 @@ export async function runOarWorkerSession(
     };
   } finally {
     await hostToolsBridge?.close();
+    await Promise.allSettled(stdioMcpProxies.map((proxy) => proxy.close()));
   }
 }
 

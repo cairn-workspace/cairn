@@ -82,8 +82,8 @@ export function listStoredMemoryEntries(
     .all();
 }
 
-export const MEMORY_INDEX_MAX_LINES = 200;
-export const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
+const MEMORY_INDEX_MAX_LINES = 200;
+const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 
 export interface InjectedMemory {
   id: string;
@@ -382,28 +382,6 @@ export function listMemoryEntries(...args: Parameters<typeof listStoredMemoryEnt
   return factRows(args[0], rows);
 }
 
-function indexedFact(
-  db: Db | MemoryTx,
-  scope: Parameters<typeof listStoredMemoryEntries>[1],
-  id: string,
-) {
-  for (const document of listStoredMemoryEntries(db, scope).filter(
-    (row) => indexRow(row) && encodedIndex(row),
-  )) {
-    const entries = readIndex(document);
-    const entry = entries.find((fact) => fact.id === id || fact.fileId === id);
-    const row = entry && indexFacts(db, document).find((fact) => fact.id === entry.id);
-    if (entry && row)
-      return {
-        document,
-        entries,
-        entry,
-        row,
-      };
-  }
-  return undefined;
-}
-
 function fileEntry(tx: MemoryTx, row: MemoryRow): IndexFact {
   const [first = '', ...rest] = row.content.split('\n');
   const file = rest.length > 0;
@@ -525,115 +503,6 @@ export function replaceMemory(
     .where(eq(agentMemory.id, row.id))
     .run();
   return successor;
-}
-
-function archiveFact(
-  tx: MemoryTx,
-  row: MemoryRow,
-  invalidAt: number,
-  supersededBy: string | null,
-): void {
-  const version = { ...row, invalidAt, supersededBy };
-  tx.insert(agentMemory)
-    .values(version)
-    .onConflictDoUpdate({ target: agentMemory.id, set: version })
-    .run();
-}
-
-function removeIndexedFact(
-  tx: MemoryTx,
-  indexed: NonNullable<ReturnType<typeof indexedFact>>,
-): void {
-  const entries = indexed.entries.filter((fact) => fact.id !== indexed.entry.id);
-  const invalidAt = Math.max(nowMs(), indexed.document.updatedAt + 1);
-  archiveFact(tx, indexed.row, invalidAt, null);
-  if (entries.length === 0)
-    tx.update(agentMemory).set({ invalidAt }).where(eq(agentMemory.id, indexed.document.id)).run();
-  else replaceMemory(tx, indexed.document, writeIndex(entries));
-  if (indexed.entry.fileId !== null)
-    tx.update(agentMemory).set({ invalidAt }).where(eq(agentMemory.id, indexed.entry.fileId)).run();
-}
-
-export function updateMemoryEntry(
-  db: Db | MemoryTx,
-  input: {
-    memoryId: string;
-    agentId: string;
-    teamId: string;
-    content: string;
-    threadId?: string;
-    teamScoped?: boolean;
-  },
-) {
-  return db.transaction((tx) => {
-    const indexed = indexedFact(tx, input, input.memoryId);
-    const row =
-      indexed?.row ??
-      tx
-        .select()
-        .from(agentMemory)
-        .where(
-          and(
-            eq(agentMemory.id, input.memoryId),
-            ownerWhere(input),
-            scratchpadVisible(input.threadId),
-          ),
-        )
-        .get();
-    if (!row) throw new HttpError(404, `memory ${input.memoryId}`);
-    if (row.invalidAt !== null)
-      throw new HttpError(
-        409,
-        row.supersededBy === null
-          ? `memory ${row.id} is no longer valid`
-          : `memory ${row.id} was superseded by ${row.supersededBy}; update that one`,
-      );
-    validateMemoryText(row.title, input.content);
-    if (indexRow(row) && row.content !== input.content)
-      throw new HttpError(400, 'memory index is managed; update a fact ID from memories');
-    if (row.content === input.content) return row;
-    const duplicate = memoriesInScope(
-      tx,
-      { ...row, teamScoped: input.teamScoped },
-      row.projectId === null,
-    ).find((other) => other.id !== row.id && other.content === input.content);
-    if (duplicate) throw new HttpError(409, `memory ${duplicate.id} already has this content`);
-    if (indexed !== undefined) {
-      const updatedAt = Math.max(nowMs(), row.updatedAt + 1);
-      const successor = {
-        ...row,
-        id: newRecordId(),
-        content: input.content,
-        createdAt: updatedAt,
-        updatedAt,
-        history: [
-          ...row.history,
-          { title: row.title, content: row.content, updatedAt: row.updatedAt },
-        ],
-      };
-      archiveFact(tx, row, updatedAt, successor.id);
-      const replacement = fileEntry(tx, successor);
-      replaceMemory(
-        tx,
-        indexed.document,
-        writeIndex(
-          indexed.entries.map((fact) => (fact.id === indexed.entry.id ? replacement : fact)),
-        ),
-      );
-      if (indexed.entry.fileId !== null)
-        tx.update(agentMemory)
-          .set({ invalidAt: updatedAt, supersededBy: replacement.fileId })
-          .where(eq(agentMemory.id, indexed.entry.fileId))
-          .run();
-      return successor;
-    }
-    return replaceMemory(tx, row, input.content);
-  });
-}
-
-export function isMemoryIndex(db: Db | MemoryTx, memoryId: string): boolean {
-  const row = db.select().from(agentMemory).where(eq(agentMemory.id, memoryId)).get();
-  return row !== undefined && indexRow(row);
 }
 
 export const MEMORY_VERSION_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -776,29 +645,6 @@ export function rewriteMemoryReferences(
     if (content !== index.content)
       tx.update(agentMemory)
         .set({ content, updatedAt: Math.max(now, index.updatedAt + 1) })
-        .where(eq(agentMemory.id, index.id))
-        .run();
-  }
-}
-
-function dropGeneratedMemoryReferences(tx: MemoryTx, file: MemoryRow): void {
-  const link = `](${encodeURIComponent(file.title)})`;
-  const pointer = `（记忆文件：${file.title.replace(/[\r\n]+/g, ' ')}）`;
-  const generated = (line: string) =>
-    line.startsWith('- ') &&
-    (line.endsWith(pointer) ||
-      (line.startsWith('- [') &&
-        line.endsWith(link) &&
-        !line.slice(3, -link.length).includes('](')));
-  for (const index of scopeIndexes(tx, file)) {
-    if (encodedIndex(index)) continue;
-    const content = index.content
-      .split('\n')
-      .filter((line) => !generated(line))
-      .join('\n');
-    if (content !== index.content)
-      tx.update(agentMemory)
-        .set({ content, updatedAt: Math.max(nowMs(), index.updatedAt + 1) })
         .where(eq(agentMemory.id, index.id))
         .run();
   }
@@ -1013,47 +859,5 @@ export function moveProjectMemoriesToTeam(db: Db | MemoryTx, projectId: string):
       .where(eq(agentMemory.projectId, projectId))
       .run();
     foldMemoryIndexes(tx);
-  });
-}
-
-export function deleteMemoryEntry(
-  db: Db | MemoryTx,
-  input: {
-    memoryId: string;
-    agentId: string;
-    teamId: string;
-    threadId?: string;
-    teamScoped?: boolean;
-  },
-) {
-  return db.transaction((tx) => {
-    const indexed = indexedFact(tx, input, input.memoryId);
-    if (indexed !== undefined) removeIndexedFact(tx, indexed);
-    const physical =
-      indexed === undefined
-        ? tx
-            .select()
-            .from(agentMemory)
-            .where(
-              and(
-                eq(agentMemory.id, input.memoryId),
-                ownerWhere(input),
-                scratchpadVisible(input.threadId),
-              ),
-            )
-            .get()
-        : undefined;
-    if (physical !== undefined && indexRow(physical))
-      throw new HttpError(400, 'memory index is managed; delete a fact ID from memories');
-    if (physical?.layer === 'searchable' && physical.supersededBy === null)
-      dropGeneratedMemoryReferences(tx, physical);
-    const removed =
-      indexed !== undefined
-        ? 1
-        : physical === undefined
-          ? 0
-          : tx.delete(agentMemory).where(eq(agentMemory.id, physical.id)).run().changes;
-    if (removed === 0) return 0;
-    return removed;
   });
 }

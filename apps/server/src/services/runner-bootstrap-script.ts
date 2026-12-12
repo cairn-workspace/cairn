@@ -1,6 +1,5 @@
-const RELEASES_ROOT = 'https://github.com/xiechimon/cairn/releases';
-const RUNNER_RELEASE_BASE = `${RELEASES_ROOT}/download/runner-artifacts`;
-const LEGACY_RELEASE_BASE = `${RELEASES_ROOT}/latest/download`;
+import { RUNNER_FEED_TAG, RUNNER_MANIFEST_NAME, runnerFeedBase } from './runner-packages.js';
+
 const NODE_RUNTIME_BASE = 'https://nodejs.org/dist/latest-v22.x';
 const NODE_VERSION_PROBE =
   'const current=process.versions.node.split(".").map(Number); const required=[22,19,0]; for (let i=0;i<required.length;i++) { if (current[i]>required[i]) process.exit(0); if (current[i]<required[i]) process.exit(1); }';
@@ -53,7 +52,7 @@ export function buildRunnerBootstrapScript(input: {
   const pollSecret = shellQuote(input.pollSecret);
   const _peerName = shellQuote(input.peerName);
   const wrapper = shellQuote(
-    `#!/bin/sh\nPATH="$HOME/.cairn/runtime/current/bin:$PATH"\nexec node "$HOME/.cairn/current/dist/cli.mjs" start --foreground --server ${shellQuote(input.serverUrl)} --name ${shellQuote(input.peerName)}\n`,
+    `#!/bin/sh\nPATH="$HOME/.cairn/runtime/current/bin:$PATH"\nCAIRN_UPDATE_FEED_URL=${shellQuote(runnerFeedBase(input.serverUrl))}\nexport CAIRN_UPDATE_FEED_URL\nexec node "$HOME/.cairn/current/dist/cli.mjs" start --foreground --server ${shellQuote(input.serverUrl)} --name ${shellQuote(input.peerName)}\n`,
   );
   const systemdUnit = shellQuote(
     `[Unit]\nDescription=Cairn Runner\nAfter=network-online.target\n\n[Service]\nExecStart=%h/.cairn/current/start-bootstrap.sh\nRestart=always\nRestartSec=2\n\n[Install]\nWantedBy=default.target\n`,
@@ -93,18 +92,10 @@ ${ensureNodeScript()}
 ensure_node || fail no-node
 node -e '${NODE_VERSION_PROBE}' || fail no-node
 
-download_base=${shellQuote(RUNNER_RELEASE_BASE)}
-meta=$(curl -fsSL ${shellQuote(`${RUNNER_RELEASE_BASE}/runner-latest.json`)} 2>/dev/null || true)
-if [ -z "$meta" ]; then
-  download_base=${shellQuote(LEGACY_RELEASE_BASE)}
-  meta=$(curl -fsSL ${shellQuote(`${LEGACY_RELEASE_BASE}/runner-latest.json`)}) || fail network-unreachable
-fi
+download_base=${shellQuote(`${runnerFeedBase(input.serverUrl)}/download/${RUNNER_FEED_TAG}`)}
+meta=$(curl -fsSL ${shellQuote(`${runnerFeedBase(input.serverUrl)}/download/${RUNNER_FEED_TAG}/${RUNNER_MANIFEST_NAME}`)}) || fail network-unreachable
 version=$(printf '%s' "$meta" | node -e 'let text=""; process.stdin.on("data", chunk => text += chunk); process.stdin.on("end", () => { const value = JSON.parse(text); if (typeof value.version !== "string" || !/^[0-9][0-9A-Za-z.+-]*$/.test(value.version)) process.exit(1); process.stdout.write(value.version); });') || fail remote-command
 archive=$(printf '%s' "$meta" | node -e 'let text=""; process.stdin.on("data", chunk => text += chunk); process.stdin.on("end", () => { const value = JSON.parse(text); const file = value.files?.[process.argv[1]]; if (!file || typeof file.name !== "string" || !file.name.startsWith("cairn-runner-") || file.name.includes("/") || file.name.includes("..")) process.exit(1); process.stdout.write(file.name); });' "$platform") || fail remote-command
-tag=$(printf '%s' "$meta" | node -e 'let text=""; process.stdin.on("data", chunk => text += chunk); process.stdin.on("end", () => { const value = JSON.parse(text); if (typeof value.tag === "string" && /^[A-Za-z0-9._-]+$/.test(value.tag)) process.stdout.write(value.tag); });' 2>/dev/null || true)
-if [ -n "$tag" ]; then
-  download_base="${RELEASES_ROOT}/download/$tag"
-fi
 
 root="$HOME/.cairn"
 version_dir="$root/versions/$version"

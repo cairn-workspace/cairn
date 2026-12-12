@@ -29,6 +29,7 @@ function project(id: string, archivedAt: number | null): ProjectRecord {
     name: `Project ${id}`,
     teamId: 'team-1',
     evidenceStore: 'attachments',
+    landingMode: 'branch',
     archivedAt,
   };
 }

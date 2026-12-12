@@ -99,13 +99,15 @@ export interface OarWorkerLifecycleOptions {
   /** Reopens the persisted native session on resume when no handle is supplied. */
   readonly reopen?: (nativeSessionId: string) => Promise<WorkerSessionHandle> | WorkerSessionHandle;
   readonly persist?: (state: WorkerPersistedState) => void;
+  /** Persists the unacked record buffer so a restart can replay it without loss. */
+  readonly persistUnacked?: (records: readonly OarBufferedRecord[]) => void;
   readonly onTransition?: (transition: WorkerLifecycleTransition) => void;
 }
 
 /**
  * Drives the 3-stage worker lifecycle: `active` -> `warm_idle` (keepalive TTL, zero
  * cold-start follow-up) -> `disposed` (dispose + descendant cleanup, ids persisted),
- * then `disposed` -> `active` on resume with an incremented `runEpoch` and an
+ * then `disposed` -> `active` on resume at the server-dispatched `runEpoch` with an
  * `unackedBuffer` replay filtered from `lastAckedGlobalSeq`.
  */
 export class OarWorkerLifecycle {
@@ -119,6 +121,7 @@ export class OarWorkerLifecycle {
     | ((nativeSessionId: string) => Promise<WorkerSessionHandle> | WorkerSessionHandle)
     | undefined;
   private readonly persist: ((state: WorkerPersistedState) => void) | undefined;
+  private readonly persistUnacked: ((records: readonly OarBufferedRecord[]) => void) | undefined;
   private readonly onTransition: ((transition: WorkerLifecycleTransition) => void) | undefined;
   private readonly sessionId: string;
   private nativeId: string;
@@ -144,6 +147,7 @@ export class OarWorkerLifecycle {
     this.cleanupDescendants = options.cleanupDescendants;
     this.reopen = options.reopen;
     this.persist = options.persist;
+    this.persistUnacked = options.persistUnacked;
     this.onTransition = options.onTransition;
 
     this.currentEpoch = options.initialEpoch ?? 1;
@@ -237,8 +241,8 @@ export class OarWorkerLifecycle {
   }
 
   /**
-   * Move a disposed worker back to active: bump the epoch, preserve the native id,
-   * reset epoch-local oarSeq, and hand back the only records still unacked.
+   * Move a disposed worker back to active: keep the server-dispatched epoch and the restored
+   * epoch-local oarSeq, preserve the native id, and hand back the only records still unacked.
    */
   async resume(handle?: WorkerSessionHandle): Promise<WorkerResumeResult> {
     if (this.lifecyclePhase !== 'disposed') {
@@ -246,8 +250,6 @@ export class OarWorkerLifecycle {
     }
     await this.disposal;
     this.session = await this.openForResume(handle);
-    this.currentEpoch += 1;
-    this.nextOarSeq = 0;
     this.warmIdleState = undefined;
     this.disposalStarted = false;
     this.disposal = Promise.resolve();
@@ -279,6 +281,7 @@ export class OarWorkerLifecycle {
       return record;
     });
     this.buffer.push(...assigned);
+    this.persistUnacked?.(this.buffer);
     return assigned;
   }
 
@@ -298,6 +301,7 @@ export class OarWorkerLifecycle {
     this.buffer = this.buffer.filter((record) => record.globalSeq > lastAckedGlobalSeq);
     // Durable immediately: a crash after the server accepted these records must not
     // replay them from a stale watermark on restart.
+    this.persistUnacked?.(this.buffer);
     this.persist?.(this.snapshot());
   }
 

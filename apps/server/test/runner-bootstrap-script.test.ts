@@ -1,12 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { buildRunnerBootstrapScript, shellQuote } from '../src/services/runner-bootstrap-script.js';
 
 const MARKER = 'CAIRN_BOOTSTRAP ';
-const NODE_VERSION = 'v22.20.0';
 
 function script() {
   return buildRunnerBootstrapScript({
@@ -160,27 +159,12 @@ describe('runner bootstrap script', () => {
     expect(shellQuote(`runner's name`)).toBe(`'runner'"'"'s name'`);
   });
 
-  test('checks runner-artifacts feed first and falls back to latest/download on 404', () => {
+  test('reads the manifest and the package from the server it enrolls with, never from GitHub', () => {
     const source = script();
-    expect(source).toContain(
-      'https://github.com/xiechimon/cairn/releases/download/runner-artifacts',
-    );
-    expect(source).toContain('https://github.com/xiechimon/cairn/releases/latest/download');
+    expect(source).not.toContain('github.com');
 
     const { home, bin } = preparedHome();
     const callsLog = join(home, 'curl-calls.log');
-    writeFileSync(
-      join(home, 'runner-latest.json'),
-      JSON.stringify({
-        version: '0.1.992',
-        tag: 'runner-artifacts',
-        files: {
-          'linux-x64': { name: 'cairn-runner-0.1.992-linux-x64.tar.gz' },
-          'darwin-arm64': { name: 'cairn-runner-0.1.992-darwin-arm64.tar.gz' },
-          'darwin-x64': { name: 'cairn-runner-0.1.992-darwin-x64.tar.gz' },
-        },
-      }),
-    );
     executable(
       join(bin, 'curl'),
       `out=""
@@ -194,24 +178,26 @@ while [ $# -gt 0 ]; do
 done
 printf '%s\\n' "$url" >> ${shellQuote(callsLog)}
 case "$url" in
-  */download/runner-artifacts/runner-latest.json) exit 22 ;;
-  */latest/download/runner-latest.json) cat ${shellQuote(join(home, 'runner-latest.json'))} ;;
+  */runner-latest.json) cat ${shellQuote(join(home, 'runner-latest.json'))} ;;
 esac
 if [ -n "$out" ]; then cat ${shellQuote(join(home, 'runner.tar.gz'))} > "$out"; fi`,
     );
+    rmSync(join(home, '.cairn', 'versions', '0.1.991'), { recursive: true, force: true });
 
     const result = spawnSync('sh', ['-s'], {
       input: source,
       encoding: 'utf8',
       env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
     });
-    expect(result.status).toBe(0);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
     const urls = readFileSync(callsLog, 'utf8').trim().split('\n');
     expect(urls[0]).toBe(
-      'https://github.com/xiechimon/cairn/releases/download/runner-artifacts/runner-latest.json',
+      'https://server.tail.test/runner-feed/download/runner-artifacts/runner-latest.json',
     );
-    expect(urls[1]).toBe(
-      'https://github.com/xiechimon/cairn/releases/latest/download/runner-latest.json',
+    expect(urls.find((url) => url.endsWith('.tar.gz'))).toBe(
+      'https://server.tail.test/runner-feed/download/runner-artifacts/cairn-runner-linux-x64.tar.gz',
     );
+    const wrapper = readFileSync(join(home, '.cairn', 'current', 'start-bootstrap.sh'), 'utf8');
+    expect(wrapper).toContain("CAIRN_UPDATE_FEED_URL='https://server.tail.test/runner-feed'");
   });
 });

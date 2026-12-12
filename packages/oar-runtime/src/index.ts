@@ -69,5 +69,6 @@ export {
   listBuiltinSkills,
   readBuiltinSkillResource,
 } from './skills/genui/index.js';
+export * from './stdio-mcp-proxy.js';
 export type { OarStreamRecordPart } from './stream-mapper.js';
 export * from './tui-handoff.js';

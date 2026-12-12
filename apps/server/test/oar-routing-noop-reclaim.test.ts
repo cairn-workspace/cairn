@@ -90,6 +90,7 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
         machineHub: fakeHub,
         store: oarStreamStoreOf(s.ctx),
         teamId: s.team.id,
+        secretBox: s.secretBox,
         hub: s.ctx.hub,
       },
       {
@@ -463,6 +464,256 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
     expect(reclaimBody.conversationIds).not.toContain(otherCompleted.id);
   });
 
+  test('repo workspace is not reclaimable until its git receipt is present in the stream', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'receipt-gated-runner' });
+    const machineToken = 'tok-receipt-gated-runner';
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(machineToken), devicePublicKey: null })
+      .where(eq(machineTable.id, machineId))
+      .run();
+
+    const store = oarStreamStoreOf(s.ctx);
+    const worker = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+    });
+    store.writeSessionMetadata(worker.id, {
+      prompt: 'Implement the task',
+      projectId: 'project-local',
+      workspace: {
+        repoKind: 'local',
+        projectId: 'project-local',
+        localPath: '/tmp/owner-repo',
+        baseBranch: 'main',
+      },
+      appendSystemPrompt: null,
+    });
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'completed' });
+
+    const url = `/api/machines/${machineId}/workspaces/reclaimable?ids=${worker.id}`;
+    const headers = { authorization: `Bearer ${machineToken}` };
+    const withoutReceipt = await s.app.request(url, { headers });
+    expect(withoutReceipt.status).toBe(200);
+    expect(
+      ((await withoutReceipt.json()) as { conversationIds: string[] }).conversationIds,
+    ).not.toContain(worker.id);
+
+    // The Runner delivers the receipt before its terminal status; a closed session refuses late appends.
+    const receipted = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+    });
+    store.writeSessionMetadata(receipted.id, {
+      prompt: 'Implement the task',
+      projectId: 'project-local',
+      workspace: {
+        repoKind: 'local',
+        projectId: 'project-local',
+        localPath: '/tmp/owner-repo',
+        baseBranch: 'main',
+      },
+      appendSystemPrompt: null,
+    });
+    await store.append({
+      sessionId: receipted.id,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: nowMs(),
+          kind: 'tool',
+          payload: {
+            type: 'git_receipt',
+            name: 'git_receipt',
+            stage: 'ended',
+            result: 'ok',
+            output: {
+              branch: `cairn/task-${receipted.id}`,
+              headSha: 'c'.repeat(40),
+              ahead: 1,
+              files: ['done.txt'],
+              pushed: true,
+              reason: null,
+            },
+          },
+        },
+      ],
+    });
+    await store.updateSessionStatus({ sessionId: receipted.id, status: 'completed' });
+
+    const withReceipt = await s.app.request(
+      `/api/machines/${machineId}/workspaces/reclaimable?ids=${receipted.id}`,
+      { headers },
+    );
+    expect(withReceipt.status).toBe(200);
+    expect(((await withReceipt.json()) as { conversationIds: string[] }).conversationIds).toContain(
+      receipted.id,
+    );
+  });
+
+  async function reclaimFixture() {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'receipt-epoch-runner' });
+    const machineToken = 'tok-receipt-epoch-runner';
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(machineToken), devicePublicKey: null })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const store = oarStreamStoreOf(s.ctx);
+    const newRepoWorker = async () => {
+      const worker = await store.createSession({
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+      });
+      store.writeSessionMetadata(worker.id, {
+        prompt: 'Implement the task',
+        projectId: 'project-local',
+        workspace: {
+          repoKind: 'local',
+          projectId: 'project-local',
+          localPath: '/tmp/owner-repo',
+          baseBranch: 'main',
+        },
+        appendSystemPrompt: null,
+      });
+      return worker;
+    };
+    const receiptRecord = (workerId: string, oarSeq: number, fields: Record<string, unknown>) => ({
+      oarSeq,
+      at: nowMs(),
+      kind: 'tool' as const,
+      payload: {
+        type: 'git_receipt',
+        name: 'git_receipt',
+        stage: 'ended',
+        output: {
+          branch: `cairn/task-${workerId}`,
+          headSha: 'c'.repeat(40),
+          ahead: 1,
+          files: ['done.txt'],
+          pushed: true,
+          reason: null,
+          ...fields,
+        },
+      },
+    });
+    const reclaimable = async (workerId: string): Promise<boolean> => {
+      const response = await s.app.request(
+        `/api/machines/${machineId}/workspaces/reclaimable?ids=${workerId}`,
+        { headers: { authorization: `Bearer ${machineToken}` } },
+      );
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { conversationIds: string[] }).conversationIds.includes(
+        workerId,
+      );
+    };
+    return { store, newRepoWorker, receiptRecord, reclaimable };
+  }
+
+  test('an earlier epoch receipt does not unlock reclaim of a later epoch that has no receipt', async () => {
+    const { store, newRepoWorker, receiptRecord, reclaimable } = await reclaimFixture();
+    const worker = await newRepoWorker();
+    await store.append({
+      sessionId: worker.id,
+      runEpoch: 1,
+      records: [receiptRecord(worker.id, 0, {})],
+    });
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'completed' });
+    expect(await reclaimable(worker.id)).toBe(true);
+
+    // The server dispatches the follow-up: it allocates epoch 2 and reopens the session.
+    store.setRunEpoch(worker.id, 2);
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'active' });
+    await store.append({
+      sessionId: worker.id,
+      runEpoch: 2,
+      records: [{ oarSeq: 0, at: nowMs(), kind: 'assistant', payload: { text: 'follow-up work' } }],
+    });
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'failed' });
+    expect(await reclaimable(worker.id)).toBe(false);
+  });
+
+  test.each([
+    ['push_refused', { pushed: false, reason: 'push_refused' }, false],
+    ['repo_missing', { pushed: false, reason: 'repo_missing' }, false],
+    ['commit_failed', { pushed: false, reason: 'commit_failed' }, false],
+    ['receipt_failed', { pushed: false, reason: 'receipt_failed', headSha: null }, false],
+    ['pushed with leftovers', { pushed: true, reason: 'commit_failed' }, false],
+    ['no_changes', { pushed: false, reason: 'no_changes', ahead: 0, files: [] }, true],
+    ['pushed', { pushed: true, reason: null }, true],
+  ])('reclaim after a %s receipt', async (_name, fields, expected) => {
+    const { store, newRepoWorker, receiptRecord, reclaimable } = await reclaimFixture();
+    const worker = await newRepoWorker();
+    await store.append({
+      sessionId: worker.id,
+      runEpoch: 1,
+      records: [receiptRecord(worker.id, 0, fields)],
+    });
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'completed' });
+    expect(await reclaimable(worker.id)).toBe(expected);
+  });
+
+  test('stream redaction leaves receipt file names exactly as git reported them', async () => {
+    const { store, newRepoWorker, receiptRecord } = await reclaimFixture();
+    const worker = await newRepoWorker();
+    const files = ['docs/risk-assessment-for-the-release.md', 'src/app.ts'];
+    await store.append({
+      sessionId: worker.id,
+      runEpoch: 1,
+      records: [receiptRecord(worker.id, 0, { files })],
+    });
+    const stored = store.readAll(worker.id).find((record) => record.kind === 'tool');
+    const payload = stored?.payload as { output: { files: string[] }; text: string };
+    expect(payload.output.files).toEqual(files);
+    expect(payload.text).toContain('docs/risk-assessment-for-the-release.md');
+  });
+
+  test('a project-less scratch session stays reclaimable without a git receipt', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'scratch-reclaim-runner' });
+    const machineToken = 'tok-scratch-reclaim-runner';
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(machineToken), devicePublicKey: null })
+      .where(eq(machineTable.id, machineId))
+      .run();
+
+    const store = oarStreamStoreOf(s.ctx);
+    const worker = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+    });
+    store.writeSessionMetadata(worker.id, {
+      prompt: 'Scratch task',
+      projectId: null,
+      appendSystemPrompt: null,
+    });
+    await store.updateSessionStatus({ sessionId: worker.id, status: 'completed' });
+
+    const url = `/api/machines/${machineId}/workspaces/reclaimable?ids=${worker.id}`;
+    const response = await s.app.request(url, {
+      headers: { authorization: `Bearer ${machineToken}` },
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { conversationIds: string[] }).conversationIds).toContain(
+      worker.id,
+    );
+  });
+
   test('deleteProject blocks on active OAR worker and cleans up project memory directory and memory_fts', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
@@ -535,6 +786,7 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
         machineHub: fakeHub,
         store: oarStreamStoreOf(s.ctx),
         teamId: s.team.id,
+        secretBox: s.secretBox,
         hub: s.ctx.hub,
       },
       {
@@ -606,6 +858,7 @@ describe('W29-B: parentChiefThreadId routing, <noop/> suppression, real sessions
         machineHub: fakeHub,
         store: oarStreamStoreOf(s.ctx),
         teamId: s.team.id,
+        secretBox: s.secretBox,
         hub: s.ctx.hub,
       },
       {

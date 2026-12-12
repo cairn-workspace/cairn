@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AvailableInstallation, OarRuntimeSession, Runtime } from '@cairn/oar-runtime';
@@ -75,7 +83,13 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     const prevHostDir = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = hostAgentDir;
     try {
-      const env = syncCoordinatorPiAgentDir({ db, box, dataDir, teamId: team.id });
+      const env = syncCoordinatorPiAgentDir({
+        db,
+        box,
+        dataDir,
+        teamId: team.id,
+        allowedProviderIds: new Set(['journey-gateway']),
+      });
       expect(env).toBeDefined();
       const agentDir = env?.PI_CODING_AGENT_DIR ?? '';
       expect(agentDir).not.toBe('');
@@ -106,6 +120,64 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
       >;
       expect(auth.anthropic?.access).toBe('host-oauth');
       expect(auth['journey-gateway']).toEqual({ type: 'api_key', key: plainKey });
+      expect(existsSync(join(agentDir, 'extensions', 'cairn-turn-lock.js'))).toBe(true);
+    } finally {
+      if (prevHostDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = prevHostDir;
+    }
+  });
+
+  test('materializes PI_CODING_AGENT_DIR with extensions/cairn-turn-lock.js even when team has no DB providers', () => {
+    const { db, team } = bootServer();
+    const root = makeTempDir('cairn-pi-agent-no-prov-');
+    const hostAgentDir = join(root, 'host-pi-agent');
+    const dataDir = join(root, 'server-data');
+    mkdirSync(hostAgentDir, { recursive: true });
+    writeFileSync(
+      join(hostAgentDir, 'models.json'),
+      JSON.stringify({
+        providers: {
+          'host-only': {
+            baseUrl: 'https://host-only.example.test/v1',
+            api: 'openai-completions',
+            models: [{ id: 'm1', name: 'm1' }],
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      join(hostAgentDir, 'auth.json'),
+      JSON.stringify({ openai: { type: 'api_key', key: 'host-key' } }),
+    );
+
+    const prevHostDir = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = hostAgentDir;
+    try {
+      const env = syncCoordinatorPiAgentDir({
+        db,
+        dataDir,
+        teamId: team.id,
+        allowedProviderIds: new Set(['openai']),
+      });
+      expect(env).toBeDefined();
+      const agentDir = env?.PI_CODING_AGENT_DIR ?? '';
+      expect(agentDir).not.toBe('');
+      expect(env?.OAR_PI_AGENT_DIR).toBe(agentDir);
+      expect(env?.NO_PROXY).toBeUndefined();
+
+      const extPath = join(agentDir, 'extensions', 'cairn-turn-lock.js');
+      expect(existsSync(extPath)).toBe(true);
+      expect(statSync(extPath).mode & 0o777).toBe(0o600);
+      expect(readFileSync(extPath, 'utf8')).toContain('CAIRN_TURN_LOCK_FILE');
+
+      const models = JSON.parse(readFileSync(join(agentDir, 'models.json'), 'utf8')) as {
+        providers: Record<string, { baseUrl: string }>;
+      };
+      expect(models.providers['host-only']?.baseUrl).toBe('https://host-only.example.test/v1');
+      const auth = JSON.parse(readFileSync(join(agentDir, 'auth.json'), 'utf8')) as {
+        openai?: { key?: string };
+      };
+      expect(auth.openai?.key).toBe('host-key');
     } finally {
       if (prevHostDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = prevHostDir;
@@ -113,7 +185,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
   });
 
   test('records Coordinator usage into token_usage and chief_turn_usage on usage RawEvents', async () => {
-    const { db, team } = bootServer();
+    const { db, team, secretBox } = bootServer();
     const root = makeTempDir('cairn-oar-usage-');
     const streamsDir = join(root, 'streams');
     mkdirSync(streamsDir, { recursive: true });
@@ -163,6 +235,9 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
+      async abort() {
+        return { kind: 'accepted' } as never;
+      },
       async dispose() {},
     };
 
@@ -177,11 +252,17 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
     } as unknown as Runtime;
 
     const supervisor = new OarCoordinatorSupervisor({
+      box: secretBox,
       db,
       store,
       streamsDir,
       attachmentsDir: join(root, 'attachments'),
-      machineHub: { isConnected: () => false, sendToMachine: () => false },
+      machineHub: {
+        isConnected: () => false,
+        sendToMachine: () => false,
+        connectionId: () => undefined,
+        onDisconnect: () => () => {},
+      },
       dataDir: root,
       registry: createCoordinatorRuntimeRegistry({ piRuntime: fakePiRuntime }),
     });

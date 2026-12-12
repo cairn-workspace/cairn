@@ -1,0 +1,134 @@
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SYSTEM_ACCOUNT_ID, SYSTEM_ACCOUNT_LABEL } from '@cairn/shared';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
+import { CLAUDE_STRIPPED_ENV_KEYS, RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+
+const temps: string[] = [];
+function makeTempHome(): string {
+  const dir = mkdtempSync(join(tmpdir(), 's119-accounts-'));
+  temps.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (temps.length > 0) {
+    const dir = temps.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('s119 RunnerAccountsManager', () => {
+  it('always includes non-removable system default account and persists state.json with 0600', () => {
+    const home = makeTempHome();
+    const mgr = new RunnerAccountsManager({ home });
+    const added = mgr.ensureAccount('codex', 'work', 'Work Codex');
+    expect(added.id).toBe('work');
+
+    const statePath = join(home, 'accounts', 'state.json');
+    const mode = statSync(statePath).mode & 0o777;
+    expect(mode).toBe(0o600);
+
+    // Reload from disk preserves order & accounts
+    const reloaded = new RunnerAccountsManager({ home });
+    const list = reloaded.listVendorAccounts('codex');
+    expect(list.map((a) => a.id)).toEqual([SYSTEM_ACCOUNT_ID, 'work']);
+    expect(list[0]?.label).toBe(SYSTEM_ACCOUNT_LABEL);
+
+    expect(reloaded.deleteAccount('codex', SYSTEM_ACCOUNT_ID)).toBe(false);
+    expect(reloaded.listVendorAccounts('codex').map((a) => a.id)).toContain(SYSTEM_ACCOUNT_ID);
+
+    reloaded.patchAccount('codex', 'work', { label: 'Work 2', paused: true });
+    reloaded.setOrder('codex', ['work', SYSTEM_ACCOUNT_ID]);
+    const afterOrder = reloaded.listVendorAccounts('codex');
+    expect(afterOrder.map((a) => a.id)).toEqual(['work', SYSTEM_ACCOUNT_ID]);
+    expect(afterOrder[0]?.label).toBe('Work 2');
+    expect(afterOrder[0]?.paused).toBe(true);
+
+    reloaded.setActive('codex', 'work');
+    expect(reloaded.activeAccountId('codex')).toBe('work');
+
+    reloaded.deleteAccount('codex', 'work');
+    expect(reloaded.activeAccountId('codex')).toBe(SYSTEM_ACCOUNT_ID);
+    expect(reloaded.listVendorAccounts('codex').map((a) => a.id)).toEqual([SYSTEM_ACCOUNT_ID]);
+  });
+
+  it('isolates per-vendor account dirs and strips ambient Claude API keys in createRuntimeEnvResolver', async () => {
+    const home = makeTempHome();
+    const mgr = new RunnerAccountsManager({ home });
+    mgr.ensureAccount('claude', 'pro-2', 'Claude Pro 2');
+    mgr.setActive('claude', 'pro-2');
+    mgr.ensureAccount('opencode', 'oc-2', 'OpenCode 2');
+    mgr.setActive('opencode', 'oc-2');
+
+    const resolveEnv = createRuntimeEnvResolver({
+      home,
+      accounts: mgr,
+      fetchCredential: async () => ({
+        env: {},
+        allowedProviderIds: [],
+      }),
+    });
+
+    const claudeEnv = await resolveEnv({
+      runtime: 'claude',
+      accountId: undefined,
+      sessionId: 'sess-1',
+      runEpoch: 1,
+      dispatchedEnv: {
+        ANTHROPIC_API_KEY: 'sk-ant-should-strip',
+        ANTHROPIC_AUTH_TOKEN: 'tok-should-strip',
+        CLAUDE_CODE_OAUTH_TOKEN: 'oauth-should-strip',
+        AWS_BEARER_TOKEN_BEDROCK: 'aws-should-strip',
+        KEEP_ME: 'yes',
+      },
+    });
+    expect(claudeEnv.CLAUDE_CONFIG_DIR).toBe(join(home, 'accounts', 'claude', 'pro-2'));
+    for (const key of CLAUDE_STRIPPED_ENV_KEYS) {
+      expect(claudeEnv[key]).toBe('');
+    }
+
+    const opencodeLaunch = mgr.resolveLaunchEnv('opencode');
+    expect(opencodeLaunch.accountId).toBe('oc-2');
+    expect(opencodeLaunch.env.XDG_DATA_HOME).toBe(join(home, 'accounts', 'opencode', 'oc-2', 'data'));
+    expect(opencodeLaunch.env.XDG_STATE_HOME).toBe(join(home, 'accounts', 'opencode', 'oc-2', 'state'));
+    expect(opencodeLaunch.env.XDG_CONFIG_HOME).toBe(join(home, 'accounts', 'opencode', 'oc-2', 'config'));
+  });
+
+  it('switching active account routes next worker /proc/<pid>/environ to new dir while running worker keeps old dir', async () => {
+    const home = makeTempHome();
+    const mgr = new RunnerAccountsManager({ home });
+    mgr.ensureAccount('codex', 'acct-a', 'Codex A');
+    mgr.ensureAccount('codex', 'acct-b', 'Codex B');
+    mgr.setActive('codex', 'acct-a');
+
+    const envA = { ...process.env, ...mgr.resolveLaunchEnv('codex').env };
+    const childA = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { env: envA });
+    try {
+      // Switch active while childA is still running
+      mgr.setActive('codex', 'acct-b');
+      const envB = { ...process.env, ...mgr.resolveLaunchEnv('codex').env };
+      const childB = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { env: envB });
+      try {
+        expect(childA.pid).toBeDefined();
+        expect(childB.pid).toBeDefined();
+        if (process.platform === 'linux' && childA.pid && childB.pid) {
+          const procEnvA = readFileSync(`/proc/${childA.pid}/environ`, 'utf8');
+          const procEnvB = readFileSync(`/proc/${childB.pid}/environ`, 'utf8');
+          expect(procEnvA).toContain(`CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-a')}`);
+          expect(procEnvB).toContain(`CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-b')}`);
+        } else {
+          expect(envA.CODEX_HOME).toBe(join(home, 'accounts', 'codex', 'acct-a'));
+          expect(envB.CODEX_HOME).toBe(join(home, 'accounts', 'codex', 'acct-b'));
+        }
+      } finally {
+        childB.kill('SIGKILL');
+      }
+    } finally {
+      childA.kill('SIGKILL');
+    }
+  });
+});

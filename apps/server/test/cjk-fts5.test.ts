@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import {
   deleteCjkDualFts,
-  ensureCjkDualFts,
+  dualFtsTableNames,
   searchCjkDualFts,
   tokenizeCjkBigrams,
   upsertCjkDualFts,
@@ -25,6 +25,26 @@ afterEach(() => {
 });
 
 describe('P2-6 cjk-fts5 dual index', () => {
+  test('a fresh database opened through migrations already has the dual FTS tables', () => {
+    const db = openMemoryDb();
+    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    cleanups.push(() => sqlite.close());
+
+    const names = sqlite
+      .prepare(
+        `SELECT name FROM sqlite_master
+         WHERE type = 'table'
+           AND name IN ('memory_fts_bigram', 'memory_fts_trigram', 'memory_fts_docmap')
+         ORDER BY name`,
+      )
+      .all() as Array<{ name: string }>;
+    expect(names.map((row) => row.name)).toEqual([
+      'memory_fts_bigram',
+      'memory_fts_docmap',
+      'memory_fts_trigram',
+    ]);
+  });
+
   test('tokenizeCjkBigrams emits overlapping 2-char CJK bigrams and normalized ASCII tokens', () => {
     expect(tokenizeCjkBigrams('自动部署脚本 v2.0')).toEqual([
       '自动',
@@ -44,51 +64,116 @@ describe('P2-6 cjk-fts5 dual index', () => {
     const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
     cleanups.push(() => sqlite.close());
 
-    const tables = ensureCjkDualFts(sqlite, 'test_fts');
+    const tables = dualFtsTableNames();
     const ddlBigram = sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE name = 'test_fts_bigram'")
+      .prepare("SELECT sql FROM sqlite_master WHERE name = 'memory_fts_bigram'")
       .get() as { sql: string };
     const ddlTrigram = sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE name = 'test_fts_trigram'")
+      .prepare("SELECT sql FROM sqlite_master WHERE name = 'memory_fts_trigram'")
       .get() as { sql: string };
     expect(ddlBigram.sql).toContain('contentless_delete=1');
     expect(ddlTrigram.sql).toContain("detail='none'");
     expect(ddlTrigram.sql).toContain('columnsize=0');
 
-    upsertCjkDualFts(
-      sqlite,
-      {
-        docKey: 'doc-1',
-        title: '发布流程',
-        content: '使用自动部署脚本发布到生产环境',
-      },
-      'test_fts',
-    );
-    upsertCjkDualFts(
-      sqlite,
-      {
-        docKey: 'doc-2',
-        title: '团队记忆索引',
-        content: '支持中文双字检索',
-      },
-      'test_fts',
-    );
+    upsertCjkDualFts(sqlite, {
+      docKey: 'doc-1',
+      title: '发布流程',
+      content: '使用自动部署脚本发布到生产环境',
+    });
+    upsertCjkDualFts(sqlite, {
+      docKey: 'doc-2',
+      title: '团队记忆索引',
+      content: '支持中文双字检索',
+    });
 
     // 2-char Chinese searches hit longer Chinese strings
-    expect(searchCjkDualFts(sqlite, '部署', 'test_fts').map((h) => h.docKey)).toEqual(['doc-1']);
-    expect(searchCjkDualFts(sqlite, '记忆', 'test_fts').map((h) => h.docKey)).toEqual(['doc-2']);
+    expect(searchCjkDualFts(sqlite, '部署').map((h) => h.docKey)).toEqual(['doc-1']);
+    expect(searchCjkDualFts(sqlite, '记忆').map((h) => h.docKey)).toEqual(['doc-2']);
 
     // 3+ char trigram hit
-    expect(searchCjkDualFts(sqlite, '部署脚本', 'test_fts').map((h) => h.docKey)).toEqual([
-      'doc-1',
-    ]);
+    expect(searchCjkDualFts(sqlite, '部署脚本').map((h) => h.docKey)).toEqual(['doc-1']);
 
     // Delete works cleanly with contentless_delete=1 via docmap rowid
-    deleteCjkDualFts(sqlite, 'doc-1', 'test_fts');
-    expect(searchCjkDualFts(sqlite, '部署', 'test_fts')).toEqual([]);
+    deleteCjkDualFts(sqlite, 'doc-1');
+    expect(searchCjkDualFts(sqlite, '部署')).toEqual([]);
     expect(
       sqlite.prepare(`SELECT docKey FROM ${tables.docmap}`).all() as Array<{ docKey: string }>,
     ).toEqual([{ docKey: 'doc-2' }]);
+  });
+
+  test('dual search filters hits to the requested team', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cairn-cjk-fts-team-'));
+    const db = openMemoryDb();
+    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    cleanups.push(() => {
+      sqlite.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    });
+
+    const teamA = writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope: { teamId: 'team-a', projectId: null },
+        relPath: 'memory/deployment-a.md',
+        content: '# Team A\n\ndeployment runbook\n',
+        actor: 'owner',
+      },
+    ).document;
+    const teamB = writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope: { teamId: 'team-b', projectId: null },
+        relPath: 'memory/deployment-b.md',
+        content: '# Team B\n\ndeployment runbook\n',
+        actor: 'owner',
+      },
+    ).document;
+
+    expect(
+      searchCjkDualFts(sqlite, 'deplo', 'memory_fts', 'team-a').map((hit) => hit.docKey),
+    ).toEqual([teamA.docKey]);
+    expect(
+      searchCjkDualFts(sqlite, 'deplo', 'memory_fts', 'team-b').map((hit) => hit.docKey),
+    ).toEqual([teamB.docKey]);
+  });
+
+  test('memory search hydrates dual-index hits without per-hit lookup queries', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cairn-cjk-fts-bulk-'));
+    const db = openMemoryDb();
+    const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
+    cleanups.push(() => {
+      sqlite.close();
+      rmSync(dataDir, { recursive: true, force: true });
+    });
+
+    for (const relPath of ['memory/deploy-one.md', 'memory/deploy-two.md']) {
+      writeMemoryDocumentAtomic(
+        { db, dataDir },
+        {
+          scope: { teamId: 'team-bulk', projectId: null },
+          relPath,
+          content: '# Deployment\n\ndeployment runbook\n',
+          actor: 'owner',
+        },
+      );
+    }
+
+    const originalPrepare = sqlite.prepare.bind(sqlite);
+    let perHitLookups = 0;
+    sqlite.prepare = ((sql: string) => {
+      if (sql.includes('WHERE f.docKey = ?')) perHitLookups += 1;
+      return originalPrepare(sql);
+    }) as typeof sqlite.prepare;
+    try {
+      expect(
+        searchMemoryFts(db, { teamId: 'team-bulk', query: 'deplo' })
+          .hits.map((hit) => hit.relPath)
+          .sort(),
+      ).toEqual(['memory/deploy-one.md', 'memory/deploy-two.md']);
+    } finally {
+      sqlite.prepare = originalPrepare;
+    }
+    expect(perHitLookups).toBe(0);
   });
 
   test('memory-index.ts wired with cjk-fts5 hits 2-char Chinese queries on longer Chinese strings', () => {

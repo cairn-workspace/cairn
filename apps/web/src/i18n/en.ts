@@ -775,6 +775,7 @@ export const EN: Record<string, string> = {
   最后更新: 'Last updated',
   '没有名称包含「{q}」的条目': 'No entries whose name contains “{q}”',
   转为机密: 'Convert to secret',
+  '正在转换…': 'Converting…',
   '未能添加，请重试。': 'Could not add it. Try again.',
   '未能保存，请重试。': 'Could not save. Try again.',
   '未能转为机密，请重试。': 'Could not convert it to a secret. Try again.',
@@ -785,6 +786,8 @@ export const EN: Record<string, string> = {
   '删除后，使用它的任务将无法获取这个值。':
     'Once deleted, tasks that use it no longer get this value.',
   '删除 {name}': 'Delete {name}',
+  '{names} 未能添加（可能已有同名条目）。':
+    '{names} could not be added (an entry with that name may already exist).',
   '{names} 未能添加（可能已有同名条目），其余已添加。':
     '{names} could not be added (an entry with that name may already exist); the rest were added.',
   批量添加密钥和环境变量: 'Bulk add secrets and env vars',
@@ -1430,6 +1433,7 @@ export const EN: Record<string, string> = {
   '4. 仍然失败时运行 `cairn logs -f`，把最后几行发给 Coordinator 分析':
     '4. If it still fails, run `cairn logs -f` and send the last lines to the Coordinator',
   移除: 'Remove',
+  '移除中…': 'Removing…',
   排队中的消息: 'Queued messages',
   '继续说，会直接打断': 'Keep typing to interrupt',
   撤回: 'Withdraw',
@@ -1876,6 +1880,7 @@ export const EN: Record<string, string> = {
   '停止并标记完成？': 'Stop and mark done?',
   停止并标记完成: 'Stop and mark done',
   停止并完成: 'Stop and finish',
+  '停止中…': 'Stopping…',
   '正在运行的工作会被停止，任务随即标记为完成。':
     'The running work will be stopped and the task marked done.',
   '已通知停止，执行端确认后任务会标记为完成。':

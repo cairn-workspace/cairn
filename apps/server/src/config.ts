@@ -58,6 +58,7 @@ export const serverConfigSchema = z.object({
   claimHoldMs: z.number().int().positive(),
   schedulerTickMs: z.number().int().positive(),
   webDir: z.string().nullable(),
+  runnerPackagesDir: z.string(),
   githubAppTokenSocket: z.string().min(1).nullable().default(null),
   cloudflareAccess: z
     .object({
@@ -353,6 +354,9 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     claimHoldMs: CLAIM_POLL_INTERVAL_MS,
     schedulerTickMs: 15_000,
     webDir: webDirEnv !== undefined && webDirEnv !== '' ? resolve(webDirEnv) : defaultWebDir(),
+    runnerPackagesDir: resolve(
+      envStr('CAIRN_RUNNER_PACKAGES_DIR') ?? join(home, 'runner-packages'),
+    ),
     githubAppTokenSocket,
     cloudflareAccess: envCloudflareAccess(),
     clerkAuth: envClerkAuth(explicitWebOrigin),
@@ -471,10 +475,6 @@ export function warnInsecureBind(logger: { warn(msg: string): void }, config: Se
 
 export function reposDirOf(config: ServerConfig): string {
   return join(config.dataDir, 'repos');
-}
-
-export function backupStatusPathOf(config: Pick<ServerConfig, 'dbPath'>): string {
-  return join(dirname(config.dbPath), 'backup-status.json');
 }
 
 export function deployRecordPathOf(config: Pick<ServerConfig, 'dbPath'>): string {

@@ -2,13 +2,7 @@ import type { TasksQuery } from '@cairn/shared';
 import { and, asc, eq, gte, isNull, or } from 'drizzle-orm';
 import { chiefMessage, chiefThread, todo } from '../db/schema.js';
 import { askQuestionContentOf } from './chief-question-store.js';
-import {
-  activeOrchestrationTodoIds,
-  heldByBlockers,
-  ownershipOf,
-  sectionOf,
-  TASKS_RECENT_MS,
-} from './owner.js';
+import { activeOrchestrationTodoIds, ownershipOf, sectionOf, TASKS_RECENT_MS } from './owner.js';
 import { outsideArchivedProject } from './project-visibility.js';
 import { type TodoDeps, toTodoRecords } from './todos.js';
 
@@ -36,13 +30,8 @@ export function listTasks(
   const rows = candidates.filter(
     (row) =>
       !sectionedOnly ||
-      sectionOf(
-        row,
-        ownershipOf(deps.db, row, now),
-        now,
-        heldByBlockers(deps.db, row),
-        orchestrating.has(row.id),
-      ) !== null,
+      sectionOf(row, ownershipOf(deps.db, row, now), now, false, orchestrating.has(row.id)) !==
+        null,
   );
   const todos = toTodoRecords(deps, rows, now).map((record) => ({
     kind: 'todo' as const,

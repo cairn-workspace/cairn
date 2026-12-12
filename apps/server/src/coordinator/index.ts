@@ -49,12 +49,9 @@ import {
 import { syncCoordinatorPiAgentDir } from '../services/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../services/oar-stream-store.js';
 import { generateAndStoreSuggestedReplies } from '../services/oar-suggested-replies.js';
+import { coordinatorPiProviderIds } from '../services/oar-worker-dispatch.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
-import {
-  SKILL_LIFECYCLE_SWEEP_INTERVAL_MS,
-  sweepSkillLifecycle,
-} from '../services/skill-lifecycle.js';
-import { readSchedule } from '../services/step-groups/schedule.js';
+import { ProviderCredentialStateMachine } from '../services/provider-state-machine.js';
 import { coordinatorProviders, scrubProviderError } from './credentials.js';
 
 const TICK_MS = 5_000;
@@ -72,13 +69,11 @@ export interface CoordinatorOptions {
   oarStreamStore?: OarStreamStore;
   oarRegistry?: CoordinatorRuntimeRegistry;
   supervisor?: OarCoordinatorSupervisor;
+  stateMachine?: ProviderCredentialStateMachine;
   routerTools?: boolean;
   heartbeatMs?: number;
   tickMs?: number;
   idleCloseMs?: number;
-  idleMemoryFlushMs?: number;
-  idleMemoryRetryMs?: number;
-  idleMemoryTimeoutMs?: number;
   stopPollMs?: number;
   streamIdleTimeoutMs?: number;
   disableAutoSuggestions?: boolean;
@@ -99,8 +94,7 @@ export interface Coordinator {
   close(): Promise<void>;
 }
 
-function turnKindForStep(db: MachineDeps['db'], row: StepRow): CoordinatorTurnKind {
-  if (readSchedule(db, row.id).scheduleId !== null) return 'automation_wake';
+function turnKindForStep(row: StepRow): CoordinatorTurnKind {
   const trigger = parseChiefTrigger(row.prompt);
   if (trigger === 'user') return 'user';
   if (trigger === 'settle' || trigger === 'failed') return 'worker_completion';
@@ -119,6 +113,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       streamsDir: options.storageDir,
     });
   const registry = options.oarRegistry ?? createCoordinatorRuntimeRegistry();
+  const stateMachine = options.stateMachine ?? new ProviderCredentialStateMachine(db);
   const supervisor =
     options.supervisor ??
     new OarCoordinatorSupervisor({
@@ -126,6 +121,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       store,
       streamsDir: options.storageDir,
       attachmentsDir: machine.attachmentsDir ?? join(options.storageDir, 'attachments'),
+      reposDir: machine.reposDir,
       machineHub: machine.machineHub ?? {
         isConnected: () => false,
         sendToMachine: () => false,
@@ -133,9 +129,23 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       ...(machine.convHub !== undefined ? { convHub: machine.convHub } : {}),
       hub: machine.hub,
       user: machine.user,
-      ...(machine.box !== undefined ? { box: machine.box } : {}),
+      githubAppIdentity: machine.githubAppIdentity,
+      box: machine.box,
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
+      ...(machine.skillsDir !== undefined ? { skillsDir: machine.skillsDir } : {}),
+      connectorBroker: {
+        deps: {
+          db,
+          mcp: mcpConnectorDepsOf(machine),
+          hub: machine.hub,
+          ...(machine.convHub !== undefined ? { convHub: machine.convHub } : {}),
+          user: machine.user,
+          ...(machine.vapidKeys !== undefined ? { vapidKeys: machine.vapidKeys } : {}),
+          reposDir: machine.reposDir,
+        },
+      },
       registry,
+      stateMachine,
       logger: {
         info: ((obj: unknown, msg?: string) =>
           logger.info(
@@ -241,7 +251,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       });
       if (closing) return;
 
-      const kind = turnKindForStep(db, row);
+      const kind = turnKindForStep(row);
       const result = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,
@@ -276,16 +286,21 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             projectId: stepScopeProjectId(row),
           });
         }
-        settleCoordinatorTurn(txDeps, row, {
-          status:
-            result.status === 'completed'
-              ? 'success'
-              : result.status === 'aborted'
-                ? 'stopped'
-                : 'failed',
-          ...(result.error !== undefined ? { errorMessage: result.error } : {}),
-          sessionId: result.sessionId,
-        });
+        settleCoordinatorTurn(
+          txDeps,
+          row,
+          {
+            status:
+              result.status === 'completed'
+                ? 'success'
+                : result.status === 'aborted'
+                  ? 'stopped'
+                  : 'failed',
+            ...(result.error !== undefined ? { errorMessage: result.error } : {}),
+            sessionId: result.sessionId,
+          },
+          { assistantText: result.assistantText },
+        );
       });
 
       if (!closing && !options.disableAutoSuggestions) {
@@ -300,6 +315,11 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             box: machine.box,
             dataDir: options.storageDir,
             teamId,
+            allowedProviderIds: coordinatorPiProviderIds(
+              db,
+              teamId,
+              providers?.summary.provider ?? providers?.router.provider,
+            ),
           });
           const suggestionTask = generateAndStoreSuggestedReplies(
             { db, convHub: machine.convHub, registry, logger },
@@ -396,13 +416,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     dirty.add(threadId);
     if (draining.has(threadId)) {
       const runningStepId = runningSteps.get(threadId);
-      if (
-        runningStepId !== undefined &&
-        supervisor.hasActiveTurn(threadId) &&
-        steerQueuedCoordinatorTurns(db, threadId, runningStepId) > 0
-      ) {
-        void supervisor.steerMessage(threadId, runningStepId).catch(() => {});
-        return;
+      if (runningStepId !== undefined && supervisor.hasActiveTurn(threadId)) {
+        steerQueuedCoordinatorTurns(db, threadId, runningStepId);
+        void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
       }
       return;
     }
@@ -423,24 +439,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       .where(eq(coordinatorInput.state, 'pending'))
       .all();
     return [...new Set([...active, ...pending.map((row) => row.threadId)])];
-  };
-
-  let lastSkillLifecycleSweepAt: number | null = null;
-  const sweepSkills = (): void => {
-    const now = (options.now ?? nowMs)();
-    if (
-      lastSkillLifecycleSweepAt !== null &&
-      now - lastSkillLifecycleSweepAt < SKILL_LIFECYCLE_SWEEP_INTERVAL_MS
-    ) {
-      return;
-    }
-    lastSkillLifecycleSweepAt = now;
-    try {
-      const archived = sweepSkillLifecycle(machine.db, machine.skillsDir, now);
-      if (archived.length > 0) logger.info({ archived }, 'skill lifecycle archived unused skills');
-    } catch (error) {
-      logger.warn({ error: String(error) }, 'skill lifecycle sweep failed');
-    }
   };
 
   let lastWorkspaceGcAt: number | null = null;
@@ -471,7 +469,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   const tick = (): void => {
     if (closing) return;
     for (const threadId of liveThreads()) wake(threadId);
-    sweepSkills();
     sweepWorkspaces();
   };
 
@@ -485,7 +482,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     signalSteer: (threadId: string) => {
       const runningStepId = runningSteps.get(threadId);
       if (runningStepId !== undefined) {
-        void supervisor.steerMessage(threadId, runningStepId).catch(() => {});
+        void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
       }
     },
     signalStop: (threadId: string) => {

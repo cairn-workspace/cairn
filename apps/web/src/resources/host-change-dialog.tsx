@@ -60,8 +60,10 @@ export function hostChangeTargets(status: DesktopHostStatus): {
 }
 
 // Restarts the app on a saved host. 更换 below is the only caller (biome plugin no-host-switch).
+// A host the shell did not save throws, so the caller shows the failure and releases 更换.
 const switchTo = async (id: string | null, pressedAtMs: number) => {
-  if (id !== null) await switchDesktopHost(id, pressedAtMs);
+  if (id === null) throw new Error('the desktop shell did not save the host');
+  await switchDesktopHost(id, pressedAtMs);
 };
 
 // From the press of 更换 until the new host's page is up: the dialog's own steps (pairing, moving this computer's data),
@@ -177,6 +179,12 @@ export function HostChangeDialog({
     return pressedAtMs;
   };
 
+  // The shell answered and this page is still here (a change already under way took the press): 更换 works again.
+  const settled = () => {
+    setProgress(null);
+    setBusy(false);
+  };
+
   const close = () => {
     if (busy) return;
     setPicked(null);
@@ -229,6 +237,7 @@ export function HostChangeDialog({
         await addRemoteHost(bridge, { url: parsed.origin, name: parsed.defaultName }),
         pressedAtMs,
       );
+      settled();
     } catch (err) {
       toastError(failure, err);
       setProgress(null);
@@ -263,6 +272,7 @@ export function HostChangeDialog({
         choice === NEW_ADDRESS ? await pairAndAddRemoteHost(bridge, { url: address }) : choice,
         pressedAtMs,
       );
+      settled();
     } catch (err) {
       toastError(
         choice === NEW_ADDRESS
@@ -372,6 +382,7 @@ export function HostChangeDialog({
       open={open}
       title={copy.title}
       size="s"
+      busy={busy}
       onClose={close}
       {...(overGate ? { zIndex: 'calc(var(--z-gate) + 2)', stacked: true } : {})}
       footer={
@@ -456,6 +467,7 @@ export function HostChangeDialog({
                 placeholder={t('主机地址，例如 https://studio-mac.tail4c2a.ts.net')}
                 aria-label={t('主机地址')}
                 aria-invalid={error !== null}
+                spellCheck={false}
                 data-testid="host-change-address"
                 disabled={busy}
               />

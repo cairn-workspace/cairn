@@ -3,6 +3,7 @@ import type { Db } from '../db/client.js';
 import { databaseIdentity } from '../db/identity.js';
 import { user } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { safeDecodeURIComponent } from '../lib/safe-uri.js';
 
 export const PRESENCE_TTL_MS = 75_000;
 export const DESKTOP_IDLE_THRESHOLD_SEC = 600;
@@ -137,11 +138,11 @@ export function clearClientPresence(
 
 export function entityIdFromHref(href: string): string | null {
   const todoPath = /^\/app\/todo\/([^/?#]+)$/.exec(href);
-  if (todoPath?.[1] !== undefined) return decodeURIComponent(todoPath[1]);
+  if (todoPath?.[1] !== undefined) return safeDecodeURIComponent(todoPath[1]);
   const threadQuery = /^\/app\?(?:.*&)?thread=([^&#]+)/.exec(href);
-  if (threadQuery?.[1] !== undefined) return decodeURIComponent(threadQuery[1]);
+  if (threadQuery?.[1] !== undefined) return safeDecodeURIComponent(threadQuery[1]);
   const chiefQuery = /^\/app\?(?:.*&)?chief=([^&#]+)/.exec(href);
-  if (chiefQuery?.[1] !== undefined) return decodeURIComponent(chiefQuery[1]);
+  if (chiefQuery?.[1] !== undefined) return safeDecodeURIComponent(chiefQuery[1]);
   return null;
 }
 

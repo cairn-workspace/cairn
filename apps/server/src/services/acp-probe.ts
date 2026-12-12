@@ -1,4 +1,8 @@
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
+
+const MAX_STDOUT_BUFFER_BYTES = 1024 * 1024;
+const MAX_STDERR_CHARS = 64 * 1024;
 
 export const ACP_PROBE_FORWARDED_ENV = [
   'HTTPS_PROXY',
@@ -70,43 +74,74 @@ export function runAcpJsonRpcProbe<R>(options: {
     let settled = false;
     let output = '';
     let buffer = '';
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
     const finish = (result: R) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      child.kill('SIGKILL');
+      try {
+        child.kill('SIGKILL');
+      } catch {}
       resolve(result);
     };
     const timer = setTimeout(() => finish(options.timeoutResult), options.timeoutMs);
+    timer.unref?.();
     const write = (id: number, method: string, params: unknown) => {
+      if (settled) return;
       try {
         child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
       } catch {
         finish(options.failedResult);
       }
     };
+    const dispatchLine = (line: string) => {
+      if (settled || line.trim() === '') return;
+      let parsed: AcpJsonRpcMessage;
+      try {
+        parsed = JSON.parse(line) as AcpJsonRpcMessage;
+      } catch {
+        return;
+      }
+      options.onMessage(parsed, { write, finish });
+    };
+    child.stdin.on('error', () => {
+      finish(options.failedResult);
+    });
     child.on('error', (error: NodeJS.ErrnoException) => {
       finish(error.code === 'ENOENT' ? options.unavailableResult : options.failedResult);
     });
     child.stdout.on('data', (chunk: Buffer) => {
-      const { lines, rest } = collectLines(buffer + chunk.toString('utf8'));
+      if (settled) return;
+      const { lines, rest } = collectLines(buffer + stdoutDecoder.write(chunk));
       buffer = rest;
       for (const line of lines) {
-        if (line.trim() === '') continue;
-        let parsed: AcpJsonRpcMessage;
-        try {
-          parsed = JSON.parse(line) as AcpJsonRpcMessage;
-        } catch {
-          continue;
-        }
-        options.onMessage(parsed, { write, finish });
+        dispatchLine(line);
+        if (settled) return;
+      }
+      if (Buffer.byteLength(buffer, 'utf8') > MAX_STDOUT_BUFFER_BYTES) {
+        finish(options.failedResult);
       }
     });
     child.stderr.on('data', (chunk: Buffer) => {
-      output += chunk.toString('utf8');
+      if (settled) return;
+      const text = stderrDecoder.write(chunk);
+      if (output.length < MAX_STDERR_CHARS) {
+        output = (output + text).slice(0, MAX_STDERR_CHARS);
+      }
     });
     child.on('close', (code) => {
       if (settled) return;
+      const tailStdout = buffer + stdoutDecoder.end();
+      buffer = '';
+      for (const line of tailStdout.split('\n')) {
+        dispatchLine(line);
+        if (settled) return;
+      }
+      const tailStderr = stderrDecoder.end();
+      if (tailStderr !== '' && output.length < MAX_STDERR_CHARS) {
+        output = (output + tailStderr).slice(0, MAX_STDERR_CHARS);
+      }
       finish(code === 0 ? options.failedResult : options.onErrorText(output));
     });
     write(1, 'initialize', options.initializeParams);

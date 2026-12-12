@@ -60,7 +60,7 @@ export const localApiPendingApprovalSchema = z.object({
   actionId: z.string(),
   targetId: z.string(),
   threadId: z.string().nullable(),
-  requiresOwnerInApp: z.boolean(),
+  requiresPersonInApp: z.boolean(),
   questions: z.array(askUserQuestionSchema),
   expiresAt: z.number(),
   createdAt: z.number(),

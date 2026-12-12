@@ -5,6 +5,9 @@ commands.allow = [
   "host_status",
   "host_add_remote",
   "host_remove_remote",
+  "host_save_device_token",
+  "host_get_device_token",
+  "host_clear_device_token",
   "host_switch",
   "host_set_resident",
   "host_transition",
@@ -19,5 +22,6 @@ commands.allow = [
   "get_boot_copy",
   "retry_boot",
   "set_window_controls_visible",
+  "set_tray_menu",
   "quit_app",
 ]

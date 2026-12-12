@@ -12,8 +12,11 @@ import {
   memoryCorrection,
   notification,
   project,
+  session as sessionTable,
+  todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
 import { executeAction } from '../src/services/action-registry.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
@@ -43,7 +46,7 @@ import type {
 import { upsertChiefRow } from '../src/services/machine-deps.js';
 import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
 import { notifyChiefMessage } from '../src/services/notifications.js';
-import { bootServer, seedRoute, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;
 let service: ImService;
@@ -254,6 +257,7 @@ beforeEach(() => {
     machineHub: s.machineHub,
     convHub: s.convHub,
     box: s.secretBox,
+    oarWorkers: () => oarWorkerDispatchOf(s.ctx),
     user: s.user,
     env: env(),
     attachmentsDir: s.attachmentsDir,
@@ -504,6 +508,78 @@ describe('inbound turns and origin scoping', () => {
   });
 });
 
+describe('direct /to #N follow-ups', () => {
+  test('a /to #N follow-up to a stopped task resumes its OAR worker instead of relaying a retired-queue error', async () => {
+    await connectAndPair('55');
+    const machineId = insertMachine(s, { name: 'im-followup-runner' });
+    const runnerEvents: unknown[] = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      runnerEvents.push(event);
+    });
+    const now = nowMs();
+    s.db
+      .insert(project)
+      .values({
+        id: 'project-im-followup',
+        name: 'im-followup',
+        teamId: s.team.id,
+        repoKind: 'local',
+        localPath: '/tmp/im-followup',
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-im-followup',
+        teamId: s.team.id,
+        projectId: 'project-im-followup',
+        title: 'Stopped from the chat app',
+        spec: 'Tidy the release notes',
+        phase: 'stopped',
+        phaseAt: now,
+        seqNum: 4,
+        latestBuildId: 'session-im-followup',
+      })
+      .run();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: 'session-im-followup',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+        status: 'failed',
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    try {
+      sessions[0]?.handlers.onMessage(inbound('55', '/to #4 继续'));
+      await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
+
+      const reply = sessions[0]?.sent[0]?.text ?? '';
+      expect(reply).not.toContain('legacy step');
+      expect(reply).toBe('✓ #4 (new-turn)');
+      expect(runnerEvents).toEqual([
+        expect.objectContaining({
+          type: 'oar.worker',
+          sessionId: 'session-im-followup',
+          runEpoch: 2,
+          prompt: '继续',
+        }),
+      ]);
+      expect(allChiefTurns()).toHaveLength(0);
+    } finally {
+      release();
+    }
+  });
+});
+
 describe('restart and send queue', () => {
   test('a restarted service still answers the origin chat', async () => {
     await connectAndPair('55');
@@ -527,6 +603,7 @@ describe('restart and send queue', () => {
       machineHub: s.machineHub,
       convHub: s.convHub,
       box: s.secretBox,
+      oarWorkers: () => oarWorkerDispatchOf(s.ctx),
       user: s.user,
       env: env(),
       attachmentsDir: s.attachmentsDir,
@@ -2093,7 +2170,7 @@ describe('away notice delivery across channels', () => {
     return { slack, wechat };
   };
 
-  test('a WeChat refusal hands the notice to the next ready channel', async () => {
+  test('a WeChat needs-inbound refusal skips that channel until the sender messages again', async () => {
     const { slack, wechat } = await readyConnections();
     const wechatSession = wechatSessions[0];
     if (wechatSession === undefined) throw new Error('expected a wechat session');
@@ -2132,6 +2209,8 @@ describe('away notice delivery across channels', () => {
         .get()?.deliveryTarget,
     ).toBe(`im:${slack.id}`);
 
+    // The upstream would accept a reply now, but no inbound has reached this sender,
+    // so the next notice must not retry WeChat.
     wechatSession.failWith = null;
     const secondId = seedNotice('todo-away-2', 'deliv-away-2');
     service.runtime.sendAwayNotice?.({
@@ -2144,10 +2223,33 @@ describe('away notice delivery across channels', () => {
       href: '/app/todo/todo-away-2',
       deliveryId: 'deliv-away-2',
     });
-    await vi.waitFor(() => expect(wechatSession.sent).toHaveLength(1));
+    await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(2));
+    expect(wechatSession.sendCount).toBe(1);
+    expect(wechatSession.sent).toHaveLength(0);
+    expect(sessions[0]?.sent[1]?.chatKey).toBe('sl-chat');
+    expect(
+      service.listConnections(s.team.id).find((c) => c.id === wechat.id)?.lastSendErrorReason,
+    ).toBe('wechat-needs-inbound');
+
+    // The sender messages the bot again, which gives WeChat the inbound context it needs.
+    wechatSession.handlers.onMessage(inbound('wx-user', 'hi', 'wx-chat'));
     expect(
       service.listConnections(s.team.id).find((c) => c.id === wechat.id)?.lastSendErrorReason,
     ).toBeNull();
+
+    const thirdId = seedNotice('todo-away-3', 'deliv-away-3');
+    service.runtime.sendAwayNotice?.({
+      teamId: s.team.id,
+      entityId: 'todo-away-3',
+      type: 'build_review',
+      notificationId: thirdId,
+      title: '任务「第三个任务」等你审核',
+      body: '请审核第三件事',
+      href: '/app/todo/todo-away-3',
+      deliveryId: 'deliv-away-3',
+    });
+    await vi.waitFor(() => expect(wechatSession.sent).toHaveLength(1));
+    expect(wechatSession.sent[0]?.chatKey).toBe('wx-chat');
   });
 
   test('reading the notice while the first channel refuses stops the second channel', async () => {

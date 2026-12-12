@@ -4,7 +4,6 @@ import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import { chunkMarkdownCodeFenceSafe } from './chunking.js';
-import { liveImEnv } from './env.js';
 import { asSendError, classifyHttpSendError, ImSendError, scrubSecrets } from './errors.js';
 import type {
   ImAdapter,
@@ -346,103 +345,17 @@ export function shortenedSlackCard({
   };
 }
 
-function createFetchSlackClient(
-  botToken: string,
-  fetchFn: typeof globalThis.fetch,
-): SlackWebClientLike {
-  const call = async <T>(method: string, args: Record<string, unknown> = {}): Promise<T> => {
-    const res = await fetchFn(`https://slack.com/api/${method}`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${botToken}`,
-        'content-type': 'application/json; charset=utf-8',
-      },
-      body: JSON.stringify(args),
-    });
-    const retryAfterHeader = res.headers.get('retry-after');
-    const retryAfter = retryAfterHeader !== null ? Number(retryAfterHeader) : undefined;
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string } & T;
-    if (!res.ok || data.ok === false) {
-      const err = new Error(data.error ?? `Slack API HTTP ${res.status}`) as Error & {
-        statusCode?: number;
-        retryAfter?: number;
-        data?: { error?: string };
-      };
-      err.statusCode = res.status;
-      if (retryAfter !== undefined && Number.isFinite(retryAfter)) err.retryAfter = retryAfter;
-      err.data = data;
-      throw err;
-    }
-    return data;
-  };
-  return {
-    auth: { test: () => call('auth.test') },
-    users: { info: (args) => call('users.info', args) },
-    chat: {
-      postMessage: (args) => call('chat.postMessage', args),
-      update: (args) => call('chat.update', args),
-      delete: (args) => call('chat.delete', args),
-    },
-    reactions: {
-      add: (args) => call('reactions.add', args),
-      remove: (args) => call('reactions.remove', args),
-    },
-  };
-}
-
-function createFetchSlackApp(opts: { appToken: string; botToken: string; env: ImEnv }): {
-  app: SlackBoltAppLike;
-  receiverClient?: SlackReceiverClientLike;
-} {
-  let socket: ReturnType<ImEnv['connectSocket']> | null = null;
-  const app: SlackBoltAppLike = {
-    client: createFetchSlackClient(opts.botToken, opts.env.fetch),
-    event: () => {},
-    action: () => {},
-    start: async () => {
-      const res = await opts.env.fetch('https://slack.com/api/apps.connections.open', {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${opts.appToken}`,
-          'content-type': 'application/x-www-form-urlencoded',
-        },
-      });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string };
-      if (typeof data.url === 'string' && data.url !== '') {
-        socket = opts.env.connectSocket(data.url, {
-          onMessage: () => {},
-          onClose: () => {},
-        });
-      }
-    },
-    stop: async () => {
-      socket?.close();
-      socket = null;
-    },
-  };
-  return { app };
-}
-
-function defaultCreateClient(
-  botToken: string,
-  fetchFn?: typeof globalThis.fetch,
-): SlackWebClientLike {
-  if (fetchFn !== undefined && fetchFn !== liveImEnv.fetch) {
-    return createFetchSlackClient(botToken, fetchFn);
-  }
+function defaultCreateClient(botToken: string): SlackWebClientLike {
   return new webApi.WebClient(botToken, {
     logLevel: LogLevel.ERROR,
     retryConfig: { retries: 0 },
   }) as unknown as SlackWebClientLike;
 }
 
-function defaultCreateApp(opts: { appToken: string; botToken: string; env?: ImEnv }): {
+function defaultCreateApp(opts: { appToken: string; botToken: string }): {
   app: SlackBoltAppLike;
   receiverClient?: SlackReceiverClientLike;
 } {
-  if (opts.env !== undefined && opts.env.fetch !== liveImEnv.fetch) {
-    return createFetchSlackApp({ appToken: opts.appToken, botToken: opts.botToken, env: opts.env });
-  }
   const receiver = new SocketModeReceiver({
     appToken: opts.appToken,
     logLevel: LogLevel.ERROR,
@@ -459,15 +372,9 @@ function defaultCreateApp(opts: { appToken: string; botToken: string; env?: ImEn
   };
 }
 
-export function createSlackAdapter(
-  _checkEnv: ImEnv = liveImEnv,
-  boltDeps: SlackBoltDeps = {},
-): ImAdapter {
-  const createClient =
-    boltDeps.createClient ?? ((botToken: string) => defaultCreateClient(botToken, _checkEnv.fetch));
-  const createApp =
-    boltDeps.createApp ??
-    ((opts: { appToken: string; botToken: string; env?: ImEnv }) => defaultCreateApp(opts));
+export function createSlackAdapter(boltDeps: SlackBoltDeps = {}): ImAdapter {
+  const createClient = boltDeps.createClient ?? defaultCreateClient;
+  const createApp = boltDeps.createApp ?? defaultCreateApp;
 
   return {
     platform: 'slack',
@@ -510,9 +417,7 @@ export function createSlackAdapter(
       const stopping = new AbortController();
       const nameLookups = new Map<string, Promise<string | null>>();
 
-      const { app, receiverClient } = boltDeps.createApp
-        ? createApp({ appToken, botToken })
-        : defaultCreateApp({ appToken, botToken, env });
+      const { app, receiverClient } = createApp({ appToken, botToken });
 
       const senderName = (user: string): Promise<string | null> => {
         const pending = nameLookups.get(user);

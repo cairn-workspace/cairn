@@ -3,7 +3,6 @@ import { and, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import type { MachineWakeHub } from './machine-wake-hub.js';
 
 export const BLOCKED_BY_HOLD = 'blocked-by';
 const HOLD_MS = 100 * 365 * 24 * 60 * 60 * 1000;
@@ -62,10 +61,6 @@ export function blockedHold(): { holdReason: string; holdUntil: number } {
   return { holdReason: BLOCKED_BY_HOLD, holdUntil: Date.now() + HOLD_MS };
 }
 
-export function holdBlockedBuild(_db: Db, _buildId: string): void {
-  // Holds were written to unstarted `step` rows; that table is dropped, so there is no row to hold.
-}
-
 type BlockedRow = Pick<TodoRow, 'id' | 'teamId' | 'latestBuildId'>;
 
 export function checkBlockedBy(db: Db, row: BlockedRow, ids: readonly string[]): string[] {
@@ -92,8 +87,4 @@ export function checkBlockedBy(db: Db, row: BlockedRow, ids: readonly string[]):
     // can be in flight for this build.
   }
   return unique;
-}
-
-export function releaseBlockedSteps(_deps: { db: Db; machineHub?: MachineWakeHub }): void {
-  // Releasing held work meant clearing `holdReason` on `step` rows; that table is dropped.
 }

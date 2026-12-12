@@ -8,6 +8,8 @@ import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { requireStack } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
+import { compareSemver, isValidSemver } from './hot-update-runner.mjs';
+import { RUNNER_PATHS } from './runner-release-decide.mjs';
 import { redactError, redactReport, redactSecrets } from './secret-redaction.mjs';
 
 export { redactReport } from './secret-redaction.mjs';
@@ -36,12 +38,12 @@ const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
 const USAGE = `agent-passage: node scripts/ops/agent-passage.mjs <command> [options]
 
 Commands:
-  health            Check server reachability, deploy SHA, runner SHA, Coordinator tools, ownComputer
+  health            Check server reachability, deploy SHA, runner SHA, Coordinator tools and runner connectivity
   coordinator-task  Verify creating a task from Coordinator (--live runs real Coordinator turn)
-  computer-run      Verify target machine online+hubConnected, build/step execution, and traceId
+  computer-run      Verify target machine online+hubConnected, an OAR worker session run on it, and traceId
   chat-result       Verify completion/report message back in Coordinator chat and transcript
   top-journeys      Run health -> coordinator-task -> computer-run -> chat-result; diagnose on fail
-  diagnose          Inspect failed todo/step/build rows, OTel traceId, Langfuse hint, and logs
+  diagnose          Inspect failed todo/worker session rows, OTel traceId, Langfuse hint, and logs
   api               Call the target API with the owner credential injected on the server host
   browser-session   Open an authenticated target page in headless Chromium and screenshot it
                     (--script <file> runs a self-contained Playwright journey on that authenticated page)
@@ -54,8 +56,7 @@ Options:
                           --timeout-ms passes (default 45 min); exit code is the final verdict
   --machine <name|id>     Target runner machine name or id
   --todo <id>             Todo id to inspect or drive
-  --build <id>            Build id to inspect or drive
-  --step <id>             Step id to diagnose
+  --session <id>          OAR worker session id (a task's latestBuildId) to inspect or drive
   --thread <id>           Chief thread id to inspect
   --project <id>          Project id for task creation
   --out <dir>             Output directory for result.json and the browser screenshot
@@ -76,8 +77,7 @@ const VALUE_FLAGS = new Set([
   '--expect-sha',
   '--machine',
   '--todo',
-  '--step',
-  '--build',
+  '--session',
   '--thread',
   '--project',
   '--out',
@@ -105,8 +105,7 @@ export function parseArgs(argv) {
     expectSha: undefined,
     machine: undefined,
     todoId: undefined,
-    stepId: undefined,
-    buildId: undefined,
+    sessionId: undefined,
     threadId: undefined,
     projectId: undefined,
     outDir: undefined,
@@ -197,11 +196,8 @@ export function parseArgs(argv) {
       case '--todo':
         opts.todoId = value;
         break;
-      case '--step':
-        opts.stepId = value;
-        break;
-      case '--build':
-        opts.buildId = value;
+      case '--session':
+        opts.sessionId = value;
         break;
       case '--thread':
         opts.threadId = value;
@@ -305,14 +301,6 @@ export function otlpTraceIdOfBuild(buildId) {
   return deriveOtelId(16, 'trace', buildId);
 }
 
-export function otlpTraceIdOfTurn(stepId) {
-  return deriveOtelId(16, 'trace', 'turn', stepId);
-}
-
-export function otlpTraceIdOfStep(step) {
-  return step.kind === 'chief' ? otlpTraceIdOfTurn(step.stepId) : otlpTraceIdOfBuild(step.buildId);
-}
-
 export function langfuseObservationsPath(traceId) {
   return `/api/public/v2/observations?traceId=${encodeURIComponent(traceId)}&fields=core,basic,metadata,usage,model`;
 }
@@ -363,16 +351,40 @@ export function isGitAncestor(
   }
 }
 
+export function gitChangedPaths(from, to, repoRoot = REPO_ROOT, exec = execFileSync) {
+  if (!from || !to) return null;
+  try {
+    const output = exec(
+      'git',
+      ['-C', repoRoot, 'diff', '--no-renames', '--name-only', from, to, '--', ...RUNNER_PATHS],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    return output.split(/\r?\n/).filter((line) => line.length > 0);
+  } catch {
+    return null;
+  }
+}
+
+function compareRunnerVersions(left, right) {
+  if (!isValidSemver(left) || !isValidSemver(right)) return null;
+  return compareSemver(left, right);
+}
+
 export function evaluateDeployAlignment({
   target,
   expectSha = null,
   deploySha = null,
   deployRecordSha = null,
   versionCommit = null,
-  runnerSha = null,
-  runnerRelease = null,
+  machines = [],
+  machinesStatus = 200,
+  machinesOk = true,
   localHeadSha = null,
   isAncestor = (anc, desc) => isGitAncestor(anc, desc),
+  changedPaths = (from, to) => gitChangedPaths(from, to),
 }) {
   const checks = [];
   const errors = [];
@@ -400,24 +412,95 @@ export function evaluateDeployAlignment({
       }
     }
 
-    const selfUpdatingRunner = !runnerSha && typeof runnerRelease === 'string' && runnerRelease;
-    const runnerMatches = Boolean(
-      selfUpdatingRunner ||
-        (hasDeploySha &&
-          runnerSha &&
-          (runnerSha === deploySha || isAncestor(deploySha, runnerSha))),
-    );
-    checks.push({
-      id: 'runner-sha-match',
-      ok: runnerMatches,
-      detail: selfUpdatingRunner
-        ? `runner=release ${runnerRelease} (self-updating) deployed=${deploySha ?? 'missing'}`
-        : `runner=${runnerSha ?? 'missing'} deployed=${deploySha ?? 'missing'}`,
-    });
-    if (!runnerMatches) {
-      errors.push(
-        `cairn-runner HEAD (${runnerSha ?? 'missing'}) does not contain deployed SHA (${deploySha ?? 'missing'})`,
-      );
+    if (!machinesOk) {
+      const detail = `machines list unavailable (status=${machinesStatus})`;
+      checks.push({
+        id: 'runner-sha-match',
+        ok: false,
+        detail,
+      });
+      errors.push(detail);
+    } else {
+      const runnerEntries = machines.map((machine, index) => {
+        const name =
+          typeof machine?.name === 'string' && machine.name.length > 0
+            ? machine.name
+            : (machine?.id ?? `runner-${index + 1}`);
+        const release =
+          typeof machine?.capabilities?.runnerReleaseVersion === 'string' &&
+          machine.capabilities.runnerReleaseVersion.length > 0
+            ? machine.capabilities.runnerReleaseVersion
+            : 'missing release';
+        const stampSha = /\.g([0-9a-f]{7,40})$/.exec(release)?.[1] ?? null;
+        const online = machine?.online === true;
+        let ok = true;
+        let failureNote = null;
+        if (online) {
+          if (!stampSha) {
+            ok = false;
+            failureNote = 'no release stamp';
+          } else {
+            const prefixMatch = Boolean(
+              hasDeploySha && (deploySha.startsWith(stampSha) || stampSha.startsWith(deploySha)),
+            );
+            const runnerAhead = Boolean(
+              !prefixMatch && hasDeploySha && isAncestor(deploySha, stampSha),
+            );
+            const matchesExpect = Boolean(
+              !prefixMatch &&
+                !runnerAhead &&
+                expectSha &&
+                (expectSha.startsWith(stampSha) ||
+                  stampSha.startsWith(expectSha) ||
+                  isAncestor(expectSha, stampSha)),
+            );
+            let runnerInputsUnchanged = false;
+            if (!prefixMatch && !runnerAhead && !matchesExpect && isAncestor(stampSha, deploySha)) {
+              const paths = changedPaths(stampSha, deploySha);
+              if (Array.isArray(paths)) {
+                const firstRunnerPath = paths[0];
+                if (firstRunnerPath) {
+                  failureNote = `${firstRunnerPath} changed since runner build`;
+                } else {
+                  runnerInputsUnchanged = true;
+                }
+              }
+            }
+            ok = prefixMatch || runnerAhead || matchesExpect || runnerInputsUnchanged;
+          }
+        }
+        return { name, release, online, ok, failureNote };
+      });
+      const onlineEntries = runnerEntries.filter((entry) => entry.online);
+      const failingEntries = onlineEntries.filter((entry) => !entry.ok);
+      const runnerMatches = failingEntries.length === 0;
+      const entryDetails = runnerEntries.map((entry) => {
+        const verdict = entry.online && !entry.ok ? 'FAIL' : 'ok';
+        const note = entry.failureNote
+          ? ` (${entry.failureNote})`
+          : entry.online
+            ? ''
+            : ' (offline)';
+        return `${entry.name}=${entry.release} ${verdict}${note}`;
+      });
+      checks.push({
+        id: 'runner-sha-match',
+        ok: runnerMatches,
+        detail:
+          runnerEntries.length === 0
+            ? 'no online runners'
+            : `${onlineEntries.length === 0 ? 'no online runners; ' : ''}${entryDetails.join(', ')}; deployed=${deploySha ?? 'missing'}`,
+      });
+      if (failingEntries.length > 0) {
+        errors.push(
+          failingEntries
+            .map(
+              (entry) =>
+                `runner ${entry.name} runs ${entry.release}${entry.failureNote ? ` (${entry.failureNote})` : ''}, does not contain deployed SHA ${deploySha ?? 'missing'}`,
+            )
+            .join('; '),
+        );
+      }
     }
   }
 
@@ -466,6 +549,7 @@ export function evaluateHealth({
   machines = [],
   deployAlignment,
   realMacRunner = false,
+  runnerFloor = { protocol: 0, latestRelease: null },
 }) {
   const checks = [];
   const errors = [];
@@ -497,6 +581,30 @@ export function evaluateHealth({
   if (deployAlignment) {
     checks.push(...deployAlignment.checks);
     errors.push(...deployAlignment.errors);
+  }
+
+  for (const machine of machines) {
+    if (machine?.capabilities == null) continue;
+    const machineName = machine.name ?? machine.id ?? 'unknown';
+    const protocol = machine.capabilities.runnerProtocolVersion ?? 0;
+    const release = machine.capabilities.runnerReleaseVersion ?? null;
+    const releaseComparison =
+      runnerFloor.latestRelease === null
+        ? null
+        : compareRunnerVersions(release, runnerFloor.latestRelease);
+    const stale =
+      protocol < runnerFloor.protocol ||
+      (runnerFloor.latestRelease !== null &&
+        (release === null || releaseComparison === null || releaseComparison < 0));
+    const detail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${runnerFloor.protocol} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
+    checks.push({
+      id: `runner-current:${machineName}`,
+      ok: !stale,
+      detail,
+    });
+    if (stale) {
+      errors.push(`Runner stale on ${machineName}: ${detail}`);
+    }
   }
 
   const diagStatus = diagnostics?.status ?? 'none';
@@ -536,47 +644,23 @@ export function evaluateHealth({
     };
   });
   const localMachines = mergedMachines.filter(
-    (m) =>
-      m.kind === 'local' &&
-      (m.capabilities?.ownComputer === true ||
-        m.capabilities?.ownComputerShell === true ||
-        m.latestCliVersion !== null ||
-        m.online === true),
+    (m) => m.kind === 'local' && (m.latestCliVersion !== null || m.online === true),
   );
   if (localMachines.length > 0) {
     const connectedLocals = localMachines.filter(
       (m) => m.online === true && m.hubConnected === true,
     );
     const hubOk = connectedLocals.length > 0;
-    const offersOwnComputer = mergedMachines.some(
-      (m) => m.capabilities?.ownComputer === true || m.capabilities?.ownComputerShell === true,
-    );
-    const ownReady = coord?.ownComputerReady === true;
-    const ownReason = coord?.ownComputerReason ?? null;
     checks.push({
       id: 'local-mac-hub-connected',
       ok: hubOk,
       detail: `${connectedLocals.length}/${localMachines.length} local machine(s) connected`,
     });
-    checks.push({
-      id: 'own-computer-ready',
-      ok: !offersOwnComputer || ownReady,
-      detail: !offersOwnComputer
-        ? 'no machine reports the own-computer capability'
-        : ownReady
-          ? 'ready'
-          : (ownReason ?? 'ownComputerReady=false'),
-    });
-    if (!hubOk || (offersOwnComputer && !ownReady)) {
+    if (!hubOk) {
       const disconnected = localMachines
         .filter((m) => !m.online || !m.hubConnected)
         .map((m) => `${m.name}(online=${m.online},hubConnected=${m.hubConnected})`);
-      const reason =
-        (offersOwnComputer ? ownReason : null) ??
-        (disconnected.length > 0
-          ? `local runner disconnected: ${disconnected.join(', ')}`
-          : 'ownComputerReady=false');
-      errors.push(`Own computer not ready: ${reason}`);
+      errors.push(`local runner disconnected: ${disconnected.join(', ')}`);
     }
   } else {
     checks.push({
@@ -724,7 +808,7 @@ finally:
 
 function buildRemoteDeployScript() {
   return `
-import json, os, subprocess
+import json, os
 home = os.path.expanduser('~')
 def read_trim(p):
     try:
@@ -737,25 +821,9 @@ def read_json(p):
         return json.load(open(p, encoding='utf-8'))
     except Exception:
         return None
-runner_dir = os.path.join(home, 'cairn-runner')
-runner_sha = None
-runner_release = None
-if os.path.exists(os.path.join(runner_dir, '.git')):
-    try:
-        runner_sha = subprocess.check_output(
-            ['git', '-C', runner_dir, 'rev-parse', 'HEAD'],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip() or None
-    except Exception:
-        pass
-else:
-    runner_release = (read_json(os.path.join(runner_dir, 'package.json')) or {}).get('version')
 print(json.dumps({
     'deployedShaFile': read_trim(os.path.join(home, 'cairn-server', 'DEPLOYED_SHA')),
     'deployJson': read_json(os.path.join(home, '.cairn-server', 'server', 'deploy.json')),
-    'runnerSha': runner_sha,
-    'runnerRelease': runner_release,
 }))
 `.trim();
 }
@@ -1188,6 +1256,48 @@ function tailLocalFile(filePath, lines) {
   }
 }
 
+async function readRunnerLatestVersion(env, fetchImpl) {
+  const feedBase = (
+    env.CAIRN_UPDATE_FEED_URL || 'https://github.com/xiechimon/cairn/releases'
+  ).replace(/\/+$/, '');
+  try {
+    let res = await fetchImpl(`${feedBase}/download/runner-artifacts/runner-latest.json`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 404) {
+      res = await fetchImpl(`${feedBase}/latest/download/runner-latest.json`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+    }
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.version === 'string' && data.version.length > 0 ? data.version : null;
+  } catch {
+    return null;
+  }
+}
+
+function readRunnerProtocolFloor(repoRoot) {
+  try {
+    const source = readFileSync(
+      join(repoRoot, 'packages/shared/src/records/machine-capabilities.ts'),
+      'utf8',
+    );
+    const match = /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(source);
+    return match ? Number.parseInt(match[1], 10) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function readOptionalRunnerLatest(client) {
+  try {
+    return (await client.readRunnerLatest?.()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createTargetClient(
   opts,
   {
@@ -1231,6 +1341,9 @@ export async function createTargetClient(
         });
         return parseRemoteJson(raw, 'remote deploy probe');
       },
+      async readRunnerLatest() {
+        return readRunnerLatestVersion(env, fetchImpl);
+      },
       tailLogs(lines = 40) {
         const raw = runProdCommand('python3', ['-c', buildRemoteTailScript(lines)], undefined, {
           env,
@@ -1252,6 +1365,30 @@ export async function createTargetClient(
           return true;
         } catch {
           return isGitAncestor(ancestorSha, descendantSha, repoRoot, execFileSyncFn);
+        }
+      },
+      changedPaths(from, to) {
+        if (!from || !to) return null;
+        try {
+          const output = runProdCommand(
+            'git',
+            [
+              '-C',
+              'cairn-runner',
+              'diff',
+              '--no-renames',
+              '--name-only',
+              from,
+              to,
+              '--',
+              ...RUNNER_PATHS,
+            ],
+            undefined,
+            { env, spawnFn, host },
+          );
+          return output.split(/\r?\n/).filter((line) => line.length > 0);
+        } catch {
+          return gitChangedPaths(from, to, repoRoot, execFileSyncFn);
         }
       },
       async cleanup() {},
@@ -1342,7 +1479,7 @@ export async function createTargetClient(
           encoding: 'utf8',
         }).trim();
       } catch {}
-      return { deployedShaFile: null, deployJson: null, runnerSha: null, localHeadSha };
+      return { deployedShaFile: null, deployJson: null, localHeadSha };
     },
     tailLogs(lines = 40) {
       return {
@@ -1357,6 +1494,9 @@ export async function createTargetClient(
     },
     isAncestor(ancestorSha, descendantSha) {
       return isGitAncestor(ancestorSha, descendantSha, repoRoot, execFileSyncFn);
+    },
+    changedPaths(from, to) {
+      return gitChangedPaths(from, to, repoRoot, execFileSyncFn);
     },
     async cleanup() {
       if (!ownedStack) return;
@@ -1390,11 +1530,12 @@ function resolveMachine(machines, selector) {
 }
 
 export async function runHealth(client, opts) {
-  const [userMe, deployRes, versionRes, teamsRes] = await Promise.all([
+  const [userMe, deployRes, versionRes, teamsRes, runnerLatestRelease] = await Promise.all([
     client.requestJson('GET', '/api/user/me'),
     client.requestJson('GET', '/api/server/deploy'),
     client.requestJson('GET', '/api/server/version'),
     client.requestJson('GET', '/api/teams'),
+    client.target === 'prod' ? readOptionalRunnerLatest(client) : null,
   ]);
   const teamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
   const [machinesRes, diagRes] = teamId
@@ -1407,6 +1548,8 @@ export async function runHealth(client, opts) {
         { status: 0, data: null },
       ];
 
+  const machinesOk = teamId ? machinesRes.status === 200 && Array.isArray(machinesRes.data) : true;
+  const machines = Array.isArray(machinesRes.data) ? machinesRes.data : [];
   const artifacts = client.readDeployArtifacts();
   const deployApiSha = deployRes.data?.deployed?.sha ?? null;
   const deployAlignment = evaluateDeployAlignment({
@@ -1415,13 +1558,15 @@ export async function runHealth(client, opts) {
     deploySha: artifacts.deployedShaFile ?? deployApiSha,
     deployRecordSha: artifacts.deployJson?.sha ?? deployApiSha,
     versionCommit: versionRes.data?.commit ?? null,
-    runnerSha: artifacts.runnerSha ?? null,
-    runnerRelease: artifacts.runnerRelease ?? null,
+    machines,
+    machinesStatus: machinesRes.status,
+    machinesOk,
     localHeadSha: artifacts.localHeadSha ?? null,
     isAncestor: (anc, desc) => client.isAncestor(anc, desc),
+    changedPaths: (from, to) =>
+      client.changedPaths ? client.changedPaths(from, to) : gitChangedPaths(from, to),
   });
 
-  const machines = Array.isArray(machinesRes.data) ? machinesRes.data : [];
   const health = evaluateHealth({
     target: client.target,
     userMe,
@@ -1430,7 +1575,27 @@ export async function runHealth(client, opts) {
     machines,
     deployAlignment,
     realMacRunner: opts.realMacRunner === true,
+    runnerFloor: {
+      protocol: readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT),
+      latestRelease: runnerLatestRelease,
+    },
   });
+
+  if (
+    client.target === 'prod' &&
+    typeof client.readRunnerLatest === 'function' &&
+    runnerLatestRelease === null
+  ) {
+    health.ok = false;
+    health.checks.push({
+      id: 'runner-latest-readable',
+      ok: false,
+      detail: 'published runner release could not be read',
+    });
+    health.errors.push(
+      'published runner release could not be read; cannot verify enrolled runners are current',
+    );
+  }
 
   return {
     command: 'health',
@@ -1438,7 +1603,7 @@ export async function runHealth(client, opts) {
     effectiveSha: deployAlignment.effectiveSha,
     deploy: deployRes.data?.deployed ?? artifacts.deployJson ?? null,
     serverVersion: versionRes.data ?? null,
-    runnerSha: artifacts.runnerSha ?? null,
+    runnerLatestRelease,
     diagnostics: diagRes.data ?? null,
     machines,
   };
@@ -1494,6 +1659,21 @@ async function cleanupProbeArtifacts(client, { createdTodoId, createdProjectId, 
   if (createdProjectId) {
     await client.requestJson('DELETE', `/api/projects/${createdProjectId}`).catch(() => {});
   }
+}
+
+/** Worker session statuses after which the worker's turn is over. */
+const WORKER_FINISHED = new Set(['completed', 'warm_idle', 'disposed', 'failed']);
+const WORKER_SESSION_COLUMNS =
+  'id, kind, status, machineId, runtime, createdAt, updatedAt, closedAt';
+/** The probe only replies, so it needs a directory that exists on every macOS and Linux runner. */
+const PROBE_CWD = '/tmp';
+
+async function readWorkerSession(client, sessionId) {
+  const res = await client.requestJson('GET', `/api/oar/sessions/${sessionId}`);
+  if (res.status !== 200 || !res.data?.session) {
+    throw new Error(`GET /api/oar/sessions/${sessionId} failed (${res.status})`);
+  }
+  return res.data.session;
 }
 
 export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) {
@@ -1553,12 +1733,13 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
       while (Date.now() < deadline) {
         const todosRes = await client.requestJson('GET', `/api/todos?teamId=${teamId}`);
         if (todosRes.status === 200 && Array.isArray(todosRes.data)) {
-          foundTodo = todosRes.data.find(
-            (t) =>
-              (typeof t.title === 'string' && t.title.includes(marker)) ||
-              (typeof t.spec === 'string' && t.spec.includes(marker)),
-          );
-          if (foundTodo) break;
+          foundTodo =
+            todosRes.data.find(
+              (t) =>
+                (typeof t.title === 'string' && t.title.includes(marker)) ||
+                (typeof t.spec === 'string' && t.spec.includes(marker)),
+            ) ?? null;
+          if (foundTodo?.oarSessionId) break;
         }
         await sleep(POLL_INTERVAL_MS);
       }
@@ -1566,6 +1747,11 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
         throw new Error(`Timed out waiting for Coordinator to create probe todo ${marker}`);
       }
       createdTodoId = foundTodo.id;
+      if (!foundTodo.oarSessionId) {
+        throw new Error(
+          `Coordinator created probe todo ${createdTodoId} but dispatched no worker session`,
+        );
+      }
 
       const todoDb = client.queryDb('SELECT id, title, phase, seqNum FROM todo WHERE id = ?', [
         createdTodoId,
@@ -1573,12 +1759,7 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
       if (!todoDb.ok || todoDb.rows.length === 0) {
         throw new Error(`SQLite todo row missing for ${createdTodoId}`);
       }
-
-      const chiefSteps = client.queryDb(
-        "SELECT id, buildId, kind, status, createdAt FROM step WHERE buildId = ? AND kind = 'chief' ORDER BY createdAt DESC LIMIT 1",
-        [threadId],
-      );
-      const chiefStepId = chiefSteps.rows?.[0]?.id ?? null;
+      const workerSession = await readWorkerSession(client, foundTodo.oarSessionId);
 
       return {
         command: 'coordinator-task',
@@ -1591,8 +1772,12 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
         todoId: createdTodoId,
         projectId: foundTodo.projectId ?? projectInfo.projectId,
         createdProjectId,
-        buildId: foundTodo.latestBuildId ?? null,
-        traceId: chiefStepId ? otlpTraceIdOfTurn(chiefStepId) : null,
+        sessionId: workerSession.id,
+        workerSession: {
+          id: workerSession.id,
+          status: workerSession.status,
+          machineId: workerSession.machineId,
+        },
         todo: foundTodo,
         dbTodo: todoDb.rows[0],
         cleanedUp: cleanup,
@@ -1639,7 +1824,7 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
         todoId: createdTodoId,
         projectId: projectInfo.projectId,
         createdProjectId,
-        buildId: null,
+        sessionId: null,
         todo: listed,
         dbTodo: todoDb.rows[0],
         cleanedUp: cleanup,
@@ -1667,7 +1852,7 @@ export async function runCoordinatorTask(client, opts, { cleanup = true } = {}) 
   }
 }
 
-export async function runComputerRun(client, opts, { cleanup = true } = {}) {
+export async function runComputerRun(client, opts) {
   const teamsRes = await client.requestJson('GET', '/api/teams');
   const teamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
   if (!teamId) throw new Error('No team found via /api/teams');
@@ -1686,7 +1871,7 @@ export async function runComputerRun(client, opts, { cleanup = true } = {}) {
 
   const targetMachine = resolveMachine(mergedMachines, opts.machine);
 
-  if (opts.live || opts.todoId || opts.buildId || opts.machine) {
+  if (opts.live || opts.todoId || opts.sessionId || opts.machine) {
     if (!targetMachine) {
       throw new Error(
         opts.machine
@@ -1701,14 +1886,14 @@ export async function runComputerRun(client, opts, { cleanup = true } = {}) {
     }
   }
 
-  if (!opts.live && !opts.todoId && !opts.buildId) {
-    const recentSteps = client.queryDb(
-      `SELECT s.id, s.buildId, s.kind, s.status, s.machineId, b.todoId, b.failureCode, b.errorMessage
-       FROM step s LEFT JOIN build b ON b.id = s.buildId
-       WHERE s.machineId IS NOT NULL
-       ORDER BY COALESCE(s.finishedAt, s.createdAt) DESC LIMIT 3`,
+  if (!opts.live && !opts.todoId && !opts.sessionId) {
+    const recentSessions = client.queryDb(
+      `SELECT ${WORKER_SESSION_COLUMNS} FROM session
+       WHERE kind = 'worker' AND machineId IS NOT NULL
+       ORDER BY updatedAt DESC LIMIT 3`,
     );
-    const latestStep = recentSteps.rows?.[0] ?? null;
+    if (!recentSessions.ok) throw new Error(`SQLite session read failed: ${recentSessions.error}`);
+    const latestSession = recentSessions.rows[0] ?? null;
     return {
       command: 'computer-run',
       ok: true,
@@ -1722,133 +1907,83 @@ export async function runComputerRun(client, opts, { cleanup = true } = {}) {
             hubConnected: targetMachine.hubConnected,
           }
         : null,
-      latestStep,
-      traceId: latestStep
-        ? otlpTraceIdOfStep({
-            kind: latestStep.kind,
-            buildId: latestStep.buildId,
-            stepId: latestStep.id,
-          })
-        : null,
-      cleanedUp: true,
+      latestSession,
+      traceId: latestSession ? otlpTraceIdOfBuild(latestSession.id) : null,
     };
   }
 
-  let createdTodoId = null;
-  let createdProjectId = null;
-  let todoId = opts.todoId ?? null;
-  let buildId = opts.buildId ?? null;
-
-  try {
-    if (!buildId && !todoId) {
-      const projectInfo = await resolveProjectForProbe(client, teamId, opts, true);
-      createdProjectId = projectInfo.createdProjectId;
-      const marker = `passage-run-${Date.now() % 1_000_000}`;
-      const createRes = await client.requestJson(
-        'POST',
-        `/api/projects/${projectInfo.projectId}/todos`,
-        {
-          title: `[passage-probe] ${marker}`,
-          spec: `Read-only computer-run probe ${marker}; reply with PASSAGE_RUN_OK and make no edits.`,
-          machineId: targetMachine.id,
-        },
-      );
-      if (createRes.status !== 201 || !createRes.data?.id) {
-        throw new Error(
-          `POST /api/projects/:id/todos failed (${createRes.status}): ${createRes.text}`,
-        );
-      }
-      createdTodoId = createRes.data.id;
-      todoId = createdTodoId;
+  const todoId = opts.todoId ?? null;
+  let sessionId = opts.sessionId ?? null;
+  if (!sessionId && todoId) {
+    const todoRes = await client.requestJson('GET', `/api/todos/${todoId}`);
+    if (todoRes.status !== 200 || !todoRes.data) {
+      throw new Error(`GET /api/todos/${todoId} failed (${todoRes.status})`);
     }
-
-    if (!buildId && todoId) {
-      const todoRes = await client.requestJson('GET', `/api/todos/${todoId}`);
-      if (todoRes.status !== 200 || !todoRes.data) {
-        throw new Error(`GET /api/todos/${todoId} failed (${todoRes.status})`);
-      }
-      if (todoRes.data.latestBuildId) {
-        buildId = todoRes.data.latestBuildId;
-      } else {
-        const startRes = await client.requestJson(
-          'POST',
-          `/api/projects/${todoRes.data.projectId}/builds`,
-          {
-            todoIds: [todoId],
-            routeOverride: { machineId: targetMachine.id },
-          },
-        );
-        if (startRes.status !== 201 || !startRes.data?.builds?.[0]?.id) {
-          throw new Error(
-            `POST /api/projects/:id/builds failed (${startRes.status}): ${startRes.text}`,
-          );
-        }
-        buildId = startRes.data.builds[0].id;
-      }
+    sessionId = todoRes.data.oarSessionId ?? null;
+    if (!sessionId) {
+      throw new Error(`Todo ${todoId} has no OAR worker session; dispatch it from the Coordinator`);
     }
-
-    const deadline = Date.now() + opts.timeoutMs;
-    let finishedStep = null;
-    while (Date.now() < deadline) {
-      const stepsRes = await client.requestJson('GET', `/api/builds/${buildId}/steps`);
-      if (stepsRes.status === 200 && Array.isArray(stepsRes.data)) {
-        const runnerSteps = stepsRes.data.filter((s) => s.kind !== 'chief');
-        const settled = runnerSteps.find((s) => s.status === 'done' || s.status === 'failed');
-        if (settled) {
-          finishedStep = settled;
-          break;
-        }
-      }
-      await sleep(POLL_INTERVAL_MS);
-    }
-
-    if (!finishedStep) {
-      throw new Error(`Timed out waiting for build ${buildId} step to finish`);
-    }
-
-    const buildDb = client.queryDb(
-      'SELECT id, todoId, failureCode, errorMessage, createdAt FROM build WHERE id = ?',
-      [buildId],
-    );
-    const stepDb = client.queryDb(
-      'SELECT id, buildId, kind, machineId, status, failureCode, createdAt, finishedAt FROM step WHERE id = ?',
-      [finishedStep.id],
-    );
-    const traceId = otlpTraceIdOfBuild(buildId);
-
-    if (finishedStep.status !== 'done') {
-      throw new Error(
-        `Build ${buildId} step ${finishedStep.id} failed (${finishedStep.failureCode ?? buildDb.rows?.[0]?.failureCode ?? 'unknown'}) traceId=${traceId}`,
-      );
-    }
-    if (opts.machine && targetMachine && finishedStep.machineId !== targetMachine.id) {
-      throw new Error(
-        `Expected step.machineId=${targetMachine.id}, got ${finishedStep.machineId ?? 'null'}`,
-      );
-    }
-    if (!buildDb.ok || buildDb.rows.length === 0 || !stepDb.ok || stepDb.rows.length === 0) {
-      throw new Error(`SQLite build/step row missing for build=${buildId} step=${finishedStep.id}`);
-    }
-
-    return {
-      command: 'computer-run',
-      ok: true,
-      mode: 'live',
-      teamId,
-      todoId,
-      buildId,
-      stepId: finishedStep.id,
-      machineId: finishedStep.machineId,
-      stepFinishedAt: finishedStep.finishedAt ?? Date.now(),
-      traceId,
-      langfusePath: langfuseObservationsPath(traceId),
-      dbBuild: buildDb.rows[0],
-      dbStep: stepDb.rows[0],
-      cleanedUp: cleanup,
-    };
-  } finally {
-    await cleanupProbeArtifacts(client, { createdTodoId, createdProjectId, cleanup });
   }
+  if (!sessionId) {
+    const marker = `passage-run-${Date.now() % 1_000_000}`;
+    const dispatchRes = await client.requestJson('POST', '/api/oar/worker-sessions', {
+      machineId: targetMachine.id,
+      prompt: `Read-only computer-run probe ${marker}; reply with PASSAGE_RUN_OK and make no edits.`,
+      cwd: PROBE_CWD,
+      clientMessageId: marker,
+    });
+    if (dispatchRes.status !== 200 || !dispatchRes.data?.workerSessionId) {
+      throw new Error(
+        `POST /api/oar/worker-sessions failed (${dispatchRes.status}): ${dispatchRes.text}`,
+      );
+    }
+    sessionId = dispatchRes.data.workerSessionId;
+  }
+
+  const deadline = Date.now() + opts.timeoutMs;
+  let session = await readWorkerSession(client, sessionId);
+  while (!WORKER_FINISHED.has(session.status) && Date.now() < deadline) {
+    await sleep(POLL_INTERVAL_MS);
+    session = await readWorkerSession(client, sessionId);
+  }
+  if (!WORKER_FINISHED.has(session.status)) {
+    throw new Error(
+      `Timed out waiting for worker session ${sessionId} to finish (status ${session.status})`,
+    );
+  }
+
+  const traceId = otlpTraceIdOfBuild(sessionId);
+  if (session.status === 'failed') {
+    const runRes = await client.requestJson('GET', `/api/teams/${teamId}/runs/${sessionId}`);
+    const reason = runRes.data?.failure?.text ?? 'no failure text';
+    throw new Error(`Worker session ${sessionId} failed: ${reason} traceId=${traceId}`);
+  }
+  if (opts.machine && session.machineId !== targetMachine.id) {
+    throw new Error(
+      `Expected session.machineId=${targetMachine.id}, got ${session.machineId ?? 'null'}`,
+    );
+  }
+  const sessionDb = client.queryDb(`SELECT ${WORKER_SESSION_COLUMNS} FROM session WHERE id = ?`, [
+    sessionId,
+  ]);
+  if (!sessionDb.ok || sessionDb.rows.length === 0) {
+    throw new Error(`SQLite session row missing for ${sessionId}`);
+  }
+
+  return {
+    command: 'computer-run',
+    ok: true,
+    mode: 'live',
+    teamId,
+    todoId,
+    sessionId,
+    sessionStatus: session.status,
+    machineId: session.machineId,
+    workerFinishedAt: session.closedAt ?? session.updatedAt,
+    traceId,
+    langfusePath: langfuseObservationsPath(traceId),
+    dbSession: sessionDb.rows[0],
+  };
 }
 
 export async function runChatResult(client, opts) {
@@ -1878,11 +2013,10 @@ export async function runChatResult(client, opts) {
       teamId,
       threadId: null,
       messageCount: 0,
-      traceId: null,
     };
   }
 
-  if (opts.live && (opts.todoId || opts.buildId || opts.chiefMessageId)) {
+  if (opts.live && (opts.todoId || opts.sessionId || opts.chiefMessageId)) {
     const deadline = Date.now() + opts.timeoutMs;
     let matchedMessage = null;
     while (Date.now() < deadline) {
@@ -1894,10 +2028,10 @@ export async function runChatResult(client, opts) {
             const raw = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
             return (
               (opts.todoId && raw.includes(opts.todoId)) ||
-              (opts.buildId && raw.includes(opts.buildId)) ||
-              (opts.stepFinishedAt && m.createdAt >= opts.stepFinishedAt) ||
+              (opts.sessionId && raw.includes(opts.sessionId)) ||
+              (opts.workerFinishedAt && m.createdAt >= opts.workerFinishedAt) ||
               (!opts.todoId &&
-                !opts.buildId &&
+                !opts.sessionId &&
                 opts.chiefMessageId &&
                 m.createdAt >= (opts.sinceCreatedAt ?? 0))
             );
@@ -1920,12 +2054,6 @@ export async function runChatResult(client, opts) {
     'SELECT id, threadId, role, createdAt FROM chief_message WHERE threadId = ? ORDER BY createdAt DESC LIMIT 5',
     [threadId],
   );
-  const dbSteps = client.queryDb(
-    "SELECT id, buildId, kind, status, createdAt, finishedAt FROM step WHERE buildId = ? AND kind = 'chief' ORDER BY createdAt DESC LIMIT 1",
-    [threadId],
-  );
-  const latestChiefStep = dbSteps.rows?.[0] ?? null;
-  const traceId = latestChiefStep ? otlpTraceIdOfTurn(latestChiefStep.id) : null;
 
   return {
     command: 'chat-result',
@@ -1937,8 +2065,6 @@ export async function runChatResult(client, opts) {
       ? transcriptRes.data.messages.length
       : 0,
     dbRecentMessages: dbMessages.rows ?? [],
-    traceId,
-    langfusePath: traceId ? langfuseObservationsPath(traceId) : null,
   };
 }
 
@@ -1953,72 +2079,34 @@ export async function runDiagnose(client, opts) {
         .catch(() => ({ status: 0, data: null }))
     : { status: 0, data: null };
 
-  let failedSteps = [];
-  let failedBuilds = [];
   let todoRow = null;
-
-  if (opts.stepId) {
-    failedSteps = client.queryDb(
-      `SELECT s.id AS stepId, s.buildId, s.kind, s.status, s.machineId, s.failureCode, s.createdAt, s.finishedAt,
-              b.todoId, b.failureCode AS buildFailureCode, b.errorMessage
-       FROM step s LEFT JOIN build b ON b.id = s.buildId WHERE s.id = ?`,
-      [opts.stepId],
-    ).rows;
-  } else if (opts.buildId) {
-    failedBuilds = client.queryDb(
-      'SELECT id, todoId, failureCode, errorMessage, createdAt FROM build WHERE id = ?',
-      [opts.buildId],
-    ).rows;
-    failedSteps = client.queryDb(
-      'SELECT id AS stepId, buildId, kind, status, machineId, failureCode, createdAt, finishedAt FROM step WHERE buildId = ? ORDER BY createdAt DESC LIMIT 5',
-      [opts.buildId],
-    ).rows;
-  } else if (opts.todoId) {
+  let sessionId = opts.sessionId ?? null;
+  if (!sessionId && opts.todoId) {
     todoRow =
       client.queryDb('SELECT id, title, phase, latestBuildId FROM todo WHERE id = ?', [opts.todoId])
         .rows?.[0] ?? null;
-    failedBuilds = client.queryDb(
-      'SELECT id, todoId, failureCode, errorMessage, createdAt FROM build WHERE todoId = ? ORDER BY createdAt DESC LIMIT 5',
-      [opts.todoId],
-    ).rows;
-    failedSteps = client.queryDb(
-      `SELECT s.id AS stepId, s.buildId, s.kind, s.status, s.machineId, s.failureCode, s.createdAt, s.finishedAt
-       FROM step s INNER JOIN build b ON b.id = s.buildId WHERE b.todoId = ? ORDER BY s.createdAt DESC LIMIT 5`,
-      [opts.todoId],
-    ).rows;
-  } else {
-    failedSteps = client.queryDb(
-      `SELECT s.id AS stepId, s.buildId, s.kind, s.status, s.machineId, s.failureCode, s.createdAt, s.finishedAt,
-              b.todoId, b.failureCode AS buildFailureCode, b.errorMessage
-       FROM step s LEFT JOIN build b ON b.id = s.buildId
-       WHERE s.status = 'failed'
-       ORDER BY COALESCE(s.finishedAt, s.createdAt) DESC LIMIT 5`,
-    ).rows;
-    failedBuilds = client.queryDb(
-      `SELECT id, todoId, failureCode, errorMessage, createdAt
-       FROM build WHERE failureCode IS NOT NULL OR errorMessage IS NOT NULL
-       ORDER BY createdAt DESC LIMIT 5`,
-    ).rows;
+    sessionId = todoRow?.latestBuildId ?? null;
   }
-
-  const annotatedSteps = (failedSteps ?? []).map((row) => {
-    const traceId = otlpTraceIdOfStep({
-      kind: row.kind ?? 'build',
-      buildId: row.buildId ?? '',
-      stepId: row.stepId,
-    });
-    return {
-      ...row,
-      traceId,
-      langfusePath: langfuseObservationsPath(traceId),
-    };
+  const workerSessions = () => {
+    if (sessionId !== null) {
+      return client.queryDb(`SELECT ${WORKER_SESSION_COLUMNS} FROM session WHERE id = ?`, [
+        sessionId,
+      ]).rows;
+    }
+    if (opts.todoId) return [];
+    return client.queryDb(
+      `SELECT ${WORKER_SESSION_COLUMNS} FROM session
+       WHERE kind = 'worker' AND status = 'failed'
+       ORDER BY updatedAt DESC LIMIT 5`,
+    ).rows;
+  };
+  const annotatedSessions = (workerSessions() ?? []).map((row) => {
+    const traceId = otlpTraceIdOfBuild(row.id);
+    return { ...row, traceId, langfusePath: langfuseObservationsPath(traceId) };
   });
 
   const primaryTraceId =
-    annotatedSteps[0]?.traceId ??
-    (failedBuilds[0]?.id ? otlpTraceIdOfBuild(failedBuilds[0].id) : null) ??
-    diagRes.data?.recentFailures?.[0]?.traceId ??
-    null;
+    annotatedSessions[0]?.traceId ?? diagRes.data?.recentFailures?.[0]?.traceId ?? null;
 
   const logs = client.tailLogs(40);
 
@@ -2026,14 +2114,11 @@ export async function runDiagnose(client, opts) {
     command: 'diagnose',
     ok: true,
     teamId,
-    ownComputerReady: diagRes.data?.coordinator?.ownComputerReady ?? null,
-    ownComputerReason: diagRes.data?.coordinator?.ownComputerReason ?? null,
     coreToolsPresent: diagRes.data?.coordinator?.coreToolsPresent ?? null,
     missingCoreTools: diagRes.data?.coordinator?.missingCoreTools ?? [],
     recentFailures: diagRes.data?.recentFailures ?? [],
     todo: todoRow,
-    failedBuilds: failedBuilds ?? [],
-    failedSteps: annotatedSteps,
+    workerSessions: annotatedSessions,
     traceId: primaryTraceId,
     langfusePath: primaryTraceId ? langfuseObservationsPath(primaryTraceId) : null,
     logs,
@@ -2160,7 +2245,7 @@ export async function runTopJourneys(client, opts) {
     todoId: opts.todoId ?? null,
     projectId: opts.projectId ?? null,
     createdProjectId: null,
-    buildId: opts.buildId ?? null,
+    sessionId: opts.sessionId ?? null,
     threadId: opts.threadId ?? null,
     chiefMessageId: null,
     sinceCreatedAt: 0,
@@ -2182,32 +2267,28 @@ export async function runTopJourneys(client, opts) {
     context.todoId = coord.todoId ?? context.todoId;
     context.projectId = coord.projectId ?? context.projectId;
     context.createdProjectId = coord.createdProjectId ?? context.createdProjectId;
-    context.buildId = coord.buildId ?? context.buildId;
+    context.sessionId = coord.sessionId ?? context.sessionId;
     context.threadId = coord.threadId ?? context.threadId;
     context.chiefMessageId = coord.chiefMessageId ?? context.chiefMessageId;
     context.sinceCreatedAt = coord.chiefMessageCreatedAt ?? context.sinceCreatedAt;
 
-    const comp = await runComputerRun(
-      client,
-      {
-        ...opts,
-        todoId: opts.live ? context.todoId : null,
-        buildId: opts.live ? context.buildId : null,
-      },
-      { cleanup: false },
-    );
+    const comp = await runComputerRun(client, {
+      ...opts,
+      todoId: opts.live ? context.todoId : null,
+      sessionId: opts.live ? context.sessionId : null,
+    });
     stages.push({ stage: 'computer-run', ok: comp.ok, result: comp });
-    context.buildId = comp.buildId ?? context.buildId;
-    context.stepFinishedAt = comp.stepFinishedAt ?? null;
+    context.sessionId = comp.sessionId ?? context.sessionId;
+    context.workerFinishedAt = comp.workerFinishedAt ?? null;
 
     const chat = await runChatResult(client, {
       ...opts,
       todoId: context.todoId,
-      buildId: context.buildId,
+      sessionId: context.sessionId,
       threadId: context.threadId,
       chiefMessageId: context.chiefMessageId,
       sinceCreatedAt: context.sinceCreatedAt,
-      stepFinishedAt: context.stepFinishedAt,
+      workerFinishedAt: context.workerFinishedAt,
     });
     stages.push({ stage: 'chat-result', ok: chat.ok, result: chat });
   } catch (err) {
@@ -2216,7 +2297,7 @@ export async function runTopJourneys(client, opts) {
     diagnosis = await runDiagnose(client, {
       ...opts,
       todoId: context.todoId,
-      buildId: context.buildId,
+      sessionId: context.sessionId,
     }).catch((diagErr) => ({ error: String(diagErr?.message ?? diagErr) }));
   } finally {
     await cleanupProbeArtifacts(client, {

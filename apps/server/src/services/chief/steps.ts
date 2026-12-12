@@ -27,7 +27,7 @@ import { isStrictNoop } from '../../lib/noop.js';
 import {
   type ChiefDeps,
   insertChiefMessageOnce,
-  isOwnerTurn,
+  isPersonTurn,
   parseChiefTrigger,
 } from '../chief-store.js';
 import { settleChiefActiveRun } from '../chief-turns.js';
@@ -65,8 +65,6 @@ export function enqueueChiefStep(
     ownerMessageIds: string[];
     turnOrigin?: TurnOrigin;
     deferWake?: boolean;
-    scheduleId?: string | null;
-    scheduledBy?: string | null;
     createdAt?: number;
   } & ChiefStepTrigger,
 ): string {
@@ -280,7 +278,7 @@ export function eventReplyUnseen(
   return (
     isSilentWakePrompt(prompt) &&
     parseChiefTrigger(prompt) !== 'settle' &&
-    !isOwnerTurn(stepRow) &&
+    !isPersonTurn(stepRow) &&
     !isChiefSideThreadId(stepRow.buildId) &&
     memoryEditIdOfPrompt(prompt) === null &&
     !turnForcesOutboundApproval(db, prompt) &&

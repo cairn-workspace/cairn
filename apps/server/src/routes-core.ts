@@ -1,9 +1,11 @@
-import { Readable } from 'node:stream';
-import type { ReadableStream as WebReadableStream } from 'node:stream/web';
+import { readFileSync } from 'node:fs';
 import {
   BROWSER_AUTH_HEADER,
   type ClerkAuthConfigResponse,
+  DEVICE_TOKEN_PREFIX,
   dailyUsageQuerySchema,
+  hostMigrationDeleteBodySchema,
+  hostMigrationMoveBodySchema,
   isBrowserAuthExempt,
   OWNER_PASSWORD_PATH,
   OWNER_PASSWORD_SETTING_PATH,
@@ -40,20 +42,13 @@ import { requestOrigin, requestPeerOf } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
 import {
   isOpenRemotePath,
-  isOwnerCaller,
   matchesAuthToken,
   pairedDeviceIdOf,
-  requireOwnerCaller,
   sameOriginPageWrite,
 } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, SESSION_COOKIE, zodJson, zodQuery } from './routes-helpers.js';
-import {
-  BackupImportInvalidError,
-  BackupInProgressError,
-  BackupNotFoundError,
-} from './services/backup-service.js';
-import { readBackupHealth } from './services/backup-status.js';
+import { noteAutomaticAccountSwitchingChanged } from './services/automatic-account-switch.js';
 import { readTeamRoutingSettings } from './services/bootstrap.js';
 import {
   AUTH_COOKIE,
@@ -69,7 +64,13 @@ import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { conversationUsage } from './services/conversation-usage.js';
 import { readDeployStatus } from './services/deploy-status.js';
 import { createSerialConnection } from './services/events.js';
-import { isOwner } from './services/instance-owner.js';
+import {
+  deleteLocalHostMigrationData,
+  exportHostMigrationBundle,
+  importHostMigrationBundle,
+  moveHostMigration,
+  hostMigrationStatus as readHostMigrationStatus,
+} from './services/host-migration.js';
 import { getModelRouting } from './services/model-routing.js';
 import { handleDeliveryFailed, setNotificationVapidKeys } from './services/notification-router.js';
 import {
@@ -78,11 +79,13 @@ import {
   markNotificationUnread,
 } from './services/notifications.js';
 import { createPasswordAttempts } from './services/owner-password.js';
-import { pairedDeviceExists, pairedDeviceIdOfToken } from './services/paired-devices.js';
-import { releaseQuotaWaitsForModelSwitch } from './services/quota-wait.js';
+import {
+  deviceStreamsOf,
+  pairedDeviceExists,
+  pairedDeviceIdOfToken,
+} from './services/paired-devices.js';
 import {
   coordinatorProfile,
-  sessionRouteModel,
   upsertRoutingRule,
   upsertWorkPolicy,
 } from './services/routing-rules.js';
@@ -124,11 +127,36 @@ export function createCoreRoutes(ctx: AppContext) {
       await next();
     })
     .post('/api/auth/access', async (c) => {
-      if (ctx.accessVerifier == null) return c.json({ error: 'Not found' }, 404);
       const site = c.req.header('sec-fetch-site');
       if (site !== undefined && site !== 'same-origin' && site !== 'none') {
         return c.json({ error: 'same-origin proof required' }, 403);
       }
+      const bearerMatch = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
+      const bearerToken = bearerMatch?.[1]?.trim() ?? null;
+      if (bearerToken?.startsWith(DEVICE_TOKEN_PREFIX)) {
+        if (ctx.authToken === null) {
+          return c.json({ error: 'pairing needs token auth, which is turned off' }, 409);
+        }
+        const deviceId = pairedDeviceIdOfToken(ctx.db, bearerToken);
+        if (
+          deviceId === null ||
+          deviceStreamsOf(ctx.db).isRevoked(deviceId) ||
+          !pairedDeviceExists(ctx.db, deviceId)
+        ) {
+          ctx.logger?.info({ outcome: 'invalid-device', status: 401 }, 'device access exchange');
+          return c.json({ error: 'Unauthorized' }, 401);
+        }
+        ctx.logger?.info({ outcome: 'device', deviceId, status: 200 }, 'device access exchange');
+        const session = issueBrowserSession(ctx.db, 'device', deviceId);
+        setAuthCookie(
+          c,
+          session.token,
+          requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
+          session.expiresAt,
+        );
+        return c.json({ ok: true });
+      }
+      if (ctx.accessVerifier == null) return c.json({ error: 'Not found' }, 404);
       const verdict = await ctx.accessVerifier(c.req.header('cf-access-jwt-assertion'));
       if (verdict.kind !== 'owner') {
         const refusal = ACCESS_REFUSALS[verdict.kind];
@@ -157,7 +185,7 @@ export function createCoreRoutes(ctx: AppContext) {
             };
       if (c.req.query('gate') !== '1') return c.json(base);
 
-      let authenticated = ctx.authToken === null || c.get('ownerIdentity') !== undefined;
+      let authenticated = ctx.authToken === null || c.get('callerAuth') !== undefined;
       if (!authenticated) {
         const cookie = getCookie(c, AUTH_COOKIE);
         if (cookie !== undefined && cookie !== '') {
@@ -218,7 +246,7 @@ export function createCoreRoutes(ctx: AppContext) {
     .get(OWNER_PASSWORD_SETTING_PATH, (c) => {
       c.header('cache-control', 'no-store');
       const state: OwnerPasswordState = {
-        available: ctx.authToken !== null && isOwnerCaller(c, ctx.authToken),
+        available: ctx.authToken !== null,
         set: hasOwnerPassword(ctx.homeDir),
       };
       return c.json(state);
@@ -226,7 +254,6 @@ export function createCoreRoutes(ctx: AppContext) {
     .put(OWNER_PASSWORD_SETTING_PATH, zodJson(ownerPasswordSetBodySchema), (c) => {
       c.header('cache-control', 'no-store');
       if (ctx.authToken === null) return c.json({ error: 'sign-in is off on this server' }, 409);
-      requireOwnerCaller(c, ctx.authToken);
       const body = c.req.valid('json');
       const cookie = getCookie(c, AUTH_COOKIE);
       const callerHasExternalSession =
@@ -286,7 +313,7 @@ export function createCoreRoutes(ctx: AppContext) {
       }
       const token = getCookie(c, AUTH_COOKIE);
       if (token !== undefined && token !== '') revokeBrowserSession(ctx.db, token);
-      if (c.req.query('all') === '1' && c.get('ownerIdentity') !== undefined) {
+      if (c.req.query('all') === '1' && c.get('callerAuth') !== undefined) {
         revokeAllExternalBrowserSessions(ctx.db);
       }
       clearAuthCookie(c, requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies));
@@ -294,15 +321,15 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .post('/api/auth/stream-ticket', (c) => {
       const deviceId = pairedDeviceIdOf(c);
-      const owner = c.get('ownerIdentity');
-      if (ctx.authToken !== null && owner === undefined && deviceId === null) {
+      const auth = c.get('callerAuth');
+      if (ctx.authToken !== null && auth === undefined && deviceId === null) {
         return c.json({ error: 'Unauthorized' }, 401);
       }
       const ticket = ctx.streamTickets.issue(
         deviceId !== null
           ? { kind: 'device', deviceId }
-          : owner !== undefined
-            ? { kind: owner.via === 'access' ? 'external' : 'owner', deviceId: null }
+          : auth !== undefined
+            ? { kind: auth.via === 'access' ? 'external' : 'owner', deviceId: null }
             : { kind: 'owner', deviceId: null },
       );
       c.header('cache-control', 'no-store');
@@ -327,138 +354,8 @@ export function createCoreRoutes(ctx: AppContext) {
       }
       return c.json(ctx.user);
     })
-    .get('/api/server/backup', async (c) => {
-      if (ctx.backupService !== undefined) {
-        return c.json(await ctx.backupService.health());
-      }
-      return c.json(readBackupHealth(ctx.backupStatusPath));
-    })
-    .post('/api/server/backup/run', async (c) => {
-      if (ctx.backupService === undefined) {
-        throw new HttpError(503, 'Built-in backup is not enabled on this server.');
-      }
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      try {
-        const snapshot = await ctx.backupService.runBackup('manual');
-        const health = await ctx.backupService.health();
-        return c.json({ snapshot, health });
-      } catch (error) {
-        if (error instanceof BackupInProgressError) {
-          throw new HttpError(409, error.message);
-        }
-        ctx.logger?.warn({ err: error }, 'manual backup failed');
-        throw new HttpError(500, 'Backup failed.');
-      }
-    })
-    .post('/api/server/backup/export', async (c) => {
-      if (ctx.backupService === undefined) {
-        throw new HttpError(503, 'Built-in backup is not enabled on this server.');
-      }
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      try {
-        const exported = await ctx.backupService.exportArchive();
-        return new Response(new Uint8Array(exported.buffer), {
-          status: 200,
-          headers: {
-            'content-type': 'application/gzip',
-            'content-disposition': `attachment; filename="${exported.filename}"`,
-            'cache-control': 'no-store',
-          },
-        });
-      } catch (error) {
-        if (error instanceof BackupInProgressError) {
-          throw new HttpError(409, error.message);
-        }
-        ctx.logger?.warn({ err: error }, 'backup export failed');
-        throw new HttpError(500, 'Backup export failed.');
-      }
-    })
-    .post('/api/server/backup/:id/restore', async (c) => {
-      if (ctx.backupService === undefined) {
-        throw new HttpError(503, 'Built-in backup is not enabled on this server.');
-      }
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      const id = c.req.param('id');
-      try {
-        const result = await ctx.backupService.prepareRestore(id);
-        return c.json(result);
-      } catch (error) {
-        if (error instanceof BackupNotFoundError) {
-          throw new HttpError(404, error.message);
-        }
-        if (error instanceof BackupInProgressError) {
-          throw new HttpError(409, error.message);
-        }
-        ctx.logger?.warn({ err: error, snapshotId: id }, 'backup restore failed');
-        throw new HttpError(500, 'Backup restore failed.');
-      }
-    })
-    .post('/api/server/backup/import', async (c) => {
-      if (ctx.backupService === undefined) {
-        throw new HttpError(503, 'Built-in backup is not enabled on this server.');
-      }
-      if (
-        getCookie(c, AUTH_COOKIE) !== undefined &&
-        !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
-      ) {
-        return c.body(null, 403);
-      }
-      let source: Buffer | Readable;
-      const contentType = c.req.header('content-type') ?? '';
-      if (contentType.toLowerCase().startsWith('multipart/form-data')) {
-        const form = await c.req.formData().catch(() => null);
-        const file = form?.get('file');
-        if (file === null || file === undefined || typeof file === 'string') {
-          throw new HttpError(400, 'Missing backup archive file.');
-        }
-        source = Readable.fromWeb(file.stream() as unknown as WebReadableStream<Uint8Array>);
-      } else if (c.req.raw.body !== null) {
-        source = Readable.fromWeb(c.req.raw.body as unknown as WebReadableStream<Uint8Array>);
-      } else {
-        source = Buffer.alloc(0);
-      }
-      const keepHostRaw = c.req.query('keepHost');
-      const pauseRaw = c.req.query('pauseExternalConnectors');
-      const keepHost = keepHostRaw !== '0' && keepHostRaw !== 'false';
-      const pauseExternalConnectors = pauseRaw !== '0' && pauseRaw !== 'false';
-      try {
-        const result = await ctx.backupService.prepareImport(source, {
-          keepHost,
-          pauseExternalConnectors,
-        });
-        return c.json(result);
-      } catch (error) {
-        if (error instanceof BackupImportInvalidError) {
-          throw new HttpError(400, error.message);
-        }
-        if (error instanceof BackupInProgressError) {
-          throw new HttpError(409, error.message);
-        }
-        ctx.logger?.warn({ err: error }, 'backup import failed');
-        throw new HttpError(500, 'Backup import failed.');
-      }
-    })
     .get('/api/local-api', (c) => {
       c.header('cache-control', 'no-store');
-      requireOwnerCaller(c, ctx.authToken);
-      if (!isOwner(ctx.db, ctx.user.id)) {
-        throw new HttpError(403, 'owner session required');
-      }
       if (ctx.localApi === undefined) {
         return c.json({
           enabled: false,
@@ -472,10 +369,6 @@ export function createCoreRoutes(ctx: AppContext) {
     })
     .put('/api/local-api', zodJson(putLocalApiBodySchema), async (c) => {
       c.header('cache-control', 'no-store');
-      requireOwnerCaller(c, ctx.authToken);
-      if (!isOwner(ctx.db, ctx.user.id)) {
-        throw new HttpError(403, 'owner session required');
-      }
       if (
         getCookie(c, AUTH_COOKIE) !== undefined &&
         !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
@@ -515,7 +408,63 @@ export function createCoreRoutes(ctx: AppContext) {
         hostUpdate: ctx.hostUpdate,
       });
       return c.json(result, result.accepted ? 202 : 200);
-    });
+    })
+    .get('/api/server/host-migration/status', (c) => {
+      c.header('cache-control', 'no-store');
+      return c.json(readHostMigrationStatus(ctx));
+    })
+    .post('/api/server/host-migration/export', async (c) => {
+      c.header('cache-control', 'no-store');
+      const { bundlePath, cleanup } = await exportHostMigrationBundle(ctx);
+      try {
+        const bytes = readFileSync(bundlePath);
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            'content-type': 'application/gzip',
+            'content-disposition': 'attachment; filename="cairn-host-migration.tar.gz"',
+            'cache-control': 'no-store',
+          },
+        });
+      } finally {
+        cleanup();
+      }
+    })
+    .post('/api/server/host-migration/import', async (c) => {
+      c.header('cache-control', 'no-store');
+      const bytes = Buffer.from(await c.req.arrayBuffer());
+      const enrollRunnerName =
+        c.req.query('enrollRunnerName') ?? c.req.header('x-cairn-enroll-runner-name');
+      const enrollRunnerHostKey = c.req.query('enrollRunnerHostKey') ?? undefined;
+      const enrollRunnerOsPlatform = c.req.query('enrollRunnerOsPlatform') ?? undefined;
+      const enrollRunner = enrollRunnerName
+        ? {
+            name: enrollRunnerName,
+            ...(enrollRunnerHostKey ? { hostKey: enrollRunnerHostKey } : {}),
+            ...(enrollRunnerOsPlatform ? { osPlatform: enrollRunnerOsPlatform } : {}),
+          }
+        : undefined;
+      const result = await importHostMigrationBundle(ctx, bytes, { enrollRunner });
+      return c.json(result);
+    })
+    .post('/api/server/host-migration/move', zodJson(hostMigrationMoveBodySchema), async (c) => {
+      c.header('cache-control', 'no-store');
+      const body = c.req.valid('json');
+      const result = await moveHostMigration(ctx, body);
+      if (result.moved && body.stopLocalAfterResponse) {
+        ctx.scheduleLocalStop?.();
+      }
+      return c.json(result);
+    })
+    .delete(
+      '/api/server/host-migration/local-data',
+      zodJson(hostMigrationDeleteBodySchema),
+      async (c) => {
+        c.header('cache-control', 'no-store');
+        const body = c.req.valid('json');
+        return c.json(deleteLocalHostMigrationData(ctx, body.confirm));
+      },
+    );
 
   setNotificationVapidKeys(ctx.db, ctx.vapidKeys ?? null);
   const notificationDeps = {
@@ -526,47 +475,84 @@ export function createCoreRoutes(ctx: AppContext) {
   };
 
   const teamCoreRoutes = new Hono()
+    .get('/api/instance', conditionalGet(), (c) => {
+      const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
+      return c.json({
+        instance: row === undefined ? null : toTeamRecord(row),
+        singleUser: true,
+      });
+    })
     .get('/api/teams', conditionalGet(), (c) => {
       const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
       return c.json(row === undefined ? [] : [toTeamRecord(row)]);
     })
+    .post('/api/teams', () => {
+      throw new HttpError(
+        409,
+        'Cairn runs in single-user mode and does not support creating multiple teams.',
+      );
+    })
+    .patch('/api/teams/:id', async (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      const raw = (await jsonBody(c)) as
+        | {
+            accountSwitchRunningSessions?: unknown;
+            automaticAccountSwitching?: unknown;
+          }
+        | undefined;
+      if (raw?.accountSwitchRunningSessions !== undefined) {
+        const policy = raw.accountSwitchRunningSessions;
+        if (policy !== 'ask' && policy !== 'restart' && policy !== 'keep') {
+          throw new HttpError(400, 'accountSwitchRunningSessions must be ask, restart, or keep');
+        }
+        ctx.db
+          .update(team)
+          .set({ accountSwitchRunningSessions: policy })
+          .where(eq(team.id, id))
+          .run();
+      }
+      if (raw?.automaticAccountSwitching !== undefined) {
+        if (typeof raw.automaticAccountSwitching !== 'boolean') {
+          throw new HttpError(400, 'automaticAccountSwitching must be a boolean');
+        }
+        ctx.db
+          .update(team)
+          .set({ automaticAccountSwitching: raw.automaticAccountSwitching })
+          .where(eq(team.id, id))
+          .run();
+        noteAutomaticAccountSwitchingChanged(id, raw.automaticAccountSwitching);
+      }
+      const updated = ctx.db.select().from(team).where(eq(team.id, id)).get();
+      if (!updated) throw new HttpError(404, `team ${id} not found`);
+      return c.json(toTeamRecord(updated));
+    })
     .get('/api/teams/:id/model-routing', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(getModelRouting(ctx.db, id));
     })
     .get('/api/teams/:id/routing-settings', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(readTeamRoutingSettings(ctx, id));
     })
     .get('/api/teams/:id/usage/daily', conditionalGet(), zodQuery(dailyUsageQuerySchema), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const { days, tz } = c.req.valid('query');
       return c.json(dailyUsage(ctx.db, id, { days, tz, now: Date.now() }));
     })
     .get('/api/teams/:id/usage/conversations', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(conversationUsage(ctx.db, id));
     })
     .get('/api/teams/:id/top-models', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(readTopModels(ctx.db, id, ctx.logger));
     })
     .put('/api/teams/:id/top-models', zodJson(putTopModelsBodySchema), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
-      const ownerPage =
-        (ctx.authToken === null || c.get('ownerIdentity') !== undefined) &&
-        isOwner(ctx.db, ctx.user.id) &&
-        sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies);
-      if (!ownerPage) {
+      const id = requireTeam(ctx, c.req.param('id'));
+      if (!sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)) {
         throw new HttpError(
           403,
-          'only the owner can change the frequently used models — ask the owner to change the list in Settings > Model',
+          'frequently used models can only be changed by a person in Settings > Model',
         );
       }
       const body = c.req.valid('json');
@@ -579,12 +565,10 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(written);
     })
     .patch('/api/teams/:id/routing-rules/:use', zodJson(patchRoutingRuleBodySchema), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const use = parseWith(routeUseSchema, c.req.param('use'), 'use');
       const body = c.req.valid('json');
       const beforeCoordinator = use === 'coordinator' ? coordinatorProfile(ctx.db, id) : null;
-      const beforeSession = sessionRouteModel(ctx.db, id);
       const saved = upsertRoutingRule(ctx.db, id, use, body);
       if (use === 'coordinator') {
         const afterCoordinator = coordinatorProfile(ctx.db, id);
@@ -605,30 +589,10 @@ export function createCoreRoutes(ctx: AppContext) {
           );
         }
       }
-      const afterSession = sessionRouteModel(ctx.db, id);
-      if (
-        beforeSession !== null &&
-        (afterSession === null ||
-          afterSession.provider !== beforeSession.provider ||
-          afterSession.modelId !== beforeSession.modelId)
-      ) {
-        releaseQuotaWaitsForModelSwitch(
-          {
-            db: ctx.db,
-            hub: ctx.hub,
-            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-            machineHub: ctx.machineHub,
-            user: ctx.user,
-          },
-          id,
-          beforeSession,
-        );
-      }
       return c.json(saved);
     })
     .patch('/api/teams/:id/work-policies/:use', zodJson(patchWorkPolicyBodySchema), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const use = parseWith(policyUseSchema, c.req.param('use'), 'use');
       const body = c.req.valid('json');
       const known: typeof body = { ...body };
@@ -641,8 +605,7 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(upsertWorkPolicy(ctx.db, id, use, known));
     })
     .get('/api/teams/:id/members', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       const rows: TeamMember[] = [
         {
           id: `member-${ctx.user.id}`,
@@ -655,26 +618,22 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(rows);
     })
     .get('/api/teams/:id/notifications', conditionalGet(), (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json({ unreadThreadIds: listUnreadEntityIds(notificationDeps, id) });
     })
     .post('/api/teams/:id/notifications/:entityId/read', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(markNotificationRead(notificationDeps, id, c.req.param('entityId')));
     })
     .post('/api/teams/:id/notifications/:entityId/unread', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
+      const id = requireTeam(ctx, c.req.param('id'));
       return c.json(markNotificationUnread(notificationDeps, id, c.req.param('entityId')));
     })
     .post(
       '/api/teams/:id/notifications/:entityId/delivery-failed',
       zodJson(deliveryFailedBodySchema),
       (c) => {
-        const id = c.req.param('id');
-        requireTeam(ctx, id);
+        const id = requireTeam(ctx, c.req.param('id'));
         const body = c.req.valid('json');
         const result = handleDeliveryFailed(
           notificationDeps,
@@ -687,8 +646,7 @@ export function createCoreRoutes(ctx: AppContext) {
       },
     )
     .get('/api/teams/:id/stream', (c) => {
-      const teamId = c.req.param('id');
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, c.req.param('id'));
       return openSseStream(c, async (stream) => {
         const conn = createSerialConnection<string>(
           (data, seq) => stream.writeSSE({ data, id: String(seq) }),

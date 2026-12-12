@@ -2,7 +2,6 @@
 import {
   existsSync,
   lstatSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -42,11 +41,10 @@ import {
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { parsePatch } from 'diff';
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   build as buildTable,
-  hostedCleanupOutbox,
   message as messageTable,
   project,
   todo as todoTable,
@@ -88,70 +86,11 @@ export interface RepoReadCtx extends RepoCtx {
   oauthClient?: OAuthClientConfig | null | undefined;
   githubAppTokenSocket?: string | null | undefined;
   githubApp?: Readonly<{ clientId: string; slug: string }> | null | undefined;
-  discloseLocalPath: boolean;
-}
-
-export function slugifyRepoName(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9._-]+/g, '-')
-    .replaceAll(/-{2,}/g, '-')
-    .replaceAll(/(?<![-.])[-.]+$|^[-.]+/g, '');
-  return slug === '' ? 'repo' : slug;
-}
-
-export async function uniqueRepoName(ctx: RepoCtx, teamId: string, base: string): Promise<string> {
-  const existing = new Set(
-    ctx.db
-      .select({ repoName: project.repoName })
-      .from(project)
-      .where(eq(project.teamId, teamId))
-      .all()
-      .map((r) => r.repoName)
-      .filter((v): v is string => v !== null),
-  );
-  for (const row of ctx.db
-    .select({ repoName: hostedCleanupOutbox.repoName })
-    .from(hostedCleanupOutbox)
-    .where(and(eq(hostedCleanupOutbox.teamId, teamId), ne(hostedCleanupOutbox.state, 'done')))
-    .all()) {
-    existing.add(row.repoName);
-  }
-  const taken = (name: string) =>
-    existing.has(name) || existsSync(repoDirFor(ctx.reposDir, teamId, name));
-  let candidate = base;
-  for (let i = 2; taken(candidate); i++) {
-    candidate = `${base}-${i}`;
-  }
-  return candidate;
+  discloseLocalPath?: boolean;
 }
 
 export function repoDirFor(reposDir: string, teamId: string, repoName: string): string {
   return join(reposDir, teamId, `${repoName}.git`);
-}
-
-export async function provisionHostedRepo(
-  ctx: RepoCtx,
-  teamId: string,
-  repoName: string,
-): Promise<string> {
-  const dir = repoDirFor(ctx.reposDir, teamId, repoName);
-  mkdirSync(join(ctx.reposDir, teamId), { recursive: true });
-  try {
-    mkdirSync(dir);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      throw new HttpError(409, `repository ${repoName} already exists; try again`, 'repo-exists');
-    }
-    throw error;
-  }
-  try {
-    await systemGitOps.initBareRepo(dir, `init ${repoName}`);
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
-    throw error;
-  }
-  return dir;
 }
 
 export function removeHostedRepoDir(reposDir: string, teamId: string, repoName: string): void {
@@ -283,11 +222,41 @@ export async function validateLocalRepoPath(
   return real;
 }
 
-export function toProjectRecord(
-  row: ProjectRow,
-  origin: string | undefined,
-  opts: { includeLocalPath: boolean },
-): ProjectRecord {
+export function validateRemoteLocalRepoPath(rawPath: string | null | undefined): string {
+  const raw = rawPath?.trim() ?? '';
+  if (raw === '') {
+    throw new HttpError(400, 'invalid body at localPath: required for kind "local"');
+  }
+  if (!isAbsolute(raw)) {
+    throw new HttpError(
+      400,
+      `invalid body at localPath: expected absolute path, got "${raw}"`,
+      'not_absolute',
+    );
+  }
+  const prot = protectedFolderReason(raw);
+  if (prot !== null) {
+    throw new HttpError(400, `invalid body at localPath: ${prot}`, 'protected_folder');
+  }
+  return raw;
+}
+
+export async function readLocalCheckoutOriginUrl(localPath: string): Promise<string | null> {
+  if (!existsSync(localPath)) return null;
+  try {
+    const result = await runGit(['config', '--local', '--get', 'remote.origin.url'], {
+      cwd: localPath,
+      timeoutMs: 5000,
+    });
+    if (result.code !== 0) return null;
+    const url = result.stdout.toString('utf8').trim();
+    return url === '' ? null : url;
+  } catch {
+    return null;
+  }
+}
+
+export function toProjectRecord(row: ProjectRow, origin: string | undefined): ProjectRecord {
   const githubRef = githubRepoOfProject(row);
   return {
     id: row.id,
@@ -296,6 +265,7 @@ export function toProjectRecord(
     teamId: row.teamId,
     evidenceStore: row.evidenceStore,
     baseBranch: row.baseBranch,
+    shipInstruction: row.shipInstruction ?? null,
     ...(row.icon !== null ? { icon: row.icon } : {}),
     ...(row.color !== null ? { color: row.color } : {}),
     archivedAt: row.archivedAt,
@@ -306,8 +276,9 @@ export function toProjectRecord(
     ...(row.repoKind !== null ? { repoKind: row.repoKind } : {}),
     ...(row.repoName !== null ? { repoName: row.repoName } : {}),
     ...(row.githubRepo !== null ? { githubRepo: row.githubRepo } : {}),
-    ...(row.localPath !== null && opts.includeLocalPath ? { localPath: row.localPath } : {}),
-    ...projectMergeConfigSchema.parse({}),
+    ...(row.localPath !== null ? { localPath: row.localPath } : {}),
+    localMachineId: row.localMachineId,
+    ...projectMergeConfigSchema.parse(row.autonomy ?? {}),
     ...(row.repoKind === 'hosted' && row.repoName !== null && origin !== undefined
       ? { cloneUrl: hostedCloneUrl(origin, row.teamId, row.repoName) }
       : {}),

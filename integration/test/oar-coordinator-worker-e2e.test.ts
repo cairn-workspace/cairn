@@ -2,28 +2,28 @@ import { join } from 'node:path';
 import type { StreamAppendRequest, StreamReadResponse, StreamRecord } from '@cairn/shared';
 import {
   oarWorkerDispatchResponseSchema,
+  RUNNER_PROTOCOL_VERSION,
   streamReadResponseSchema,
   streamServerEventSchema,
 } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
-import type {
-  OarRuntimeClient,
-  OarRuntimeSession,
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarWorkerSession,
 } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamClient,
   startOarWorkerMachineStream,
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
 import type { AppContext } from '../../apps/server/src/context.js';
-import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes-oar-streams.js';
 import {
-  type ChiefToolCtx,
-  type ChiefToolDeps,
-  executeChiefTool,
-} from '../../apps/server/src/services/chief-tools.js';
-import type { OarWorkerDispatchDeps } from '../../apps/server/src/services/oar-worker-dispatch.js';
+  dispatchOarWorker,
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+} from '../../apps/server/src/services/oar-worker-dispatch.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
@@ -89,24 +89,20 @@ class MockOarSession implements OarRuntimeSession {
       input,
     });
     if (this.status === 'running') {
-      const response = this.respond(request.id, {
+      this.respond(request.id, {
         kind: 'rejected',
         code: 'busy',
         reason: 'a turn is already running',
       });
       return {
         kind: 'rejected',
-        seq: request.seq,
-        requestId: request.id,
         code: 'busy',
         reason: 'a turn is already running',
-        request,
-        response,
       };
     }
     this.status = 'running';
-    const response = this.respond(request.id, { kind: 'accepted' });
-    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
@@ -120,7 +116,6 @@ class MockOarSession implements OarRuntimeSession {
             inputId,
             code: outcome.code,
             reason: outcome.reason,
-            result: outcome,
           }
         : { landed: 'prompted', inputId, result: outcome };
     }
@@ -129,11 +124,11 @@ class MockOarSession implements OarRuntimeSession {
       input,
       inputId,
     });
-    const response = this.respond(request.id, { kind: 'accepted' });
+    this.respond(request.id, { kind: 'accepted' });
     return {
       landed: 'steered',
       inputId,
-      result: { kind: 'accepted', seq: request.seq, requestId: request.id, request, response },
+      result: { kind: 'accepted' },
     };
   }
 
@@ -156,6 +151,12 @@ class MockOarSession implements OarRuntimeSession {
   completeTurn(): void {
     this.status = 'idle';
     this.frame([{ kind: 'turn_ended', outcome: { kind: 'completed' } }]);
+  }
+
+  async abort(): Promise<ControlOutcome> {
+    const request = this.request('abort-1', 'toRuntime', { kind: 'abort' });
+    this.respond(request.id, { kind: 'accepted' });
+    return { kind: 'accepted' };
   }
 
   async dispose(): Promise<void> {
@@ -251,6 +252,7 @@ async function enrollRunner(server: RealServer): Promise<{ machineId: string; to
       teamId: server.teamId,
       name: 'oar-coordinator-e2e-runner',
       cliVersion: '0.0.0-test',
+      capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: RUNNER_PROTOCOL_VERSION },
     }),
   });
   expect(response.status).toBe(200);
@@ -264,32 +266,6 @@ function workerDispatchDeps(server: RealServer, homeDir: string): OarWorkerDispa
     homeDir,
     team: { id: server.teamId },
   } as unknown as AppContext);
-}
-
-function chiefToolDeps(server: RealServer, oar: OarWorkerDispatchDeps): ChiefToolDeps {
-  return {
-    db: server.db,
-    hub: server.svc.hub,
-    machineHub: server.svc.machineHub,
-    convHub: server.svc.convHub,
-    box: createEphemeralSecretBox(),
-    user: server.svc.user,
-    reposDir: server.reposDir,
-    attachmentsDir: server.attachmentsDir,
-    skillsDir: server.skillsDir,
-    oarWorkers: () => oar,
-  };
-}
-
-function chiefToolCtx(server: RealServer): ChiefToolCtx {
-  return {
-    teamId: server.teamId,
-    userId: server.svc.user.id,
-    chiefId: 'chief-oar-coordinator-e2e',
-    threadId: 'thread-oar-coordinator-e2e',
-    chiefAgentId: null,
-    conversationId: 'thread-oar-coordinator-e2e',
-  };
 }
 
 async function readOwnerRecords(serverUrl: string, sessionId: string): Promise<StreamReadResponse> {
@@ -454,6 +430,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     initialBackoffMs: 1,
     maxBackoffMs: 1,
     onConnected: connected,
+    runSession: (input, options) => runOarWorkerSession({ ...input, cwd: WORKER_CWD }, options),
     adapter: {
       createClient: () => fakeRuntime.client,
       retryBaseMs: 1,
@@ -469,17 +446,15 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     await waitFor(() => first.svc.machineHub?.isConnected(enrolled.machineId) === true, 10_000, 5);
 
     const oar = workerDispatchDeps(first, homeDir);
-    const deps = chiefToolDeps(first, oar);
-    const ctx = chiefToolCtx(first);
 
     const dispatchParams = {
       machineId: enrolled.machineId,
       prompt: ROOT_PROMPT,
-      cwd: WORKER_CWD,
       clientMessageId: DISPATCH_ID,
+      parentChiefThreadId: 'thread-oar-coordinator-e2e',
     };
     const dispatch = oarWorkerDispatchResponseSchema.parse(
-      JSON.parse(await executeChiefTool(deps, ctx, 'dispatch_oar_worker', dispatchParams)),
+      await dispatchOarWorker(oar, dispatchParams),
     );
     workerSessionId = dispatch.workerSessionId;
     expect(dispatch).toMatchObject({
@@ -489,7 +464,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     });
 
     const retried = oarWorkerDispatchResponseSchema.parse(
-      JSON.parse(await executeChiefTool(deps, ctx, 'dispatch_oar_worker', dispatchParams)),
+      await dispatchOarWorker(oar, dispatchParams),
     );
     expect(retried.workerSessionId).toBe(dispatch.workerSessionId);
     expect(retried.requestId).toBe(DISPATCH_ID);
@@ -538,12 +513,11 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
         1, 2, 3, 4, 5, 6, 7, 8,
       ]);
 
-      const inputRaw = await executeChiefTool(deps, ctx, 'send_oar_worker_input', {
-        sessionId: workerSessionId,
+      const inputResult = await relayOarWorkerInput(oar, workerSessionId, {
         text: FOLLOW_UP,
         clientMessageId: FOLLOW_UP_ID,
       });
-      expect(JSON.parse(inputRaw)).toEqual({ ok: true });
+      expect(inputResult).toEqual({ ok: true });
       await waitFor(
         () =>
           fakeSession.deliverCalls.some(
@@ -576,8 +550,8 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
         10,
       );
       finalReadback = await readOwnerRecords(first.url, workerSessionId);
-      expect(finalReadback.latestGlobalSeq).toBe(12);
-      expect(finalReadback.records).toHaveLength(12);
+      expect(finalReadback.latestGlobalSeq).toBe(13);
+      expect(finalReadback.records).toHaveLength(13);
       assertContiguousUnique(finalReadback.records);
 
       await ownerStream.waitForGlobalSeq(finalReadback.latestGlobalSeq);
@@ -611,6 +585,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
       'user',
       'lifecycle',
       'lifecycle',
+      'lifecycle',
     ]);
     const payloads = finalReadback.records.map(payloadOf);
     expect(payloads[0]).toMatchObject({ event: 'open_requested', placement: 'auto' });
@@ -628,7 +603,11 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
       inputId: FOLLOW_UP_ID,
     });
     expect(payloads[10]).toMatchObject({ event: 'control_accepted' });
-    expect(payloads[11]).toMatchObject({ event: 'turn_ended', outcome: 'completed' });
+    expect(payloads[11]).toMatchObject({
+      event: 'input_delivery',
+      clientMessageId: FOLLOW_UP_ID,
+    });
+    expect(payloads[12]).toMatchObject({ event: 'turn_ended', outcome: 'completed' });
   } finally {
     fakeSession.completeTurn();
     await stream.dispose();
@@ -668,16 +647,13 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
       serverUrl: second.url,
       getToken: () => enrolled.token,
     });
-    const duplicate = await machineAfterRestart.appendOarSessionRecords(workerSessionId, {
-      sessionId: workerSessionId,
-      runEpoch: finalReadback.records[0]?.runEpoch ?? 1,
-      records: recordInputs(finalReadback.records.slice(0, 2)),
-    });
-    expect(duplicate).toMatchObject({
-      accepted: 0,
-      duplicates: 2,
-      lastGlobalSeq: finalReadback.latestGlobalSeq,
-    });
+    await expect(
+      machineAfterRestart.appendOarSessionRecords(workerSessionId, {
+        sessionId: workerSessionId,
+        runEpoch: finalReadback.records[0]?.runEpoch ?? 1,
+        records: recordInputs(finalReadback.records.slice(0, 2)),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
 
     const afterDuplicate = await readOwnerRecords(second.url, workerSessionId);
     expect(afterDuplicate.records).toEqual(finalReadback.records);

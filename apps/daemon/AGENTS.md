@@ -38,7 +38,7 @@ Runner self-update must drain or preserve active sessions deliberately. A machin
 
 ## Computer and browser access
 
-`apps/daemon/src/computer/` provides high-privilege screen, browser and desktop capabilities. These are gated by host permissions and platform support. Foreground control is especially sensitive: use the existing permission guards and never bypass them because a test or demo is inconvenient.
+`apps/daemon/src/browser/` and `apps/daemon/src/backend/` provide browser automation and managed browser/desktop integration. These capabilities are gated by host permissions and platform support. Foreground control is especially sensitive: use the existing permission guards and never bypass them because a test or demo is inconvenient.
 
 ## Cross-platform truth
 
@@ -58,7 +58,7 @@ Coordinator-facing behavior should be implemented as explicit server services/to
 
 Workers execute tasks in `apps/daemon`. The daemon prepares a workspace, constructs the runtime environment, starts the selected agent runtime, relays input/output, watches completion, and handles stop/steer/resume behavior. The runner is responsible for process-tree cleanup and for preserving enough session identity to resume or inspect a run.
 
-The current worker implementation still contains step/harness-specific machinery (`step-*`, machine-loop and related modules). New architecture should move toward the unified runtime seam described in `docs/oar-vnext.md` instead of adding another one-off runtime path.
+The current worker implementation uses the OAR runtime seam in `apps/daemon/src/runtime/oar/`; `apps/daemon/src/runtime/acp/` holds the ACP adapter, which is not yet wired into the live worker loop. Extend the seam instead of adding another one-off runtime path; the migration context lives in `docs/oar-vnext.md`.
 
 ## Runtime adapter contract
 

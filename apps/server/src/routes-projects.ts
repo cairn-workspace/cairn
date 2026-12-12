@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import {
   createProjectBodySchema,
   type FsListResult,
@@ -24,13 +25,20 @@ import {
 } from './routes-helpers.js';
 import { answerProposal } from './services/action-proposals.js';
 import { executeAction, undoJournalEntry } from './services/action-registry.js';
-import { listTeamProjects, isOwnerSession as ownerSessionOf } from './services/bootstrap.js';
+import { listTeamProjects } from './services/bootstrap.js';
 import { toBuildRecord } from './services/builds.js';
 import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { listDir } from './services/fs-list.js';
 import { pickFolder } from './services/fs-pick.js';
 import { readBranches, readFiles, toProjectRecord } from './services/git.js';
-import { createProject, updateProject } from './services/projects.js';
+import { OarStreamStore } from './services/oar-stream-store.js';
+import { oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
+import { PREVIEW_CSP } from './services/preview-tokens.js';
+import {
+  backfillLocalProjectMachineIds,
+  createProject,
+  updateProject,
+} from './services/projects.js';
 import { coordinatorProfile } from './services/routing-rules.js';
 import { listTodos } from './services/todos.js';
 
@@ -49,12 +57,19 @@ const answerProposalBodySchema = z.object({
 
 export function createProjectRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
-
-  const isOwnerSession = (c: Context): boolean => ownerSessionOf(ctx, c);
-
-  const requireOwnerSession = (c: Context): void => {
-    if (!isOwnerSession(c)) throw new HttpError(403, 'owner session required');
-  };
+  try {
+    backfillLocalProjectMachineIds(
+      ctx.db,
+      () =>
+        ctx.oarStreamStore ??
+        new OarStreamStore({
+          db: ctx.db,
+          streamsDir: join(ctx.homeDir, 'streams'),
+        }),
+    );
+  } catch (error) {
+    ctx.logger?.warn({ err: error }, 'local project machineId backfill skipped');
+  }
 
   const journalListLimit = (raw: string | undefined): number => {
     const parsed = raw === undefined ? Number.NaN : Number(raw);
@@ -83,22 +98,23 @@ export function createProjectRoutes(ctx: AppContext) {
     );
     const updated = ctx.db.select().from(project).where(eq(project.id, row.id)).get();
     if (updated === undefined) throw notFound(`project ${row.id}`);
-    return c.json(
-      toProjectRecord(updated, requestOrigin(c), {
-        includeLocalPath: isOwnerSession(c),
-      }),
-    );
+    return c.json(toProjectRecord(updated, requestOrigin(c)));
   };
 
   return new Hono()
     .get('/api/projects', conditionalGet(), zodQuery(projectsQuerySchema), (c) => {
       const q = c.req.valid('query');
-      const teamId = q.teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
       const origin = requestOrigin(c);
-      const includeLocalPath = isOwnerSession(c);
       const includeArchived = q.includeArchived === '1';
-      return c.json(listTeamProjects(ctx, teamId, origin, { includeLocalPath, includeArchived }));
+      return c.json(listTeamProjects(ctx, teamId, origin, { includeArchived }));
+    })
+    .get('/api/teams/:id/projects', conditionalGet(), zodQuery(projectsQuerySchema), (c) => {
+      const q = c.req.valid('query');
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const origin = requestOrigin(c);
+      const includeArchived = q.includeArchived === '1';
+      return c.json(listTeamProjects(ctx, teamId, origin, { includeArchived }));
     })
     .get('/api/projects/:id/todos', conditionalGet(), (c) => {
       const row = requireProject(ctx, c.req.param('id'));
@@ -125,7 +141,6 @@ export function createProjectRoutes(ctx: AppContext) {
             ...ctx,
             box: ctx.secretBox,
             githubApp: ctx.mcpGithubApp,
-            discloseLocalPath: isOwnerSession(c),
           },
           row.id,
           q.ref,
@@ -141,7 +156,6 @@ export function createProjectRoutes(ctx: AppContext) {
             ...ctx,
             box: ctx.secretBox,
             githubApp: ctx.mcpGithubApp,
-            discloseLocalPath: isOwnerSession(c),
           },
           row.id,
         ),
@@ -149,10 +163,8 @@ export function createProjectRoutes(ctx: AppContext) {
     })
     .post('/api/projects', zodJson(createProjectBodySchema), async (c) => {
       const body = c.req.valid('json');
-      const teamId = body.teamId ?? ctx.team.id;
-      requireTeam(ctx, teamId);
+      const teamId = requireTeam(ctx, body.teamId ?? ctx.team.id);
       const local = (body.kind ?? body.repoKind) === 'local';
-      if (local) requireOwnerSession(c);
       const row = await createProject(
         {
           ...svc,
@@ -166,10 +178,26 @@ export function createProjectRoutes(ctx: AppContext) {
         { ...body, teamId },
         pairedDeviceIdOf(c),
       );
-      return c.json(
-        toProjectRecord(row, requestOrigin(c), { includeLocalPath: isOwnerSession(c) }),
-        201,
+      return c.json(toProjectRecord(row, requestOrigin(c)), 201);
+    })
+    .post('/api/teams/:id/projects', zodJson(createProjectBodySchema), async (c) => {
+      const body = c.req.valid('json');
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const local = (body.kind ?? body.repoKind) === 'local';
+      const row = await createProject(
+        {
+          ...svc,
+          githubBaseFetch: ctx.githubBaseFetch,
+          skillsDir: ctx.skillsDir,
+          homeDir: ctx.homeDir,
+          dataDir: ctx.dataDir,
+          ...(local ? { workspacesDir: ctx.workspacesDir } : {}),
+          logger: ctx.logger,
+        },
+        { ...body, teamId },
+        pairedDeviceIdOf(c),
       );
+      return c.json(toProjectRecord(row, requestOrigin(c)), 201);
     })
     .patch('/api/projects/:id', zodJson(patchProjectBodySchema), async (c) => {
       const row = requireProject(ctx, c.req.param('id'));
@@ -217,19 +245,13 @@ export function createProjectRoutes(ctx: AppContext) {
           );
         }
       }
-      return c.json(
-        toProjectRecord(updated, requestOrigin(c), {
-          includeLocalPath: isOwnerSession(c),
-        }),
-      );
+      return c.json(toProjectRecord(updated, requestOrigin(c)));
     })
     .post('/api/fs/pick', async (c) => {
-      requireOwnerSession(c);
       const path = await pickFolder(ctx.user.locale ?? 'zh');
       return c.json({ path } satisfies FsPickResult);
     })
     .get('/api/fs/list', zodQuery(fsListQuerySchema), (c) => {
-      requireOwnerSession(c);
       const result = listDir(c.req.valid('query').dir);
       return c.json(result satisfies FsListResult);
     })
@@ -257,6 +279,75 @@ export function createProjectRoutes(ctx: AppContext) {
       );
       return c.body(null, 204);
     })
+    .post('/api/projects/:id/preview-token', async (c) => {
+      const row = requireProject(ctx, c.req.param('id'));
+      if (!ctx.previewTokens) {
+        throw new HttpError(503, 'Preview token service unavailable');
+      }
+      const raw = (await jsonBody(c).catch(() => null)) as Record<string, unknown> | null;
+      const versionId =
+        typeof raw?.versionId === 'string' && raw.versionId.trim() !== ''
+          ? raw.versionId.trim()
+          : undefined;
+      const ref =
+        typeof raw?.ref === 'string' && raw.ref.trim() !== '' ? raw.ref.trim() : undefined;
+      const ttlMs =
+        typeof raw?.ttlMs === 'number' && Number.isFinite(raw.ttlMs) && raw.ttlMs > 0
+          ? Math.min(raw.ttlMs, 15 * 60_000)
+          : undefined;
+      const minted = ctx.previewTokens.issue(
+        {
+          teamId: ctx.team.id,
+          projectId: row.id,
+          ...(versionId !== undefined ? { versionId } : {}),
+          ...(ref !== undefined ? { ref } : {}),
+        },
+        ttlMs !== undefined ? { ttlMs } : undefined,
+      );
+      const basePath =
+        versionId !== undefined
+          ? `/preview/projects/${encodeURIComponent(row.id)}/versions/${encodeURIComponent(versionId)}`
+          : `/preview/projects/${encodeURIComponent(row.id)}`;
+      const previewPath = `${basePath}?token=${encodeURIComponent(minted.token)}`;
+      const origin = requestOrigin(c);
+      return c.json(
+        {
+          token: minted.token,
+          expiresAt: minted.expiresAt,
+          previewPath,
+          previewUrl: origin ? `${origin}${previewPath}` : previewPath,
+          csp: PREVIEW_CSP,
+        },
+        201,
+      );
+    })
+    .get('/api/projects/:id/preview-token', (c) => {
+      const row = requireProject(ctx, c.req.param('id'));
+      if (!ctx.previewTokens) {
+        throw new HttpError(503, 'Preview token service unavailable');
+      }
+      const versionId = c.req.query('versionId')?.trim() || undefined;
+      const ref = c.req.query('ref')?.trim() || undefined;
+      const minted = ctx.previewTokens.issue({
+        teamId: ctx.team.id,
+        projectId: row.id,
+        ...(versionId !== undefined ? { versionId } : {}),
+        ...(ref !== undefined ? { ref } : {}),
+      });
+      const basePath =
+        versionId !== undefined
+          ? `/preview/projects/${encodeURIComponent(row.id)}/versions/${encodeURIComponent(versionId)}`
+          : `/preview/projects/${encodeURIComponent(row.id)}`;
+      const previewPath = `${basePath}?token=${encodeURIComponent(minted.token)}`;
+      const origin = requestOrigin(c);
+      return c.json({
+        token: minted.token,
+        expiresAt: minted.expiresAt,
+        previewPath,
+        previewUrl: origin ? `${origin}${previewPath}` : previewPath,
+        csp: PREVIEW_CSP,
+      });
+    })
     .post('/api/actions/proposals/:id/answer', zodJson(answerProposalBodySchema), async (c) => {
       const raw = await jsonBody(c).catch(() => null);
       if (raw !== null && typeof raw === 'object' && 'input' in raw) {
@@ -266,7 +357,13 @@ export function createProjectRoutes(ctx: AppContext) {
       const deviceId = pairedDeviceIdOf(c);
       return c.json(
         answerProposal(
-          { db: ctx.db, reposDir: ctx.reposDir, hub: ctx.hub, user: ctx.user },
+          {
+            db: ctx.db,
+            reposDir: ctx.reposDir,
+            hub: ctx.hub,
+            user: ctx.user,
+            oarWorkers: () => oarWorkerDispatchOf(ctx),
+          },
           {
             proposalId: c.req.param('id'),
             teamId: ctx.team.id,
@@ -280,7 +377,6 @@ export function createProjectRoutes(ctx: AppContext) {
       );
     })
     .get('/api/actions/journal', (c) => {
-      requireOwnerSession(c);
       const rows = ctx.db
         .select()
         .from(actionJournal)
@@ -291,7 +387,6 @@ export function createProjectRoutes(ctx: AppContext) {
       return c.json(rows);
     })
     .get('/api/actions/proposals', (c) => {
-      requireOwnerSession(c);
       const rows = ctx.db
         .select()
         .from(actionProposal)
@@ -301,7 +396,6 @@ export function createProjectRoutes(ctx: AppContext) {
       return c.json(rows);
     })
     .post('/api/actions/journal/:id/undo', (c) => {
-      requireOwnerSession(c);
       return c.json(
         undoJournalEntry(
           { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub, convHub: ctx.convHub },

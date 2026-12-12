@@ -1,18 +1,23 @@
 import {
   type MachineStreamEvent,
-  machineOarWorkerEventSchema,
-  machineOarWorkerInputEventSchema,
-  type SecretBox,
+  machineOarWorkerAbortEventSchema,
+  machineOarWorkerDisposeEventSchema,
+  machineOarWorkerStopTaskEventSchema,
   type ThreadMessageDelivery,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, clientMessage, machine, project, session, todo } from '../db/schema.js';
+import { build, clientMessage, machine, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { completeClientMessage, findClientMessage, removedFromQueue } from './client-message.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { workerDispatchEnv } from './oar-worker-dispatch.js';
+import {
+  buildOarWorkerEvent,
+  type OarWorkerDispatchDeps,
+  resolveWorkerRoute,
+  runnersInProtocolWindow,
+} from './oar-worker-dispatch.js';
 
 export interface QueuedReceipt {
   via: 'queue';
@@ -237,66 +242,43 @@ type OarMachineChannel = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
 
 export interface OarSessionControlDeps {
   machineHub?: OarMachineChannel;
-  secretBox?: SecretBox;
-}
-
-function requireConnectedOarMachine(
-  deps: OarSessionControlDeps,
-  row: { machineId: string | null },
-): { machineId: string; machineHub: OarMachineChannel } {
-  if (row.machineId == null || deps.machineHub === undefined) {
-    throw new HttpError(409, 'OAR session has no connected runner');
-  }
-  if (!deps.machineHub.isConnected(row.machineId)) {
-    throw new HttpError(409, 'OAR runner is offline');
-  }
-  return { machineId: row.machineId, machineHub: deps.machineHub };
-}
-
-export function relayOarWorkerInput(
-  deps: OarSessionControlDeps,
-  row: { id: string; machineId: string | null; status: string; runEpoch: number },
-  text: string,
-  clientMessageId?: string,
-): void {
-  if (!isLiveOarSessionStatus(row.status)) {
-    throw new HttpError(409, `OAR session is ${row.status}`);
-  }
-  const target = requireConnectedOarMachine(deps, row);
-  const event = machineOarWorkerInputEventSchema.parse({
-    type: 'oar.worker.input',
-    sessionId: row.id,
-    runEpoch: row.runEpoch,
-    text,
-    ...(clientMessageId !== undefined ? { clientMessageId } : {}),
-  });
-  if (!target.machineHub.sendToMachine(target.machineId, event)) {
-    throw new HttpError(409, 'OAR runner is offline');
-  }
 }
 
 export function dispatchOarWorkerSession(
-  deps: OarSessionControlDeps & { db: Db },
+  deps: OarSessionControlDeps & {
+    db: Db;
+    oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
+  },
   input: {
     sessionId: string;
     teamId: string;
     projectId: string | null;
     prompt: string;
-    appendSystemPrompt?: string | null;
     clientMessageId?: string;
   },
 ): { machineId: string; runEpoch: number } {
-  if (deps.machineHub === undefined) throw new HttpError(503, 'machine control is unavailable');
+  const dispatchDeps = deps.oarWorkers?.();
+  if (dispatchDeps === undefined) {
+    throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+  }
   const previous = workerSessionById(deps.db, input.sessionId);
-  if (previous !== undefined && isLiveOarSessionStatus(previous.status)) {
+  if (previous?.status === 'stopping') {
+    throw new HttpError(409, 'Worker is stopping');
+  }
+  if (previous !== undefined && ['opening', 'active'].includes(previous.status)) {
     throw new HttpError(409, 'OAR worker session is already running');
   }
-  const candidates = deps.db
-    .select()
-    .from(machine)
-    .where(eq(machine.teamId, input.teamId))
-    .all()
-    .filter((row) => row.online && row.retiredAt === null && deps.machineHub?.isConnected(row.id));
+  const candidates = runnersInProtocolWindow(
+    deps.db
+      .select()
+      .from(machine)
+      .where(eq(machine.teamId, input.teamId))
+      .all()
+      .filter(
+        (row) =>
+          row.online && row.retiredAt === null && dispatchDeps.machineHub.isConnected(row.id),
+      ),
+  );
   const preferred =
     previous?.machineId != null
       ? candidates.find((row) => row.id === previous.machineId)
@@ -305,6 +287,14 @@ export function dispatchOarWorkerSession(
   if (target === undefined) throw new HttpError(409, 'No online runner is available');
   const now = nowMs();
   const runEpoch = (previous?.runEpoch ?? 0) + 1;
+  let route: ReturnType<typeof resolveWorkerRoute> | undefined;
+  let runtime: ReturnType<typeof resolveWorkerRoute>['runtime'];
+  if (previous === undefined) {
+    route = resolveWorkerRoute(deps.db, input.teamId);
+    runtime = route.runtime;
+  } else {
+    runtime = previous.runtime;
+  }
   const dispatchClientMessageId = input.clientMessageId ?? input.sessionId;
   if (previous === undefined) {
     deps.db
@@ -313,7 +303,7 @@ export function dispatchOarWorkerSession(
         id: input.sessionId,
         teamId: input.teamId,
         kind: 'worker',
-        runtime: 'antigravity',
+        runtime,
         machineId: target.id,
         dispatchClientMessageId,
         status: 'opening',
@@ -340,25 +330,16 @@ export function dispatchOarWorkerSession(
       .where(eq(session.id, input.sessionId))
       .run();
   }
-  const projectRow =
-    input.projectId == null
-      ? undefined
-      : deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
-  const env = workerDispatchEnv(deps.db, deps.secretBox, input.teamId, input.projectId);
-  const event = machineOarWorkerEventSchema.parse({
-    type: 'oar.worker',
+  const event = buildOarWorkerEvent(dispatchDeps, {
     sessionId: input.sessionId,
-    runtime: 'antigravity',
+    runtime,
     prompt: input.prompt,
-    cwd: projectRow?.localPath ?? '/',
-    ...(input.appendSystemPrompt != null && input.appendSystemPrompt !== ''
-      ? { appendSystemPrompt: input.appendSystemPrompt }
-      : {}),
-    ...(env !== undefined ? { env } : {}),
     runEpoch,
     clientMessageId: dispatchClientMessageId,
+    projectId: input.projectId,
+    ...(route !== undefined ? { model: route.model, accountId: route.accountId } : {}),
   });
-  if (!deps.machineHub.sendToMachine(target.id, event)) {
+  if (!dispatchDeps.machineHub.sendToMachine(target.id, event)) {
     throw new HttpError(409, 'OAR runner is offline');
   }
   return { machineId: target.id, runEpoch };
@@ -366,13 +347,30 @@ export function dispatchOarWorkerSession(
 
 export type OarWorkerControlKind = 'abort' | 'dispose' | 'stopTask';
 
+const ENDED_OAR_SESSION_STATUSES: readonly string[] = [
+  'completed',
+  'failed',
+  'disposed',
+  'interrupted',
+];
+
+export function isEndedOarSessionStatus(status: string): boolean {
+  return ENDED_OAR_SESSION_STATUSES.includes(status);
+}
+
 export function sendOarWorkerControl(
   deps: OarSessionControlDeps,
   row: { id: string; machineId: string | null; status: string; runEpoch: number },
   control: OarWorkerControlKind,
-  options: { reason?: string; offlineTolerant?: boolean } = {},
+  options: { reason?: string; offlineTolerant?: boolean; taskId?: string } = {},
 ): boolean {
-  if (!isLiveOarSessionStatus(row.status)) return false;
+  if (control === 'stopTask' && options.taskId === undefined) {
+    throw new HttpError(400, 'stopTask requires taskId');
+  }
+  if (
+    control === 'abort' ? isEndedOarSessionStatus(row.status) : !isLiveOarSessionStatus(row.status)
+  )
+    return false;
   if (
     row.machineId == null ||
     deps.machineHub === undefined ||
@@ -382,37 +380,32 @@ export function sendOarWorkerControl(
     throw new HttpError(409, 'OAR runner is offline');
   }
   const target = { machineId: row.machineId, machineHub: deps.machineHub };
-  const wireType =
-    control === 'stopTask'
-      ? 'oar.worker.stopTask'
-      : control === 'dispose'
-        ? 'oar.worker.dispose'
-        : 'oar.worker.abort';
-  const event = {
-    type: wireType,
-    sessionId: row.id,
-    runEpoch: row.runEpoch,
-    ...(options.reason !== undefined ? { reason: options.reason } : {}),
-  } as unknown as MachineStreamEvent;
+  let event: MachineStreamEvent;
+  if (control === 'stopTask') {
+    event = machineOarWorkerStopTaskEventSchema.parse({
+      type: 'oar.worker.stopTask',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      taskId: options.taskId,
+    });
+  } else if (control === 'dispose') {
+    event = machineOarWorkerDisposeEventSchema.parse({
+      type: 'oar.worker.dispose',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      ...(options.reason !== undefined ? { reason: options.reason } : {}),
+    });
+  } else {
+    event = machineOarWorkerAbortEventSchema.parse({
+      type: 'oar.worker.abort',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      ...(options.reason !== undefined ? { reason: options.reason } : {}),
+    });
+  }
   if (!target.machineHub.sendToMachine(target.machineId, event)) {
     if (options.offlineTolerant === true) return false;
     throw new HttpError(409, 'OAR runner is offline');
   }
   return true;
-}
-
-export function settleOarSessionAfterControl(
-  db: Db,
-  sessionId: string,
-  control: Exclude<OarWorkerControlKind, 'stopTask'>,
-): void {
-  const now = nowMs();
-  db.update(session)
-    .set({
-      status: control === 'dispose' ? 'disposed' : 'failed',
-      closedAt: now,
-      updatedAt: now,
-    })
-    .where(eq(session.id, sessionId))
-    .run();
 }

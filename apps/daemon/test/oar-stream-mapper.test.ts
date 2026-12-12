@@ -1,6 +1,6 @@
 import type { RawEvent } from '@botiverse/oar';
+import { mapOarRawEvent } from '@cairn/oar-runtime';
 import { describe, expect, test } from 'vitest';
-import { mapOarRawEvent } from '../src/runtime/oar/stream-mapper.js';
 
 function failedTurnFrame(outcome: Record<string, unknown>): RawEvent {
   return {

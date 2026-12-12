@@ -1,8 +1,40 @@
+import { join } from 'node:path';
+import type {
+  AvailableInstallation,
+  ControlOutcome,
+  DeliverOptions,
+  DeliverResult,
+  RawEvent,
+  Runtime,
+  SessionOptions,
+} from '@cairn/oar-runtime';
 import { and, eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
+import { startCoordinator } from '../src/coordinator/index.js';
 import { openMemoryDb } from '../src/db/client.js';
-import { providerCredentialState } from '../src/db/schema.js';
+import {
+  chief,
+  chiefThread,
+  machine as machineTable,
+  providerCredentialState,
+  provider as providerTable,
+  session as sessionTable,
+} from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
+import { nowMs } from '../src/lib/ids.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { sendChiefMessage } from '../src/services/chief.js';
+import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
 import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
+import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+
+const OWNER_TOKEN = 'owner-token-provider-state-machine';
+const disposables: Array<() => Promise<void> | void> = [];
+
+afterEach(async () => {
+  for (const dispose of disposables.splice(0)) await dispose();
+});
 
 function rowOf(db: ReturnType<typeof openMemoryDb>, provider: string, fingerprint: string) {
   return db
@@ -15,6 +47,181 @@ function rowOf(db: ReturnType<typeof openMemoryDb>, provider: string, fingerprin
       ),
     )
     .get();
+}
+
+async function waitForRow(
+  db: ReturnType<typeof openMemoryDb>,
+  provider: string,
+  fingerprint: string,
+) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const row = rowOf(db, provider, fingerprint);
+    if (row !== undefined) return row;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return rowOf(db, provider, fingerprint);
+}
+
+function seedChiefThread(s: TestServer, threadId = 'credential-thread-1'): string {
+  const now = nowMs();
+  const chiefId = 'chief-credential-1';
+  s.db
+    .insert(chief)
+    .values({
+      id: chiefId,
+      userId: s.user.id,
+      teamId: s.team.id,
+      watches: [],
+      wakes: [],
+      createdAt: now,
+    })
+    .onConflictDoNothing()
+    .run();
+  s.db
+    .insert(chiefThread)
+    .values({
+      id: threadId,
+      chiefId,
+      userId: s.user.id,
+      teamId: s.team.id,
+      projectId: null,
+      title: 'Coordinator',
+      createdAt: now,
+      updatedAt: now,
+      sessionRuntime: 'pi',
+      sessionId: `sess-${threadId}`,
+      sessionOpenedAt: now,
+    })
+    .run();
+  return threadId;
+}
+
+function seedCoordinatorProvider(s: TestServer, key: string): void {
+  s.db
+    .insert(providerTable)
+    .values({
+      id: `provider-${key}`,
+      teamId: s.team.id,
+      kind: 'custom',
+      providerId: 'stub-gw',
+      label: 'Stub Gateway',
+      baseUrl: 'http://127.0.0.1:9/v1',
+      api: 'openai-completions',
+      authHeader: true,
+      compat: { supportsDeveloperRole: false },
+      models: [{ id: 'stub-model', name: 'stub-model' }],
+      createdBy: s.user.id,
+      createdAt: nowMs(),
+      updatedAt: nowMs(),
+    })
+    .run();
+  seedRoute(s, 'coordinator', { provider: 'stub-gw', modelId: 'stub-model' });
+}
+
+function failingCoordinatorRuntime(): Runtime {
+  return {
+    async installation() {
+      return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
+    },
+    async session(_installation: AvailableInstallation, options: SessionOptions) {
+      const sessionId = options.resume ?? 'fake-native-credential-1';
+      let nextSeq = 0;
+      const observers = new Set<(record: RawEvent) => void>();
+      return {
+        id: sessionId,
+        rawEvents(observer: (record: RawEvent) => void) {
+          observers.add(observer);
+          return () => {
+            observers.delete(observer);
+          };
+        },
+        async prompt(): Promise<ControlOutcome> {
+          const record = {
+            kind: 'frame',
+            seq: nextSeq++,
+            receivedAt: Date.now(),
+            sessionId,
+            agentPath: [],
+            body: {
+              type: 'turn_ended',
+              events: [
+                {
+                  kind: 'turn_ended',
+                  outcome: {
+                    kind: 'failed',
+                    failure: 'auth',
+                    credential: 'rejected',
+                    status: 403,
+                    reason: 'TOS_VIOLATION: credential revoked',
+                    appealUrl: 'https://provider.example/appeal',
+                  },
+                },
+              ],
+            },
+          } as unknown as RawEvent;
+          for (const observer of observers) observer(record);
+          return { kind: 'accepted' } as unknown as ControlOutcome;
+        },
+        async deliver(_input: string, _options?: DeliverOptions): Promise<DeliverResult> {
+          return { landed: 'steered' } as DeliverResult;
+        },
+        async dispose() {},
+      };
+    },
+  } as unknown as Runtime;
+}
+
+function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+async function dispatchWorker(
+  s: TestServer,
+  machineId: string,
+  token: string,
+  clientMessageId: string,
+): Promise<{ sessionId: string; headers: Record<string, string> }> {
+  s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+  const dispatched = await s.app.request('/api/oar/worker-sessions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      machineId,
+      prompt: 'Ship the export fix',
+      cwd: '/tmp/credential-worker',
+      clientMessageId,
+    }),
+  });
+  expect(dispatched.status).toBe(200);
+  const worker = (await dispatched.json()) as { workerSessionId: string };
+  return {
+    sessionId: worker.workerSessionId,
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+  };
+}
+
+async function appendWorkerRecords(
+  s: TestServer,
+  sessionId: string,
+  headers: Record<string, string>,
+  records: Array<{ oarSeq: number; at: number; kind: string; payload: Record<string, unknown> }>,
+): Promise<void> {
+  const appended = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ sessionId, runEpoch: 1, records }),
+  });
+  expect(appended.status).toBe(200);
 }
 
 describe('provider credential state machine', () => {
@@ -181,5 +388,493 @@ describe('provider credential state machine', () => {
       snapshot: { kind: 'available', rateLimited: false, windows: [] },
     });
     expect(rowOf(db, 'codex', 'fp-usage')?.state).toBe('healthy');
+  });
+
+  test('a booted coordinator turn records its provider failure in the shared state machine', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const threadId = seedChiefThread(s, 'credential-thread-coordinator');
+    seedCoordinatorProvider(s, 'credential-coordinator');
+    sendChiefMessage(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      s.team.id,
+      { threadId, content: 'trigger the provider failure' },
+    );
+
+    setCoordinatorInServer(true);
+    const coordinator = startCoordinator({
+      machine: {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        box: s.secretBox,
+        user: s.user,
+        vapidKeys: s.vapidKeys,
+        reposDir: s.reposDir,
+        workspacesDir: s.workspacesDir,
+        attachmentsDir: s.attachmentsDir,
+        skillsDir: s.skillsDir,
+        dataDir: s.dataDir,
+        mcpConfigPath: s.ctx.mcpConfigPath,
+        convHub: s.convHub,
+        githubFetch: s.ctx.githubFetch,
+      },
+      storageDir: join(s.dataDir, 'coordinator'),
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      oarRegistry: createCoordinatorRuntimeRegistry({
+        overrides: { pi: failingCoordinatorRuntime() },
+      }),
+      stateMachine: s.ctx.providerCredentialStateMachine,
+      disableAutoSuggestions: true,
+      tickMs: 60_000,
+    });
+    disposables.push(async () => {
+      await coordinator.close();
+      setCoordinatorInServer(false);
+    });
+
+    coordinator.wake(threadId);
+    await coordinator.idle();
+
+    const row = await waitForRow(s.db, 'stub-gw', `${s.team.id}:stub-gw`);
+    expect(row).toMatchObject({
+      state: 'credential_terminal',
+      appealUrl: 'https://provider.example/appeal',
+    });
+  });
+
+  test('a worker quota failure reported through /status marks the shared credential usage_limit', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner' });
+    const token = machineToken(s, machineId);
+    s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    const dispatched = await s.app.request('/api/oar/worker-sessions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        machineId,
+        prompt: 'Ship the export fix',
+        cwd: '/tmp/credential-worker',
+        clientMessageId: 'dispatch-credential',
+      }),
+    });
+    expect(dispatched.status).toBe(200);
+    const worker = (await dispatched.json()) as { workerSessionId: string };
+    const sessionId = worker.workerSessionId;
+    const machineHeaders = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    };
+
+    const appended = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+      method: 'POST',
+      headers: machineHeaders,
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        records: [
+          { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run the export' } },
+          { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'working' } },
+          {
+            oarSeq: 2,
+            at: 3,
+            kind: 'error',
+            payload: {
+              event: 'turn_ended',
+              outcome: 'failed',
+              failure: 'quota',
+              reason: 'usage limit reached',
+              retryAfterMs: 1_000,
+            },
+          },
+        ],
+      }),
+    });
+    expect(appended.status).toBe(200);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('rate_limited');
+
+    const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: machineHeaders,
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
+    });
+    expect(reported.status).toBe(200);
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
+    expect(runtime).toBeDefined();
+    const row = await waitForRow(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({ state: 'usage_limit' });
+    expect(row?.detail).toMatchObject({ failure: 'quota', reason: 'usage limit reached' });
+  });
+
+  test('a trailing teardown exited error does not overwrite a failed auth turn', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-exited' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(
+      s,
+      machineId,
+      token,
+      'dispatch-exited-tail',
+    );
+
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'auth',
+          credential: 'rejected',
+          status: 403,
+          reason: 'TOS_VIOLATION: credential revoked',
+          appealUrl: 'https://provider.example/appeal',
+        },
+      },
+      {
+        oarSeq: 2,
+        at: 3,
+        kind: 'error',
+        payload: { event: 'exited', code: null, reason: 'terminated by signal' },
+      },
+    ]);
+
+    const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
+    });
+    expect(reported.status).toBe(200);
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
+    const row = await waitForRow(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({
+      state: 'credential_terminal',
+      appealUrl: 'https://provider.example/appeal',
+    });
+    expect(row?.detail).toMatchObject({ failure: 'auth', credential: 'rejected', status: 403 });
+  });
+
+  test('a runner refusal error does not mark the runtime provider failed', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-refusal' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-refusal');
+
+    await appendWorkerRecords(s, sessionId, headers, [
+      {
+        oarSeq: 0,
+        at: 1,
+        kind: 'error',
+        payload: {
+          event: 'runner_refused',
+          outcome: 'failed',
+          reason: 'workspace disk 256 MB is below floor 10000 MB',
+          message: 'workspace disk 256 MB is below floor 10000 MB',
+        },
+      },
+    ]);
+
+    const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
+    });
+    expect(reported.status).toBe(200);
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
+    expect(runtime).toBeDefined();
+    expect(rowOf(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`)).toBeUndefined();
+  });
+
+  test('a later successful turn clears an earlier error in the same millisecond', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-same-ms' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-same-ms');
+
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 10, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 10,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'auth',
+          credential: 'rejected',
+          status: 403,
+          reason: 'TOS_VIOLATION: credential revoked',
+          appealUrl: 'https://provider.example/appeal',
+        },
+      },
+      {
+        oarSeq: 2,
+        at: 10,
+        kind: 'lifecycle',
+        payload: { event: 'turn_ended', outcome: 'completed' },
+      },
+    ]);
+
+    const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, runEpoch: 1, status: 'failed' }),
+    });
+    expect(reported.status).toBe(200);
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
+    expect(rowOf(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`)).toBeUndefined();
+  });
+
+  test('an appended quota failure latches usage_limit while the worker parks', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-park' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-park');
+
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'quota',
+          reason: 'usage limit reached',
+          retryAfterMs: 1_000,
+        },
+      },
+    ]);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('rate_limited');
+
+    const runtime = s.db
+      .select({ runtime: sessionTable.runtime })
+      .from(sessionTable)
+      .where(eq(sessionTable.id, sessionId))
+      .get()?.runtime;
+    const row = await waitForRow(s.db, runtime ?? 'antigravity', `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({ state: 'usage_limit' });
+    expect(row?.detail).toMatchObject({ failure: 'quota', reason: 'usage limit reached' });
+  });
+
+  async function reportFailed(
+    s: TestServer,
+    sessionId: string,
+    headers: Record<string, string>,
+    status: 'failed' | 'rate_limited' = 'failed',
+  ): Promise<string> {
+    const reported = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionId, runEpoch: 1, status }),
+    });
+    expect(reported.status).toBe(200);
+    return (
+      s.db
+        .select({ runtime: sessionTable.runtime })
+        .from(sessionTable)
+        .where(eq(sessionTable.id, sessionId))
+        .get()?.runtime ?? 'antigravity'
+    );
+  }
+
+  test('quota wording on a provider failure survives the /append then /status failed sequence', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-wording' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-wording');
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'provider',
+          status: 429,
+          reason: 'usage limit reached',
+          resetsAt: '2027-01-15T00:00:00.000Z',
+        },
+      },
+    ]);
+    const runtime = await reportFailed(s, sessionId, headers);
+    const row = await waitForRow(s.db, runtime, `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({
+      state: 'usage_limit',
+      resetAt: Date.parse('2027-01-15T00:00:00.000Z'),
+    });
+  });
+
+  test('a rate_limited /status with a plain provider failure in the stream still marks usage_limit', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-rl-status' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-rl-status');
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'provider',
+          reason: 'upstream hiccup',
+        },
+      },
+    ]);
+    const runtime = await reportFailed(s, sessionId, headers, 'rate_limited');
+    const row = await waitForRow(s.db, runtime, `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({ state: 'usage_limit' });
+  });
+
+  test('an auth rejection whose reason mentions a rate limit stays credential_terminal', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-auth-wording' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(
+      s,
+      machineId,
+      token,
+      'dispatch-auth-wording',
+    );
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'auth',
+          credential: 'rejected',
+          reason: 'key rejected after rate limit probe',
+        },
+      },
+    ]);
+    const runtime = await reportFailed(s, sessionId, headers);
+    const row = await waitForRow(s.db, runtime, `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({ state: 'credential_terminal' });
+  });
+
+  test('a failure after a completed turn is recorded, and subagent turn_ended does not clear a root failure', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-turns' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-turns');
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'lifecycle',
+        payload: { event: 'turn_ended', outcome: 'completed' },
+      },
+      { oarSeq: 2, at: 3, kind: 'error', payload: { error: 'permission denied: missing scope' } },
+    ]);
+    const runtime = await reportFailed(s, sessionId, headers);
+    expect((await waitForRow(s.db, runtime, `${s.team.id}:${runtime}`))?.state).toBe(
+      'permission_error',
+    );
+
+    const s2 = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s2.dispose());
+    const machine2 = insertMachine(s2, { name: 'credential-runner-subagent' });
+    const token2 = machineToken(s2, machine2);
+    const w2 = await dispatchWorker(s2, machine2, token2, 'dispatch-subagent');
+    await appendWorkerRecords(s2, w2.sessionId, w2.headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'auth',
+          credential: 'rejected',
+          status: 403,
+          reason: 'TOS_VIOLATION: credential revoked',
+        },
+      },
+      {
+        oarSeq: 2,
+        at: 3,
+        kind: 'lifecycle',
+        payload: { event: 'turn_ended', outcome: 'completed', agentPath: ['sub-1'] },
+      },
+    ]);
+    const runtime2 = await reportFailed(s2, w2.sessionId, w2.headers);
+    expect((await waitForRow(s2.db, runtime2, `${s2.team.id}:${runtime2}`))?.state).toBe(
+      'credential_terminal',
+    );
+  });
+
+  test('a non-pi runtime keys the credential by runtime even when the model id contains a slash', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'credential-runner-slash-model' });
+    const token = machineToken(s, machineId);
+    const { sessionId, headers } = await dispatchWorker(s, machineId, token, 'dispatch-slash');
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, { model: 'anthropic/claude-opus-5-5' });
+    await appendWorkerRecords(s, sessionId, headers, [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: 'run' } },
+      {
+        oarSeq: 1,
+        at: 2,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'quota',
+          reason: 'usage limit reached',
+        },
+      },
+    ]);
+    const runtime = await reportFailed(s, sessionId, headers);
+    expect(runtime).not.toBe('pi');
+    const row = await waitForRow(s.db, runtime, `${s.team.id}:${runtime}`);
+    expect(row).toMatchObject({ state: 'usage_limit' });
+    expect(rowOf(s.db, 'anthropic', `${s.team.id}:anthropic`)).toBeUndefined();
   });
 });

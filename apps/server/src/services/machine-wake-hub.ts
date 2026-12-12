@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import type {
+  AccountVendor,
   ComputerCall,
   ComputerScreenRequest,
   MachineStreamEvent,
   ManagedUpdateRuntime,
+  WorkspaceFileRawReadEvent,
   WorkspaceFileReadEvent,
 } from '@cairn/shared';
 
@@ -246,16 +248,25 @@ export class MachineWakeHub {
     }
   }
 
-  pushAntigravityLoginStart(machineId: string, loginId: string): boolean {
-    return this.sendToMachine(machineId, { type: 'antigravity.login.start', loginId });
+  pushAccountLoginStart(
+    machineId: string,
+    params: { loginId: string; vendor: AccountVendor; label?: string; accountId?: string },
+  ): boolean {
+    return this.sendToMachine(machineId, {
+      type: 'machine.account.login.start',
+      loginId: params.loginId,
+      vendor: params.vendor,
+      ...(params.label !== undefined ? { label: params.label } : {}),
+      ...(params.accountId !== undefined ? { accountId: params.accountId } : {}),
+    });
   }
 
-  pushAntigravityLoginCode(machineId: string, loginId: string, code: string): boolean {
-    return this.sendToMachine(machineId, { type: 'antigravity.login.code', loginId, code });
+  pushAccountLoginCode(machineId: string, loginId: string, code: string): boolean {
+    return this.sendToMachine(machineId, { type: 'machine.account.login.code', loginId, code });
   }
 
-  pushAntigravityLoginCancel(machineId: string, loginId: string): boolean {
-    return this.sendToMachine(machineId, { type: 'antigravity.login.cancel', loginId });
+  pushAccountLoginCancel(machineId: string, loginId: string): boolean {
+    return this.sendToMachine(machineId, { type: 'machine.account.login.cancel', loginId });
   }
 
   sendToMachine(machineId: string, ev: MachineStreamEvent): boolean {
@@ -274,6 +285,20 @@ export class MachineWakeHub {
     machineId: string,
     connectionId: string,
     event: WorkspaceFileReadEvent,
+  ): boolean {
+    const entry = this.streamsByMachine.get(machineId);
+    return (
+      entry?.teamId === teamId &&
+      entry.connectionId === connectionId &&
+      this.sendToMachine(machineId, event)
+    );
+  }
+
+  pushWorkspaceFileRawRead(
+    teamId: string,
+    machineId: string,
+    connectionId: string,
+    event: WorkspaceFileRawReadEvent,
   ): boolean {
     const entry = this.streamsByMachine.get(machineId);
     return (
@@ -360,17 +385,6 @@ export class MachineWakeHub {
     }
   }
 
-  pushTaskStop(machineId: string, stepId: string, taskId: string): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    if (!entry) return false;
-    try {
-      entry.send({ type: 'task.stop', stepId, taskId });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   pushRuntimeUpdate(machineId: string, runtime: ManagedUpdateRuntime): boolean {
     const entry = this.streamsByMachine.get(machineId);
     if (!entry) return false;
@@ -404,22 +418,5 @@ export class MachineWakeHub {
 
   streamCount(teamId: string): number {
     return this.streams.get(teamId)?.size ?? 0;
-  }
-
-  steerSignal(teamId: string, stepId: string): void {
-    for (const send of this.streams.get(teamId) ?? []) {
-      try {
-        send({ type: 'steer', stepId });
-      } catch {}
-    }
-  }
-
-  stopSignal(teamId: string, stepId: string): void {
-    for (const send of this.streams.get(teamId) ?? []) {
-      try {
-        send({ type: 'stop', stepId });
-      } catch {}
-    }
-    for (const listener of [...(this.stopListeners.get(stepId) ?? [])]) listener();
   }
 }

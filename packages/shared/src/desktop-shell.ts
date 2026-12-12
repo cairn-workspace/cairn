@@ -522,6 +522,7 @@ export const runnerReleaseManifestSchema = z.strictObject({
     .regex(/^[0-9a-f]{40}$/)
     .optional(),
   publishedAt: z.string().min(1).max(64).optional(),
+  protocol: z.number().int().positive().optional(),
   files: z.record(z.string(), runnerReleaseFileSchema),
 });
 

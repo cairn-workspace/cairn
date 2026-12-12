@@ -1,8 +1,9 @@
 import { THREAD_REPORT_LINE_MAX, threadReportContentSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { build, chiefMessage, todo } from '../src/db/schema.js';
+import { build, chiefMessage, chiefThread, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { addChiefWatch, postThreadReport } from '../src/services/chief/wakes.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { setTodoPhase } from '../src/services/todos.js';
 import { recordThreadReportLine } from '../src/services/worker-questions.js';
@@ -131,5 +132,69 @@ describe('recordThreadReportLine', () => {
     const { buildId, stepRow } = startSession();
     recordThreadReportLine(deps(), stepRow, `${'word '.repeat(39)}end\u0000\u001b`);
     expect(reportLineOf(buildId)!.length).toBeLessThanOrEqual(THREAD_REPORT_LINE_MAX);
+  });
+});
+
+describe('thread-report dedupe', () => {
+  test('posts only one report for same todo/build/phase and no fromThreadId mirror duplicate', () => {
+    const { todoId } = startSession();
+    const record = H.s.db
+      .select()
+      .from(todo)
+      .where(eq(todo.id, todoId))
+      .get()! as unknown as Parameters<typeof postThreadReport>[1];
+    const chiefRow = ensureChief(deps(), H.teamId);
+
+    // A second coordinator thread for the same project (would previously trigger mirror).
+    const projectThreadId = `chief-thread-project-${H.projectId}`;
+    H.s.db
+      .insert(chiefThread)
+      .values({
+        id: projectThreadId,
+        chiefId: chiefRow.id,
+        userId: H.userId,
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'Project thread',
+        createdAt: 1,
+        updatedAt: 1,
+        sessionRuntime: 'pi',
+        sessionId: `sess-${projectThreadId}`,
+        sessionOpenedAt: 1,
+        toolDefHashes: {},
+        toolResultHashes: {},
+        activeRun: null,
+        archivedAt: null,
+      })
+      .onConflictDoNothing()
+      .run();
+
+    // Watch the todo from the main thread.
+    addChiefWatch(deps(), {
+      teamId: H.teamId,
+      todo: record,
+      projectName: 'proj',
+      threadId: H.threadId,
+      reason: 'test',
+    });
+
+    postThreadReport(deps(), record, 'done', 'done line');
+    postThreadReport(deps(), record, 'done', 'done line');
+
+    const all = H.s.db.select().from(chiefMessage).all();
+    const reportRows = all.filter((row) => {
+      try {
+        const c = JSON.parse(String(row.content));
+        return c?.kind === 'thread-report' && c?.todoId === todoId && c?.phase === 'done';
+      } catch {
+        return false;
+      }
+    });
+
+    // Only one report total (no mirror duplicate, no double-post duplicate).
+    expect(reportRows).toHaveLength(1);
+    expect(reportRows[0]!.threadId).toBe(H.threadId);
+    const content = JSON.parse(String(reportRows[0]!.content));
+    expect(content.fromThreadId).toBeUndefined();
   });
 });

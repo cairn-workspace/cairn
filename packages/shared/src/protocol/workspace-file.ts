@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const WORKSPACE_FILE_LIMIT = 256 * 1024;
+export const WORKSPACE_FILE_RAW_LIMIT = 200 * 1024 * 1024;
+export const WORKSPACE_FILE_RAW_CHUNK_BYTES = 256 * 1024;
 export const WORKSPACE_FILE_CWD = ':step-workspace';
 
 const namedFiles = new Set(['Dockerfile', 'Gemfile', 'LICENSE', 'Makefile', 'README', 'Rakefile']);
@@ -84,3 +86,29 @@ export const machineWorkspaceFileReplySchema = z.strictObject({
   result: workspaceFileResultSchema,
 });
 export type MachineWorkspaceFileReply = z.infer<typeof machineWorkspaceFileReplySchema>;
+
+export const workspaceFileRawReadEventSchema = z.strictObject({
+  type: z.literal('workspace.file.raw'),
+  requestId: z.uuid(),
+  path: workspaceFilePathSchema,
+  workspace: workspaceFileInstanceSchema,
+  rangeStart: z.number().int().nonnegative().optional(),
+  rangeEnd: z.number().int().nonnegative().optional(),
+  rangeSuffix: z.number().int().positive().optional(),
+});
+export type WorkspaceFileRawReadEvent = z.infer<typeof workspaceFileRawReadEventSchema>;
+
+export const workspaceFileRawErrorResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.enum(['gone', 'unsupported', 'unavailable']) }),
+  z.strictObject({
+    status: z.literal('range-not-satisfiable'),
+    totalSize: z.number().int().nonnegative(),
+  }),
+]);
+export type WorkspaceFileRawErrorResult = z.infer<typeof workspaceFileRawErrorResultSchema>;
+
+export const machineWorkspaceFileRawErrorSchema = z.strictObject({
+  connectionId: z.string().min(1).max(64),
+  result: workspaceFileRawErrorResultSchema,
+});
+export type MachineWorkspaceFileRawError = z.infer<typeof machineWorkspaceFileRawErrorSchema>;

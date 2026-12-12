@@ -12,7 +12,6 @@ import {
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { enqueueOwnershipWake } from '../src/services/chief/wakes.js';
 import { addChiefWatch, triggerChiefWakes } from '../src/services/chief.js';
-import { createRequestTodo } from '../src/services/coordinator-request.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
 import { createImService, type ImService } from '../src/services/im/core.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
@@ -22,7 +21,7 @@ import type {
   ImInboundMessage,
   ImOutboundMessage,
 } from '../src/services/im/types.js';
-import { getTodo } from '../src/services/todos.js';
+import { createAutonomousTodo, getTodo } from '../src/services/todos.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;
@@ -300,16 +299,29 @@ describe('a task asked for in WeChat reports back to that chat', () => {
     const asking = latestTurnInput();
     const imRowId = asking.ownerMessageIds?.[0] ?? '';
     expect(imRowId).toMatch(/^im-wechat-/);
-    const created = createRequestTodo(
-      s.svc,
-      { teamId: s.team.id, threadId: asking.threadId, turnMessageIds: [imRowId] },
-      {
-        projectId: 'proj-research',
-        title: '查 Hermes Agent 最新版本号',
-        messageIds: [`user-${asking.id}`],
+    const text = '在调研项目里建一个任务：查 Hermes Agent 最新版本号';
+    const created = createAutonomousTodo(s.svc, {
+      teamId: s.team.id,
+      projectId: 'proj-research',
+      title: '查 Hermes Agent 最新版本号',
+      spec: text,
+      createdBy: null,
+      ownerId: s.user.id,
+      request: {
+        segments: [
+          {
+            source: { kind: 'chat', threadId: asking.threadId, messageId: imRowId, span: 'whole' },
+            author: 'owner',
+            sourceRef: null,
+            text,
+          },
+        ],
+        siblings: [],
+        difficulty: null,
+        titleSource: 'owner',
+        titleSourceRef: null,
       },
-      { createdBy: null, ownerId: s.user.id },
-    );
+    });
     expect(created.projectId).toBe('proj-research');
     expect(created.request?.segments.map((segment) => segment.source)).toEqual([
       { kind: 'chat', threadId: asking.threadId, messageId: imRowId, span: 'whole' },

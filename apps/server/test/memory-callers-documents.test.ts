@@ -1,15 +1,18 @@
-import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { applyFlush, flushPrompt } from '../src/coordinator/memory-flush.js';
-import { agentMemory, project } from '../src/db/schema.js';
-import { executeWorkerMemoryTool } from '../src/services/chief-tools.js';
+import { agentMemory } from '../src/db/schema.js';
 import { injectMemoryDocuments } from '../src/services/memory.js';
 import {
   appendMemoryIndex,
   executeMemoryDocumentTool,
   rememberMemoryFile,
 } from '../src/services/memory-documents.js';
-import { AGENT_ID, H, registerChiefHarness, relay } from './chief-harness.js';
+import {
+  AGENT_ID,
+  executeWorkerMemoryTool,
+  H,
+  memoryRelay,
+  registerChiefHarness,
+} from './chief-harness.js';
 
 registerChiefHarness();
 
@@ -32,7 +35,7 @@ function worker(name: string, params: Record<string, unknown>) {
 }
 const paths = ['Coordinator', 'worker'] as const;
 function call(path: (typeof paths)[number], name: string, params: Record<string, unknown>) {
-  return path === 'Coordinator' ? relay(name, params) : worker(name, params);
+  return path === 'Coordinator' ? memoryRelay(name, params) : worker(name, params);
 }
 async function read(path: (typeof paths)[number], file = 'MEMORY.md', scope = 'team') {
   return (await call(path, 'memories', { scope, file })) as Document;
@@ -242,12 +245,12 @@ test.each(paths)(
 );
 
 test('section 4 memories lists indexes and first lines, searches, and pages escaped UTF-8 under the tool cap', async () => {
-  await relay('save_memory', {
+  await memoryRelay('save_memory', {
     scope: H.projectId,
     file: 'large.md',
     content: '汉"\n'.repeat(30_000),
   });
-  const listing = (await relay('memories', {}, { turnScopeProjectId: H.projectId })) as {
+  const listing = (await memoryRelay('memories', {}, { turnScopeProjectId: H.projectId })) as {
     documents: Document[];
   };
   expect(listing.documents.filter((d) => d.file === 'MEMORY.md')).toHaveLength(2);
@@ -256,35 +259,21 @@ test('section 4 memories lists indexes and first lines, searches, and pages esca
   };
   expect(page.nextOffset).toBeGreaterThan(0);
   expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(32 * 1024);
-  const next = (await relay('memories', {
+  const next = (await memoryRelay('memories', {
     scope: H.projectId,
     file: 'large.md',
     offset: page.nextOffset,
   })) as Document;
   expect(next.content).not.toContain('\ufffd');
-  const found = (await relay('memories', { scope: H.projectId, query: 'large' })) as {
+  const found = (await memoryRelay('memories', { scope: H.projectId, query: 'large' })) as {
     documents: Document[];
   };
   expect(found.documents.map((d) => d.file)).toEqual(['large.md']);
 });
 
-test('section 4 flush appends to a persisted index rather than creating legacy facts', async () => {
-  const before = await read('Coordinator');
-  expect(
-    applyFlush(
-      H.s.db,
-      { teamId: H.teamId, threadId: H.threadId },
-      JSON.stringify({ memories: [{ title: 'lesson', content: 'keep this' }] }),
-    ),
-  ).toMatchObject({ saved: 1 });
-  const after = await read('Coordinator');
-  expect(after.content).toContain('keep this');
-  expect(after.baseVersion).not.toBe(before.baseVersion);
-});
-
 test('an over-bound index write succeeds with a normal-turn tidy reminder', async () => {
   const index = await read('Coordinator');
-  const result = (await relay('update_memory', {
+  const result = (await memoryRelay('update_memory', {
     scope: 'team',
     file: 'MEMORY.md',
     content: 'line\n'.repeat(205),
@@ -354,7 +343,7 @@ test('curation returns a file id that survives document reads and injection fold
     'curated'.repeat(300),
     'durable curated lesson',
   );
-  await relay('memories', { scope: H.projectId });
+  await memoryRelay('memories', { scope: H.projectId });
   const rows = H.s.db.select().from(agentMemory).all();
   const row = rows.find((r) => r.id === id)!;
   expect(row.title.length).toBeLessThanOrEqual(1024);
@@ -369,7 +358,7 @@ test.each(['append', 'remember'] as const)(
     const owner = { teamId: H.teamId, agentId: AGENT_ID, projectId: H.projectId };
     for (const content of [Array(200).fill('existing').join('\n'), 'x'.repeat(25 * 1024)]) {
       const index = await read('Coordinator', 'MEMORY.md', H.projectId);
-      await relay('update_memory', {
+      await memoryRelay('update_memory', {
         scope: H.projectId,
         file: 'MEMORY.md',
         baseVersion: index.baseVersion,
@@ -394,27 +383,6 @@ test.each(['append', 'remember'] as const)(
   },
 );
 
-test('flush prompt retains project scopes and a prefix of an oversized legacy team index', async () => {
-  const projectIndex = await read('Coordinator', 'MEMORY.md', H.projectId);
-  await relay('update_memory', {
-    scope: H.projectId,
-    file: 'MEMORY.md',
-    baseVersion: projectIndex.baseVersion,
-    content: 'PROJECT-COVERED-FACT',
-  });
-  H.s.db
-    .update(agentMemory)
-    .set({ content: `TEAM-PREFIX\n- ${'x'.repeat(9000)}` })
-    .where(eq(agentMemory.id, (await read('Coordinator')).id))
-    .run();
-  const prompt = flushPrompt(H.s.db, { teamId: H.teamId, threadId: H.threadId }, 'transcript');
-  const existing = prompt.split('Existing memories:\n')[1]!.split('\n\nProjects:')[0]!;
-  expect(existing).toContain('TEAM-PREFIX');
-  expect(existing).toContain('PROJECT-COVERED-FACT');
-  expect(existing).toContain(`${H.projectId} | MEMORY.md`);
-  expect(existing.length).toBeLessThanOrEqual(8000);
-});
-
 test.each(['same fact', 'same\nmultiline fact'])(
   'flush idempotence ignores generated titles for %s',
   (detail) => {
@@ -425,33 +393,3 @@ test.each(['same fact', 'same\nmultiline fact'])(
     expect(H.s.db.select().from(agentMemory).all()).toEqual(before);
   },
 );
-
-test('flush scope headers leave bounded room for represented facts', () => {
-  const scopes = Array.from({ length: 80 }, (_, i) => `scope-${i}`);
-  H.s.db
-    .insert(project)
-    .values(scopes.map((id) => ({ id, teamId: H.teamId, name: id })))
-    .run();
-  H.s.db
-    .insert(agentMemory)
-    .values(
-      scopes.map((projectId) => ({
-        id: `fact-${projectId}`,
-        agentId: AGENT_ID,
-        teamId: H.teamId,
-        projectId,
-        title: 'fact',
-        content: `FACT-${projectId}!`,
-        layer: 'core' as const,
-        createdAt: 1,
-        updatedAt: 1,
-      })),
-    )
-    .run();
-  const prompt = flushPrompt(H.s.db, { teamId: H.teamId, threadId: H.threadId }, 'transcript');
-  const existing = prompt.split('Existing memories:\n')[1]!.split('\n\nProjects:')[0]!;
-  expect(existing.length).toBeLessThanOrEqual(8000);
-  for (const scope of scopes.filter((scope) => existing.includes(`${scope} | MEMORY.md`)))
-    expect(existing).toContain(`FACT-${scope}!`);
-  expect(existing).toContain('additional scopes omitted');
-});

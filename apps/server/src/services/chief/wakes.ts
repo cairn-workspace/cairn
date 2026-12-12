@@ -9,23 +9,24 @@ import {
   redactSecrets,
   THREAD_REPORT_LINE_MAX,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { otlpTraceIdOfStep } from '@cairn/shared/otel';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   build,
   chief,
   chiefMessage,
   chiefThread,
-  coordinatorInput,
   message,
   project,
   schedule,
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { safeDecodeURIComponent } from '../../lib/safe-uri.js';
 import { tidyText } from '../../lib/tidy-text.js';
+import { emitLangfuseScore } from '../../runtime-otel.js';
 import { deadEndBlocker } from '../blockers.js';
-import { existingCoordinatorThread } from '../chief-rows.js';
 import {
   type ChiefDeps,
   type ChiefRow,
@@ -36,6 +37,8 @@ import {
   watchProvenance,
 } from '../chief-store.js';
 import { wakeCoordinator } from '../coordinator-context.js';
+import { liveCoordinatorInputs } from '../coordinator-inputs.js';
+import { enqueueCoalescedWorkerWake } from '../oar-worker-wake-coalesce.js';
 import { rescheduleOwnershipHandoff } from '../owner-state.js';
 import { researchProjectId } from '../projects.js';
 import {
@@ -179,11 +182,6 @@ function reportLineOf(deps: ChiefDeps, todoRecord: TodoRecord): string | null {
     : line;
 }
 
-const MIRRORED_REPORT_PHASES: ReadonlySet<ThreadReportContent['phase']> = new Set([
-  'needs-you',
-  'done',
-]);
-
 function insertThreadReport(
   deps: ChiefDeps,
   threadId: string,
@@ -205,37 +203,58 @@ function insertThreadReport(
     ...mirror,
     ...(options.wakeStepId !== undefined ? { wakeStepId: options.wakeStepId } : {}),
   } satisfies ThreadReportContent;
-  const reportIn = (target: string, body: ThreadReportContent) => ({
+  const report = {
     id: newRecordId(),
-    threadId: target,
+    threadId,
     role: 'system' as const,
-    content: JSON.stringify(body),
+    content: JSON.stringify(content),
     projectId: todoRecord.projectId,
     createdAt: nowMs(),
+  };
+  const stored = deps.db.transaction((tx) => {
+    const rows = tx
+      .select({ content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'system')))
+      .all();
+    const buildId = todoRecord.latestBuildId;
+    const exists = rows.some((row) => {
+      if (typeof row.content !== 'string') return false;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(row.content);
+      } catch {
+        return false;
+      }
+      if (parsed === null || typeof parsed !== 'object') return false;
+      const c = parsed as Record<string, unknown>;
+      return (
+        c.kind === 'thread-report' &&
+        c.todoId === todoRecord.id &&
+        c.phase === phase &&
+        (typeof c.buildId === 'string' ? c.buildId : null) === (buildId ?? null)
+      );
+    });
+    if (exists) return null;
+    return upsertChiefMessage(tx, report);
   });
-  const watching = getChiefThread(deps, threadId);
-  const reports = [reportIn(threadId, content)];
-  if (watching !== undefined && MIRRORED_REPORT_PHASES.has(phase)) {
-    const chiefRow = deps.db.select().from(chief).where(eq(chief.id, watching.chiefId)).get();
-    const mirrorThreadId =
-      chiefRow === undefined
-        ? undefined
-        : watching.projectId != null
-          ? coordinatorThreadRow(deps, chiefRow).id
-          : todoRecord.projectId !== null
-            ? existingCoordinatorThread(deps, chiefRow, todoRecord.projectId)?.id
-            : undefined;
-    if (mirrorThreadId !== undefined && mirrorThreadId !== threadId)
-      reports.push(reportIn(mirrorThreadId, { ...mirror, fromThreadId: threadId }));
-  }
-  const stored = deps.db.transaction(() =>
-    reports.map((report) => upsertChiefMessage(deps.db, report)),
-  );
-  for (const report of stored) deps.convHub?.publishMessage(report.threadId, report);
+  if (stored) deps.convHub?.publishMessage(stored.threadId, stored);
 }
 
 function isWatched(chiefs: ChiefRow[], todoId: string): boolean {
   return chiefs.some((chiefRow) => chiefRow.watches.some((w) => w.todoId === todoId));
+}
+
+function watchedThreadIds(chiefs: ChiefRow[], deps: ChiefDeps, todoId: string): string[] {
+  return [
+    ...new Set(
+      chiefs.flatMap((chiefRow) =>
+        chiefRow.watches
+          .filter((w) => w.todoId === todoId && getChiefThread(deps, w.threadId))
+          .map((w) => w.threadId),
+      ),
+    ),
+  ];
 }
 
 function researchAsker(record: TodoRecord): string | null {
@@ -288,23 +307,29 @@ export function triggerChiefWakes(
 ): void {
   if (to !== 'done' && to !== 'failed') return;
   if (to === 'failed' && todoRecord.retry?.state === 'scheduled') return;
+  const chiefs = deps.db.select().from(chief).where(eq(chief.teamId, todoRecord.teamId)).all();
   if (to === 'failed') {
     postThreadReport(deps, todoRecord, to);
+    // One thread is already woken by the caller (OAR status sync) or ownership
+    // handoff; every other watcher folds into that same coalesced failure wake
+    // instead of opening its own turn.
+    const alreadyWokenThreadId = ownershipWakeThread(deps, todoRecord);
+    for (const threadId of watchedThreadIds(chiefs, deps, todoRecord.id)) {
+      if (threadId === alreadyWokenThreadId) continue;
+      enqueueCoalescedWorkerWake(deps, threadId, {
+        todoId: todoRecord.id,
+        sessionId: todoRecord.latestBuildId ?? '',
+        status: 'failed',
+        body: wakeFacts('failed', todoRecord, null),
+        scopeProjectId: todoRecord.projectId,
+      });
+    }
     removeChiefWatches(deps, todoRecord.teamId, [todoRecord.id]);
     return;
   }
-  const chiefs = deps.db.select().from(chief).where(eq(chief.teamId, todoRecord.teamId)).all();
   const watched = isWatched(chiefs, todoRecord.id);
   const targets = watched
-    ? [
-        ...new Set(
-          chiefs.flatMap((chiefRow) =>
-            chiefRow.watches
-              .filter((w) => w.todoId === todoRecord.id && getChiefThread(deps, w.threadId))
-              .map((w) => w.threadId),
-          ),
-        ),
-      ]
+    ? watchedThreadIds(chiefs, deps, todoRecord.id)
     : (() => {
         const target = unwatchedReportThread(deps, todoRecord);
         return target === null ? [] : [target];
@@ -317,17 +342,30 @@ export function triggerChiefWakes(
       insertThreadReport(deps, threadId, todoRecord, to);
       continue;
     }
-    const wakeStepId = newRecordId();
-    insertThreadReport(deps, threadId, todoRecord, to, { wakeStepId });
-    enqueueChiefStep(deps, threadId, {
-      id: wakeStepId,
-      prompt: settleWakePrompt(deps.db, todoRecord),
-      trigger: 'settle',
-      provenance: watchProvenance(todoRecord.id),
-      ownerMessageIds: [],
-      turnOrigin: 'woken',
+    if (!watched) {
+      const wakeStepId = newRecordId();
+      insertThreadReport(deps, threadId, todoRecord, to, { wakeStepId });
+      enqueueChiefStep(deps, threadId, {
+        id: wakeStepId,
+        prompt: settleWakePrompt(deps.db, todoRecord),
+        trigger: 'settle',
+        provenance: watchProvenance(todoRecord.id),
+        ownerMessageIds: [],
+        turnOrigin: 'woken',
+        scopeProjectId: todoRecord.projectId,
+      });
+      continue;
+    }
+    // Every watcher of the same fan-out shares one coalesced settle wake, so
+    // completing N sibling todos wakes it once instead of N times.
+    const { stepId: wakeStepId } = enqueueCoalescedWorkerWake(deps, threadId, {
+      todoId: todoRecord.id,
+      sessionId: todoRecord.latestBuildId ?? '',
+      status: 'completed',
+      body: settleWakePrompt(deps.db, todoRecord),
       scopeProjectId: todoRecord.projectId,
     });
+    insertThreadReport(deps, threadId, todoRecord, to, { wakeStepId });
   }
   if (watched) removeChiefWatches(deps, todoRecord.teamId, [todoRecord.id]);
 }
@@ -463,20 +501,33 @@ export function recoverGateWake(
     failedStep.prompt ?? '',
   );
   if (!match?.[1] || match[2] === undefined) return;
-  const record = getTodo(deps, decodeURIComponent(match[1]));
+  const todoId = safeDecodeURIComponent(match[1]);
+  const buildId = safeDecodeURIComponent(match[2]);
+  if (todoId === null || buildId === null) return;
+  const record = getTodo(deps, todoId);
   const thread = getChiefThread(deps, failedStep.buildId);
   const report = reportRefOfPrompt(failedStep.prompt);
   if (
     !record ||
     !thread ||
     record.teamId !== thread.teamId ||
-    record.latestBuildId !== decodeURIComponent(match[2]) ||
+    record.latestBuildId !== buildId ||
     record.phase !== match[3] ||
     (turnProvenance(failedStep.prompt) === reportProvenance(record.id) &&
       (report === null || !reportRefCurrent(deps.db, report)))
   )
     return;
   if (match[4] === '0') {
+    emitLangfuseScore({
+      traceId: otlpTraceIdOfStep({
+        kind: 'chief',
+        buildId: failedStep.buildId,
+        stepId: failedStep.id,
+      }),
+      name: 'turn_retry',
+      value: 0,
+      comment: `gate_wake_retry:${record.phase}`,
+    });
     deps.db.transaction(() => {
       const retryId = enqueueGateWake(deps, thread.id, record, true, newRecordId(), report);
       const row = deps.db.select().from(todo).where(eq(todo.id, record.id)).get();
@@ -550,17 +601,7 @@ export function scheduleChiefThreadTurn(
           return { kind: 'skip' as const };
         }
       }
-      const activeStep = tx
-        .select({ id: coordinatorInput.id })
-        .from(coordinatorInput)
-        .where(
-          and(
-            eq(coordinatorInput.threadId, threadRow.id),
-            inArray(coordinatorInput.state, ['pending', 'consumed']),
-          ),
-        )
-        .get();
-      if (activeStep !== undefined) {
+      if (liveCoordinatorInputs(tx, threadRow.id).length > 0) {
         tx.update(schedule)
           .set({ nextRunAt: input.recurring ? input.nextRunAt : input.now })
           .where(
@@ -619,13 +660,12 @@ export function scheduleChiefThreadTurn(
           pickedProjectOf(tx, input.teamId, threadRow.projectId),
           input.prompt,
         ),
-        trigger: 'user',
-        ownerMessageIds: [messageId],
+        trigger: 'wake',
+        provenance: `schedule:${input.scheduleId}`,
+        ownerMessageIds: [],
         turnOrigin: 'woken',
         scopeProjectId: threadRow.projectId,
         deferWake: true,
-        scheduleId: input.scheduleId,
-        scheduledBy: input.createdBy,
       });
       return {
         kind: 'fired' as const,

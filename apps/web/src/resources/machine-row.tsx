@@ -157,12 +157,14 @@ export function MachineRowView({
   };
 
   const remove = () => {
-    setConfirmOpen(false);
+    if (mutations.deleteMachine.isPending) return;
     if (!live) {
+      setConfirmOpen(false);
       blockDemoWrite();
       return;
     }
     mutations.deleteMachine.mutate(machineId, {
+      onSuccess: () => setConfirmOpen(false),
       onError: (error) => toastError(t('删除执行机失败，请重试。'), error),
     });
   };
@@ -334,11 +336,14 @@ export function MachineRowView({
       </div>
       <DeleteConfirm
         open={confirmOpen}
+        busy={mutations.deleteMachine.isPending}
         title={t('删除执行机？')}
         name={<MachineName machine={machine} all={machines} />}
         consequence={t('此操作不可撤销。')}
         ariaLabel={t('删除执行机')}
-        onClose={() => setConfirmOpen(false)}
+        onClose={() => {
+          if (!mutations.deleteMachine.isPending) setConfirmOpen(false);
+        }}
         onConfirm={remove}
       />
     </div>

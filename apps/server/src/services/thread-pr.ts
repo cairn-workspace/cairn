@@ -7,6 +7,7 @@ import {
 import { and, desc, eq, isNull, notInArray, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { threadPr, todo } from '../db/schema.js';
+import { safeParseJson } from '../lib/safe-json.js';
 
 const _MERGE_STATE_BY_GITHUB: Record<string, PrMergeState> = {
   clean: 'clean',
@@ -50,7 +51,12 @@ export function toPrPanelRow(
       failed: row.checksFailed,
       running: row.checksRunning,
       total: row.checksTotal,
-      failedNames: JSON.parse(row.checksFailedNames) as string[],
+      failedNames: (() => {
+        const parsed = safeParseJson(row.checksFailedNames);
+        return parsed.ok && Array.isArray(parsed.value)
+          ? parsed.value.filter((item): item is string => typeof item === 'string')
+          : [];
+      })(),
     },
     branch: row.headRef,
     base: row.baseRef,

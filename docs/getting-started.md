@@ -14,7 +14,7 @@ The desktop app is the whole install on Windows too. Download `-win-x64.exe` or 
 
 ## Cairn for Linux
 
-Download `-linux-x64.tar.gz` from the [latest release](https://github.com/xiechimon/cairn/releases/latest) and extract it, or [build the portable archive from source](../apps/desktop/README.md#linux-x64-archive). There is no Linux automatic update. It needs a graphical Linux session and Git. The app starts its own server and pi Runner, signs you in locally, and uses the same model-connection wizard as the Mac app. Quit stops both services. For a headless server or separate Runner, use the Runner install below.
+Download `-linux-x64.tar.gz` from the [latest release](https://github.com/xiechimon/cairn/releases/latest) and extract it, or [build the desktop app from source](../apps/tauri/). There is no Linux automatic update. It needs a graphical Linux session and Git. The app starts its own server and pi Runner, signs you in locally, and uses the same model-connection wizard as the Mac app. Quit stops both services. For a headless server or separate Runner, use the Runner install below.
 
 ## Run the server
 
@@ -51,7 +51,7 @@ Cairn for Mac signs in as the owner and needs none of this. These token curls on
 The UI is fully usable without a daemon; register a machine when you want agents to actually run builds on it. On each machine that executes builds (Node.js 22.19+ and curl):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh
+curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 

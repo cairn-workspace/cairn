@@ -87,7 +87,7 @@ export function currentMemoryEdit(db: Db, teamId: string): EditRow | undefined {
     .get();
 }
 
-export function ensureChiefMemoryThread(deps: Deps, chiefRow: ReturnType<typeof ensureChief>) {
+function ensureChiefMemoryThread(deps: Deps, chiefRow: ReturnType<typeof ensureChief>) {
   const id = chiefMemoryThreadId(chiefRow.id);
   const existing = deps.db.select().from(chiefThread).where(eq(chiefThread.id, id)).get();
   if (existing !== undefined) return existing;
@@ -311,7 +311,7 @@ export function stopMemoryEdit(
   return record;
 }
 
-export interface MemoryReceiptResult {
+interface MemoryReceiptResult {
   replayed: boolean;
   output: unknown;
 }

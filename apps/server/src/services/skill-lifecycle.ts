@@ -1,30 +1,19 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  type ArchivedSkill,
-  SKILL_ARCHIVE_AFTER_DAYS,
-  SKILL_ENTRY_FILE,
-  SKILL_STALE_AFTER_DAYS,
-  type SkillLifecycle,
-} from '@cairn/shared';
+import { type ArchivedSkill, SKILL_ENTRY_FILE, type SkillLifecycle } from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { skillAudit, skillState } from '../db/schema.js';
+import { skillState } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { NotFoundError } from './builds.js';
 import {
-  archivedSkillDirs,
   assertCairnWritable,
   resolveLocalSkill,
   SKILL_ARCHIVE_DIR,
   scanLocalSkills,
 } from './skills.js';
 
-const DAY_MS = 24 * 60 * 60_000;
-export const SKILL_STALE_AFTER_MS = SKILL_STALE_AFTER_DAYS * DAY_MS;
-export const SKILL_ARCHIVE_AFTER_MS = SKILL_ARCHIVE_AFTER_DAYS * DAY_MS;
-export const SKILL_LIFECYCLE_SWEEP_INTERVAL_MS = DAY_MS;
 const ARCHIVE_SUFFIX_SEP = '@';
 
 type StateRow = typeof skillState.$inferSelect;
@@ -73,17 +62,6 @@ export function recordLocalSkillUses(
   );
 }
 
-export function lockedSkillIds(db: Db): Set<string> {
-  return new Set(
-    db
-      .select({ skillId: skillState.skillId })
-      .from(skillState)
-      .where(eq(skillState.locked, true))
-      .all()
-      .map((row) => row.skillId),
-  );
-}
-
 export function setSkillLocked(
   db: Db,
   skillsDir: string,
@@ -101,89 +79,31 @@ export function setSkillLocked(
     .run();
 }
 
-export function archivedSkillIds(db: Db, skillsDir: string): Set<string> {
-  return new Set(archivedSkillDirs(db, skillsDir).keys());
-}
-
-interface AuditTimes {
-  deletedAt: Map<string, number>;
-  authoredAt: Map<string, number>;
-}
-
-function auditTimes(db: Db, skillIds: readonly string[]): AuditTimes {
-  const times: AuditTimes = { deletedAt: new Map(), authoredAt: new Map() };
-  if (skillIds.length === 0) return times;
-  const rows = db
-    .select({
-      skillId: skillAudit.skillId,
-      action: skillAudit.action,
-      at: sql<number>`max(${skillAudit.createdAt})`,
-    })
-    .from(skillAudit)
-    .where(
-      and(
-        inArray(skillAudit.skillId, [...skillIds]),
-        inArray(skillAudit.action, ['create', 'update', 'delete']),
-      ),
-    )
-    .groupBy(skillAudit.skillId, skillAudit.action)
-    .all();
-  for (const row of rows) {
-    const into = row.action === 'delete' ? times.deletedAt : times.authoredAt;
-    into.set(row.skillId, Math.max(into.get(row.skillId) ?? 0, Number(row.at)));
-  }
-  return times;
-}
-
-interface LifecycleInputs {
-  state: Map<string, StateRow>;
-  managed: Set<string>;
-  authored: Map<string, number>;
-}
-
-function lifecycleInputs(db: Db, skills: readonly { id: string; dir: string }[]): LifecycleInputs {
-  const ids = skills.map((skill) => skill.id);
-  const state = stateRows(db, ids);
-  const audit = auditTimes(db, ids);
-  return {
-    state,
-    managed: new Set(),
-    authored: audit.authoredAt,
-  };
-}
-
-function lastActivityAt(skillId: string, inputs: LifecycleInputs, now: number): number {
-  const row = inputs.state.get(skillId);
-  return Math.max(
-    row?.trackedSince ?? now,
-    row?.lastUsedAt ?? 0,
-    inputs.authored.get(skillId) ?? 0,
-  );
-}
-
-function lifecycleOf(skillId: string, inputs: LifecycleInputs, now: number): SkillLifecycle {
-  const row = inputs.state.get(skillId);
-  const locked = row?.locked === true;
-  const managed = inputs.managed.has(skillId);
-  const expires = managed && !locked;
-  const last = lastActivityAt(skillId, inputs, now);
-  return {
-    useCount: row?.useCount ?? 0,
-    lastUsedAt: row?.lastUsedAt ?? null,
-    locked,
-    managed,
-    staleSince: expires && now - last >= SKILL_STALE_AFTER_MS ? last + SKILL_STALE_AFTER_MS : null,
-    archivesAt: expires ? last + SKILL_ARCHIVE_AFTER_MS : null,
-  };
-}
-
 export function skillLifecycles(
   db: Db,
   skills: readonly { id: string; dir: string }[],
-  now: number,
+  _now?: number,
 ): Map<string, SkillLifecycle> {
-  const inputs = lifecycleInputs(db, skills);
-  return new Map(skills.map((skill) => [skill.id, lifecycleOf(skill.id, inputs, now)]));
+  const state = stateRows(
+    db,
+    skills.map((skill) => skill.id),
+  );
+  return new Map(
+    skills.map((skill) => {
+      const row = state.get(skill.id);
+      return [
+        skill.id,
+        {
+          useCount: row?.useCount ?? 0,
+          lastUsedAt: row?.lastUsedAt ?? null,
+          locked: row?.locked === true,
+          managed: false,
+          staleSince: null,
+          archivesAt: null,
+        },
+      ];
+    }),
+  );
 }
 
 function archiveRoot(skillsDir: string): string {
@@ -202,48 +122,39 @@ export function archiveSkill(
   const folder = existsSync(join(root, skill.dirName))
     ? `${skill.dirName}${ARCHIVE_SUFFIX_SEP}${now}`
     : skill.dirName;
-  const mark = (archivedAt: number | null, archivedDir: string | null) =>
-    db
-      .update(skillState)
-      .set({ archivedAt, archivedDir })
-      .where(eq(skillState.skillId, skill.id))
-      .run();
-  mark(now, folder);
+  const existing = db
+    .select({
+      archivedAt: skillState.archivedAt,
+      archivedDir: skillState.archivedDir,
+    })
+    .from(skillState)
+    .where(eq(skillState.skillId, skill.id))
+    .get();
+  db.insert(skillState)
+    .values({
+      skillId: skill.id,
+      trackedSince: now,
+      archivedAt: now,
+      archivedDir: folder,
+    })
+    .onConflictDoUpdate({
+      target: skillState.skillId,
+      set: { archivedAt: now, archivedDir: folder },
+    })
+    .run();
   try {
     renameSync(skill.dir, join(root, folder));
   } catch (error) {
-    mark(null, null);
+    if (existing === undefined) {
+      db.delete(skillState).where(eq(skillState.skillId, skill.id)).run();
+    } else {
+      db.update(skillState)
+        .set({ archivedAt: existing.archivedAt, archivedDir: existing.archivedDir })
+        .where(eq(skillState.skillId, skill.id))
+        .run();
+    }
     throw error;
   }
-}
-
-export function sweepSkillLifecycle(db: Db, skillsDir: string, now: number): string[] {
-  const skills = scanLocalSkills(skillsDir);
-  const ids = skills.map((skill) => skill.id);
-  const seeded = stateRows(db, ids);
-  for (const id of ids) {
-    if (!seeded.has(id)) db.insert(skillState).values({ skillId: id, trackedSince: now }).run();
-  }
-  const inputs = lifecycleInputs(db, skills);
-  const archived: string[] = [];
-  const failures: unknown[] = [];
-  for (const skill of skills) {
-    const life = lifecycleOf(skill.id, inputs, now);
-    if (life.archivesAt === null || now < life.archivesAt) continue;
-    try {
-      archiveSkill(db, skillsDir, skill, now);
-      archived.push(skill.id);
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-  if (failures.length > 0) {
-    throw new AggregateError(
-      failures,
-      `could not archive ${failures.length} skill(s); archived: ${archived.join(', ') || 'none'}`,
-    );
-  }
-  return archived;
 }
 
 export function listArchivedSkills(db: Db, skillsDir: string): ArchivedSkill[] {

@@ -502,12 +502,13 @@ function ScheduleEditor({
         title={t('轮换 Webhook 地址')}
         ariaLabel={t('轮换 Webhook 地址')}
         open={confirmRotate}
+        busy={busy}
         onClose={() => setConfirmRotate(false)}
         footer={
           <AlertDialogActions
             cancelLabel={t('取消')}
-            confirmLabel={t('轮换地址')}
-            confirmDisabled={busy}
+            confirmLabel={busy ? t('轮换中…') : t('轮换地址')}
+            busy={busy}
             onCancel={() => setConfirmRotate(false)}
             onConfirm={() => void rotateWebhook()}
           />

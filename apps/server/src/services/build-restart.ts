@@ -23,7 +23,6 @@ import { hasFailureRow } from './build-rows.js';
 import { assertParkedBuildIdle, hasActiveStep } from './build-step-state.js';
 import { rewatchCreatingThread } from './chief.js';
 import { claimClientMessage, completeClientMessage } from './client-message.js';
-import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { dispatchOarWorkerSession, externalClientMessageId } from './queued-send.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
 import {
@@ -45,17 +44,11 @@ function dispatchRestartOarWorker(
     clientMessageId?: string;
   },
 ): void {
-  const append = buildOarAppendSystemPrompt(deps.db, {
-    teamId: input.teamId,
-    agentId: null,
-    projectId: input.projectId,
-  });
   dispatchOarWorkerSession(deps, {
     sessionId: input.sessionId,
     teamId: input.teamId,
     projectId: input.projectId,
     prompt: input.prompt,
-    appendSystemPrompt: append.appendSystemPrompt,
     ...(input.clientMessageId !== undefined ? { clientMessageId: input.clientMessageId } : {}),
   });
 }

@@ -28,9 +28,8 @@ import { executeAction } from '../src/services/action-registry.js';
 import { upsertChiefMessage } from '../src/services/chief.js';
 import { askQuestionContentOf, cancelQuestion } from '../src/services/chief-question-store.js';
 import { answerQuestion } from '../src/services/chief-questions.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
-import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
 import { bootServer, req } from './helpers.js';
+import { testCoordinatorMcpTool, testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 
 const APPROVE_CHOICE = LEGACY_APPROVAL_LABELS.approve;
 const REFUSE_CHOICE = LEGACY_APPROVAL_LABELS.refuse;
@@ -120,17 +119,20 @@ function answerViaCard(
 }
 
 describe('action proposals', () => {
-  test('the Coordinator tool list offers delete_project and a call still proposes instead of deleting', () => {
-    for (const routerTools of [true, false]) {
-      const names = coordinatorToolDefs({ routerTools }).map((tool) => tool.name);
-      expect(names).toEqual(
-        expect.arrayContaining(['archive_project', 'unarchive_project', 'delete_project']),
-      );
-    }
+  test('the live Coordinator MCP tools offer delete_project and a call still proposes instead of deleting', async () => {
     const s = world();
-    const proposed = propose(s, 'thread-a', 'project-a');
+    const names = testCoordinatorMcpTools(s, { threadId: 'thread-a', projectId: 'project-a' }).map(
+      (tool) => tool.name,
+    );
+    expect(names).toEqual(
+      expect.arrayContaining(['archive_project', 'unarchive_project', 'delete_project']),
+    );
+    const proposed = (await testCoordinatorMcpTool(s, 'delete_project', {
+      threadId: 'thread-a',
+      projectId: 'project-a',
+    }).invoke({ projectId: 'project-a' })) as { status: string; proposalId?: string };
     expect(proposed.status).toBe('pending');
-    if (proposed.status !== 'pending') return;
+    if (proposed.proposalId === undefined) throw new Error('expected a proposal id');
     expect(proposalById(s.db, proposed.proposalId)?.status).toBe('pending');
     expect(s.db.select().from(projectTable).get()?.id).toBe('project-a');
     s.dispose();
@@ -424,29 +426,11 @@ describe('todo deletion approval', () => {
   }
 
   async function modelDeletes(s: ReturnType<typeof taskWorld>, todoIds: string[]) {
-    const text = await executeChiefTool(
-      {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-      },
-      {
-        teamId: s.team.id,
-        userId: s.user.id,
-        chiefId: 'chief-a',
-        threadId: 'thread-a',
-        chiefAgentId: null,
-        conversationId: 'thread-a',
-      },
-      'delete_todos',
-      { todoIds },
-    );
-    return JSON.parse(text) as { status: string; proposalId: string };
+    return (await testCoordinatorMcpTool(s, 'delete_todos', {
+      threadId: 'thread-a',
+      projectId: 'project-a',
+      sessionId: 'coord-session-action-proposals',
+    }).invoke({ todoIds })) as { status: string; proposalId: string };
   }
 
   const tasks = (s: ReturnType<typeof taskWorld>) =>
@@ -545,33 +529,6 @@ describe('todo deletion approval', () => {
       },
     );
     expect(direct.status).toBe(409);
-    await expect(
-      executeChiefTool(
-        {
-          db: s.db,
-          hub: s.hub,
-          box: s.secretBox,
-          user: s.user,
-          reposDir: s.reposDir,
-          attachmentsDir: s.attachmentsDir,
-          skillsDir: s.skillsDir,
-        },
-        {
-          teamId: s.team.id,
-          userId: s.user.id,
-          chiefId: 'chief-a',
-          threadId: 'thread-a',
-          chiefAgentId: null,
-          conversationId: 'thread-a',
-          turnPrompt: null,
-        },
-        'ask_user',
-        {
-          requestId: `approval-${proposed.proposalId}`,
-          questions: [{ header: 'x', question: 'x', options: [] }],
-        },
-      ),
-    ).rejects.toMatchObject({ status: 400 });
     expect(card(s, proposed.proposalId)?.status).toBe('pending');
     expect(proposalById(s.db, proposed.proposalId)?.status).toBe('pending');
     expect(tasks(s)).toEqual(['todo-1', 'todo-2']);
@@ -882,13 +839,13 @@ describe('send and submit action classes', () => {
     s.dispose();
   });
 
-  test('a trusted turn runs send-class actions without asking', () => {
+  test('a trusted turn runs send-class actions directly while submit-class actions still ask', () => {
     const s = world();
     expect(call(s, sendMessage, sendInput, false)).toMatchObject({ status: 'executed' });
     expect(call(s, submitForm, { host: 'jobs.example.com', formId: 'apply' }, false)).toMatchObject(
-      { status: 'executed' },
+      { status: 'pending' },
     );
-    expect(s.db.select().from(actionProposal).all()).toEqual([]);
+    expect(s.db.select().from(actionProposal).all()).toHaveLength(1);
     s.dispose();
   });
 });

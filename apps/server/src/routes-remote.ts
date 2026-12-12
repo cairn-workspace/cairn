@@ -11,13 +11,17 @@ import {
   tailnetBootstrapRetryBodySchema,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
-import { type Context, Hono } from 'hono';
+import { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, parseWith } from './lib/errors.js';
-import { buildRemoteRoutes } from './lib/remote-routes.js';
+import {
+  buildRemoteRoutes,
+  createCachedTailscaleServeReader,
+  readTailscaleServeStatus,
+} from './lib/remote-routes.js';
 import { hasProxyForwardingHeaders } from './lib/request-origin.js';
-import { matchesAuthToken, pairedDeviceIdOf } from './lib/token-auth.js';
+import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody, zodJson } from './routes-helpers.js';
 import { requestIsSecure, setAuthCookie } from './services/browser-session.js';
 import { submitFeedbackReport } from './services/feedback.js';
@@ -30,11 +34,6 @@ import {
   revokePairingGrant,
 } from './services/paired-devices.js';
 
-function bearerToken(c: Context): string | null {
-  const match = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
-  return match?.[1] ?? null;
-}
-
 export function createRemoteRoutes(ctx: AppContext) {
   const remote = ctx.remote;
   const reqRemote = () => {
@@ -42,20 +41,16 @@ export function createRemoteRoutes(ctx: AppContext) {
     return remote;
   };
 
-  const requireOwner = (c: Context): void => {
+  const requireTokenAuthEnabled = (): void => {
     if (ctx.authToken === null) {
       throw new HttpError(409, 'pairing needs token auth, which is turned off');
-    }
-    if (c.get('ownerIdentity') !== undefined) return;
-    const provided = bearerToken(c);
-    if (provided === null || !matchesAuthToken(ctx.authToken, provided)) {
-      throw new HttpError(403, 'owner session required');
     }
   };
 
   const FEEDBACK_WINDOW_MS = 60_000;
   const FEEDBACK_MAX_PER_WINDOW = 10;
   const feedbackHits = new Map<string, number[]>();
+  const defaultTailscaleServeStatus = createCachedTailscaleServeReader(readTailscaleServeStatus);
 
   const routes = new Hono()
     .get('/api/remote/descriptor', (c) => {
@@ -87,13 +82,20 @@ export function createRemoteRoutes(ctx: AppContext) {
       c.header('cache-control', 'no-store');
       return c.json({ proof });
     })
-    .get('/api/remote/routes', (c) => {
+    .get('/api/remote/routes', async (c) => {
       const r = reqRemote();
       c.header('cache-control', 'no-store');
+      let tailscaleServeJson: string | null = null;
+      try {
+        tailscaleServeJson = await (r.tailscaleServeStatus ?? defaultTailscaleServeStatus)();
+      } catch {
+        tailscaleServeJson = null;
+      }
       const remoteRoutes = buildRemoteRoutes(r.environmentId, {
         listenHost: r.listenHost,
         listenPort: r.listenPort,
         interfaces: (r.networkInterfaces ?? networkInterfaces)(),
+        tailscaleServeJson,
       });
       return c.json(remoteRoutes);
     })
@@ -102,20 +104,20 @@ export function createRemoteRoutes(ctx: AppContext) {
       throw new HttpError(404, 'tailscale access unavailable');
     })
     .post('/api/remote/tailscale', (c) => {
-      requireOwner(c);
+      requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       throw new HttpError(404, 'tailscale access unavailable');
     })
     .get('/api/remote/tailnet/peers', async (c) => {
       const r = reqRemote();
-      requireOwner(c);
+      requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       if (r.runnerBootstrap === undefined) throw new HttpError(404, 'runner bootstrap unavailable');
       return c.json(await r.runnerBootstrap.discover());
     })
     .post('/api/remote/tailnet/jobs', zodJson(tailnetBootstrapStartBodySchema), async (c) => {
       const r = reqRemote();
-      requireOwner(c);
+      requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       if (r.runnerBootstrap === undefined) throw new HttpError(404, 'runner bootstrap unavailable');
       const body = c.req.valid('json');
@@ -123,7 +125,7 @@ export function createRemoteRoutes(ctx: AppContext) {
     })
     .post('/api/remote/tailnet/jobs/:id/retry', async (c) => {
       const r = reqRemote();
-      requireOwner(c);
+      requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       if (r.runnerBootstrap === undefined) throw new HttpError(404, 'runner bootstrap unavailable');
       const body = parseWith(tailnetBootstrapRetryBodySchema, (await jsonBody(c)) ?? {}, 'body');
@@ -131,25 +133,25 @@ export function createRemoteRoutes(ctx: AppContext) {
     })
     .post('/api/remote/tailnet/jobs/:id/cancel', async (c) => {
       const r = reqRemote();
-      requireOwner(c);
+      requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       if (r.runnerBootstrap === undefined) throw new HttpError(404, 'runner bootstrap unavailable');
       return c.json(await r.runnerBootstrap.cancel(c.req.param('id')));
     })
     .get('/api/remote/pairing', (c) => {
-      requireOwner(c);
+      requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       return c.json(listPairingGrants(ctx.db));
     })
     .post('/api/remote/pairing', (c) => {
       const r = reqRemote();
-      requireOwner(c);
+      requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       const issued = issuePairingGrant(ctx.db);
       return c.json({ ...issued, environmentId: r.environmentId }, 201);
     })
     .delete('/api/remote/pairing/:id', (c) => {
-      requireOwner(c);
+      requireTokenAuthEnabled();
       if (!revokePairingGrant(ctx.db, c.req.param('id'))) {
         throw new HttpError(404, 'pairing code not found');
       }
@@ -157,7 +159,7 @@ export function createRemoteRoutes(ctx: AppContext) {
     })
     .post('/api/feedback', zodJson(feedbackSubmitBodySchema), async (c) => {
       c.header('cache-control', 'no-store');
-      const callerKey = pairedDeviceIdOf(c) ?? 'owner';
+      const callerKey = pairedDeviceIdOf(c) ?? ctx.user.id;
       const now = Date.now();
       const recent = (feedbackHits.get(callerKey) ?? []).filter(
         (ts) => now - ts < FEEDBACK_WINDOW_MS,
@@ -168,9 +170,8 @@ export function createRemoteRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       recent.push(now);
       feedbackHits.set(callerKey, recent);
-      const isOwner = !ctx.authToken || c.get('ownerIdentity') !== undefined;
       const result = await submitFeedbackReport({
-        body: isOwner ? body : { ...body, includeLogs: false },
+        body,
         homeDir: ctx.homeDir,
         dataDir: ctx.dataDir ?? ctx.homeDir,
         extraSecrets: typeof ctx.authToken === 'string' ? [ctx.authToken] : [],
@@ -221,7 +222,7 @@ export function createRemoteRoutes(ctx: AppContext) {
       return c.json(devices);
     })
     .delete('/api/remote/devices/:id', (c) => {
-      requireOwner(c);
+      requireTokenAuthEnabled();
       const deviceId = c.req.param('id');
       if (!revokePairedDevice(ctx.db, ctx.team.id, deviceId)) {
         throw new HttpError(404, 'device not found');

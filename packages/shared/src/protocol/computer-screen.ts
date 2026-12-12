@@ -2,8 +2,6 @@ import { z } from 'zod';
 import { epochMs, recordId } from '../records/common.js';
 
 export const COMPUTER_SCREEN_CAP_TTL_MS = 5 * 60_000;
-export const COMPUTER_CONTROL_LEASE_MS = 30 * 60_000;
-export const AGENT_BROWSER_CONTROL_LEASE_MS = 2 * 60_000;
 export const AGENT_BROWSER_IDLE_HANDBACK_MS = 5 * 60_000;
 export const AGENT_BROWSER_RUNNER_OUTDATED =
   'this computer needs a Cairn update to show the live browser';

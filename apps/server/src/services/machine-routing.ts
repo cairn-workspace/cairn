@@ -1,19 +1,8 @@
-import {
-  claudeRateBlock,
-  isRegisteredMachine,
-  MIN_SUPPORTED_RUNNER_PROTOCOL,
-  machineStrain,
-  type RunnerOs,
-  runnerOsOf,
-  runnerOutOfWindow,
-} from '@cairn/shared';
+import { claudeRateBlock, isRegisteredMachine } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { type build, machine, team } from '../db/schema.js';
-import {
-  activeAntigravitySource,
-  antigravitySubscriptionAllowsRunner,
-} from './antigravity-subscriptions.js';
+import { type machine, team } from '../db/schema.js';
+import { antigravitySubscriptionAllowsRunner } from './antigravity-subscriptions.js';
 import { hasActiveClaudeSubscription } from './claude-subscriptions.js';
 import { hasActiveDevinSubscription } from './devin-subscriptions.js';
 import {
@@ -21,15 +10,9 @@ import {
   githubPushCapable,
   type MachineIneligibility,
   machineEligibility,
-  machineRunningCount,
-  machineRuntimeClaimable,
-  missingCapabilities,
-  runnerCannotConnect,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
-import type { StepRow } from './machine-deps.js';
 import type { RouteProfile } from './routing-types.js';
-import type { StepQuota } from './step-groups/quota.js';
 
 type MachineRow = typeof machine.$inferSelect;
 
@@ -77,46 +60,6 @@ export function workerIneligibility(
   return ineligible;
 }
 
-export function chiefIneligibility(
-  db: Pick<Db, 'select' | 'update'>,
-  machineRow: MachineRow,
-  agentRow: Pick<RouteProfile, 'requiredCapabilities'>,
-  provider: string | null | undefined,
-  now: number,
-): MachineIneligibility | null {
-  const runtime = stepRuntimeFor(provider);
-  if (
-    runnerOutOfWindow(machineRow.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL) ||
-    runnerCannotConnect(
-      machineRow.capabilities,
-      runtime,
-      runtime === 'antigravity' && antigravityUsesHostLogin(db, machineRow.teamId),
-    )
-  ) {
-    return { kind: 'runner-outdated' };
-  }
-  if (!machineRuntimeClaimable(machineRow, runtime)) return { kind: 'runtime' };
-  if (runtime === 'claude-code' && claudeRateBlock(machineRow.claudeRateLimits ?? [], now) !== null)
-    return { kind: 'claude-blocked' };
-  if (runtime === 'claude-code' && !hasActiveClaudeSubscription({ db }, machineRow.teamId))
-    return { kind: 'claude-login' };
-  if (runtime === 'devin' && !hasActiveDevinSubscription({ db }, machineRow.teamId))
-    return { kind: 'devin-subscription' };
-  if (
-    runtime === 'antigravity' &&
-    !antigravitySubscriptionAllowsRunner(
-      db,
-      machineRow.teamId,
-      machineRow.id,
-      machineRow.capabilities,
-    )
-  )
-    return { kind: 'antigravity-subscription' };
-  const missing = missingCapabilities(machineRow, agentRow);
-  if (missing.length > 0) return { kind: 'capability', missing };
-  return null;
-}
-
 export function targetUnavailable(
   db: Db,
   target: MachineRow | undefined,
@@ -133,51 +76,7 @@ export function targetUnavailable(
   );
 }
 
-export function priorSessionOf(
-  db: Pick<Db, 'select'>,
-  stepRow: Pick<StepRow, 'buildId' | 'kind' | 'freshSession' | 'byPerson'> &
-    Pick<StepQuota, 'fallback'>,
-  buildRow: Pick<typeof build.$inferSelect, 'prevPhase' | 'withPlan' | 'planDocId'>,
-  enabledSubscriptionIds: {
-    claude: string | null;
-    devin: string | null;
-    antigravity?: string | null;
-  },
-  intentProvider: string | null = null,
-): {
-  priorSessionId: string | null;
-  priorMachineId: string | null;
-  priorMachineLiveId: string | null;
-  priorSubscriptionId: string | null;
-  priorStepAt: number | null;
-  freshSession: boolean;
-} {
-  // Legacy routing state is retired, so there is no prior session, machine or
-  // subscription to resume from.
-  void db;
-  void enabledSubscriptionIds;
-  void intentProvider;
-  const planHandoffMissing =
-    stepRow.kind === 'build' && buildRow.withPlan && buildRow.planDocId === null;
-  return {
-    priorSessionId: null,
-    priorMachineId: null,
-    priorMachineLiveId: null,
-    priorSubscriptionId: null,
-    priorStepAt: null,
-    freshSession:
-      planHandoffMissing ||
-      stepRow.kind === 'review' ||
-      stepRow.kind === 'verify' ||
-      stepRow.freshSession,
-  };
-}
-
-export interface RouteTarget {
-  machineId: string;
-}
-
-export function soleOnlineMachineId(onlineIds: readonly string[]): string | null {
+function soleOnlineMachineId(onlineIds: readonly string[]): string | null {
   return onlineIds.length === 1 ? (onlineIds[0] ?? null) : null;
 }
 
@@ -185,19 +84,6 @@ export function teamDefaultMachineId(db: Pick<Db, 'select'>, teamId: string): st
   return (
     db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, teamId)).get()?.id ?? null
   );
-}
-
-export function machineCanReturn(db: Pick<Db, 'select'>, machineId: string): boolean {
-  const row = db
-    .select({ id: machine.id, retiredAt: machine.retiredAt })
-    .from(machine)
-    .where(eq(machine.id, machineId))
-    .get();
-  return row !== undefined && row.retiredAt === null;
-}
-
-export function liveMachineId(db: Pick<Db, 'select'>, machineId: string | null): string | null {
-  return machineId !== null && machineCanReturn(db, machineId) ? machineId : null;
 }
 
 export function fallbackMachineId(
@@ -213,293 +99,4 @@ export function fallbackMachineId(
   const online = soleOnlineMachineId(machines.filter((row) => row.online).map((row) => row.id));
   if (online !== null) return online;
   return machines.length === 1 ? (machines[0]?.id ?? null) : null;
-}
-
-export function platformFallbackMachineId(
-  db: Db,
-  machines: readonly (Pick<
-    MachineRow,
-    'id' | 'online' | 'kind' | 'lastSeenAt' | 'tokenHash' | 'capabilities'
-  > & { retiredAt?: number | null | undefined })[],
-  defaultMachineId: string | null,
-  os: RunnerOs | undefined,
-): string | null {
-  if (os === undefined) return fallbackMachineId(machines, defaultMachineId);
-  const matching = machines.filter(
-    (row) => row.retiredAt == null && row.tokenHash !== null && runnerOsOf(row.capabilities) === os,
-  );
-  if (matching.some((row) => row.id === defaultMachineId)) return defaultMachineId;
-  const online = matching
-    .filter((row) => row.online)
-    .map((row) => ({
-      id: row.id,
-      running: machineRunningCount(db, row.id),
-      load: loadOf(row),
-    }))
-    .sort(byLoadThenRunning);
-  return online[0]?.id ?? matching[0]?.id ?? null;
-}
-
-export function lastChiefMachine(
-  db: Pick<Db, 'select'>,
-  threadId: string,
-): { machineId: string; at: number } | null {
-  // The legacy `step` table is retired; there is no recorded last chief machine.
-  void db;
-  void threadId;
-  return null;
-}
-
-export type RouteLockReason =
-  | 'active-session'
-  | 'local-project'
-  | 'explicit-pin'
-  | 'host-subscription';
-
-export interface CandidateResolution {
-  claimableIds: string[];
-  waitingForId: string | null;
-  failover?: { fromMachineId: string; reason: 'offline' | 'busy' };
-  lockReason?: RouteLockReason;
-}
-
-function underLoad(row: Pick<MachineRow, 'capabilities'>): boolean {
-  return machineStrain(row.capabilities?.hardware).length > 0;
-}
-
-interface RunnerLoad {
-  calm: boolean;
-  cpu: number;
-  memory: number;
-}
-
-function loadOf(row: Pick<MachineRow, 'capabilities'>): RunnerLoad {
-  const hardware = row.capabilities?.hardware;
-  return {
-    calm: !underLoad(row),
-    cpu: hardware?.cpuUtilization ?? 0,
-    memory: hardware?.memoryPressure ?? 0,
-  };
-}
-
-function byLoadThenRunning(
-  a: { load: RunnerLoad; running: number; id: string },
-  b: { load: RunnerLoad; running: number; id: string },
-): number {
-  return (
-    Number(b.load.calm) - Number(a.load.calm) ||
-    a.load.cpu - b.load.cpu ||
-    a.load.memory - b.load.memory ||
-    a.running - b.running ||
-    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-  );
-}
-
-function pinnedTo(
-  pinnedId: string | null,
-  eligibleOnline: readonly MachineRow[],
-  lockReason: RouteLockReason,
-): CandidateResolution {
-  const claimable = pinnedId !== null && eligibleOnline.some((m) => m.id === pinnedId);
-  return {
-    claimableIds: claimable ? [pinnedId] : [],
-    waitingForId: claimable ? null : pinnedId,
-    lockReason,
-  };
-}
-
-function poolResolution(input: {
-  db: Db;
-  preferredId: string | null;
-  defaultMachineId?: string | null;
-  eligibleOnline: readonly MachineRow[];
-  holdPreferred?: boolean;
-}): CandidateResolution {
-  const { db, preferredId, defaultMachineId = null, eligibleOnline } = input;
-  if (preferredId === null) {
-    const ranked = eligibleOnline
-      .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
-      .sort(byLoadThenRunning);
-    return {
-      claimableIds: ranked.map((m) => m.id),
-      waitingForId: null,
-    };
-  }
-  const preferred = eligibleOnline.find((m) => m.id === preferredId);
-  if (input.holdPreferred === true) {
-    return {
-      claimableIds: preferred !== undefined ? [preferred.id] : [],
-      waitingForId: preferred !== undefined ? null : preferredId,
-    };
-  }
-  const backups = eligibleOnline
-    .filter((m) => m.id !== preferredId)
-    .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
-    .sort(byLoadThenRunning);
-  const calmBackups = backups.filter((b) => b.load.calm);
-  const defaultBackup =
-    defaultMachineId !== null && defaultMachineId !== preferredId
-      ? backups.find((b) => b.id === defaultMachineId)
-      : undefined;
-  const calmTargets = defaultBackup?.load.calm ? [defaultBackup.id] : calmBackups.map((b) => b.id);
-
-  if (preferred !== undefined) {
-    if (underLoad(preferred) && calmBackups.length > 0) {
-      return {
-        claimableIds: calmTargets,
-        waitingForId: null,
-        failover: { fromMachineId: preferred.id, reason: 'busy' },
-      };
-    }
-    return {
-      claimableIds: [preferred.id],
-      waitingForId: null,
-    };
-  }
-
-  if (backups.length === 0) {
-    return {
-      claimableIds: [],
-      waitingForId: preferredId,
-    };
-  }
-
-  const offlineClaimable =
-    defaultBackup !== undefined && (defaultBackup.load.calm || calmBackups.length === 0)
-      ? [defaultBackup.id]
-      : calmBackups.length > 0
-        ? calmBackups.map((b) => b.id)
-        : backups.map((b) => b.id);
-
-  return {
-    claimableIds: offlineClaimable,
-    waitingForId: null,
-    failover: { fromMachineId: preferredId, reason: 'offline' },
-  };
-}
-
-export function resolveChiefCandidates(input: {
-  db: Db;
-  teamId: string;
-  teamMachines: readonly MachineRow[];
-  pinnedMachineId: string | null;
-  pinnedUpdatedAt?: number | null;
-  lastMachine?: { machineId: string; at: number } | null;
-  targetMachineId: string | null;
-  agentRow: Pick<RouteProfile, 'requiredCapabilities'>;
-  provider: string | null | undefined;
-  stepCreatedAt: number;
-  now: number;
-  claimingMachineId?: string;
-}): CandidateResolution {
-  const { db, teamId, teamMachines, agentRow, provider, now } = input;
-  const isOnline = (m: MachineRow) => m.online || m.id === input.claimingMachineId;
-  const activeMachines = teamMachines.filter((m) => m.retiredAt === null && isRegisteredMachine(m));
-  const eligibleOnline = activeMachines.filter(
-    (m) => isOnline(m) && chiefIneligibility(db, m, agentRow, provider, now) === null,
-  );
-
-  if (input.targetMachineId !== null && machineCanReturn(db, input.targetMachineId)) {
-    return pinnedTo(input.targetMachineId, eligibleOnline, 'explicit-pin');
-  }
-
-  if (stepRuntimeFor(provider) === 'antigravity') {
-    const source = activeAntigravitySource(db, teamId);
-    if (source.kind === 'host' && eligibleOnline.length === 0) {
-      const hostId = source.login.runnerId;
-      return pinnedTo(hostId, eligibleOnline, 'host-subscription');
-    }
-  }
-
-  const stickyId = liveMachineId(db, input.lastMachine?.machineId ?? null);
-  const ruleId = liveMachineId(db, input.pinnedMachineId);
-  const ruleNewer =
-    ruleId !== null &&
-    (stickyId === null || (input.pinnedUpdatedAt ?? -1) > (input.lastMachine?.at ?? -1));
-
-  const defaultFallback = fallbackMachineId(activeMachines, teamDefaultMachineId(db, teamId));
-
-  return poolResolution({
-    db,
-    preferredId: ruleNewer ? ruleId : (stickyId ?? ruleId ?? defaultFallback),
-    defaultMachineId: defaultFallback,
-    eligibleOnline,
-  });
-}
-
-export function resolveWorkerCandidates(input: {
-  db: Db;
-  teamId: string;
-  teamMachines: readonly MachineRow[];
-  facts: WorkerStepFacts;
-  catalog: ReadonlyArray<{ id: string; liveness?: 'alive' | 'dead' | 'unknown' }>;
-  sessionMachineId: string | null;
-  explicitOverrideMachineId: string | null;
-  ruleMachineId: string | null;
-  defaultMachineId: string | null;
-  stepCreatedAt: number;
-  now: number;
-  claimingMachineId?: string;
-}): CandidateResolution {
-  const { db, teamId, teamMachines, facts, catalog, now } = input;
-  const isOnline = (m: MachineRow) => m.online || m.id === input.claimingMachineId;
-  const activeMachines = teamMachines.filter((m) => m.retiredAt === null && isRegisteredMachine(m));
-  const eligibleOnline = activeMachines.filter(
-    (m) => isOnline(m) && workerIneligibility(db, m, facts, catalog, now) === null,
-  );
-
-  if (facts.localProject || facts.localMerge) {
-    const pinnedId =
-      input.sessionMachineId ??
-      input.explicitOverrideMachineId ??
-      input.ruleMachineId ??
-      input.defaultMachineId;
-    return pinnedTo(pinnedId, eligibleOnline, 'local-project');
-  }
-
-  if (input.explicitOverrideMachineId !== null) {
-    return pinnedTo(input.explicitOverrideMachineId, eligibleOnline, 'explicit-pin');
-  }
-
-  if (stepRuntimeFor(facts.model.provider) === 'antigravity') {
-    const source = activeAntigravitySource(db, teamId);
-    if (source.kind === 'host' && eligibleOnline.length === 0) {
-      const hostId = source.login.runnerId;
-      return pinnedTo(hostId, eligibleOnline, 'host-subscription');
-    }
-  }
-
-  const fallbackDefault = platformFallbackMachineId(
-    db,
-    activeMachines,
-    input.defaultMachineId,
-    facts.agentRow.requiredCapabilities?.os,
-  );
-
-  const preferredId = liveMachineId(db, input.sessionMachineId) ?? fallbackDefault;
-  const preferredOnlineButUnfit =
-    preferredId !== null &&
-    activeMachines.some((m) => m.id === preferredId && isOnline(m)) &&
-    !eligibleOnline.some((m) => m.id === preferredId);
-
-  return poolResolution({
-    db,
-    preferredId,
-    defaultMachineId: fallbackDefault,
-    eligibleOnline,
-    holdPreferred: !preferredOnlineButUnfit,
-  });
-}
-
-export type RouteVerdict = { claim: true } | { claim: false; waitingFor: string | null };
-
-export function routeVerdict(input: {
-  machineId: string | null;
-  targets: readonly RouteTarget[];
-}): RouteVerdict {
-  if (input.targets.length === 0) return { claim: false, waitingFor: null };
-  if (input.machineId !== null && input.targets.some((t) => t.machineId === input.machineId)) {
-    return { claim: true };
-  }
-  return { claim: false, waitingFor: input.targets[0]?.machineId ?? null };
 }

@@ -213,7 +213,7 @@ export class McpResultGate {
     const shape = summarizeResultShape(text, parsedJson, format);
     const sample = utf8SliceByBytes(text, this.maxSampleBytes);
 
-    this.store({
+    const stored = this.store({
       resultId,
       toolName,
       text,
@@ -222,6 +222,21 @@ export class McpResultGate {
       bytes: totalBytes,
       createdAt: Date.now(),
     });
+
+    if (!stored) {
+      const envelope = {
+        truncated: true,
+        totalBytes,
+        format,
+        shape,
+        sample,
+        hint: `Result exceeded ${this.maxResultBytes} bytes (${totalBytes} bytes) and exceeded cache capacity (${this.maxCacheBytes} bytes maxCacheBytes), so it was truncated inline without a stored resultId.`,
+      };
+      return {
+        gated: true,
+        text: JSON.stringify(envelope),
+      };
+    }
 
     const envelope = {
       truncated: true,
@@ -286,9 +301,9 @@ export class McpResultGate {
     return capQueryOutput(resultId, lines.join('\n'), this.maxResultBytes);
   }
 
-  private store(entry: StoredMcpResult): void {
+  private store(entry: StoredMcpResult): boolean {
     if (entry.bytes > this.maxCacheBytes) {
-      return;
+      return false;
     }
     const existing = this.entries.get(entry.resultId);
     if (existing !== undefined) {
@@ -306,6 +321,7 @@ export class McpResultGate {
     }
     this.entries.set(entry.resultId, entry);
     this.currentCacheBytes += entry.bytes;
+    return true;
   }
 }
 

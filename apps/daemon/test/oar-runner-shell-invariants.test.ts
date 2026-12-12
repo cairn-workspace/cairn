@@ -19,7 +19,6 @@ const STEP_MODULE_FILE = /(?:^|\/)step-[^/]+\.(?:[cm]?[jt]s)$/;
 const RETIRED_ENDPOINTS = [
   '/api/machine/tasks/claim',
   '/api/machine/done/',
-  '/api/machine/tool/',
   '/api/machine/upload-urls',
   '/api/machine/steer',
   '/api/machine/stop',
@@ -74,11 +73,6 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     rel: 'git.ts',
     load: () => import('../src/git.js'),
     symbols: ['runGit', 'runGitOk', 'landGitSquash'],
-  },
-  {
-    rel: 'local-merge.ts',
-    load: () => import('../src/local-merge.js'),
-    symbols: ['landLocalMerge'],
   },
   {
     rel: 'machine-oar-runner.ts',
@@ -200,5 +194,32 @@ describe('OAR runner shell invariants', () => {
       }
     }
     expect(failures).toEqual([]);
+  });
+
+  test('process-tree and task-sleep-prevention are reachable from cli.ts', () => {
+    const seen = new Set<string>();
+    const queue = [join(SRC_ROOT, 'cli.ts')];
+    while (queue.length > 0) {
+      const file = queue.pop();
+      if (file === undefined || seen.has(file) || !isFile(file)) continue;
+      seen.add(file);
+      const source = readFileSync(file, 'utf8');
+      for (const spec of importedSpecifiers(source)) {
+        if (!spec.startsWith('.')) continue;
+        const base = join(file, '..', spec);
+        const candidates = [
+          base,
+          base.replace(/\.js$/, '.ts'),
+          base.replace(/\.js$/, '.tsx'),
+          base.replace(/\.mjs$/, '.mts'),
+          `${base}.ts`,
+          join(base, 'index.ts'),
+        ];
+        for (const c of candidates) if (isFile(c)) queue.push(c);
+      }
+    }
+    const rels = [...seen].map((f) => relative(SRC_ROOT, f));
+    expect(rels).toContain('process-tree.ts');
+    expect(rels).toContain('task-sleep-prevention.ts');
   });
 });

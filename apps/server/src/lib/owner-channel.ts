@@ -55,9 +55,9 @@ export function ownerChannelAdmits(
   accessExchange: boolean,
 ): Response | null {
   if (channel === undefined) return null;
-  if (c.get('ownerIdentity')?.via === 'device') return null;
-  if (accessExchange && c.get('ownerIdentity')?.via === 'access') return null;
-  if (c.get('ownerIdentity')?.via === 'tailnet') return null;
+  if (c.get('callerAuth')?.via === 'device') return null;
+  if (accessExchange && c.get('callerAuth')?.via === 'access') return null;
+  if (c.get('callerAuth')?.via === 'tailnet') return null;
   if (channel.key === null) return c.json({ error: 'owner channel is not established' }, 503);
   const provided = c.req.header(OWNER_CHANNEL_HEADER);
   if (provided !== undefined && matchesChannelKey(channel.key, provided)) return null;

@@ -251,7 +251,7 @@ describe('stdio mcp-bridge sanitization', () => {
 
       peer.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
       expect((await peer.response(2)).result).toMatchObject({
-        tools: [{ name: 'probe_echo' }],
+        tools: [{ name: 'probe_echo' }, { name: 'query_result' }],
       });
 
       peer.send({
@@ -339,7 +339,7 @@ describe('stdio mcp-bridge Unix-socket round trip', () => {
       const toolNames = (listed.result as { tools: Array<{ name: string }> }).tools.map(
         (tool) => tool.name,
       );
-      expect(toolNames).toEqual(['probe_echo', 'ask_user']);
+      expect(toolNames).toEqual(['probe_echo', 'ask_user', 'query_result']);
 
       peer.send({
         jsonrpc: '2.0',
@@ -418,12 +418,127 @@ describe('stdio mcp-bridge Unix-socket round trip', () => {
       const listed = await peer.response('list');
       expect(
         (listed.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name),
-      ).toEqual(['probe_echo']);
+      ).toEqual(['probe_echo', 'query_result']);
     } finally {
       peer.end();
       await running;
       await bridge.close();
       releaseTestTempDir(root);
+    }
+  });
+});
+
+describe('worker connector host tools', () => {
+  test('lists connector tools from provided descriptors and invokes via machine-authenticated gateway route', async () => {
+    const { createServer } = await import('node:http');
+    const { createOarHostTools } = await import('../src/cli.js');
+    const { saveMachineJson, statePaths } = await import('../src/state.js');
+
+    const home = makeTestTempDir('oar-connector-home-');
+    const paths = statePaths(home);
+    saveMachineJson(paths, {
+      machineId: 'machine-1',
+      token: 'a'.repeat(64),
+      teamId: 'team-1',
+      serverUrl: 'http://127.0.0.1:9',
+    });
+
+    const requests: Array<{
+      method: string;
+      url: string;
+      auth: string | undefined;
+      body: unknown;
+    }> = [];
+    const server = createServer((req, res) => {
+      let raw = '';
+      req.setEncoding('utf8');
+      req.on('data', (chunk) => {
+        raw += chunk;
+      });
+      req.on('end', () => {
+        requests.push({
+          method: req.method ?? '',
+          url: req.url ?? '',
+          auth: req.headers.authorization,
+          body: raw ? JSON.parse(raw) : null,
+        });
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ output: 'connector-ok' }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no address');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    try {
+      const tools = createOarHostTools(
+        {
+          serverUrl: baseUrl,
+          foreground: true,
+          teamId: 'team-1',
+          name: 'runner',
+          workspacesDir: join(home, 'workspaces'),
+        } as never,
+        paths,
+        {
+          cwd: home,
+          sessionId: 'sess-1',
+          runEpoch: () => 7,
+          isClosed: () => false,
+          onSessionClosed: () => {},
+        },
+        undefined,
+        {
+          connectorTools: [
+            {
+              name: 'connector_gmail__GMAIL_FETCH',
+              description: 'Read mail',
+              inputSchema: {
+                type: 'object',
+                properties: { max: { type: 'integer' } },
+                required: ['max'],
+              },
+              annotations: { readOnlyHint: true },
+            },
+          ],
+        },
+      );
+
+      const connector = tools.find((tool) => tool.name === 'connector_gmail__GMAIL_FETCH');
+      expect(connector).toBeDefined();
+      expect(connector?.inputSchema).toMatchObject({
+        type: 'object',
+        properties: { max: { type: 'integer' } },
+      });
+      expect(connector?.annotations).toMatchObject({ readOnlyHint: true });
+
+      const serialized = JSON.stringify(tools);
+      expect(serialized).not.toContain('a'.repeat(64));
+      expect(serialized).not.toMatch(/Bearer\s/i);
+      expect(serialized).not.toMatch(/mcp-secret-token/i);
+      expect(serialized).not.toMatch(/api[_-]?key/i);
+
+      const result = await connector?.invoke({ max: 5 });
+      expect(result).toBe('connector-ok');
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
+        method: 'POST',
+        url: '/api/machine/oar/connectors/call',
+        auth: `Bearer ${'a'.repeat(64)}`,
+      });
+      expect(requests[0]?.body).toMatchObject({
+        sessionId: 'sess-1',
+        runEpoch: 7,
+        toolName: 'connector_gmail__GMAIL_FETCH',
+        arguments: { max: 5 },
+      });
+      const body = requests[0]?.body as { requestId?: unknown };
+      expect(typeof body.requestId).toBe('string');
+      expect((body.requestId as string).length).toBeGreaterThan(0);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      releaseTestTempDir(home);
     }
   });
 });

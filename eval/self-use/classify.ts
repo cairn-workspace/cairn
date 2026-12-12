@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
 
 export const ASSIGNED_MODELS = {
@@ -6,6 +7,9 @@ export const ASSIGNED_MODELS = {
 } as const;
 
 export const COORDINATOR_MODEL_ENV = 'SELF_USE_COORDINATOR_MODEL';
+export const OPENCODE_GO_MODEL = 'iceman-contributor-free';
+
+const MODEL_OVERRIDE_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
 /** The two assigned models; the Coordinator's can be overridden for one run, the default is the owner's choice. */
 export function assignedModels(env: NodeJS.ProcessEnv = process.env): {
@@ -13,12 +17,18 @@ export function assignedModels(env: NodeJS.ProcessEnv = process.env): {
   task: string;
 } {
   const override = env[COORDINATOR_MODEL_ENV]?.trim();
-  if (override !== undefined && override !== '' && !/^claude-[a-z0-9.-]+$/.test(override))
-    throw new Error(`${COORDINATOR_MODEL_ENV} must be a claude-* model id, got ${override}`);
-  return {
-    coordinator: override === undefined || override === '' ? ASSIGNED_MODELS.coordinator : override,
-    task: ASSIGNED_MODELS.task,
-  };
+  if (override !== undefined && override !== '' && !MODEL_OVERRIDE_RE.test(override))
+    throw new Error(`${COORDINATOR_MODEL_ENV} must be a model id, got ${override}`);
+  const bare =
+    override === undefined || override === ''
+      ? undefined
+      : override.includes('/')
+        ? override.slice(override.indexOf('/') + 1)
+        : override;
+  const coordinator = bare ?? ASSIGNED_MODELS.coordinator;
+  // A non-Anthropic coordinator (e.g. the OpenCode Go / Zen free models) runs the whole eval on that provider.
+  const task = /^claude-/.test(coordinator) ? ASSIGNED_MODELS.task : coordinator;
+  return { coordinator, task };
 }
 
 export const MAX_RERUNS = 2;
@@ -133,13 +143,21 @@ export const scenarioVerdictSchema = z.enum([
 ]);
 export type ScenarioVerdict = z.infer<typeof scenarioVerdictSchema>;
 
+/** What the trial in progress has spent so far: each provider tap it opens adds a reader. */
+const trialSpend = new AsyncLocalStorage<(() => Promise<number>)[]>();
+
+/** Counts a provider tap's spend toward the trial running now, so a trial that throws still reports it. */
+export function meterTrialSpend(read: () => Promise<number>): void {
+  trialSpend.getStore()?.push(read);
+}
+
 /**
  * What a trial that threw says about the trial. Never `product`: an exception is the
- * harness or its world failing, not evidence about Cairn. A harness refusal is a
- * configuration error that must stop the run, so it propagates.
+ * harness or its world failing, not evidence about Cairn. The trial's real spend is kept.
+ * A harness refusal is a configuration error that must stop the run, so it propagates.
  */
-export function outcomeOfThrow(error: unknown): TrialOutcome {
-  const base = { failedChecks: [], models: [], costUsd: 0 };
+export function outcomeOfThrow(error: unknown, costUsd: number): TrialOutcome {
+  const base = { failedChecks: [], models: [], costUsd };
   const name = error instanceof Error ? error.name : '';
   const message = error instanceof Error ? error.message : String(error);
   if (name === 'HarnessRefusal') throw error;
@@ -181,7 +199,16 @@ export async function runScenarioTrials(
     const attempts: TrialOutcome[] = [];
     for (let rerun = 0; rerun <= maxReruns; rerun += 1) {
       attempt += 1;
-      const outcome = await runTrial(attempt).catch(outcomeOfThrow);
+      const spend: (() => Promise<number>)[] = [];
+      const outcome = await trialSpend
+        .run(spend, async () => runTrial(attempt))
+        .catch(async (error: unknown) => {
+          const costs = await Promise.all(spend.map((read) => read()));
+          return outcomeOfThrow(
+            error,
+            costs.reduce((sum, usd) => sum + usd, 0),
+          );
+        });
       attempts.push(outcome);
       if (outcome.class === 'infra:credentials') {
         done.push({ attempts, final: 'infra:credentials' });

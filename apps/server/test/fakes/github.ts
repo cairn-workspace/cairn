@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import type { FetchLike } from '../../src/lib/github.js';
-import type { GateGithubPort, GateRaw } from '../../src/services/merge-gate/github-port.js';
 
 export interface RawLabel {
   name: string;
@@ -36,22 +35,11 @@ export interface RawEvent {
   performed_via_github_app: unknown;
 }
 
-export interface GateAnswers {
-  branch: (name: string, o: { etag: string | null }) => GateRaw;
-  rules: (name: string, o: { page: number; perPage: number; etag: string | null }) => GateRaw;
-  checkRuns: (sha: string, o: { page: number; perPage: number; etag: string | null }) => GateRaw;
-  combinedStatus: (
-    sha: string,
-    o: { page: number; perPage: number; etag: string | null },
-  ) => GateRaw;
-}
-
 interface GithubFakeOptions {
   repositoryId?: number;
   issues?: RawIssue[];
   events?: RawEvent[];
   permissions?: Array<[string, GhResponse]>;
-  gate?: GateAnswers;
   handle?: (url: URL, init: Parameters<FetchLike>[1]) => GhResponse | Promise<GhResponse>;
 }
 
@@ -110,11 +98,6 @@ export interface ClosingPullNode {
   merged: boolean;
   repository: { nameWithOwner: string };
 }
-
-const MISSING_GATE_ANSWER: GateRaw = {
-  kind: 'failed',
-  failure: { kind: 'status', status: 404, message: 'No fake answer' },
-};
 
 export function githubFake(repo: string, options: GithubFakeOptions = {}) {
   const state = {
@@ -347,39 +330,7 @@ export function githubFake(repo: string, options: GithubFakeOptions = {}) {
     };
   };
 
-  const log: Array<[string, ...unknown[]]> = [];
-  let inFlight = 0;
-  let maxInFlight = 0;
-  const call = async (name: string, args: unknown[], answer: () => GateRaw): Promise<GateRaw> => {
-    log.push([name, ...args]);
-    inFlight += 1;
-    maxInFlight = Math.max(maxInFlight, inFlight);
-    try {
-      await new Promise((r) => setTimeout(r, 0));
-      return answer();
-    } finally {
-      inFlight -= 1;
-    }
-  };
-  const port: GateGithubPort = {
-    branch: (name, o) =>
-      call('branch', [name, o], () => options.gate?.branch(name, o) ?? MISSING_GATE_ANSWER),
-    branchRules: (name, o) =>
-      call('rules', [name, o], () => options.gate?.rules(name, o) ?? MISSING_GATE_ANSWER),
-    checkRuns: (sha, o) =>
-      call('checkRuns', [sha, o], () => options.gate?.checkRuns(sha, o) ?? MISSING_GATE_ANSWER),
-    combinedStatus: (sha, o) =>
-      call(
-        'combinedStatus',
-        [sha, o],
-        () => options.gate?.combinedStatus(sha, o) ?? MISSING_GATE_ANSWER,
-      ),
-  };
-
   return {
-    port,
-    log,
-    maxInFlight: () => maxInFlight,
     impl,
     state,
     overrides,

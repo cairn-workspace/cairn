@@ -1,5 +1,4 @@
 import { rm } from 'node:fs/promises';
-import { CHIEF_REMOTE_TOOLS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -14,8 +13,7 @@ import {
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { composeChiefSystemPrompt, rewatchCreatingThread } from '../src/services/chief.js';
-import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
+import { rewatchCreatingThread } from '../src/services/chief.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { createTodo, getTodo } from '../src/services/todos.js';
 import {
@@ -26,7 +24,6 @@ import {
   seedRoute,
   type TestServer,
 } from './helpers.js';
-import { ownerTodoParams } from './owner-message.js';
 
 const AGENT_ID = 'agent-orch-1';
 const REPO = 'octo/alpha';
@@ -85,22 +82,6 @@ function seedChiefThread(): void {
       toolResultHashes: {},
     })
     .run();
-}
-
-function ctx(over: Partial<ChiefToolCtx> = {}): ChiefToolCtx {
-  return {
-    teamId,
-    userId,
-    chiefId,
-    threadId,
-    chiefAgentId: AGENT_ID,
-    conversationId: threadId,
-    ...over,
-  };
-}
-
-function ownerTodo(words: string, target: string = projectId) {
-  return ownerTodoParams(s.db, threadId, target, words);
 }
 
 interface TodoWire {
@@ -188,43 +169,6 @@ describe('A storage surface: create_todo orchestration source (#640 / r14 §5.3)
     expect(watches?.map((w) => [w.todoId, w.threadId])).toEqual([[created.id, threadId]]);
   });
 
-  test('A2b a mail turn on a GitHub-connected project creates no GitHub issue', async () => {
-    upsertGithubConnection(
-      { db: s.db, box: s.secretBox },
-      { teamId, login: 'octo', accessToken: 'ghp_orch_token', scope: 'repo' },
-    );
-    const res = await req(s.app, 'POST', '/api/projects', {
-      name: 'gh-mail',
-      kind: 'github',
-      githubRepo: REPO,
-    });
-    const ghProject = ((await res.json()) as { id: string }).id;
-    const posts: string[] = [];
-    const watching: FetchLike = async (input, init) => {
-      if ((init?.method ?? 'GET') === 'POST') posts.push(String(input));
-      return ghFetch(input, init);
-    };
-    const text = await executeChiefTool(
-      {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-        githubFetch: watching,
-      },
-      { ...ctx(), turnPrompt: '[wake:wake] provenance=mail:evt-1\nreply to the sender' },
-      'create_todo',
-      ownerTodo('写贡献指南', ghProject),
-    );
-    const created = JSON.parse(text) as TodoWire;
-    expect(created.sourceKind).toBe('orchestration');
-    expect(posts).toEqual([]);
-  });
-
   test('A4 user REST POST todos -> no orchestration source stored', async () => {
     const res = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
       title: '人手建卡',
@@ -298,19 +242,5 @@ describe('D entry surface: POST /todos/:id/orchestrate is the single start-task 
     s.db.delete(routingRule).where(eq(routingRule.id, AGENT_ID)).run();
     const res = await req(s.app, 'POST', `/api/todos/${todoId}/orchestrate`);
     expect(res.status).toBe(409);
-  });
-});
-
-describe('B prompt surface: orchestration round splitting discipline (the r14 §5.2 guardrails in the system prompt)', () => {
-  test('B1 create_todo carries the splitting discipline: one todo per accepted outcome, exact owner quotes, order through dependsOn', () => {
-    const createTodo = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'create_todo')!;
-    expect(createTodo.description).toContain('once per independently accepted outcome');
-    expect(createTodo.description).toContain("the owner's exact sentences that todo covers");
-    expect(createTodo.description).toContain('dependsOn');
-    const prompt = composeChiefSystemPrompt(
-      { db: s.db, hub: s.hub, machineHub: s.machineHub, user: s.user, skillsDir: s.skillsDir },
-      teamId,
-    );
-    expect(prompt).not.toContain('withPlan:false');
   });
 });

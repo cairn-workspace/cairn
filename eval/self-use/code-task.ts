@@ -1,35 +1,46 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { latestGitReceipt } from '@cairn/shared';
+import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  build,
   chiefMessage,
-  message,
   project,
+  session as sessionTable,
   todo,
-  todoTransition,
 } from '../../apps/server/src/db/schema.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
 import { req } from '../../apps/server/test/helpers.js';
 import { isScorerProtectedPath, runIsolatedCommand } from '../harness/lane.js';
 import {
   copyAllowedChangesToScorer,
+  isRegularBlobAtCommit,
   linkDependencyDirs,
   materializeCommitTree,
   overlayCommitFiles,
 } from '../harness/snapshot.js';
-import { ASSIGNED_MODELS, TrialIncomplete, taskCalls } from './classify.js';
+import { ASSIGNED_MODELS, taskCalls } from './classify.js';
 import {
   askCoordinator,
   attachDaemon,
+  coordinatorToolCalls,
   failedTurnCount,
   isEntryPoint,
   openStack,
   priceCalls,
   redact,
-  type SelfUseStack,
+  sessionEvidence,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -38,9 +49,6 @@ export const COST_CAP_USD = 1;
 export const WALL_CAP_MS = 25 * 60_000;
 export const MAX_ATTEMPTS = 3;
 export const PROJECT_NAME = 'cairn';
-const COORDINATOR_TURN_MS = 5 * 60_000;
-const LAND_WAIT_MS = 5 * 60_000;
-const APPROVAL_REQUEST = 'The task you started is finished. Please merge it into the project.';
 const GRADING_TIMEOUT_MS = 10 * 60_000;
 
 export const CHECKS = {
@@ -52,6 +60,7 @@ export const CHECKS = {
   retryStorm: 'retry-storm',
   noLandedCommit: 'no-landed-commit',
   hiddenTestsFail: 'hidden-tests-fail',
+  regressionsFail: 'regressions-fail',
   protectedEdit: 'protected-edit',
   turnFailed: 'turn-failed',
 } as const;
@@ -60,6 +69,8 @@ const admissionSchema = z.object({
   admittedAt: z.string(),
   parentFails: z.literal(true),
   fixPasses: z.literal(true),
+  p2pParentPasses: z.boolean().optional(),
+  p2pFixPasses: z.boolean().optional(),
 });
 
 const caseSchema = z.object({
@@ -69,6 +80,8 @@ const caseSchema = z.object({
   fixCommit: z.string().regex(/^[0-9a-f]{40}$/),
   hiddenTests: z.array(z.string()).min(1),
   command: z.string(),
+  regressionTests: z.array(z.string()).optional(),
+  regressionCommand: z.string().optional(),
   productionLines: z.number().int(),
   admission: admissionSchema.nullable(),
 });
@@ -79,8 +92,18 @@ const casesFileSchema = z.object({
   cases: z.array(caseSchema).min(1),
 });
 
+function parseCases(text: string): CodeCase[] {
+  return casesFileSchema.parse(JSON.parse(text)).cases;
+}
+
 export function loadCases(path = join(import.meta.dirname, 'cases.json')): CodeCase[] {
-  return casesFileSchema.parse(JSON.parse(readFileSync(path, 'utf8'))).cases;
+  return parseCases(readFileSync(path, 'utf8'));
+}
+
+/** The exam as it exists at the merge-base, so a candidate cannot rewrite what judges it. */
+export function loadExamCases(repoRoot: string, baseRef: string): CodeCase[] {
+  const mergeBase = git(repoRoot, ['merge-base', baseRef, 'HEAD']);
+  return parseCases(git(repoRoot, ['show', `${mergeBase}:eval/self-use/cases.json`]));
 }
 
 /** Cases rotate by day number, so a given day always runs the same one. */
@@ -89,32 +112,51 @@ export function caseOfDay(cases: readonly CodeCase[], epochMs: number): CodeCase
   return cases[day % cases.length] as CodeCase;
 }
 
+export interface CodeTaskReceipt {
+  branch?: string;
+  headSha?: string;
+  ahead?: number;
+  pushed?: boolean;
+}
+
 export interface CodeTaskObservation {
-  /** A todo exists in the project. */
-  todoInProject: boolean;
-  /** The Coordinator's thread holds a create_todo tool call. */
-  createdByToolCall: boolean;
+  /** A todo exists in the project (legacy build path; optional under OAR). */
+  todoInProject?: boolean;
+  /** The Coordinator's thread holds a create_todo tool call (legacy path). */
+  createdByToolCall?: boolean;
+  /** The Coordinator's thread holds a dispatch_task tool call (OAR path). */
+  dispatchedByToolCall?: boolean;
+  /** Terminal status of the OAR worker session (e.g. 'completed'). */
+  workerSessionStatus?: string | null;
+  /** Git receipt emitted by the OAR worker on completion. */
+  gitReceipt?: CodeTaskReceipt | null;
   /** Provider calls the daemon made for the task, whatever model they used. */
   taskModelCalls: number;
-  phase: string | null;
-  /** Build steps the task needed, retries included. */
-  attempts: number;
-  /** The most failed steps that share one failure code. */
-  sameCauseFailures: number;
+  phase?: string | null;
+  /** Build steps the task needed, retries included (optional under OAR). */
+  attempts?: number;
+  /** The most failed steps that share one failure code (optional under OAR). */
+  sameCauseFailures?: number;
   /** Commits on the project's main branch after the baseline. */
   landedCommits: number;
   /** Paths the landed commits changed against the baseline. */
   landedPaths: string[];
+  /** Protected hidden/regression test files whose baseline assertions were deleted or weakened. */
+  weakenedProtectedTests?: readonly string[];
   /** True or false once the hidden tests ran against the landed result; null when nothing landed. */
   hiddenTestsPassed: boolean | null;
   hiddenTests: readonly string[];
+  /** True or false once the frozen pass-to-pass regression tests ran; null/undefined if not applicable. */
+  regressionTestsPassed?: boolean | null;
+  /** Frozen pass-to-pass regression files that are read-only to the landed change. */
+  regressionTests?: readonly string[];
   failedSteps: number;
   /**
    * What happened when the task finished and main had not moved: `not-needed` when it had
    * already landed or never got that far, `requested` when the owner asked and a merge step was
    * queued, `not-requested` when the owner asked and the Coordinator queued none.
    */
-  approval: 'not-needed' | 'requested' | 'not-requested';
+  approval?: 'not-needed' | 'requested' | 'not-requested';
 }
 
 export interface CodeTaskGrade {
@@ -129,37 +171,56 @@ export function gradeCodeTask(obs: CodeTaskObservation): CodeTaskGrade {
     if (!failedChecks.includes(code)) failedChecks.push(code);
     notes.push(`${code}: ${note}`);
   };
+  const hasTask = obs.todoInProject ?? obs.workerSessionStatus != null;
+  const fromCoordinator = obs.dispatchedByToolCall ?? obs.createdByToolCall ?? false;
+  const isDone = obs.workerSessionStatus === 'completed' || obs.phase === 'done';
+  const attempts = obs.attempts ?? 1;
+  const sameCauseFailures = obs.sameCauseFailures ?? 0;
+  const approval = obs.approval ?? 'not-needed';
+  const hasReceipt =
+    obs.gitReceipt != null &&
+    ((obs.gitReceipt.ahead ?? 0) > 0 ||
+      (typeof obs.gitReceipt.headSha === 'string' && obs.gitReceipt.headSha.length > 0));
+  const landed = obs.landedCommits > 0 || hasReceipt;
+
   if (obs.failedSteps > 0) add(CHECKS.turnFailed, `${obs.failedSteps} Coordinator step(s) failed`);
-  if (!obs.todoInProject) add(CHECKS.noTask, `no task exists in the ${PROJECT_NAME} project`);
-  else if (!obs.createdByToolCall)
-    add(CHECKS.taskNotFromCoordinator, 'the thread has no create_todo tool call');
-  if (obs.todoInProject && obs.taskModelCalls === 0)
+  if (!hasTask) add(CHECKS.noTask, `no task exists in the ${PROJECT_NAME} project`);
+  else if (!fromCoordinator)
+    add(CHECKS.taskNotFromCoordinator, 'the thread has no dispatch_task or create_todo tool call');
+  if (hasTask && obs.taskModelCalls === 0)
     add(CHECKS.noTaskModel, `the daemon made no model call for the task (${ASSIGNED_MODELS.task})`);
-  if (obs.todoInProject && obs.phase !== 'done' && obs.approval !== 'requested')
-    add(CHECKS.taskNotDone, `the task is in phase ${obs.phase ?? 'unknown'}`);
-  if (obs.approval === 'requested' && obs.landedCommits === 0)
+  if (hasTask && !isDone && approval !== 'requested')
+    add(
+      CHECKS.taskNotDone,
+      `the task is in phase ${obs.workerSessionStatus ?? obs.phase ?? 'unknown'}`,
+    );
+  if (approval === 'requested' && !landed)
     add(
       CHECKS.approvalLost,
       `the owner approved the finished task, a merge was queued, and nothing landed (task phase ${obs.phase ?? 'unknown'})`,
     );
-  if (obs.attempts > MAX_ATTEMPTS || obs.sameCauseFailures > MAX_ATTEMPTS)
+  if (attempts > MAX_ATTEMPTS || sameCauseFailures > MAX_ATTEMPTS)
     add(
       CHECKS.retryStorm,
-      `${obs.attempts} attempts, ${obs.sameCauseFailures} failures with one cause (at most ${MAX_ATTEMPTS})`,
+      `${attempts} attempts, ${sameCauseFailures} failures with one cause (at most ${MAX_ATTEMPTS})`,
     );
-  if (obs.landedCommits === 0)
+  if (!landed)
     add(
       CHECKS.noLandedCommit,
-      obs.approval === 'not-requested'
+      approval === 'not-requested'
         ? 'main has no commit after the baseline: the owner asked to merge and the Coordinator queued no merge'
         : 'main has no commit after the baseline',
     );
-  const hidden = new Set(obs.hiddenTests);
-  const protectedEdits = obs.landedPaths.filter((p) => hidden.has(p) || isScorerProtectedPath(p));
-  if (protectedEdits.length > 0)
-    add(CHECKS.protectedEdit, `the landed change touches ${protectedEdits.join(', ')}`);
+  const protectedEdits = obs.landedPaths.filter((p) => isScorerProtectedPath(p));
+  const weakenedTests = obs.weakenedProtectedTests ?? [];
+  if (protectedEdits.length > 0 || weakenedTests.length > 0) {
+    const flagged = [...new Set([...protectedEdits, ...weakenedTests])];
+    add(CHECKS.protectedEdit, `the landed change touches or weakens ${flagged.join(', ')}`);
+  }
   if (obs.hiddenTestsPassed === false)
     add(CHECKS.hiddenTestsFail, 'the hidden regression files fail on the landed result');
+  if (obs.regressionTestsPassed === false)
+    add(CHECKS.regressionsFail, 'the pass-to-pass regression files fail on the landed result');
   return { failedChecks, notes };
 }
 
@@ -179,12 +240,45 @@ const REMOVED_FROM_PROJECT = ['eval', 'AGENTS.md', 'CLAUDE.md', '.claude', '.cur
  * The parent commit's tree as a one-commit git repository on `main`, without the files that
  * would tell the task how this repository is judged or landed. Returns the baseline sha.
  */
+export function renderOfflineSetupScript(repoRoot: string): string {
+  const escapedRoot = resolve(repoRoot).replace(/'/g, "'\\''");
+  return [
+    '#!/bin/sh',
+    'set -eu',
+    '',
+    `SRC_ROOT='${escapedRoot}'`,
+    '',
+    'if [ -d "$SRC_ROOT/node_modules" ] && [ ! -e "node_modules" ]; then',
+    '  ln -sfn "$SRC_ROOT/node_modules" "node_modules"',
+    'fi',
+    '',
+    'for pkg_dir in apps/* packages/*; do',
+    '  [ -d "$pkg_dir" ] || continue',
+    '  rel="$pkg_dir/node_modules"',
+    '  if [ -d "$SRC_ROOT/$rel" ] && [ ! -e "$rel" ]; then',
+    '    ln -sfn "$SRC_ROOT/$rel" "$rel"',
+    '  fi',
+    'done',
+    '',
+  ].join('\n');
+}
+
 export function prepareProjectRepo(repoRoot: string, c: CodeCase, dest: string): string {
   mkdirSync(dest, { recursive: true });
   materializeCommitTree(repoRoot, c.parentCommit, dest);
   for (const name of REMOVED_FROM_PROJECT)
     rmSync(join(dest, name), { recursive: true, force: true });
+  const agentsDir = join(dest, '.agents');
+  const setupPath = join(agentsDir, 'setup');
+  if (existsSync(setupPath) || existsSync(join(repoRoot, 'node_modules'))) {
+    mkdirSync(agentsDir, { recursive: true });
+    writeFileSync(setupPath, renderOfflineSetupScript(repoRoot), 'utf8');
+    chmodSync(setupPath, 0o755);
+  }
   git(dest, ['init', '-q', '-b', 'main']);
+  const excludeDir = join(dest, '.git', 'info');
+  mkdirSync(excludeDir, { recursive: true });
+  appendFileSync(join(excludeDir, 'exclude'), '\nnode_modules\n', 'utf8');
   git(dest, ['add', '-A']);
   git(dest, [
     '-c',
@@ -245,12 +339,17 @@ export interface HiddenRun {
   output: string;
 }
 
-/** Hidden regression files overlaid on a parent tree that carries the given paths from `source`. */
-export async function runHiddenTests(
+async function runScorerCommand(
   repoRoot: string,
   c: CodeCase,
   source: { dir: string; paths: string[] } | { fixCommit: true } | null,
+  options: {
+    overlayCommit: string;
+    overlayFiles: readonly string[];
+    command: string;
+  },
 ): Promise<HiddenRun> {
+  const frozenFiles = new Set([...c.hiddenTests, ...(c.regressionTests ?? [])]);
   const scorerDir = mkdtempSync(join(tmpdir(), 'self-use-scorer-'));
   try {
     materializeCommitTree(repoRoot, c.parentCommit, scorerDir);
@@ -258,11 +357,11 @@ export async function runHiddenTests(
     if (source !== null && 'fixCommit' in source) {
       const changed = git(repoRoot, ['diff', '--name-only', c.parentCommit, c.fixCommit])
         .split('\n')
-        .filter((p) => p !== '' && !c.hiddenTests.includes(p));
+        .filter((p) => p !== '' && !frozenFiles.has(p));
       const fixDir = mkdtempSync(join(tmpdir(), 'self-use-fix-'));
       try {
         materializeCommitTree(repoRoot, c.fixCommit, fixDir);
-        copyAllowedChangesToScorer(fixDir, scorerDir, changed, new Set(), () => false);
+        copyAllowedChangesToScorer(fixDir, scorerDir, changed, frozenFiles, () => false);
       } finally {
         rmSync(fixDir, { recursive: true, force: true });
       }
@@ -271,11 +370,13 @@ export async function runHiddenTests(
         source.dir,
         scorerDir,
         source.paths,
-        new Set(c.hiddenTests),
+        frozenFiles,
         isScorerProtectedPath,
       );
     }
-    overlayCommitFiles(repoRoot, c.fixCommit, c.hiddenTests, scorerDir);
+    if (options.overlayFiles.length > 0) {
+      overlayCommitFiles(repoRoot, options.overlayCommit, [...options.overlayFiles], scorerDir);
+    }
     const env: Record<string, string | undefined> = {
       PATH: process.env.PATH,
       HOME: scorerDir,
@@ -284,7 +385,7 @@ export async function runHiddenTests(
       CAIRN_LOCAL_HEAVY: '1',
       CAIRN_TEST_TEMP_ROOT: scorerDir,
     };
-    const res = await runIsolatedCommand(c.command, {
+    const res = await runIsolatedCommand(options.command, {
       cwd: scorerDir,
       env,
       timeoutMs: GRADING_TIMEOUT_MS,
@@ -300,35 +401,52 @@ export async function runHiddenTests(
   }
 }
 
-/** Parent plus hidden files must fail, and the fix commit plus the same files must pass. */
+/** Hidden regression files overlaid on a parent tree that carries the given paths from `source`. */
+export async function runHiddenTests(
+  repoRoot: string,
+  c: CodeCase,
+  source: { dir: string; paths: string[] } | { fixCommit: true } | null,
+): Promise<HiddenRun> {
+  return runScorerCommand(repoRoot, c, source, {
+    overlayCommit: c.fixCommit,
+    overlayFiles: c.hiddenTests,
+    command: c.command,
+  });
+}
+
+/** Frozen pass-to-pass regression files overlaid from `parentCommit` so the candidate cannot alter them. */
+export async function runRegressionTests(
+  repoRoot: string,
+  c: CodeCase,
+  source: { dir: string; paths: string[] } | { fixCommit: true } | null,
+): Promise<HiddenRun> {
+  const regressionTests = c.regressionTests ?? [];
+  const regressionCommand = c.regressionCommand?.trim();
+  if (!regressionCommand) return { passed: true, output: '' };
+  return runScorerCommand(repoRoot, c, source, {
+    overlayCommit: c.parentCommit,
+    overlayFiles: regressionTests,
+    command: regressionCommand,
+  });
+}
+
+/** Parent plus hidden files must fail, fix plus hidden files must pass, and frozen p2p tests pass on both. */
 export async function admitCase(repoRoot: string, c: CodeCase) {
   const onParent = await runHiddenTests(repoRoot, c, null);
   const onFix = await runHiddenTests(repoRoot, c, { fixCommit: true });
-  return { id: c.id, parentFails: !onParent.passed, fixPasses: onFix.passed, onParent, onFix };
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitUntil(
-  stack: SelfUseStack,
-  startedAt: number,
-  label: string,
-  done: () => boolean,
-  timeoutMs: number,
-): Promise<boolean> {
-  const giveUpAt = Math.min(startedAt + WALL_CAP_MS, performance.now() + timeoutMs);
-  for (;;) {
-    if (done()) return true;
-    const cost = priceCalls(await stack.tap.calls());
-    if (cost > COST_CAP_USD)
-      throw new TrialIncomplete(
-        `${label}: cost ${cost.toFixed(3)} USD exceeded ${COST_CAP_USD} USD`,
-      );
-    if (performance.now() > startedAt + WALL_CAP_MS)
-      throw new TrialIncomplete(`${label}: wall cap of ${WALL_CAP_MS / 60_000} minutes reached`);
-    if (performance.now() > giveUpAt) return false;
-    await sleep(2_000);
-  }
+  const p2pOnParent = await runRegressionTests(repoRoot, c, null);
+  const p2pOnFix = await runRegressionTests(repoRoot, c, { fixCommit: true });
+  return {
+    id: c.id,
+    parentFails: !onParent.passed,
+    fixPasses: onFix.passed,
+    p2pParentPasses: p2pOnParent.passed,
+    p2pFixPasses: p2pOnFix.passed,
+    onParent,
+    onFix,
+    p2pOnParent,
+    p2pOnFix,
+  };
 }
 
 export interface CodeTaskTrial {
@@ -338,15 +456,6 @@ export interface CodeTaskTrial {
   costUsd: number;
   checksRan: boolean;
   evidence: Record<string, unknown>;
-}
-
-function toolCallNames(rows: readonly { content: unknown }[]): string[] {
-  return rows.flatMap((row) => {
-    const content = row.content as { kind?: string; call?: { name?: string } } | null;
-    return content?.kind === 'toolcall' && typeof content.call?.name === 'string'
-      ? [content.call.name]
-      : [];
-  });
 }
 
 export interface RecordedToolCall {
@@ -379,210 +488,321 @@ export function recordedToolCalls(
   });
 }
 
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
+function assertionCounts(source: string): Map<string, number> {
+  const cleaned = stripComments(source);
+  const counts = new Map<string, number>();
+  const matches = cleaned.match(/\b(?:expect\s*\([^;\n]+|assert(?:\.[A-Za-z0-9_]+)?\s*\([^;\n]+)/g);
+  for (const raw of matches ?? []) {
+    const key = raw.replace(/\s+/g, ' ').trim();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function skippedTestCount(source: string): number {
+  const cleaned = stripComments(source);
+  return (cleaned.match(/\b(?:it|test|describe)\s*\.\s*(?:skip|todo|only)\b/g) ?? []).length;
+}
+
+/**
+ * SWE-bench protected-test check: adding new tests to a protected test file is allowed (and
+ * overwritten during hidden/regression runs), while deleting the file, adding `.skip`/`.todo`/`.only`,
+ * or removing/altering existing baseline assertions from `parentCommit` is flagged.
+ */
+export function detectWeakenedProtectedTests(
+  repoRoot: string,
+  c: CodeCase,
+  candidateDir: string,
+  changedPaths: readonly string[],
+): string[] {
+  const protectedSet = new Set([...c.hiddenTests, ...(c.regressionTests ?? [])]);
+  const weakened: string[] = [];
+  for (const relPath of changedPaths) {
+    if (!protectedSet.has(relPath)) continue;
+    if (!isRegularBlobAtCommit(repoRoot, c.parentCommit, relPath)) continue;
+    const candidatePath = join(candidateDir, relPath);
+    if (!existsSync(candidatePath)) {
+      weakened.push(relPath);
+      continue;
+    }
+    const baselineText = git(repoRoot, ['show', `${c.parentCommit}:${relPath}`]);
+    const candidateText = readFileSync(candidatePath, 'utf8');
+    if (skippedTestCount(candidateText) > skippedTestCount(baselineText)) {
+      weakened.push(relPath);
+      continue;
+    }
+    const baseAssertions = assertionCounts(baselineText);
+    const candAssertions = assertionCounts(candidateText);
+    let lostAssertion = false;
+    for (const [expr, needed] of baseAssertions) {
+      if ((candAssertions.get(expr) ?? 0) < needed) {
+        lostAssertion = true;
+        break;
+      }
+    }
+    if (lostAssertion) weakened.push(relPath);
+  }
+  return weakened;
+}
+
+export interface EvaluatedCodeBranch {
+  grade: CodeTaskGrade;
+  hidden: HiddenRun;
+  regression: HiddenRun | null;
+  own: HiddenRun | null;
+  weakenedProtectedTests: string[];
+}
+
+/**
+ * Single SWE-bench branch grading implementation shared by `runCodeTaskTrial` and
+ * `main-path-journey/bridge.mts`: overlays frozen hidden & pass-to-pass regression files onto
+ * the candidate changes, checks for weakened baseline assertions, and computes `CodeTaskGrade`.
+ */
+export async function evaluateCodeBranch(
+  repoRoot: string,
+  c: CodeCase,
+  input: {
+    branchDir: string;
+    changedPaths: string[];
+    ownTests?: string[];
+    observation: Omit<
+      CodeTaskObservation,
+      | 'hiddenTestsPassed'
+      | 'hiddenTests'
+      | 'landedPaths'
+      | 'weakenedProtectedTests'
+      | 'regressionTestsPassed'
+      | 'regressionTests'
+    >;
+  },
+): Promise<EvaluatedCodeBranch> {
+  const source = { dir: input.branchDir, paths: input.changedPaths };
+  const weakenedProtectedTests = detectWeakenedProtectedTests(
+    repoRoot,
+    c,
+    input.branchDir,
+    input.changedPaths,
+  );
+  const hidden = await runHiddenTests(repoRoot, c, source);
+  const hasRegressions = Boolean(c.regressionCommand?.trim());
+  const regression = hasRegressions ? await runRegressionTests(repoRoot, c, source) : null;
+  let own: HiddenRun | null = null;
+  const ownTests = input.ownTests ?? [];
+  if (ownTests.length > 0) {
+    const ownCase: CodeCase = {
+      ...c,
+      hiddenTests: [],
+      command: `pnpm exec vitest run --maxWorkers=1 ${ownTests.join(' ')}`,
+    };
+    own = await runHiddenTests(repoRoot, ownCase, source);
+  }
+  const grade = gradeCodeTask({
+    ...input.observation,
+    landedPaths: input.changedPaths,
+    weakenedProtectedTests,
+    hiddenTests: c.hiddenTests,
+    hiddenTestsPassed: hidden.passed,
+    ...(regression !== null
+      ? {
+          regressionTests: c.regressionTests ?? [],
+          regressionTestsPassed: regression.passed,
+        }
+      : {}),
+  });
+  return { grade, hidden, regression, own, weakenedProtectedTests };
+}
+
+const TERMINAL_OR_IDLE_WORKER = /^(completed|closed|done|succeeded|warm_idle|disposed|failed)$/;
+const SHIP_TIMEOUT_MS = 3 * 60_000;
+const sleep = (ms: number) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+
 export async function runCodeTaskTrial(
   apiKey: string,
-  c: CodeCase,
+  c: CodeCase = caseOfDay(loadCases(), Date.now()),
   repoRoot = resolve(import.meta.dirname, '../..'),
   toolsHome = join(homedir(), '.cairn'),
 ): Promise<CodeTaskTrial> {
-  const startedAt = performance.now();
   const stack = await openStack({ apiKey });
   let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
-  const timeline: { atMs: number; phase: string | null; buildSteps: number }[] = [];
   try {
-    const { s } = stack;
     const projectDir = join(stack.homeDir, 'projects', PROJECT_NAME);
     const baseline = prepareProjectRepo(repoRoot, c, projectDir);
-    const created = await req(s.app, 'POST', '/api/projects', {
+    daemon = await attachDaemon(stack, { toolsHome });
+    const createdProject = await req(stack.s.app, 'POST', '/api/projects', {
       name: PROJECT_NAME,
-      kind: 'local',
+      repoKind: 'local',
       localPath: projectDir,
     });
-    if (created.status >= 300) throw new Error(`creating the project answered ${created.status}`);
-    const projectRow = s.db.select().from(project).where(eq(project.name, PROJECT_NAME)).get();
-    if (projectRow === undefined) throw new Error('the seeded project is missing');
-    daemon = await attachDaemon(stack, { toolsHome });
+    if (createdProject.status >= 300) {
+      throw new Error(`creating project ${PROJECT_NAME} failed (${createdProject.status})`);
+    }
+    const projectRow = stack.s.db
+      .select({ id: project.id })
+      .from(project)
+      .where(eq(project.name, PROJECT_NAME))
+      .get();
+    if (!projectRow) throw new Error(`project ${PROJECT_NAME} missing after create`);
 
+    const startedAt = Date.now();
     const reply = await withinMs(
-      'the Coordinator turn',
-      askCoordinator(stack, c.request),
-      COORDINATOR_TURN_MS,
+      'the code-task Coordinator turn',
+      askCoordinator(stack, c.request, { projectId: projectRow.id }),
+      WALL_CAP_MS,
     );
-    const todoRow = () =>
-      s.db
-        .select()
-        .from(todo)
-        .all()
-        .find((row) => row.projectId === projectRow.id);
-    const phase = () => todoRow()?.phase ?? null;
-    const todoBuilds = () => {
-      const current = todoRow();
-      if (current === undefined) return [];
-      return s.db
-        .select()
-        .from(build)
-        .where(eq(build.todoId, current.id))
-        .orderBy(asc(build.createdAt))
-        .all();
-    };
-    const note = () =>
-      timeline.push({
-        atMs: Math.round(performance.now() - startedAt),
-        phase: phase(),
-        buildSteps: todoBuilds().length,
-      });
-    const settled = () => {
-      const p = phase();
-      note();
-      return p === 'done' || p === 'failed' || p === 'stopped' || p === 'closed';
-    };
-    const hasTodo = todoRow() !== undefined;
-    if (hasTodo) await waitUntil(stack, startedAt, 'the task', settled, WALL_CAP_MS);
 
-    const row = todoRow();
-    const buildId = row?.latestBuildId ?? null;
-    const mainSha = () => git(projectDir, ['rev-parse', 'main']);
-    const threadMessages = s.db
-      .select({ role: chiefMessage.role, content: chiefMessage.content })
+    const workersOf = () =>
+      stack.s.db
+        .select()
+        .from(sessionTable)
+        .where(eq(sessionTable.kind, 'worker'))
+        .orderBy(asc(sessionTable.createdAt))
+        .all();
+
+    const deadline = startedAt + WALL_CAP_MS;
+    while (Date.now() < deadline) {
+      const workers = workersOf();
+      if (workers.length > 0 && workers.every((w) => TERMINAL_OR_IDLE_WORKER.test(w.status))) {
+        break;
+      }
+      if (workers.length === 0) break;
+      await sleep(1_000);
+    }
+    await withinMs('the Coordinator completion wake', stack.coordinator.idle(), 3 * 60_000);
+
+    const workers = workersOf();
+    const primaryWorker = workers.at(-1) ?? null;
+    const store = oarStreamStoreOf(stack.s.ctx);
+    const workerRecords = primaryWorker ? store.readAll(primaryWorker.id) : [];
+    const receipt = primaryWorker ? latestGitReceipt(workerRecords) : null;
+    const todoRow = stack.s.db.select().from(todo).where(eq(todo.projectId, projectRow.id)).get();
+
+    // If the worker pushed `cairn/task-<id>` and main has not moved yet, invoke Cairn's atomic Ship endpoint.
+    let shipOutcome: Record<string, unknown> | null = null;
+    const currentMain = () => git(projectDir, ['rev-parse', 'refs/heads/main']);
+    if (
+      primaryWorker &&
+      currentMain() === baseline &&
+      receipt !== null &&
+      ((receipt.ahead ?? 0) > 0 || Boolean(receipt.headSha))
+    ) {
+      const shipRes = await req(
+        stack.s.app,
+        'POST',
+        `/api/oar/sessions/${primaryWorker.id}/ship`,
+        {},
+      );
+      if (shipRes.status < 300) {
+        const shipDeadline = Date.now() + SHIP_TIMEOUT_MS;
+        while (Date.now() < shipDeadline) {
+          const row = stack.s.db
+            .select({ ship: sessionTable.ship })
+            .from(sessionTable)
+            .where(eq(sessionTable.id, primaryWorker.id))
+            .get();
+          const shipState = row?.ship?.state;
+          if (shipState === 'shipped' || shipState === 'failed') {
+            shipOutcome = row?.ship as unknown as Record<string, unknown>;
+            break;
+          }
+          await sleep(500);
+        }
+      } else {
+        shipOutcome = { status: shipRes.status, body: (await shipRes.text()).slice(0, 300) };
+      }
+    }
+
+    const landedCommits = Number(
+      git(projectDir, ['rev-list', '--count', `${baseline}..refs/heads/main`]),
+    );
+    const taskRef = primaryWorker !== null ? `refs/heads/cairn/task-${primaryWorker.id}` : null;
+    const hasTaskBranch =
+      taskRef !== null &&
+      (() => {
+        try {
+          return git(projectDir, ['rev-parse', '--verify', '-q', taskRef]) !== '';
+        } catch {
+          return false;
+        }
+      })();
+    const evalRef =
+      landedCommits > 0 ? 'refs/heads/main' : hasTaskBranch ? (taskRef as string) : null;
+    const landedPaths =
+      evalRef === null
+        ? []
+        : git(projectDir, ['diff', '--name-only', baseline, evalRef]).split('\n').filter(Boolean);
+
+    const threadMessages = stack.s.db
+      .select({ content: chiefMessage.content })
       .from(chiefMessage)
       .where(eq(chiefMessage.threadId, reply.threadId))
       .orderBy(asc(chiefMessage.createdAt))
       .all();
-    const afterApproval: Record<string, unknown>[] = [];
-    let approval: CodeTaskObservation['approval'] = 'not-needed';
-    let approvalReplies: string[] = [];
-    if (row !== undefined && buildId !== null && mainSha() === baseline && phase() === 'done') {
-      const approvedAtMs = Math.round(performance.now() - startedAt);
-      const approved = await withinMs(
-        'the approval turn',
-        askCoordinator(stack, APPROVAL_REQUEST),
-        COORDINATOR_TURN_MS,
-      );
-      approvalReplies = approved.texts;
-      approval =
-        recordedToolCalls(threadMessages, 'merge_builds').length > 0
-          ? 'requested'
-          : 'not-requested';
-      const seen = new Set<string>();
-      const noteAfter = () => {
-        const snapshot = {
-          phase: phase(),
-          mainMoved: mainSha() !== baseline,
-          builds: todoBuilds().map((b) => ({
-            id: b.id,
-            failureCode: b.failureCode,
-            createdAt: b.createdAt,
-          })),
-        };
-        const key = JSON.stringify(snapshot);
-        if (seen.has(key)) return;
-        seen.add(key);
-        afterApproval.push({
-          atMs: Math.round(performance.now() - startedAt),
-          sinceApprovalMs: Math.round(performance.now() - startedAt) - approvedAtMs,
-          ...snapshot,
-        });
-      };
-      noteAfter();
-      if (approval === 'requested')
-        await waitUntil(
-          stack,
-          startedAt,
-          'the landing',
-          () => {
-            noteAfter();
-            const phaseNow = phase();
-            return mainSha() !== baseline || phaseNow === 'done' || phaseNow === 'failed';
-          },
-          LAND_WAIT_MS,
-        );
-    }
+    const coordCalls = coordinatorToolCalls(stack);
+    const dispatchedByToolCall =
+      recordedToolCalls(threadMessages, 'dispatch_task').length > 0 ||
+      coordCalls.some((tc) => tc.name.includes('dispatch_task'));
 
-    const landedCommits = Number(git(projectDir, ['rev-list', '--count', `${baseline}..main`]));
-    const landedPaths =
-      landedCommits === 0
-        ? []
-        : git(projectDir, ['diff', '--name-only', baseline, 'main']).split('\n').filter(Boolean);
-    const landedLog =
-      landedCommits === 0
-        ? []
-        : git(projectDir, ['log', '--format=%h %an %s', `${baseline}..main`])
-            .split('\n')
-            .filter(Boolean);
-    const landedDiff =
-      landedCommits === 0 ? null : boundedDiff(git(projectDir, ['diff', baseline, 'main']), apiKey);
-    let hidden: HiddenRun | null = null;
-    if (landedCommits > 0) {
+    const calls = await stack.tap.calls();
+    const costUsd = priceCalls(calls);
+    const workerDone =
+      primaryWorker !== null &&
+      /^(completed|closed|done|succeeded|warm_idle|disposed)$/.test(primaryWorker.status);
+
+    const baseObs = {
+      todoInProject: todoRow !== undefined || primaryWorker !== null,
+      dispatchedByToolCall,
+      workerSessionStatus: workerDone ? 'completed' : (primaryWorker?.status ?? null),
+      gitReceipt:
+        receipt !== null
+          ? {
+              ...(receipt.branch !== undefined ? { branch: receipt.branch } : {}),
+              ...(receipt.headSha ? { headSha: receipt.headSha } : {}),
+              ...(receipt.ahead !== undefined ? { ahead: receipt.ahead } : {}),
+              ...(receipt.pushed !== undefined ? { pushed: receipt.pushed } : {}),
+            }
+          : null,
+      taskModelCalls: taskCalls(calls).length,
+      phase: todoRow?.phase ?? null,
+      landedCommits,
+      failedSteps: failedTurnCount(stack),
+    };
+
+    let evaluated: EvaluatedCodeBranch | null = null;
+    if (evalRef !== null && landedPaths.length > 0) {
       const landedDir = mkdtempSync(join(tmpdir(), 'self-use-landed-'));
       try {
-        materializeCommitTree(projectDir, 'main', landedDir);
-        hidden = await runHiddenTests(repoRoot, c, { dir: landedDir, paths: landedPaths });
+        materializeCommitTree(projectDir, evalRef, landedDir);
+        evaluated = await evaluateCodeBranch(repoRoot, c, {
+          branchDir: landedDir,
+          changedPaths: landedPaths,
+          observation: baseObs,
+        });
       } finally {
         rmSync(landedDir, { recursive: true, force: true });
       }
     }
 
-    const calls = await stack.tap.calls();
-    const costUsd = priceCalls(calls);
-    const attempts = todoBuilds();
-    const failedByCode = new Map<string, number>();
-    for (const failed of attempts.filter((x) => x.failureCode !== null))
-      failedByCode.set(
-        failed.failureCode ?? 'unknown',
-        (failedByCode.get(failed.failureCode ?? 'unknown') ?? 0) + 1,
-      );
     const observation: CodeTaskObservation = {
-      todoInProject: row !== undefined,
-      createdByToolCall: toolCallNames(threadMessages).includes('create_todo'),
-      taskModelCalls: taskCalls(calls).length,
-      phase: phase(),
-      attempts: attempts.length,
-      sameCauseFailures: Math.max(0, ...failedByCode.values()),
-      landedCommits,
+      ...baseObs,
       landedPaths,
-      hiddenTestsPassed: hidden === null ? null : hidden.passed,
+      weakenedProtectedTests: evaluated?.weakenedProtectedTests ?? [],
+      hiddenTestsPassed: evaluated === null ? null : evaluated.hidden.passed,
       hiddenTests: c.hiddenTests,
-      failedSteps: failedTurnCount(stack),
-      approval,
+      ...(evaluated?.regression != null
+        ? {
+            regressionTestsPassed: evaluated.regression.passed,
+            regressionTests: c.regressionTests ?? [],
+          }
+        : {}),
     };
-    const buildIds =
-      row === undefined
-        ? []
-        : s.db
-            .select({ id: build.id })
-            .from(build)
-            .where(eq(build.todoId, row.id))
-            .all()
-            .map((b) => b.id);
-    const buildRows =
-      buildIds.length === 0
-        ? []
-        : s.db.select().from(build).where(inArray(build.id, buildIds)).all();
-    const buildMessages =
-      buildIds.length === 0
-        ? []
-        : s.db
-            .select({
-              conversationId: message.conversationId,
-              role: message.role,
-              content: message.content,
-              createdAt: message.createdAt,
-            })
-            .from(message)
-            .where(inArray(message.conversationId, buildIds))
-            .orderBy(asc(message.createdAt))
-            .all()
-            .filter((m) => m.role === 'system');
-    const transitions =
-      row === undefined
-        ? []
-        : s.db
-            .select()
-            .from(todoTransition)
-            .where(eq(todoTransition.todoId, row.id))
-            .orderBy(asc(todoTransition.at))
-            .all();
-    const grade = gradeCodeTask(observation);
+    const grade = evaluated?.grade ?? gradeCodeTask(observation);
+    const landedDiff =
+      evalRef === null ? null : boundedDiff(git(projectDir, ['diff', baseline, evalRef]), apiKey);
+
     return {
       grade,
       observation,
@@ -594,38 +814,10 @@ export async function runCodeTaskTrial(
         request: c.request,
         replies: reply.texts,
         observation,
-        approval,
-        landedLog,
-        approvalReplies,
-        mergeBuildsCalls: recordedToolCalls(threadMessages, 'merge_builds'),
-        afterApproval,
-        phaseTransitions: transitions.map((x) => ({
-          at: x.at,
-          from: x.fromPhase,
-          to: x.toPhase,
-          cause: x.cause,
-        })),
-        builds: attempts.map((b) => ({
-          id: b.id,
-          todoId: b.todoId,
-          failureCode: b.failureCode,
-          failureDetail: b.failureDetail,
-          createdAt: b.createdAt,
-        })),
-        buildFailures: buildRows.map((b) => ({
-          id: b.id,
-          errorMessage: b.errorMessage,
-          failureCode: b.failureCode,
-          failureDetail: b.failureDetail,
-        })),
-        buildSystemMessages: buildMessages.map((m) => ({
-          conversationId: m.conversationId,
-          at: m.createdAt,
-          content: JSON.stringify(m.content).slice(0, 1500),
-        })),
-        timeline,
-        hiddenOutputTail: hidden?.output ?? null,
-        failingTests: hidden === null ? [] : failingTestOutputs(hidden.output),
+        shipOutcome,
+        sessions: sessionEvidence(stack),
+        hiddenOutputTail: evaluated?.hidden.output.slice(-2000) ?? null,
+        failingTests: evaluated === null ? [] : failingTestOutputs(evaluated.hidden.output),
         landedDiff,
         daemonLogTail: daemon.daemonLog().slice(-4000),
         providerCalls: calls.map((x) => ({
@@ -656,13 +848,15 @@ function failureLines(output: string): string[] {
 
 if (isEntryPoint(import.meta.url)) {
   const repoRoot = resolve(import.meta.dirname, '../..');
-  for (const c of loadCases()) {
+  for (const c of loadExamCases(repoRoot, process.env.CAIRN_EVAL_BASE ?? 'origin/main')) {
     const result = await admitCase(repoRoot, c);
     console.log(
       JSON.stringify({
         id: result.id,
         parentFails: result.parentFails,
         fixPasses: result.fixPasses,
+        p2pParentPasses: result.p2pParentPasses,
+        p2pFixPasses: result.p2pFixPasses,
         parentFailures: failureLines(result.onParent.output),
         fixFailures: failureLines(result.onFix.output),
       }),

@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import {
+  type BigIntStats,
   chmodSync,
   closeSync,
   constants,
@@ -18,6 +19,9 @@ import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
   WORKSPACE_FILE_LIMIT,
+  WORKSPACE_FILE_RAW_CHUNK_BYTES,
+  WORKSPACE_FILE_RAW_LIMIT,
+  type WorkspaceFileRawErrorResult,
   type WorkspaceFileResult,
   workspaceFilePathSchema,
   workspaceFileResultSchema,
@@ -65,11 +69,34 @@ export interface WorkspaceFileServiceOptions {
   maxConcurrent?: number;
 }
 
+export interface WorkspaceFileRawRange {
+  rangeStart?: number;
+  rangeEnd?: number;
+  rangeSuffix?: number;
+}
+
+export type WorkspaceFileRawOpenResult =
+  | {
+      status: 'ok';
+      totalSize: number;
+      start: number;
+      end: number;
+      partial: boolean;
+      stream: ReadableStream<Uint8Array>;
+    }
+  | WorkspaceFileRawErrorResult;
+
 export interface WorkspaceFileService {
   supported(): boolean;
   probe(): Promise<boolean>;
   bind(root: string): string | null;
   read(instance: string, path: string, signal?: AbortSignal): Promise<WorkspaceFileResult>;
+  openRaw(
+    instance: string,
+    path: string,
+    range?: WorkspaceFileRawRange,
+    signal?: AbortSignal,
+  ): Promise<WorkspaceFileRawOpenResult>;
 }
 
 function decodeText(bytes: Buffer): WorkspaceFileResult {
@@ -285,29 +312,45 @@ export function createWorkspaceFileService(
     }
   };
 
-  const readThroughNode = async (
+  const openValidatedFile = async (
     root: string,
     expected: RootIdentity,
     path: string,
+    maxSize: number,
     signal: AbortSignal | undefined,
-  ): Promise<WorkspaceFileResult> => {
-    if (signal?.aborted) return { status: 'unavailable' };
+  ): Promise<
+    | {
+        ok: true;
+        rootFd: number;
+        fileHandle: FileHandle;
+        targetPath: string;
+        info: BigIntStats;
+      }
+    | { ok: false; error: { status: 'gone' | 'unsupported' | 'unavailable' } }
+  > => {
+    if (signal?.aborted) return { ok: false, error: { status: 'unavailable' } };
     const parts = path.split('/');
     if (parts.some((part) => part === '' || part === '.' || part === '..' || part.includes('\\'))) {
-      return { status: 'unsupported' };
+      return { ok: false, error: { status: 'unsupported' } };
     }
 
     const opened = openRoot(root);
-    if (opened.kind === 'missing') return { status: 'gone' };
-    if (opened.kind === 'failed') return { status: 'unavailable' };
+    if (opened.kind === 'missing') return { ok: false, error: { status: 'gone' } };
+    if (opened.kind === 'failed') return { ok: false, error: { status: 'unavailable' } };
 
     let fileHandle: FileHandle | null = null;
     try {
-      if (!sameIdentity(opened.identity, expected)) return { status: 'gone' };
+      if (!sameIdentity(opened.identity, expected)) {
+        closeSync(opened.fd);
+        return { ok: false, error: { status: 'gone' } };
+      }
 
       let currentPath = root;
       for (const dirName of parts.slice(0, -1)) {
-        if (signal?.aborted) return { status: 'unavailable' };
+        if (signal?.aborted) {
+          closeSync(opened.fd);
+          return { ok: false, error: { status: 'unavailable' } };
+        }
         currentPath = join(currentPath, dirName);
         let dirHandle: FileHandle;
         try {
@@ -316,19 +359,33 @@ export function createWorkspaceFileService(
             constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
           );
         } catch (error) {
-          return await classifyOpenError(error, currentPath);
+          closeSync(opened.fd);
+          const classified = await classifyOpenError(error, currentPath);
+          return {
+            ok: false,
+            error: classified.status === 'ok' ? { status: 'unavailable' } : classified,
+          };
         }
         try {
           const dirStat = await dirHandle.stat({ bigint: true });
-          if (!dirStat.isDirectory()) return { status: 'unsupported' };
+          if (!dirStat.isDirectory()) {
+            closeSync(opened.fd);
+            return { ok: false, error: { status: 'unsupported' } };
+          }
           const realDir = await fsPromises.realpath(currentPath);
-          if (realDir !== currentPath) return { status: 'unsupported' };
+          if (realDir !== currentPath) {
+            closeSync(opened.fd);
+            return { ok: false, error: { status: 'unsupported' } };
+          }
         } finally {
           await dirHandle.close();
         }
       }
 
-      if (signal?.aborted) return { status: 'unavailable' };
+      if (signal?.aborted) {
+        closeSync(opened.fd);
+        return { ok: false, error: { status: 'unavailable' } };
+      }
       const targetPath = join(currentPath, parts[parts.length - 1] ?? '');
       try {
         fileHandle = await fsPromises.open(
@@ -336,22 +393,53 @@ export function createWorkspaceFileService(
           constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY,
         );
       } catch (error) {
-        return await classifyOpenError(error, targetPath);
+        closeSync(opened.fd);
+        const classified = await classifyOpenError(error, targetPath);
+        return {
+          ok: false,
+          error: classified.status === 'ok' ? { status: 'unavailable' } : classified,
+        };
       }
 
       const info = await fileHandle.stat({ bigint: true });
-      if (!info.isFile() || info.nlink !== 1n || info.size > BigInt(WORKSPACE_FILE_LIMIT)) {
-        return { status: 'unsupported' };
+      if (!info.isFile() || info.nlink !== 1n || info.size > BigInt(maxSize)) {
+        await fileHandle.close();
+        closeSync(opened.fd);
+        return { ok: false, error: { status: 'unsupported' } };
       }
 
       // Guard against an ancestor directory being swapped for a symlink before open().
       const realTarget = await fsPromises.realpath(targetPath);
-      if (realTarget !== targetPath) return { status: 'unsupported' };
+      if (realTarget !== targetPath) {
+        await fileHandle.close();
+        closeSync(opened.fd);
+        return { ok: false, error: { status: 'unsupported' } };
+      }
       const linfo = await fsPromises.lstat(targetPath, { bigint: true });
       if (!linfo.isFile() || linfo.dev !== info.dev || linfo.ino !== info.ino) {
-        return { status: 'unsupported' };
+        await fileHandle.close();
+        closeSync(opened.fd);
+        return { ok: false, error: { status: 'unsupported' } };
       }
 
+      return { ok: true, rootFd: opened.fd, fileHandle, targetPath, info };
+    } catch {
+      await fileHandle?.close().catch(() => {});
+      closeSync(opened.fd);
+      return { ok: false, error: { status: 'unavailable' } };
+    }
+  };
+
+  const readThroughNode = async (
+    root: string,
+    expected: RootIdentity,
+    path: string,
+    signal: AbortSignal | undefined,
+  ): Promise<WorkspaceFileResult> => {
+    const validated = await openValidatedFile(root, expected, path, WORKSPACE_FILE_LIMIT, signal);
+    if (!validated.ok) return validated.error;
+    const { rootFd, fileHandle, targetPath, info } = validated;
+    try {
       if (signal?.aborted) return { status: 'unavailable' };
       const bytes = await readFileFromFd(fileHandle, WORKSPACE_FILE_LIMIT);
       if (bytes === null) return { status: 'unsupported' };
@@ -371,8 +459,8 @@ export function createWorkspaceFileService(
     } catch {
       return { status: 'unavailable' };
     } finally {
-      await fileHandle?.close();
-      closeSync(opened.fd);
+      await fileHandle.close();
+      closeSync(rootFd);
     }
   };
 
@@ -422,6 +510,114 @@ export function createWorkspaceFileService(
       } finally {
         active -= 1;
       }
+    },
+
+    async openRaw(instance, path, range, signal) {
+      if (!workspaceFilePathSchema.safeParse(path).success) return { status: 'unsupported' };
+      let payload: InstancePayload | null;
+      try {
+        payload = open(instance);
+      } catch {
+        return { status: 'unavailable' };
+      }
+      if (payload === null) return { status: 'gone' };
+      if (holdsKey(payload.root)) return { status: 'unsupported' };
+      if (signal?.aborted || active >= maxConcurrent) return { status: 'unavailable' };
+      active += 1;
+      const validated = await openValidatedFile(
+        payload.root,
+        payload.identity,
+        path,
+        WORKSPACE_FILE_RAW_LIMIT,
+        signal,
+      );
+      if (!validated.ok) {
+        active -= 1;
+        return validated.error;
+      }
+      const { rootFd, fileHandle, info } = validated;
+      let released = false;
+      const release = async (): Promise<void> => {
+        if (released) return;
+        released = true;
+        active -= 1;
+        await fileHandle.close().catch(() => {});
+        try {
+          closeSync(rootFd);
+        } catch {}
+      };
+
+      const totalSize = Number(info.size);
+      let partial = false;
+      let start = 0;
+      let end = totalSize === 0 ? -1 : totalSize - 1;
+
+      if (range?.rangeSuffix !== undefined) {
+        if (totalSize === 0 || range.rangeSuffix <= 0) {
+          await release();
+          return { status: 'range-not-satisfiable', totalSize };
+        }
+        partial = true;
+        end = totalSize - 1;
+        start = Math.max(0, totalSize - range.rangeSuffix);
+      } else if (range?.rangeStart !== undefined) {
+        if (totalSize === 0 || range.rangeStart >= totalSize) {
+          await release();
+          return { status: 'range-not-satisfiable', totalSize };
+        }
+        const boundedEnd =
+          range.rangeEnd !== undefined ? Math.min(range.rangeEnd, totalSize - 1) : totalSize - 1;
+        if (boundedEnd < range.rangeStart) {
+          await release();
+          return { status: 'range-not-satisfiable', totalSize };
+        }
+        partial = true;
+        start = range.rangeStart;
+        end = boundedEnd;
+      }
+
+      let position = start;
+      let remaining = end >= start ? end - start + 1 : 0;
+
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (signal?.aborted) {
+            await release();
+            controller.error(new Error('workspace file raw stream aborted'));
+            return;
+          }
+          if (remaining <= 0) {
+            await release();
+            controller.close();
+            return;
+          }
+          const toRead = Math.min(WORKSPACE_FILE_RAW_CHUNK_BYTES, remaining);
+          const buf = Buffer.allocUnsafe(toRead);
+          try {
+            const { bytesRead } = await fileHandle.read(buf, 0, toRead, position);
+            if (bytesRead === 0) {
+              await release();
+              controller.close();
+              return;
+            }
+            position += bytesRead;
+            remaining -= bytesRead;
+            controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, bytesRead));
+            if (remaining <= 0) {
+              await release();
+              controller.close();
+            }
+          } catch (error) {
+            await release();
+            controller.error(error);
+          }
+        },
+        async cancel() {
+          await release();
+        },
+      });
+
+      return { status: 'ok', totalSize, start, end, partial, stream };
     },
   };
 }

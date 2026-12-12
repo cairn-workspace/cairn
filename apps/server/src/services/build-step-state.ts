@@ -33,18 +33,3 @@ export function assertParkedBuildIdle(deps: BuildDeps, row: BuildRow): void {
       `${row.errorMessage} Wait for active steps to finish before retrying.`,
     );
 }
-
-export function assertNoMergeStepInFlight(_deps: BuildDeps, _buildId: string): void {
-  // Merge steps lived in the dropped step table; no merge step can be in
-  // flight, so there is nothing to reject.
-}
-
-export function lastPushedCheckpoint(
-  _deps: BuildDeps,
-  _buildId: string,
-  _opts: { mergeSteps: boolean },
-): string | null {
-  // Checkpoint commits were recorded on step rows. The step table is gone, so
-  // no pushed checkpoint can be attested.
-  return null;
-}

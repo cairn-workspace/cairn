@@ -1,4 +1,8 @@
-import type { MachineCapabilities } from '@cairn/shared';
+import {
+  MIN_SUPPORTED_RUNNER_PROTOCOL,
+  type MachineCapabilities,
+  RUNNER_PROTOCOL_VERSION,
+} from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { EN } from '../src/i18n/en.js';
 import { translate, type TFunc } from '../src/i18n/translate.js';
@@ -20,7 +24,7 @@ describe('runnerUpdateSummary in MachineRowView', () => {
       {
         mcpServers: [],
         skills: [],
-        runnerProtocolVersion: 1,
+        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
         runnerReleaseVersion: '0.1.720',
         runnerAutoUpdate: { supported: true, state: 'downloading', targetVersion: '0.1.726' },
       },
@@ -37,7 +41,7 @@ describe('runnerUpdateSummary in MachineRowView', () => {
       {
         mcpServers: [],
         skills: [],
-        runnerProtocolVersion: 1,
+        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
         runnerReleaseVersion: '0.1.720',
         runnerAutoUpdate: { supported: true, state: 'waiting-idle', targetVersion: '0.1.726' },
       },
@@ -54,7 +58,7 @@ describe('runnerUpdateSummary in MachineRowView', () => {
       {
         mcpServers: [],
         skills: [],
-        runnerProtocolVersion: 1,
+        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
         runnerReleaseVersion: '0.1.720',
         runnerAutoUpdate: {
           supported: true,
@@ -78,7 +82,7 @@ describe('runnerUpdateSummary in MachineRowView', () => {
       {
         mcpServers: [],
         skills: [],
-        runnerProtocolVersion: 0,
+        runnerProtocolVersion: MIN_SUPPORTED_RUNNER_PROTOCOL - 1,
         runnerReleaseVersion: '0.1.710',
         runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'homebrew' },
       },
@@ -87,7 +91,8 @@ describe('runnerUpdateSummary in MachineRowView', () => {
     );
     expect(readOnlyOld).toMatchObject({
       testId: 'machine-needs-update',
-      text: 'Needs a Cairn update',
+      text: 'Takes new tasks after a Cairn update',
+      outOfWindow: true,
     });
   });
 });

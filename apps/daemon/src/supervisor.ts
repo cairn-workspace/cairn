@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { sleep } from '@cairn/shared';
 import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { createDaemonLogger } from './log.js';
@@ -22,8 +24,19 @@ function nextBackoffMs(currentMs: number): number {
   return Math.min(currentMs * 2, 30_000);
 }
 
+function resolveTsxLoaderArgs(resolvedCli: string): string[] {
+  try {
+    return ['--import', pathToFileURL(createRequire(resolvedCli).resolve('tsx')).href];
+  } catch {
+    return ['--import', 'tsx'];
+  }
+}
+
 function nodeCliArgv(cliPath: string, rest: string[]): string[] {
-  return cliPath.endsWith('.ts') ? ['--import', 'tsx', cliPath, ...rest] : [cliPath, ...rest];
+  const resolvedCli = resolve(cliPath);
+  return resolvedCli.endsWith('.ts')
+    ? [...resolveTsxLoaderArgs(resolvedCli), resolvedCli, ...rest]
+    : [resolvedCli, ...rest];
 }
 
 export interface SupervisorOpts {

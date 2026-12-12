@@ -17,9 +17,6 @@
       "packages/shared/test/**/*.ts",
       "packages/shared/package.json",
       "packages/shared/tsconfig.json",
-      "packages/oar-probes/src/**",
-      "packages/oar-probes/test/**",
-      "packages/oar-probes/package.json",
       "packages/oar-runtime/src/**",
       "packages/oar-runtime/test/**/*.ts",
       "packages/oar-runtime/bin/**",
@@ -40,11 +37,6 @@
       "apps/daemon/scripts/**",
       "apps/daemon/package.json",
       "apps/daemon/tsconfig.json",
-      "apps/desktop/src/**",
-      "apps/desktop/build.mjs",
-      "apps/desktop/scripts/**",
-      "apps/desktop/package.json",
-      "apps/desktop/tsconfig.json",
       "apps/tauri/package.json",
       "apps/tauri/scripts/**",
       "apps/tauri/src-tauri/tauri.conf.json",
@@ -172,8 +164,7 @@
         "apps/server/src/coordinator/runtime/**",
         "apps/server/src/db/client.ts",
         "apps/server/test/**",
-        "eval/**/*.ts",
-        "packages/oar-probes/src/**"
+        "eval/**/*.ts"
       ],
       "linter": {
         "rules": {
@@ -349,15 +340,15 @@
   "plugins": [
     {
       "path": "scripts/biome-plugins/no-empty-catch-param.grit",
-      "includes": ["**/apps/web/src/**", "**/apps/desktop/src/**"]
+      "includes": ["**/apps/web/src/**"]
     },
     {
       "path": "scripts/biome-plugins/no-empty-catch.grit",
-      "includes": ["**/apps/web/src/**", "**/apps/desktop/src/**"]
+      "includes": ["**/apps/web/src/**"]
     },
     {
       "path": "scripts/biome-plugins/no-silent-promise-catch.grit",
-      "includes": ["**/apps/web/src/**", "**/apps/desktop/src/**"]
+      "includes": ["**/apps/web/src/**"]
     },
     {
       "path": "scripts/biome-plugins/no-random-uuid.grit",

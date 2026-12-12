@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   chief,
@@ -11,6 +11,7 @@ import {
   notification,
   project,
   schedule,
+  session,
   todo,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -24,6 +25,7 @@ import {
   OAR_COALESCED_WAKE_MAX_CHARS,
 } from '../src/services/oar-worker-wake-coalesce.js';
 import { createScheduler } from '../src/services/scheduler.js';
+import { recordClientPresence } from '../src/services/thread-presence.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-t31-2b-2c-2a';
@@ -46,7 +48,12 @@ function chiefDepsOf(server: TestServer): ChiefDeps {
   };
 }
 
-function insertThread(server: TestServer, chiefId: string, threadId: string): void {
+function insertThread(
+  server: TestServer,
+  chiefId: string,
+  threadId: string,
+  projectId: string | null = null,
+): void {
   const now = Date.now();
   server.db
     .insert(chiefThread)
@@ -55,6 +62,7 @@ function insertThread(server: TestServer, chiefId: string, threadId: string): vo
       chiefId,
       userId: server.user.id,
       teamId: server.team.id,
+      projectId,
       title: 'Coordinator',
       createdAt: now,
       updatedAt: now,
@@ -110,7 +118,7 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
           authorization: `Bearer ${mToken}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ sessionId: sess.id, status }),
+        body: JSON.stringify({ sessionId: sess.id, runEpoch: 1, status }),
       });
       expect(res.status).toBe(200);
       const notes = server.db.select().from(notification).all();
@@ -183,7 +191,7 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
         authorization: `Bearer ${mToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ sessionId: watchedSess.id, status: 'completed' }),
+      body: JSON.stringify({ sessionId: watchedSess.id, runEpoch: 1, status: 'completed' }),
     });
     expect(r1.status).toBe(200);
     expect(server.db.select().from(notification).all()).toHaveLength(0);
@@ -221,7 +229,7 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
         authorization: `Bearer ${mToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ sessionId: unwatchedSess.id, status: 'completed' }),
+      body: JSON.stringify({ sessionId: unwatchedSess.id, runEpoch: 1, status: 'completed' }),
     });
     expect(r2.status).toBe(200);
     const notes = server.db.select().from(notification).all();
@@ -234,12 +242,12 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
 });
 
 describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus settlement', () => {
-  test('targetIsBusy probes live OAR worker sessions and fireSchedule refuses missing cwd', async () => {
+  test('targetIsBusy probes live OAR worker sessions and fireSchedule runs a project without localPath in scratch', async () => {
     const server = bootServer({ authToken: OWNER_TOKEN });
     const machineId = insertMachine(server, { name: 'm-sched' });
     const store = new OarStreamStore({ db: server.db, streamsDir: `${server.homeDir}/streams` });
 
-    // Project WITHOUT localPath (must fail cleanly instead of /tmp)
+    // Project WITHOUT localPath (runs in the runner's scratch folder)
     server.db
       .insert(project)
       .values({ id: 'proj-no-cwd', name: 'No CWD', teamId: server.team.id, localPath: null })
@@ -295,6 +303,7 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
           } as never,
           store,
           teamId: server.team.id,
+          secretBox: server.secretBox,
           hub: server.hub,
         }),
       },
@@ -309,13 +318,14 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
     );
 
     await scheduler.tick();
-    const failedSched = server.db
+    const scratchSched = server.db
       .select()
       .from(schedule)
       .where(eq(schedule.id, 'sched-no-cwd'))
       .get();
-    expect(failedSched?.lastRunStatus).toBe('failed');
-    expect(failedSched?.lastRunError).toContain('no localPath');
+    // Placement now falls back to the runner's per-session scratch folder.
+    expect(scratchSched?.lastRunStatus).toBe('started');
+    expect(scratchSched?.lastRunError).toBeNull();
 
     // Now test targetIsBusy on a live OAR worker session: missedRunWindow=1 should NOT skip when targetIsBusy is true
     server.db
@@ -373,7 +383,7 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
         authorization: `Bearer ${mToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ sessionId: liveSess.id, status: 'completed' }),
+      body: JSON.stringify({ sessionId: liveSess.id, runEpoch: 1, status: 'completed' }),
     });
     expect(settleRes.status).toBe(200);
     const settledSched = server.db
@@ -385,6 +395,23 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
     expect(settledSched?.lastRunError).toBeNull();
 
     // Consecutive OAR worker failures increment consecutiveFailures, apply exponential backoff, and circuit-break at 3
+    // The owner is reading this task, so presence routing resolves every schedule notice as read.
+    // The pause notice must survive instead of being overwritten by a blank todo_failed.
+    expect(
+      recordClientPresence(server.db, {
+        userId: server.user.id,
+        teamId: server.team.id,
+        clientId: 'owner-desktop',
+        kind: 'desktop',
+        focused: true,
+        activeThreadId: 'todo-busy',
+        screenLocked: false,
+        systemIdleSec: 0,
+        canNotify: true,
+        seq: 1,
+        automation: false,
+      }),
+    ).toMatchObject({ accepted: true });
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const failSess = await store.createSession({
         teamId: server.team.id,
@@ -393,6 +420,11 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
         machineId,
       });
       await store.updateSessionStatus({ sessionId: failSess.id, status: 'active' });
+      server.db
+        .update(todo)
+        .set({ latestBuildId: failSess.id })
+        .where(eq(todo.id, 'todo-busy'))
+        .run();
       server.db
         .update(schedule)
         .set({ lastRunStatus: 'started', lastRunStepId: failSess.id })
@@ -404,7 +436,7 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
           authorization: `Bearer ${mToken}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ sessionId: failSess.id, status: 'failed' }),
+        body: JSON.stringify({ sessionId: failSess.id, runEpoch: 1, status: 'failed' }),
       });
       expect(failRes.status).toBe(200);
       const afterFail = server.db
@@ -422,6 +454,122 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
         expect(afterFail?.retryNotBefore).toBeNull();
       }
     }
+
+    const pauseNotices = server.db
+      .select()
+      .from(notification)
+      .all()
+      .filter((row) => JSON.stringify(row).includes('paused after 3 consecutive failures'));
+    expect(pauseNotices).toHaveLength(1);
+    expect(pauseNotices[0]?.type).toBe('schedule_run');
+    expect(pauseNotices[0]?.notice?.parts[0]?.reason).toBe('schedule_failed_paused');
+    expect(
+      server.db
+        .select()
+        .from(notification)
+        .all()
+        .filter((row) => row.type === 'todo_failed'),
+    ).toHaveLength(0);
+  });
+
+  test('a schedule with a routeOverride machine dispatches its worker to that machine', async () => {
+    const server = bootServer({ authToken: OWNER_TOKEN });
+    const targetMachineId = insertMachine(server, { name: 'm-target' });
+    insertMachine(server, { name: 'm-other' });
+    const store = new OarStreamStore({ db: server.db, streamsDir: `${server.homeDir}/streams` });
+
+    server.db
+      .insert(project)
+      .values({
+        id: 'proj-route',
+        name: 'Route',
+        teamId: server.team.id,
+        localPath: '/tmp/route-ws',
+      })
+      .run();
+    server.db
+      .insert(todo)
+      .values({
+        id: 'todo-route',
+        teamId: server.team.id,
+        projectId: 'proj-route',
+        title: 'Route Task',
+        phase: 'todo',
+        phaseAt: Date.now(),
+        seqNum: 3,
+        routeOverride: { machineId: targetMachineId },
+      })
+      .run();
+    const now = Date.now();
+    server.db
+      .insert(schedule)
+      .values({
+        id: 'sched-route',
+        teamId: server.team.id,
+        projectId: 'proj-route',
+        todoId: 'todo-route',
+        kind: 'once',
+        at: now - 1000,
+        tz: 'UTC',
+        prompt: 'run check',
+        enabled: true,
+        nextRunAt: now - 1000,
+        createdBy: server.user.id,
+      })
+      .run();
+
+    const sentTo: string[] = [];
+    const machineHub = {
+      isConnected: () => true,
+      sendToMachine: (machineId: string) => {
+        sentTo.push(machineId);
+        return true;
+      },
+      expireStarting: () => {},
+    } as never;
+    const scheduler = createScheduler(
+      {
+        db: server.db,
+        hub: server.hub,
+        user: server.user,
+        reposDir: `${server.homeDir}/repos`,
+        machineHub,
+        oarWorkers: () => ({
+          db: server.db,
+          machineHub,
+          store,
+          teamId: server.team.id,
+          secretBox: server.secretBox,
+          hub: server.hub,
+        }),
+      },
+      {
+        tickMs: 60_000,
+        clock: {
+          now: () => now,
+          setTimer: setTimeout as never,
+          clearTimer: clearTimeout as never,
+        },
+      },
+    );
+
+    await scheduler.tick();
+    scheduler.stop();
+
+    const dispatched = server.db
+      .select()
+      .from(schedule)
+      .where(eq(schedule.id, 'sched-route'))
+      .get();
+    expect(dispatched?.lastRunStatus).toBe('started');
+    expect(dispatched?.lastRunStepId).not.toBeNull();
+    const worker = server.db
+      .select()
+      .from(session)
+      .where(eq(session.id, dispatched?.lastRunStepId as string))
+      .get();
+    expect(worker?.machineId).toBe(targetMachineId);
+    expect(sentTo).toContain(targetMachineId);
   });
 });
 
@@ -770,5 +918,160 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
     expect(w3.folded).toBe(true);
     expect(w3.deferredMs).toBe(0);
     expect(wakeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  async function seedFanOut(
+    server: TestServer,
+    chiefId: string,
+    projectId: string,
+    machineId: string,
+    threadIds: readonly string[],
+    titles: readonly string[],
+  ): Promise<{ todoId: string; sessionId: string; title: string }[]> {
+    const store = new OarStreamStore({ db: server.db, streamsDir: `${server.homeDir}/streams` });
+    const now = Date.now();
+    const seeded: { todoId: string; sessionId: string; title: string }[] = [];
+    for (const [index, title] of titles.entries()) {
+      const sess = await store.createSession({
+        teamId: server.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+      });
+      const todoId = `todo-fan-${index + 1}`;
+      server.db
+        .insert(todo)
+        .values({
+          id: todoId,
+          teamId: server.team.id,
+          projectId,
+          title,
+          phase: 'building',
+          phaseAt: now,
+          seqNum: index + 1,
+          latestBuildId: sess.id,
+        })
+        .run();
+      seeded.push({ todoId, sessionId: sess.id, title });
+    }
+    server.db
+      .update(chief)
+      .set({
+        watches: seeded.flatMap((entry, index) =>
+          threadIds.map((threadId) => ({
+            todoId: entry.todoId,
+            projectId,
+            seqNum: index + 1,
+            title: entry.title,
+            projectName: 'P',
+            phase: 'building' as const,
+            reason: 'Dispatched by the chief: report back when it parks at a gate or settles.',
+            createdAt: now,
+            threadId,
+            threadTitle: 'Coordinator',
+          })),
+        ),
+      })
+      .where(eq(chief.id, chiefId))
+      .run();
+    return seeded;
+  }
+
+  async function postWorkerStatus(
+    server: TestServer,
+    mToken: string,
+    sessionId: string,
+    status: 'completed' | 'failed',
+  ): Promise<void> {
+    const res = await server.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${mToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ sessionId, runEpoch: 1, status }),
+    });
+    expect(res.status).toBe(200);
+  }
+
+  test('two watching threads each coalesce three sibling completions into one pending input', async () => {
+    const server = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(server, { name: 'm-fan' });
+    const projId = 'proj-2a-fan';
+    server.db
+      .insert(project)
+      .values({ id: projId, name: 'Fan Out', teamId: server.team.id, localPath: '/tmp/fan' })
+      .run();
+    const chiefRow = ensureChief(chiefDepsOf(server), server.team.id);
+    const globalThread = 'thread-2a-fan-global';
+    const channelThread = 'thread-2a-fan-channel';
+    insertThread(server, chiefRow.id, globalThread);
+    insertThread(server, chiefRow.id, channelThread, projId);
+
+    const seeded = await seedFanOut(
+      server,
+      chiefRow.id,
+      projId,
+      machineId,
+      [globalThread, channelThread],
+      ['Worker 1', 'Worker 2', 'Worker 3'],
+    );
+    const mToken = machineToken(server, machineId);
+
+    // All three complete well within the 1.5s sibling coalesce window.
+    for (const entry of seeded)
+      await postWorkerStatus(server, mToken, entry.sessionId, 'completed');
+
+    for (const threadId of [globalThread, channelThread]) {
+      const pending = server.db
+        .select()
+        .from(coordinatorInput)
+        .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
+        .all();
+      expect(pending, threadId).toHaveLength(1);
+    }
+  });
+
+  test('completed, completed and failed within the window fold into one input with the failed worker first', async () => {
+    const server = bootServer({ authToken: OWNER_TOKEN });
+    const machineId = insertMachine(server, { name: 'm-fan-order' });
+    const projId = 'proj-2a-fan-order';
+    server.db
+      .insert(project)
+      .values({ id: projId, name: 'Fan Out Order', teamId: server.team.id, localPath: '/tmp/fan' })
+      .run();
+    const chiefRow = ensureChief(chiefDepsOf(server), server.team.id);
+    const globalThread = 'thread-2a-order-global';
+    const channelThread = 'thread-2a-order-channel';
+    insertThread(server, chiefRow.id, globalThread);
+    insertThread(server, chiefRow.id, channelThread, projId);
+
+    const seeded = await seedFanOut(
+      server,
+      chiefRow.id,
+      projId,
+      machineId,
+      [globalThread, channelThread],
+      ['Worker A', 'Worker B', 'Worker C'],
+    );
+    const mToken = machineToken(server, machineId);
+    const [first, second, third] = seeded;
+
+    await postWorkerStatus(server, mToken, first!.sessionId, 'completed');
+    await postWorkerStatus(server, mToken, second!.sessionId, 'completed');
+    await postWorkerStatus(server, mToken, third!.sessionId, 'failed');
+
+    const pending = server.db
+      .select()
+      .from(coordinatorInput)
+      .where(
+        and(eq(coordinatorInput.threadId, channelThread), eq(coordinatorInput.state, 'pending')),
+      )
+      .all();
+    expect(pending).toHaveLength(1);
+    const content = pending[0]?.content ?? '';
+    expect(content.startsWith(`[wake:failed] provenance=watch:${third!.todoId}`)).toBe(true);
+    expect(content.indexOf('运行失败')).toBeLessThan(content.indexOf('已完成（done）'));
+    expect(server.db.select().from(notification).all()).toHaveLength(0);
   });
 });

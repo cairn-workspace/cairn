@@ -91,28 +91,27 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          pnpm --filter @cairn/desktop stage-runner
-          node apps/desktop/scripts/check-runner-claude.mjs apps/desktop/runner linux x64
-          node apps/desktop/runner/dist/cli.mjs --help >/dev/null
-          node apps/desktop/runner/dist/cli.mjs --version
+          node scripts/ops/stage-runner.mjs
+          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
+          node apps/daemon/.staged-runner/dist/cli.mjs --version
 
       - name: Package Linux x64 Runner archive
-        working-directory: apps/desktop
         run: |
           set -o pipefail
-          mkdir -p release
+          mkdir -p apps/daemon/release
           if command -v pigz >/dev/null 2>&1; then
             compress="pigz -6"
           else
             compress="gzip -6"
           fi
-          tar --numeric-owner --owner=0 --group=0 -C runner -cf - . | $compress > "release/cairn-runner-$VERSION-linux-x64.tar.gz"
+          tar --numeric-owner --owner=0 --group=0 -C apps/daemon/.staged-runner -cf - . | $compress > "apps/daemon/release/cairn-runner-$VERSION-linux-x64.tar.gz"
 
       - name: Upload Linux x64 Runner archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: runner-archive-linux-x64
-          path: apps/desktop/release/cairn-runner-${{ env.VERSION }}-linux-x64.tar.gz
+          path: apps/daemon/release/cairn-runner-${{ env.VERSION }}-linux-x64.tar.gz
           if-no-files-found: error
           retention-days: 1
           overwrite: true
@@ -146,22 +145,21 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          pnpm --filter @cairn/desktop stage-runner
-          node apps/desktop/scripts/check-runner-claude.mjs apps/desktop/runner darwin arm64
-          node apps/desktop/runner/dist/cli.mjs --help >/dev/null
-          node apps/desktop/runner/dist/cli.mjs --version
+          node scripts/ops/stage-runner.mjs
+          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
+          node apps/daemon/.staged-runner/dist/cli.mjs --version
 
       - name: Package macOS arm64 Runner archive
-        working-directory: apps/desktop
         run: |
-          mkdir -p release
-          tar --numeric-owner --owner=0 --group=0 -C runner -czf "release/cairn-runner-$VERSION-darwin-arm64.tar.gz" .
+          mkdir -p apps/daemon/release
+          tar --numeric-owner --owner=0 --group=0 -C apps/daemon/.staged-runner -czf "apps/daemon/release/cairn-runner-$VERSION-darwin-arm64.tar.gz" .
 
       - name: Upload macOS arm64 Runner archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: runner-archive-darwin-arm64
-          path: apps/desktop/release/cairn-runner-${{ env.VERSION }}-darwin-arm64.tar.gz
+          path: apps/daemon/release/cairn-runner-${{ env.VERSION }}-darwin-arm64.tar.gz
           if-no-files-found: error
           retention-days: 1
           overwrite: true
@@ -195,22 +193,21 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          pnpm --filter @cairn/desktop stage-runner
-          node apps/desktop/scripts/check-runner-claude.mjs apps/desktop/runner darwin x64
-          node apps/desktop/runner/dist/cli.mjs --help >/dev/null
-          node apps/desktop/runner/dist/cli.mjs --version
+          node scripts/ops/stage-runner.mjs
+          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
+          node apps/daemon/.staged-runner/dist/cli.mjs --version
 
       - name: Package macOS x64 Runner archive
-        working-directory: apps/desktop
         run: |
-          mkdir -p release
-          tar --numeric-owner --owner=0 --group=0 -C runner -czf "release/cairn-runner-$VERSION-darwin-x64.tar.gz" .
+          mkdir -p apps/daemon/release
+          tar --numeric-owner --owner=0 --group=0 -C apps/daemon/.staged-runner -czf "apps/daemon/release/cairn-runner-$VERSION-darwin-x64.tar.gz" .
 
       - name: Upload macOS x64 Runner archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: runner-archive-darwin-x64
-          path: apps/desktop/release/cairn-runner-${{ env.VERSION }}-darwin-x64.tar.gz
+          path: apps/daemon/release/cairn-runner-${{ env.VERSION }}-darwin-x64.tar.gz
           if-no-files-found: error
           retention-days: 1
           overwrite: true
@@ -244,24 +241,24 @@ jobs:
         env:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           pnpm --filter @xiechimon/cairn-cli build
-          pnpm --filter @cairn/desktop stage-runner
-          node apps/desktop/scripts/check-runner-claude.mjs apps/desktop/runner win32 x64
-          node apps/desktop/runner/dist/cli.mjs --help | Out-Null
-          node apps/desktop/runner/dist/cli.mjs --version
+          node scripts/ops/stage-runner.mjs
+          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node apps/daemon/.staged-runner/dist/cli.mjs --help | Out-Null
+          node apps/daemon/.staged-runner/dist/cli.mjs --version
 
       - name: Package Windows x64 Runner archive
-        working-directory: apps/desktop
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path runner/* -DestinationPath "release/cairn-runner-$env:VERSION-win-x64.zip" -Force
+          New-Item -ItemType Directory -Force -Path apps/daemon/release | Out-Null
+          Compress-Archive -Path apps/daemon/.staged-runner/* -DestinationPath "apps/daemon/release/cairn-runner-$env:VERSION-win-x64.zip" -Force
 
       - name: Upload Windows x64 Runner archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: runner-archive-win-x64
-          path: apps/desktop/release/cairn-runner-${{ env.VERSION }}-win-x64.zip
+          path: apps/daemon/release/cairn-runner-${{ env.VERSION }}-win-x64.zip
           if-no-files-found: error
           retention-days: 1
           overwrite: true
@@ -297,7 +294,7 @@ jobs:
         with:
           pattern: runner-archive-*
           merge-multiple: true
-          path: apps/desktop/release
+          path: apps/daemon/release
 
       - name: Re-verify main ancestry and CI evidence before publishing
         env:
@@ -308,15 +305,14 @@ jobs:
           node scripts/ops/release-gate.mjs "$RELEASE_SHA"
 
       - name: Write runner-latest.json manifest
-        working-directory: apps/desktop
         run: |
-          node scripts/release-manifest.mjs "$VERSION" release \
+          node scripts/ops/release-manifest.mjs "$VERSION" apps/daemon/release \
             --runner-only \
             --tag runner-artifacts \
             --sha "$RELEASE_SHA"
 
       - name: Publish runner bundles to rolling runner-artifacts prerelease
-        working-directory: apps/desktop/release
+        working-directory: apps/daemon/release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

@@ -1,9 +1,8 @@
 import { redactSecrets } from '@cairn/shared';
+import { RequestError } from 'octokit';
 import { z } from 'zod';
 import { HttpError } from './errors.js';
-import type { FetchLike } from './github.js';
-import { githubApiBaseUrl } from './github-api-base.js';
-import { githubTokenFetch } from './github-token.js';
+import { createOctokit, type FetchLike, paginateOctokit, parseMaybeJson } from './github.js';
 import { tidyText } from './tidy-text.js';
 
 const feedbackSchema = z.object({
@@ -31,6 +30,7 @@ export const feedbackHighWaterSchema = z.object({
 });
 
 const FEEDBACK_PER_PAGE = 100;
+const MAX_FEEDBACK_PAGES = 10_000;
 
 function normalizedLoginSet(allowedLogins: Iterable<string>): Set<string> {
   const out = new Set<string>();
@@ -92,61 +92,98 @@ export async function githubPrFeedback(
   const allow =
     options?.allowedLogins !== undefined ? normalizedLoginSet(options.allowedLogins) : null;
   let blockedThirdParty = 0;
-  const base = `${githubApiBaseUrl()}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const octokit = createOctokit(fetchImpl, token);
   const out: GithubFeedback[] = [];
   const highWater = { comment: 0, 'review-comment': 0, review: 0 };
-  for (const [kind, path] of [
-    ['comment', `issues/${prNumber}/comments`],
-    ['review-comment', `pulls/${prNumber}/comments`],
-    ['review', `pulls/${prNumber}/reviews`],
-  ] as const) {
-    for (let page = 1; ; page += 1) {
-      const response = await githubTokenFetch(fetchImpl, token)(
-        `${base}/${path}?per_page=${FEEDBACK_PER_PAGE}&page=${page}`,
-        {
-          headers: {
-            accept: 'application/vnd.github+json',
-            'x-github-api-version': '2022-11-28',
-            'user-agent': 'cairn-server',
-            authorization: `Bearer ${token}`,
-          },
-          signal: AbortSignal.timeout(15_000),
-        },
-      );
-      if (!response.ok) throw new HttpError(502, 'GitHub feedback unavailable');
-      const rows = z.array(feedbackSchema).parse(await response.json());
-      for (const row of rows) {
-        highWater[kind] = Math.max(highWater[kind], row.id);
-        if (
-          row.user === null ||
-          row.user.type === 'Bot' ||
-          row.user.login.toLowerCase().endsWith('[bot]')
-        )
-          continue;
-        if (kind === 'review' && row.state !== 'CHANGES_REQUESTED') continue;
-        const body = row.body?.trim() ?? '';
-        if (body === '' && kind !== 'review') continue;
-        if (
-          /<!--\s*(?:review-gate(?:[-:]|\s)|cairn(?:[-:]|\s)|(?:BEGIN|END) CAIRN-RUNTIME)/i.test(
-            body,
-          )
-        )
-          continue;
-        if (allow !== null && !allow.has(row.user.login.trim().toLowerCase())) {
-          blockedThirdParty += 1;
-          continue;
+  const sources = [
+    [
+      'comment',
+      (page: number) =>
+        octokit.rest.issues.listComments({
+          owner,
+          repo,
+          issue_number: prNumber,
+          per_page: FEEDBACK_PER_PAGE,
+          page,
+        }),
+    ],
+    [
+      'review-comment',
+      (page: number) =>
+        octokit.rest.pulls.listReviewComments({
+          owner,
+          repo,
+          pull_number: prNumber,
+          per_page: FEEDBACK_PER_PAGE,
+          page,
+        }),
+    ],
+    [
+      'review',
+      (page: number) =>
+        octokit.rest.pulls.listReviews({
+          owner,
+          repo,
+          pull_number: prNumber,
+          per_page: FEEDBACK_PER_PAGE,
+          page,
+        }),
+    ],
+  ] as const;
+  for (const [kind, fetchPage] of sources) {
+    const items = await paginateOctokit(
+      MAX_FEEDBACK_PAGES,
+      async (page) => {
+        try {
+          const response = await fetchPage(page);
+          const parsed = parseMaybeJson(response.data);
+          if (!parsed.ok) throw new HttpError(502, 'GitHub feedback unavailable');
+          return parsed.data;
+        } catch (err) {
+          if (err instanceof HttpError) throw err;
+          if (err instanceof RequestError) {
+            throw new HttpError(502, 'GitHub feedback unavailable');
+          }
+          throw err;
         }
-        out.push({
-          key: `${kind}:${row.id}`,
-          kind,
-          id: row.id,
-          createdAt: Date.parse(row.created_at ?? row.submitted_at ?? '') || 0,
-          author: row.user.login,
-          body: body || 'Changes requested.',
-        });
-      }
-      if (rows.length < FEEDBACK_PER_PAGE) break;
-    }
+      },
+      (raw) => {
+        const rows = z.array(feedbackSchema).parse(raw);
+        const pageItems: GithubFeedback[] = [];
+        for (const row of rows) {
+          highWater[kind] = Math.max(highWater[kind], row.id);
+          if (
+            row.user === null ||
+            row.user.type === 'Bot' ||
+            row.user.login.toLowerCase().endsWith('[bot]')
+          )
+            continue;
+          if (kind === 'review' && row.state !== 'CHANGES_REQUESTED') continue;
+          const body = row.body?.trim() ?? '';
+          if (body === '' && kind !== 'review') continue;
+          if (
+            /<!--\s*(?:review-gate(?:[-:]|\s)|cairn(?:[-:]|\s)|(?:BEGIN|END) CAIRN-RUNTIME)/i.test(
+              body,
+            )
+          )
+            continue;
+          if (allow !== null && !allow.has(row.user.login.trim().toLowerCase())) {
+            blockedThirdParty += 1;
+            continue;
+          }
+          pageItems.push({
+            key: `${kind}:${row.id}`,
+            kind,
+            id: row.id,
+            createdAt: Date.parse(row.created_at ?? row.submitted_at ?? '') || 0,
+            author: row.user.login,
+            body: body || 'Changes requested.',
+          });
+        }
+        return { items: pageItems, hasMore: rows.length >= FEEDBACK_PER_PAGE };
+      },
+    );
+    out.push(...items);
   }
   return {
     comments: out.sort((a, b) => a.createdAt - b.createdAt || a.key.localeCompare(b.key)),

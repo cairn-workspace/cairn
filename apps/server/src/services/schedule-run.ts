@@ -5,7 +5,12 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import type { BuildDeps } from './builds.js';
 import { hasActiveStep } from './builds.js';
-import { clearScheduleDueEvent, notifyScheduleClock, toScheduleRecord } from './schedules.js';
+import {
+  clearScheduleDueEvent,
+  MANUAL_TRIGGER_KEY_PREFIX,
+  notifyScheduleClock,
+  toScheduleRecord,
+} from './schedules.js';
 
 export function runScheduleNow(deps: BuildDeps, teamId: string, id: string): ScheduleRecord {
   const record = deps.db.transaction(
@@ -68,7 +73,11 @@ export function runScheduleNow(deps: BuildDeps, teamId: string, id: string): Sch
         throw new HttpError(409, 'This schedule is already queued to run');
       }
       tx.update(schedule)
-        .set({ nextRunAt: now, retryNotBefore: null, lastTriggerKey: `manual:${id}:${now}` })
+        .set({
+          nextRunAt: now,
+          retryNotBefore: null,
+          lastTriggerKey: `${MANUAL_TRIGGER_KEY_PREFIX}${id}:${now}`,
+        })
         .where(eq(schedule.id, id))
         .run();
       clearScheduleDueEvent(tx, id);

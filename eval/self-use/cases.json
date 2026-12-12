@@ -3,7 +3,7 @@
   "cases": [
     {
       "id": "schedule-note-timezone",
-      "request": "In the cairn project: my scheduled morning briefing shows the server's timezone, not the Shanghai time I set. And when a scheduled run and a message I sent are both waiting, they get merged into one turn. Fix it in Cairn and merge it to the main branch.",
+      "request": "In the cairn project: my scheduled morning briefing shows the server's timezone, not the Shanghai time I set; normal unscheduled turns and turns whose schedule is missing or has an invalid timezone should still fall back cleanly to the server's timezone instead of throwing. Also, when a scheduled run and a message I sent are both waiting, they get merged into one turn instead of staying separate turns. Fix it in Cairn and merge it to the main branch.",
       "parentCommit": "9b5778a0c22a24ddb951986af7e249a9d1fa84a6",
       "fixCommit": "0562b1b9eeea6bdb4a884b4a35f1138e08091965",
       "hiddenTests": [

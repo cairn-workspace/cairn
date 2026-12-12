@@ -108,7 +108,7 @@ export interface ManagedRuntimeChannel<
   readonly id:
     | ManagedUpdateRuntime
     | 'antigravity'
-    | 'agent-desktop'
+    | 'cua-driver'
     | 'agent-browser'
     | 'chrome-for-testing';
   readonly defaultArgs: readonly string[];
@@ -133,6 +133,7 @@ export interface ManagedRuntime {
   current(): ManagedRuntimeInstall | null;
   acquire(): ManagedRuntimeLease | null;
   status(): RuntimeUpdateStatus;
+  lastError(): string | null;
   ensure(): Promise<ManagedRuntimeInstall | null>;
   checkForUpdate(opts?: { force?: boolean }): Promise<RuntimeUpdateStatus>;
   autoUpdate(opts?: { force?: boolean }): Promise<RuntimeUpdateStatus>;
@@ -193,6 +194,7 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
   const leases = new Map<string, number>();
   let availableVersion: string | null = null;
   let lastFailedVersion: string | null = null;
+  let lastError: string | null = null;
   let phase: 'idle' | 'updating' | 'failed' = 'idle';
   let lastCheckedAt = 0;
   let pendingEnsure: Promise<ManagedRuntimeInstall | null> | null = null;
@@ -500,16 +502,28 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
 
   async function ensureImpl(): Promise<ManagedRuntimeInstall | null> {
     const existing = current();
-    if (existing !== null) return existing;
+    if (existing !== null) {
+      lastError = null;
+      return existing;
+    }
     const release = await channel.resolveRelease(ctx, { useCache: true });
-    if (release === null) return current();
+    if (release === null) {
+      lastError = `${channel.id} has no pinned build for this platform`;
+      return current();
+    }
     const locked = await withLock(() => stageAndActivate(release));
     if (locked.acquired && locked.value.ok) {
       if (availableVersion === release.version) availableVersion = null;
       lastFailedVersion = null;
+      lastError = null;
       phase = 'idle';
       options.onChange?.();
       return locked.value.install;
+    }
+    if (locked.acquired && !locked.value.ok) {
+      lastError = locked.value.error;
+      phase = 'failed';
+      options.onChange?.();
     }
     return installFor(join(root, 'versions', release.version)) ?? current();
   }
@@ -555,12 +569,14 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
     if (!locked.value.ok) {
       availableVersion = release.version;
       lastFailedVersion = release.version;
+      lastError = locked.value.error;
       phase = 'failed';
       options.onChange?.();
       return null;
     }
     availableVersion = null;
     lastFailedVersion = null;
+    lastError = null;
     phase = 'idle';
     options.onChange?.();
     return locked.value.install;
@@ -604,6 +620,7 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
     if (seed?.source === 'override') return current();
     const release = await channel.resolveRelease(ctx, { useCache: false });
     if (release === null) {
+      lastError = `${channel.id} has no pinned build for this platform`;
       phase = 'failed';
       options.onChange?.();
       return null;
@@ -613,6 +630,7 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
     if (activeVersion !== null && !isNewerManagedVersion(release.version, activeVersion)) {
       availableVersion = null;
       lastFailedVersion = null;
+      lastError = null;
       phase = 'idle';
       options.onChange?.();
       return active;
@@ -624,6 +642,7 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
     current,
     acquire,
     status,
+    lastError: () => lastError,
     ensure: () => (pendingEnsure ??= ensureImpl().finally(() => (pendingEnsure = null))),
     checkForUpdate: (opts) =>
       (pendingCheck ??= checkForUpdateImpl(opts).finally(() => (pendingCheck = null))),

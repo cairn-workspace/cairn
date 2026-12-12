@@ -1,34 +1,48 @@
 #!/usr/bin/env node
 // Reports stale references to retired machine execution endpoints and the
 // dropped legacy step tables described in
-// docs/design/oar-vnext-architecture-and-plan.md section 8.1.
+// docs/oar-vnext.md (retired step tables and machine endpoints).
 //
 // Scanned areas:
 //   apps/server/src, apps/server/test, integration, eval,
-//   apps/daemon/src, apps/web/src
+//   apps/daemon/src, apps/web/src, packages/oar-runtime/src
 // Historical `apps/server/drizzle/` migrations are excluded.
 //
 // Usage: node scripts/oar-zero-stale-scan.mjs [--root <dir>] [--json] [--strict]
 //
-// `--strict` exits non-zero only when a guaranteed zero-hit area still carries
+// `--strict` exits non-zero when a guaranteed zero-hit area still carries
 // stale references: retired endpoints under apps/server/src, apps/server/test,
 // apps/daemon/src or apps/web/src, legacy step symbols under apps/server/src
 // and apps/web/src, retired step-table imports and queries (snake_case and
 // camelCase) under apps/server/src, step-table imports under apps/server/test
 // and apps/daemon/src, retired endpoints, step-table imports or legacy step
-// queries under integration, and every detector under eval (retired endpoints,
-// legacy step symbols, step-table imports, queries and definitions).
+// queries under integration, every detector under eval (retired endpoints,
+// legacy step symbols, step-table imports, queries and definitions), and
+// retired runtime dependencies under packages/oar-runtime/src.
 // apps/server/test step queries are still being burned down, so only its
 // retired endpoints and step-table imports are gated there for now.
+// `--strict` also fails on path-integrity violations: missing backticked repo
+// paths in AGENTS.md files, missing exact merge-gate entries, empty affirmative
+// merge-gate globs, or stale endpoint/docs references under scripts/.
 //
 // The bare `step` definition in apps/server/src/db/schema-generation.ts is an
 // intentional historical-schema artifact kept only for drizzle-kit generation
-// (see docs/design/oar-vnext-architecture-and-plan.md). It is not a legacy
+// (see docs/oar-vnext.md). It is not a legacy
 // symbol (bare `step` is excluded below) and step-table definitions are not a
 // guaranteed check for apps/server/src, so it stays out of the strict gate.
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  matchesGlob,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
@@ -39,6 +53,7 @@ const AREAS = [
   'eval',
   'apps/daemon/src',
   'apps/web/src',
+  'packages/oar-runtime/src',
 ];
 
 const EXCLUDED_PREFIXES = ['apps/server/drizzle/'];
@@ -85,6 +100,7 @@ const HISTORICAL_SCHEMA_FILES = new Set(['apps/server/src/db/schema-generation.t
 const RETIRED_RUNTIME_DEPS = [
   /@earendil-works\/pi-durable(?![\w-])/g,
   /@cpajs\/cpa(?![\w-])/g,
+  /jsonpath-plus(?![\w-])/g,
   /coordinator\/runtime/g,
 ];
 
@@ -176,6 +192,32 @@ const DETECTORS = [
   ['retiredRuntimeDeps', 'retired runtime deps'],
 ];
 
+const PATH_INTEGRITY_KINDS = [
+  'agents-md-path',
+  'merge-gate-exact-path',
+  'merge-gate-empty-glob',
+  'scripts-stale-reference',
+];
+
+const REPO_ROOT_PREFIXES = [
+  '.github/',
+  'apps/',
+  'packages/',
+  'scripts/',
+  'docs/',
+  'integration/',
+  'eval/',
+  'workers/',
+  'ops/',
+  'deploy/',
+  'site/',
+];
+const GLOB_PATTERN_CHARS = /[*?[\]{}]/;
+const FILE_EXTENSION = /\.[A-Za-z0-9]+$/;
+const AGENTS_CODE_SPAN = /`([^`\n]+)`/g;
+const SCRIPT_DOC_REFERENCE = /docs\/[A-Za-z0-9_./-]+\.md\b/g;
+const RETIRED_BUILD_STEPS_ROUTE = '/api/builds/:id/steps';
+
 const STRICT_CHECKS = [
   { area: 'apps/server/src', detector: 'retiredEndpoints' },
   { area: 'apps/server/src', detector: 'legacyStepSymbols' },
@@ -206,6 +248,7 @@ const STRICT_CHECKS = [
   { area: 'eval', detector: 'stepTableDefinitions' },
   { area: 'eval', detector: 'legacyCoordinatorSymbols' },
   { area: 'eval', detector: 'retiredRuntimeDeps' },
+  { area: 'packages/oar-runtime/src', detector: 'retiredRuntimeDeps' },
 ];
 
 function normalizePath(root, fullPath) {
@@ -337,7 +380,250 @@ function scanArea(root, area) {
   };
 }
 
-function evaluateStrict(areas) {
+function collectAllFiles(root) {
+  const out = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) out.push(normalizePath(root, full));
+    }
+  };
+  if (existsSync(root)) walk(root);
+  return out.sort();
+}
+
+function collectGitFiles(root, args) {
+  try {
+    const topLevel = execFileSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    if (realpathSync(topLevel) !== realpathSync(root)) return null;
+    return execFileSync('git', ['-C', root, 'ls-files', ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .split('\n')
+      .filter((file) => file.length > 0)
+      .sort();
+  } catch {
+    return null;
+  }
+}
+
+function collectTrackedFiles(root, fallback) {
+  return collectGitFiles(root, []) ?? fallback;
+}
+
+function collectUnignoredFiles(root) {
+  const files = collectGitFiles(root, ['--cached', '--others', '--exclude-standard']);
+  return files?.filter((file) => existsSync(join(root, file))) ?? null;
+}
+
+function collectAgentsFiles(allFiles) {
+  return allFiles.filter((file) => basename(file) === 'AGENTS.md');
+}
+
+function stripTokenPunctuation(token) {
+  return token.replace(/^[('"]+/, '').replace(/[),'";:.]+$/, '');
+}
+
+function agentsPathTokens(text) {
+  const tokens = [];
+  for (const match of text.matchAll(AGENTS_CODE_SPAN)) {
+    for (const rawToken of match[1].trim().split(/\s+/)) {
+      const token = stripTokenPunctuation(rawToken);
+      if (token.length > 0) tokens.push(token);
+    }
+  }
+  return [...new Set(tokens)];
+}
+
+function isAgentsPathCandidate(token) {
+  if (
+    token.length === 0 ||
+    token.startsWith('/') ||
+    token.startsWith('~') ||
+    token.includes('://') ||
+    GLOB_PATTERN_CHARS.test(token)
+  )
+    return false;
+  const normalized = token.replace(/^\.\//, '');
+  if (REPO_ROOT_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return true;
+  return FILE_EXTENSION.test(normalized);
+}
+
+function insideRoot(root, fullPath) {
+  const rel = relative(root, fullPath);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function agentsReferenceExists(root, agentsFile, token, basenames) {
+  const normalized = token.replace(/^\.\//, '');
+  if (REPO_ROOT_PREFIXES.some((prefix) => normalized.startsWith(prefix))) {
+    const fullPath = resolve(root, normalized);
+    return insideRoot(root, fullPath) && existsSync(fullPath);
+  }
+
+  const agentsDirectory = dirname(join(root, agentsFile));
+  if (!normalized.includes('/')) {
+    const directPath = resolve(agentsDirectory, normalized);
+    if (insideRoot(root, directPath) && existsSync(directPath)) return true;
+    // Bare filenames are often module shorthand in agent docs. Treat them as
+    // path references only when no file with that name exists anywhere in the
+    // repository; this keeps refs like CONTEXT.md useful without requiring
+    // readers to memorize where the glossary lives.
+    return basenames.has(normalized);
+  }
+  const fullPath = resolve(agentsDirectory, normalized);
+  return insideRoot(root, fullPath) && existsSync(fullPath);
+}
+
+function hasGlobPatternChars(value) {
+  return GLOB_PATTERN_CHARS.test(value);
+}
+
+function mergeGateLists(config) {
+  const lists = [];
+  for (const list of ['autoMerge', 'protected', 'mergeGateSource']) {
+    for (const entry of Array.isArray(config[list]) ? config[list] : []) {
+      lists.push({ list, path: entry });
+    }
+  }
+  if (config.humanQueue && typeof config.humanQueue === 'object') {
+    for (const [group, entries] of Object.entries(config.humanQueue)) {
+      for (const entry of Array.isArray(entries) ? entries : []) {
+        lists.push({ list: `humanQueue.${group}`, path: entry });
+      }
+    }
+  }
+  return lists;
+}
+
+function extractScriptDocReferences(file, text) {
+  if (!file.includes('.test.'))
+    return [...text.matchAll(SCRIPT_DOC_REFERENCE)].map((match) => match[0]);
+
+  // Test files use intentionally nonexistent docs paths as fixture input. In
+  // those files only comments and inline-code citations count as documentation
+  // references; plain string literals remain test data.
+  const references = [];
+  for (const line of text.split('\n')) {
+    for (const match of line.matchAll(SCRIPT_DOC_REFERENCE)) {
+      const before = line.slice(0, match.index);
+      const after = line.slice(match.index + match[0].length);
+      const comment =
+        before.includes('//') ||
+        before.trimStart().startsWith('#') ||
+        before.trimStart().startsWith('*');
+      const inlineCode = before.includes('`') && after.includes('`');
+      if (comment || inlineCode) references.push(match[0]);
+    }
+  }
+  return references;
+}
+
+function scanPathIntegrity(root) {
+  const allFiles = collectAllFiles(root);
+  const trackedFiles = collectTrackedFiles(root, allFiles);
+  const unignoredFiles = collectUnignoredFiles(root) ?? allFiles;
+  const basenames = new Set(unignoredFiles.map((file) => basename(file)));
+  const violations = [];
+  const scanned = {
+    agentsMdFiles: 0,
+    mergeGateExactEntries: 0,
+    mergeGateGlobs: 0,
+    scriptFiles: 0,
+  };
+
+  for (const agentsFile of collectAgentsFiles(unignoredFiles)) {
+    scanned.agentsMdFiles += 1;
+    const text = readFileSync(join(root, agentsFile), 'utf8');
+    const reported = new Set();
+    for (const token of agentsPathTokens(text)) {
+      if (!isAgentsPathCandidate(token) || reported.has(token)) continue;
+      if (!agentsReferenceExists(root, agentsFile, token, basenames)) {
+        reported.add(token);
+        violations.push({
+          kind: 'agents-md-path',
+          sourceFile: agentsFile,
+          path: token,
+        });
+      }
+    }
+  }
+
+  const gatePath = 'packages/shared/merge-gate-paths.json';
+  const gateFullPath = join(root, gatePath);
+  if (existsSync(gateFullPath)) {
+    const config = JSON.parse(readFileSync(gateFullPath, 'utf8'));
+    const entries = mergeGateLists(config);
+    for (const entry of entries) {
+      if (hasGlobPatternChars(entry.path)) continue;
+      scanned.mergeGateExactEntries += 1;
+      const fullPath = resolve(root, entry.path);
+      if (!insideRoot(root, fullPath) || !existsSync(fullPath)) {
+        violations.push({
+          kind: 'merge-gate-exact-path',
+          sourceFile: gatePath,
+          list: entry.list,
+          path: entry.path,
+        });
+      }
+    }
+
+    // `protected` and `humanQueue` intentionally carry defensive deny-list
+    // globs that may match nothing yet. The empty-glob integrity gate applies
+    // only to the affirmative autoMerge/mergeGateSource lists.
+    for (const entry of entries) {
+      if (!hasGlobPatternChars(entry.path)) continue;
+      if (entry.list !== 'autoMerge' && entry.list !== 'mergeGateSource') continue;
+      scanned.mergeGateGlobs += 1;
+      if (!trackedFiles.some((file) => matchesGlob(file, entry.path))) {
+        violations.push({
+          kind: 'merge-gate-empty-glob',
+          sourceFile: gatePath,
+          list: entry.list,
+          path: entry.path,
+        });
+      }
+    }
+  }
+
+  const scriptFiles = allFiles.filter(
+    (file) => file.startsWith('scripts/') && file !== 'scripts/oar-zero-stale-scan.test.mjs',
+  );
+  for (const scriptFile of scriptFiles) {
+    scanned.scriptFiles += 1;
+    const text = readFileSync(join(root, scriptFile), 'utf8');
+    if (
+      scriptFile !== 'scripts/oar-zero-stale-scan.mjs' &&
+      text.includes(RETIRED_BUILD_STEPS_ROUTE)
+    ) {
+      violations.push({
+        kind: 'scripts-stale-reference',
+        sourceFile: scriptFile,
+        path: RETIRED_BUILD_STEPS_ROUTE,
+      });
+    }
+    for (const reference of new Set(extractScriptDocReferences(scriptFile, text))) {
+      const fullPath = resolve(root, reference);
+      if (!insideRoot(root, fullPath) || !existsSync(fullPath)) {
+        violations.push({
+          kind: 'scripts-stale-reference',
+          sourceFile: scriptFile,
+          path: reference,
+        });
+      }
+    }
+  }
+
+  return { ok: violations.length === 0, violations, scanned };
+}
+
+function evaluateStrict(areas, pathIntegrity) {
   const byArea = new Map(areas.map((area) => [area.area, area]));
   const checks = STRICT_CHECKS.map(({ area, detector }) => {
     const bucket = byArea.get(area)?.[detector] ?? { count: 0, files: [] };
@@ -349,6 +635,16 @@ function evaluateStrict(areas) {
       ok: bucket.count === 0,
     };
   });
+  for (const detector of PATH_INTEGRITY_KINDS) {
+    const detailed = pathIntegrity.violations.filter((violation) => violation.kind === detector);
+    checks.push({
+      area: 'repo',
+      detector,
+      count: detailed.length,
+      files: [...new Set(detailed.map((violation) => violation.sourceFile))].sort(),
+      ok: detailed.length === 0,
+    });
+  }
   const violations = checks.filter((check) => !check.ok);
   return { ok: violations.length === 0, checks, violations };
 }
@@ -369,7 +665,8 @@ export function scanZeroStale(root = ROOT) {
     ),
     retiredRuntimeDeps: areas.reduce((sum, area) => sum + area.retiredRuntimeDeps.count, 0),
   };
-  return { areas, totals, strict: evaluateStrict(areas) };
+  const pathIntegrity = scanPathIntegrity(root);
+  return { areas, totals, pathIntegrity, strict: evaluateStrict(areas, pathIntegrity) };
 }
 
 function printText(result) {
@@ -389,6 +686,14 @@ function printText(result) {
       `step queries ${totals.stepTableQueries} | step definitions ${totals.stepTableDefinitions} | ` +
       `coordinator symbols ${totals.legacyCoordinatorSymbols} | retired deps ${totals.retiredRuntimeDeps}`,
   );
+  if (result.pathIntegrity.ok) {
+    lines.push('path integrity: 4 check(s) hold');
+  } else {
+    lines.push('path integrity: FAILED');
+    for (const violation of result.pathIntegrity.violations) {
+      lines.push(`  ${violation.kind}: ${violation.sourceFile} references ${violation.path}`);
+    }
+  }
   if (result.strict.ok) {
     lines.push(`strict: ${result.strict.checks.length} zero-hit guarantee(s) hold`);
   } else {

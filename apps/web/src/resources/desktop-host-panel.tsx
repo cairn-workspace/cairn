@@ -21,9 +21,18 @@ export function DesktopHostPanel() {
 
   useEffect(() => {
     if (bridge === null) return;
-    void bridge.status().then((next) => {
-      if (next !== null) setStatus(next);
-    });
+    let active = true;
+    void bridge
+      .status()
+      .then((next) => {
+        if (active && next !== null) setStatus(next);
+      })
+      .catch(() => {
+        if (active) setStatus(null);
+      });
+    return () => {
+      active = false;
+    };
   }, [bridge]);
 
   if (bridge === null || status === null) return null;

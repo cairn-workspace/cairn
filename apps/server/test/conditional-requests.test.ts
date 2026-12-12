@@ -226,7 +226,7 @@ describe('conditional requests on hot list endpoints', () => {
     const s = bootServer();
     const machineId = insertMachine(s, {
       name: 'host',
-      capabilities: { computer: true, mcpServers: [], skills: [] },
+      capabilities: { mcpServers: [], skills: [] },
     });
     const now = nowMs();
     s.db

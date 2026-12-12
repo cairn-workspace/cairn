@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
@@ -11,18 +11,19 @@ import {
   evaluateDeployAlignment,
   evaluateHealth,
   formatRemoteSshCommand,
+  gitChangedPaths,
   isProdLocalHost,
   langfuseObservationsPath,
   otlpTraceIdOfBuild,
-  otlpTraceIdOfStep,
-  otlpTraceIdOfTurn,
   parseAccessTokenContent,
   parseArgs,
   parseBrowserSessionOutput,
   redactReport,
   runApi,
   runCli,
+  runHealth,
 } from './agent-passage.mjs';
+import { RUNNER_PATHS } from './runner-release-decide.mjs';
 
 const tempDirs = [];
 
@@ -64,10 +65,8 @@ test('parseArgs parses all subcommands and flags', () => {
     '--timeout-ms=12000',
     '--todo',
     'todo-1',
-    '--build',
-    'build-1',
-    '--step',
-    'step-1',
+    '--session',
+    'sess-1',
     '--thread',
     'chief-thread-1',
     '--project',
@@ -80,8 +79,7 @@ test('parseArgs parses all subcommands and flags', () => {
   assert.equal(journey.outDir, '/tmp/ev-out');
   assert.equal(journey.timeoutMs, 12000);
   assert.equal(journey.todoId, 'todo-1');
-  assert.equal(journey.buildId, 'build-1');
-  assert.equal(journey.stepId, 'step-1');
+  assert.equal(journey.sessionId, 'sess-1');
   assert.equal(journey.threadId, 'chief-thread-1');
   assert.equal(journey.projectId, 'proj-1');
 });
@@ -136,24 +134,11 @@ test('parseArgs accepts api METHOD path with a JSON body and browser-session pag
 
 test('OTel trace IDs match packages/shared/src/otel.ts derivation', () => {
   const expectedBuild = createHash('sha256')
-    .update(JSON.stringify(['trace', 'build-42']))
-    .digest('hex')
-    .slice(0, 32);
-  const expectedTurn = createHash('sha256')
-    .update(JSON.stringify(['trace', 'turn', 'step-99']))
+    .update(JSON.stringify(['trace', 'sess-42']))
     .digest('hex')
     .slice(0, 32);
 
-  assert.equal(otlpTraceIdOfBuild('build-42'), expectedBuild);
-  assert.equal(otlpTraceIdOfTurn('step-99'), expectedTurn);
-  assert.equal(
-    otlpTraceIdOfStep({ kind: 'chief', buildId: 'chief-1', stepId: 'step-99' }),
-    expectedTurn,
-  );
-  assert.equal(
-    otlpTraceIdOfStep({ kind: 'build', buildId: 'build-42', stepId: 'step-99' }),
-    expectedBuild,
-  );
+  assert.equal(otlpTraceIdOfBuild('sess-42'), expectedBuild);
   assert.equal(
     langfuseObservationsPath(expectedBuild),
     `/api/public/v2/observations?traceId=${expectedBuild}&fields=core,basic,metadata,usage,model`,
@@ -193,106 +178,321 @@ test('assertSafeOutDir blocks docs/verify and allows external directories', () =
   assert.equal(allowed, join(fakeRepo, 'docs', 'verify-notes', 'run1'));
 });
 
-test('evaluateDeployAlignment accepts a runner ahead of the server and rejects a stale or unrelated runner', () => {
-  const healthy = evaluateDeployAlignment({
+test('evaluateDeployAlignment validates every online runner release stamp against the deployed SHA', () => {
+  const machine = ({ name, release, online = true }) => ({
+    id: name,
+    name,
+    online,
+    capabilities: release === undefined ? {} : { runnerReleaseVersion: release },
+  });
+  const base = {
     target: 'prod',
     expectSha: '111111111111',
     deploySha: '222222222222',
     deployRecordSha: '222222222222',
     versionCommit: '2222222',
-    runnerSha: '222222222222',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  };
+  const expectOnlyAncestor = (anc, desc) => anc === '111111111111' && desc === '222222222222';
+
+  const matching = evaluateDeployAlignment({
+    ...base,
+    machines: [machine({ name: 'Mac mini', release: '0.2.0-hot.g2222222' })],
+    isAncestor: expectOnlyAncestor,
   });
-  assert.equal(healthy.ok, true);
+  assert.equal(matching.ok, true);
+  assert.equal(matching.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
 
   const runnerAhead = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerSha: '333333333333',
+    ...base,
+    machines: [machine({ name: 'Mac mini', release: '0.2.0-hot.g3333333' })],
     isAncestor: (anc, desc) =>
       (anc === '111111111111' && desc === '222222222222') ||
-      (anc === '222222222222' && desc === '333333333333'),
+      (anc === '222222222222' && desc === '3333333'),
   });
   assert.equal(runnerAhead.ok, true);
 
-  const runnerBehind = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerSha: '111111111111',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  const mismatch = evaluateDeployAlignment({
+    ...base,
+    machines: [machine({ name: 'Mac mini', release: '0.2.0-hot.g9999999' })],
+    isAncestor: expectOnlyAncestor,
   });
-  assert.equal(runnerBehind.ok, false);
+  assert.equal(mismatch.ok, false);
   assert.match(
-    runnerBehind.errors.join('\n'),
-    /cairn-runner HEAD .* does not contain deployed SHA/,
+    mismatch.errors.join('\n'),
+    /runner Mac mini runs 0\.2\.0-hot\.g9999999, does not contain deployed SHA 222222222222/,
   );
 
-  const runnerMismatch = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerSha: '999999999999',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
+  const unstamped = evaluateDeployAlignment({
+    ...base,
+    machines: [machine({ name: 'Mac mini', release: '0.2.3' })],
+    isAncestor: expectOnlyAncestor,
   });
-  assert.equal(runnerMismatch.ok, false);
-  assert.match(
-    runnerMismatch.errors.join('\n'),
-    /cairn-runner HEAD .* does not contain deployed SHA/,
+  assert.equal(unstamped.ok, false);
+  assert.match(unstamped.errors.join('\n'), /runner Mac mini runs 0\.2\.3/);
+  assert.match(unstamped.errors.join('\n'), /no release stamp/);
+
+  const offlineStale = evaluateDeployAlignment({
+    ...base,
+    machines: [
+      machine({ name: 'Mac mini', release: '0.2.0-hot.g2222222' }),
+      machine({ name: 'Old runner', release: '0.2.0-hot.g9999999', online: false }),
+    ],
+    isAncestor: expectOnlyAncestor,
+  });
+  assert.equal(offlineStale.ok, true);
+  const offlineDetail = offlineStale.checks.find((c) => c.id === 'runner-sha-match')?.detail ?? '';
+  assert.match(offlineDetail, /Old runner=0\.2\.0-hot\.g9999999/);
+  assert.doesNotMatch(offlineDetail, /Old runner=0\.2\.0-hot\.g9999999 FAIL/);
+
+  const oneBad = evaluateDeployAlignment({
+    ...base,
+    machines: [
+      machine({ name: 'Mac mini', release: '0.2.0-hot.g2222222' }),
+      machine({ name: 'Bad runner', release: '0.2.0-hot.g9999999' }),
+    ],
+    isAncestor: expectOnlyAncestor,
+  });
+  assert.equal(oneBad.ok, false);
+  assert.match(oneBad.errors.join('\n'), /Bad runner/);
+  assert.doesNotMatch(oneBad.errors.join('\n'), /runner Mac mini runs/);
+
+  const noMachines = evaluateDeployAlignment({
+    ...base,
+    machines: [],
+    isAncestor: expectOnlyAncestor,
+  });
+  assert.equal(noMachines.ok, true);
+  assert.equal(
+    noMachines.checks.find((c) => c.id === 'runner-sha-match')?.detail,
+    'no online runners',
   );
-
-  const selfUpdatingRunner = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerRelease: '0.1.1002',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
-  });
-  assert.equal(selfUpdatingRunner.ok, true);
-
-  const runnerMissing = evaluateDeployAlignment({
-    target: 'prod',
-    expectSha: '111111111111',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    isAncestor: (anc, desc) => anc === '111111111111' && desc === '222222222222',
-  });
-  assert.equal(runnerMissing.ok, false);
 
   const badAncestor = evaluateDeployAlignment({
-    target: 'prod',
+    ...base,
     expectSha: 'deadbeef0000',
-    deploySha: '222222222222',
-    deployRecordSha: '222222222222',
-    versionCommit: '2222222',
-    runnerSha: '222222222222',
+    machines: [machine({ name: 'Mac mini', release: '0.2.0-hot.g2222222' })],
     isAncestor: () => false,
   });
   assert.equal(badAncestor.ok, false);
   assert.match(badAncestor.errors.join('\n'), /not an ancestor/);
 });
 
-test('evaluateHealth detects Coordinator core tool drop and post-restart local Mac tool drop', () => {
+test('evaluateDeployAlignment requires runner stamps to contain expect-sha', () => {
+  const machine = ({ name, release }) => ({
+    id: name,
+    name,
+    online: true,
+    capabilities: { runnerReleaseVersion: release },
+  });
+  const expectSha = '111111111111';
+  const deploySha = '222222222222';
+  const staleStamp = 'aaaaaaa';
+  const atExpectStamp = '1111111';
+  const containingStamp = '3333333';
+  const base = {
+    target: 'prod',
+    expectSha,
+    deploySha,
+    deployRecordSha: deploySha,
+    versionCommit: deploySha.slice(0, 7),
+  };
+  const isAncestor = (anc, desc) =>
+    (anc === staleStamp && desc === expectSha) ||
+    (anc === atExpectStamp && desc === expectSha) ||
+    (anc === expectSha && desc === deploySha) ||
+    (anc === expectSha && desc === containingStamp) ||
+    (anc === containingStamp && desc === deploySha);
+
+  const stale = evaluateDeployAlignment({
+    ...base,
+    machines: [machine({ name: 'Stale runner', release: `0.2.0-hot.g${staleStamp}` })],
+    isAncestor,
+  });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+  assert.match(stale.errors.join('\n'), /runner Stale runner runs/);
+
+  const atOrAhead = evaluateDeployAlignment({
+    ...base,
+    machines: [
+      machine({ name: 'At expect', release: `0.2.0-hot.g${atExpectStamp}` }),
+      machine({ name: 'Contains expect', release: `0.2.0-hot.g${containingStamp}` }),
+    ],
+    isAncestor,
+  });
+  assert.equal(atOrAhead.ok, true);
+  assert.equal(atOrAhead.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+});
+
+test('gitChangedPaths returns runner pathspec diff lines and null on git failure', () => {
+  const calls = [];
+  const exec = (command, args) => {
+    calls.push([command, args]);
+    return 'apps/daemon/src/b.ts\n';
+  };
+  assert.deepEqual(gitChangedPaths('aaaaaaa', 'bbbbbbb', '/repo', exec), ['apps/daemon/src/b.ts']);
+  assert.deepEqual(calls, [
+    [
+      'git',
+      [
+        '-C',
+        '/repo',
+        'diff',
+        '--no-renames',
+        '--name-only',
+        'aaaaaaa',
+        'bbbbbbb',
+        '--',
+        ...RUNNER_PATHS,
+      ],
+    ],
+  ]);
+  assert.equal(
+    gitChangedPaths('aaaaaaa', 'bbbbbbb', '/repo', () => {
+      throw new Error('unknown revision');
+    }),
+    null,
+  );
+});
+
+test('evaluateDeployAlignment accepts an older runner when no runner input path changed', () => {
+  const machine = ({ name, release }) => ({
+    id: name,
+    name,
+    online: true,
+    capabilities: { runnerReleaseVersion: release },
+  });
+  const expectSha = '111111111111';
+  const deploySha = '222222222222';
+  const olderStamp = 'aaaaaaa';
+  const base = {
+    target: 'prod',
+    expectSha,
+    deploySha,
+    deployRecordSha: deploySha,
+    versionCommit: deploySha.slice(0, 7),
+    machines: [machine({ name: 'Mac mini', release: `0.2.0-hot.g${olderStamp}` })],
+    isAncestor: (anc, desc) =>
+      (anc === expectSha && desc === deploySha) || (anc === olderStamp && desc === deploySha),
+  };
+
+  const diffCalls = [];
+  const serverOnly = evaluateDeployAlignment({
+    ...base,
+    changedPaths: (from, to) => {
+      diffCalls.push([from, to]);
+      return [];
+    },
+  });
+  assert.equal(serverOnly.ok, true);
+  assert.equal(serverOnly.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+  assert.deepEqual(diffCalls, [[olderStamp, deploySha]]);
+
+  const runnerInputChanged = evaluateDeployAlignment({
+    ...base,
+    changedPaths: () => ['apps/daemon/src/b.ts'],
+  });
+  assert.equal(runnerInputChanged.ok, false);
+  assert.equal(runnerInputChanged.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+  assert.match(
+    runnerInputChanged.checks.find((c) => c.id === 'runner-sha-match')?.detail ?? '',
+    /apps\/daemon\/src\/b\.ts changed since runner build/,
+  );
+  assert.match(runnerInputChanged.errors.join('\n'), /Mac mini/);
+  assert.match(runnerInputChanged.errors.join('\n'), /apps\/daemon\/src\/b\.ts/);
+
+  const unknownStampCalls = [];
+  const unknownStamp = evaluateDeployAlignment({
+    ...base,
+    isAncestor: (anc, desc) => anc === expectSha && desc === deploySha,
+    changedPaths: (from, to) => {
+      unknownStampCalls.push([from, to]);
+      return [];
+    },
+  });
+  assert.equal(unknownStamp.ok, false);
+  assert.equal(unknownStamp.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+  assert.deepEqual(unknownStampCalls, []);
+
+  const unavailableDiff = evaluateDeployAlignment({
+    ...base,
+    changedPaths: () => null,
+  });
+  assert.equal(unavailableDiff.ok, false);
+  assert.equal(unavailableDiff.checks.find((c) => c.id === 'runner-sha-match')?.ok, false);
+
+  for (const release of [`0.2.0-hot.g${olderStamp}`, `0.2.0-hot.20261211010203.g${olderStamp}`]) {
+    const stamped = evaluateDeployAlignment({
+      ...base,
+      machines: [machine({ name: 'Mac mini', release })],
+      changedPaths: () => [],
+    });
+    assert.equal(stamped.ok, true);
+    assert.equal(stamped.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+  }
+});
+
+test('runHealth passes the client changedPaths differ into deploy alignment', async () => {
+  const olderStamp = 'aaaaaaa';
+  const deploySha = 'bbbbbbbbbbbb';
+  const client = createMockClient({
+    target: 'prod',
+    deploySha,
+    runnerSha: olderStamp,
+    ancestorResult: false,
+  });
+  client.isAncestor = (anc, desc) => anc === olderStamp && desc === deploySha;
+  const diffCalls = [];
+  client.changedPaths = (from, to) => {
+    diffCalls.push([from, to]);
+    return [];
+  };
+
+  const report = await runHealth(client, { target: 'prod' });
+  assert.deepEqual(diffCalls, [[olderStamp, deploySha]]);
+  assert.equal(report.checks.find((c) => c.id === 'runner-sha-match')?.ok, true);
+  assert.equal(report.ok, true);
+});
+
+test('runHealth accepts a mock client without changedPaths', async () => {
+  const client = createMockClient({
+    target: 'prod',
+    deploySha: 'aaaabbbbccccdddd',
+    runnerSha: 'aaaabbbbccccdddd',
+  });
+  assert.equal(client.changedPaths, undefined);
+
+  const report = await runHealth(client, { target: 'prod' });
+  assert.equal(report.ok, true);
+});
+
+test('runHealth fails runner-sha-match when the prod machines list is unavailable', async () => {
+  const client = createMockClient({ target: 'prod' });
+  const requestJson = client.requestJson;
+  client.requestJson = async (method, path, body) => {
+    if (method === 'GET' && path === '/api/teams/team-1/machines') {
+      return { status: 500, data: { error: 'boom' }, text: '{}' };
+    }
+    return requestJson(method, path, body);
+  };
+
+  const report = await runHealth(client, {});
+  const check = report.checks.find((c) => c.id === 'runner-sha-match');
+  assert.equal(report.ok, false);
+  assert.equal(check?.ok, false);
+  assert.equal(check?.detail, 'machines list unavailable (status=500)');
+  assert.match(report.errors.join('\n'), /machines list unavailable \(status=500\)/);
+});
+
+test('evaluateHealth detects Coordinator core tool drop and local runner disconnection without own-computer gates', () => {
   const baseDiag = {
     status: 200,
     data: {
       coordinator: {
         offeredToolCount: 12,
-        offeredTools: ['create_todo', 'todos'],
+        offeredTools: ['dispatch_task', 'steer_task', 'machine_browser_navigate'],
         coreToolsPresent: true,
         missingCoreTools: [],
-        ownComputerReady: true,
-        ownComputerReason: null,
       },
       machines: [
         { id: 'mac-1', name: 'Mac mini', kind: 'local', online: true, hubConnected: true },
@@ -340,8 +540,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: false,
-          ownComputerReason: 'No connected local Mac machine after runner restart',
         },
         machines: [
           {
@@ -350,7 +548,8 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             kind: 'local',
             online: true,
             hubConnected: false,
-            capabilities: { ownComputer: true, ownComputerShell: true },
+            latestCliVersion: '0.2.3',
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
         ],
       },
@@ -359,9 +558,10 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
     deployAlignment: { ok: true, checks: [], errors: [] },
   });
   assert.equal(macDisconnected.ok, false);
-  assert.match(
-    macDisconnected.errors.join('\n'),
-    /No connected local Mac machine after runner restart/,
+  assert.match(macDisconnected.errors.join('\n'), /local runner disconnected/);
+  assert.equal(
+    macDisconnected.checks.some((c) => c.id === 'own-computer-ready'),
+    false,
   );
 
   const placeholderOnly = evaluateHealth({
@@ -373,8 +573,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: false,
-          ownComputerReason: 'no active Coordinator thread for team',
         },
         machines: [
           {
@@ -384,7 +582,7 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: false,
             hubConnected: false,
             latestCliVersion: null,
-            capabilities: { ownComputer: false, ownComputerShell: false },
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
         ],
       },
@@ -403,8 +601,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: false,
-          ownComputerReason: 'No connected local Mac machine',
         },
         machines: [
           {
@@ -414,7 +610,7 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: false,
             hubConnected: false,
             latestCliVersion: '0.1.800',
-            capabilities: { ownComputer: true, ownComputerShell: true },
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
         ],
       },
@@ -423,7 +619,11 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
     deployAlignment: { ok: true, checks: [], errors: [] },
   });
   assert.equal(enrolledOffline.ok, false);
-  assert.match(enrolledOffline.errors.join('\n'), /Own computer not ready/);
+  assert.match(enrolledOffline.errors.join('\n'), /local runner disconnected/);
+  assert.equal(
+    enrolledOffline.checks.some((c) => c.id === 'own-computer-ready'),
+    false,
+  );
 
   const headlessOnline = evaluateHealth({
     target: 'prod',
@@ -434,8 +634,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: false,
-          ownComputerReason: 'No Mac with the Cairn app is connected',
         },
         machines: [
           {
@@ -445,7 +643,7 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: true,
             hubConnected: true,
             latestCliVersion: '0.2.3',
-            capabilities: { ownComputer: false, ownComputerShell: false },
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
         ],
       },
@@ -464,8 +662,6 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
       data: {
         coordinator: {
           ...baseDiag.data.coordinator,
-          ownComputerReady: true,
-          ownComputerReason: null,
         },
         machines: [
           {
@@ -475,7 +671,7 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: true,
             hubConnected: true,
             latestCliVersion: '0.2.3',
-            capabilities: { ownComputer: false, ownComputerShell: false },
+            capabilities: { tools: [], mcpServers: [], skills: [] },
           },
           {
             id: 'mac-laptop',
@@ -484,7 +680,11 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
             online: true,
             hubConnected: true,
             latestCliVersion: '0.2.3',
-            capabilities: { ownComputer: true, ownComputerShell: true },
+            capabilities: {
+              tools: [{ name: 'browser_navigate', ready: true }],
+              mcpServers: [],
+              skills: [],
+            },
           },
         ],
       },
@@ -497,11 +697,204 @@ test('evaluateHealth detects Coordinator core tool drop and post-restart local M
   });
   assert.equal(enrolledRemoteMac.ok, true);
   assert.equal(
-    enrolledRemoteMac.checks.find((c) => c.id === 'own-computer-ready')?.detail,
-    'ready',
+    enrolledRemoteMac.checks.some((c) => c.id === 'own-computer-ready'),
+    false,
   );
   assert.equal(parseAccessTokenContent('# comment\nCAIRN_TOKEN="abc123def"\n'), 'abc123def');
   assert.equal(parseAccessTokenContent('baretokenvalue\n'), 'baretokenvalue');
+});
+
+test('evaluateHealth flags enrolled runners below the protocol or release floor, including offline machines', () => {
+  const baseInput = {
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: {
+          offeredToolCount: 10,
+          offeredTools: ['create_todo', 'todos'],
+          coreToolsPresent: true,
+          missingCoreTools: [],
+        },
+        machines: [],
+      },
+    },
+    deployAlignment: { ok: true, checks: [], errors: [] },
+  };
+  const machine = ({ online = true, capabilities }) => ({
+    id: 'mac-1',
+    name: 'Mac mini',
+    kind: 'local',
+    online,
+    capabilities,
+  });
+  const runnerCheck = (report) => report.checks.find((c) => c.id === 'runner-current:Mac mini');
+
+  const staleProtocol = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: { runnerProtocolVersion: 0, runnerReleaseVersion: '0.1.1300' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(staleProtocol)?.ok, false);
+  assert.match(staleProtocol.errors.join('\n'), /Mac mini/);
+  assert.match(staleProtocol.errors.join('\n'), /protocol=0/);
+  assert.match(staleProtocol.errors.join('\n'), /floor protocol=1/);
+
+  const staleRelease = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: { runnerProtocolVersion: 1, runnerReleaseVersion: '0.1.1263' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(staleRelease)?.ok, false);
+  assert.match(staleRelease.errors.join('\n'), /release=0\.1\.1263/);
+  assert.match(staleRelease.errors.join('\n'), /latestRelease=0\.1\.1300/);
+
+  const currentRunner = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: { runnerProtocolVersion: 1, runnerReleaseVersion: '0.1.1300' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(currentRunner)?.ok, true);
+
+  const offlineStale = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        online: false,
+        capabilities: { runnerProtocolVersion: 1, runnerReleaseVersion: '0.1.1263' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(offlineStale)?.ok, false);
+
+  const hotUpdated = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: {
+          runnerProtocolVersion: 1,
+          runnerReleaseVersion: '0.2.0-hot.20261210234536.gabcdef1',
+        },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(hotUpdated)?.ok, true);
+
+  const prerelease = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machine({
+        capabilities: { runnerProtocolVersion: 1, runnerReleaseVersion: '0.1.1300-rc.1' },
+      }),
+    ],
+    runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
+  });
+  assert.equal(runnerCheck(prerelease)?.ok, false);
+});
+
+test('runHealth fails when the published runner release is newer than an enrolled runner', async () => {
+  const mockClient = createMockClient({
+    target: 'prod',
+    deploySha: 'aaaabbbbccccdddd',
+    runnerSha: 'aaaabbbbccccdddd',
+  });
+  const requestJson = mockClient.requestJson.bind(mockClient);
+  mockClient.requestJson = async (method, path, body) => {
+    if (method === 'GET' && path === '/api/teams/team-1/machines') {
+      return {
+        status: 200,
+        data: [
+          {
+            id: 'machine-1',
+            name: 'Mac mini',
+            kind: 'local',
+            online: true,
+            capabilities: { runnerProtocolVersion: 3, runnerReleaseVersion: '0.1.1263' },
+          },
+        ],
+        text: '[]',
+      };
+    }
+    return requestJson(method, path, body);
+  };
+  mockClient.readRunnerLatest = async () => '0.1.1300';
+
+  const report = await runHealth(mockClient, { target: 'prod' });
+  assert.equal(report.ok, false);
+  assert.equal(report.checks.find((c) => c.id === 'runner-current:Mac mini')?.ok, false);
+  assert.match(report.errors.join('\n'), /Mac mini/);
+});
+
+test('runHealth prod fails closed when the published runner release cannot be read', async () => {
+  const unreadable = createMockClient({
+    target: 'prod',
+    deploySha: 'aaaabbbbccccdddd',
+    runnerSha: 'aaaabbbbccccdddd',
+  });
+  unreadable.readRunnerLatest = async () => null;
+
+  const report = await runHealth(unreadable, { target: 'prod' });
+  assert.equal(report.ok, false);
+  const check = report.checks.find((c) => c.id === 'runner-latest-readable');
+  assert.equal(check?.ok, false);
+  assert.match(
+    report.errors.join('\n'),
+    /published runner release could not be read; cannot verify enrolled runners are current/,
+  );
+
+  const withoutReader = createMockClient({
+    target: 'prod',
+    deploySha: 'aaaabbbbccccdddd',
+    runnerSha: 'aaaabbbbccccdddd',
+  });
+  const legacyReport = await runHealth(withoutReader, { target: 'prod' });
+  assert.equal(legacyReport.ok, true);
+  assert.equal(
+    legacyReport.checks.some((c) => c.id === 'runner-latest-readable'),
+    false,
+  );
+});
+
+test('prod client runner-latest reader falls back to the desktop latest URL after a 404', async () => {
+  const requested = [];
+  const client = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: { CAIRN_UPDATE_FEED_URL: 'https://feed.example.test' },
+      fetchImpl: async (input) => {
+        requested.push(String(input));
+        if (requested.length === 1) {
+          return { ok: false, status: 404, json: async () => ({}) };
+        }
+        return { ok: true, status: 200, json: async () => ({ version: '0.1.1300' }) };
+      },
+      spawnFn: () => {
+        throw new Error('ssh must not run while reading the public release feed');
+      },
+    },
+  );
+
+  assert.equal(await client.readRunnerLatest(), '0.1.1300');
+  assert.deepEqual(requested, [
+    'https://feed.example.test/download/runner-artifacts/runner-latest.json',
+    'https://feed.example.test/latest/download/runner-latest.json',
+  ]);
 });
 
 test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3 scripts and zero token leakage', async () => {
@@ -561,26 +954,173 @@ test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3
   assert.equal(isProdLocalHost({}, 'MacBook-Pro.local'), false);
 });
 
+test('local client changedPaths uses repo git with runner pathspecs', async () => {
+  const runDir = makeTempDir('agent-passage-local-client-');
+  const repoRoot = realpathSync(new URL('../..', import.meta.url));
+  writeFileSync(
+    join(runDir, 'ports.json'),
+    JSON.stringify({
+      worktree: repoRoot,
+      stackId: 'agent-passage-test',
+      serverPort: 1,
+      webPort: 2,
+      homeDir: join(runDir, 'home'),
+    }),
+  );
+  const execCalls = [];
+  const client = await createTargetClient(
+    { target: 'local' },
+    {
+      repoRoot,
+      env: { VERIFY_RUN_DIR: runDir },
+      execFileSyncFn: (command, args) => {
+        execCalls.push([command, args]);
+        return 'apps/daemon/src/b.ts\n';
+      },
+    },
+  );
+
+  assert.deepEqual(client.changedPaths('aaaaaaa', 'bbbbbbb'), ['apps/daemon/src/b.ts']);
+  assert.deepEqual(execCalls, [
+    [
+      'git',
+      [
+        '-C',
+        repoRoot,
+        'diff',
+        '--no-renames',
+        '--name-only',
+        'aaaaaaa',
+        'bbbbbbb',
+        '--',
+        ...RUNNER_PATHS,
+      ],
+    ],
+  ]);
+});
+
+test('prod client changedPaths diffs runner inputs remotely and falls back to local git', async () => {
+  const sshCommands = [];
+  const remoteClient = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: {},
+      host: 'laptop',
+      spawnFn: (cmd, args) => {
+        if (cmd === 'ssh') {
+          sshCommands.push(args.at(-1) ?? '');
+          return { status: 0, stdout: 'apps/daemon/src/b.ts\n', stderr: '' };
+        }
+        throw new Error(`unexpected local command: ${cmd}`);
+      },
+    },
+  );
+
+  assert.deepEqual(remoteClient.changedPaths('aaaaaaa', 'bbbbbbb'), ['apps/daemon/src/b.ts']);
+  assert.equal(sshCommands.length, 1);
+  const remoteCommand = sshCommands[0];
+  for (const fragment of [
+    "'git'",
+    "'-C'",
+    "'cairn-runner'",
+    "'diff'",
+    "'--no-renames'",
+    "'--name-only'",
+    "'aaaaaaa'",
+    "'bbbbbbb'",
+    "'--'",
+  ]) {
+    assert.ok(remoteCommand.includes(fragment), `${remoteCommand} missing ${fragment}`);
+  }
+  assert.ok(
+    remoteCommand.indexOf("'--no-renames'") < remoteCommand.indexOf("'--name-only'"),
+    remoteCommand,
+  );
+  for (const pathspec of RUNNER_PATHS) {
+    assert.ok(remoteCommand.includes(`'${pathspec}'`), `${remoteCommand} missing ${pathspec}`);
+  }
+
+  const execCalls = [];
+  const fallbackClient = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: {},
+      host: 'laptop',
+      spawnFn: () => ({ status: 1, stdout: '', stderr: 'unknown revision' }),
+      execFileSyncFn: (command, args) => {
+        execCalls.push([command, args]);
+        return 'pnpm-lock.yaml\n';
+      },
+    },
+  );
+  assert.deepEqual(fallbackClient.changedPaths('aaaaaaa', 'bbbbbbb'), ['pnpm-lock.yaml']);
+  assert.deepEqual(execCalls, [
+    [
+      'git',
+      [
+        '-C',
+        fallbackClient.repoRoot,
+        'diff',
+        '--no-renames',
+        '--name-only',
+        'aaaaaaa',
+        'bbbbbbb',
+        '--',
+        ...RUNNER_PATHS,
+      ],
+    ],
+  ]);
+});
+
+/**
+ * A local stack after OAR: tasks run as worker sessions (`/api/oar/sessions/:id`), the retired
+ * build/step routes answer 404 like any unknown path, and the `step` table is never written.
+ */
 function createMockClient({
   target = 'local',
   coreToolsPresent = true,
   missingCoreTools = [],
   hubConnected = true,
-  ownComputerReady = true,
-  ownComputerReason = null,
   runnerSha = 'aaaabbbbccccdddd',
   deploySha = 'aaaabbbbccccdddd',
-  stepStatus = 'done',
-  failureCode = null,
+  machines = null,
+  sessionStatus = 'completed',
   errorMessage = null,
-  stepMachineId = 'machine-1',
+  sessionMachineId = 'machine-1',
   ancestorResult = true,
 } = {}) {
   const calls = [];
   let deletedTodo = false;
   let deletedProject = false;
-  let buildCounter = 0;
   let lastPrompt = '[passage-probe] passage-1';
+  const sessions = new Map();
+  const workerSession = (id) => ({
+    id,
+    teamId: 'team-1',
+    kind: 'worker',
+    runtime: 'antigravity',
+    runtimeSessionId: null,
+    machineId: sessionMachineId,
+    status: sessionStatus,
+    runEpoch: 1,
+    nextGlobalSeq: 3,
+    epochCursors: {},
+    checkpointEveryRecords: 1000,
+    disposeAfterIdleMs: null,
+    createdAt: 1500,
+    updatedAt: 1800,
+    closedAt: 1800,
+  });
+  sessions.set('sess-1', workerSession('sess-1'));
+  const probeTodo = () => ({
+    id: 'todo-probe-1',
+    projectId: 'proj-1',
+    title: `[passage-probe] ${/passage-\d+/.exec(lastPrompt)?.[0] ?? 'passage-1'}`,
+    spec: lastPrompt,
+    phase: 'building',
+    latestBuildId: 'sess-1',
+    oarSessionId: 'sess-1',
+  });
 
   return {
     calls,
@@ -613,7 +1153,18 @@ function createMockClient({
       if (method === 'GET' && path === '/api/teams/team-1/machines') {
         return {
           status: 200,
-          data: [{ id: 'machine-1', name: 'Mac mini', kind: 'local', online: true }],
+          data: machines ?? [
+            {
+              id: 'machine-1',
+              name: 'Mac mini',
+              kind: 'local',
+              online: true,
+              capabilities: {
+                runnerProtocolVersion: 99,
+                runnerReleaseVersion: `0.2.0-hot.g${runnerSha.slice(0, 7)}`,
+              },
+            },
+          ],
           text: '[]',
         };
       }
@@ -624,11 +1175,9 @@ function createMockClient({
             threadId: 'chief-thread-1',
             coordinator: {
               offeredToolCount: coreToolsPresent ? 10 : 5,
-              offeredTools: coreToolsPresent ? ['create_todo', 'todos'] : [],
+              offeredTools: coreToolsPresent ? ['dispatch_task', 'todos'] : [],
               coreToolsPresent,
               missingCoreTools,
-              ownComputerReady,
-              ownComputerReason,
             },
             machines: [
               {
@@ -639,20 +1188,7 @@ function createMockClient({
                 hubConnected,
               },
             ],
-            recentFailures:
-              stepStatus === 'failed'
-                ? [
-                    {
-                      stepId: 'step-1',
-                      buildId: 'build-1',
-                      kind: 'build',
-                      status: 'failed',
-                      failureCode,
-                      errorMessage,
-                      traceId: otlpTraceIdOfBuild('build-1'),
-                    },
-                  ]
-                : [],
+            recentFailures: [],
           },
           text: '{}',
         };
@@ -681,6 +1217,13 @@ function createMockClient({
         deletedProject = true;
         return { status: 204, data: null, text: '' };
       }
+      if (method === 'POST' && path === '/api/projects/proj-1/todos') {
+        return {
+          status: 201,
+          data: { id: 'todo-made-1', projectId: 'proj-1', title: body?.title, latestBuildId: null },
+          text: '{}',
+        };
+      }
       if (method === 'POST' && path === '/api/teams/team-1/chief/threads') {
         lastPrompt = typeof body?.content === 'string' ? body.content : lastPrompt;
         return {
@@ -693,57 +1236,48 @@ function createMockClient({
         };
       }
       if (method === 'GET' && path === '/api/todos?teamId=team-1') {
-        const marker = /passage-\d+/.exec(lastPrompt)?.[0] ?? 'passage-1';
-        return {
-          status: 200,
-          data: [
-            {
-              id: 'todo-probe-1',
-              projectId: 'proj-1',
-              title: `[passage-probe] ${marker}`,
-              spec: lastPrompt,
-              phase: 'todo',
-              latestBuildId: null,
-            },
-          ],
-          text: '[]',
-        };
+        return { status: 200, data: [probeTodo()], text: '[]' };
       }
       if (method === 'GET' && path === '/api/todos/todo-probe-1') {
+        return { status: 200, data: probeTodo(), text: '{}' };
+      }
+      if (method === 'GET' && path === '/api/todos/todo-made-1') {
+        return {
+          status: 200,
+          data: { id: 'todo-made-1', projectId: 'proj-1', phase: 'todo', latestBuildId: null },
+          text: '{}',
+        };
+      }
+      if (method === 'POST' && path === '/api/oar/worker-sessions') {
+        const session = workerSession('sess-probe-1');
+        sessions.set(session.id, session);
         return {
           status: 200,
           data: {
-            id: 'todo-probe-1',
-            projectId: 'proj-1',
-            title: '[passage-probe] passage-1',
-            phase: 'todo',
-            latestBuildId: null,
+            requestId: body?.clientMessageId ?? session.id,
+            workerSessionId: session.id,
+            machineId: body?.machineId,
+            status: 'opening',
+            session: { ...session, status: 'opening', closedAt: null },
           },
           text: '{}',
         };
       }
-      if (method === 'POST' && path === '/api/projects/proj-1/builds') {
-        buildCounter += 1;
-        return {
-          status: 201,
-          data: { builds: [{ id: `build-${buildCounter}` }] },
-          text: '{}',
-        };
+      const sessionPath = /^\/api\/oar\/sessions\/([^/?]+)$/.exec(path);
+      if (method === 'GET' && sessionPath !== null && sessions.has(sessionPath[1])) {
+        return { status: 200, data: { session: sessions.get(sessionPath[1]) }, text: '{}' };
       }
-      if (method === 'GET' && path.startsWith('/api/builds/build-') && path.endsWith('/steps')) {
+      const runPath = /^\/api\/teams\/team-1\/runs\/([^/?]+)$/.exec(path);
+      if (method === 'GET' && runPath !== null && sessions.has(runPath[1])) {
         return {
           status: 200,
-          data: [
-            {
-              id: 'step-1',
-              buildId: 'build-1',
-              kind: 'build',
-              machineId: stepMachineId,
-              status: stepStatus,
-              failureCode,
-            },
-          ],
-          text: '[]',
+          data: {
+            id: runPath[1],
+            kind: 'task',
+            status: sessionStatus === 'failed' ? 'failed' : 'done',
+            failure: sessionStatus === 'failed' ? { text: errorMessage, itemId: null } : null,
+          },
+          text: '{}',
         };
       }
       if (method === 'GET' && path === '/api/conversations/chief-thread-1/messages') {
@@ -766,7 +1300,7 @@ function createMockClient({
         deletedTodo = true;
         return { status: 204, data: null, text: '' };
       }
-      return { status: 404, data: { error: `unhandled ${method} ${path}` }, text: '' };
+      return { status: 404, data: { error: 'Not found' }, text: '' };
     },
     queryDb(sql, params = []) {
       if (sql.includes('FROM chief_message WHERE id = ?')) {
@@ -778,72 +1312,26 @@ function createMockClient({
       if (sql.includes('FROM todo WHERE id = ?')) {
         return {
           ok: true,
-          rows: [{ id: params[0], title: '[passage-probe]', phase: 'todo', seqNum: 1 }],
-        };
-      }
-      if (sql.includes('FROM build WHERE id = ?')) {
-        return {
-          ok: true,
-          rows: [
-            { id: params[0], todoId: 'todo-probe-1', failureCode, errorMessage, createdAt: 1500 },
-          ],
-        };
-      }
-      if (sql.includes('FROM step WHERE id = ?')) {
-        return {
-          ok: true,
           rows: [
             {
               id: params[0],
-              buildId: 'build-1',
-              kind: 'build',
-              machineId: stepMachineId,
-              status: stepStatus,
-              failureCode,
-              createdAt: 1500,
-              finishedAt: 1800,
+              title: '[passage-probe]',
+              phase: 'building',
+              seqNum: 1,
+              latestBuildId: 'sess-1',
             },
           ],
         };
       }
-      if (sql.includes('FROM step') && sql.includes("kind = 'chief'")) {
-        return {
-          ok: true,
-          rows: [
-            {
-              id: 'chief-step-1',
-              buildId: 'chief-thread-1',
-              kind: 'chief',
-              status: 'done',
-              createdAt: 1100,
-            },
-          ],
-        };
+      if (sql.includes('FROM session WHERE id = ?')) {
+        const session = sessions.get(params[0]);
+        return { ok: true, rows: session === undefined ? [] : [session] };
       }
-      if (sql.includes('FROM step')) {
-        return {
-          ok: true,
-          rows: [
-            {
-              stepId: 'step-1',
-              buildId: 'build-1',
-              kind: 'build',
-              status: stepStatus,
-              machineId: stepMachineId,
-              failureCode,
-              errorMessage,
-              todoId: 'todo-probe-1',
-            },
-          ],
-        };
+      if (sql.includes('FROM session')) {
+        return { ok: true, rows: [...sessions.values()] };
       }
-      if (sql.includes('FROM build')) {
-        return {
-          ok: true,
-          rows: [
-            { id: 'build-1', todoId: 'todo-probe-1', failureCode, errorMessage, createdAt: 1500 },
-          ],
-        };
+      if (sql.includes('FROM step') || sql.includes('FROM build')) {
+        return { ok: true, rows: [] };
       }
       return { ok: true, rows: [{ count: 1 }] };
     },
@@ -851,7 +1339,6 @@ function createMockClient({
       return {
         deployedShaFile: deploySha,
         deployJson: { sha: deploySha },
-        runnerSha,
         localHeadSha: deploySha,
       };
     },
@@ -869,7 +1356,10 @@ function createMockClient({
   };
 }
 
-test('runCli top-journeys --live succeeds, cleans up probe todo, and writes redacted result.json', async () => {
+const retiredBuildRoutes = (calls) =>
+  calls.filter(({ path }) => /^\/api\/builds\/|^\/api\/projects\/[^/]+\/builds/.test(path));
+
+test('runCli top-journeys --live follows the Coordinator-dispatched worker session, cleans up, and writes redacted result.json', async () => {
   const outDir = makeTempDir('agent-passage-out-');
   const mockClient = createMockClient();
   const { exitCode, report } = await runCli(
@@ -888,26 +1378,60 @@ test('runCli top-journeys --live succeeds, cleans up probe todo, and writes reda
     { createClient: async () => mockClient },
   );
 
+  assert.equal(report.error, null);
   assert.equal(exitCode, 0);
   assert.equal(report.ok, true);
   assert.deepEqual(
     report.stages.map((s) => s.stage),
     ['health', 'coordinator-task', 'computer-run', 'chat-result'],
   );
+  assert.equal(report.stages[1].result.sessionId, 'sess-1');
+  assert.equal(report.stages[1].result.workerSession.status, 'completed');
+  assert.equal(report.stages[2].result.sessionId, 'sess-1');
+  assert.equal(report.stages[2].result.sessionStatus, 'completed');
+  assert.equal(report.stages[2].result.machineId, 'machine-1');
+  assert.deepEqual(retiredBuildRoutes(mockClient.calls), []);
   assert.equal(mockClient.deletedTodo, true);
   assert.equal(mockClient.deletedProject, false);
 
   const written = JSON.parse(readFileSync(join(outDir, 'result.json'), 'utf8'));
   assert.equal(written.ok, true);
-  assert.equal(existsSync(join(outDir, 'result.json')), true);
-  assert.equal(written.stages[2].result.traceId, otlpTraceIdOfBuild('build-1'));
+  assert.equal(written.stages[2].result.traceId, otlpTraceIdOfBuild('sess-1'));
 });
 
-test('runCli top-journeys automatically runs diagnose on step failure and redacts logs', async () => {
+test('computer-run --live dispatches a read-only probe worker on the target machine and waits for its session', async () => {
+  const mockClient = createMockClient();
+  const { exitCode, report } = await runCli(
+    [
+      'computer-run',
+      '--target',
+      'local',
+      '--live',
+      '--machine',
+      'Mac mini',
+      '--timeout-ms',
+      '2000',
+    ],
+    { createClient: async () => mockClient },
+  );
+
+  assert.equal(report.error ?? null, null);
+  assert.equal(exitCode, 0);
+  assert.equal(report.sessionId, 'sess-probe-1');
+  assert.equal(report.sessionStatus, 'completed');
+  assert.equal(report.traceId, otlpTraceIdOfBuild('sess-probe-1'));
+  const dispatch = mockClient.calls.find(
+    ({ method, path }) => method === 'POST' && path === '/api/oar/worker-sessions',
+  );
+  assert.equal(dispatch.body.machineId, 'machine-1');
+  assert.match(dispatch.body.prompt, /read-only/i);
+  assert.deepEqual(retiredBuildRoutes(mockClient.calls), []);
+});
+
+test('runCli top-journeys runs diagnose on a failed worker session and redacts logs', async () => {
   const outDir = makeTempDir('agent-passage-fail-');
   const mockClient = createMockClient({
-    stepStatus: 'failed',
-    failureCode: 'execution_error',
+    sessionStatus: 'failed',
     errorMessage: 'Runner exited with Bearer secret_should_redact_123',
   });
 
@@ -918,10 +1442,15 @@ test('runCli top-journeys automatically runs diagnose on step failure and redact
 
   assert.equal(exitCode, 1);
   assert.equal(report.ok, false);
+  assert.match(report.error, /Worker session sess-1 failed: Runner exited/);
   assert.equal(mockClient.deletedTodo, true);
   assert.equal(mockClient.deletedProject, false);
   assert.ok(report.diagnosis);
-  assert.equal(report.diagnosis.traceId, otlpTraceIdOfBuild('build-1'));
+  assert.deepEqual(
+    report.diagnosis.workerSessions.map((row) => [row.id, row.status]),
+    [['sess-1', 'failed']],
+  );
+  assert.equal(report.diagnosis.traceId, otlpTraceIdOfBuild('sess-1'));
   assert.match(report.diagnosis.langfusePath, /\/api\/public\/v2\/observations\?traceId=/);
   assert.equal(report.diagnosis.logs.serverErr, 'err line with cairn_[REDACTED]');
   assert.equal(JSON.stringify(report).includes('secret_should_redact_123'), false);
@@ -950,7 +1479,7 @@ test('runCli top-journeys triggers diagnose when Coordinator loses tools or runn
     createClient: async () => shaMismatchClient,
   });
   assert.equal(res2.exitCode, 1);
-  assert.match(res2.report.errors.join('\n'), /cairn-runner HEAD/);
+  assert.match(res2.report.errors.join('\n'), /runner Mac mini runs/);
 });
 
 test('health --wait-deploy keeps checking until the expected SHA is deployed and exits by that verdict', async () => {

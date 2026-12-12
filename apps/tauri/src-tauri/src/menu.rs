@@ -408,7 +408,7 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
             }
         }
         "quit" => app.exit(0),
-        _ => {}
+        other => crate::tray::on_published_item(app, other),
     }
 }
 

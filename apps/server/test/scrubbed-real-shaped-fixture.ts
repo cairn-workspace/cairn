@@ -1,3 +1,4 @@
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { machine as machineTable } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { insertClaudeSubscription, type TestServer } from './helpers.js';
@@ -13,7 +14,7 @@ export function seedScrubbedRealShapedWorld(
     skills: [],
     osPlatform: 'darwin' as const,
     claimGeneration: true as const,
-    runnerProtocolVersion: 1,
+    runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
   };
   const rows = [
     { id: 'runner-mac-studio', name: 'studio-mac.local', kind: 'local', online: true },

@@ -5,7 +5,9 @@ import type {
   GithubRepoRef,
   GitIdentity,
   Phase,
+  QuotaWait,
   SecretBox,
+  TaskShip,
   TodoDeliverables,
   TodoRecord,
   TodoSection,
@@ -42,13 +44,14 @@ import { nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import {
-  activeOrchestrationTodoIds,
-  heldByBlockers,
-  ownershipOf,
-  sectionOf,
-} from './owner-state.js';
+import { activeOrchestrationTodoIds, ownershipOf, sectionOf } from './owner-state.js';
 import type { VapidKeys } from './push.js';
+import {
+  isQuotaOrRateLimitError,
+  quotaResetsAtOf,
+  readWaitingQuotaProbeAt,
+  readWaitingQuotaWait,
+} from './quota-classifier.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 
 export type TodoRow = typeof todo.$inferSelect;
@@ -98,15 +101,6 @@ function payloadOf(record: StreamFileRecord): Payload {
 function textOf(payload: Payload, key: string): string | null {
   const value = payload[key];
   return typeof value === 'string' && value !== '' ? value : null;
-}
-
-function epochOf(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
-  if (typeof value === 'string') {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return null;
 }
 
 const STREAM_TAIL_BYTES = 256 * 1024;
@@ -177,25 +171,11 @@ export type OarWaitSignal =
   | { kind: 'rate-limited'; retryAt: number | null };
 
 function rateLimited(payload: Payload): boolean {
-  const haystack = [payload.failure, payload.outcome, payload.code, payload.reason, payload.message]
-    .filter((value): value is string => typeof value === 'string')
-    .join('\n')
-    .toLowerCase();
-  return (
-    haystack.includes('rate') ||
-    haystack.includes('quota') ||
-    haystack.includes('usage limit') ||
-    haystack.includes('too many requests')
-  );
+  return isQuotaOrRateLimitError(payload);
 }
 
 function retryAtOf(payload: Payload): number | null {
-  return (
-    epochOf(payload.retryAt) ??
-    epochOf(payload.resumesAt) ??
-    epochOf(payload.resetAt) ??
-    epochOf(payload.retry_at)
-  );
+  return quotaResetsAtOf(payload);
 }
 
 /** Derive the newest unanswered wait signal from an OAR stream tail, newest record wins. */
@@ -418,11 +398,11 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
           .all()
           .map((row) => [row.id, row]),
   );
-  const oarSessionIds = new Set(
+  const oarSessionRows =
     latestBuildIds.length === 0
       ? []
       : db
-          .select({ id: session.id })
+          .select({ id: session.id, ship: session.ship })
           .from(session)
           .where(
             and(
@@ -434,9 +414,18 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
               ),
             ),
           )
-          .all()
-          .map((row) => row.id),
+          .all();
+  const oarSessionIds = new Set(oarSessionRows.map((row) => row.id));
+  const sessionShips = new Map<string, TaskShip>(
+    oarSessionRows.flatMap((row): [string, TaskShip][] =>
+      row.ship != null ? [[row.id, row.ship]] : [],
+    ),
   );
+  const quotaWaits = new Map<string, QuotaWait>();
+  for (const sid of oarSessionIds) {
+    const wait = readWaitingQuotaWait(db, sid);
+    if (wait !== null) quotaWaits.set(sid, wait);
+  }
   const teamIds = new Set(rows.map((row) => row.teamId));
   const orchestratingIds = rows.some((row) => row.phase === 'todo')
     ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
@@ -449,7 +438,14 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
       row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
         ? row.latestBuildId
         : undefined,
-    quotaWait: null,
+    ship:
+      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
+        ? sessionShips.get(row.latestBuildId)
+        : undefined,
+    quotaWait:
+      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
+        ? (quotaWaits.get(row.latestBuildId) ?? null)
+        : null,
     latestBuild: row.latestBuildId === null ? undefined : latestBuilds.get(row.latestBuildId),
     missingCommand: row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
     usage: usage.get(row.id),
@@ -499,9 +495,10 @@ function waitingOnOf(deps: OarStatusDeps, row: TodoRow): TodoWaitingOn | undefin
   // tail has already scrolled past the originating frame.
   if (sessionRow.status === 'rate_limited') {
     const activity = oarSessionActivityOf(deps, sessionRow);
+    const streamRetryAt = activity.wait?.kind === 'rate-limited' ? activity.wait.retryAt : null;
     return {
       on: 'quota',
-      retryAt: activity.wait?.kind === 'rate-limited' ? activity.wait.retryAt : null,
+      retryAt: streamRetryAt ?? readWaitingQuotaProbeAt(deps.db, sessionRow.id),
     };
   }
   if (sessionRow.status === 'parked_offline') return machineWait();
@@ -527,6 +524,7 @@ function todoRecordOf(
     githubLabelIds,
     history,
     oarSessionId,
+    ship,
     quotaWait,
     latestBuild,
     missingCommand,
@@ -568,14 +566,7 @@ function todoRecordOf(
     sourceRef: row.sourceRef,
     output: row.output,
     owner: ownership?.owner ?? null,
-    section: sectionOf(
-      row,
-      ownership,
-      now,
-      heldByBlockers(deps.db, row),
-      orchestrating,
-      waitingOn !== undefined,
-    ),
+    section: sectionOf(row, ownership, now, false, orchestrating, waitingOn !== undefined),
     ...(waitingOn !== undefined ? { waitingOn } : {}),
     quotaWait,
     ...(retry !== null ? { retry } : {}),
@@ -594,6 +585,7 @@ function todoRecordOf(
         }
       : {}),
     ...(deliverables !== undefined ? { deliverables } : {}),
+    ...(ship !== undefined ? { ship } : {}),
     ...(row.routeOverride != null ? { routeOverride: row.routeOverride } : {}),
     ...(row.request != null ? { request: row.request } : {}),
   };

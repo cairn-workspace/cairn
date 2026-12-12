@@ -19,7 +19,6 @@ const ALLOWED: Record<string, string> = {
     'thread sessions this process opened, closed at shutdown',
   'apps/daemon/src/browser/agent-browser.ts:sessionSecrets':
     'TTL-bounded secret redaction buffers for active headless thread sessions in this daemon process',
-  'apps/daemon/src/host-permissions.ts:SETTLED': 'constant lookup table',
   'apps/server/src/db/agent-layer-upgrade.ts:REVIEWER_PERSONAS': 'constant lookup table',
   'apps/server/src/lib/forwarded-origin.ts:FORWARDED_PROTOCOLS': 'constant lookup table',
   'apps/server/src/lib/github-oauth-base.ts:LOOPBACK_HOSTS': 'constant lookup table',
@@ -35,20 +34,17 @@ const ALLOWED: Record<string, string> = {
     'in-flight single-use secret dispatch grants keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/browser-vault.ts:callRedactionValues':
     'in-flight call-scoped secret redaction buffers keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
-  'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
-  'apps/server/src/services/coordinator-steps.ts:ENGLISH_ONLY_WORDS': 'constant lookup table',
-  'apps/server/src/services/coordinator-steps.ts:ENGLISH_SHARED_WORDS': 'constant lookup table',
   'apps/server/src/services/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
   'apps/server/src/services/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:CURL_VALUE_FLAGS': 'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:FORBIDDEN_INLINE_EXEC_FLAGS':
+    'constant lookup table',
   'apps/server/src/services/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
-  'apps/server/src/services/memory-files.ts:fileMutexes':
-    'per-file async mutex queue keyed on resolved filesystem path; entries delete themselves on settle',
   'apps/server/src/services/memory-import.ts:IMPORT_BASENAMES': 'constant lookup table',
-  'apps/server/src/services/merge-gate/readiness.ts:PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
   'apps/server/src/services/model-liveness.ts:minProbeCache': 'same teamId-keyed probe cache',
@@ -58,19 +54,36 @@ const ALLOWED: Record<string, string> = {
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_UNSUPPORTED_CLIENT_METHODS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_ASK_USER_METHODS': 'constant lookup table',
   'apps/server/src/services/thread-pr.ts:_PASSING_CONCLUSIONS': 'constant lookup table',
-  'apps/server/src/services/inspect-run.ts:OAR_PROVIDER_FAILURES': 'constant lookup table',
-  'apps/server/src/services/inspect-run.ts:OAR_GAVE_UP_FAILURES': 'constant lookup table',
-  'apps/server/src/services/inspect-run.ts:OAR_KNOWN_FAILURES': 'constant lookup table',
   'apps/server/src/services/machine-workspaces.ts:ACTIVE_OAR_SESSION_STATUSES':
     'constant lookup table',
   'apps/server/src/services/machine-workspaces.ts:TERMINAL_OAR_SESSION_STATUSES':
     'constant lookup table',
+  'apps/server/src/services/oar-worker-todo-sync.ts:LIVE_OR_RESUMED_STATUSES':
+    'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:lastRunnerBootId':
+    'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
+  'apps/server/src/services/oar-worker-dispatch.ts:LIVE_STATUSES_FOR_RECONCILE':
+    'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:LIVE_OAR_INPUT_STATUSES':
+    'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:SETTLED_OAR_FOLLOWUP_STATUSES':
+    'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:WAITING_HOLD': 'constant lookup table',
+  'apps/server/src/services/oar-worker-dispatch.ts:pendingOarInputs':
+    'in-flight runner input ack waiters keyed on unique inputId; cleared on settle or timeout',
+  'apps/server/src/services/runner-offline.ts:OAR_WAITING_HOLD_STATUSES': 'constant lookup table',
   'apps/server/src/services/oar-worker-wake-coalesce.ts:LIVE_WORKER_STATUSES':
     'constant lookup table',
   'apps/server/src/services/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
     'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
-  'apps/server/src/services/scheduler.ts:LIVE_OAR_WORKER_STATUSES': 'constant lookup table',
-  'apps/server/src/services/connector-broker.ts:BLOCKED_HOSTNAMES': 'constant lookup table',
+  'apps/server/src/routes-helpers.ts:SINGLETON_INSTANCE_ALIASES': 'constant lookup table',
+  'apps/server/src/routes-oar-streams.ts:TEARDOWN_ERROR_EVENTS': 'constant lookup table',
+  'apps/server/src/services/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
+    'constant lookup table inside the generated extension source',
+  'apps/server/src/services/scheduler.ts:INPUT_ACCEPTING_OAR_WORKER_STATUSES':
+    'constant lookup table',
+  'apps/server/src/services/scheduler.ts:BUSY_OAR_WORKER_STATUSES': 'constant lookup table',
+  'apps/server/src/services/connector-url-safety.ts:BLOCKED_HOSTNAMES': 'constant lookup table',
   'apps/server/src/services/connector-broker.ts:SENSITIVE_HEADER_NAMES': 'constant lookup table',
   'apps/server/src/services/mcp-paste-parser.ts:DIRECT_COMMAND_EXECUTABLES':
     'constant lookup table',

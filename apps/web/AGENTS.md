@@ -17,7 +17,7 @@ State ownership:
 
 ## Desktop relation
 
-`apps/desktop` is a shell/integration layer around the same web product. Desktop-specific behavior belongs there only when it truly requires native integration (window/menu/tray/update behavior). Do not fork product UI logic into the desktop app.
+`apps/tauri` is a shell/integration layer around the same web product. Desktop-specific behavior belongs there only when it truly requires native integration (window/menu/tray/update behavior). Do not fork product UI logic into the desktop app.
 
 ## Performance and accessibility
 

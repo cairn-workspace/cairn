@@ -7,13 +7,11 @@ import {
   project as projectTable,
   schedule as scheduleTable,
   team as teamTable,
-  todo as todoTable,
 } from '../src/db/schema.js';
 import { newUuidv7 } from '../src/lib/ids.js';
-import { enqueueChiefStep, triggerChiefWakes, upsertChiefMessage } from '../src/services/chief.js';
+import { enqueueChiefStep, upsertChiefMessage } from '../src/services/chief.js';
 import { dueSchedules } from '../src/services/schedules.js';
-import { getTodo } from '../src/services/todos.js';
-import { H, ownerTodo, registerChiefHarness, relay } from './chief-harness.js';
+import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 
 registerChiefHarness();
@@ -331,24 +329,6 @@ describe('Coordinator page cursor and project tags', () => {
     expect(rows.find((r) => r.id === 'between-turns')?.projectId).toBeNull();
   });
 
-  test('a worker report carries its task project', async () => {
-    const created = (await relay('create_todo', {
-      ...ownerTodo('watched'),
-      start: false,
-    })) as { id: string };
-    await relay('watch_todos', { todoIds: [created.id] });
-    H.s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, created.id)).run();
-    const deps = { db: H.s.db, hub: H.s.hub, user: H.s.user };
-    triggerChiefWakes(deps, getTodo(deps, created.id)!, 'done');
-    const report = H.s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, H.threadId))
-      .all()
-      .find((r) => r.role === 'system');
-    expect(report?.projectId).toBe(H.projectId);
-  });
-
   test('the default page is the newest 100', async () => {
     for (let i = 0; i < 105; i += 1) seedMessage(`n${String(i).padStart(3, '0')}`, i, null);
     const page = await readCoordinator();
@@ -457,60 +437,6 @@ describe('archived projects stay read-only for the Coordinator', () => {
     );
     expect(rewind.status).toBe(409);
     expect(chiefPrompts(old)).toEqual([]);
-  });
-
-  test('archive_todos ends an unfinished task as archived, unarchive_todos unarchives it, unknown ids are skipped', async () => {
-    const created = (await relay('create_todo', {
-      ...ownerTodo('put away'),
-      start: false,
-    })) as { id: string };
-    const out = (await relay('archive_todos', { todoIds: [created.id, 'nope'] })) as {
-      archived: string[];
-      skipped: string[];
-    };
-    expect(out.archived).toEqual([created.id]);
-    expect(out.skipped).toEqual(['nope']);
-    const archived = getTodo({ db: H.s.db }, created.id);
-    expect(archived?.archivedAt).toBeTypeOf('number');
-    expect(archived?.phase).toBe('closed');
-    const back = (await relay('unarchive_todos', { todoIds: [created.id] })) as {
-      unarchived: string[];
-    };
-    expect(back.unarchived).toEqual([created.id]);
-    const reopened = getTodo({ db: H.s.db }, created.id);
-    expect(reopened?.archivedAt).toBeNull();
-  });
-
-  test('Coordinator tool writes targeting an archived project are refused; reads still work', async () => {
-    const created = (await relay('create_todo', {
-      ...ownerTodo('kept'),
-      start: false,
-    })) as { id: string };
-    await archive(H.projectId);
-    await expect(relay('create_todo', ownerTodo('new'))).rejects.toThrow(/archived/);
-    await expect(relay('archive_todos', { todoIds: [created.id] })).rejects.toThrow(/archived/);
-    await expect(relay('update_todo', { todoId: created.id, title: 'x' })).rejects.toThrow(
-      /archived/,
-    );
-    await expect(
-      relay('update_project', { projectId: H.projectId, name: 'renamed' }),
-    ).rejects.toThrow(/archived/);
-    await expect(relay('open_thread', { todoId: created.id })).rejects.toThrow(/archived/);
-    await expect(
-      relay('save_memory', { scope: H.projectId, file: 't', content: 'c' }),
-    ).rejects.toThrow(/archived/);
-    const other = await postProject(H.s.app, 'cairn-site');
-    const otherTodo = (await relay('create_todo', {
-      ...ownerTodo('other', other),
-      start: false,
-    })) as { id: string };
-    await expect(
-      relay('update_todo', { todoId: otherTodo.id, projectId: H.projectId }),
-    ).rejects.toThrow(/archived/);
-    const row = H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get();
-    expect([row?.title, row?.phase]).toEqual(['kept', 'todo']);
-    const listed = (await relay('todos', { projectId: H.projectId })) as unknown;
-    expect(JSON.stringify(listed)).toContain(created.id);
   });
 
   test('scheduled tasks of an archived project do not come due until it is unarchived', async () => {

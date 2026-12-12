@@ -985,24 +985,6 @@ test('a waiter names the lane, command and age of every holder and repeats while
   }
 });
 
-test('a desktop pack waits for a slot before it builds anything', async () => {
-  const { env, cleanup } = sandbox(1);
-  try {
-    const scripts = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8')).scripts;
-    for (const name of ['start', 'dist:mac', 'dist:linux'])
-      assert.match(scripts[name], /node scripts\/pack\.mjs/, name);
-    await fillSlots(env);
-    const pack = watch(process.execPath, ['scripts/pack.mjs', '--mac'], {
-      cwd: resolve('apps/desktop'),
-      env: { ...env, CAIRN_TEST_TEMP_ROOT: join(env.TMPDIR, 'tmp-root') },
-    });
-    await until(pack, 'err', /queued, position 1/);
-    assert.doesNotMatch(pack.out, /electron-builder|dist\/main\.mjs/);
-  } finally {
-    cleanup();
-  }
-});
-
 test('run wrapper: at most the machine capacity runs at once, no slot twice, all pass', async () => {
   const { dir, env, cleanup } = sandbox(2);
   const capacity = defaultSlotCount();

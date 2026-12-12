@@ -14,7 +14,6 @@ import { createApp } from '../../apps/server/src/app.js';
 import type { AppContext } from '../../apps/server/src/context.js';
 import { openDbWithHandle, openMemoryDb } from '../../apps/server/src/db/client.js';
 import {
-  build as buildTable,
   provider as providerTable,
   routingRule as routingRuleTable,
   team as teamTable,
@@ -22,16 +21,15 @@ import {
   workPolicy as workPolicyTable,
 } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
-import { newUuidv7 } from '../../apps/server/src/lib/ids.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { createStreamTicketBook } from '../../apps/server/src/services/browser-session.js';
-import { type BuildDeps, enqueueStep } from '../../apps/server/src/services/builds.js';
+import type { BuildDeps } from '../../apps/server/src/services/builds.js';
 import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
 import { MachineWakeHub } from '../../apps/server/src/services/machine-wake-hub.js';
 import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js';
+import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
-import { setTodoPhase } from '../../apps/server/src/services/todos.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
 
@@ -181,6 +179,7 @@ export async function bootRealServer(opts: {
       authToken: null,
       mcpConfigPath,
       providerTestFetch: opts.providerTestFetch ?? defaultProviderTestFetch,
+      providerCredentialStateMachine: new ProviderCredentialStateMachine(db),
     };
     const app = createApp(ctx);
     const scheduler = opts.scheduler
@@ -499,29 +498,4 @@ export function setDefaultRunner(server: RealServer, machineId: string): void {
     .set({ defaultMachineId: machineId })
     .where(eq(teamTable.id, server.teamId))
     .run();
-}
-
-export function startLegacyBuild(
-  server: RealServer,
-  todoId: string,
-  opts: { withPlan: boolean; prompt?: string },
-): string {
-  const todoRow = server.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
-  if (todoRow === undefined) throw new Error(`startLegacyBuild: todo ${todoId} missing`);
-  const id = newUuidv7();
-  const createdAt = Date.now();
-  server.db
-    .insert(buildTable)
-    .values({
-      id,
-      todoId,
-      withPlan: opts.withPlan,
-      prevPhase: todoRow.phase,
-      triggerSource: 'user',
-      createdAt,
-    })
-    .run();
-  enqueueStep(server.svc, id, opts.withPlan ? 'plan' : 'build', todoRow.teamId, opts.prompt);
-  setTodoPhase(server.svc, todoId, 'queued', { latestBuildId: id, lastRunAt: createdAt });
-  return id;
 }
