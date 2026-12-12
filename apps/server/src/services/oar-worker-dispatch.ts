@@ -51,7 +51,7 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
-import type { OarStreamStore } from './oar-stream-store.js';
+import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
 import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
@@ -1670,9 +1670,8 @@ export function reconcileOarWorkerPresence(
       const meta = deps.store.readSessionMetadata(row.id);
       const resuming = pendingFollowups.find((f) => f.state === 'resuming');
       const promptText =
-        typeof meta?.prompt === 'string' && meta.prompt.trim() !== ''
-          ? meta.prompt
-          : resuming?.text;
+        resuming?.text ??
+        (typeof meta?.prompt === 'string' && meta.prompt.trim() !== '' ? meta.prompt : undefined);
       if (!promptText) {
         deps.db
           .update(session)
@@ -1685,13 +1684,9 @@ export function reconcileOarWorkerPresence(
         continue;
       }
       const pendingShip =
-        meta?.pendingShip != null
-          ? {
-              shipId: meta.pendingShip.shipId,
-              targetBranch: meta.pendingShip.targetBranch,
-              customInstruction: meta.pendingShip.customInstruction,
-            }
-          : undefined;
+        resuming === undefined
+          ? undefined
+          : shipSpecForClientMessage(meta, resuming.clientMessageId);
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
@@ -1752,18 +1747,45 @@ export function reconcileOarWorkerPresence(
         .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
         .run();
       if (claimed.changes !== 1) continue;
+      const pendingShip = meta.pendingShip ?? null;
+      const shipFollowup =
+        pendingShip === null
+          ? undefined
+          : followupByClientMessage(deps.db, row.id, `ship-${pendingShip.shipId}`);
+      const shipOwnsLostEpoch =
+        shipFollowup !== undefined &&
+        shipFollowup.targetEpoch === row.runEpoch &&
+        (shipFollowup.state === 'resuming' || shipFollowup.state === 'delivered')
+          ? shipFollowup
+          : undefined;
+      const restartFollowup = unexecutedResuming[0] ?? shipOwnsLostEpoch;
       for (const f of unexecutedResuming) {
         updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
       }
+      if (
+        shipOwnsLostEpoch !== undefined &&
+        !unexecutedResuming.some((f) => f.id === shipOwnsLostEpoch.id)
+      ) {
+        updateFollowup(deps.db, shipOwnsLostEpoch.id, {
+          state: 'resuming',
+          targetEpoch: nextEpoch,
+        });
+      }
+      const restartClientMessageId =
+        restartFollowup?.clientMessageId ??
+        row.dispatchClientMessageId ??
+        `${row.id}:redispatch:${nextEpoch}`;
+      const pendingShipSpec = shipSpecForClientMessage(meta, restartClientMessageId);
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
         runEpoch: nextEpoch,
-        clientMessageId: row.dispatchClientMessageId ?? `${row.id}:redispatch:${nextEpoch}`,
-        prompt: meta.prompt,
+        clientMessageId: restartClientMessageId,
+        prompt: restartFollowup?.text ?? meta.prompt,
         projectId: meta.projectId ?? null,
         ...(meta.model !== undefined ? { model: meta.model } : {}),
         ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+        ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
       });
       if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
     }
@@ -2137,6 +2159,36 @@ function pendingShipForFollowup(
     : null;
 }
 
+function shipSpecForClientMessage(
+  meta: OarSessionStreamMetadata | null | undefined,
+  clientMessageId: string,
+): OarWorkerShipSpec | undefined {
+  const pendingShip = meta?.pendingShip;
+  if (pendingShip == null || clientMessageId !== `ship-${pendingShip.shipId}`) return undefined;
+  return {
+    shipId: pendingShip.shipId,
+    targetBranch: pendingShip.targetBranch,
+    customInstruction: pendingShip.customInstruction,
+  };
+}
+
+function followupByClientMessage(
+  db: Db,
+  sessionId: string,
+  clientMessageId: string,
+): FollowupRow | undefined {
+  return db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        eq(oarSessionFollowup.clientMessageId, clientMessageId),
+      ),
+    )
+    .get() as FollowupRow | undefined;
+}
+
 function disposeWarmIdleForShip(
   deps: Pick<OarWorkerDispatchDeps, 'machineHub'>,
   row: { id: string; machineId: string | null; runEpoch: number },
@@ -2430,15 +2482,7 @@ function followupStartEvent(
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
-  const pendingShip =
-    priorMetadata?.pendingShip != null &&
-    input.followup.clientMessageId === `ship-${priorMetadata.pendingShip.shipId}`
-      ? {
-          shipId: priorMetadata.pendingShip.shipId,
-          targetBranch: priorMetadata.pendingShip.targetBranch,
-          customInstruction: priorMetadata.pendingShip.customInstruction,
-        }
-      : undefined;
+  const pendingShip = shipSpecForClientMessage(priorMetadata, input.followup.clientMessageId);
   return buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: row.runtime,
@@ -2865,7 +2909,7 @@ export async function relayOarWorkerInput(
   }
 
   if (isSettledOarFollowupStatus(row.status)) {
-    const followup = insertFollowup(deps.db, {
+    insertFollowup(deps.db, {
       sessionId,
       teamId: row.teamId,
       machineId: row.machineId,
@@ -2875,7 +2919,8 @@ export async function relayOarWorkerInput(
       targetEpoch: null,
       userRecordEmitted: false,
     });
-    return resumeSettledSessionWithFollowup(deps, row, followup);
+    await drainOarSessionFollowups(deps, sessionId);
+    return { ok: true };
   }
 
   if (!isLiveOarInputStatus(row.status)) {

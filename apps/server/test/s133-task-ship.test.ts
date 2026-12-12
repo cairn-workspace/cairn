@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { machine, oarSessionFollowup, project, session, todo } from '../src/db/schema.js';
@@ -30,6 +31,31 @@ function seedMachine(srv: TestServer, machineId = 'mach_ship_1') {
     sent.push(payload);
   });
   return { machineId, rawToken, sent, unsubscribe };
+}
+
+async function postMachinePresence(
+  srv: TestServer,
+  rawToken: string,
+  held: Array<{ sessionId: string; runEpoch: number; phase: string }> = [],
+  bootId = 'boot-reconnect',
+) {
+  const res = await srv.app.request('/api/machine/presence', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: ['Bea', 'rer ', rawToken].join(''),
+    },
+    body: JSON.stringify({
+      bootId,
+      held,
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+      },
+    }),
+  });
+  expect(res.status).toBe(200);
 }
 
 async function seedFinishedRepoTask(
@@ -638,6 +664,188 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         ),
         'ship must start with oar.worker, never oar.worker.input',
       ).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('redispatching a lost active ship epoch keeps the ship prompt, client id, and ship metadata together', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_ship_reconnect');
+    const sessionId = 'sess_ship_reconnect_001';
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_ship_reconnect',
+        todoId: 'todo_ship_reconnect',
+        sessionId,
+        machineId,
+      });
+      const shipRes = await srv.app.request(`/api/oar/sessions/${sessionId}/ship`, {
+        method: 'POST',
+      });
+      expect(shipRes.status).toBe(202);
+      const { shipId } = (await shipRes.json()) as { shipId: string };
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const activeRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({ sessionId, runEpoch: 2, status: 'active' }),
+      });
+      expect(activeRes.status).toBe(200);
+
+      await postMachinePresence(srv, rawToken, []);
+
+      const redispatched = sent.find(
+        (ev) =>
+          (ev as { type?: string }).type === 'oar.worker' &&
+          (ev as { runEpoch?: number }).runEpoch === 3,
+      ) as
+        | {
+            prompt?: string;
+            clientMessageId?: string;
+            ship?: { shipId?: string; targetBranch?: string };
+          }
+        | undefined;
+      expect(redispatched?.clientMessageId).toBe(`ship-${shipId}`);
+      expect(redispatched?.ship?.shipId).toBe(shipId);
+      expect(redispatched?.ship?.targetBranch).toBe('main');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('redispatching an ordinary opening follow-up does not tag it with the queued ship metadata', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_opening_mix');
+    const sessionId = 'sess_opening_mix_00001';
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_opening_mix',
+        todoId: 'todo_opening_mix',
+        sessionId,
+        machineId,
+        status: 'warm_idle',
+      });
+      const at = nowMs();
+      srv.db
+        .insert(oarSessionFollowup)
+        .values({
+          id: 'ofu_opening_mix',
+          sessionId,
+          teamId: srv.team.id,
+          machineId,
+          clientMessageId: 'cm-opening-mix',
+          text: 'ordinary queued follow-up',
+          state: 'queued_offline',
+          targetEpoch: null,
+          userRecordEmitted: 1,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+      const shipRes = await srv.app.request(`/api/oar/sessions/${sessionId}/ship`, {
+        method: 'POST',
+      });
+      expect(shipRes.status).toBe(202);
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const disposedRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: authHeader },
+        body: JSON.stringify({ sessionId, runEpoch: 1, status: 'disposed' }),
+      });
+      expect(disposedRes.status).toBe(200);
+      const initial = sent.find(
+        (ev) =>
+          (ev as { type?: string }).type === 'oar.worker' &&
+          (ev as { runEpoch?: number }).runEpoch === 2,
+      ) as { prompt?: string; ship?: unknown } | undefined;
+      expect(initial?.prompt).toBe('ordinary queued follow-up');
+      expect(initial?.ship).toBeUndefined();
+
+      await postMachinePresence(srv, rawToken, []);
+
+      const resent = sent.filter(
+        (ev) =>
+          (ev as { type?: string }).type === 'oar.worker' &&
+          (ev as { runEpoch?: number }).runEpoch === 2,
+      ) as Array<{ prompt?: string; clientMessageId?: string; ship?: unknown }>;
+      expect(resent.length).toBeGreaterThan(1);
+      expect(
+        resent.every(
+          (ev) =>
+            ev.prompt === 'ordinary queued follow-up' && ev.clientMessageId === 'cm-opening-mix',
+        ),
+      ).toBe(true);
+      expect(resent.some((ev) => ev.ship !== undefined)).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('does not let a settled-session ship jump ahead of an older queued follow-up', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_settled_fifo');
+    const sessionId = 'sess_settled_fifo_001';
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_settled_fifo',
+        todoId: 'todo_settled_fifo',
+        sessionId,
+        machineId,
+      });
+      const at = nowMs();
+      srv.db
+        .insert(oarSessionFollowup)
+        .values({
+          id: 'ofu_settled_older',
+          sessionId,
+          teamId: srv.team.id,
+          machineId,
+          clientMessageId: 'cm-settled-older',
+          text: 'older queued follow-up',
+          state: 'queued_offline',
+          targetEpoch: null,
+          userRecordEmitted: 1,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+
+      const shipRes = await srv.app.request(`/api/oar/sessions/${sessionId}/ship`, {
+        method: 'POST',
+      });
+      expect(shipRes.status).toBe(202);
+
+      const firstStart = sent.find((ev) => (ev as { type?: string }).type === 'oar.worker') as
+        | { prompt?: string; runEpoch?: number; ship?: unknown }
+        | undefined;
+      expect(firstStart?.runEpoch).toBe(2);
+      expect(firstStart?.prompt).toBe('older queued follow-up');
+      expect(firstStart?.ship).toBeUndefined();
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      for (const status of ['active', 'completed'] as const) {
+        const statusRes = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: authHeader },
+          body: JSON.stringify({ sessionId, runEpoch: 2, status }),
+        });
+        expect(statusRes.status).toBe(200);
+      }
+      const shipStart = sent.find(
+        (ev) =>
+          (ev as { type?: string }).type === 'oar.worker' &&
+          (ev as { runEpoch?: number }).runEpoch === 3,
+      ) as
+        | {
+            prompt?: string;
+            clientMessageId?: string;
+            ship?: { shipId?: string };
+          }
+        | undefined;
+      expect(shipStart?.ship?.shipId).toBeTruthy();
+      expect(shipStart?.clientMessageId).toBe(`ship-${shipStart?.ship?.shipId}`);
     } finally {
       unsubscribe();
     }

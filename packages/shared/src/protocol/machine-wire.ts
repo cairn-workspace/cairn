@@ -571,7 +571,6 @@ export const machineOarWorkerInputEventSchema = z.object({
   runEpoch: z.number().int().positive(),
   text: oarWorkerInputRequestSchema.shape.text,
   clientMessageId: oarWorkerInputRequestSchema.shape.clientMessageId,
-  ship: oarWorkerShipSpecSchema.optional(),
 });
 export type MachineOarWorkerInputEvent = z.infer<typeof machineOarWorkerInputEventSchema>;
 

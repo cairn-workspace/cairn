@@ -551,7 +551,6 @@ export async function connectOarMachineRunner(
   };
 
   let runnerDisposeStarted = false;
-  const liveCwdBySession = new Map<string, string>();
   const activeShipsBySession = new Map<string, Promise<ActiveWorkspaceShipContext>>();
   const registerActiveShip = (sessionId: string, cwd: string, spec: OarWorkerShipSpec): void => {
     activeShipsBySession.set(
@@ -698,7 +697,6 @@ export async function connectOarMachineRunner(
             );
             return reportWorkerRefusal(event, ctx, LOCAL_OWNER_DIRTY_SHIP_REFUSAL);
           }
-          liveCwdBySession.set(event.sessionId, prepared.cwd);
           if (event.ship !== undefined) {
             registerActiveShip(event.sessionId, prepared.cwd, event.ship);
           }
@@ -768,7 +766,6 @@ export async function connectOarMachineRunner(
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
       activeSessionIds.delete(event.sessionId);
-      liveCwdBySession.delete(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
       keepAwake.sync();
       await reclaimFinishedWorkspaces();
@@ -811,13 +808,6 @@ export async function connectOarMachineRunner(
     },
     onDisconnected: () => {
       stopPresenceTimer();
-    },
-    onWorkerInput: (inputEvent) => {
-      if (inputEvent.ship === undefined) return;
-      const cwd = liveCwdBySession.get(inputEvent.sessionId);
-      if (cwd !== undefined) {
-        registerActiveShip(inputEvent.sessionId, cwd, inputEvent.ship);
-      }
     },
     onComputerScreen: async (channel) => {
       activeScreenRelays += 1;
