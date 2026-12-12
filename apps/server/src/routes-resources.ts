@@ -1,6 +1,5 @@
 import {
   bindGithubConnectorBodySchema,
-  startAccountLoginBodySchema,
   capabilitiesResponseSchema,
   claudeSubscriptionTestSchema,
   composioConnectBodySchema,
@@ -37,6 +36,7 @@ import {
   secretRequestAnswerSchema,
   setSecretBodySchema,
   skillRecordSchema,
+  startAccountLoginBodySchema,
   startGithubConnectorDeviceBodySchema,
   startMcpConnectorOAuthBodySchema,
   submitAccountLoginCodeBodySchema,
@@ -151,13 +151,6 @@ import {
   submitMachineAccountLoginCode,
 } from './services/machine-account-login.js';
 import {
-  listPendingEnrollments,
-  publishEnrollmentsChanged,
-  rejectEnrollment,
-} from './services/machine-enrollment.js';
-import { revokeMachineToken } from './services/machine-revoke.js';
-import { machineRunningCount, toMachineRecord } from './services/machines.js';
-import {
   deleteMachineVendorAccount,
   moveMachineVendorSessions,
   parseAccountVendor,
@@ -165,6 +158,13 @@ import {
   reorderMachineVendorAccounts,
   setMachineVendorActiveAccount,
 } from './services/machine-accounts.js';
+import {
+  listPendingEnrollments,
+  publishEnrollmentsChanged,
+  rejectEnrollment,
+} from './services/machine-enrollment.js';
+import { revokeMachineToken } from './services/machine-revoke.js';
+import { machineRunningCount, toMachineRecord } from './services/machines.js';
 import {
   bindGithubConnector,
   cancelGithubConnectorDevice,
@@ -564,6 +564,27 @@ export function createResourceRoutes(ctx: AppContext) {
       const sent = ctx.machineHub.sendToMachine(row.id, {
         type: 'machine.desktop.permission_settings',
         ...(parsed.data.permission !== undefined ? { permission: parsed.data.permission } : {}),
+      });
+      if (!sent) throw new HttpError(409, 'machine is offline');
+      return c.json({ ok: true as const }, 202);
+    })
+
+    .post('/api/machines/:id/desktop/start-driver', (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      if (row.capabilities?.osPlatform !== undefined && row.capabilities.osPlatform !== 'darwin') {
+        throw new HttpError(409, 'start-driver is only supported on macOS');
+      }
+      if (row.capabilities?.desktop?.reason === 'not-installed') {
+        throw new HttpError(409, 'CuaDriver is not installed on this machine');
+      }
+      const sent = ctx.machineHub.sendToMachine(row.id, {
+        type: 'machine.desktop.start_driver',
       });
       if (!sent) throw new HttpError(409, 'machine is offline');
       return c.json({ ok: true as const }, 202);
@@ -1088,7 +1109,10 @@ export function createResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const vendor = parseAccountVendor(c.req.param('vendor'));
       const body = (await jsonBody(c)) as { sessionIds?: unknown } | undefined;
-      if (!Array.isArray(body?.sessionIds) || !body.sessionIds.every((s) => typeof s === 'string')) {
+      if (
+        !Array.isArray(body?.sessionIds) ||
+        !body.sessionIds.every((s) => typeof s === 'string')
+      ) {
         throw new HttpError(400, 'sessionIds must be an array of strings');
       }
       return c.json(
@@ -1105,7 +1129,10 @@ export function createResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const vendor = parseAccountVendor(c.req.param('vendor'));
       const body = (await jsonBody(c)) as { accountIds?: unknown } | undefined;
-      if (!Array.isArray(body?.accountIds) || !body.accountIds.every((s) => typeof s === 'string')) {
+      if (
+        !Array.isArray(body?.accountIds) ||
+        !body.accountIds.every((s) => typeof s === 'string')
+      ) {
         throw new HttpError(400, 'accountIds must be an array of strings');
       }
       return c.json(

@@ -186,6 +186,7 @@ const INFERRED_ROUTES = [
   'POST /api/machines/{id}/revoke',
   'POST /api/machines/{id}/desktop/install',
   'POST /api/machines/{id}/desktop/permission-settings',
+  'POST /api/machines/{id}/desktop/start-driver',
   'GET /api/machines/{id}/own-computer/activity',
   'GET /api/teams/{id}/machine-enrollments',
   'POST /api/teams/{id}/machine-enrollments/{enrollId}/reject',

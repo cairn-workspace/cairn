@@ -554,6 +554,7 @@ export interface DesktopController {
   resolveToolDriver(): DesktopToolDriverResolution;
   install(): Promise<MachineDesktop>;
   openPermissionSettings(permission?: 'accessibility' | 'screenRecording'): Promise<void>;
+  startDriver(): Promise<void>;
   connectScreen(
     request: Pick<ComputerScreenRequest, 'kind'> & { signal: AbortSignal },
   ): Promise<ComputerScreenConnection>;
@@ -1144,6 +1145,24 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     }
   };
 
+  const startDriver = async (): Promise<void> => {
+    if (platform !== 'darwin') return;
+    const appPath = options.macGrantTarget?.path ?? DEFAULT_MAC_GRANT_TARGET.path;
+    const targetApp =
+      options.macGrantTarget === undefined && !existsSync(appPath) ? 'CuaDriver' : appPath;
+    // Launch CuaDriver.app under its own macOS LaunchServices identity (com.trycua.driver,
+    // parent_pid: 1) in the background without stealing focus — never run raw `cua-driver serve`.
+    await execCmd('/usr/bin/open', ['-g', '-a', targetApp]);
+    for (const delay of [500, 1_500, 3_000, 4_500]) {
+      const t = setTimeout(() => {
+        if (!controllerClosed) {
+          void refreshMacPerms(true);
+        }
+      }, delay);
+      t.unref?.();
+    }
+  };
+
   const connectScreen = async (
     request: Pick<ComputerScreenRequest, 'kind'> & { signal: AbortSignal },
   ): Promise<ComputerScreenConnection> => {
@@ -1172,6 +1191,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     resolveToolDriver,
     install,
     openPermissionSettings,
+    startDriver,
     connectScreen,
     mcpClient,
     close: async () => {

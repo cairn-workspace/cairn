@@ -1085,6 +1085,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onDesktopPermissionSettings: () => {
         handled.push('machine.desktop.permission_settings');
       },
+      onDesktopStartDriver: () => {
+        handled.push('machine.desktop.start_driver');
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {
@@ -1176,6 +1179,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       'machine.desktop.permission_settings': {
         type: 'machine.desktop.permission_settings',
         permission: 'accessibility',
+      },
+      'machine.desktop.start_driver': {
+        type: 'machine.desktop.start_driver',
       },
     };
 

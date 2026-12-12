@@ -149,9 +149,50 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
       expect(frames).toContainEqual({
         type: 'machine.desktop.permission_settings',
       });
+
+      const startDriverRes = await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`);
+      expect(startDriverRes.status).toBe(202);
+      expect(frames).toContainEqual({
+        type: 'machine.desktop.start_driver',
+      });
+
+      s.db
+        .update(machineTable)
+        .set({
+          capabilities: {
+            osPlatform: 'darwin',
+            mcpServers: [],
+            skills: [],
+            desktop: { ready: false, reason: 'not-installed' },
+          },
+        })
+        .where(eq(machineTable.id, machineId))
+        .run();
+      expect((await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`)).status).toBe(
+        409,
+      );
+
+      s.db
+        .update(machineTable)
+        .set({
+          capabilities: {
+            osPlatform: 'linux',
+            mcpServers: [],
+            skills: [],
+            desktop: { ready: true },
+          },
+        })
+        .where(eq(machineTable.id, machineId))
+        .run();
+      expect((await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`)).status).toBe(
+        409,
+      );
     } finally {
       unsub();
     }
+    expect((await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`)).status).toBe(
+      409,
+    );
   });
 
   test('accepts legacy protocol-6 presence with desktop.reason = no-vnc-server without 400', async () => {

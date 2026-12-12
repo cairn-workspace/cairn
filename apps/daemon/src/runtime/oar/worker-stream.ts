@@ -379,6 +379,9 @@ export interface OarWorkerStreamEventHandlerOptions {
   readonly onDesktopPermissionSettings?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
   ) => void | Promise<void>;
+  readonly onDesktopStartDriver?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.start_driver' }>,
+  ) => void | Promise<void>;
   readonly onPtyOpen?: (
     event: Extract<MachineStreamEvent, { type: 'machine.pty.open' }>,
   ) => void | Promise<void>;
@@ -482,6 +485,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.desktop.permission_settings':
         runAsync(() => options.onDesktopPermissionSettings?.(event));
+        return;
+      case 'machine.desktop.start_driver':
+        runAsync(() => options.onDesktopStartDriver?.(event));
         return;
       case 'machine.pty.open':
         runAsync(() => options.onPtyOpen?.(event));
@@ -591,6 +597,9 @@ export interface OarWorkerMachineStreamOptions {
   ) => void | Promise<void>;
   readonly onDesktopPermissionSettings?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
+  ) => void | Promise<void>;
+  readonly onDesktopStartDriver?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.desktop.start_driver' }>,
   ) => void | Promise<void>;
   readonly onPtyOpen?: (
     event: Extract<MachineStreamEvent, { type: 'machine.pty.open' }>,
@@ -754,6 +763,9 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onDesktopPermissionSettings !== undefined
       ? { onDesktopPermissionSettings: options.onDesktopPermissionSettings }
+      : {}),
+    ...(options.onDesktopStartDriver !== undefined
+      ? { onDesktopStartDriver: options.onDesktopStartDriver }
       : {}),
     ...(options.onPtyOpen !== undefined ? { onPtyOpen: options.onPtyOpen } : {}),
     ...(options.onPtyClose !== undefined ? { onPtyClose: options.onPtyClose } : {}),

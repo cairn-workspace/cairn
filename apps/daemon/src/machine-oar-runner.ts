@@ -1098,6 +1098,9 @@ export async function connectOarMachineRunner(
     onDesktopPermissionSettings: async (event) => {
       await desktop.openPermissionSettings(event.permission);
     },
+    onDesktopStartDriver: async () => {
+      await desktop.startDriver();
+    },
     onPtyOpen: async (event) => {
       const channel = event.channel;
       activePtyRelays += 1;

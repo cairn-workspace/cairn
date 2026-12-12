@@ -186,4 +186,65 @@ describe('s139 macOS permission truth (unknown vs denied, grantTarget, nextStep,
     expect(stateChanges).toBeGreaterThanOrEqual(1);
     await ctrl.close();
   });
+
+  test('startDriver launches CuaDriver.app via open -g -a (never raw cua-driver serve) and flips unknown permissions to true state within 5s', async () => {
+    vi.useFakeTimers();
+    const home = mkdtempSync(join(tmpdir(), 'cairn-s142-'));
+    dirs.push(home);
+    const invocations: Array<{ cmd: string; args: string[] }> = [];
+    let currentPerms: MacDesktopPermissions = {
+      accessibility: 'unknown',
+      screenRecording: 'unknown',
+    };
+    let stateChanges = 0;
+
+    const ctrl = createDesktopController({
+      cairnHome: home,
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      cuaBinaryOverride: '/Applications/CuaDriver.app/Contents/MacOS/cua-driver',
+      macGrantTarget: {
+        appName: 'CuaDriver',
+        bundleId: 'com.trycua.driver',
+        path: '/Applications/CuaDriver.app',
+        version: '0.73.7',
+      },
+      readMacPermissions: async () => currentPerms,
+      onStateChange: () => {
+        stateChanges += 1;
+      },
+      execCommand: async (cmd, args) => {
+        invocations.push({ cmd, args: [...args] });
+        return { stdout: '', stderr: '' };
+      },
+    });
+
+    await ctrl.refresh();
+    expect(ctrl.current()).toMatchObject({
+      ready: false,
+      permissions: { accessibility: 'unknown', screenRecording: 'unknown' },
+      nextStep: 'start-driver',
+    });
+
+    await ctrl.startDriver();
+    expect(invocations).toEqual([
+      { cmd: '/usr/bin/open', args: ['-g', '-a', '/Applications/CuaDriver.app'] },
+    ]);
+    for (const inv of invocations) {
+      const joined = [inv.cmd, ...inv.args].join(' ');
+      expect(joined).not.toContain('serve');
+      expect(joined).not.toContain('cua-driver');
+    }
+
+    currentPerms = { accessibility: 'granted', screenRecording: 'granted' };
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(ctrl.current()).toMatchObject({
+      ready: true,
+      permissions: { accessibility: 'granted', screenRecording: 'granted' },
+      nextStep: null,
+    });
+    expect(stateChanges).toBeGreaterThanOrEqual(1);
+    await ctrl.close();
+  });
 });

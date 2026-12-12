@@ -842,4 +842,10 @@ describe('machineDesktopSchema & desktop stream control frames (s112 shared cont
       permission: 'screenRecording',
     });
   });
+
+  it('parses machine.desktop.start_driver stream event', () => {
+    expect(machineStreamEventSchema.parse({ type: 'machine.desktop.start_driver' })).toEqual({
+      type: 'machine.desktop.start_driver',
+    });
+  });
 });
