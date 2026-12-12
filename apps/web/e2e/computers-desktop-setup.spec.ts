@@ -15,12 +15,13 @@ const runner = (id: string, name: string, osPlatform: string, desktop: Desktop) 
   capabilities: { mcpServers: [], skills: [], osPlatform, desktop },
 });
 
-// The Coordinator's agent browser, open on one runner. `inUse` is the agent using it right now.
-const agentBrowser = (machineId: string, name: string, inUse: boolean) => ({
+// The Coordinator's agent browser on one runner. `inUse` is the agent using it right now; a browser that closed (it
+// idles out after an hour) is `stopped`.
+const agentBrowser = (machineId: string, name: string, inUse: boolean, state = 'running') => ({
   id: 'comp-b',
   kind: 'browser',
   scopeKey: 'chief:u1',
-  state: 'running',
+  state,
   controlHolder: 'none',
   handoffReason: null,
   machine: { id: machineId, name, online: true },
@@ -529,6 +530,36 @@ test('a runner whose browser sits idle opens on 桌面', async ({ page }) => {
   await page.goto('/app?pane=machines');
   await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+});
+
+// A browser that closed has nothing to stream: its runner shows only 桌面 until the Coordinator opens the browser again.
+test('a runner whose browser closed shows only its desktop, and 浏览器 comes back when the browser opens again', async ({
+  page,
+}) => {
+  let browserState = 'stopped';
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [],
+      machines: [runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true })],
+    },
+    (path, route, json) =>
+      path === '/api/computers' && route.request().method() === 'GET'
+        ? json({ computers: [agentBrowser('m-mini', 'Ians-Mac-mini', true, browserState)] })
+        : undefined,
+  );
+  await page.goto('/app?pane=machines');
+  await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
+  await expect(panel(page).getByTestId('computer-view')).toHaveCount(0);
+  await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
+
+  browserState = 'running';
+  await page.evaluate(() => {
+    for (const es of window.__es) es.emit({ type: 'computer.state' });
+  });
+  await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
+  await expect(screen(page)).toHaveAttribute('data-state', 'browser');
 });
 
 // The runner's name row carries its controls (12-11): no band opens above the frame and the runner list never moves.

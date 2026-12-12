@@ -97,10 +97,16 @@ export function releaseBrowserPaneResources(
   if (changed) notifyLeaseListeners();
 }
 
+// The Coordinator's browser while it is open: its runner reports the browser's session, and a browser that closed
+// (agent-browser closes an idle one after an hour) is `stopped`, with nothing to show.
 export function useAgentBrowser(): ComputerRecord | null {
   const { live, teamId } = useLiveData();
   const computersQ = useComputers(teamId, live, COMPUTERS_REFRESH_MS);
-  return computersQ.data?.find((computer) => computer.kind === 'browser') ?? null;
+  return (
+    computersQ.data?.find(
+      (computer) => computer.kind === 'browser' && computer.state === 'running',
+    ) ?? null
+  );
 }
 
 export function useCanTakeOverBrowser(): boolean {

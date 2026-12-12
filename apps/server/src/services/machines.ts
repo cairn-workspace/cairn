@@ -38,6 +38,7 @@ import { hashCredential } from '../lib/hash.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import { includingArchived } from './active-records.js';
+import { syncAgentBrowserComputers } from './agent-browser-computer.js';
 import { emitTurnRow, emitTurnTextDelta } from './agent-turn-kernel.js';
 import { NotFoundError } from './builds.js';
 import { noteRelayVisibleSpeech } from './coordinator-relay-responsiveness.js';
@@ -776,7 +777,7 @@ export function markPresence(
     if (merged !== undefined) syncDesktopComputer(db, row.teamId, machineId, merged);
     return {
       retiredIds: retired,
-      computerChanged: false,
+      computerChanged: syncAgentBrowserComputers(db, machineId, capabilities?.openBrowsers),
     };
   });
   notifyRetiredMachines(deps, row.teamId, retiredIds);
@@ -826,6 +827,7 @@ export function markPresence(
     const online = admitOnline || row.online;
     hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online }));
   }
+  if (computerChanged) hub.publish(row.teamId, () => ({ type: 'computer.state' }));
   if (githubPushChanged) {
     deps.machineHub.wake(row.teamId);
   }

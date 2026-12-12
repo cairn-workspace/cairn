@@ -1,5 +1,6 @@
 import type { ComputerActivity } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { agentBrowserSessionOfScreen } from '@cairn/shared/agent-browser-session';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computer, machine } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -230,10 +231,20 @@ export function pinAgentBrowserComputer(
       .run();
     return;
   }
-  if (existing.machineId === machineId) return;
+  if (existing.machineId === machineId) {
+    if (existing.state !== 'running') {
+      db.update(computer)
+        .set({ state: 'running', runningSince: now, updatedAt: now })
+        .where(eq(computer.id, existing.id))
+        .run();
+    }
+    return;
+  }
   db.update(computer)
     .set({
       machineId,
+      state: 'running',
+      runningSince: now,
       screenGeneration: existing.screenGeneration + 1,
       controlHolder: 'none',
       controlLeaseId: null,
@@ -245,4 +256,45 @@ export function pinAgentBrowserComputer(
     .where(eq(computer.id, existing.id))
     .run();
   clearAgentBrowserActivity(db, agentBrowserScopeKey(chiefId), hub);
+}
+
+/**
+ * A runner lists the agent-browser sessions open on it (`capabilities.openBrowsers`); each of its `browser` computers
+ * is running exactly while its session is listed. agent-browser closes an idle browser after an hour, so without this
+ * a browser stayed `running` forever and the 电脑 tab kept opening a stream the runner could only answer with closed.
+ * A browser the Coordinator is driving right now is open whatever the list says, since the runner may have taken it
+ * before the browser launched. A runner that does not report the list (older than this) leaves its browsers as they
+ * are. True when a state changed.
+ */
+export function syncAgentBrowserComputers(
+  db: Db,
+  machineId: string,
+  openBrowsers: readonly string[] | undefined,
+): boolean {
+  if (openBrowsers === undefined) return false;
+  const open = new Set(openBrowsers);
+  const now = nowMs();
+  let changed = false;
+  const rows = db
+    .select()
+    .from(computer)
+    .where(and(eq(computer.machineId, machineId), eq(computer.kind, 'browser')))
+    .all();
+  for (const row of rows) {
+    const isOpen =
+      open.has(agentBrowserSessionOfScreen(row.scopeKey)) ||
+      readAgentBrowserActivity(db, row.scopeKey, machineId, now)?.inUse === true;
+    const state = isOpen ? 'running' : 'stopped';
+    if (row.state === state) continue;
+    db.update(computer)
+      .set({
+        state,
+        ...(state === 'running' ? { runningSince: now } : {}),
+        updatedAt: now,
+      })
+      .where(eq(computer.id, row.id))
+      .run();
+    changed = true;
+  }
+  return changed;
 }
