@@ -913,11 +913,17 @@ function mergeToolCall(left: OarToolDisplay, right: OarToolDisplay): OarToolDisp
  * interleaved `usage_update` never splits a reply. Only real conversation
  * boundaries (user, tool, question, approval, error) end a run.
  */
-/** The text a prompt, steer or queue request sent to the runtime. */
+/**
+ * The text sent to the runtime: a prompt, steer or queue request, or a follow-up recorded with its client message id
+ * (the server writes one at the settled epoch before resuming, the runner one before prompting a live turn).
+ */
 function sentUserInput(item: OarStreamDisplayItem): string | null {
   if (item.kind !== 'user' || !isObject(item.payload)) return null;
-  if (nonEmptyString(safeGet(item.payload, 'control')) === null) return null;
-  return nonEmptyString(safeGet(item.payload, 'input'));
+  if (nonEmptyString(safeGet(item.payload, 'control')) !== null)
+    return nonEmptyString(safeGet(item.payload, 'input'));
+  if (nonEmptyString(safeGet(item.payload, 'clientMessageId')) !== null)
+    return nonEmptyString(safeGet(item.payload, 'text'));
+  return null;
 }
 
 /** The text of the runtime's own `user_message` frame, which repeats a sent request once it runs. */

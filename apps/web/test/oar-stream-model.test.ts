@@ -439,6 +439,23 @@ describe('coalesceStreamDisplayItems', () => {
     ]);
   });
 
+  it('shows a follow-up recorded with its client message id once, not again when the runtime echoes it', () => {
+    const items = coalesceStreamDisplayItems(
+      [
+        record('user', { event: 'user_message', frameType: 'message_start', input: '修好它' }, 1),
+        record('assistant', { text: '已修好' }, 2),
+        // the server records the owner's follow-up at the settled epoch; the resumed runtime echoes it
+        record('user', { text: '再加个测试', clientMessageId: 'cm-2' }, 3),
+        record('user', { event: 'user_message', frameType: 'message_start', input: '再加个测试' }, 4),
+        record('assistant', { text: '已加上' }, 5),
+      ].map(displayItemOfStreamRecord),
+    );
+    expect(items.filter((item) => item.kind === 'user').map((item) => item.text)).toEqual([
+      '修好它',
+      '再加个测试',
+    ]);
+  });
+
   const item = (kind: StreamRecord['kind'], payload: unknown, globalSeq: number) =>
     displayItemOfStreamRecord(record(kind, payload, globalSeq));
 
