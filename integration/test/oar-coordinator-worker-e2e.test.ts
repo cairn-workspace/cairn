@@ -12,6 +12,7 @@ import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   runOarWorkerSession,
+  runtimeInputIdForClientMessage,
 } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
 import {
   type OarWorkerMachineStreamClient,
@@ -48,8 +49,8 @@ type SessionOptions = Parameters<OarRuntimeClient['openSession']>[1];
 
 /**
  * Conforming fake OAR runtime for a live root turn: prompt() rejects `busy`
- * while running, and deliver() accepts a running follow-up and records the
- * owner's client message id as the runtime input id.
+ * while running, and deliver() accepts a running follow-up with the runtime's
+ * UUID input id.
  */
 class MockOarSession implements OarRuntimeSession {
   readonly id = RUNTIME_SESSION_ID;
@@ -521,7 +522,9 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
       await waitFor(
         () =>
           fakeSession.deliverCalls.some(
-            (call) => call.input === FOLLOW_UP && call.inputId === FOLLOW_UP_ID,
+            (call) =>
+              call.input === FOLLOW_UP &&
+              call.inputId === runtimeInputIdForClientMessage(FOLLOW_UP_ID),
           ),
         10_000,
         5,
@@ -534,7 +537,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
             return (
               record.kind === 'user' &&
               payload.control === 'steer' &&
-              payload.inputId === FOLLOW_UP_ID
+              payload.inputId === runtimeInputIdForClientMessage(FOLLOW_UP_ID)
             );
           });
         },
@@ -562,7 +565,9 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     }
 
     expect(fakeSession.promptCalls).toEqual([ROOT_PROMPT]);
-    expect(fakeSession.deliverCalls).toEqual([{ input: FOLLOW_UP, inputId: FOLLOW_UP_ID }]);
+    expect(fakeSession.deliverCalls).toEqual([
+      { input: FOLLOW_UP, inputId: runtimeInputIdForClientMessage(FOLLOW_UP_ID) },
+    ]);
     expect(fakeSession.disposed).toBe(true);
 
     const sessionAfterCompletion = await readSession(first.url, workerSessionId);
@@ -600,7 +605,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     expect(payloads[9]).toMatchObject({
       control: 'steer',
       input: FOLLOW_UP,
-      inputId: FOLLOW_UP_ID,
+      inputId: runtimeInputIdForClientMessage(FOLLOW_UP_ID),
     });
     expect(payloads[10]).toMatchObject({ event: 'control_accepted' });
     expect(payloads[11]).toMatchObject({

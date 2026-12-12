@@ -2469,8 +2469,8 @@ function markFollowupDelivered(
 export function markOarFollowupsDeliveredForEpoch(db: Db, sessionId: string, epoch: number): void {
   for (const row of listPendingFollowupsForSession(db, sessionId)) {
     // Only a `resuming` follow-up was the start prompt of `epoch`. A `relayed`
-    // follow-up (`oar.worker.input`) is proven delivered only by a runner record
-    // (`user` echo or `input_delivery` landed/queued) via markOarFollowupDeliveredFromRecord.
+    // follow-up (`oar.worker.input`) is proven delivered only by an
+    // `input_delivery` landed/queued record via markOarFollowupDeliveredFromRecord.
     if (row.state === 'resuming' && row.targetEpoch === epoch) {
       updateFollowup(db, row.id, { state: 'delivered', userRecordEmitted: 1 });
     }
@@ -2840,8 +2840,8 @@ export async function drainOarSessionFollowups(
 }
 
 /**
- * A runner record proves what the server's own send could not: a `user` echo or an
- * `input_delivery` landed/queued outcome. The ledger marks that follow-up delivered.
+ * A runner `input_delivery` landed/queued outcome proves what the server's own send
+ * could not. User echoes are transcript correlation only, never delivery proof.
  */
 export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord): void {
   if (
@@ -2856,13 +2856,11 @@ export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord)
     typeof payload.clientMessageId === 'string' ? payload.clientMessageId : undefined;
   if (clientMessageId === undefined) return;
 
-  if (record.kind === 'lifecycle' && payload.event === 'input_delivery') {
-    if (payload.outcome === 'landed' || payload.outcome === 'queued') {
-      markFollowupDelivered(db, record.sessionId, clientMessageId, record.runEpoch);
-    }
-    return;
-  }
-  if (record.kind === 'user') {
+  if (
+    record.kind === 'lifecycle' &&
+    payload.event === 'input_delivery' &&
+    (payload.outcome === 'landed' || payload.outcome === 'queued')
+  ) {
     markFollowupDelivered(db, record.sessionId, clientMessageId, record.runEpoch);
   }
 }

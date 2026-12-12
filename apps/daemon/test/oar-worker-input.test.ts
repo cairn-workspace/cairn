@@ -397,8 +397,13 @@ describe('OAR worker input correctness', () => {
 
     expect(result.status).toBe('completed');
     expect(harness.session.promptCalls).toEqual([DISPATCH.prompt]);
+    const deliveredInputId = harness.session.deliverCalls[0]?.inputId;
+    expect(deliveredInputId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu,
+    );
+    expect(deliveredInputId).not.toBe('client-follow-up');
     expect(harness.session.deliverCalls).toEqual([
-      { input: 'follow up', inputId: 'client-follow-up' },
+      { input: 'follow up', inputId: deliveredInputId },
     ]);
     const records = appendedRecords(harness);
     const ownerRecordIndex = records.findIndex(
@@ -408,7 +413,7 @@ describe('OAR worker input correctness', () => {
       (record) =>
         record.kind === 'user' &&
         payloadOf(record).control === 'steer' &&
-        payloadOf(record).inputId === 'client-follow-up',
+        payloadOf(record).inputId === deliveredInputId,
     );
     expect(ownerRecordIndex).toBeGreaterThanOrEqual(0);
     expect(deliveredIndex).toBeGreaterThan(ownerRecordIndex);

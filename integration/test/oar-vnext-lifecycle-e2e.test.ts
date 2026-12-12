@@ -19,6 +19,7 @@ import {
   createOarWorkerLifecycle,
   mapOarRawEvent,
   OarStreamRecordPump,
+  runtimeInputIdForClientMessage,
 } from '../../apps/daemon/src/runtime/oar/worker-adapter.js';
 import type {
   OarBufferedRecord,
@@ -637,8 +638,31 @@ function createLifecycleWorkerHarness(nativeSessionId: string) {
         state.pump.enqueue([part]);
         await state.pump.waitForIdle();
         const landed = await state.session.deliver(input.text, {
-          ...(input.clientMessageId !== undefined ? { inputId: input.clientMessageId } : {}),
+          ...(input.clientMessageId !== undefined
+            ? { inputId: runtimeInputIdForClientMessage(input.clientMessageId) }
+            : {}),
         });
+        if (input.clientMessageId !== undefined) {
+          const outcome =
+            landed.landed === 'rejected'
+              ? 'rejected'
+              : landed.landed === 'queued'
+                ? 'queued'
+                : 'landed';
+          const confirmation: OarStreamRecordPart = {
+            at: Date.now(),
+            kind: 'lifecycle',
+            payload: {
+              event: 'input_delivery',
+              clientMessageId: input.clientMessageId,
+              outcome,
+              ...(landed.landed === 'rejected' ? { code: landed.code, reason: landed.reason } : {}),
+            },
+          };
+          currentLifecycle.enqueue([confirmation]);
+          state.pump.enqueue([confirmation]);
+          await state.pump.waitForIdle();
+        }
         if (landed.landed === 'rejected') {
           signalTerminal({
             status: 'failed',
@@ -893,7 +917,9 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
     await waitFor(
       () =>
         epoch1.deliverCalls.some(
-          (call) => call.input === QUESTION_ANSWER && call.inputId === ANSWER_ID,
+          (call) =>
+            call.input === QUESTION_ANSWER &&
+            call.inputId === runtimeInputIdForClientMessage(ANSWER_ID),
         ),
       10_000,
       5,
@@ -904,7 +930,9 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
         return readback.records.some((record) => {
           const payload = payloadOf(record);
           return (
-            record.kind === 'user' && payload.control === 'steer' && payload.inputId === ANSWER_ID
+            record.kind === 'user' &&
+            payload.control === 'steer' &&
+            payload.inputId === runtimeInputIdForClientMessage(ANSWER_ID)
           );
         });
       },

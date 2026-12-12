@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -670,6 +671,14 @@ async function raceTerminal<T>(
   ]);
 }
 
+export function runtimeInputIdForClientMessage(clientMessageId: string): string {
+  const hex = createHash('sha256')
+    .update('cairn/client-message-id\0')
+    .update(clientMessageId, 'utf8')
+    .digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 /** Forwards owner input while the root turn is still live; terminal resolution always wins the race. */
 export async function forwardOarWorkerInputs(args: {
   readonly session: OarRuntimeSession;
@@ -691,12 +700,32 @@ export async function forwardOarWorkerInputs(args: {
       args.inputs.putBack(input);
       return;
     }
+    enqueue([
+      {
+        kind: 'user',
+        at: Date.now(),
+        payload: {
+          text: input.text,
+          ...(input.clientMessageId !== undefined
+            ? { clientMessageId: input.clientMessageId }
+            : {}),
+        },
+      },
+    ]);
+    const appended = await raceTerminal(args.pump.waitForIdle(), args.terminalSeen);
+    if (appended.terminal || args.isTerminal()) return;
     // A live root turn rejects prompt() as busy; the contract only carries a
-    // running follow-up through deliver(), which steers or queues it. The
-    // owner's client message id is Cairn-stream correlation, not a runtime
-    // input id: runtimes may require a UUID there, while Cairn client ids are
-    // arbitrary idempotency strings.
-    const delivered = await raceTerminal(args.session.deliver(input.text), args.terminalSeen);
+    // running follow-up through deliver(), which steers or queues it. Runtime
+    // input ids are UUID-shaped idempotency keys derived from Cairn's arbitrary
+    // client message ids.
+    const delivered = await raceTerminal(
+      args.session.deliver(input.text, {
+        ...(input.clientMessageId !== undefined
+          ? { inputId: runtimeInputIdForClientMessage(input.clientMessageId) }
+          : {}),
+      }),
+      args.terminalSeen,
+    );
     if (delivered.terminal) return;
     const outcome =
       delivered.value.landed === 'rejected'
@@ -704,23 +733,6 @@ export async function forwardOarWorkerInputs(args: {
         : delivered.value.landed === 'queued'
           ? 'queued'
           : 'landed';
-    if (outcome !== 'rejected') {
-      // The user echo is delivery evidence in Cairn's ledger. Emit it only after
-      // the runtime accepted the input; an echo before deliver would make a
-      // runtime throw look delivered and suppress the follow-up retry.
-      enqueue([
-        {
-          kind: 'user',
-          at: Date.now(),
-          payload: {
-            text: input.text,
-            ...(input.clientMessageId !== undefined
-              ? { clientMessageId: input.clientMessageId }
-              : {}),
-          },
-        },
-      ]);
-    }
     if (input.clientMessageId !== undefined) {
       enqueue([
         {
@@ -1316,26 +1328,51 @@ export async function runOarWorkerSession(
         },
         options,
       );
-      const followUpOutcome = await raceTerminal(session.prompt(followUp.text), terminalSeen);
-      if (!followUpOutcome.terminal && followUpOutcome.value.kind !== 'rejected') {
+      enqueueParts([
+        {
+          kind: 'user',
+          at: Date.now(),
+          payload: {
+            text: followUp.text,
+            ...(followUp.clientMessageId !== undefined
+              ? { clientMessageId: followUp.clientMessageId }
+              : {}),
+          },
+        },
+      ]);
+      await pump.waitForIdle();
+      const followUpDelivery = await session.deliver(followUp.text, {
+        ...(followUp.clientMessageId !== undefined
+          ? { inputId: runtimeInputIdForClientMessage(followUp.clientMessageId) }
+          : {}),
+      });
+      if (followUp.clientMessageId !== undefined) {
+        const outcome =
+          followUpDelivery.landed === 'rejected'
+            ? 'rejected'
+            : followUpDelivery.landed === 'queued'
+              ? 'queued'
+              : 'landed';
         enqueueParts([
           {
-            kind: 'user',
+            kind: 'lifecycle',
             at: Date.now(),
             payload: {
-              text: followUp.text,
-              ...(followUp.clientMessageId !== undefined
-                ? { clientMessageId: followUp.clientMessageId }
+              event: 'input_delivery',
+              clientMessageId: followUp.clientMessageId,
+              outcome,
+              ...(followUpDelivery.landed === 'rejected'
+                ? { code: followUpDelivery.code, reason: followUpDelivery.reason }
                 : {}),
             },
           },
         ]);
         await pump.waitForIdle();
       }
-      if (!followUpOutcome.terminal && followUpOutcome.value.kind === 'rejected') {
+      if (followUpDelivery.landed === 'rejected') {
         signalRuntimeTerminal({
           status: 'failed',
-          error: `${followUpOutcome.value.code}: ${followUpOutcome.value.reason}`,
+          error: `${followUpDelivery.code}: ${followUpDelivery.reason}`,
         });
       }
     }

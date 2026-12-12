@@ -57,6 +57,7 @@ const DISPATCH = {
 class FakeOarSession implements OarRuntimeSession {
   readonly id: string;
   readonly promptCalls: string[] = [];
+  readonly deliverCalls: { input: string; inputId: string | undefined }[] = [];
   readonly cursors: unknown[] = [];
   readonly log: RawEvent[] = [];
   disposed = false;
@@ -114,6 +115,7 @@ class FakeOarSession implements OarRuntimeSession {
 
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
     const inputId = options?.inputId ?? 'deliver-1';
+    this.deliverCalls.push({ input, inputId: options?.inputId });
     const outcome = await this.prompt(input);
     return outcome.kind === 'rejected'
       ? { landed: 'rejected', inputId, code: outcome.code, reason: outcome.reason, result: outcome }
@@ -1263,7 +1265,106 @@ describe('OAR worker session lifecycle wiring', () => {
       expect(ownerRecords.map((record) => record.payload)).toEqual([
         { text: 'Now add tests', clientMessageId: 'client-follow-up' },
       ]);
+      const warmInputId = harness.session.deliverCalls.find(
+        (call) => call.input === 'Now add tests',
+      )?.inputId;
+      expect(warmInputId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu,
+      );
+      expect(warmInputId).not.toBe('client-follow-up');
+      expect(
+        appendedRecords(harness).filter(
+          (record) =>
+            record.kind === 'lifecycle' &&
+            (record.payload as { event?: unknown }).event === 'input_delivery',
+        ),
+      ).toMatchObject([
+        {
+          kind: 'lifecycle',
+          payload: {
+            event: 'input_delivery',
+            clientMessageId: 'client-follow-up',
+            outcome: 'landed',
+          },
+        },
+      ]);
       expect(harness.session.disposed).toBe(true);
+    });
+
+    test('a refused warm follow-up leaves the user echo visible but writes no delivery confirmation', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const inputs = new OarWorkerInputQueue();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      harness.session.promptBehavior = 'reject';
+      inputs.push({ text: 'Now add tests', clientMessageId: 'client-follow-up' });
+      const result = await running;
+
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/fake prompt refusal/);
+      const records = appendedRecords(harness);
+      expect(
+        records.filter(
+          (record) =>
+            record.kind === 'user' &&
+            (record.payload as { clientMessageId?: unknown }).clientMessageId ===
+              'client-follow-up',
+        ),
+      ).toHaveLength(1);
+      expect(
+        records.filter(
+          (record) =>
+            record.kind === 'lifecycle' &&
+            (record.payload as { event?: unknown }).event === 'input_delivery' &&
+            (record.payload as { clientMessageId?: unknown }).clientMessageId ===
+              'client-follow-up',
+        ),
+      ).toMatchObject([{ payload: { outcome: 'rejected' } }]);
+    });
+
+    test('a throwing warm follow-up delivery writes no delivery confirmation', async () => {
+      const fake = createFakeClock();
+      const harness = createHarness();
+      const inputs = new OarWorkerInputQueue();
+      const running = runOarWorkerSession(DISPATCH, {
+        ...adapterOptions(harness),
+        inputs,
+        lifecycle: { keepaliveTtlMs: 1_000, clock: fake.clock },
+      });
+
+      await until(() => harness.statuses.some((status) => status.status === 'warm_idle'));
+      harness.session.deliver = async () => {
+        throw new Error('warm deliver exploded');
+      };
+      inputs.push({ text: 'Now add tests', clientMessageId: 'client-follow-up' });
+      const result = await running;
+
+      expect(result.status).toBe('failed');
+      expect(result.error).toMatch(/warm deliver exploded/);
+      const records = appendedRecords(harness);
+      expect(
+        records.filter(
+          (record) =>
+            record.kind === 'user' &&
+            (record.payload as { clientMessageId?: unknown }).clientMessageId ===
+              'client-follow-up',
+        ),
+      ).toHaveLength(1);
+      expect(
+        records.some(
+          (record) =>
+            record.kind === 'lifecycle' &&
+            (record.payload as { event?: unknown }).event === 'input_delivery' &&
+            (record.payload as { clientMessageId?: unknown }).clientMessageId ===
+              'client-follow-up',
+        ),
+      ).toBe(false);
     });
 
     test('terminal stream records become durable before each warm completion', async () => {

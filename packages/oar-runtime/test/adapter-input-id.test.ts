@@ -17,6 +17,8 @@ class InputIdValidatingSession implements OarRuntimeSession {
   readonly id = 'native-input-id';
   readonly deliverOptions: Array<{ inputId?: string | undefined }> = [];
 
+  constructor(private readonly onDeliver?: () => void) {}
+
   rawEvents(): () => void {
     return () => {};
   }
@@ -27,6 +29,7 @@ class InputIdValidatingSession implements OarRuntimeSession {
 
   async deliver(_input: string, options?: { inputId?: string }): Promise<OarDeliverResult> {
     this.deliverOptions.push({ inputId: options?.inputId });
+    this.onDeliver?.();
     if (options?.inputId !== undefined && !UUID.test(options.inputId)) {
       throw new Error('inputId must be a UUID');
     }
@@ -44,41 +47,57 @@ class InputIdValidatingSession implements OarRuntimeSession {
   async dispose(): Promise<void> {}
 }
 
+function inputSourceOf(inputs: readonly OarWorkerInput[]): OarWorkerInputSource {
+  let calls = 0;
+  return {
+    nextUnless: async () => {
+      const input = inputs[calls] ?? null;
+      calls += 1;
+      return input;
+    },
+    putBack: () => {},
+  } as unknown as OarWorkerInputSource;
+}
+
+function pumpDouble(): OarStreamRecordPump {
+  return {
+    waitForIdle: async () => {},
+    enqueue: () => {},
+  } as unknown as OarStreamRecordPump;
+}
+
 describe('worker follow-up input identity', () => {
-  test('keeps an arbitrary Cairn clientMessageId out of the runtime UUID inputId while preserving delivery correlation', async () => {
-    const session = new InputIdValidatingSession();
+  test('maps an arbitrary Cairn clientMessageId to a stable runtime UUID while keeping the owner echo before delivery', async () => {
+    const order: string[] = [];
+    const session = new InputIdValidatingSession(() => order.push('deliver'));
     const input: OarWorkerInput = {
       text: 'please ship through the wrapper',
       clientMessageId: 'auto-fAMmdTiReeiI7p0zCl34h',
     };
-    let calls = 0;
-    const inputs = {
-      nextUnless: async () => {
-        calls += 1;
-        return calls === 1 ? input : null;
-      },
-      putBack: () => {},
-    } as unknown as OarWorkerInputSource;
-    const pump = {
-      waitForIdle: async () => {},
-      enqueue: () => {},
-    } as unknown as OarStreamRecordPump;
     const appended: OarStreamRecordPart[] = [];
 
     await forwardOarWorkerInputs({
       session,
-      pump,
-      inputs,
+      pump: pumpDouble(),
+      inputs: inputSourceOf([input]),
       terminalSeen: new Promise(() => {}),
       isTerminal: () => false,
       rejectInput: () => {
         throw new Error('input must not be rejected');
       },
-      enqueue: (parts) => appended.push(...parts),
+      enqueue: (parts) => {
+        appended.push(...parts);
+        for (const part of parts) {
+          if (part.kind === 'user') order.push('user echo');
+          if (part.kind === 'lifecycle') order.push('input_delivery');
+        }
+      },
     });
 
     expect(session.deliverOptions).toHaveLength(1);
-    expect(session.deliverOptions[0]?.inputId).toBeUndefined();
+    expect(session.deliverOptions[0]?.inputId).toMatch(UUID);
+    expect(session.deliverOptions[0]?.inputId).not.toBe(input.clientMessageId);
+    expect(order).toEqual(['user echo', 'deliver', 'input_delivery']);
     const user = appended.find((part) => part.kind === 'user');
     expect(user).toMatchObject({
       payload: {
@@ -100,7 +119,30 @@ describe('worker follow-up input identity', () => {
     });
   });
 
-  test('does not emit a delivery-proving user echo when the runtime deliver call throws', async () => {
+  test('uses the same runtime UUID when the same clientMessageId is retried', async () => {
+    const session = new InputIdValidatingSession();
+    const input: OarWorkerInput = {
+      text: 'please ship through the wrapper',
+      clientMessageId: 'auto-fAMmdTiReeiI7p0zCl34h',
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await forwardOarWorkerInputs({
+        session,
+        pump: pumpDouble(),
+        inputs: inputSourceOf([input]),
+        terminalSeen: new Promise(() => {}),
+        isTerminal: () => false,
+        rejectInput: () => {},
+        enqueue: () => {},
+      });
+    }
+
+    expect(session.deliverOptions).toHaveLength(2);
+    expect(session.deliverOptions[0]?.inputId).toMatch(UUID);
+    expect(session.deliverOptions[1]?.inputId).toBe(session.deliverOptions[0]?.inputId);
+  });
+
+  test('keeps the user echo visible but emits no delivery confirmation when the runtime deliver call throws', async () => {
     class ThrowingSession extends InputIdValidatingSession {
       override async deliver(): Promise<OarDeliverResult> {
         throw new Error('runtime deliver exploded');
@@ -110,25 +152,13 @@ describe('worker follow-up input identity', () => {
       text: 'please ship through the wrapper',
       clientMessageId: 'auto-fAMmdTiReeiI7p0zCl34h',
     };
-    let calls = 0;
-    const inputs = {
-      nextUnless: async () => {
-        calls += 1;
-        return calls === 1 ? input : null;
-      },
-      putBack: () => {},
-    } as unknown as OarWorkerInputSource;
-    const pump = {
-      waitForIdle: async () => {},
-      enqueue: () => {},
-    } as unknown as OarStreamRecordPump;
     const appended: OarStreamRecordPart[] = [];
 
     await expect(
       forwardOarWorkerInputs({
         session: new ThrowingSession(),
-        pump,
-        inputs,
+        pump: pumpDouble(),
+        inputs: inputSourceOf([input]),
         terminalSeen: new Promise(() => {}),
         isTerminal: () => false,
         rejectInput: () => {},
@@ -136,7 +166,7 @@ describe('worker follow-up input identity', () => {
       }),
     ).rejects.toThrow('runtime deliver exploded');
 
-    expect(appended.filter((part) => part.kind === 'user')).toHaveLength(0);
+    expect(appended.filter((part) => part.kind === 'user')).toHaveLength(1);
     expect(appended.filter((part) => part.kind === 'lifecycle')).toHaveLength(0);
   });
 });
