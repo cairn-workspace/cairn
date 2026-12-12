@@ -466,9 +466,7 @@ pub async fn host_pair_remote(
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| format!("the pairing client: {e}"))?;
-    let response = client
-        .post(format!("{origin}/api/remote/pair"))
-        .json(&serde_json::json!({ "code": code, "name": name, "environmentId": environment_id }))
+    let response = pair_request(&client, &origin, &code, environment_id.as_deref(), &name)
         .send()
         .await
         .map_err(|e| format!("cannot reach {origin}: {e}"))?;
@@ -490,6 +488,21 @@ pub async fn host_pair_remote(
     file.hosts.set_device_token(&origin, &token)?;
     host_switch::save(&path, &file)?;
     Ok(token)
+}
+
+// The host takes a pairing only with the proof header its own pages send (BROWSER_AUTH_HEADER in
+// packages/shared/src/remote-access.ts); without it the pair route answers 403.
+fn pair_request(
+    client: &reqwest::Client,
+    origin: &str,
+    code: &str,
+    environment_id: Option<&str>,
+    name: &str,
+) -> reqwest::RequestBuilder {
+    client
+        .post(format!("{origin}/api/remote/pair"))
+        .header("x-cairn-browser-auth", "1")
+        .json(&serde_json::json!({ "code": code, "name": name, "environmentId": environment_id }))
 }
 
 fn pair_response_token(body: &serde_json::Value) -> Result<String, String> {
@@ -579,6 +592,18 @@ pub fn host_set_resident(app: AppHandle, _enabled: bool) -> Result<DesktopHostSt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pairing_request_carries_the_proof_the_host_requires() {
+        let client = reqwest::Client::new();
+        let request = pair_request(&client, "http://127.0.0.1:8572", "c0de", Some("env"), "mini")
+            .build()
+            .unwrap();
+        let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
+        assert_eq!(request.url().as_str(), "http://127.0.0.1:8572/api/remote/pair");
+        assert_eq!(header("x-cairn-browser-auth"), Some("1"));
+        assert_eq!(header("content-type"), Some("application/json"));
+    }
 
     #[test]
     fn a_pairing_answer_yields_its_device_token_or_says_none() {
