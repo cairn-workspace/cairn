@@ -5,6 +5,7 @@ import { formatGitReceiptLine, type GitReceipt } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { resolveCoordinatorReplyFileSource } from '../src/coordinator/index.js';
 import { openDbWithHandle } from '../src/db/client.js';
 import {
   browserSession,
@@ -544,5 +545,83 @@ describe('s152 #1: OAR runner workspace token is persisted on status and stamped
       | (Record<string, unknown> & { workspaceFileInstance?: string })
       | null;
     expect(meta?.workspaceFileInstance).toBe(sealedToken);
+  });
+
+  test('resolveCoordinatorReplyFileSource resolves worker workspace without crashing on session schema', () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'mini-reply-files' });
+    const sessionId = `ses-s152-reply-${newRecordId()}`;
+    const threadId = `chief-${newRecordId()}`;
+    const at = nowMs();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        machineId,
+        parentChiefThreadId: threadId,
+        status: 'completed',
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+
+    const store = oarStreamStoreOf(s.ctx);
+    const sealedToken = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+    store.writeSessionMetadata(sessionId, { workspaceFileInstance: sealedToken });
+
+    const source = resolveCoordinatorReplyFileSource(
+      s.db,
+      store,
+      {
+        id: 'step-1',
+        buildId: threadId,
+        kind: 'chief',
+        machineId: null,
+        status: 'claimed',
+        archiveStop: null,
+        stallState: null,
+        sessionId: null,
+        checkpointCommit: null,
+        claimedAt: at,
+        lastHeartbeatAt: at,
+        lastProgressAt: at,
+        finishedAt: null,
+        prompt: null,
+        turnOrigin: null,
+        promptOrigin: null,
+        scopeProjectId: null,
+        ownerMessageIds: null,
+        ownerSaid: null,
+        byPerson: true,
+        freshSession: false,
+        holdReason: null,
+        holdUntil: null,
+        holdCount: 0,
+        claimCount: 1,
+        failureCode: null,
+        mcpGrant: null,
+        claimedRepo: null,
+        claimedRepoId: null,
+        targetMachineId: null,
+        routedFromMachineId: null,
+        routedReason: null,
+        createdAt: at,
+      },
+      '已完成检查：![首页截图](shots/home.png)',
+    );
+    expect(source).toEqual({
+      stepId: sessionId,
+      machineId,
+      generation: null,
+      workspace: sealedToken,
+    });
   });
 });

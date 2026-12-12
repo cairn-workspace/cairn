@@ -6,7 +6,7 @@ import {
   latestGitReceipt,
   redactSecrets,
   type StreamRecord,
-  type TaskShipRecord,
+  type TaskShip,
   type TodoRecord,
 } from '@cairn/shared';
 import { and, asc, eq, inArray } from 'drizzle-orm';
@@ -210,7 +210,7 @@ function surfaceWorkerDeliverables(
   return freshRows;
 }
 
-function formatShipOutcomeLine(ship: TaskShipRecord | null | undefined): string | null {
+function formatShipOutcomeLine(ship: TaskShip | null | undefined): string | null {
   if (ship == null) return null;
   const target = ship.target ?? '目标分支';
   const sha = ship.headSha !== undefined ? ` (${ship.headSha.slice(0, 12)})` : '';
@@ -219,10 +219,6 @@ function formatShipOutcomeLine(ship: TaskShipRecord | null | undefined): string 
   switch (ship.state) {
     case 'shipped':
       return `合并结果：已合并到 ${target}${sha}${pr}。`;
-    case 'pushed':
-      return `合并结果：已推送到 ${target}${pr}。`;
-    case 'conflict':
-      return `合并结果：合并到 ${target} 存在冲突${reason}。`;
     case 'failed':
       return `合并结果：合并失败${reason}。`;
     default:
@@ -253,7 +249,7 @@ function completedWakePrompt(
   deliverables: readonly SurfacedDeliverable[] = [],
   sessionId?: string,
   gitReceipt?: GitReceipt | null,
-  ship?: TaskShipRecord | null,
+  ship?: TaskShip | null,
   ownerFollowup?: string | null,
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
@@ -281,7 +277,7 @@ function failedWakePrompt(
   record: TodoRecord,
   failure: string | null,
   gitReceipt?: GitReceipt | null,
-  ship?: TaskShipRecord | null,
+  ship?: TaskShip | null,
   ownerFollowup?: string | null,
 ): string {
   const shipLine = formatShipOutcomeLine(ship ?? gitReceipt?.ship);

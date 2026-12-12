@@ -164,10 +164,15 @@ test('settings: local project shows conversion card; submit carries repoKind/git
   await expect(stub.patches).toHaveLength(0);
 
   await repoInput.fill('xiechimon/cairn');
+  await convert.click();
+  const conversionDialog = page.getByRole('alertdialog');
+  await expect(conversionDialog.getByText(/不能转回本地形态/)).toHaveCount(0);
+  await conversionDialog.getByRole('button', { name: '取消' }).click();
+
+  await convert.click();
   const refetched = page.waitForResponse(
     (r) => r.url().includes('/api/projects') && r.request().method() === 'GET',
   );
-  await convert.click();
   await page.getByRole('alertdialog').getByRole('button', { name: '确认转换' }).click();
   await refetched;
   expect(stub.patches[0]?.body).toEqual({

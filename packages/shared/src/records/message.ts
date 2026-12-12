@@ -520,6 +520,10 @@ export function projectConvertedNote(input: { githubRepo: string }): string {
   return fill(UI_SHARED['message.project_converted'].zh, { githubRepo: input.githubRepo });
 }
 
+export function projectLocalConvertedNote(): string {
+  return UI_SHARED['message.project_converted_local'].zh;
+}
+
 export const CHIEF_MESSAGES_PAGE_LIMIT = 100;
 
 export const conversationMessagesQuerySchema = z.object({

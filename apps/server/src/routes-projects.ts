@@ -28,6 +28,7 @@ import { executeAction, undoJournalEntry } from './services/action-registry.js';
 import { listTeamProjects } from './services/bootstrap.js';
 import { toBuildRecord } from './services/builds.js';
 import { releaseParkedCoordinatorSteps } from './services/chief.js';
+import { runDataMigrationOnce } from './services/data-migrations.js';
 import { listDir } from './services/fs-list.js';
 import { pickFolder } from './services/fs-pick.js';
 import { readBranches, readFiles, toProjectRecord } from './services/git.js';
@@ -36,6 +37,7 @@ import { oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
 import { PREVIEW_CSP } from './services/preview-tokens.js';
 import {
   backfillLocalProjectMachineIds,
+  backfillWorkerSessionProjectIds,
   createProject,
   updateProject,
 } from './services/projects.js';
@@ -58,17 +60,18 @@ const answerProposalBodySchema = z.object({
 export function createProjectRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
   try {
-    backfillLocalProjectMachineIds(
-      ctx.db,
-      () =>
-        ctx.oarStreamStore ??
-        new OarStreamStore({
-          db: ctx.db,
-          streamsDir: join(ctx.homeDir, 'streams'),
-        }),
+    const streamStore = () =>
+      ctx.oarStreamStore ??
+      new OarStreamStore({
+        db: ctx.db,
+        streamsDir: join(ctx.homeDir, 'streams'),
+      });
+    backfillLocalProjectMachineIds(ctx.db, streamStore);
+    runDataMigrationOnce(ctx.db, 'worker-session-project-id-backfill', () =>
+      backfillWorkerSessionProjectIds(ctx.db, streamStore),
     );
   } catch (error) {
-    ctx.logger?.warn({ err: error }, 'local project machineId backfill skipped');
+    ctx.logger?.warn({ err: error }, 'project relational backfill skipped');
   }
 
   const journalListLimit = (raw: string | undefined): number => {
@@ -216,6 +219,15 @@ export function createProjectRoutes(ctx: AppContext) {
           ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),
           ...(ctx.githubBaseFetch !== undefined ? { githubBaseFetch: ctx.githubBaseFetch } : {}),
           ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+          skillsDir: ctx.skillsDir,
+          homeDir: ctx.homeDir,
+          dataDir: ctx.dataDir,
+          reposDir: ctx.reposDir,
+          attachmentsDir: ctx.attachmentsDir,
+          // Lazy on purpose: the workspace-root getter re-resolves (and can
+          // fail) on every read, and only a github→local conversion validates
+          // a local path — ordinary patches must never touch it.
+          resolveWorkspacesDir: () => ctx.workspacesDir,
           ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
         },
         row.id,

@@ -76,6 +76,19 @@ async function dispatchToConnectedMachine(s: TestServer, machineId: string) {
 }
 
 describe('OAR worker dispatch', () => {
+  test('direct dispatch rejects an unknown projectId before creating a worker session', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-unknown-project' });
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+    const response = await ownerDispatch(s, machineId, {
+      projectId: 'proj_missing_unknown',
+      clientMessageId: 'unknown-project-dispatch',
+    });
+    expect(response.status).toBe(404);
+    expect(s.db.select().from(sessionTable).all()).toHaveLength(0);
+  });
+
   test('machine wire schemas accept an antigravity worker dispatch event without retaining a caller directory', () => {
     const parsedWorker = machineStreamEventSchema.parse({
       type: 'oar.worker',

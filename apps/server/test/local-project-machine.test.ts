@@ -7,6 +7,7 @@ import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
   machine as machineTable,
   project as projectTable,
+  session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
@@ -332,6 +333,138 @@ describe('s121 local project records its machine', () => {
     const list = (await listRes.json()) as Array<{ id: string; localMachineId?: string | null }>;
     expect(list.find((p) => p.id === pWithHistory)?.localMachineId).toBe(twDevId);
     expect(list.find((p) => p.id === pWithoutHistory)?.localMachineId).toBeNull();
+  });
+
+  test('backfillWorkerSessionProjectIds restores project ownership from dispatch metadata', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const twDevId = insertMachine(s, { name: 'tw-dev' });
+    const store = oarStreamStoreOf(s.ctx);
+    const projectId = newRecordId();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'existing-project',
+        repoKind: 'github',
+        githubRepo: 'octo/existing',
+      })
+      .run();
+    const ws = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId: twDevId,
+    });
+    store.writeSessionMetadata(ws.id, {
+      prompt: 'prior direct project work',
+      projectId,
+    });
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,
+    ).toBeNull();
+
+    const { backfillWorkerSessionProjectIds } = await import('../src/services/projects.js');
+    expect(backfillWorkerSessionProjectIds(s.db, store)).toBe(1);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,
+    ).toBe(projectId);
+    expect(backfillWorkerSessionProjectIds(s.db, store)).toBe(0);
+  });
+
+  test('github project converts to a remote runner local project with ship settings in one PATCH', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const twDevId = insertMachine(s, { name: 'tw-dev' });
+    const projectId = newRecordId();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'cairn',
+        repoKind: 'github',
+        githubRepo: 'xiechimon/cairn',
+      })
+      .run();
+
+    const patchRes = await s.app.request(`/api/projects/${projectId}`, {
+      method: 'PATCH',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        repoKind: 'local',
+        localPath: '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration',
+        localMachineId: twDevId,
+        baseBranch: 'integration/local',
+        landingMode: 'branch',
+        shipInstruction: 'run the lane gate',
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as {
+      repoKind?: string;
+      githubRepo?: string;
+      localPath?: string;
+      localMachineId?: string | null;
+      baseBranch?: string | null;
+      shipInstruction?: string | null;
+    };
+    expect(patched.repoKind).toBe('local');
+    expect(patched.githubRepo).toBeUndefined();
+    expect(patched.localPath).toBe(
+      '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees/integration',
+    );
+    expect(patched.localMachineId).toBe(twDevId);
+    expect(patched.baseBranch).toBe('integration/local');
+    expect(patched.shipInstruction).toBe('run the lane gate');
+
+    const row = s.db.select().from(projectTable).where(eq(projectTable.id, projectId)).get();
+    expect(row?.repoKind).toBe('local');
+    expect(row?.githubRepo).toBeNull();
+    expect(row?.localMachineId).toBe(twDevId);
+  });
+
+  test('github to local conversion requires localPath and an existing machine', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const projectId = newRecordId();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'cairn',
+        repoKind: 'github',
+        githubRepo: 'xiechimon/cairn',
+      })
+      .run();
+
+    for (const [body, needle] of [
+      [
+        {
+          repoKind: 'local',
+          localMachineId: 'machine-does-not-exist',
+          localPath: '/home/xmon/Code/repo',
+        },
+        'localMachineId',
+      ],
+      [
+        {
+          repoKind: 'local',
+          localMachineId: null,
+        },
+        'localPath',
+      ],
+    ] as const) {
+      const res = await s.app.request(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.text()).toContain(needle);
+    }
   });
 
   test('remote runner local path creation succeeds with localMachineId and rejects unknown machineId', async () => {

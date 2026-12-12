@@ -11,7 +11,7 @@ import {
   markGithubConnectionDisconnected,
   upsertGithubConnection,
 } from '../src/services/github-connection.js';
-import { bootServer, redeemTestPairing, req, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const OWNER = 'project-source-owner-token-0123456789abcdef';
 
@@ -155,6 +155,14 @@ describe('project repository source authorization', () => {
         const created = await req(s.app, 'POST', '/api/projects', body);
         expect.soft(created.status, `${body.name} project`).toBe(201);
       }
+      // A plain PATCH (no conversion, no local path validation) must not touch
+      // the workspace root resolver at all.
+      const plain = await req(s.app, 'POST', '/api/projects', { name: 'patch-me' });
+      expect(plain.status).toBe(201);
+      const plainId = String(((await plain.json()) as { id?: string }).id);
+      const renamed = await req(s.app, 'PATCH', `/api/projects/${plainId}`, { name: 'renamed' });
+      expect(renamed.status, 'plain name PATCH').toBe(200);
+      expect(((await renamed.json()) as { name?: string }).name).toBe('renamed');
       const skills = `/api/teams/${s.team.id}/skills`;
       const imported = await req(s.app, 'POST', `${skills}/import`, {
         url: 'https://github.com/octo/demo',
@@ -162,6 +170,46 @@ describe('project repository source authorization', () => {
       expect.soft(imported.status, 'GitHub skill import').toBe(201);
       const refreshed = await req(s.app, 'POST', `${skills}/demo/refresh`, {});
       expect(refreshed.status, 'GitHub skill refresh').toBe(200);
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('a broken workspace root does not block github to local conversion for a remote machine path', async () => {
+    const s = bootServer({
+      resolveWorkspacesDir: () => {
+        throw new Error('invalid workspace root');
+      },
+      githubFetch: githubFetchFor(['octo/demo']),
+    });
+    try {
+      upsertGithubConnection(
+        { db: s.db, box: s.secretBox },
+        { teamId: s.team.id, login: 'octo', accessToken: 'test-repo-access', scope: 'repo' },
+      );
+      const machineId = insertMachine(s, { name: 'remote-runner' });
+      const created = await req(s.app, 'POST', '/api/projects', {
+        name: 'github-to-remote-local',
+        kind: 'github',
+        githubRepo: 'octo/demo',
+      });
+      expect(created.status).toBe(201);
+      const projectId = String(((await created.json()) as { id?: string }).id);
+      const remotePath = join(makeRoot(), 'missing-remote-checkout');
+      const converted = await req(s.app, 'PATCH', `/api/projects/${projectId}`, {
+        repoKind: 'local',
+        localPath: remotePath,
+        localMachineId: machineId,
+      });
+      expect(converted.status).toBe(200);
+      const body = (await converted.json()) as {
+        repoKind?: string;
+        localPath?: string;
+        localMachineId?: string | null;
+      };
+      expect(body.repoKind).toBe('local');
+      expect(body.localPath).toBe(remotePath);
+      expect(body.localMachineId).toBe(machineId);
     } finally {
       s.dispose();
     }

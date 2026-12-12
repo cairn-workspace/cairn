@@ -6,6 +6,7 @@ import {
   type ProjectModelOverrides,
   projectConvertedNote,
   projectGithubRepoRetargetedNote,
+  projectLocalConvertedNote,
   projectRenamedNote,
   type SecretBox,
   uiText,
@@ -75,6 +76,18 @@ export interface ProjectPatchDeps {
   githubBaseFetch?: FetchLike;
   oauthClient?: OAuthClientConfig | null;
   convHub?: ConversationStreamHub;
+  skillsDir?: string;
+  homeDir?: string;
+  dataDir?: string;
+  /**
+   * Lazy workspace-root resolver: production resolves the workspace root on
+   * every read and that read can fail when the workspace-root state is broken,
+   * so the service must only invoke this when a github→local conversion
+   * actually validates a local path — never for ordinary patches.
+   */
+  resolveWorkspacesDir?: () => string | undefined;
+  reposDir?: string;
+  attachmentsDir?: string;
   logger?: { info(obj: object, msg: string): void };
 }
 
@@ -97,8 +110,8 @@ function projectRunningWork(db: ProjectReader, projectId: string): string[] {
       select 'oar-session ' || session.id || ' ' || session.status as line,
         4 as kind, session.id as sortKey
       from session
-      inner join todo on todo.latestBuildId = session.id
-      where todo.projectId = ${projectId}
+      left join todo on todo.latestBuildId = session.id
+      where (todo.projectId = ${projectId} or session.projectId = ${projectId})
         and session.kind = 'worker'
         and session.status in (
           'opening',
@@ -115,16 +128,16 @@ function projectRunningWork(db: ProjectReader, projectId: string): string[] {
       select 'oar-session ' || session.id || ' live-runner' as line,
         4 as kind, session.id as sortKey
       from session
-      inner join todo on todo.latestBuildId = session.id
+      left join todo on todo.latestBuildId = session.id
       inner join machine on machine.id = session.machineId
-      where todo.projectId = ${projectId}
+      where (todo.projectId = ${projectId} or session.projectId = ${projectId})
         and session.kind = 'worker'
         and session.status = 'disposed'
         and machine.online = 1
     )
     order by kind, sortKey
   `);
-  return rows.map((row) => row.line);
+  return [...new Set(rows.map((row) => row.line))];
 }
 
 function splitRepoRef(ref: string): { owner: string; repo: string } {
@@ -194,6 +207,55 @@ function assertProjectGithubBindingCurrent(
   assertGithubConnectionCurrent(tx, teamId, pin);
 }
 
+function normalizeLocalMachineId(raw: string | null | undefined): string | null {
+  return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
+}
+
+function assertLocalMachineExists(db: Db, teamId: string, machineId: string): void {
+  const owner = db
+    .select({ id: machine.id })
+    .from(machine)
+    .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .get();
+  if (owner === undefined) {
+    throw new HttpError(400, `invalid body at localMachineId: machine "${machineId}" not found`);
+  }
+}
+
+async function validateLocalProjectTarget(
+  db: Db,
+  teamId: string,
+  rawMachineId: string | null | undefined,
+  rawPath: string | null | undefined,
+  roots: CairnSourceRoots,
+): Promise<{ localPath: string; localMachineId: string | null }> {
+  let localMachineId = normalizeLocalMachineId(rawMachineId);
+  if (localMachineId !== null) {
+    assertLocalMachineExists(db, teamId, localMachineId);
+  } else {
+    const runners = db
+      .select({ id: machine.id, kind: machine.kind })
+      .from(machine)
+      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+      .all();
+    const localRunner = runners.find((row) => row.kind === 'local');
+    if (localRunner !== undefined) {
+      localMachineId = localRunner.id;
+    } else if (runners.length > 0) {
+      throw new HttpError(
+        400,
+        'invalid body at localMachineId: choose which runner holds this local folder',
+      );
+    }
+  }
+  const expanded = typeof rawPath === 'string' ? expandHomePath(rawPath.trim()) : '';
+  const localPath =
+    localMachineId !== null && expanded !== '' && !existsSync(expanded)
+      ? validateRemoteLocalRepoPath(rawPath)
+      : await validateLocalRepoPath(rawPath, roots);
+  return { localPath, localMachineId };
+}
+
 export async function createProject(
   ctx: RepoCtx & GithubTokenDeps & CairnSourceRoots,
   input: CreateProjectBody & { teamId: string },
@@ -227,59 +289,22 @@ export async function createProject(
   } else if (kind === 'local' && input.githubRepo !== undefined) {
     throw new HttpError(400, 'invalid body at githubRepo: not allowed for kind "local"');
   }
-  const rawLocalMachineId =
-    typeof input.localMachineId === 'string' && input.localMachineId.trim() !== ''
-      ? input.localMachineId.trim()
-      : null;
+  const rawLocalMachineId = normalizeLocalMachineId(input.localMachineId);
   if (kind !== 'local' && rawLocalMachineId !== null) {
     throw new HttpError(
       400,
       `invalid body at localMachineId: not allowed for kind "${kind ?? 'none'}"`,
     );
   }
-  let resolvedLocalMachineId = rawLocalMachineId;
-  if (resolvedLocalMachineId !== null) {
-    const owner = ctx.db
-      .select({ id: machine.id })
-      .from(machine)
-      .where(
-        and(
-          eq(machine.id, resolvedLocalMachineId),
-          eq(machine.teamId, input.teamId),
-          isNull(machine.retiredAt),
-        ),
-      )
-      .get();
-    if (owner === undefined) {
-      throw new HttpError(
-        400,
-        `invalid body at localMachineId: machine "${resolvedLocalMachineId}" not found`,
-      );
-    }
-  } else if (kind === 'local') {
-    const runners = ctx.db
-      .select({ id: machine.id, kind: machine.kind })
-      .from(machine)
-      .where(and(eq(machine.teamId, input.teamId), isNull(machine.retiredAt)))
-      .all();
-    const localRunner = runners.find((r) => r.kind === 'local');
-    if (localRunner !== undefined) {
-      resolvedLocalMachineId = localRunner.id;
-    } else if (runners.length > 0) {
-      throw new HttpError(
-        400,
-        'invalid body at localMachineId: choose which runner holds this local folder',
-      );
-    }
-  }
   let localPath: string | null = null;
+  let localMachineId: string | null = rawLocalMachineId;
   if (kind === 'local') {
-    const expanded =
-      typeof input.localPath === 'string' ? expandHomePath(input.localPath.trim()) : '';
-    if (resolvedLocalMachineId !== null && expanded !== '' && !existsSync(expanded)) {
-      localPath = validateRemoteLocalRepoPath(input.localPath);
-    } else {
-      localPath = await validateLocalRepoPath(input.localPath, {
+    const target = await validateLocalProjectTarget(
+      ctx.db,
+      input.teamId,
+      rawLocalMachineId,
+      input.localPath,
+      {
         skillsDir: ctx.skillsDir,
         homeDir: ctx.homeDir,
         dataDir: ctx.dataDir,
@@ -287,8 +312,10 @@ export async function createProject(
         reposDir: ctx.reposDir,
         attachmentsDir: ctx.attachmentsDir,
         logger: ctx.logger,
-      });
-    }
+      },
+    );
+    localPath = target.localPath;
+    localMachineId = target.localMachineId;
   }
   const id = newRecordId();
   return ctx.db.transaction(
@@ -303,7 +330,7 @@ export async function createProject(
           repoKind: kind ?? null,
           githubRepo,
           localPath,
-          localMachineId: resolvedLocalMachineId,
+          localMachineId,
           ...(input.landingMode !== undefined
             ? { autonomy: { landingMode: input.landingMode } }
             : {}),
@@ -414,6 +441,42 @@ export function backfillLocalProjectMachineIds(
       .where(and(eq(project.id, row.id), isNull(project.localMachineId)))
       .run();
     if (res.changes === 1) updated += 1;
+  }
+  return updated;
+}
+
+export function backfillWorkerSessionProjectIds(
+  db: Db,
+  store:
+    | Pick<OarStreamStore, 'readSessionMetadata'>
+    | (() => Pick<OarStreamStore, 'readSessionMetadata'>),
+): number {
+  const pending = db
+    .select({ id: session.id, teamId: session.teamId })
+    .from(session)
+    .where(and(eq(session.kind, 'worker'), isNull(session.projectId)))
+    .all();
+  if (pending.length === 0) return 0;
+
+  const resolvedStore = typeof store === 'function' ? store() : store;
+  const projects = new Set(
+    db
+      .select({ id: project.id, teamId: project.teamId })
+      .from(project)
+      .all()
+      .map((row) => `${row.teamId}\0${row.id}`),
+  );
+  let updated = 0;
+  for (const row of pending) {
+    const metadata = resolvedStore.readSessionMetadata(row.id);
+    const projectId = metadata?.projectId?.trim();
+    if (!projectId || !projects.has(`${row.teamId}\0${projectId}`)) continue;
+    const result = db
+      .update(session)
+      .set({ projectId })
+      .where(and(eq(session.id, row.id), isNull(session.projectId)))
+      .run();
+    updated += result.changes;
   }
   return updated;
 }
@@ -535,9 +598,9 @@ function cleanupProjectMemoryDir(dataDir: string, teamId: string, projectId: str
   rmSync(target, { recursive: true, force: true });
 }
 
-interface ConversionInput {
-  githubRepo: string;
-}
+type ConversionInput =
+  | { kind: 'github'; githubRepo: string }
+  | { kind: 'local'; localPath: string; localMachineId: string | null };
 
 interface RetargetInput {
   githubRepo: string;
@@ -562,6 +625,7 @@ export async function updateProject(
     body.maxConcurrent !== undefined ||
     body.repoKind !== undefined ||
     body.githubRepo !== undefined ||
+    body.localPath !== undefined ||
     body.localMachineId !== undefined ||
     body.baseBranch !== undefined ||
     body.landingMode !== undefined ||
@@ -572,7 +636,7 @@ export async function updateProject(
   if (!carriesKey) {
     throw new HttpError(
       400,
-      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localMachineId/baseBranch/landingMode/icon/color/modelOverrides)',
+      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localPath/localMachineId/baseBranch/landingMode/icon/color/modelOverrides)',
     );
   }
 
@@ -584,28 +648,71 @@ export async function updateProject(
   let conversion: ConversionInput | undefined;
   let retarget: RetargetInput | undefined;
   if (body.repoKind !== undefined) {
-    if (body.repoKind !== 'github') {
+    if (body.repoKind === 'github') {
+      if (row.repoKind === 'github') {
+        throw new HttpError(400, 'invalid body at repoKind: project is already github');
+      }
+      if (row.repoKind !== 'local') {
+        throw new HttpError(
+          400,
+          `invalid body at repoKind: kind conversion only supports local→github, got "${row.repoKind ?? 'plain'}" project`,
+        );
+      }
+      if (body.githubRepo === undefined || !isGithubRepoRef(body.githubRepo)) {
+        throw new HttpError(
+          400,
+          'invalid body at githubRepo: expected "owner/repo" for kind conversion',
+        );
+      }
+      if (body.localPath !== undefined || body.localMachineId !== undefined) {
+        const field = body.localPath !== undefined ? 'localPath' : 'localMachineId';
+        throw new HttpError(400, `invalid body at ${field}: not allowed for kind "github"`);
+      }
+      conversion = { kind: 'github', githubRepo: body.githubRepo };
+    } else if (body.repoKind === 'local') {
+      if (row.repoKind === 'local') {
+        throw new HttpError(400, 'invalid body at repoKind: project is already local');
+      }
+      if (row.repoKind !== 'github') {
+        throw new HttpError(
+          400,
+          `invalid body at repoKind: kind conversion only supports github→local, got "${row.repoKind ?? 'plain'}" project`,
+        );
+      }
+      if (body.githubRepo !== undefined) {
+        throw new HttpError(400, 'invalid body at githubRepo: not allowed for kind "local"');
+      }
+      if (body.localPath === undefined) {
+        throw new HttpError(400, 'invalid body at localPath: required for kind conversion');
+      }
+      const target = await validateLocalProjectTarget(
+        db,
+        row.teamId,
+        body.localMachineId,
+        body.localPath,
+        {
+          skillsDir: deps.skillsDir,
+          homeDir: deps.homeDir,
+          dataDir: deps.dataDir,
+          get workspacesDir() {
+            return deps.resolveWorkspacesDir?.();
+          },
+          reposDir: deps.reposDir,
+          attachmentsDir: deps.attachmentsDir,
+        },
+      );
+      conversion = { kind: 'local', ...target };
+    } else {
       throw new HttpError(
         400,
-        `invalid body at repoKind: kind conversion only supports local→github, got "${body.repoKind}"`,
+        `invalid body at repoKind: kind conversion only supports local→github or github→local, got "${body.repoKind}"`,
       );
     }
-    if (row.repoKind === 'github') {
-      throw new HttpError(400, 'invalid body at repoKind: project is already github');
-    }
-    if (row.repoKind !== 'local') {
-      throw new HttpError(
-        400,
-        `invalid body at repoKind: kind conversion only supports local→github, got "${row.repoKind ?? 'plain'}" project`,
-      );
-    }
-    if (body.githubRepo === undefined || !isGithubRepoRef(body.githubRepo)) {
-      throw new HttpError(
-        400,
-        'invalid body at githubRepo: expected "owner/repo" for kind conversion',
-      );
-    }
-    conversion = { githubRepo: body.githubRepo };
+  } else if (body.localPath !== undefined) {
+    throw new HttpError(
+      400,
+      'invalid body at localPath: only changeable via github→local kind conversion (carry repoKind)',
+    );
   } else if (body.githubRepo !== undefined) {
     if (row.repoKind !== 'github') {
       throw new HttpError(
@@ -621,12 +728,10 @@ export async function updateProject(
     }
   }
 
-  if (conversion !== undefined) {
-    await assertNoInFlightBuilds(db, id);
-  }
   let bindingPin: GithubConnectionPin | null = null;
-  if (conversion !== undefined || retarget !== undefined) {
-    const ref = conversion?.githubRepo ?? retarget?.githubRepo ?? '';
+  const githubConversion = conversion?.kind === 'github' ? conversion : undefined;
+  if (githubConversion !== undefined || retarget !== undefined) {
+    const ref = githubConversion?.githubRepo ?? retarget?.githubRepo ?? '';
     const binding = await assertGithubRepoReachable(deps, row.teamId, ref);
     bindingPin = binding.pin;
     const probe = binding.probe;
@@ -650,32 +755,28 @@ export async function updateProject(
       : undefined;
 
   const nextName = name ?? row.name;
-  const nextRepoKind = conversion !== undefined ? 'github' : row.repoKind;
-  const nextGithubRepo = conversion?.githubRepo ?? retarget?.githubRepo ?? row.githubRepo;
-  const nextLocalPath = conversion !== undefined ? null : row.localPath;
-  let nextLocalMachineId = conversion !== undefined ? null : row.localMachineId;
-  if (body.localMachineId !== undefined) {
+  const nextRepoKind = conversion?.kind ?? row.repoKind;
+  const nextGithubRepo =
+    githubConversion?.githubRepo ??
+    (conversion?.kind === 'local' ? null : (retarget?.githubRepo ?? row.githubRepo));
+  const nextLocalPath =
+    conversion?.kind === 'github'
+      ? null
+      : conversion?.kind === 'local'
+        ? conversion.localPath
+        : row.localPath;
+  let nextLocalMachineId =
+    conversion?.kind === 'github'
+      ? null
+      : conversion?.kind === 'local'
+        ? conversion.localMachineId
+        : row.localMachineId;
+  if (conversion?.kind !== 'local' && body.localMachineId !== undefined) {
     if (body.localMachineId !== null) {
       if (nextRepoKind !== 'local') {
         throw new HttpError(400, 'invalid body at localMachineId: only allowed for local projects');
       }
-      const owner = db
-        .select({ id: machine.id })
-        .from(machine)
-        .where(
-          and(
-            eq(machine.id, body.localMachineId),
-            eq(machine.teamId, row.teamId),
-            isNull(machine.retiredAt),
-          ),
-        )
-        .get();
-      if (owner === undefined) {
-        throw new HttpError(
-          400,
-          `invalid body at localMachineId: machine "${body.localMachineId}" not found`,
-        );
-      }
+      assertLocalMachineExists(db, row.teamId, body.localMachineId);
       nextLocalMachineId = body.localMachineId;
     } else {
       nextLocalMachineId = null;
@@ -719,6 +820,11 @@ export async function updateProject(
   db.transaction(
     (tx) => {
       assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
+      // The in-flight check must live inside this immediate write transaction:
+      // the reachability probe above suspends the conversion for a network
+      // round-trip, and a worker session inserted in that window is invisible
+      // to any check performed outside the transaction.
+      if (conversion !== undefined) assertNoRunningWork(tx, id);
       tx.update(project).set(values).where(eq(project.id, id)).run();
     },
     { behavior: 'immediate' },
@@ -726,7 +832,13 @@ export async function updateProject(
 
   const renamed = name !== undefined && name !== row.name;
   if (conversion !== undefined) {
-    insertProjectNote(deps, id, projectConvertedNote({ githubRepo: conversion.githubRepo }));
+    insertProjectNote(
+      deps,
+      id,
+      conversion.kind === 'github'
+        ? projectConvertedNote({ githubRepo: conversion.githubRepo })
+        : projectLocalConvertedNote(),
+    );
   } else {
     if (retarget !== undefined) {
       insertProjectNote(
@@ -759,47 +871,12 @@ function mergedModelOverrides(
   return Object.keys(next).length > 0 ? next : null;
 }
 
-async function assertNoInFlightBuilds(db: Db, projectId: string): Promise<void> {
-  // OAR worker sessions are linked back to their task through `latestBuildId`.
-  // `disposed` is not terminal in the OAR lifecycle (a runner may resume or a
-  // native turn may still be finishing), so an unclosed runner session is live
-  // work even when its last status heartbeat is stale.
-  const inflight = db
-    .select({ sessionId: session.id, status: session.status })
-    .from(session)
-    .innerJoin(todo, eq(todo.latestBuildId, session.id))
-    .where(
-      and(
-        eq(todo.projectId, projectId),
-        eq(session.kind, 'worker'),
-        sql`${session.status} in ('opening', 'active', 'stopping', 'warm_idle', 'waiting_approval', 'waiting_question', 'needs_attention', 'rate_limited', 'parked_offline')`,
-      ),
-    )
-    .all();
-  const liveRunnerWork = db
-    .select({ sessionId: session.id, status: session.status })
-    .from(session)
-    .innerJoin(todo, eq(todo.latestBuildId, session.id))
-    .innerJoin(machine, eq(machine.id, session.machineId))
-    .where(
-      and(
-        eq(todo.projectId, projectId),
-        eq(session.kind, 'worker'),
-        eq(session.status, 'disposed'),
-        eq(machine.online, true),
-      ),
-    )
-    .all();
-  const seen = new Set<string>();
-  const blocked = [...inflight, ...liveRunnerWork].filter((row) => {
-    if (seen.has(row.sessionId)) return false;
-    seen.add(row.sessionId);
-    return true;
-  });
-  if (blocked.length > 0) {
+function assertNoRunningWork(tx: ProjectTx, projectId: string): void {
+  const running = projectRunningWork(tx, projectId);
+  if (running.length > 0) {
     throw new HttpError(
       409,
-      `kind conversion blocked: project has in-flight builds (${blocked.length} active OAR session${blocked.length > 1 ? 's' : ''}); wait for runs to finish or stop them first`,
+      `kind conversion blocked: project has running work (${running.join('; ')}); wait for runs to finish or stop them first`,
     );
   }
 }

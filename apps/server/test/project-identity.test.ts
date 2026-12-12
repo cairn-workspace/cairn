@@ -364,14 +364,16 @@ describe('PATCH /api/projects/{id} -- local->github conversion (#1242)', () => {
     expect(projectRow(id)?.githubRepo).toBe('octo/conv');
   });
 
-  test('K9 repoKind local/hosted (not the github target) -> 400', async () => {
+  test('K9 repoKind local on an already-local project -> 400 already-local; repoKind hosted -> 400 unsupported kind', async () => {
     const id = 'proj-ident-k9';
     insertLocalProject(id, '/Users/who/code/cairn');
-    for (const repoKind of ['local', 'hosted'] as const) {
-      const r = await patchProject(s.app, id, { repoKind });
-      expect(r.status).toBe(400);
-      expect(String(r.body.error)).toContain('local→github');
-    }
+    const same = await patchProject(s.app, id, { repoKind: 'local' });
+    expect(same.status).toBe(400);
+    expect(String(same.body.error)).toContain('already local');
+    const hosted = await patchProject(s.app, id, { repoKind: 'hosted' });
+    expect(hosted.status).toBe(400);
+    expect(String(hosted.body.error)).toContain('local→github');
+    expect(String(hosted.body.error)).toContain('github→local');
   });
 
   test('K10 githubRepo without repoKind -> 400 (githubRepo is written only on the conversion surface)', async () => {

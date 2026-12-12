@@ -453,6 +453,7 @@ export type CreateOarSessionInput = StreamCreateSessionRequest;
 export type CreateOarSessionIfAbsentInput = CreateOarSessionInput & {
   dispatchClientMessageId?: string;
   parentChiefThreadId?: string | null;
+  projectId?: string | null;
 };
 export type WriteStreamCheckpointInput = StreamWriteCheckpointRequest;
 export type OarStreamAppendResult = StreamAppendResponse & {
@@ -678,6 +679,7 @@ export class OarStreamStore implements RecordStream {
       runtime: input.runtime,
       runtimeSessionId: input.runtimeSessionId ?? null,
       machineId: input.machineId ?? null,
+      projectId: input.projectId ?? null,
       parentChiefThreadId: input.parentChiefThreadId ?? null,
       dispatchClientMessageId: input.dispatchClientMessageId ?? null,
       status: 'opening',

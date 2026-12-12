@@ -2592,8 +2592,8 @@ export const EN: Record<string, string> = {
   '转换为 GitHub 仓库': 'Convert to GitHub repository',
   确认转换: 'Convert',
   '已转换为 GitHub 仓库': 'Converted to GitHub repository',
-  '转换后将改为从 GitHub 仓库（{repo}）克隆执行，不再使用本机文件夹，且不能转回本地形态。':
-    'Tasks will clone from {repo} on GitHub instead of the local folder, and this cannot be switched back.',
+  '转换后将改为从 GitHub 仓库（{repo}）克隆执行，不再使用本机文件夹。':
+    'Tasks will clone from {repo} on GitHub instead of the local folder.',
   取消授权: 'Cancel authorization',
   '接入失败，请重试。': 'Could not connect. Try again.',
   '撤销后，这台已配对设备需要重新扫码配对才能访问。':

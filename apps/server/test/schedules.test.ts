@@ -291,7 +291,12 @@ describe('scheduled thread continuation', () => {
     const s = await withTodo();
     s.db
       .update(projectTable)
-      .set({ repoKind: 'local', localPath: '/tmp/cairn-schedule-test', baseBranch: 'main' })
+      .set({
+        repoKind: 'local',
+        localPath: '/tmp/cairn-schedule-test',
+        localMachineId: s.machineId,
+        baseBranch: 'main',
+      })
       .where(eq(projectTable.id, s.projectId))
       .run();
     const frames: MachineStreamEvent[] = [];

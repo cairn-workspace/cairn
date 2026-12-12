@@ -535,10 +535,9 @@ export function ProjectSettingsPage() {
                       }
                     >
                       <p className="m-0 text-ui text-content-secondary">
-                        {t(
-                          '转换后将改为从 GitHub 仓库（{repo}）克隆执行，不再使用本机文件夹，且不能转回本地形态。',
-                          { repo: convConfirmRepo ?? '' },
-                        )}
+                        {t('转换后将改为从 GitHub 仓库（{repo}）克隆执行，不再使用本机文件夹。', {
+                          repo: convConfirmRepo ?? '',
+                        })}
                       </p>
                     </AlertDialogShell>
                   </div>

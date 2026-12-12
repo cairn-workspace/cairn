@@ -475,8 +475,9 @@ test('the committed e2e weights name existing specs with positive times', () => 
   const committed = JSON.parse(
     readFileSync(new URL('./e2e-shard-weights.json', import.meta.url), 'utf8'),
   );
+  const missing = Object.keys(committed).filter((spec) => !specs.has(spec));
+  assert.deepEqual(missing, []);
   for (const [spec, ms] of Object.entries(committed)) {
-    assert.ok(specs.has(spec), spec);
     assert.ok(Number.isInteger(ms) && ms > 0, spec);
   }
 });

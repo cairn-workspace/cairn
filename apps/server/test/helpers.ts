@@ -794,6 +794,7 @@ export function insertMachine(
   s: TestServer,
   opts: {
     name?: string;
+    kind?: 'local' | 'remote';
     claudeCodeReport?: import('@cairn/shared').ClaudeCodeReport | null;
     capabilities?: import('@cairn/shared').MachineCapabilities | null;
   } = {},
@@ -808,6 +809,7 @@ export function insertMachine(
         id,
         teamId: s.team.id,
         name: opts.name ?? 'test-machine',
+        ...(opts.kind !== undefined ? { kind: opts.kind } : {}),
         online: true,
         claudeCodeReport: opts.claudeCodeReport ?? null,
         ...(opts.capabilities !== undefined ? { capabilities: opts.capabilities } : {}),
