@@ -49,7 +49,7 @@ Rules of thumb:
 ## Judgment
 
 - Judge design from any Cairn user's seat; keep owner preferences out.
-- **Reference product: [Paseo](https://github.com/getpaseo/paseo).** Before designing a feature, changing an architecture or fixing a bug whose cause is structural, read how Paseo does it and cite the file and line you follow or depart from. Subscriptions and accounts (sign-in, several accounts per vendor, switching, usage) follow [Orca](https://github.com/stablyai/orca) instead.
+- **Reference products, in this order: [Amp](https://ampcode.com/manual), then [Paseo](https://github.com/getpaseo/paseo), then [Orca](https://github.com/stablyai/orca).** Before designing a feature, changing an architecture or fixing a bug whose cause is structural, look at Amp; move to the next only when the one before gives no satisfying answer, and cite the one you followed (file and line, or manual section). Subscriptions and accounts are already decided on Orca's model.
 - Read before editing; check all consumers before renaming or deleting; fix the whole bug class across touched paths; regression tests must fail on the parent source.
 - Run one focused test file locally (`CAIRN_LOCAL_HEAVY=1` for full suites) and `pnpm exec biome check <paths>` before committing.
 - Keep secrets on the server or in the approved secret channel; never write them into transcripts, docs, fixtures or git.
