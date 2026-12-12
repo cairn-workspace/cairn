@@ -362,8 +362,9 @@ function LoginDialog({
               </Select>
             </FormField>
           )}
-          <FormField label={t('执行机')} htmlFor="account-login-host">
-            {relogin !== undefined ? (
+          {/* Where the account lives: a runner or the Coordinator; one place is named, not offered as a choice (C25). */}
+          <FormField label={t('保存在')} htmlFor="account-login-host">
+            {relogin !== undefined || candidates.length === 1 ? (
               <span className="text-ui text-foreground">{hostName}</span>
             ) : (
               <Select
@@ -379,7 +380,7 @@ function LoginDialog({
                 >
                   <SelectValue>{host === null ? '' : host.name}</SelectValue>
                 </SelectTrigger>
-                <SelectContent aria-label={t('执行机')}>
+                <SelectContent aria-label={t('保存在')}>
                   {candidates.map((option) => (
                     <SelectItem key={option.id} value={option.id} disabled={!option.online}>
                       <span className="min-w-0 flex-1 truncate">{option.name}</span>

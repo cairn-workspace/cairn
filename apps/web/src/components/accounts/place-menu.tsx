@@ -2,7 +2,7 @@ import type { MachineRecord } from '@cairn/shared';
 import { ChevronLeft, ChevronRight, Laptop, Plus, Server } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { useAccountHosts } from '../../api/runner-accounts.js';
+import { isCoordinatorHost, useAccountHosts } from '../../api/runner-accounts.js';
 import { useNarrow } from '../../board/use-narrow.js';
 import { useI18n } from '../../i18n/provider.js';
 import { settingsHref } from '../../settings/settings-href.js';
@@ -28,10 +28,13 @@ function HostGlyph({ kind }: { kind: MachineRecord['kind'] }) {
   );
 }
 
-/** True when a host's current account is out of quota or signed out: the switcher wears the ochre dot (L2). */
+/**
+ * True when a runner's current account is out of quota or signed out: the switcher wears the ochre dot (L2). The menu
+ * lists runners, so the Coordinator's accounts, kept in Settings › 模型 › 服务商, raise no dot here.
+ */
 export function usePlacesNeedYou(): boolean {
   const { hosts } = useAccountHosts();
-  return hosts.some(hostNeedsYou);
+  return hosts.some((host) => !isCoordinatorHost(host) && hostNeedsYou(host));
 }
 
 /**

@@ -13,6 +13,7 @@ import { useLiveData } from '../../api/provider.js';
 import {
   type AccountHost,
   type AccountHosts,
+  isCoordinatorHost,
   patchAccountSwitchSettings,
   useAccountCalls,
   useAccountSwitchSettings,
@@ -62,10 +63,12 @@ import {
 } from './account-usage.js';
 import {
   accountLabel,
+  accountNeedsYou,
   activeAccountOf,
   isSystemAccount,
   needsSignIn,
   pickBlocked,
+  restsSignedOut,
   tightestWindow,
   VENDOR_MARKS,
   windowLabel,
@@ -82,6 +85,26 @@ function vendorHosts(hosts: AccountHost[], vendor: AccountVendor) {
 
 const ownAccounts = (slot: MachineVendorAccounts) =>
   slot.accounts.filter((account) => !isSystemAccount(account)).length;
+
+const runnerHosts = (hosts: AccountHost[]) => hosts.filter((host) => !isCoordinatorHost(host));
+
+/**
+ * Where a vendor's accounts are and how many: the Coordinator by name, runners by count, then the accounts, or 系统默认
+ * while each host uses its own login, or 尚未登录 while only the Coordinator lists it and nobody has signed it in.
+ */
+function vendorSummary(rows: { host: AccountHost; slot: MachineVendorAccounts }[], t: TFunc) {
+  const runners = rows.filter(({ host }) => !isCoordinatorHost(host)).length;
+  const accounts = rows.reduce((sum, row) => sum + ownAccounts(row.slot), 0);
+  const resting = rows.every(({ host, slot }) => {
+    const active = activeAccountOf(slot);
+    return active !== null && restsSignedOut(host, active);
+  });
+  return [
+    ...(rows.some(({ host }) => isCoordinatorHost(host)) ? ['Coordinator'] : []),
+    ...(runners === 0 ? [] : [t('{n} 台执行机', { n: runners })]),
+    accounts > 0 ? t('{n} 个账号', { n: accounts }) : resting ? t('尚未登录') : t('系统默认'),
+  ];
+}
 
 /** The vendor's row in the providers list: what needs you first, else how many hosts and accounts. */
 export function accountVendorItem(
@@ -106,22 +129,18 @@ export function accountVendorItem(
               host: host.name,
               time: clock(active.limitedUntil),
             });
-    if (attention === null && needsSignIn(active))
+    if (attention === null && active.state !== 'limited' && accountNeedsYou(host, active))
       attention = t('{host} 需要登录', { host: host.name });
     const window = tightestWindow(active);
     if (window !== null && (worst === null || window.usedPercent > worst))
       worst = window.usedPercent;
   }
-  const accounts = rows.reduce((sum, row) => sum + ownAccounts(row.slot), 0);
   const secondary =
     rows.length === 0
-      ? runnerCount === 0 && hosts.length === 0
+      ? runnerCount === 0 && runnerHosts(hosts).length === 0
         ? t('暂无执行机')
         : t('尚未在执行机上安装')
-      : (attention ??
-        (accounts === 0
-          ? t('{hosts} 台执行机 · 系统默认', { hosts: rows.length })
-          : t('{hosts} 台执行机 · {accounts} 个账号', { hosts: rows.length, accounts })));
+      : (attention ?? vendorSummary(rows, t).join(' · '));
   return {
     id: `account:${vendor}`,
     name,
@@ -134,6 +153,7 @@ export function accountVendorItem(
   };
 }
 
+/** A host's name over its accounts; the Coordinator is the server, which is online whenever this page is. */
 function HostGroupTitle({ host }: { host: AccountHost }) {
   const { t } = useI18n();
   const Glyph = host.kind === 'local' ? Laptop : Server;
@@ -158,6 +178,7 @@ function Tag({ children, needsYou = false }: { children: ReactNode; needsYou?: b
   return (
     <span
       data-testid="account-tag"
+      data-needs-you={needsYou ? 'true' : 'false'}
       className={cn(
         'flex-none text-caption whitespace-nowrap',
         needsYou ? NEEDS_YOU_INK : 'text-content-secondary',
@@ -268,13 +289,16 @@ function AccountRow({ host, vendor, slot, account, automatic, onRemove, grip, bi
   const blocked = pickBlocked(host, account);
   const system = isSystemAccount(account);
   const label = accountLabel(account, t);
-  const word = accountStateWord(account, t, (ts) => clock(ts, now), now);
+  // The Coordinator's own default resting signed out asks nothing, so it reads as a fact.
+  const word = restsSignedOut(host, account)
+    ? t('尚未登录')
+    : accountStateWord(account, t, (ts) => clock(ts, now), now);
   const relogin = () =>
     openAccountDialog({ kind: 'login', vendor, hostId: host.id, reloginAccountId: account.id });
   const tags: ReactNode[] = [];
   if (account.state === 'signed-out' || account.state === 'expired' || account.state === 'limited')
     tags.push(
-      <Tag key="state" needsYou>
+      <Tag key="state" needsYou={accountNeedsYou(host, account)}>
         {word}
       </Tag>,
     );
@@ -289,7 +313,9 @@ function AccountRow({ host, vendor, slot, account, automatic, onRemove, grip, bi
       <Tag key="cooldown">{t('冷却至 {time}', { time: clock(account.cooldownUntil, now) })}</Tag>,
     );
   const detail = system
-    ? t('执行机自己的登录')
+    ? isCoordinatorHost(host)
+      ? t('Coordinator 自己的登录')
+      : t('执行机自己的登录')
     : [account.identity, account.plan].filter(Boolean).join(' · ');
   const usage = needsSignIn(account) ? (
     host.online ? (
@@ -534,20 +560,11 @@ export function AccountVendorDetail({
   } | null>(null);
   const { name, Mark } = VENDOR_MARKS[vendor];
   const rows = vendorHosts(accountHosts.hosts, vendor);
-  const accounts = rows.reduce((sum, row) => sum + ownAccounts(row.slot), 0);
   const head = (
     <ProviderEditorHead
       Mark={Mark}
       name={name}
-      kind={
-        rows.length === 0
-          ? [t('订阅')]
-          : [
-              t('订阅'),
-              t('{n} 台执行机', { n: rows.length }),
-              accounts === 0 ? t('系统默认') : t('{n} 个账号', { n: accounts }),
-            ]
-      }
+      kind={rows.length === 0 ? [t('订阅')] : [t('订阅'), ...vendorSummary(rows, t)]}
       aside={
         rows.length === 0 ? undefined : (
           <Button
@@ -564,7 +581,8 @@ export function AccountVendorDetail({
     />
   );
   if (rows.length === 0) {
-    const noRunners = accountHosts.runnerCount === 0 && accountHosts.hosts.length === 0;
+    const noRunners =
+      accountHosts.runnerCount === 0 && runnerHosts(accountHosts.hosts).length === 0;
     return (
       <>
         {head}

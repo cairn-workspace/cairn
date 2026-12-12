@@ -6,11 +6,12 @@ import {
   type MachineAccountsCapabilities,
   type MachineRecord,
   type MachineVendorAccounts,
+  machineAccountsCapabilitiesSchema,
   oarSessionSchema,
   type TeamRecord,
 } from '@cairn/shared';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from './client.js';
+import { ApiError, api } from './client.js';
 import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
 import { useLiveData } from './provider.js';
 
@@ -38,7 +39,7 @@ export interface StartAccountLoginBody {
   accountId?: string;
 }
 
-/** A runner that reports its accounts (`capabilities.accounts`). */
+/** A runner that reports its accounts (`capabilities.accounts`), or the server, where the Coordinator signs in (s127). */
 export interface AccountHost {
   id: string;
   name: string;
@@ -47,6 +48,11 @@ export interface AccountHost {
   lastSeenAt: number | null;
   accounts: MachineAccountsCapabilities;
 }
+
+/** The server's id on the account routes: the Coordinator's own accounts, signed in through pi's login on the server. */
+export const COORDINATOR_HOST_ID = 'server';
+
+export const isCoordinatorHost = (host: Pick<AccountHost, 'id'>) => host.id === COORDINATOR_HOST_ID;
 
 const hostBase = (teamId: string, hostId: string) =>
   `/api/teams/${teamId}/machines/${encodeURIComponent(hostId)}/accounts`;
@@ -77,6 +83,38 @@ function hostOfMachine(machine: MachineRecord): AccountHost | null {
   };
 }
 
+const serverAccountsKey = (teamId: string) => ['server-accounts', teamId] as const;
+
+/** The Coordinator's accounts on the server; null where the server keeps none (a server from before s127 answers 404). */
+function useServerAccounts(teamId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: serverAccountsKey(teamId ?? ''),
+    queryFn: async (): Promise<MachineAccountsCapabilities | null> => {
+      try {
+        const body = await api.get<{ accounts?: unknown }>(
+          hostBase(teamId ?? '', COORDINATOR_HOST_ID),
+        );
+        return machineAccountsCapabilitiesSchema.safeParse(body?.accounts).data ?? null;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    enabled: enabled && teamId !== undefined,
+  });
+}
+
+function coordinatorHost(accounts: MachineAccountsCapabilities): AccountHost {
+  return {
+    id: COORDINATOR_HOST_ID,
+    name: 'Coordinator',
+    kind: 'remote',
+    online: true,
+    lastSeenAt: null,
+    accounts,
+  };
+}
+
 export interface AccountHosts {
   hosts: AccountHost[];
   /** Runners registered with the team, whether or not they report accounts. */
@@ -84,19 +122,28 @@ export interface AccountHosts {
   query: { isPending: boolean; isError: boolean; isFetching: boolean; refetch: () => unknown };
 }
 
-/** Every runner that reports accounts, in the team's order. */
+/**
+ * Every host that keeps accounts: the Coordinator's server first, then each runner that reports accounts, in the team's
+ * order. The list waits for both, so the Coordinator never arrives after the runners; a failed read of the server's
+ * accounts leaves it out rather than the runners.
+ */
 export function useAccountHosts(): AccountHosts {
   const { live, teamId } = useLiveData();
   const machinesQ = useMachines(teamId, live);
+  const serverQ = useServerAccounts(teamId, live);
   const machines = machinesQ.data ?? [];
+  const server = serverQ.data ?? null;
   return {
-    hosts: machines.flatMap((machine) => hostOfMachine(machine) ?? []),
+    hosts: [
+      ...(server === null ? [] : [coordinatorHost(server)]),
+      ...machines.flatMap((machine) => hostOfMachine(machine) ?? []),
+    ],
     runnerCount: machines.length,
     query: {
-      isPending: live && machinesQ.isPending,
+      isPending: live && (machinesQ.isPending || serverQ.isPending),
       isError: live && machinesQ.isError,
-      isFetching: machinesQ.isFetching,
-      refetch: () => machinesQ.refetch(),
+      isFetching: machinesQ.isFetching || serverQ.isFetching,
+      refetch: () => Promise.all([machinesQ.refetch(), serverQ.refetch()]),
     },
   };
 }
@@ -155,6 +202,14 @@ function editCachedVendor(
   vendor: AccountVendor,
   edit: VendorEdit,
 ): () => void {
+  if (hostId === COORDINATOR_HOST_ID) {
+    const serverKey = serverAccountsKey(teamId);
+    const accounts = client.getQueryData<MachineAccountsCapabilities | null>(serverKey);
+    const slot = accounts?.[vendor];
+    if (accounts == null || slot === undefined) return () => {};
+    client.setQueryData(serverKey, { ...accounts, [vendor]: edit(slot) });
+    return () => client.setQueryData(serverKey, accounts);
+  }
   const key = ['machines', teamId] as const;
   const before = client.getQueryData<MachineRecord[]>(key);
   if (before === undefined) return () => {};
@@ -176,9 +231,9 @@ function editCachedVendor(
   return () => client.setQueryData(key, before);
 }
 
-function refreshHosts(client: QueryClient, teamId: string) {
+function refreshHosts(client: QueryClient, teamId: string, hostId: string) {
   void client.invalidateQueries({
-    queryKey: ['machines', teamId],
+    queryKey: hostId === COORDINATOR_HOST_ID ? serverAccountsKey(teamId) : ['machines', teamId],
   });
 }
 
@@ -193,12 +248,12 @@ function optimistic<T>(
   const undo = editCachedVendor(client, teamId, hostId, vendor, edit);
   return call().then(
     (value) => {
-      refreshHosts(client, teamId);
+      refreshHosts(client, teamId, hostId);
       return value;
     },
     (error: unknown) => {
       undo();
-      refreshHosts(client, teamId);
+      refreshHosts(client, teamId, hostId);
       throw error;
     },
   );

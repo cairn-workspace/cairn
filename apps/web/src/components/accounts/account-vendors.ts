@@ -7,7 +7,7 @@ import {
   type MachineVendorAccounts,
   SYSTEM_ACCOUNT_ID,
 } from '@cairn/shared';
-import type { AccountHost } from '../../api/runner-accounts.js';
+import { type AccountHost, isCoordinatorHost } from '../../api/runner-accounts.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { createColoredLobeMark } from '../../icons/lobehub-brand-colors.js';
 import { AntigravityMark, ClaudeMark, DevinMark, OpenAIMark } from '../brand-marks.js';
@@ -64,6 +64,17 @@ export function activeAccountOf(slot: MachineVendorAccounts): MachineAccountEntr
 export const needsSignIn = (account: MachineAccountEntry) =>
   account.state === 'signed-out' || account.state === 'expired';
 
+/**
+ * The Coordinator's 系统默认 before anyone signs it in: a Coordinator without a subscription account rests there and
+ * uses its API keys, so nothing waits on the owner (a runner's 系统默认 signed out does: its tasks need that login).
+ */
+export const restsSignedOut = (host: AccountHost, account: MachineAccountEntry) =>
+  isCoordinatorHost(host) && isSystemAccount(account) && account.state === 'signed-out';
+
+/** An account that waits on the owner: out of quota, or signed out where its host needs it. */
+export const accountNeedsYou = (host: AccountHost, account: MachineAccountEntry) =>
+  (account.state === 'limited' || needsSignIn(account)) && !restsSignedOut(host, account);
+
 /** A host's accounts can change only while it is online; a signed-out or expired account cannot be made current. */
 export function pickBlocked(host: AccountHost, account: MachineAccountEntry): boolean {
   return !host.online || needsSignIn(account);
@@ -83,7 +94,7 @@ export function hostNeedsYou(host: AccountHost): boolean {
   if (!host.online) return false;
   return Object.values(host.accounts).some((slot) => {
     const active = slot === undefined ? null : activeAccountOf(slot);
-    return active !== null && (active.state === 'limited' || needsSignIn(active));
+    return active !== null && accountNeedsYou(host, active);
   });
 }
 
