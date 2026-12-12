@@ -1,6 +1,8 @@
 import { cn } from 'cn';
 import { CheckIcon } from 'lucide-react';
 import { type KeyboardEvent, useState } from 'react';
+import { useMachines } from '../api/hooks.js';
+import { useLiveData } from '../api/provider.js';
 import { ICON_BTN_ICON, IconTooltip, PANE_ICON_BTN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
@@ -15,12 +17,23 @@ import { useI18n } from '../i18n/provider.js';
 import { X } from '../icons/index.js';
 import { hostChangeCopy } from './desktop-host-confirm.js';
 import {
+  addAndSwitchRemoteHost,
   connectRemoteHostWithPairing,
+  moveDataToHost,
+  pairRemoteHost,
   parseRemoteHostOrigin,
   remoteHostAddressError,
 } from './remote-host.js';
 
 const NEW_ADDRESS = 'new-address';
+
+// The move step for one new address (m1): the device token from its pairing link (the code works once, so a retry
+// reuses it), then what the new host answered. `null` outcome: not moved yet.
+interface MoveStep {
+  address: string;
+  token: string | null;
+  outcome: 'moved' | 'has-data' | null;
+}
 
 // A host's address as people read it: its origin, never the page path or pairing link it was saved from.
 export const hostOriginOf = (url: string | null) =>
@@ -67,15 +80,64 @@ export function HostChangeDialog({
   const [address, setAddress] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [moveStep, setMoveStep] = useState<MoveStep | null>(null);
   const choice = picked !== null && options.includes(picked) ? picked : (options[0] ?? null);
   const labelOf = (conn: DesktopHostConnection) => (conn.kind === 'local' ? t('本机') : conn.name);
+
+  // From this computer to a new address that carries a pairing link, 更换 first moves this computer's data to the new
+  // host (only when it has none) and makes this computer its runner; every other change only connects.
+  const onLocal = status.connections.find((conn) => conn.id === status.activeId)?.kind === 'local';
+  const parsedAddress = choice === NEW_ADDRESS ? parseRemoteHostOrigin(address) : null;
+  const pairing = onLocal ? (parsedAddress?.pairing ?? null) : null;
+  const step = moveStep !== null && moveStep.address === address.trim() ? moveStep : null;
+  const { live, teamId } = useLiveData();
+  const machinesQ = useMachines(teamId, live && open && onLocal);
+  const runnerName = machinesQ.data?.find((machine) => machine.kind === 'local')?.name;
+  const note =
+    pairing === null ? copy.note : step?.outcome === 'has-data' ? copy.hasDataNote : copy.moveNote;
 
   const close = () => {
     if (busy) return;
     setPicked(null);
     setAddress('');
     setError(null);
+    setMoveStep(null);
     onClose();
+  };
+
+  // Pair, move, switch: each step runs once, so a retry after a failure picks up where it stopped. When the new host
+  // already has data the dialog stays open and says so; the next 更换 only connects.
+  const moveThenConnect = async (
+    parsed: NonNullable<typeof parsedAddress>,
+    link: NonNullable<typeof pairing>,
+  ) => {
+    let current: MoveStep = step ?? { address: address.trim(), token: null, outcome: null };
+    let failure = t('连接远程主机失败，请检查地址后重试。');
+    try {
+      if (current.outcome === null) {
+        const token =
+          current.token ?? (await pairRemoteHost({ ...parsed, pairing: link }, parsed.defaultName));
+        current = { ...current, token };
+        setMoveStep(current);
+        failure = t('数据未能搬到新主机，请重试。');
+        const result = await moveDataToHost({
+          targetOrigin: parsed.origin,
+          targetAuthToken: token,
+          runnerName,
+        });
+        current = { ...current, outcome: result.moved ? 'moved' : 'has-data' };
+        setMoveStep(current);
+        if (!result.moved) {
+          setBusy(false);
+          return;
+        }
+      }
+      failure = t('更换主机失败，请重试。');
+      await addAndSwitchRemoteHost(bridge, { url: parsed.origin, name: parsed.defaultName });
+    } catch (err) {
+      toastError(failure, err);
+      setBusy(false);
+    }
   };
 
   const change = async () => {
@@ -89,6 +151,10 @@ export function HostChangeDialog({
       return;
     }
     setBusy(true);
+    if (parsedAddress !== null && pairing !== null) {
+      await moveThenConnect(parsedAddress, pairing);
+      return;
+    }
     try {
       if (choice === NEW_ADDRESS) await connectRemoteHostWithPairing(bridge, { url: address });
       else await bridge.switch(choice);
@@ -208,7 +274,7 @@ export function HostChangeDialog({
       }
     >
       <div data-testid="host-change-dialog" className="flex min-w-0 flex-col gap-3">
-        <p className="m-0 text-ui text-content-secondary">{copy.note}</p>
+        <p className="m-0 text-ui text-content-secondary">{note}</p>
         {options.length > 1 ? (
           <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
             <legend className="sr-only">{copy.title}</legend>

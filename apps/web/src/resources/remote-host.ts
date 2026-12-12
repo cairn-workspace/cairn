@@ -1,10 +1,14 @@
 import {
   BROWSER_AUTH_HEADER,
+  type HostMigrationMoveBody,
+  type HostMigrationMoveResult,
+  hostMigrationMoveResultSchema,
   isSecureHostOrigin,
   isWebSocketSignalUrl,
   type ParsedPairFragment,
   parsePairFragment,
 } from '@cairn/shared';
+import { api } from '../api/client.js';
 import type { DesktopHostBridge, DesktopHostStatus } from '../desktop-shell.js';
 import type { TFunc } from '../i18n/translate.js';
 import { isLoopbackOrigin } from '../lib/pairing-origin.js';
@@ -67,21 +71,12 @@ export async function addAndSwitchRemoteHost(
   return bridge.switch(target.id);
 }
 
-export async function connectRemoteHostWithPairing(
-  bridge: DesktopHostBridge,
-  input: {
-    url: string;
-    name?: string;
-  },
-): Promise<ConnectRemoteHostResult> {
-  const parsed = parseRemoteHostOrigin(input.url);
-  if (parsed === null) throw new Error('Invalid remote host URL');
-  const trimmedName = input.name?.trim() ?? '';
-  const deviceName = trimmedName === '' ? parsed.defaultName : trimmedName;
-  if (!parsed.pairing) {
-    const status = await addAndSwitchRemoteHost(bridge, { url: parsed.origin, name: deviceName });
-    return { mode: 'http', status };
-  }
+// Redeems a pairing link's one-time code with the host and returns the device token the host issues for this app.
+// The code works once, so a caller that needs the token again keeps it.
+export async function pairRemoteHost(
+  parsed: ParsedRemoteHost & { pairing: ParsedPairFragment },
+  deviceName: string,
+): Promise<string> {
   const pairing = parsed.pairing;
   const hasWsSignal = isWebSocketSignalUrl(pairing.signal);
   const samePageOrigin = typeof window !== 'undefined' && window.location?.origin === parsed.origin;
@@ -118,7 +113,41 @@ export async function connectRemoteHostWithPairing(
   if (!pairRes.ok) {
     throw new Error(`pairing failed: ${pairRes.status}`);
   }
-  await pairRes.json();
+  const { token } = (await pairRes.json()) as { token?: unknown };
+  if (typeof token !== 'string' || token === '') throw new Error('pairing failed: no token');
+  return token;
+}
+
+export async function connectRemoteHostWithPairing(
+  bridge: DesktopHostBridge,
+  input: {
+    url: string;
+    name?: string;
+  },
+): Promise<ConnectRemoteHostResult> {
+  const parsed = parseRemoteHostOrigin(input.url);
+  if (parsed === null) throw new Error('Invalid remote host URL');
+  const trimmedName = input.name?.trim() ?? '';
+  const deviceName = trimmedName === '' ? parsed.defaultName : trimmedName;
+  if (parsed.pairing) await pairRemoteHost({ ...parsed, pairing: parsed.pairing }, deviceName);
   const status = await addAndSwitchRemoteHost(bridge, { url: parsed.origin, name: deviceName });
   return { mode: 'http', status };
+}
+
+// m1: this host moves its data to the new host when that host has none yet, and enrolls this computer's runner there.
+// The new host's answer decides: `moved: false` leaves both hosts as they were.
+export async function moveDataToHost(input: {
+  targetOrigin: string;
+  targetAuthToken: string;
+  runnerName?: string | undefined;
+}): Promise<HostMigrationMoveResult> {
+  const body: HostMigrationMoveBody = {
+    targetOrigin: input.targetOrigin,
+    targetAuthToken: input.targetAuthToken,
+    enrollLocalRunner: true,
+    ...(input.runnerName !== undefined ? { runnerName: input.runnerName } : {}),
+  };
+  return hostMigrationMoveResultSchema.parse(
+    await api.post<unknown>('/api/server/host-migration/move', body),
+  );
 }

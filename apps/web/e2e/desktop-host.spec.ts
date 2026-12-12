@@ -197,3 +197,155 @@ test('at 390px the 更换主机 list fits the dialog: a long address truncates a
   expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
   expect(await body.evaluate((node) => node.scrollLeft)).toBe(0);
 });
+
+// m1: from this computer to a new host by its pairing link, 更换 moves this computer's data there when that host has
+// none, then switches. The new host's pairing and this host's move endpoint are stand-ins; `pairs` and `moves` record
+// what reached them.
+const NEW_HOST = 'https://studio-mac.tail4c2a.ts.net';
+const NEW_HOST_LINK = `${NEW_HOST}/app#pair=one-time-code&env=env-studio`;
+const NEW_HOST_TOKEN = 'cairn_dev_studio';
+const NOTE_CONNECT = '应用会重启并打开所选主机，项目和对话留在各自的主机上。';
+const NOTE_MOVE = '新主机尚无数据时，本机的项目和对话会搬到新主机，这台电脑改为它的执行机。';
+const EMPTY_COUNTS = {
+  projects: 0,
+  messages: 0,
+  tasks: 0,
+  providers: 0,
+  secrets: 0,
+  connectors: 0,
+  skills: 0,
+};
+
+type MoveAnswer = { status: number; body: unknown };
+
+async function newHostStandIns(page: Page, answers: MoveAnswer[]) {
+  const pairs: unknown[] = [];
+  const moves: unknown[] = [];
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': '*',
+    'access-control-allow-methods': 'POST, OPTIONS',
+  };
+  await page.route(`${NEW_HOST}/api/remote/pair`, async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    pairs.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: 201,
+      headers: cors,
+      contentType: 'application/json',
+      body: JSON.stringify({ token: NEW_HOST_TOKEN, deviceId: 'dev-1', environmentId: 'env-studio' }),
+    });
+  });
+  await page.route('**/api/server/host-migration/move', async (route) => {
+    moves.push(route.request().postDataJSON());
+    const answer = answers[Math.min(moves.length, answers.length) - 1] ?? {
+      status: 500,
+      body: { error: 'no answer' },
+    };
+    await route.fulfill({
+      status: answer.status,
+      contentType: 'application/json',
+      body: JSON.stringify(answer.body),
+    });
+  });
+  return { pairs, moves };
+}
+
+async function openNewAddress(page: Page) {
+  await fakeShell(page, { activeId: 'local' });
+  await page.goto('/app/settings/machines?scenario=06');
+  await page.getByTestId('desktop-host-change').click();
+  const dialog = page.getByTestId('host-change-dialog');
+  await dialog.getByText('新地址', { exact: true }).click();
+  return dialog;
+}
+
+test('from this computer, a new host by its pairing link gets this computer’s data first, then the app switches to it', async ({
+  page,
+}) => {
+  const seen = await newHostStandIns(page, [
+    { status: 200, body: { moved: true, counts: { ...EMPTY_COUNTS, projects: 2, messages: 40 } } },
+  ]);
+  const dialog = await openNewAddress(page);
+  await expect(dialog.getByText(NOTE_CONNECT)).toBeVisible();
+  await page.getByTestId('host-change-address').fill(NEW_HOST_LINK);
+  await expect(dialog.getByText(NOTE_MOVE)).toBeVisible();
+  await expect(dialog.getByText(NOTE_CONNECT)).toHaveCount(0);
+
+  await page.getByTestId('host-change-confirm').click();
+  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
+  expect(seen.pairs).toEqual([
+    { code: 'one-time-code', name: 'studio-mac', environmentId: 'env-studio' },
+  ]);
+  expect(seen.moves).toEqual([
+    { targetOrigin: NEW_HOST, targetAuthToken: NEW_HOST_TOKEN, enrollLocalRunner: true },
+  ]);
+});
+
+test('a new host that already has data gets nothing: the dialog says so, and the next 更换 only connects', async ({
+  page,
+}) => {
+  const seen = await newHostStandIns(page, [
+    {
+      status: 200,
+      body: { moved: false, reason: 'target_has_data', counts: { ...EMPTY_COUNTS, projects: 1 } },
+    },
+  ]);
+  const dialog = await openNewAddress(page);
+  await page.getByTestId('host-change-address').fill(NEW_HOST_LINK);
+  await page.getByTestId('host-change-confirm').click();
+
+  await expect(dialog.getByText('新主机已有数据，本机的项目和对话留在本机，只连接新主机。')).toBeVisible();
+  await expect(page.getByTestId('host-change-confirm')).toBeEnabled();
+  expect(await hostCalls(page)).toEqual([]);
+
+  await page.getByTestId('host-change-confirm').click();
+  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
+  expect(seen.pairs).toHaveLength(1);
+  expect(seen.moves).toHaveLength(1);
+});
+
+test('a move that fails says so and keeps the dialog; the retry reuses the pairing, whose code works once', async ({
+  page,
+}) => {
+  const seen = await newHostStandIns(page, [
+    { status: 502, body: { error: 'target status check failed (503)' } },
+    { status: 200, body: { moved: true, counts: EMPTY_COUNTS } },
+  ]);
+  const dialog = await openNewAddress(page);
+  await page.getByTestId('host-change-address').fill(NEW_HOST_LINK);
+  await page.getByTestId('host-change-confirm').click();
+
+  await expect(page.getByText('数据未能搬到新主机，请重试。')).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await expect(page.getByTestId('host-change-confirm')).toBeEnabled();
+  expect(await hostCalls(page)).toEqual([]);
+
+  await page.getByTestId('host-change-confirm').click();
+  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
+  expect(seen.pairs).toHaveLength(1);
+  expect(seen.moves).toHaveLength(2);
+  expect(seen.moves[1]).toEqual(seen.moves[0]);
+});
+
+test('a saved host, or a new address without a pairing link, only connects: nothing moves and the note is unchanged', async ({
+  page,
+}) => {
+  const seen = await newHostStandIns(page, []);
+  const dialog = await openNewAddress(page);
+  await page.getByTestId('host-change-address').fill(NEW_HOST);
+  await expect(dialog.getByText(NOTE_CONNECT)).toBeVisible();
+  await page.getByTestId('host-change-confirm').click();
+  await expect.poll(() => hostCalls(page)).toEqual([`add ${NEW_HOST}`]);
+
+  await page.reload();
+  await page.getByTestId('desktop-host-change').click();
+  await page.getByTestId('host-change-dialog').getByText('Cairn 最新界面', { exact: true }).click();
+  await page.getByTestId('host-change-confirm').click();
+  await expect.poll(() => hostCalls(page)).toEqual(['switch remote-ian']);
+  expect(seen.pairs).toEqual([]);
+  expect(seen.moves).toEqual([]);
+});

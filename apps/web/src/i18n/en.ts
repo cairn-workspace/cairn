@@ -2732,6 +2732,11 @@ export const EN: Record<string, string> = {
     'The app restarts on the chosen host. Projects and conversations stay on their own host.',
   新地址: 'New address',
   '更换主机失败，请重试。': 'Could not change host. Try again.',
+  '新主机尚无数据时，本机的项目和对话会搬到新主机，这台电脑改为它的执行机。':
+    'If the new host has no data yet, projects and conversations on this computer move to it, and this computer becomes its Runner.',
+  '新主机已有数据，本机的项目和对话留在本机，只连接新主机。':
+    'The new host already has data. Projects and conversations stay on this computer; the app only connects to the new host.',
+  '数据未能搬到新主机，请重试。': 'Could not move the data to the new host. Try again.',
   连接远程主机: 'Connect remote host',
   本机常驻主机: 'Resident host on this computer',
   '退出应用后保持服务在线，随应用自动更新':
