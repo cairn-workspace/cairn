@@ -27,3 +27,27 @@ test('a tooltip waits for a settled hover instead of appearing at once', async (
   await page.clock.runFor(400);
   await expect(tip).toHaveText('更多');
 });
+
+test('a tooltip opens for a pointer resting on its trigger after something covered it for a moment', async ({
+  page,
+}) => {
+  await page.goto(CHIEF);
+  const plus = page.locator('[data-testid="composer-plus"]:visible');
+  await plus.hover();
+  // The element under the still pointer changes for a few frames (a layout shift, an overlay passing over): the
+  // trigger gets mouseleave and then mouseenter, and no mousemove follows.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const frame = () => new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
+        const cover = document.createElement('div');
+        cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647';
+        document.body.append(cover);
+        void frame()
+          .then(() => cover.remove())
+          .then(frame)
+          .then(() => done());
+      }),
+  );
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('更多');
+});

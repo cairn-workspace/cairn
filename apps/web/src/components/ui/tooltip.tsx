@@ -9,8 +9,39 @@ function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
 }
 
-function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
+// Base UI starts a tooltip's rest delay only from a mousemove on the trigger, and any close or leave inside that delay
+// cancels it. When the element under a still pointer changes for a moment (a layout shift, an overlay passing over),
+// the trigger gets mouseleave then mouseenter and no mousemove, so a resting pointer never sees its tooltip. Entering
+// counts as the first still move: it restarts the rest delay, as a move would.
+function restartRestDelay(event: React.MouseEvent<HTMLElement>) {
+  const { currentTarget, clientX, clientY, screenX, screenY } = event;
+  queueMicrotask(() => {
+    currentTarget.dispatchEvent(
+      new MouseEvent('mousemove', {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window,
+        clientX,
+        clientY,
+        screenX,
+        screenY,
+      }),
+    );
+  });
+}
+
+function TooltipTrigger({ onMouseEnter, ...props }: TooltipPrimitive.Trigger.Props) {
+  return (
+    <TooltipPrimitive.Trigger
+      data-slot="tooltip-trigger"
+      onMouseEnter={(event) => {
+        restartRestDelay(event);
+        onMouseEnter?.(event);
+      }}
+      {...props}
+    />
+  );
 }
 
 function TooltipContent({
