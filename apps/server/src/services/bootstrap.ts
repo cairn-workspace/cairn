@@ -15,12 +15,8 @@ import { toTeamRecord } from '../db/seed.js';
 import { nowMs } from '../lib/ids.js';
 import { svcOf } from '../routes-helpers.js';
 import { includingArchived } from './active-records.js';
-import { listAntigravitySubscriptions } from './antigravity-subscriptions.js';
-
 import { getChiefEnvelope, listChiefThreads } from './chief.js';
-import { listClaudeSubscriptions } from './claude-subscriptions.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
-import { listDevinSubscriptions } from './devin-subscriptions.js';
 import { toProjectRecord } from './git.js';
 import { machineRunningCount, toMachineRecord } from './machines.js';
 import { getModelRouting } from './model-routing.js';
@@ -207,9 +203,9 @@ export async function buildBootstrapPayload(
     routingSettings: readTeamRoutingSettings(ctx, teamId),
     topModels: readTopModels(ctx.db, teamId, ctx.logger),
     skills: listTeamSkills(ctx, teamId),
-    claudeSubscriptions: listClaudeSubscriptions(keysvc, teamId),
-    devinSubscriptions: listDevinSubscriptions(keysvc, teamId),
-    antigravitySubscriptions: listAntigravitySubscriptions(keysvc, teamId),
+    claudeSubscriptions: [],
+    devinSubscriptions: [],
+    antigravitySubscriptions: [],
     prs: prPanelListSchema.parse(listThreadPrs(ctx.db, { teamId })),
     notifications: { unreadThreadIds: listUnreadEntityIds(notificationDeps, teamId) },
     imPairingRequests: ctx.im === undefined ? [] : ctx.im.listPairingRequests(teamId),

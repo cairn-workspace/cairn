@@ -1,6 +1,5 @@
 import {
   isDeprecatedPresetModel,
-  PROVIDER_CODEX_PRESET,
   type ProviderFailure,
   redactSecrets,
   type TeamProviderTestResult,
@@ -12,8 +11,6 @@ import { and, eq } from 'drizzle-orm';
 import { provider } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
-import { accountIdOf } from './codex-device-login.js';
-import { providerAccessToken } from './provider-access-token.js';
 import {
   providerConfigurationFingerprint,
   providerCredentialId,
@@ -23,7 +20,6 @@ import { probeProvider } from './provider-probe.js';
 import { openProviderKey, type ProviderDeps } from './providers.js';
 import {
   failureForStatus,
-  fetchCodexModels,
   fetchUpstreamModels,
   redactedUpstreamDetail,
 } from './upstream-models.js';
@@ -70,13 +66,7 @@ async function accessKey(
   teamId: string,
   providerId: string,
 ): Promise<string | null> {
-  return openProviderKey(deps, teamId, providerId)?.apiKey == null
-    ? null
-    : await providerAccessToken(
-        { db: deps.db, box: deps.box, fetch: deps.tokenFetch ?? globalThis.fetch },
-        teamId,
-        providerId,
-      );
+  return openProviderKey(deps, teamId, providerId)?.apiKey ?? null;
 }
 
 export function testedModel(
@@ -182,29 +172,20 @@ export async function listUpstreamModels(
   input: { teamId: string; id: string },
 ): Promise<UpstreamModelsResult> {
   const row = providerRow(deps, input.teamId, input.id);
-  const codex = row.providerId === PROVIDER_CODEX_PRESET.id;
   let apiKey: string | null;
-  let accountId: string | null = null;
   try {
     apiKey = await accessKey(deps, input.teamId, row.providerId);
-    if (codex && apiKey !== null) accountId = accountIdOf(apiKey);
   } catch {
     return { status: 'failed', failure: 'auth', httpStatus: null };
   }
-  if (codex && (apiKey === null || accountId === null)) {
-    return { status: 'failed', failure: 'auth', httpStatus: null };
-  }
   const options = { fetch: deps.fetch, timeoutMs: deps.timeoutMs ?? 10_000 };
-  const listed =
-    codex && apiKey !== null && accountId !== null
-      ? await fetchCodexModels({ ...options, apiKey, accountId })
-      : await fetchUpstreamModels({
-          ...options,
-          baseUrl: row.baseUrl,
-          api: row.api,
-          authHeader: row.authHeader,
-          apiKey,
-        });
+  const listed = await fetchUpstreamModels({
+    ...options,
+    baseUrl: row.baseUrl,
+    api: row.api,
+    authHeader: row.authHeader,
+    apiKey,
+  });
   return upstreamModelsResultSchema.parse(
     listed.ok
       ? { status: 'ok', models: listed.models }

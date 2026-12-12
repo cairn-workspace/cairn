@@ -2269,6 +2269,13 @@
       "when": 1797066600000,
       "tag": "0331_team_automatic_account_switching",
       "breakpoints": true
+    },
+    {
+      "idx": 332,
+      "version": "6",
+      "when": 1797087600000,
+      "tag": "0332_delete_server_subscriptions",
+      "breakpoints": true
     }
   ]
 }

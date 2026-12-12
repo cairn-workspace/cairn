@@ -2,14 +2,13 @@ import { claudeRateBlock, isRegisteredMachine } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type machine, team } from '../db/schema.js';
-import { antigravitySubscriptionAllowsRunner } from './antigravity-subscriptions.js';
-import { hasActiveClaudeSubscription } from './claude-subscriptions.js';
-import { hasActiveDevinSubscription } from './devin-subscriptions.js';
 import {
   antigravityUsesHostLogin,
   githubPushCapable,
+  hasDevinStaticProvider,
   type MachineIneligibility,
   machineEligibility,
+  runnerVendorSignedIn,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
 import type { RouteProfile } from './routing-types.js';
@@ -40,17 +39,14 @@ export function workerIneligibility(
     localProject: facts.localProject,
     claudeRateBlocked: claudeRateBlock(machineRow.claudeRateLimits ?? [], now) !== null,
     claudeSubscriptionMissing:
-      runtime === 'claude-code' && !hasActiveClaudeSubscription({ db }, machineRow.teamId),
+      runtime === 'claude-code' && !runnerVendorSignedIn(machineRow, 'claude'),
     devinSubscriptionMissing:
-      runtime === 'devin' && !hasActiveDevinSubscription({ db }, machineRow.teamId),
+      runtime === 'devin' &&
+      !runnerVendorSignedIn(machineRow, 'devin', {
+        devinStaticKeyed: hasDevinStaticProvider(db, machineRow.teamId),
+      }),
     antigravitySubscriptionMissing:
-      runtime === 'antigravity' &&
-      !antigravitySubscriptionAllowsRunner(
-        db,
-        machineRow.teamId,
-        machineRow.id,
-        machineRow.capabilities,
-      ),
+      runtime === 'antigravity' && !runnerVendorSignedIn(machineRow, 'antigravity'),
     antigravityHostLogin:
       runtime === 'antigravity' && antigravityUsesHostLogin(db, machineRow.teamId),
     githubPushMissing:

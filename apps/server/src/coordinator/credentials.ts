@@ -3,6 +3,7 @@ import { isLoopbackHost } from '@cairn/shared/loopback';
 import type { Db } from '../db/client.js';
 import { coordinatorRoute } from '../services/coordinator-route.js';
 import { stepRuntimeFor } from '../services/dispatch-eligibility.js';
+import { builtinModelIds } from '../services/provider-catalog.js';
 import { openProviderKey } from '../services/providers.js';
 import {
   coordinatorRuleFor,
@@ -10,6 +11,10 @@ import {
   keylessEndpoint,
   subscriptionModelUsable,
 } from '../services/routing-rules.js';
+import {
+  type ActiveServerPiProvider,
+  activeServerPiProviderFor,
+} from '../services/server-host-accounts.js';
 
 export interface CoordinatorModelRoute {
   provider: string;
@@ -32,6 +37,29 @@ interface CredentialDeps {
   box: SecretBox;
 }
 
+function routeFromServerAccount(
+  srv: ActiveServerPiProvider,
+  provider: string,
+  modelId: string,
+  thinkingLevel: string | null,
+): CoordinatorModelRoute {
+  return {
+    provider,
+    modelId,
+    thinkingLevel,
+    config: {
+      kind: 'http',
+      providerId: srv.providerId,
+      label: srv.providerLabel,
+      baseUrl: srv.baseUrl,
+      api: srv.api,
+      authHeader: srv.authHeader,
+      compat: {},
+      models: [...srv.models],
+    },
+  };
+}
+
 export function routeOf(
   deps: CredentialDeps,
   teamId: string,
@@ -40,6 +68,13 @@ export function routeOf(
   thinkingLevel: string | null,
 ): CoordinatorModelRoute | null {
   const opened = openProviderKey(deps, teamId, provider);
+  if (opened !== null && (opened.apiKey || keylessEndpoint(provider))) {
+    return routeFromOpened(opened, provider, modelId, thinkingLevel);
+  }
+  const srv = activeServerPiProviderFor(deps.db, provider);
+  if (srv !== null) {
+    return routeFromServerAccount(srv, provider, modelId, thinkingLevel);
+  }
   if (opened === null) return null;
   return routeFromOpened(opened, provider, modelId, thinkingLevel);
 }
@@ -80,9 +115,19 @@ function httpRoute(
   try {
     opened = openProviderKey(deps, teamId, provider);
   } catch {
-    return null;
+    opened = null;
   }
-  if (opened === null || !opened.row.models.some((model) => model.id === modelId)) return null;
+  if (opened === null || (!opened.apiKey && !keylessEndpoint(provider))) {
+    const srv = activeServerPiProviderFor(deps.db, provider);
+    if (
+      srv !== null &&
+      (srv.models.some((model) => model.id === modelId) || builtinModelIds(provider).has(modelId))
+    ) {
+      return routeFromServerAccount(srv, provider, modelId, thinkingLevel);
+    }
+    if (opened === null) return null;
+  }
+  if (!opened.row.models.some((model) => model.id === modelId)) return null;
   if (!opened.apiKey) {
     if (!keylessEndpoint(provider)) return null;
     if (automatic) {

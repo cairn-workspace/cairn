@@ -324,7 +324,9 @@ describe('shared OAR session adapter', () => {
     );
 
     expect(result.status).toBe('failed');
-    expect(appended.flatMap((input) => input.records).map((record) => record.oarSeq)).toEqual([0]);
+    const records = appended.flatMap((input) => input.records);
+    expect(records.map((record) => record.kind)).toEqual(['error', 'tool']);
+    expect(records.map((record) => record.oarSeq)).toEqual([0, 1]);
     expect(statuses).toEqual(['failed']);
   });
 

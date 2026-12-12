@@ -219,6 +219,12 @@ export type MachinePresenceAction = z.infer<typeof machinePresenceActionSchema>;
 
 export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   installDevin: z.boolean().optional(),
+  devinStaticToken: z
+    .object({
+      token: z.string().min(1).max(4096),
+      label: z.string().min(1).max(120).optional(),
+    })
+    .optional(),
   githubRepos: z.array(z.string().min(3).max(200)).max(GITHUB_PUSH_MAX_REPOS).optional(),
   update: z
     .object({ targetVersion: z.string().min(1).max(64), required: z.boolean().optional() })
@@ -571,7 +577,6 @@ export const machineOarWorkerInputEventSchema = z.object({
   runEpoch: z.number().int().positive(),
   text: oarWorkerInputRequestSchema.shape.text,
   clientMessageId: oarWorkerInputRequestSchema.shape.clientMessageId,
-  ship: oarWorkerShipSpecSchema.optional(),
 });
 export type MachineOarWorkerInputEvent = z.infer<typeof machineOarWorkerInputEventSchema>;
 
@@ -652,12 +657,9 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineOarWorkerStopTaskEventSchema,
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
-  z.object({ type: z.literal('provider.model-test'), requestId: z.string().uuid() }),
-  z.object({ type: z.literal('antigravity.usage'), requestId: z.string().uuid() }),
   workspaceFileReadEventSchema,
   workspaceFileRawReadEventSchema,
   machineToolCallEventSchema,
-  z.object({ type: z.literal('antigravity.verify'), checkId: antigravityCheckIdSchema }),
   z.object({
     type: z.literal('machine.account.login.start'),
     loginId: z.string().min(1).max(64),
@@ -920,9 +922,6 @@ export type McpConnectorEndpoint = z.infer<typeof mcpConnectorEndpointSchema>;
 
 export const machineTokenResponseSchema = z.object({
   commitIdentity: z.object({ name: z.string(), email: z.string() }).nullable().optional(),
-  claudeSubscriptionToken: z.string().optional(),
-  devinToken: z.string().optional(),
-  antigravityToken: z.string().optional(),
   provider: providerConfigSchema.nullable(),
   secrets: z.record(z.string(), z.string()),
   mcpConnectors: z.array(mcpConnectorEndpointSchema).optional(),

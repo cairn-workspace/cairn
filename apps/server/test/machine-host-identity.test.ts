@@ -9,7 +9,6 @@ import { machine as machineTable, routingRule as routingRuleTable } from '../src
 import { seedLocalMachine } from '../src/services/machines.js';
 import {
   bootServer,
-  insertClaudeSubscription,
   insertMachine,
   issueApiKey,
   seedSessionRoute,
@@ -111,7 +110,6 @@ function machineRows(s: TestServer) {
 
 async function world(opts: { routeMachineId?: boolean } = {}) {
   const s = bootServer({ claimHoldMs: 200 });
-  insertClaudeSubscription(s);
   const keyA = await issueApiKey(s);
   const keyB = await issueApiKey(s);
   const a = await enroll(s, keyA, 'host-a', HOST_KEY_A);
@@ -328,7 +326,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
 
   test('desktop runner and browser enrollment on the same computer with different homes and X.local / X names keep one row', async () => {
     const s = bootServer({ claimHoldMs: 200 });
-    insertClaudeSubscription(s);
     try {
       seedLocalMachine(s.db, s.team.id);
       const sources = macSources('11111111-2222-3333-4444-555555555555');
@@ -361,7 +358,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
 
   test('a remote Mac registered as X.local and X from two runner homes keeps one row', async () => {
     const s = bootServer({ claimHoldMs: 200 });
-    insertClaudeSubscription(s);
     try {
       const sources = macSources('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
       const firstId = probeHostIdentity(
@@ -382,7 +378,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
 
   test('spoofed self-reported hostname, computerName and hardware never merge an offline row', async () => {
     const s = bootServer({ claimHoldMs: 200 });
-    insertClaudeSubscription(s);
     try {
       const hardware = {
         cpuCores: 12,
@@ -428,7 +423,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
 
   test('an unverifiable stale row stays in the list until the owner deletes it', async () => {
     const s = bootServer({ claimHoldMs: 200 });
-    insertClaudeSubscription(s);
     try {
       const survivor = await enrollThroughOwner(s, 'studio-mac.local', HOST_KEY_A);
       const stale = insertMachine(s, { name: 'studio-mac' });
@@ -452,7 +446,6 @@ describe('one computer keeps one identity across runner homes and X.local / X na
 
   test('proxied loopback requests cannot claim or promote the local row', async () => {
     const s = bootServer({ claimHoldMs: 200 });
-    insertClaudeSubscription(s);
     try {
       seedLocalMachine(s.db, s.team.id);
       const remote = await enrollThroughOwner(s, 'remote-mac', HOST_KEY_A);

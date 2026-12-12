@@ -1,15 +1,9 @@
 import { userInfo } from 'node:os';
-import {
-  ANTIGRAVITY_OAUTH_CIPHER_PREFIX,
-  isRegisteredMachine,
-  sanitizeAccountName,
-  type TeamRecord,
-  type UserRecord,
-} from '@cairn/shared';
-import { and, eq, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
+import { isRegisteredMachine, type TeamRecord, type UserRecord } from '@cairn/shared';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { Db } from './client.js';
-import { antigravitySubscription, machine, routingRule, team, user } from './schema.js';
+import { machine, routingRule, team, user } from './schema.js';
 
 export interface SeedResult {
   user: UserRecord;
@@ -80,56 +74,6 @@ function clearStaleOfflineRuleMachines(
     .run();
 }
 
-function reconcileCrossRunnerAntigravityAccounts(db: Db, teamId: string): void {
-  const machines = db
-    .select({ id: machine.id, capabilities: machine.capabilities })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all();
-  const reportedByRunner = new Map(
-    machines.map((row) => [
-      row.id,
-      sanitizeAccountName(row.capabilities?.antigravity?.accountName),
-    ]),
-  );
-  const rows = db
-    .select({
-      id: antigravitySubscription.id,
-      runnerId: antigravitySubscription.runnerId,
-      accountName: antigravitySubscription.accountName,
-    })
-    .from(antigravitySubscription)
-    .where(
-      and(
-        eq(antigravitySubscription.teamId, teamId),
-        or(
-          isNull(antigravitySubscription.tokenCipher),
-          like(antigravitySubscription.tokenCipher, `${ANTIGRAVITY_OAUTH_CIPHER_PREFIX}%`),
-        ),
-        isNotNull(antigravitySubscription.runnerId),
-        isNotNull(antigravitySubscription.accountName),
-      ),
-    )
-    .all();
-  const leakedIds = rows
-    .filter((row) => {
-      const storedAccount = sanitizeAccountName(row.accountName);
-      if (row.runnerId === null || storedAccount === null) return false;
-      const boundReported = reportedByRunner.get(row.runnerId) ?? null;
-      if (boundReported === storedAccount) return false;
-      for (const [id, account] of reportedByRunner) {
-        if (id !== row.runnerId && account === storedAccount) return true;
-      }
-      return false;
-    })
-    .map((row) => row.id);
-  if (leakedIds.length === 0) return;
-  db.update(antigravitySubscription)
-    .set({ accountName: null })
-    .where(inArray(antigravitySubscription.id, leakedIds))
-    .run();
-}
-
 export function seed(db: Db): SeedResult {
   const existingTeam = db.select(teamRecordColumns).from(team).all()[0];
   const existingUser = db.select(userRecordColumns).from(user).all()[0];
@@ -146,7 +90,6 @@ export function seed(db: Db): SeedResult {
       db.update(team).set({ name: DEFAULT_TEAM_NAME }).where(eq(team.id, existingTeam.id)).run();
     }
     clearStaleOfflineRuleMachines(db, existingTeam.id, existingTeam.defaultMachineId ?? null);
-    reconcileCrossRunnerAntigravityAccounts(db, existingTeam.id);
     return {
       user: toUserRecord({ ...existingUser, locale: userLocaleOf(db, existingUser.id) }),
       team: toTeamRecord(existingTeam),

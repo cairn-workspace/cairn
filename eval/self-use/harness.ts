@@ -320,6 +320,7 @@ export async function startProviderTap(
   fetchImpl: typeof fetch = fetch,
 ): Promise<ProviderTap> {
   const pending: Promise<TappedProviderCall>[] = [];
+  const activeAborts = new Set<AbortController>();
   const empty = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   const relay = async (
     request: IncomingMessage,
@@ -342,6 +343,7 @@ export async function startProviderTap(
       headers.set('x-opencode-session', `tap-${routed.origin}`);
     }
     const abort = new AbortController();
+    activeAborts.add(abort);
     response.on('close', () => {
       if (!response.writableFinished) abort.abort();
     });
@@ -356,6 +358,7 @@ export async function startProviderTap(
         signal: abort.signal,
       });
     } catch {
+      activeAborts.delete(abort);
       if (!response.headersSent) response.writeHead(502);
       response.end();
       return { ...call, status: null, ...empty };
@@ -376,6 +379,8 @@ export async function startProviderTap(
       text += decoder.decode();
     } catch {
       // A relay cut short still reports what it saw.
+    } finally {
+      activeAborts.delete(abort);
     }
     response.end();
     const usage = usageOf(text);
@@ -417,6 +422,7 @@ export async function startProviderTap(
     calls: () => Promise.all(pending),
     close: () => {
       closed ??= new Promise<void>((done) => {
+        for (const abort of [...activeAborts]) abort.abort();
         server.closeAllConnections();
         server.close(() => done());
       });

@@ -138,13 +138,14 @@ pub fn host_file_path(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("Failed to resolve app_data_dir: {e}"))
 }
 
-/// A file that does not parse reads as no saved hosts; an active host or a change to a host that is no longer saved
-/// reads as this computer and no change.
+/// A file that does not parse reads as no saved hosts; saved addresses read as their origins, one host per origin; an
+/// active host or a change to a host that is no longer saved reads as this computer and no change.
 pub fn load(path: &Path) -> HostFile {
     let mut file = fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<HostFile>(&bytes).ok())
         .unwrap_or_default();
+    file.hosts.sanitize();
     if !file.knows(&file.hosts.active_id) {
         file.hosts.active_id = LOCAL_ID.to_string();
     }

@@ -272,15 +272,6 @@ describe('s96: one access level for every signed-in member and paired device of 
       );
       expect(probe.status, `${label} probe-models`).not.toBe(403);
 
-      const subCreate = await call(
-        s,
-        'POST',
-        `/api/teams/${s.team.id}/claude-subscriptions`,
-        headers,
-        {},
-      );
-      expect(subCreate.status, `${label} claude-subscriptions`).not.toBe(403);
-
       const runtimeCheck = await call(
         s,
         'POST',

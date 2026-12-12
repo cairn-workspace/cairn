@@ -226,28 +226,6 @@ export class MachineWakeHub {
     } catch {}
   }
 
-  pushAntigravityUsageProbe(machineId: string, requestId: string): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    if (!entry) return false;
-    try {
-      entry.send({ type: 'antigravity.usage', requestId });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  pushAntigravityVerify(machineId: string, checkId: string): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    if (!entry) return false;
-    try {
-      entry.send({ type: 'antigravity.verify', checkId });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   pushAccountLoginStart(
     machineId: string,
     params: { loginId: string; vendor: AccountVendor; label?: string; accountId?: string },

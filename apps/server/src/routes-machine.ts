@@ -4,9 +4,6 @@ import {
   gitReceiptOfEpoch,
   isServerVersionNewer,
   machineAccountLoginEventBodySchema,
-  machineAntigravityUsageProbeClaimBodySchema,
-  machineAntigravityUsageProbeResultBodySchema,
-  machineAntigravityVerifyBodySchema,
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
@@ -14,7 +11,6 @@ import {
   machineEnrollConfirmBodySchema,
   machineEnrollPollBodySchema,
   machineEnrollStartBodySchema,
-  machineModelTurnBodySchema,
   machineOfflineBodySchema,
   machinePresenceBodySchema,
   machineToolResultBodySchema,
@@ -49,15 +45,9 @@ import {
   oarWorkerDispatchOf,
   registerMachineOarStreamRoutes,
 } from './routes-oar-streams.js';
-import {
-  claimAntigravityUsageProbe,
-  finishAntigravityUsageProbe,
-} from './services/antigravity-usage-probes.js';
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
-import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
 import { receiveMachineAccountLoginEvent } from './services/machine-account-login.js';
-import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
 import {
   findMachineByBearer,
   isDevicePublicKey,
@@ -91,9 +81,9 @@ import {
   resendUnconfirmedOarWorkerInputsForMachine,
   resumeParkedOarWorkersForMachine,
 } from './services/oar-worker-dispatch.js';
+import { openProviderKey } from './services/providers.js';
 import { readRunnerPackages } from './services/runner-packages.js';
 import { readServerVersionInfo } from './services/server-version.js';
-import { modelTurnQueue } from './services/subscription-model-turn.js';
 import { localeOfTeam } from './services/user-locale.js';
 import {
   acceptWorkspaceFile,
@@ -393,9 +383,32 @@ export function createMachineRoutes(ctx: AppContext) {
               'failed to drain queued OAR follow-ups on presence',
             );
           }
+          let openDevin: ReturnType<typeof openProviderKey> = null;
+          try {
+            openDevin = openProviderKey({ db: ctx.db, box: ctx.secretBox }, row.teamId, 'devin');
+          } catch {
+            openDevin = null;
+          }
+          const effectiveCaps =
+            (body.capabilities !== undefined
+              ? parseReportedCapabilities(body.capabilities)
+              : undefined) ?? parseStoredCapabilities(row.capabilities);
+          const devinSignedIn =
+            effectiveCaps?.accounts?.devin?.accounts.some(
+              (entry) =>
+                !entry.paused && (entry.state === 'signed-in' || entry.state === 'limited'),
+            ) === true;
+          const devinStaticToken =
+            openDevin?.apiKey && !devinSignedIn
+              ? {
+                  token: openDevin.apiKey,
+                  ...(openDevin.row.label.trim() !== '' ? { label: openDevin.row.label } : {}),
+                }
+              : undefined;
           return c.json({
             ok: true as const,
-            ...(hasActiveDevinSubscription(deps, row.teamId) ? { installDevin: true } : {}),
+            ...(openDevin?.apiKey ? { installDevin: true } : {}),
+            ...(devinStaticToken !== undefined ? { devinStaticToken } : {}),
             ...(githubRepos.length > 0 ? { githubRepos } : {}),
             ...(update !== undefined ? { update } : {}),
             ...(reconcile.actions.length > 0 ? { actions: reconcile.actions } : {}),
@@ -484,71 +497,6 @@ export function createMachineRoutes(ctx: AppContext) {
       });
     })
 
-    .post('/api/machine/provider/model-test/:requestId', (c) =>
-      executeMachineCommand(
-        c,
-        () => jsonBody(c),
-        (row, decoded) => {
-          const body = parseWith(machineModelTurnBodySchema, decoded, 'body');
-          const id = c.req.param('requestId');
-          const hub = ctx.machineHub;
-          if (body.phase === 'claim') {
-            const claim = modelTurnQueue.claim(hub, id, row.id, body.connectionId);
-            if (!claim) throw new HttpError(404, 'Model test not found');
-            return c.json(claim, 200, { 'Cache-Control': 'no-store' });
-          }
-          const accepted = modelTurnQueue.finish(hub, id, row.id, body.connectionId, body.result);
-          if (accepted === 'missing') throw new HttpError(404, 'Model test not found');
-          if (accepted === 'revoked') throw new HttpError(409, 'Model test authorization changed');
-          return c.json({ ok: true as const });
-        },
-      ),
-    )
-
-    .post('/api/machine/antigravity/usage/:requestId/claim', async (c) => {
-      const requestId = c.req.param('requestId');
-      return executeMachineCommand(
-        c,
-        () => jsonBody(c),
-        (row, decoded) => {
-          const body = parseWith(machineAntigravityUsageProbeClaimBodySchema, decoded, 'body');
-          const claim = claimAntigravityUsageProbe(
-            ctx.machineHub,
-            requestId,
-            row.id,
-            body.connectionId,
-          );
-          if (claim === undefined) throw new HttpError(404, 'Usage probe not found');
-          return c.json(claim, 200, { 'Cache-Control': 'no-store' });
-        },
-      );
-    })
-
-    .post('/api/machine/antigravity/usage/:requestId/result', async (c) => {
-      const requestId = c.req.param('requestId');
-      return executeMachineCommand(
-        c,
-        () => jsonBody(c),
-        (row, decoded) => {
-          const body = parseWith(machineAntigravityUsageProbeResultBodySchema, decoded, 'body');
-          const accepted = finishAntigravityUsageProbe(
-            ctx.machineHub,
-            requestId,
-            row.id,
-            body.connectionId,
-            body.result,
-          );
-          if (accepted === 'not-found') throw new HttpError(404, 'Usage probe not found');
-          if (accepted === 'revoked') {
-            throw new HttpError(409, 'Usage probe authorization changed after claim', undefined, {
-              code: 'probe-authorization-changed',
-            });
-          }
-          return c.json({ ok: true as const });
-        },
-      );
-    })
-
     .post('/api/machine/workspace-file/:requestId', async (c) => {
       const requestId = c.req.param('requestId');
       return executeMachineCommand(
@@ -626,18 +574,6 @@ export function createMachineRoutes(ctx: AppContext) {
           if (!acceptMachineToolResult(ctx.machineHub, row.id, requestId, body)) {
             throw new HttpError(404, 'Machine tool request not found');
           }
-          return c.json({ ok: true as const });
-        },
-      );
-    })
-
-    .post('/api/machine/antigravity/verify', async (c) => {
-      return executeMachineCommand(
-        c,
-        () => jsonBody(c),
-        async (row, decoded) => {
-          const body = parseWith(machineAntigravityVerifyBodySchema, decoded ?? {}, 'body');
-          receiveAntigravityVerify(deps, row.id, body);
           return c.json({ ok: true as const });
         },
       );

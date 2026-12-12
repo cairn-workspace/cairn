@@ -132,7 +132,10 @@ export async function listRemoteHeadRefs(cwd: string): Promise<Map<string, strin
   return map;
 }
 
-async function isWorktreeClean(dir: string): Promise<boolean> {
+export const LOCAL_OWNER_DIRTY_SHIP_REFUSAL =
+  '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。';
+
+export async function isWorktreeClean(dir: string): Promise<boolean> {
   const res = await runGit(['status', '--porcelain', '--untracked-files=all'], {
     cwd: dir,
     env: { GIT_OPTIONAL_LOCKS: '0' },
@@ -251,7 +254,7 @@ async function buildWorkspaceGitReceipt(input: {
         state: 'failed',
         target: input.ship.spec.targetBranch,
         ...(headSha !== null ? { headSha } : {}),
-        reason: '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。',
+        reason: LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
         at: Date.now(),
       },
     });
@@ -328,7 +331,7 @@ async function buildWorkspaceGitReceipt(input: {
             state: 'failed',
             target: targetBranch,
             headSha,
-            reason: '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。',
+            reason: LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
             at,
           },
         });
@@ -420,7 +423,7 @@ async function buildWorkspaceGitReceipt(input: {
               headSha,
               reason:
                 landed === 'dirty'
-                  ? '本地仓库工作区存在未提交改动，已拒绝合并以保护当前工作区。'
+                  ? LOCAL_OWNER_DIRTY_SHIP_REFUSAL
                   : '目标分支在合并时发生变化，请重试。',
               at,
             },

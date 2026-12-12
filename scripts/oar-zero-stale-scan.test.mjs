@@ -61,7 +61,7 @@ describe('oar zero-stale scan', () => {
       'apps/server/test/machine.test.ts': [
         "const claim = '/api/machine/tasks/claim';",
         "const done = '/api/machine/done/' + id;",
-        "const tool = '/api/machine/tool/read';",
+        "const upload = '/api/machine/upload-urls';",
       ].join('\n'),
       'apps/server/src/services/legacy.ts': [
         "import { build, step, stepQuota } from '../db/schema.js';",
@@ -383,8 +383,8 @@ describe('oar zero-stale scan', () => {
 
   test('--json file lists are sorted and stable across runs', () => {
     const root = fixture({
-      'apps/server/test/b.test.ts': "fetch('/api/machine/tool/x');\n",
-      'apps/server/test/a.test.ts': "fetch('/api/machine/tool/y');\n",
+      'apps/server/test/b.test.ts': "fetch('/api/machine/done/x');\n",
+      'apps/server/test/a.test.ts': "fetch('/api/machine/done/y');\n",
     });
 
     const first = json(root).body;

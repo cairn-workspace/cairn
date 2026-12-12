@@ -36,7 +36,7 @@ function world() {
     name: 'devin-runner',
     capabilities: { mcpServers: [], skills: [], devin: { installed: true, version: '0.1.0' } },
   });
-  return { s, providerKey: `provider:${providerId}`, devinKey: `subscription:${devinId}` };
+  return { s, providerKey: `provider:${providerId}`, devinKey: `provider:${devinId}` };
 }
 
 const runtimes = async (s: TestServer) => {

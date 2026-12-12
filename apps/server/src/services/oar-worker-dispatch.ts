@@ -51,11 +51,12 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
-import type { OarStreamStore } from './oar-stream-store.js';
+import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import { StreamSequenceConflictError, StreamSequenceGapError } from './oar-stream-store.js';
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
 import { sessionRouteModel, workPolicyFor } from './routing-rules.js';
 import { grantedSecretNames, openEnvSecretValues } from './secrets.js';
+import { activeServerPiProviders } from './server-host-accounts.js';
 
 type SessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
 type TeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
@@ -177,6 +178,9 @@ export function coordinatorPiProviderIds(
   routedProvider?: string,
 ): Set<string> {
   const allowed = allowedPiProviderIds(db, teamId, routedProvider);
+  for (const srv of activeServerPiProviders(db)) {
+    allowed.add(srv.providerId);
+  }
   if (routedProvider !== undefined) return allowed;
   const routed = db
     .select({ provider: routingRule.provider })
@@ -1059,6 +1063,7 @@ export function buildOarWorkerEvent(
             row.teamId,
             providerIdOfModel(resolved.model),
           ),
+          includeServerAccounts: false,
         })
       : undefined;
   const env =
@@ -1434,14 +1439,16 @@ export function redispatchMeteredWorker(
   const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
   const runEpoch = row.runEpoch + 1;
   const priorMetadata = deps.store.readSessionMetadata(row.id);
+  const shipRestart = shipEpochRestartFor(deps, row.id, row.runEpoch);
   const event = buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: plan.runtime,
-    prompt: plan.prompt,
+    prompt: shipRestart?.prompt ?? plan.prompt,
     runEpoch,
-    clientMessageId: `oar-metered-${row.id}-${runEpoch}`,
+    clientMessageId: shipRestart?.clientMessageId ?? `oar-metered-${row.id}-${runEpoch}`,
     projectId: plan.projectId ?? null,
     model: plan.runtime === 'pi' ? `${plan.provider}/${plan.modelId}` : plan.modelId,
+    ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
   });
   if (!deps.machineHub.sendToMachine(runner.id, event)) {
     // buildOarWorkerEvent already rewrote the sidecar to the metered model; a send that
@@ -1449,19 +1456,25 @@ export function redispatchMeteredWorker(
     if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
     throw new HttpError(409, 'Runner is offline.');
   }
-  deps.db
-    .update(session)
-    .set({
-      runtime: plan.runtime,
-      status: 'opening',
-      runEpoch,
-      machineId: runner.id,
-      runtimeSessionId: null,
-      closedAt: null,
-      updatedAt: nowMs(),
-    })
-    .where(eq(session.id, row.id))
-    .run();
+  deps.db.transaction(
+    () => {
+      deps.db
+        .update(session)
+        .set({
+          runtime: plan.runtime,
+          status: 'opening',
+          runEpoch,
+          machineId: runner.id,
+          runtimeSessionId: null,
+          closedAt: null,
+          updatedAt: nowMs(),
+        })
+        .where(eq(session.id, row.id))
+        .run();
+      if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
+    },
+    { behavior: 'immediate' },
+  );
   return { runEpoch };
 }
 
@@ -1670,9 +1683,8 @@ export function reconcileOarWorkerPresence(
       const meta = deps.store.readSessionMetadata(row.id);
       const resuming = pendingFollowups.find((f) => f.state === 'resuming');
       const promptText =
-        typeof meta?.prompt === 'string' && meta.prompt.trim() !== ''
-          ? meta.prompt
-          : resuming?.text;
+        resuming?.text ??
+        (typeof meta?.prompt === 'string' && meta.prompt.trim() !== '' ? meta.prompt : undefined);
       if (!promptText) {
         deps.db
           .update(session)
@@ -1685,13 +1697,9 @@ export function reconcileOarWorkerPresence(
         continue;
       }
       const pendingShip =
-        meta?.pendingShip != null
-          ? {
-              shipId: meta.pendingShip.shipId,
-              targetBranch: meta.pendingShip.targetBranch,
-              customInstruction: meta.pendingShip.customInstruction,
-            }
-          : undefined;
+        resuming === undefined
+          ? undefined
+          : shipSpecForClientMessage(meta, resuming.clientMessageId);
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
@@ -1752,18 +1760,45 @@ export function reconcileOarWorkerPresence(
         .where(and(eq(session.id, row.id), eq(session.runEpoch, row.runEpoch)))
         .run();
       if (claimed.changes !== 1) continue;
+      const pendingShip = meta.pendingShip ?? null;
+      const shipFollowup =
+        pendingShip === null
+          ? undefined
+          : followupByClientMessage(deps.db, row.id, `ship-${pendingShip.shipId}`);
+      const shipOwnsLostEpoch =
+        shipFollowup !== undefined &&
+        shipFollowup.targetEpoch === row.runEpoch &&
+        (shipFollowup.state === 'resuming' || shipFollowup.state === 'delivered')
+          ? shipFollowup
+          : undefined;
+      const restartFollowup = unexecutedResuming[0] ?? shipOwnsLostEpoch;
       for (const f of unexecutedResuming) {
         updateFollowup(deps.db, f.id, { state: 'resuming', targetEpoch: nextEpoch });
       }
+      if (
+        shipOwnsLostEpoch !== undefined &&
+        !unexecutedResuming.some((f) => f.id === shipOwnsLostEpoch.id)
+      ) {
+        updateFollowup(deps.db, shipOwnsLostEpoch.id, {
+          state: 'resuming',
+          targetEpoch: nextEpoch,
+        });
+      }
+      const restartClientMessageId =
+        restartFollowup?.clientMessageId ??
+        row.dispatchClientMessageId ??
+        `${row.id}:redispatch:${nextEpoch}`;
+      const pendingShipSpec = shipSpecForClientMessage(meta, restartClientMessageId);
       const event = buildOarWorkerEvent(deps, {
         sessionId: row.id,
         runtime: row.runtime,
         runEpoch: nextEpoch,
-        clientMessageId: row.dispatchClientMessageId ?? `${row.id}:redispatch:${nextEpoch}`,
-        prompt: meta.prompt,
+        clientMessageId: restartClientMessageId,
+        prompt: restartFollowup?.text ?? meta.prompt,
         projectId: meta.projectId ?? null,
         ...(meta.model !== undefined ? { model: meta.model } : {}),
         ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+        ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
       });
       if (deps.machineHub.isConnected(machineId)) deps.machineHub.sendToMachine(machineId, event);
     }
@@ -1803,30 +1838,38 @@ export function redispatchQuotaParkedWorker(
     .where(eq(todo.latestBuildId, row.id))
     .get();
   const projectId = priorMetadata?.projectId ?? linkedTodo?.projectId ?? null;
+  const shipRestart = shipEpochRestartFor(deps, row.id, row.runEpoch);
   const event = buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: row.runtime,
-    prompt: input.prompt,
+    prompt: shipRestart?.prompt ?? input.prompt,
     runEpoch,
-    clientMessageId: input.clientMessageId,
+    clientMessageId: shipRestart?.clientMessageId ?? input.clientMessageId,
     projectId,
     ...(typeof priorMetadata?.model === 'string' ? { model: priorMetadata.model } : {}),
     ...(typeof priorMetadata?.accountId === 'string' ? { accountId: priorMetadata.accountId } : {}),
+    ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
   });
   if (!deps.machineHub.sendToMachine(row.machineId, event)) {
     if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
     return null;
   }
-  deps.db
-    .update(session)
-    .set({
-      status: 'opening',
-      runEpoch,
-      closedAt: null,
-      updatedAt: nowMs(),
-    })
-    .where(eq(session.id, row.id))
-    .run();
+  deps.db.transaction(
+    () => {
+      deps.db
+        .update(session)
+        .set({
+          status: 'opening',
+          runEpoch,
+          closedAt: null,
+          updatedAt: nowMs(),
+        })
+        .where(eq(session.id, row.id))
+        .run();
+      if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
+    },
+    { behavior: 'immediate' },
+  );
   return { runEpoch };
 }
 
@@ -2126,6 +2169,115 @@ function isStoppingOarStatus(status: string): boolean {
   return status === 'stopping';
 }
 
+function pendingShipForFollowup(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  sessionId: string,
+  clientMessageId: string,
+): { shipId: string } | null {
+  const pendingShip = deps.store.readSessionMetadata(sessionId)?.pendingShip;
+  return pendingShip != null && clientMessageId === `ship-${pendingShip.shipId}`
+    ? pendingShip
+    : null;
+}
+
+function shipSpecForClientMessage(
+  meta: OarSessionStreamMetadata | null | undefined,
+  clientMessageId: string,
+): OarWorkerShipSpec | undefined {
+  const pendingShip = meta?.pendingShip;
+  if (pendingShip == null || clientMessageId !== `ship-${pendingShip.shipId}`) return undefined;
+  return {
+    shipId: pendingShip.shipId,
+    targetBranch: pendingShip.targetBranch,
+    customInstruction: pendingShip.customInstruction,
+  };
+}
+
+export type OarShipEpochRestart = {
+  followupId: string;
+  clientMessageId: string;
+  prompt: string;
+  ship: OarWorkerShipSpec;
+};
+
+/**
+ * Resolve the logical ship input that owns an epoch which infrastructure is about
+ * to restart. Account switches, quota release, handoff and metered fallback all
+ * create `epoch+1`; the ship must remain the same durable follow-up instead of
+ * becoming an anonymous continuation.
+ */
+export function shipEpochRestartFor(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  sessionId: string,
+  runEpoch: number,
+): OarShipEpochRestart | undefined {
+  const meta = deps.store.readSessionMetadata(sessionId);
+  const pendingShip = meta?.pendingShip;
+  if (pendingShip == null) return undefined;
+  const clientMessageId = `ship-${pendingShip.shipId}`;
+  const followup = followupByClientMessage(deps.db, sessionId, clientMessageId);
+  if (
+    followup === undefined ||
+    followup.targetEpoch !== runEpoch ||
+    (followup.state !== 'resuming' && followup.state !== 'delivered')
+  ) {
+    return undefined;
+  }
+  const ship = shipSpecForClientMessage(meta, clientMessageId);
+  if (ship === undefined) return undefined;
+  return {
+    followupId: followup.id,
+    clientMessageId,
+    prompt: followup.text,
+    ship,
+  };
+}
+
+/** Move the durable ship input onto the replacement epoch after that epoch was dispatched. */
+export function markShipEpochRestarted(
+  db: Db,
+  restart: OarShipEpochRestart,
+  nextEpoch: number,
+): void {
+  updateFollowup(db, restart.followupId, {
+    state: 'resuming',
+    targetEpoch: nextEpoch,
+    userRecordEmitted: 1,
+  });
+}
+
+function followupByClientMessage(
+  db: Db,
+  sessionId: string,
+  clientMessageId: string,
+): FollowupRow | undefined {
+  return db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        eq(oarSessionFollowup.clientMessageId, clientMessageId),
+      ),
+    )
+    .get() as FollowupRow | undefined;
+}
+
+function disposeWarmIdleForShip(
+  deps: Pick<OarWorkerDispatchDeps, 'machineHub'>,
+  row: { id: string; machineId: string | null; runEpoch: number },
+): void {
+  if (row.machineId === null) return;
+  deps.machineHub.sendToMachine(
+    row.machineId,
+    machineOarWorkerDisposeEventSchema.parse({
+      type: 'oar.worker.dispose',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+    }),
+  );
+}
+
 /**
  * `OarStreamStore` numbers `oarSeq` per `(sessionId, runEpoch)` and requires a gapless run.
  * Server-authored records therefore continue the settled epoch's own sequence; the next
@@ -2404,15 +2556,7 @@ function followupStartEvent(
     .from(todo)
     .where(eq(todo.latestBuildId, row.id))
     .get();
-  const pendingShip =
-    priorMetadata?.pendingShip != null &&
-    input.followup.clientMessageId === `ship-${priorMetadata.pendingShip.shipId}`
-      ? {
-          shipId: priorMetadata.pendingShip.shipId,
-          targetBranch: priorMetadata.pendingShip.targetBranch,
-          customInstruction: priorMetadata.pendingShip.customInstruction,
-        }
-      : undefined;
+  const pendingShip = shipSpecForClientMessage(priorMetadata, input.followup.clientMessageId);
   return buildOarWorkerEvent(deps, {
     sessionId: row.id,
     runtime: row.runtime,
@@ -2535,27 +2679,25 @@ async function relayFollowupToLiveSession(
   if (machineId === null || !deps.machineHub.isConnected(machineId)) {
     return queueFollowupOffline(deps, row, followup);
   }
+  const meta = deps.store.readSessionMetadata(row.id);
+  const isShipFollowup =
+    meta?.pendingShip != null && followup.clientMessageId === `ship-${meta.pendingShip.shipId}`;
+  if (isShipFollowup) {
+    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+    if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
+    return { ok: true, queued: true };
+  }
   updateFollowup(deps.db, followup.id, {
     state: 'relayed',
     targetEpoch: row.runEpoch,
     machineId,
   });
-  const meta = deps.store.readSessionMetadata(row.id);
-  const pendingShip =
-    meta?.pendingShip != null && followup.clientMessageId === `ship-${meta.pendingShip.shipId}`
-      ? {
-          shipId: meta.pendingShip.shipId,
-          targetBranch: meta.pendingShip.targetBranch,
-          customInstruction: meta.pendingShip.customInstruction,
-        }
-      : undefined;
   const event = machineOarWorkerInputEventSchema.parse({
     type: 'oar.worker.input',
     sessionId: row.id,
     runEpoch: row.runEpoch,
     text: followup.text,
     clientMessageId: followup.clientMessageId,
-    ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
   });
   if (!deps.machineHub.sendToMachine(machineId, event)) {
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
@@ -2598,6 +2740,18 @@ export async function drainOarSessionFollowups(
       return;
     }
     if (isLiveOarInputStatus(row.status)) {
+      const shipFollowup = pendingShipForFollowup(deps, sessionId, followup.clientMessageId);
+      if (
+        shipFollowup !== null &&
+        !(followup.state === 'resuming' && followup.targetEpoch === row.runEpoch)
+      ) {
+        updateFollowup(deps.db, followup.id, {
+          state: 'queued_offline',
+          targetEpoch: null,
+        });
+        if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
+        return;
+      }
       if (followup.state === 'resuming' && followup.targetEpoch === row.runEpoch) {
         if (
           options.resendInFlight === true &&
@@ -2829,7 +2983,7 @@ export async function relayOarWorkerInput(
   }
 
   if (isSettledOarFollowupStatus(row.status)) {
-    const followup = insertFollowup(deps.db, {
+    insertFollowup(deps.db, {
       sessionId,
       teamId: row.teamId,
       machineId: row.machineId,
@@ -2839,7 +2993,8 @@ export async function relayOarWorkerInput(
       targetEpoch: null,
       userRecordEmitted: false,
     });
-    return resumeSettledSessionWithFollowup(deps, row, followup);
+    await drainOarSessionFollowups(deps, sessionId);
+    return { ok: true };
   }
 
   if (!isLiveOarInputStatus(row.status)) {
@@ -2855,6 +3010,22 @@ export async function relayOarWorkerInput(
       userRecordEmitted: false,
     });
     return queueFollowupOffline(deps, row, followup);
+  }
+
+  const shipFollowup = pendingShipForFollowup(deps, sessionId, clientMessageId);
+  if (shipFollowup !== null) {
+    insertFollowup(deps.db, {
+      sessionId,
+      teamId: row.teamId,
+      machineId: row.machineId,
+      clientMessageId,
+      text: body.text,
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
+    return { ok: true, queued: true };
   }
 
   const followup = insertFollowup(deps.db, {

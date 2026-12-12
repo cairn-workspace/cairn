@@ -23,12 +23,9 @@ import {
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
-  antigravitySubscription,
   build,
   chiefThread,
   chiefTurnUsage,
-  claudeSubscription,
-  devinSubscription,
   machine,
   project,
   provider,
@@ -41,16 +38,11 @@ import {
 import { notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { safeParseJson } from '../lib/safe-json.js';
-import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import {
-  enabledClaudeSubscriptionModels,
-  hasActiveClaudeSubscription,
-} from './claude-subscriptions.js';
-import {
-  enabledDevinSubscriptionModels,
-  hasActiveDevinSubscription,
-} from './devin-subscriptions.js';
-import { stepRuntimeFor } from './dispatch-eligibility.js';
+  hasDevinStaticProvider,
+  runnerVendorSignedIn,
+  stepRuntimeFor,
+} from './dispatch-eligibility.js';
 import { getModelLiveness } from './model-liveness.js';
 import {
   builtinModelIds,
@@ -73,6 +65,7 @@ import {
   type ProviderDeps,
   toProviderRecord,
 } from './provider-store.js';
+import { activeServerPiProviders } from './server-host-accounts.js';
 
 export {
   createProvider,
@@ -115,7 +108,6 @@ export function getProvidersEnvelope(
 }
 
 export function listClaudeCodeSources(db: Db, teamId: string): ModelSourcesEnvelope['sources'] {
-  const picked = enabledClaudeSubscriptionModels({ db }, teamId);
   return db
     .select()
     .from(machine)
@@ -131,13 +123,10 @@ export function listClaudeCodeSources(db: Db, teamId: string): ModelSourcesEnvel
           installed: report.installed,
           hostname: report.hostname,
           machineId: row.id,
-          models: (picked === null
-            ? canonicalClaudeModels(report.models)
-            : picked.map((model) => ({ ...model, slot: 'builtin' }))
-          ).map((model) => {
+          models: canonicalClaudeModels(report.models).map((model) => {
             const updateRequired = claudeCodeUpdateRequired(model.id, report.bin?.version);
             const thinking = {
-              customBackend: picked === null && report.customBackend === true,
+              customBackend: report.customBackend === true,
             };
             return {
               ...model,
@@ -194,7 +183,13 @@ function withKnownThinkingLevels(
 }
 
 export function listDevinSources(db: Db, teamId: string): ModelSourcesEnvelope['sources'] {
-  const provisionable = hasActiveDevinSubscription({ db }, teamId);
+  const provisionable = hasDevinStaticProvider(db, teamId);
+  const migratedModels =
+    db
+      .select({ models: provider.models })
+      .from(provider)
+      .where(and(eq(provider.teamId, teamId), eq(provider.providerId, 'devin')))
+      .get()?.models ?? [];
   const machines = db
     .select()
     .from(machine)
@@ -206,11 +201,10 @@ export function listDevinSources(db: Db, teamId: string): ModelSourcesEnvelope['
       return devin?.installed === true || (provisionable && devin !== undefined);
     });
   const reported = machines.flatMap((row) => row.capabilities?.devin?.models ?? []);
-  const enabled = enabledDevinSubscriptionModels({ db }, teamId);
-  const merged = withKnownThinkingLevels(uniqueModels(enabled.length > 0 ? enabled : reported), [
-    ...reported,
-    ...DEFAULT_DEVIN_MODELS,
-  ]).map((model) => {
+  const merged = withKnownThinkingLevels(
+    uniqueModels(migratedModels.length > 0 ? migratedModels : reported),
+    [...reported, ...DEFAULT_DEVIN_MODELS],
+  ).map((model) => {
     if (model.thinkingLevels !== undefined) return model;
     const inferred = devinInferredThinking(model.id);
     return inferred.thinkingLevels === undefined ? model : { ...model, ...inferred };
@@ -232,27 +226,6 @@ export function listDevinSources(db: Db, teamId: string): ModelSourcesEnvelope['
 }
 
 export function listAntigravitySources(db: Db, teamId: string): ModelSourcesEnvelope['sources'] {
-  const source = activeAntigravitySource(db, teamId);
-  if (source.kind === 'host') {
-    if (source.login.status !== 'ok') return [];
-    return source.login.runners.map((runner) => {
-      const reported = runner.capabilities?.antigravity?.models ?? [];
-      const picked = source.models.filter((model) =>
-        reported.some((entry) => entry.id === model.id),
-      );
-      const models = withKnownThinkingLevels(
-        uniqueModels(source.models.length > 0 ? picked : reported),
-        [...reported, ...DEFAULT_ANTIGRAVITY_MODELS],
-      );
-      return {
-        runtime: 'antigravity' as const,
-        installed: true,
-        hostname: runner.name,
-        machineId: runner.id,
-        models: models.map((model) => ({ ...model, slot: 'builtin' })),
-      };
-    });
-  }
   return db
     .select()
     .from(machine)
@@ -261,11 +234,11 @@ export function listAntigravitySources(db: Db, teamId: string): ModelSourcesEnve
     .all()
     .flatMap((row) => {
       const report = row.capabilities?.antigravity;
-      if (report === undefined || (!report.installed && source.kind === 'none')) return [];
-      const models = withKnownThinkingLevels(
-        uniqueModels(source.kind === 'token' ? source.models : (report.models ?? [])),
-        [...(report.models ?? []), ...DEFAULT_ANTIGRAVITY_MODELS],
-      );
+      if (report === undefined || !report.installed) return [];
+      const models = withKnownThinkingLevels(uniqueModels(report.models ?? []), [
+        ...(report.models ?? []),
+        ...DEFAULT_ANTIGRAVITY_MODELS,
+      ]);
       return [
         {
           runtime: 'antigravity' as const,
@@ -295,81 +268,98 @@ export function writeProviderOrder(db: Db, teamId: string, order: string[]): str
   return order;
 }
 
-function subscriptionKeys(db: Db, teamId: string) {
-  const keysOf = (rows: { id: string }[]) => rows.map((row) => `subscription:${row.id}`);
-  return {
-    'claude-code': keysOf(
-      db
-        .select({ id: claudeSubscription.id })
-        .from(claudeSubscription)
-        .where(eq(claudeSubscription.teamId, teamId))
-        .all(),
-    ),
-    devin: keysOf(
-      db
-        .select({ id: devinSubscription.id })
-        .from(devinSubscription)
-        .where(eq(devinSubscription.teamId, teamId))
-        .all(),
-    ),
-    antigravity: keysOf(
-      db
-        .select({ id: antigravitySubscription.id })
-        .from(antigravitySubscription)
-        .where(eq(antigravitySubscription.teamId, teamId))
-        .all(),
-    ),
-  } satisfies Partial<Record<ModelSourcesEnvelope['sources'][number]['runtime'], string[]>>;
-}
-
 type ModelSource = ModelSourcesEnvelope['sources'][number];
 
 export function getModelSources(deps: CatalogDeps, teamId: string): ModelSourcesEnvelope {
-  const piSources = listProviders(deps, teamId).map((p): { key: string; source: ModelSource } => {
-    const stored = p.models.filter(
-      (m) => m.id !== '' && !isDeprecatedPresetModel(p.providerId, m.id),
-    );
-    const models =
-      stored.length > 0
-        ? stored.map((m) => ({ id: m.id, name: m.name !== '' ? m.name : m.id }))
-        : [...builtinModelIds(p.providerId)].map((id) => ({ id, name: id }));
-    return {
-      key: `provider:${p.id}`,
-      source: {
-        runtime: 'pi' as const,
-        provider: p.providerId,
-        providerLabel: p.label,
-        installed: true,
-        hostname: hostname(),
-        models: models.map((m) => ({
-          ...m,
-          liveness: getModelLiveness(teamId, p.providerId, m.id),
-          ...asTask(piThinking(p, m.id)),
-          ...asInServer(inServerThinking(p, m.id)),
-        })),
-      },
-    };
-  });
-  const subscriptions = subscriptionKeys(deps.db, teamId);
+  const allProviders = listProviders(deps, teamId);
+  const devinProviderKeys = allProviders
+    .filter((p) => p.providerId === 'devin')
+    .map((p) => `provider:${p.id}`);
+  const piProviders = allProviders.filter((p) => stepRuntimeFor(p.providerId) === 'pi');
+  const configuredPiProviderIds = new Set(piProviders.map((p) => p.providerId));
+  const piSources = [
+    ...piProviders.map((p): { key: string; source: ModelSource } => {
+      const stored = p.models.filter(
+        (m) => m.id !== '' && !isDeprecatedPresetModel(p.providerId, m.id),
+      );
+      const models =
+        stored.length > 0
+          ? stored.map((m) => ({ id: m.id, name: m.name !== '' ? m.name : m.id }))
+          : [...builtinModelIds(p.providerId)].map((id) => ({ id, name: id }));
+      return {
+        key: `provider:${p.id}`,
+        source: {
+          runtime: 'pi' as const,
+          provider: p.providerId,
+          providerLabel: p.label,
+          installed: true,
+          hostname: hostname(),
+          models: models.map((m) => ({
+            ...m,
+            liveness: getModelLiveness(teamId, p.providerId, m.id),
+            ...asTask(piThinking(p, m.id)),
+            ...asInServer(inServerThinking(p, m.id)),
+          })),
+        },
+      };
+    }),
+    ...activeServerPiProviders(deps.db)
+      .filter((srv) => !configuredPiProviderIds.has(srv.providerId))
+      .map((srv): { key: string; source: ModelSource } => {
+        const cfg = {
+          providerId: srv.providerId,
+          baseUrl: srv.baseUrl,
+          api: srv.api,
+        };
+        return {
+          key: `server-account:${srv.vendor}`,
+          source: {
+            runtime: 'pi' as const,
+            provider: srv.providerId,
+            providerLabel: srv.providerLabel,
+            installed: true,
+            hostname: hostname(),
+            models: srv.models.map((m) => ({
+              id: m.id,
+              name: m.name !== '' ? m.name : m.id,
+              liveness: getModelLiveness(teamId, srv.providerId, m.id),
+              ...asTask(piThinking(cfg, m.id)),
+              ...asInServer(inServerThinking(cfg, m.id)),
+            })),
+          },
+        };
+      }),
+  ];
+  const machinesById = new Map(
+    deps.db
+      .select()
+      .from(machine)
+      .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+      .all()
+      .map((row) => [row.id, row]),
+  );
+  const devinStaticKeyed = hasDevinStaticProvider(deps.db, teamId);
   const providerKeys = new Map(piSources.map(({ key, source }) => [source, key]));
   const keysOf = (source: ModelSource): readonly string[] => {
     const key = providerKeys.get(source);
     if (key !== undefined) return [key];
-    return source.runtime === 'claude-code' ||
-      source.runtime === 'devin' ||
-      source.runtime === 'antigravity'
-      ? subscriptions[source.runtime]
-      : [];
+    return source.runtime === 'devin' ? devinProviderKeys : [];
   };
-  const added = {
-    'claude-code': hasActiveClaudeSubscription(deps, teamId),
-    devin: hasActiveDevinSubscription(deps, teamId),
-    antigravity: activeAntigravitySource(deps.db, teamId).kind !== 'none',
+  const runnable = (source: ModelSource): boolean => {
+    if (source.runtime === 'pi') {
+      return source.provider === undefined || stepRuntimeFor(source.provider) === 'pi';
+    }
+    const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
+    if (row === undefined) return false;
+    if (source.runtime === 'devin') {
+      if (!source.installed && !devinStaticKeyed) return false;
+      return runnerVendorSignedIn(row, 'devin', { devinStaticKeyed });
+    }
+    if (!source.installed) return false;
+    if (source.runtime === 'claude-code') return runnerVendorSignedIn(row, 'claude');
+    if (source.runtime === 'antigravity') return runnerVendorSignedIn(row, 'antigravity');
+    return false;
   };
-  const runnable = (source: ModelSource): boolean =>
-    source.runtime === 'pi'
-      ? source.provider === undefined || stepRuntimeFor(source.provider) === 'pi'
-      : added[source.runtime];
   return {
     sources: orderByKeys(
       [
@@ -387,18 +377,18 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
 }
 
 export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {
-  const antigravity = activeAntigravitySource(deps.db, teamId);
-  const sources = getModelSources(deps, teamId).sources.filter((source) => source.runnable);
-  if (antigravity.kind === 'host' && antigravity.login.status !== 'ok') {
-    sources.push({
-      runtime: 'antigravity',
-      installed: false,
-      hostname: '',
-      models: antigravity.models,
-      runnable: true,
-    });
-  }
-  return sources;
+  const configuredPiProviders = new Set(
+    listProviders(deps, teamId)
+      .filter((p) => stepRuntimeFor(p.providerId) === 'pi')
+      .map((p) => p.providerId),
+  );
+  return getModelSources(deps, teamId).sources.filter(
+    (source) =>
+      source.runnable &&
+      (source.runtime !== 'pi' ||
+        source.provider === undefined ||
+        configuredPiProviders.has(source.provider)),
+  );
 }
 
 export function taskModelCandidates(deps: CatalogDeps, teamId: string) {

@@ -33,7 +33,11 @@ import {
 } from '../backend/managed-runtime.js';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
 import { ensurePrivateDir } from '../private-fs.js';
-import { toolInstallRoot } from '../runtime-homes.js';
+
+function toolInstallRoot(cairnHome: string, name: string): string {
+  return join(cairnHome, 'tools', name);
+}
+
 import { CuaDriverMcpClient } from './cua-driver-mcp.js';
 import {
   createLinuxDesktopController,

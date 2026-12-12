@@ -2,27 +2,15 @@ import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  antigravitySubscription,
-  apiKey,
-  build,
-  buildFeedback,
-  machine,
-  project,
-  session,
-  todo,
-} from '../src/db/schema.js';
+import { apiKey, build, buildFeedback, machine, project, session, todo } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { listAntigravitySubscriptionSteps } from '../src/services/antigravity-subscriptions.js';
 import { sweepStepSessions } from '../src/services/attachment-gc.js';
 import { assertDeliveredBuild } from '../src/services/build-delivery.js';
 import { recordBuildFeedback } from '../src/services/build-provenance.js';
 import { issueStepGitCredential, resolveGitAuth } from '../src/services/credentials.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { getSubscriptionQuota } from '../src/services/subscription-quota.js';
-import { subscriptionUsageStats } from '../src/services/subscription-usage.js';
-import { bootServer, insertAntigravitySubscription, req, type TestServer } from './helpers.js';
+import { bootServer, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -125,45 +113,6 @@ describe('OAR session safety guards', () => {
       .run();
     expect(resolveGitAuth(s.db, Buffer.from(hashCredential(issued.password)))).toBeNull();
     expect(s.db.select().from(apiKey).all()).toHaveLength(1);
-  });
-
-  test('runner-bound Antigravity usage, quota activity, and account steps come from OAR worker sessions', async () => {
-    const s = server();
-    s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
-    const accountId = insertAntigravitySubscription(s);
-    s.db
-      .update(antigravitySubscription)
-      .set({ runnerId: 'runner', enabledAt: 1 })
-      .where(eq(antigravitySubscription.id, accountId))
-      .run();
-    const { todoId } = insertTodo(s);
-    const sessionId = newRecordId();
-    insertWorkerSession(s, { id: sessionId, status: 'active', todoId, createdAt: Date.now() });
-
-    const stats = subscriptionUsageStats(s.db, undefined, [accountId], Date.now() - 24 * 3600_000);
-    expect(stats.get(accountId)?.stepsLast24h).toBe(1);
-    expect(stats.get(accountId)?.lastUsedAt).toBeGreaterThan(0);
-
-    const quota = await getSubscriptionQuota(
-      { db: s.db, box: s.secretBox, fetch: fetch },
-      s.team.id,
-      'antigravity',
-      accountId,
-      new AbortController().signal,
-      Date.now(),
-    );
-    expect(quota.activity.sevenDay.runs).toBe(1);
-
-    const page = listAntigravitySubscriptionSteps({ db: s.db }, s.team.id, accountId, 20);
-    expect(page.steps).toEqual([
-      expect.objectContaining({
-        stepId: sessionId,
-        kind: 'build',
-        todoId,
-        title: 'worker task',
-        outcome: 'running',
-      }),
-    ]);
   });
 
   test('delivery requires a completed OAR session plus an artifact, and feedback points at that session', () => {

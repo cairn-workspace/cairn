@@ -23,7 +23,6 @@ import {
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
-  antigravitySubscription,
   apiKey,
   chiefMessage,
   computer,
@@ -864,10 +863,6 @@ function reassignMachineReferencesInTx(
   db.update(computerCall)
     .set({ machineId: target.id })
     .where(eq(computerCall.machineId, dup.id))
-    .run();
-  db.update(antigravitySubscription)
-    .set({ runnerId: target.id })
-    .where(eq(antigravitySubscription.runnerId, dup.id))
     .run();
 }
 

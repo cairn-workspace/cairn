@@ -4,12 +4,16 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { bootServer, insertMachine, seedSessionRoute, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertClaudeSubscription,
+  insertMachine,
+  seedSessionRoute,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-credential-route';
-const CLAUDE_TOKEN = 'sk-ant-oat01-credential-route-secret-value-99999999999999999999999999999';
 const disposables: Array<() => void> = [];
 
 afterEach(() => {
@@ -36,7 +40,7 @@ function postCredential(s: TestServer, token: string, body: Record<string, unkno
 }
 
 describe('POST /api/machine/oar/credential', () => {
-  test('returns CLAUDE_CODE_OAUTH_TOKEN for the bound claude session without logging the token, and enforces machine/status/epoch checks', async () => {
+  test('returns empty env for a claude session (native runner login) and enforces machine/status/epoch checks', async () => {
     const logs: string[] = [];
     const s = bootServer({
       authToken: OWNER_TOKEN,
@@ -54,10 +58,7 @@ describe('POST /api/machine/oar/credential', () => {
     const detach2 = s.machineHub.subscribeMachine(s.team.id, otherMachineId, () => {});
     disposables.push(detach1, detach2);
 
-    createClaudeSubscription({ db: s.db, box: s.secretBox }, s.team.id, {
-      label: 'Claude Cred',
-      token: CLAUDE_TOKEN,
-    });
+    insertClaudeSubscription(s, { label: 'Claude Cred' });
     seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
     const claudeDispatch = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
@@ -73,9 +74,9 @@ describe('POST /api/machine/oar/credential', () => {
     });
     expect(okRes.status).toBe(200);
     expect(await okRes.json()).toEqual({
-      env: { CLAUDE_CODE_OAUTH_TOKEN: CLAUDE_TOKEN },
+      env: {},
     });
-    expect(logs.join('')).not.toContain(CLAUDE_TOKEN);
+    expect(logs.join('')).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
 
     const foreignRes = await postCredential(s, token2, {
       sessionId: claudeDispatch.workerSessionId,

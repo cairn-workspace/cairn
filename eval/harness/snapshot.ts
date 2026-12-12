@@ -127,6 +127,8 @@ function workspaceNodeModules(repoRoot: string): string[] {
   return candidates.filter((rel) => existsSync(join(repoRoot, rel)));
 }
 
+const CACHE_DIR_NAMES = new Set(['.vitest-cache', '.vite', '.vite-temp']);
+
 function mirrorNodeModulesDir(
   repoRoot: string,
   srcDir: string,
@@ -136,6 +138,7 @@ function mirrorNodeModulesDir(
 ): void {
   mkdirSync(dstDir, { recursive: true });
   for (const entry of readdirSync(srcDir)) {
+    if (depth === 0 && CACHE_DIR_NAMES.has(entry)) continue;
     const srcEntry = join(srcDir, entry);
     const dstEntry = join(dstDir, entry);
     let alreadyExists = false;
@@ -164,8 +167,6 @@ function mirrorNodeModulesDir(
     symlinkSync(srcEntry, dstEntry);
   }
 }
-
-const CACHE_DIR_NAMES = new Set(['.vitest-cache', '.vite', '.vite-temp']);
 
 function cloneOrCopyPath(src: string, dst: string): void {
   const args =
@@ -230,6 +231,73 @@ export function isolateDependencyDirs(repoRoot: string, destDir: string): void {
   }
 }
 
+function workspacePackageDirs(rootDir: string): string[] {
+  const dirs = ['.'];
+  for (const top of ['apps', 'packages']) {
+    const dir = join(rootDir, top);
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) dirs.push(join(top, entry.name));
+    }
+  }
+  for (const extra of ['integration', 'eval']) {
+    if (existsSync(join(rootDir, extra))) dirs.push(extra);
+  }
+  return dirs.filter((rel) => existsSync(join(rootDir, rel, 'package.json')));
+}
+
+function backfillDeclaredWorkspaceDeps(repoRoot: string, destDir: string): void {
+  const pnpmStoreDir = join(repoRoot, 'node_modules', '.pnpm');
+  if (!existsSync(pnpmStoreDir)) return;
+  const pnpmEntries = readdirSync(pnpmStoreDir);
+  const resolvedCache = new Map<string, string | null>();
+  const findInPnpmStore = (dep: string): string | null => {
+    if (resolvedCache.has(dep)) return resolvedCache.get(dep) ?? null;
+    const prefix = `${dep.replace('/', '+')}@`;
+    for (const entry of pnpmEntries) {
+      if (!entry.startsWith(prefix)) continue;
+      const candidate = join(pnpmStoreDir, entry, 'node_modules', ...dep.split('/'));
+      if (existsSync(candidate)) {
+        resolvedCache.set(dep, candidate);
+        return candidate;
+      }
+    }
+    resolvedCache.set(dep, null);
+    return null;
+  };
+
+  for (const rel of workspacePackageDirs(destDir)) {
+    const pkgPath = join(destDir, rel, 'package.json');
+    let pkg: {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+    try {
+      pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+    } catch {
+      continue;
+    }
+    const declared = new Set<string>([
+      ...Object.keys(pkg.dependencies ?? {}),
+      ...Object.keys(pkg.devDependencies ?? {}),
+      ...Object.keys(pkg.optionalDependencies ?? {}),
+    ]);
+    const pkgNodeModules = join(destDir, rel, 'node_modules');
+    for (const dep of declared) {
+      const targetPath = join(pkgNodeModules, ...dep.split('/'));
+      try {
+        lstatSync(targetPath);
+        continue;
+      } catch {}
+      const storeTarget = findInPnpmStore(dep);
+      if (!storeTarget) continue;
+      mkdirSync(dirname(targetPath), { recursive: true });
+      symlinkSync(storeTarget, targetPath);
+    }
+  }
+}
+
 export function linkDependencyDirs(repoRoot: string, destDir: string): void {
   const resolvedRoot = realpathSync(repoRoot);
   const resolvedDest = realpathSync(destDir);
@@ -241,6 +309,7 @@ export function linkDependencyDirs(repoRoot: string, destDir: string): void {
       resolvedDest,
     );
   }
+  backfillDeclaredWorkspaceDeps(resolvedRoot, resolvedDest);
 }
 
 function safeDeleteRelative(scorerReal: string, scorerDir: string, parts: string[]): void {

@@ -9,7 +9,6 @@ import type { OwnerChannel } from './lib/owner-channel.js';
 import type { KeySecretBox } from './lib/secret-box.js';
 
 import type { StreamTicketBook } from './services/browser-session.js';
-import type { CodexDeviceState } from './services/codex-device-login.js';
 import type { DnsLookupFn } from './services/connector-url-safety.js';
 import type { ConversationStreamHub, TeamStreamHub } from './services/events.js';
 import type { GithubConnectionDeviceAttempt } from './services/github-connection-device.js';
@@ -29,9 +28,9 @@ import type { ProviderCredentialStateMachine } from './services/provider-state-m
 import type { VapidKeys } from './services/push.js';
 import type { ReleaseWatcher } from './services/release-watcher.js';
 import type { RunnerBootstrap } from './services/runner-bootstrap.js';
+import type { ServerAccountsManager } from './services/server-host-accounts.js';
 import type { HostUpdateContext } from './services/server-version.js';
 import type { SkillImportFetch } from './services/skill-import.js';
-import type { XaiDeviceState } from './services/xai-device-login.js';
 
 export interface ClerkAuthContext {
   publishableKey: string;
@@ -86,6 +85,7 @@ export interface AppContext {
   dataDir: string;
   oarStreamStore?: OarStreamStore;
   oarCoordinatorSupervisor?: OarCoordinatorSupervisor;
+  serverAccounts?: ServerAccountsManager;
   providerCredentialStateMachine: ProviderCredentialStateMachine;
   /** Test/harness override for the handoff compaction summarizer; production resolves the Coordinator compaction model. */
   oarHandoffSummarize?: OarHandoffSummarize;
@@ -102,13 +102,10 @@ export interface AppContext {
   oauthStates: Map<string, OAuthStateEntry>;
   mcpOAuthRelayFlows?: Map<string, McpOAuthRelayFlow>;
   oauthRelayFetch?: typeof fetch;
-  xaiDeviceStates: Map<string, XaiDeviceState>;
-  codexDeviceStates: Map<string, CodexDeviceState>;
   githubConnectionDeviceStates: Map<string, GithubConnectionDeviceAttempt>;
   oauthFetch?: FetchLike;
   providerTestFetch?: typeof fetch;
   providerTestTimeoutMs?: number;
-  antigravityVerifyTimeoutMs?: number;
   oauthClient: OAuthClientConfig | null;
   authToken: string | null;
   ownerChannel?: OwnerChannel;

@@ -43,7 +43,6 @@ import {
 } from './services/automatic-account-switch.js';
 import { settleAutomationRun } from './services/automation-pipeline.js';
 import { readQuestion } from './services/chief-question-store.js';
-import { openClaudeSubscription } from './services/claude-subscriptions.js';
 import {
   connectorToolDescriptorsForTeam,
   executeConnectorToolCall,
@@ -924,7 +923,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const body = parseWith(machineOarWorkerCredentialRequestSchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
     const metadata = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
-    const accountId = metadata?.accountId;
     ctx.logger?.info(
       {
         component: 'oar-credential',
@@ -935,36 +933,6 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       'OAR worker credential requested',
     );
     const stdioMcpServers = stdioMcpServerSpecs({ db: ctx.db, box: ctx.secretBox }, runner.teamId);
-    if (bound.runtime === 'claude') {
-      if (accountId === undefined) {
-        return c.json(
-          machineOarWorkerCredentialResponseSchema.parse({
-            env: {},
-            ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
-          }),
-        );
-      }
-      let token: string | undefined;
-      try {
-        token = openClaudeSubscription(
-          { db: ctx.db, box: ctx.secretBox },
-          runner.teamId,
-          'claude-code',
-          accountId,
-        );
-      } catch {
-        token = undefined;
-      }
-      if (token === undefined) {
-        throw new HttpError(409, 'Claude subscription is unavailable.');
-      }
-      return c.json(
-        machineOarWorkerCredentialResponseSchema.parse({
-          env: { CLAUDE_CODE_OAUTH_TOKEN: token },
-          ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
-        }),
-      );
-    }
     if (bound.runtime === 'pi') {
       const linkedTodo =
         metadata?.projectId !== undefined && metadata?.model !== undefined

@@ -26,7 +26,9 @@ import { coordinatorThreadRow, ensureChief } from './chief-store.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEvent,
+  markShipEpochRestarted,
   type OarWorkerDispatchDeps,
+  shipEpochRestartFor,
   workerDispatchEnv,
 } from './oar-worker-dispatch.js';
 import { quotaResetsAtOf } from './quota-classifier.js';
@@ -807,6 +809,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     const projectId = sessionProjectId(ctx, targetRow, priorMeta);
     const continuationPrompt = buildAccountSwitchContinuationPrompt(priorRecords, priorMeta);
     const nextEpoch = settledEpoch + 1;
+    const shipRestart = shipEpochRestartFor(input.dispatchDeps, targetRow.id, settledEpoch);
 
     await appendAccountSwitchStreamRecord(input.store, targetRow.id, settledEpoch, {
       event: ACCOUNT_SWITCH_EVENT,
@@ -821,11 +824,13 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       sessionId: targetRow.id,
       runtime: targetRow.runtime,
       runEpoch: nextEpoch,
-      clientMessageId: `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
-      prompt: continuationPrompt,
+      clientMessageId:
+        shipRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
+      prompt: shipRestart?.prompt ?? continuationPrompt,
       projectId,
       ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),
       accountId: nextAccount.id,
+      ...(shipRestart !== undefined ? { ship: shipRestart.ship } : {}),
     });
 
     // Preserve the original task goal prompt in session metadata while updating accountId.
@@ -844,16 +849,24 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     }
 
     const updatedAt = nowMs();
-    ctx.db
-      .update(session)
-      .set({
-        status: 'opening',
-        runEpoch: nextEpoch,
-        closedAt: null,
-        updatedAt,
-      })
-      .where(eq(session.id, targetRow.id))
-      .run();
+    ctx.db.transaction(
+      () => {
+        ctx.db
+          .update(session)
+          .set({
+            status: 'opening',
+            runEpoch: nextEpoch,
+            closedAt: null,
+            updatedAt,
+          })
+          .where(eq(session.id, targetRow.id))
+          .run();
+        if (shipRestart !== undefined) {
+          markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
+        }
+      },
+      { behavior: 'immediate' },
+    );
     return (
       ctx.db.select().from(session).where(eq(session.id, targetRow.id)).get() ?? {
         ...targetRow,

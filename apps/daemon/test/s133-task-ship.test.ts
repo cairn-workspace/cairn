@@ -684,6 +684,94 @@ describe('s133: runner task ship landing (github mirror, conflict rebase, push r
     expect(fs.existsSync(join(dirtyOwnerDir, 'should-not-land.txt'))).toBe(false);
   });
 
+  test('local custom shipInstruction is refused before the agent turn when the owner checkout is dirty', async () => {
+    const { tmpRoot, home, workspacesRoot } = makeDirs();
+    const ownerDir = join(tmpRoot, 'owner-custom-dirty');
+    fs.mkdirSync(ownerDir, { recursive: true });
+    await runGitOk(['init', '-b', 'main'], { cwd: ownerDir });
+    fs.writeFileSync(join(ownerDir, 'README.md'), '# local custom dirty\n');
+    await runGitOk(['add', '-A'], { cwd: ownerDir });
+    await runGitOk(['commit', '-m', 'init'], { cwd: ownerDir, env: commitEnv(IDENTITY) });
+
+    const sid = 'sess_loc_custom_dirty01';
+    const workspace = {
+      repoKind: 'local',
+      projectId: 'proj-loc-custom-dirty',
+      localPath: ownerDir,
+      baseBranch: 'main',
+    };
+
+    await runFrames(
+      home,
+      workspacesRoot,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Add gated local feature',
+          workspace,
+          runEpoch: 1,
+          clientMessageId: 'cm-lcd1',
+          commitIdentity: IDENTITY,
+        },
+      ],
+      async (event) => {
+        fs.writeFileSync(join(event.cwd!, 'gate-candidate.txt'), 'must not land while dirty\n');
+      },
+    );
+
+    fs.appendFileSync(join(ownerDir, 'README.md'), 'owner uncommitted line\n');
+    fs.writeFileSync(join(ownerDir, 'untracked-owner-wip.txt'), 'wip\n');
+    const beforeHead = await runGitOk(['rev-parse', 'HEAD'], { cwd: ownerDir });
+    const beforeStatus = await runGitOk(['status', '--porcelain=v1', '-uall'], {
+      cwd: ownerDir,
+    });
+    const beforeTree = treeSnapshot(ownerDir);
+
+    let customTurnRan = false;
+    const { appendBodies } = await runFrames(
+      home,
+      workspacesRoot,
+      [
+        {
+          type: 'oar.worker',
+          sessionId: sid,
+          runtime: 'antigravity',
+          prompt: 'Run the project gate and merge through integrate-slice.',
+          workspace,
+          runEpoch: 2,
+          clientMessageId: 'ship-lcd1',
+          commitIdentity: IDENTITY,
+          ship: { shipId: 'ship_loc_custom_dirty', targetBranch: 'main', customInstruction: true },
+        },
+      ],
+      async () => {
+        customTurnRan = true;
+      },
+    );
+
+    expect(customTurnRan).toBe(false);
+    const errorPayloads = appendBodies.flatMap((body) =>
+      body.records.flatMap((record) =>
+        record.kind === 'error' && typeof record.payload === 'object' && record.payload !== null
+          ? [record.payload as { reason?: unknown; message?: unknown }]
+          : [],
+      ),
+    );
+    expect(
+      errorPayloads.some((payload) =>
+        String(payload.reason ?? payload.message ?? '').includes('未提交改动'),
+      ),
+    ).toBe(true);
+    expect(await runGitOk(['rev-parse', 'HEAD'], { cwd: ownerDir })).toBe(beforeHead);
+    expect(await runGitOk(['status', '--porcelain=v1', '-uall'], { cwd: ownerDir })).toBe(
+      beforeStatus,
+    );
+    expect(treeSnapshot(ownerDir)).toBe(beforeTree);
+    expect(fs.existsSync(join(ownerDir, 'gate-candidate.txt'))).toBe(false);
+  });
+
   test('custom shipInstruction pushing to shipped/<id> is detected and recorded as shipped', async () => {
     const { tmpRoot, home, workspacesRoot } = makeDirs();
     const { mirrorDir } = await seedBareMirror(tmpRoot);

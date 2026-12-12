@@ -92,6 +92,10 @@ import { seedDefaultRouting } from './services/routing-migration.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './services/runner-bootstrap.js';
 import { createScheduler } from './services/scheduler.js';
 import { syncRegisteredTeamSecrets } from './services/secrets.js';
+import {
+  registerServerAccountsForDb,
+  ServerAccountsManager,
+} from './services/server-host-accounts.js';
 import { maybeRetriggerIdleHostUpdate } from './services/server-version.js';
 import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/shutdown-sequence.js';
 import {
@@ -306,7 +310,16 @@ const releaseWatcher = createReleaseWatcher({
 
 const mcpOAuthState = newMcpOAuthState();
 const providerCredentialStateMachine = new ProviderCredentialStateMachine(db);
+const serverAccounts = new ServerAccountsManager({
+  dataDir: config.dataDir,
+  hub,
+  onAccountsChanged: () => {
+    void ctx.oarCoordinatorSupervisor?.disposeAll();
+  },
+});
+registerServerAccountsForDb(db, serverAccounts);
 const ctx: AppContext = {
+  serverAccounts,
   remote: {
     environmentId,
     listenHost: config.host,
@@ -339,8 +352,6 @@ const ctx: AppContext = {
   enrollments: new Map(),
   oauthStates: new Map(),
   mcpOAuthRelayFlows: new Map(),
-  xaiDeviceStates: new Map(),
-  codexDeviceStates: new Map(),
   githubConnectionDeviceStates: new Map(),
   mcpOAuthState,
   oauthClient: config.githubOauth,

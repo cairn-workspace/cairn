@@ -74,32 +74,8 @@ async function waitFor(fn, timeoutMs, label) {
 
 const DB_PATH = join(stack.homeDir ?? join(RUN_DIR, 'home'), 'server', 'server.db');
 
-function seedEnabledClaudeSubscription(teamId) {
-  const requireServer = createRequire(join(REPO, 'apps', 'server', 'package.json'));
-  const Database = requireServer('better-sqlite3');
-  const db = new Database(DB_PATH);
-  const existing = db
-    .prepare('SELECT id FROM claude_subscription WHERE teamId = ? AND enabledAt IS NOT NULL')
-    .get(teamId);
-  if (existing === undefined) {
-    const now = Date.now();
-    db.prepare(
-      'INSERT INTO claude_subscription (id, teamId, label, accountName, tokenCipher, expiresAt, enabledAt, quotaWindows, models, lastCheck, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(
-      'verifyclaudefake',
-      teamId,
-      'Verify Claude',
-      'verify',
-      'not-a-real-cipher',
-      null,
-      now,
-      null,
-      JSON.stringify([{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }]),
-      null,
-      now,
-    );
-  }
-  db.close();
+function seedEnabledClaudeSubscription(_teamId) {
+  // Server-side claude_subscription table retired in s126; runner presence reports accounts.claude.
 }
 
 async function openSse(url) {

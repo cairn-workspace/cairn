@@ -35,6 +35,8 @@ import type { MachineToolService } from './machine-tools/service.js';
 import {
   type ActiveWorkspaceShipContext,
   appendAtNextOarSeq,
+  isWorktreeClean,
+  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
   listRemoteHeadRefs,
   repoMissingGitReceipt,
   workspaceGitReceipt,
@@ -46,7 +48,7 @@ import {
   withOarPresenceProbeGrace,
 } from './runtime/oar/presence-capabilities.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
-import { createAgySessionlessOperations } from './runtime/oar/sessionless.js';
+import type { createAgySessionlessOperations } from './runtime/oar/sessionless.js';
 import {
   type OarWorkerAdapterOptions,
   type OarWorkerRunInput,
@@ -465,6 +467,7 @@ export async function connectOarMachineRunner(
     options.accounts ??
     new RunnerAccountsManager({
       home: options.paths.home,
+      disableHostProbes: true,
       onChange: () => {
         if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
       },
@@ -500,7 +503,11 @@ export async function connectOarMachineRunner(
       };
       const probeAccounts = async (): Promise<MachineCapabilities['accounts']> => {
         try {
-          return await accounts.snapshot();
+          const probe = accounts.snapshot().catch((error: unknown) => {
+            options.logger.machine(`account probe failed: ${messageOf(error)}`);
+            return undefined;
+          });
+          return await withOarPresenceProbeGrace(probe);
         } catch (error) {
           options.logger.machine(`account probe failed: ${messageOf(error)}`);
           return undefined;
@@ -537,6 +544,15 @@ export async function connectOarMachineRunner(
       const updater = options.selfUpdate?.updater;
       updater?.markBooted();
       updater?.recordPresenceResult(true);
+      if (presence.devinStaticToken !== undefined) {
+        const seeded = accounts.seedDevinStaticToken(
+          presence.devinStaticToken.token,
+          presence.devinStaticToken.label,
+        );
+        if (seeded && activeConnectionId === connectionId) {
+          presenceQueuedConnectionId = connectionId;
+        }
+      }
       if (presence.update?.targetVersion !== undefined && updater !== undefined) {
         void updater
           .notifyUpdateAvailable(presence.update.targetVersion)
@@ -577,7 +593,6 @@ export async function connectOarMachineRunner(
   };
 
   let runnerDisposeStarted = false;
-  const liveCwdBySession = new Map<string, string>();
   const activeShipsBySession = new Map<string, Promise<ActiveWorkspaceShipContext>>();
   const registerActiveShip = (sessionId: string, cwd: string, spec: OarWorkerShipSpec): void => {
     activeShipsBySession.set(
@@ -714,7 +729,16 @@ export async function connectOarMachineRunner(
             prompt: event.prompt,
             commitIdentity: event.commitIdentity,
           };
-          liveCwdBySession.set(event.sessionId, prepared.cwd);
+          if (
+            isLocal &&
+            event.ship?.customInstruction === true &&
+            !(await isWorktreeClean(workspace.localPath))
+          ) {
+            options.logger.machine(
+              `refusing OAR worker ${event.sessionId} custom ship: ${LOCAL_OWNER_DIRTY_SHIP_REFUSAL}`,
+            );
+            return reportWorkerRefusal(event, ctx, LOCAL_OWNER_DIRTY_SHIP_REFUSAL);
+          }
           if (event.ship !== undefined) {
             registerActiveShip(event.sessionId, prepared.cwd, event.ship);
           }
@@ -784,7 +808,6 @@ export async function connectOarMachineRunner(
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
       activeSessionIds.delete(event.sessionId);
-      liveCwdBySession.delete(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
       keepAwake.sync();
       await reclaimFinishedWorkspaces();
@@ -799,7 +822,6 @@ export async function connectOarMachineRunner(
     keyPath: join(options.paths.home, 'workspace-file.key'),
     log: (line) => options.logger.machine(line),
   });
-  const agyOps = options.agyOps ?? createAgySessionlessOperations();
   const provisionAbort = new AbortController();
   const provisionSignal = AbortSignal.any([options.signal, provisionAbort.signal]);
   options.machineTools.setOwnerControlProbe(() => activeControlRelays > 0);
@@ -827,13 +849,6 @@ export async function connectOarMachineRunner(
     },
     onDisconnected: () => {
       stopPresenceTimer();
-    },
-    onWorkerInput: (inputEvent) => {
-      if (inputEvent.ship === undefined) return;
-      const cwd = liveCwdBySession.get(inputEvent.sessionId);
-      if (cwd !== undefined) {
-        registerActiveShip(inputEvent.sessionId, cwd, inputEvent.ship);
-      }
     },
     onComputerScreen: async (channel) => {
       activeScreenRelays += 1;
@@ -995,66 +1010,6 @@ export async function connectOarMachineRunner(
         throw error;
       }
     },
-    onAntigravityUsage: async (event) => {
-      const connectionId = activeConnectionId;
-      if (connectionId === undefined) return;
-      await authenticated.client.claimAntigravityUsageProbe(
-        event.requestId,
-        { connectionId },
-        options.signal,
-      );
-      const usage = await agyOps.accountUsage();
-      if (usage.kind === 'ok' && usage.value.kind === 'available') {
-        const observedAt = Date.now();
-        await authenticated.client.reportAntigravityUsageProbe(
-          event.requestId,
-          {
-            connectionId,
-            result: {
-              status: 'ok',
-              windows: usage.value.windows.map((w) => ({
-                name: w.label,
-                utilization: Math.max(0, Math.min(1, w.usedRatio)),
-                resetsAt: w.resetsAt !== undefined ? Date.parse(w.resetsAt) || null : null,
-                observedAt,
-              })),
-            },
-          },
-          options.signal,
-        );
-        return;
-      }
-      await authenticated.client.reportAntigravityUsageProbe(
-        event.requestId,
-        {
-          connectionId,
-          result: {
-            status: 'failed',
-            failure:
-              usage.kind === 'ok' && usage.value.kind === 'reauth_required' ? 'auth' : 'upstream',
-          },
-        },
-        options.signal,
-      );
-    },
-    onAntigravityVerify: async (event) => {
-      const started = Date.now();
-      const [install, auth] = await Promise.all([agyOps.installation(), agyOps.authStatus()]);
-      const installed = install.kind === 'ok' && install.value.kind === 'available';
-      const authenticatedOk = auth.kind === 'ok' && auth.value.kind === 'logged_in';
-      await authenticated.client.reportAntigravityVerify(
-        {
-          checkId: event.checkId,
-          installed,
-          authenticated: authenticatedOk,
-          ...(install.kind === 'ok' && install.value.version !== undefined
-            ? { version: install.value.version }
-            : {}),
-          durationMs: Math.max(0, Date.now() - started),
-        },
-        options.signal,
-      );
-    },
     onAccountLoginStart: async (event) => {
       if (!isRunnerAccountVendor(event.vendor)) {
         await authenticated.client.reportAccountLoginEvent(
@@ -1086,27 +1041,6 @@ export async function connectOarMachineRunner(
     },
     onAccountLoginCancel: async (event) => {
       accounts.cancelLogin(event.loginId);
-    },
-    onProviderModelTest: async (event) => {
-      const connectionId = activeConnectionId;
-      if (connectionId === undefined) return;
-      await authenticated.client.postModelTest(
-        event.requestId,
-        { phase: 'claim', connectionId },
-        options.signal,
-      );
-      await authenticated.client.postModelTest(
-        event.requestId,
-        {
-          phase: 'result',
-          connectionId,
-          result: {
-            status: 'failed',
-            failure: 'upstream',
-          },
-        },
-        options.signal,
-      );
     },
     onRuntimeUpdate: async () => {
       options.machineTools.retryProvisioning?.();

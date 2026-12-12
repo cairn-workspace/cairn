@@ -5,7 +5,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { BRAND } from '@cairn/shared';
-import { toolInstallRoot } from '../runtime-homes.js';
 import {
   createManagedRuntime,
   DOWNLOAD_TIMEOUT_MS,
@@ -90,7 +89,7 @@ export function agentBrowserSupported(platform: string, arch: string): boolean {
 }
 
 export function agentBrowserInstallRoot(cairnHome: string, name: string): string {
-  return toolInstallRoot(cairnHome, name);
+  return join(cairnHome, 'tools', name);
 }
 
 export interface AgentBrowserManagedOptions extends Omit<ManagedRuntimeOptions, 'root'> {
