@@ -46,11 +46,20 @@ function budgetOf(c: Context): number {
   }
 }
 
-export const limitApiRequestBody: MiddlewareHandler = (c, next) =>
-  bodyLimit({
+export const limitApiRequestBody: MiddlewareHandler = (c, next) => {
+  // Raw workspace file streams pass through up to WORKSPACE_FILE_RAW_LIMIT (200 MiB)
+  // without buffering the body ahead of the route handler; size is enforced inline.
+  if (
+    routePath(c, -1) === '/api/machine/workspace-file-raw/:requestId' &&
+    !(c.req.header('content-type') ?? '').includes('application/json')
+  ) {
+    return next();
+  }
+  return bodyLimit({
     maxSize: budgetOf(c),
     onError: (c) =>
       routePath(c, -1) === '/api/uploads/upload'
         ? c.json({ error: `invalid size: must be 0..${ATTACHMENT_MAX_BYTES}` }, 400)
         : c.json({ error: 'request body too large' }, 413),
   })(c, next);
+};

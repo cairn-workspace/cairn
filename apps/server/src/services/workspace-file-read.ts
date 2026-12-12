@@ -239,6 +239,9 @@ export function acceptWorkspaceFileRawStream(
   const onClientAbort = () => cancelReader();
   pending.signal.addEventListener('abort', onClientAbort, { once: true });
 
+  const expectedLength = meta.end >= meta.start ? meta.end - meta.start + 1 : 0;
+  let forwarded = 0;
+
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (cancelled || reader === null) {
@@ -261,6 +264,13 @@ export function acceptWorkspaceFileRawStream(
           return;
         }
         if (value && value.byteLength > 0) {
+          forwarded += value.byteLength;
+          if (forwarded > expectedLength) {
+            cancelReader();
+            pending.signal.removeEventListener('abort', onClientAbort);
+            controller.error(new Error('workspace file raw stream exceeded declared length'));
+            return;
+          }
           controller.enqueue(value);
         }
       } catch (err) {

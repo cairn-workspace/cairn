@@ -147,7 +147,7 @@ async function setupWithConnectedRunner() {
 describe('s120: GET /api/conversations/:id/messages/:messageId/file/raw', () => {
   test('streams PNG bytes across multiple chunks with Content-Type, Content-Length, Accept-Ranges, and matching sha256', async () => {
     const { s, enrolled, connectionId, setHandler } = await setupWithConnectedRunner();
-    const payload = Buffer.alloc(600 * 1024);
+    const payload = Buffer.alloc(3 * 1024 * 1024);
     for (let i = 0; i < payload.length; i++) payload[i] = (i * 31 + 7) & 0xff;
     const expectedSha = createHash('sha256').update(payload).digest('hex');
     let chunksSent = 0;

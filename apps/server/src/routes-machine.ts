@@ -25,6 +25,7 @@ import {
   parseStoredCapabilities,
   runnerNeedsUpdate,
   runnerNeedsVersionUpdate,
+  WORKSPACE_FILE_RAW_LIMIT,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
@@ -596,6 +597,9 @@ export function createMachineRoutes(ctx: AppContext) {
         end < -1
       ) {
         throw new HttpError(400, 'Invalid workspace file raw stream headers');
+      }
+      if (totalSize > WORKSPACE_FILE_RAW_LIMIT) {
+        throw new HttpError(413, 'Workspace file exceeds raw limit');
       }
       if (!machineStillAuthorized(ctx, token, row.id)) throw unauthorized();
       const accepted = acceptWorkspaceFileRawStream(
