@@ -12,7 +12,7 @@ import { useI18n } from '../i18n/provider.js';
 import {
   ApproveByCode,
   CopyCommand,
-  INSTALL_COMMAND,
+  installCommand,
   resolveRunnerServerUrl,
   startCommand,
   useRunnerServerAccess,
@@ -115,7 +115,7 @@ export function MachineAuthorizePage() {
                     '在要接入的电脑上依次运行这两条命令。终端会给出授权链接，打开它就能确认，或直接把终端显示的批准码填在下方。',
                   )}
                 </p>
-                <CopyCommand command={INSTALL_COMMAND} />
+                <CopyCommand command={installCommand(serverUrl)} />
                 <CopyCommand command={startCommand(serverUrl)} />
                 <ApproveByCode teamId={teamId} />
                 {usingFallbackOrigin && serverUrl === window.location.origin && (

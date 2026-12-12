@@ -31,8 +31,9 @@ const CMD_FIELD_CLS =
 
 const CMD_CODE_CLS = 'font-mono text-ui whitespace-nowrap text-foreground';
 
-export const INSTALL_COMMAND =
-  'curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh | sh';
+export function installCommand(serverOrigin: string): string {
+  return `curl -fsSL ${serverOrigin}/install-runner.sh | sh`;
+}
 
 const OPERATOR_COMMAND = 'sudo tailscale set --operator=$USER';
 
@@ -487,7 +488,7 @@ export function CreateMachineDialog({ open, onClose, teamId }: CreateMachineDial
                       <span className={STEP_NUM_CLS}>{usingFallbackOrigin ? 1 : 2}</span>
                       <div className={STEP_BODY_CLS}>
                         <span className={STEP_TITLE_CLS}>{t('在另一台电脑上安装 CLI')}</span>
-                        <CopyCommand command={INSTALL_COMMAND} />
+                        <CopyCommand command={installCommand(serverUrl)} />
                       </div>
                     </li>
                     <li className={STEP_CLS}>
