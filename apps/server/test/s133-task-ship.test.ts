@@ -1021,6 +1021,63 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
     }
   });
 
+  it('manual account movement restores metadata and the ledger when the replacement epoch cannot be sent', async () => {
+    const srv = bootServer();
+    const seeded = seedMachine(srv, 'mach_ship_manual_fail');
+    const { machineId } = seeded;
+    let unsubscribe = seeded.unsubscribe;
+    const sessionId = 'sess_ship_manual_fail01';
+    try {
+      srv.db
+        .update(machine)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+            accounts: {
+              opencode: {
+                activeAccountId: 'acct-2',
+                accounts: [
+                  { id: 'acct-1', label: 'OpenCode 1', state: 'signed-in', paused: false },
+                  { id: 'acct-2', label: 'OpenCode 2', state: 'signed-in', paused: false },
+                ],
+              },
+            },
+          },
+        })
+        .where(eq(machine.id, machineId))
+        .run();
+      const shipId = await seedShipInEpoch2(srv, {
+        machineId,
+        sessionId,
+        projectId: 'proj_ship_manual_fail',
+        todoId: 'todo_ship_manual_fail',
+      });
+      srv.db.update(session).set({ runtime: 'opencode' }).where(eq(session.id, sessionId)).run();
+      const store = oarStreamStoreOf(srv.ctx);
+      const beforeMeta = store.readSessionMetadata(sessionId);
+
+      unsubscribe();
+      unsubscribe = srv.ctx.machineHub.subscribeMachine(srv.team.id, machineId, (payload) => {
+        const event = payload as { type?: string; runEpoch?: number };
+        if (event.type === 'oar.worker' && event.runEpoch === 3) throw new Error('dropped send');
+      });
+
+      const moved = moveMachineVendorSessions(srv.ctx, {
+        teamId: srv.team.id,
+        machineId,
+        vendor: 'opencode',
+        sessionIds: [sessionId],
+      });
+      expect(moved).toEqual({ ok: true, moved: [], skipped: [sessionId] });
+      expect(store.readSessionMetadata(sessionId)).toEqual(beforeMeta);
+      expectShipLedgerAtEpoch(srv, shipId, 2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('redispatching an ordinary opening follow-up does not tag it with the queued ship metadata', async () => {
     const srv = bootServer();
     const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_opening_mix');

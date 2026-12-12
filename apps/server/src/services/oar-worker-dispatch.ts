@@ -1451,20 +1451,25 @@ export function redispatchMeteredWorker(
     if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
     throw new HttpError(409, 'Runner is offline.');
   }
-  deps.db
-    .update(session)
-    .set({
-      runtime: plan.runtime,
-      status: 'opening',
-      runEpoch,
-      machineId: runner.id,
-      runtimeSessionId: null,
-      closedAt: null,
-      updatedAt: nowMs(),
-    })
-    .where(eq(session.id, row.id))
-    .run();
-  if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
+  deps.db.transaction(
+    () => {
+      deps.db
+        .update(session)
+        .set({
+          runtime: plan.runtime,
+          status: 'opening',
+          runEpoch,
+          machineId: runner.id,
+          runtimeSessionId: null,
+          closedAt: null,
+          updatedAt: nowMs(),
+        })
+        .where(eq(session.id, row.id))
+        .run();
+      if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
+    },
+    { behavior: 'immediate' },
+  );
   return { runEpoch };
 }
 
@@ -1844,17 +1849,22 @@ export function redispatchQuotaParkedWorker(
     if (priorMetadata !== null) deps.store.writeSessionMetadata(row.id, priorMetadata);
     return null;
   }
-  deps.db
-    .update(session)
-    .set({
-      status: 'opening',
-      runEpoch,
-      closedAt: null,
-      updatedAt: nowMs(),
-    })
-    .where(eq(session.id, row.id))
-    .run();
-  if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
+  deps.db.transaction(
+    () => {
+      deps.db
+        .update(session)
+        .set({
+          status: 'opening',
+          runEpoch,
+          closedAt: null,
+          updatedAt: nowMs(),
+        })
+        .where(eq(session.id, row.id))
+        .run();
+      if (shipRestart !== undefined) markShipEpochRestarted(deps.db, shipRestart, runEpoch);
+    },
+    { behavior: 'immediate' },
+  );
   return { runEpoch };
 }
 

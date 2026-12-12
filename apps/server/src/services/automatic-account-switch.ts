@@ -849,19 +849,24 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     }
 
     const updatedAt = nowMs();
-    ctx.db
-      .update(session)
-      .set({
-        status: 'opening',
-        runEpoch: nextEpoch,
-        closedAt: null,
-        updatedAt,
-      })
-      .where(eq(session.id, targetRow.id))
-      .run();
-    if (shipRestart !== undefined) {
-      markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
-    }
+    ctx.db.transaction(
+      () => {
+        ctx.db
+          .update(session)
+          .set({
+            status: 'opening',
+            runEpoch: nextEpoch,
+            closedAt: null,
+            updatedAt,
+          })
+          .where(eq(session.id, targetRow.id))
+          .run();
+        if (shipRestart !== undefined) {
+          markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
+        }
+      },
+      { behavior: 'immediate' },
+    );
     return (
       ctx.db.select().from(session).where(eq(session.id, targetRow.id)).get() ?? {
         ...targetRow,

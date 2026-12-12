@@ -239,20 +239,26 @@ export function moveMachineVendorSessions(
       });
     }
     if (!ctx.machineHub.sendToMachine(row.id, event)) {
+      if (priorMeta !== null) dispatchDeps.store.writeSessionMetadata(s.id, priorMeta);
       skipped.push(sessionId);
       continue;
     }
-    ctx.db
-      .update(session)
-      .set({
-        status: 'opening',
-        runEpoch: nextEpoch,
-        closedAt: null,
-        updatedAt: nowMs(),
-      })
-      .where(eq(session.id, s.id))
-      .run();
-    if (shipRestart !== undefined) markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
+    ctx.db.transaction(
+      () => {
+        ctx.db
+          .update(session)
+          .set({
+            status: 'opening',
+            runEpoch: nextEpoch,
+            closedAt: null,
+            updatedAt: nowMs(),
+          })
+          .where(eq(session.id, s.id))
+          .run();
+        if (shipRestart !== undefined) markShipEpochRestarted(ctx.db, shipRestart, nextEpoch);
+      },
+      { behavior: 'immediate' },
+    );
     moved.push(sessionId);
   }
 
