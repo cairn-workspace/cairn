@@ -109,7 +109,84 @@ const WINDOW_LABELS: Record<string, string> = {
   '3p-weekly': 'Claude / GPT · 每周',
 };
 
-export function windowLabel(name: string, t: TFunc): string {
-  const known = WINDOW_LABELS[name];
-  return known === undefined ? name : t(known);
+export type AccountWindowLike =
+  | string
+  | Pick<MachineAccountUsageWindow, 'name' | 'id' | 'durationMs' | 'scope'>;
+
+const FIVE_HOUR_MS = 18_000_000;
+const ONE_DAY_MS = 86_400_000;
+const SEVEN_DAY_MS = 604_800_000;
+const ONE_HOUR_MS = 3_600_000;
+const ONE_MINUTE_MS = 60_000;
+
+function resolveWindowPeriod(
+  rawKey: string,
+  durationMs: number | undefined,
+  t: TFunc,
+): string | null {
+  if (
+    rawKey === 'five_hour' ||
+    rawKey === '5h' ||
+    rawKey.endsWith('_5h') ||
+    rawKey.endsWith('-5h') ||
+    durationMs === FIVE_HOUR_MS
+  ) {
+    return t('5 小时');
+  }
+  if (
+    rawKey === 'seven_day' ||
+    rawKey === '7d' ||
+    rawKey.startsWith('seven_day_') ||
+    rawKey.endsWith('_weekly') ||
+    rawKey.endsWith('-weekly') ||
+    durationMs === SEVEN_DAY_MS
+  ) {
+    return t('每周');
+  }
+  if (rawKey === 'monthly' || rawKey === 'billing_period') {
+    const known = WINDOW_LABELS[rawKey];
+    return known === undefined ? null : t(known);
+  }
+  if (typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0) {
+    if (durationMs >= 28 * ONE_DAY_MS && durationMs <= 31 * ONE_DAY_MS) {
+      return t('每月');
+    }
+    if (durationMs === ONE_DAY_MS) {
+      return t('每天');
+    }
+    if (durationMs % ONE_DAY_MS === 0) {
+      return t('{n} 天', { n: durationMs / ONE_DAY_MS });
+    }
+    if (durationMs % ONE_HOUR_MS === 0) {
+      return t('{n} 小时', { n: durationMs / ONE_HOUR_MS });
+    }
+    if (durationMs % ONE_MINUTE_MS === 0) {
+      return t('{n} 分钟', { n: durationMs / ONE_MINUTE_MS });
+    }
+  }
+  const fallback = WINDOW_LABELS[rawKey];
+  return fallback === undefined ? null : t(fallback);
+}
+
+export function windowLabel(input: AccountWindowLike, t: TFunc): string {
+  const win = typeof input === 'string' ? { name: input } : input;
+  const rawKey = (win.id ?? win.name).trim();
+  const scope = win.scope;
+  const modelScopeName =
+    (scope?.kind === 'model' || scope?.kind === 'models') && scope.name.trim() !== ''
+      ? scope.name.trim()
+      : null;
+
+  if (modelScopeName === null) {
+    const directByKey = WINDOW_LABELS[rawKey];
+    if (directByKey !== undefined) return t(directByKey);
+    const directByName = WINDOW_LABELS[win.name];
+    if (directByName !== undefined) return t(directByName);
+  }
+
+  const period = resolveWindowPeriod(rawKey, win.durationMs, t);
+  if (modelScopeName !== null) {
+    return period !== null ? `${modelScopeName} · ${period}` : modelScopeName;
+  }
+  return period ?? win.name;
 }

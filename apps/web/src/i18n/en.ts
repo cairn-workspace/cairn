@@ -3154,4 +3154,6 @@ export const EN: Record<string, string> = {
   额度恢复后继续: 'continues when quota returns',
   '额度用完 · {time}': 'Out of quota · {time}',
   额度用完时自动切换账号: 'Switch accounts automatically when quota runs out',
+  '{count} 台执行机': '{count#1 Runner|# Runners}',
+  '尚未接入执行机，请先添加一台执行机。': 'No Runners connected yet. Add a Runner first.',
 };

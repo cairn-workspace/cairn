@@ -27,6 +27,7 @@ import { ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
 import { useMediaQuery } from '../board/use-narrow.js';
 import { MemoryPanel } from '../chief/memory-panel.js';
 import { EmptyState } from '../components/empty-state.js';
+import { FilterPicker, type PickOption } from '../components/filter-picker.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { ICON_BTN } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
@@ -77,29 +78,62 @@ const NARROW_ROWS_CLS =
 
 const EMPTY_ROUTING: TeamRoutingSettings = { rules: [], policies: [] };
 
-// The runner a local project's folder is on (s121), under the folder's path. A project that records no runner shows
-// no row; one whose runner was removed says so.
+// The runner a local project's folder is on (s121, s160 #3), under the folder's path. Projects with no runner set yet
+// or whose runner changed can pick one here.
 function LocalProjectMachineRow({
   machineId,
   teamId,
+  disabled = false,
+  onPick,
 }: {
-  machineId: string;
+  machineId: string | null;
   teamId: string | undefined;
+  disabled?: boolean;
+  onPick: (nextId: string) => void;
 }) {
   const { t } = useI18n();
   const machinesQ = useMachines(teamId, true);
   if (machinesQ.data === undefined) return null;
-  const machine = machinesQ.data.find((row) => row.id === machineId);
+  const hasCurrent = machineId !== null && machinesQ.data.some((row) => row.id === machineId);
+  const options: PickOption[] = [
+    ...(machineId !== null && !hasCurrent
+      ? [
+          {
+            value: machineId,
+            label: t('已不存在'),
+            uncounted: true,
+            disabled: true,
+          },
+        ]
+      : []),
+    ...machinesQ.data.map((row) => ({
+      value: row.id,
+      label: machineDisplayName(row),
+      icon: <MachineIcon machine={row} className="size-4 flex-none" />,
+    })),
+  ];
   return (
-    <SettingsRow label={t('所在执行机')} testId="project-local-machine">
-      {machine === undefined ? (
-        <span className="text-content-secondary">{t('已不存在')}</span>
-      ) : (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <MachineIcon machine={machine} className="size-4 flex-none" />
-          <span className="truncate">{machineDisplayName(machine)}</span>
-        </span>
-      )}
+    <SettingsRow
+      label={t('所在执行机')}
+      testId="project-local-machine"
+      className={SETTINGS_FIELD_ROW_CLS}
+    >
+      <SettingsFieldSlot>
+        <FilterPicker
+          options={options}
+          value={machineId}
+          disabled={disabled || machinesQ.data.length === 0}
+          onPick={(nextId) => {
+            if (nextId !== '' && nextId !== machineId) onPick(nextId);
+          }}
+          label={t('所在执行机')}
+          placeholder={t('选择执行机')}
+          noun={t('执行机')}
+          countLabel={(count) => t('{count} 台执行机', { count })}
+          triggerTestId="project-local-machine-select"
+          triggerClassName={SETTINGS_SELECT_TRIGGER_CLS}
+        />
+      </SettingsFieldSlot>
     </SettingsRow>
   );
 }
@@ -434,10 +468,12 @@ export function ProjectSettingsPage() {
                 {project?.repoName ?? ''}
               </SettingsRow>
             )}
-            {live && localProjectMachineId(wireProject) !== null && (
+            {live && wireProject?.repoKind === 'local' && (
               <LocalProjectMachineRow
-                machineId={localProjectMachineId(wireProject) ?? ''}
+                machineId={localProjectMachineId(wireProject)}
                 teamId={teamId}
+                disabled={mutations.patchProject.isPending || archived}
+                onPick={(nextId) => patch({ localMachineId: nextId })}
               />
             )}
             <SettingsRow

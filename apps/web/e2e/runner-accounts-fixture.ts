@@ -18,7 +18,17 @@ export interface Account {
   identity?: string;
   state: 'signed-in' | 'signed-out' | 'expired' | 'limited' | 'unknown';
   plan?: string;
-  usage?: { windows: { name: string; usedPercent: number; resetsAt?: string }[]; updatedAt: number };
+  usage?: {
+    windows: {
+      name: string;
+      id?: string;
+      durationMs?: number;
+      scope?: { kind: 'account' } | { kind: 'model' | 'models'; name: string };
+      usedPercent: number;
+      resetsAt?: string;
+    }[];
+    updatedAt: number;
+  };
   paused: boolean;
   limitedUntil?: number;
 }

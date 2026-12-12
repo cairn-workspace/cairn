@@ -43,11 +43,17 @@ async function stubWorld(page: Page, initial: WireProject[]): Promise<Stub> {
   await page.route('**/api/projects?*', (route) => route.fulfill({ json: projects }));
   await page.route('**/api/projects/*', (route, request) => {
     if (request.method() !== 'PATCH') return route.fallback();
+    const url = new URL(request.url());
+    const targetId = url.pathname.split('/').at(-1) ?? PROJECT_ID;
     const raw = request.postData() ?? '{}';
     const body = JSON.parse(raw) as Record<string, unknown>;
     stub.patches.push({ raw, body });
-    const next = githubProject(typeof body.githubRepo === 'string' ? body.githubRepo : null);
-    projects = projects.map((p) => (p.id === PROJECT_ID ? next : p));
+    const existing = projects.find((p) => p.id === targetId);
+    const next =
+      existing?.repoKind === 'local'
+        ? { ...existing, ...body }
+        : githubProject(typeof body.githubRepo === 'string' ? body.githubRepo : null);
+    projects = projects.map((p) => (p.id === targetId ? next : p));
     return route.fulfill({ json: next });
   });
   return stub;
@@ -138,8 +144,10 @@ function localProject(id: string, localMachineId?: string): WireProject & { loca
   };
 }
 
-test('settings: a local project names the runner its folder is on under the path (s121)', async ({ page }) => {
-  await stubWorld(page, [
+test('settings: a local project names the runner its folder is on under the path and can bind or retarget it (s121, s160)', async ({
+  page,
+}) => {
+  const stub = await stubWorld(page, [
     localProject('proj-local-host', 'm-host'),
     localProject('proj-local-gone', 'm-retired'),
     localProject('proj-local-none'),
@@ -157,5 +165,10 @@ test('settings: a local project names the runner its folder is on under the path
 
   await page.goto('/app/project/proj-local-none/settings');
   await expect(page.getByText('/home/xmon/Code/demo')).toBeVisible();
-  await expect(page.getByTestId('project-local-machine')).toHaveCount(0);
+  const unsetRow = page.getByTestId('project-local-machine');
+  await expect(unsetRow).toContainText('选择执行机');
+  await page.getByTestId('project-local-machine-select').click();
+  await page.getByRole('option', { name: /Ians-Mac-mini/ }).click();
+  await expect.poll(() => stub.patches.at(-1)?.body).toEqual({ localMachineId: 'm-mini' });
+  await expect(unsetRow).toContainText('Ians-Mac-mini');
 });

@@ -236,13 +236,14 @@ function UsageWindows({ account }: { account: MachineAccountEntry }) {
     <span className="grid grid-cols-[auto_3.5rem_auto_auto] items-center gap-x-2 gap-y-0.5 text-caption text-content-secondary">
       {windows.map((window) => {
         const resets = resetsAtMs(window.resetsAt);
+        const label = windowLabel(window, t);
         return (
           <span
-            key={window.name}
+            key={window.id ?? window.name}
             data-testid="account-usage-window"
             title={[
               t('{window} 已用 {used}%', {
-                window: windowLabel(window.name, t),
+                window: label,
                 used: Math.round(window.usedPercent),
               }),
               resets === null ? null : t('{time} 重置', { time: clock(resets, now) }),
@@ -254,7 +255,7 @@ function UsageWindows({ account }: { account: MachineAccountEntry }) {
               .join(' · ')}
             className="col-span-4 grid grid-cols-subgrid items-center"
           >
-            <span className="text-right whitespace-nowrap">{windowLabel(window.name, t)}</span>
+            <span className="text-right whitespace-nowrap">{label}</span>
             <UsageBar usedPercent={window.usedPercent} />
             <UsageLeft usedPercent={window.usedPercent} className="text-right" />
             <span className="min-w-8 whitespace-nowrap tabular-nums">

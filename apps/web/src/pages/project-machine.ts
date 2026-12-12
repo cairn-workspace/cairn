@@ -9,12 +9,22 @@ export interface LocalProjectMachine {
 }
 
 // The server checks a local path on its own disk (`validateLocalRepoPath`), and its folder picker and directory
-// browser list that disk, so the folder is on the runner that shares the server's computer: the `local` one. With no
-// such runner the project records none and keeps today's placement.
+// browser list that disk, so the folder defaults to the runner that shares the server's computer (`local`). When a
+// host has no server-host runner and only one remote runner, pick that runner; when multiple remote runners exist,
+// require an explicit choice in the picker (s160 #3).
 export function serverHostRunnerId(
   machines: readonly Pick<MachineRecord, 'id' | 'kind'>[] | undefined,
 ): string | null {
   return machines?.find((machine) => machine.kind === 'local')?.id ?? null;
+}
+
+export function defaultLocalProjectMachineId(
+  machines: readonly Pick<MachineRecord, 'id' | 'kind'>[] | undefined,
+): string | null {
+  const hostId = serverHostRunnerId(machines);
+  if (hostId !== null) return hostId;
+  if (machines?.length === 1) return machines[0]?.id ?? null;
+  return null;
 }
 
 export function localProjectMachineId(project: ProjectRecord | undefined): string | null {

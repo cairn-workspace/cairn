@@ -186,3 +186,36 @@ test('at 390 px the accounts page fits the width with every row readable', async
   expect(box?.width ?? 0).toBeLessThanOrEqual(390);
   await expect(row(page, OMARCHY.id, 'work')).toContainText('剩 55%');
 });
+
+test('structured usage window durationMs and model scope localize in Chinese and English (s160)', async ({
+  page,
+}) => {
+  const server = accountsServer();
+  const omarchy = server.machines.find((m) => m.id === OMARCHY.id);
+  const work = omarchy?.capabilities?.accounts?.claude?.accounts.find((a) => a.id === 'work');
+  if (work?.usage) {
+    work.usage.windows = [
+      {
+        name: 'codex:primary',
+        id: 'codex:primary',
+        durationMs: 18_000_000,
+        scope: { kind: 'account' },
+        usedPercent: 45,
+      },
+      {
+        name: 'seven_day_sonnet',
+        id: 'seven_day_sonnet',
+        durationMs: 604_800_000,
+        scope: { kind: 'model', name: 'Fable' },
+        usedPercent: 82,
+      },
+    ];
+  }
+  await mountAccounts(page, server);
+  await page.goto(PAGE);
+  const workRow = row(page, OMARCHY.id, 'work');
+  await expect(workRow).toContainText('5 小时');
+  await expect(workRow).toContainText('Fable · 每周');
+  await expect(workRow).not.toContainText('codex:primary');
+  await expect(workRow).not.toContainText('seven_day_sonnet');
+});

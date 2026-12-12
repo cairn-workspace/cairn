@@ -30,6 +30,7 @@ import { FilterPicker } from '../components/filter-picker.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { noteCreatedHere } from '../components/growth.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { MachineIcon, machineDisplayName } from '../components/machine-label.js';
 import { KeyedMenuContent, KeyedMenuRadioItem } from '../components/menu-keys.js';
 import { Button } from '../components/ui/button.js';
 import {
@@ -49,7 +50,7 @@ import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { RouteDialog } from '../overlay/route-dialog.js';
 import { DirBrowser } from './dir-browser.js';
 import { GithubConnectionDeviceDialog } from './github-connection-device-dialog.js';
-import { type LocalProjectMachine, serverHostRunnerId } from './project-machine.js';
+import { defaultLocalProjectMachineId, type LocalProjectMachine } from './project-machine.js';
 
 const REPO_TRIGGER_CLS = `${FORM_CONTROL_CLS} flex-1 justify-between px-2.5 font-normal`;
 
@@ -149,7 +150,18 @@ export function ProjectNewPage() {
   const connectionQ = useGithubConnection(teamId, live && githubSelected);
   const capabilitiesQ = useCapabilities(live && (githubSelected || repoSel === 'local'));
   const machinesQ = useMachines(teamId, live && repoSel === 'local');
-  const localMachineId = serverHostRunnerId(machinesQ.data);
+  const [pickedMachineId, setPickedMachineId] = useState<string | null>(null);
+  const availableMachines = machinesQ.data ?? [];
+  const localMachineId =
+    pickedMachineId !== null && availableMachines.some((machine) => machine.id === pickedMachineId)
+      ? pickedMachineId
+      : defaultLocalProjectMachineId(machinesQ.data);
+  const selectedLocalMachine =
+    availableMachines.find((machine) => machine.id === localMachineId) ?? null;
+  const needsMachinePick =
+    live && machinesQ.data !== undefined && availableMachines.length > 0 && localMachineId === null;
+  const canBrowseLocalDisk =
+    !live || selectedLocalMachine === null || selectedLocalMachine.kind === 'local';
   const connectionPending =
     live && githubSelected && (connectionQ.isPending || capabilitiesQ.isPending);
   const connected = live
@@ -254,7 +266,7 @@ export function ProjectNewPage() {
     repoSel === 'github'
       ? githubRepoInputToRef(githubRepo.trim()) !== null
       : repoSel === 'local'
-        ? localPath.trim() !== ''
+        ? localPath.trim() !== '' && !needsMachinePick
         : true;
   const showGithubField = githubSelected && !manualEntry;
 
@@ -521,34 +533,36 @@ export function ProjectNewPage() {
                       value={localPath}
                       onChange={(e) => onLocalPathChange(e.target.value)}
                     />
-                    <Popover
-                      open={browseOpen}
-                      onOpenChange={(next: boolean) => {
-                        if (next) browseFolder();
-                        else setBrowseOpen(false);
-                      }}
-                    >
-                      <PopoverTrigger
-                        render={
-                          <Button
-                            variant="secondary"
-                            className={`${FORM_CONTROL_CLS} ml-2 shrink-0 px-3`}
-                            aria-label={t('浏览')}
-                            disabled={pickBusy}
-                          />
-                        }
+                    {canBrowseLocalDisk && (
+                      <Popover
+                        open={browseOpen}
+                        onOpenChange={(next: boolean) => {
+                          if (next) browseFolder();
+                          else setBrowseOpen(false);
+                        }}
                       >
-                        {t('浏览')}
-                      </PopoverTrigger>
-                      {browseOpen && (
-                        <DirBrowser
-                          onPick={(path) => {
-                            setBrowseOpen(false);
-                            onLocalPathChange(path);
-                          }}
-                        />
-                      )}
-                    </Popover>
+                        <PopoverTrigger
+                          render={
+                            <Button
+                              variant="secondary"
+                              className={`${FORM_CONTROL_CLS} ml-2 shrink-0 px-3`}
+                              aria-label={t('浏览')}
+                              disabled={pickBusy}
+                            />
+                          }
+                        >
+                          {t('浏览')}
+                        </PopoverTrigger>
+                        {browseOpen && (
+                          <DirBrowser
+                            onPick={(path) => {
+                              setBrowseOpen(false);
+                              onLocalPathChange(path);
+                            }}
+                          />
+                        )}
+                      </Popover>
+                    )}
                     <RepoSwapButton label={t('切换仓库来源')} buttonRef={swapBtnRef} />
                   </>
                 ) : (
@@ -653,6 +667,38 @@ export function ProjectNewPage() {
               </div>
             )}
           </FormField>
+          {live && repoSel === 'local' && availableMachines.length > 0 && (
+            <FormField label={t('所在执行机')}>
+              <FilterPicker
+                options={availableMachines.map((machine) => ({
+                  value: machine.id,
+                  label: machineDisplayName(machine),
+                  icon: <MachineIcon machine={machine} className="size-4 flex-none" />,
+                }))}
+                value={localMachineId}
+                onPick={(nextId) => setPickedMachineId(nextId)}
+                label={t('所在执行机')}
+                placeholder={t('选择执行机')}
+                noun={t('执行机')}
+                countLabel={(count) => t('{count} 台执行机', { count })}
+                triggerTestId="project-new-local-machine"
+                triggerClassName={cn(FORM_CONTROL_CLS, 'w-full')}
+              />
+            </FormField>
+          )}
+          {live &&
+            repoSel === 'local' &&
+            machinesQ.data !== undefined &&
+            availableMachines.length === 0 && (
+              <FormField label={t('所在执行机')}>
+                <div
+                  data-testid="project-new-no-machines"
+                  className={`${FIELD_NOTE_CLS} text-content-secondary`}
+                >
+                  {t('尚未接入执行机，请先添加一台执行机。')}
+                </div>
+              </FormField>
+            )}
           <FormActions
             hint={live ? undefined : t('演示数据不能新建项目')}
             primary={{
