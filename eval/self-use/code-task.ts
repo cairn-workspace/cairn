@@ -351,6 +351,7 @@ export function scorerCommandEnv(
   return {
     PATH: baseEnv.PATH,
     HOME: scorerDir,
+    TMPDIR: scorerDir,
     ...(corepackHome !== undefined ? { COREPACK_HOME: corepackHome } : {}),
     COREPACK_ENABLE_STRICT: '0',
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',

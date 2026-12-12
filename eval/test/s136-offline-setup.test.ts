@@ -219,6 +219,7 @@ describe('s136 offline setup hook & wechat local repo seeding', () => {
     expect(env.COREPACK_HOME).toBe('/home/xmon/cairn-eval/work/home/.cache/node/corepack');
     expect(env.COREPACK_ENABLE_NETWORK).toBe('0');
     expect(env.pnpm_config_verify_deps_before_run).toBe('false');
+    expect(env.TMPDIR).toBe('/tmp/scorer-offline');
   });
 
   it('linkDependencyDirs skips mutable Vite/Vitest cache dirs so read-only repoRoot never causes EROFS', () => {
