@@ -122,23 +122,21 @@ export function SkillsPage() {
     fromDetail?: boolean;
   } | null>(null);
 
+  // The row leaves at once (the skill list drops it optimistically) and the confirm closes with it; a failure puts the
+  // row back and says so.
   const remove = () => {
-    if (deleting === null || mutations.deleteSkill.isPending) return;
+    if (deleting === null) return;
     const { id, fromDetail } = deleting;
-    if (!live) {
-      setDeleting(null);
-      return;
-    }
+    setDeleting(null);
+    if (!live) return;
     mutations.deleteSkill.mutate(id, {
       onSuccess: (result) => {
-        setDeleting(null);
         if (!result.systemTrash)
           toastSuccess(t('副本不在废纸篓，已移到 {path}', { path: result.trashedTo }));
         if (fromDetail) closeSkill();
       },
       onError: (error) => {
         if (error instanceof ApiError && error.status === 404) {
-          setDeleting(null);
           if (fromDetail) closeSkill();
           return;
         }
@@ -481,14 +479,11 @@ export function SkillsPage() {
       />
       <DeleteConfirm
         open={deleting !== null}
-        busy={mutations.deleteSkill.isPending}
         title={t('删除技能？')}
         name={deleting?.name ?? ''}
         consequence={t('技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。')}
         ariaLabel={t('删除技能')}
-        onClose={() => {
-          if (!mutations.deleteSkill.isPending) setDeleting(null);
-        }}
+        onClose={() => setDeleting(null)}
         onConfirm={remove}
       />
     </PageShell>

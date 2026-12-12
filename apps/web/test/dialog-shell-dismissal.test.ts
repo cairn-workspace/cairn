@@ -8,7 +8,7 @@ const spec = compact(new URL('../e2e/search-palette-dismiss.spec.ts', import.met
 
 describe('viewport dialog dismissal', () => {
   it('owns an outside click and an Escape for the popup it renders', () => {
-    expect(shell).toContain('useViewportDismissal(shellId,viewportRoot&&dismissible&&open,onClose)');
+    expect(shell).toContain('useViewportDismissal(shellId,viewportRoot&&canDismiss&&open,onClose)');
     expect(shell).toContain("document.addEventListener('click',dismissOutside)");
     expect(shell).toContain("document.addEventListener('keydown',dismissEscape)");
     expect(shell).toContain("if(event.key!=='Escape'||!ownsTopLayer())return;");

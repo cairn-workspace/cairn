@@ -126,7 +126,18 @@ test('a remote runner waiting on a login offers 接管, and 接管 takes the scr
     {
       threads: [THREAD],
       messages: [],
-      machines: [{ id: 'm-r', kind: 'remote', name: 'studio-linux', online: true }],
+      machines: [
+        {
+          id: 'm-r',
+          kind: 'remote',
+          name: 'studio-linux',
+          online: true,
+          // 接管 needs the runner's Coordinator browser tool ready.
+          capabilities: {
+            machineTools: [{ name: 'browser_navigate', inputSchema: {}, ready: true }],
+          },
+        },
+      ],
     },
     (path, route, json) => {
       if (path === '/api/computers' && route.request().method() === 'GET')

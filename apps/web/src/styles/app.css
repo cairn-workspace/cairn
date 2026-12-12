@@ -394,8 +394,9 @@ html.light
   backdrop-filter: none;
 }
 
-/* ⌘K floats over the page without dimming it (Rex palette 12); its backdrop only catches the outside click. */
-[data-slot="dialog-overlay"].search-scrim {
+/* ⌘K floats over the page without dimming it (Rex palette 12), and a dialog opened from another dialog leaves the dim
+   to the one underneath; these backdrops only catch the outside click. */
+[data-slot="dialog-overlay"]:is(.search-scrim, [data-clear]) {
   background-color: transparent;
 }
 

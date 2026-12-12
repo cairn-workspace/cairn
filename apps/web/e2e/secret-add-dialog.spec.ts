@@ -41,6 +41,8 @@ test('family law: X, Escape and backdrop dismiss; panel clicks do not', async ({
   await expect(page.getByRole('dialog', { name: TITLE })).toBeVisible();
   await page.mouse.click(20, 20);
   await expect(page.getByRole('dialog', { name: TITLE })).toBeHidden();
+  // The click outside closes only the dialog on top: 设置, which it was opened from, stays.
+  await expect(page.getByRole('dialog', { name: '设置' })).toBeVisible();
 });
 
 test('a lowercase name shows the format line and blocks submit; an env var may be empty, a secret may not', async ({

@@ -1,7 +1,15 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { cn } from 'cn';
 import { ArrowLeft } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useId, useRef } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+} from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { X } from '../../icons/index.js';
 import { IconTooltip } from '../icon-tooltip.js';
@@ -204,6 +212,10 @@ function useViewportDismissal(
   }, [shellId, enabled]);
 }
 
+// A dialog opened from inside another dialog draws its own clear backdrop over the one underneath, so a click outside
+// it reaches this dialog (which closes, or stays while busy) and never closes the dialog it was opened from.
+const InsideDialogShell = createContext(false);
+
 export function DialogShell({
   title,
   subtitle,
@@ -233,6 +245,7 @@ export function DialogShell({
   busy = false,
 }: DialogShellProps) {
   const { t } = useI18n();
+  const nested = useContext(InsideDialogShell);
   const canDismiss = dismissible && !busy;
   const { shellId, restore } = useReturnFocus(open, returnFocusTo);
   useViewportDismissal(shellId, viewportRoot && canDismiss && open, onClose);
@@ -320,7 +333,7 @@ export function DialogShell({
             aria-modal={viewportRoot ? undefined : true}
             aria-label={viewportRoot ? undefined : title}
           >
-            {children}
+            <InsideDialogShell.Provider value>{children}</InsideDialogShell.Provider>
           </DialogPrimitive.Popup>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
@@ -347,6 +360,7 @@ export function DialogShell({
         data-size={size}
         style={{ width: width ?? dialogWidth(size), ...(zIndex === undefined ? {} : { zIndex }) }}
         {...(zIndex === undefined ? {} : { overlayStyle: { zIndex: backdropZ } })}
+        clearOverlay={nested && !stacked}
         className={cn(
           DIALOG_PANEL_CLS,
           footer != null || hint != null
@@ -405,14 +419,16 @@ export function DialogShell({
         </div>
         <div
           data-testid="dialog-body"
-          className={cn(DIALOG_BODY_CLS, (footer != null || hint != null) && 'pb-2')}
+          // While busy the body is locked (no clicks, focus or typing) and dimmed; no wrapper element, so the body's own
+          // groups stay the only fieldsets in it.
+          inert={busy}
+          className={cn(
+            DIALOG_BODY_CLS,
+            (footer != null || hint != null) && 'pb-2',
+            busy && 'opacity-60',
+          )}
         >
-          <fieldset
-            disabled={busy}
-            className="m-0 min-w-0 border-0 p-0 disabled:pointer-events-none disabled:opacity-60"
-          >
-            {children}
-          </fieldset>
+          <InsideDialogShell.Provider value>{children}</InsideDialogShell.Provider>
         </div>
         {(footer != null || hint != null) && <DialogFootRow hint={hint}>{footer}</DialogFootRow>}
         {dismissible && (

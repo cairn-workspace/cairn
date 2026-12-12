@@ -40,15 +40,22 @@ function DialogContent({
   children,
   showCloseButton = true,
   overlayStyle,
+  clearOverlay = false,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean;
   overlayStyle?: React.CSSProperties;
+  // A nested dialog's own backdrop: drawn (Base UI skips nested backdrops by default) but clear, so the dim stays the
+  // parent's and outside clicks belong to this dialog.
+  clearOverlay?: boolean;
 }) {
   const { t } = useI18n();
   return (
     <DialogPortal>
-      <DialogOverlay {...(overlayStyle === undefined ? {} : { style: overlayStyle })} />
+      <DialogOverlay
+        {...(clearOverlay ? { forceRender: true, 'data-clear': '' } : {})}
+        {...(overlayStyle === undefined ? {} : { style: overlayStyle })}
+      />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
