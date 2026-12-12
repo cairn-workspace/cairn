@@ -207,6 +207,52 @@ struct Live {
 pub struct TransitionState {
     live: Mutex<Option<Live>>,
     shell_page_loaded: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    pub turns: Turns,
+}
+
+/// One host change runs at a time: on 12-12 a double press of 更换 ran two at once on the Mac mini, each navigating the
+/// window and starting this computer's service over the other. A press for the host a change is already going to
+/// joins that change; a change to another host, and every launch or 重试, waits for its turn.
+#[derive(Default)]
+pub struct Turns {
+    turn: tokio::sync::Mutex<()>,
+    going_to: Mutex<Option<String>>,
+}
+
+pub struct Turn<'a> {
+    turns: &'a Turns,
+    target: Option<String>,
+    _held: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl Turns {
+    /// None when a change to `target` is already under way or waiting: this press joins it.
+    pub async fn change_to(&self, target: &str) -> Option<Turn<'_>> {
+        {
+            let mut going_to = self.going_to.lock().expect("turns mutex poisoned");
+            if going_to.as_deref() == Some(target) {
+                return None;
+            }
+            *going_to = Some(target.to_string());
+        }
+        let held = self.turn.lock().await;
+        Some(Turn { turns: self, target: Some(target.to_string()), _held: held })
+    }
+
+    pub async fn open(&self) -> Turn<'_> {
+        let held = self.turn.lock().await;
+        Turn { turns: self, target: None, _held: held }
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let Some(target) = self.target.as_deref() else { return };
+        let mut going_to = self.turns.going_to.lock().expect("turns mutex poisoned");
+        if going_to.as_deref() == Some(target) {
+            *going_to = None;
+        }
+    }
 }
 
 fn emit(app: &AppHandle, view: Option<&Transition>) {
@@ -364,6 +410,30 @@ mod tests {
     use std::process::{Command, Stdio};
 
     const REMOTE: &str = "remote-gcloud";
+
+    #[test]
+    fn a_second_press_for_the_same_host_joins_the_change_and_any_other_change_waits_its_turn() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        runtime.block_on(async {
+            let turns = std::sync::Arc::new(Turns::default());
+            let first = turns.change_to(LOCAL_ID).await.expect("the first press runs");
+            assert!(turns.change_to(LOCAL_ID).await.is_none(), "a double press joins the change under way");
+
+            let (to_remote, launch) = (turns.clone(), turns.clone());
+            let remote = tokio::spawn(async move { to_remote.change_to(REMOTE).await.is_some() });
+            let relaunch = tokio::spawn(async move {
+                let _turn = launch.open().await;
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(!remote.is_finished() && !relaunch.is_finished(), "nothing else runs during a change");
+
+            drop(first);
+            assert!(remote.await.unwrap(), "the change to another host runs once the first is done");
+            relaunch.await.unwrap();
+            let again = turns.change_to(LOCAL_ID).await;
+            assert!(again.is_some(), "a later press for the same host is a new change");
+        });
+    }
 
     fn saved_hosts() -> HostFile {
         HostFile {

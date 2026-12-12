@@ -2,7 +2,7 @@ use crate::host_switch::{self, HostFile, Step, Transition, TransitionStep};
 use crate::locale::HostProblem;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use url::{Host, Url};
 
 pub const LOCAL_ID: &str = "local";
@@ -270,6 +270,8 @@ fn record_problem(app: &AppHandle, target: &BootTarget, problem: &HostProblem) -
 /// Opens the active host: at launch and on 重试. A change the last run left unfinished is finished here, its seconds
 /// still counted from the press of 更换.
 pub async fn boot_active(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<host_switch::TransitionState>();
+    let _turn = state.turns.open().await;
     let (path, mut file) = load_hosts(app)?;
     let resumed = file.resume();
     if resumed.is_some() {
@@ -314,13 +316,17 @@ pub fn host_status(app: AppHandle) -> Result<DesktopHostStatus, String> {
     Ok(status_from_persisted(&file.hosts))
 }
 
+// Saving or removing a host waits for a change under way, which keeps its own copy of the host file and writes it
+// at every step.
 #[tauri::command]
-pub fn host_add_remote(
+pub async fn host_add_remote(
     app: AppHandle,
     name: String,
     url: String,
 ) -> Result<DesktopHostStatus, String> {
     let origin = normalize_origin(&url).map_err(|refusal| HostProblem::Address(refusal).say(&app))?;
+    let state = app.state::<host_switch::TransitionState>();
+    let _turn = state.turns.open().await;
     let (path, mut file) = load_hosts(&app)?;
     let display_name = if name.trim().is_empty() {
         Url::parse(&origin)
@@ -354,17 +360,22 @@ pub async fn host_remove_remote(
     if id == LOCAL_ID {
         return Err("Cannot remove the local host.".into());
     }
-    let (path, mut file) = load_hosts(&app)?;
-    let was_active = file.hosts.active_id == id;
-    file.hosts.remotes.retain(|r| r.id != id);
-    if was_active {
-        file.hosts.active_id = LOCAL_ID.to_string();
-    }
-    host_switch::save(&path, &file)?;
+    let (was_active, status) = {
+        let state = app.state::<host_switch::TransitionState>();
+        let _turn = state.turns.open().await;
+        let (path, mut file) = load_hosts(&app)?;
+        let was_active = file.hosts.active_id == id;
+        file.hosts.remotes.retain(|r| r.id != id);
+        if was_active {
+            file.hosts.active_id = LOCAL_ID.to_string();
+        }
+        host_switch::save(&path, &file)?;
+        (was_active, status_from_persisted(&file.hosts))
+    };
     if was_active {
         boot_active(&app).await?;
     }
-    Ok(status_from_persisted(&file.hosts))
+    Ok(status)
 }
 
 /// 更换: the steps of `host_switch::switch_steps`, each shown and written to disk before it runs. A remote host that
@@ -377,6 +388,11 @@ pub async fn host_switch(
     id: String,
     pressed_at_ms: Option<u64>,
 ) -> Result<DesktopHostStatus, String> {
+    let state = app.state::<host_switch::TransitionState>();
+    let Some(_turn) = state.turns.change_to(&id).await else {
+        eprintln!("[cairn-tauri] a change to {id} is already under way; this press joins it");
+        return host_status(app.clone());
+    };
     let (path, mut file) = load_hosts(&app)?;
     let target = if id == LOCAL_ID {
         BootTarget::Local
