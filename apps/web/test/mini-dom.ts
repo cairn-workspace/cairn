@@ -186,7 +186,7 @@ export function descendants(node: ElementNode): ElementNode[] {
 }
 
 export class DocumentNode extends ElementNode {
-  readonly defaultView = globalThis;
+  defaultView: object = globalThis;
   readonly body = this.createElement('body');
   readonly documentElement = this.createElement('html');
   activeElement: ElementNode | null = null;
@@ -240,7 +240,7 @@ export function installDom(): { host: ElementNode } {
     removeEventListener: vi.fn(),
     dispatchEvent: vi.fn(() => true),
   };
-  (document as unknown as { defaultView: unknown }).defaultView = win;
+  document.defaultView = win;
   for (const [name, value] of Object.entries({
     document,
     window: win,

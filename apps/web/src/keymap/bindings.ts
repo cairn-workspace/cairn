@@ -70,6 +70,8 @@ export const KEYMAP = {
   'artifact.closeHistory': PAGE_ESCAPE,
   'task.back': PAGE_ESCAPE,
   'tasks.clearPicks': { keys: ['Escape'], when: [] },
+  // Enabled only while a sidebar row is lifted, so it takes Escape ahead of fields and layers: the row drops back.
+  'sidebar.cancelDrag': { keys: ['Escape'], when: [], capture: true },
   'selection.reply': { keys: ['R'], when: ['!editable'] },
   'selection.dismiss': { keys: ['Escape'], when: ['!editable'] },
   'dialog.dismiss': { keys: ['Escape'], when: [] },

@@ -1,6 +1,7 @@
 import { MessageSquareWarning, WifiOff } from 'lucide-react';
 import {
   Component,
+  type ComponentProps,
   type ComponentType,
   createElement,
   Fragment,
@@ -33,7 +34,7 @@ export async function warmAllRetryableLazy(): Promise<void> {
 export function retryableLazy<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>,
   options?: { warmup?: boolean },
-): T {
+): ComponentType<ComponentProps<T>> {
   let resolved: T | null = null;
   let inflight: Promise<{ default: T }> | null = null;
   const loadFresh = (): Promise<{ default: T }> => {
@@ -56,12 +57,7 @@ export function retryableLazy<T extends ComponentType<any>>(
   if (options?.warmup !== false) {
     registeredLazyPreloaders.add(loadFresh);
   }
-  return ((props: Record<string, never>) => {
-    if (resolved !== null) {
-      return createElement(resolved as unknown as ComponentType<Record<string, never>>, props);
-    }
-    return createElement(LazyComponent as unknown as ComponentType<Record<string, never>>, props);
-  }) as unknown as T;
+  return (props: ComponentProps<T>) => createElement(resolved ?? LazyComponent, props);
 }
 
 interface BoundaryProps {

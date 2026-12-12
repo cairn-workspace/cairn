@@ -66,7 +66,7 @@ import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import { writeSidebarProjectOrder } from '../fixtures/project-archive-edits.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
-import { type KeyedCommandId, keyAria, keyLabel } from '../keymap/keymap.js';
+import { type KeyedCommandId, keyAria, keyLabel, useKeyCommand } from '../keymap/keymap.js';
 import {
   prefetchNewProjectRoute,
   prefetchProjectChannel,
@@ -203,7 +203,13 @@ function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) =
   commitRef.current = onCommitListOrder;
   const sessionRef = useRef<RowDragSession | null>(null);
   const pendingCleanupRef = useRef<(() => void) | null>(null);
+  const cancelLiftRef = useRef<(() => boolean) | null>(null);
   const settlingRef = useRef(false);
+  useKeyCommand(
+    'sidebar.cancelDrag',
+    () => cancelLiftRef.current?.() ?? false,
+    draggingId !== null,
+  );
 
   useEffect(
     () => () => {
@@ -264,10 +270,12 @@ function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) =
         window.removeEventListener('pointermove', onMove, true);
         window.removeEventListener('pointerup', onUp, true);
         window.removeEventListener('pointercancel', onCancel, true);
-        window.removeEventListener('keydown', onKey, true);
         window.removeEventListener('blur', onWindowBlur);
         if (pendingCleanupRef.current === cleanupPending) {
           pendingCleanupRef.current = null;
+        }
+        if (cancelLiftRef.current === cancelLift) {
+          cancelLiftRef.current = null;
         }
       };
 
@@ -435,12 +443,10 @@ function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) =
         settle(true);
       };
 
-      const onKey = (keyEvt: KeyboardEvent) => {
-        if (keyEvt.key === 'Escape' && lifted && sessionRef.current !== null) {
-          keyEvt.preventDefault();
-          keyEvt.stopPropagation();
-          settle(true);
-        }
+      const cancelLift = () => {
+        if (!lifted || sessionRef.current === null) return false;
+        settle(true);
+        return true;
       };
 
       const onWindowBlur = () => {
@@ -453,11 +459,10 @@ function useSidebarProjectDrag(onCommitListOrder: (listIds: readonly string[]) =
       };
 
       pendingCleanupRef.current = cleanupPending;
+      cancelLiftRef.current = cancelLift;
       window.addEventListener('pointermove', onMove, true);
       window.addEventListener('pointerup', onUp, true);
       window.addEventListener('pointercancel', onCancel, true);
-      // biome-ignore lint/plugin: Escape belongs to the drag while a row is lifted, ahead of every global key.
-      window.addEventListener('keydown', onKey, true);
       window.addEventListener('blur', onWindowBlur);
     },
     [],

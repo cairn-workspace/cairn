@@ -17,6 +17,13 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置' });
 const tasksPanel = (page: Page) => page.getByRole('complementary', { name: '任务' });
 const sidebar = (page: Page) => page.locator('aside.board-sidebar');
 
+declare global {
+  interface Window {
+    hostCalls: string[];
+    sendMenu: (command: string) => void;
+  }
+}
+
 /**
  * The desktop app. Its menu bar carries the app's chords and, when one is pressed or its item clicked, sends the
  * command to the page (the shell's `cairn:menu` event); `sendMenu` stands in for that. Its host bridge answers the
@@ -25,12 +32,7 @@ const sidebar = (page: Page) => page.locator('aside.board-sidebar');
 async function asDesktopApp(page: Page) {
   await page.addInitScript(() => {
     const listeners = new Set<(command: string) => void>();
-    const shell = window as unknown as {
-      cairnDesktop: unknown;
-      hostCalls: string[];
-      sendMenu: (command: string) => void;
-    };
-    shell.hostCalls = [];
+    window.hostCalls = [];
     const status = {
       activeId: 'local',
       connections: [
@@ -41,7 +43,7 @@ async function asDesktopApp(page: Page) {
       residentInstalled: false,
       attachedToResident: false,
     };
-    shell.cairnDesktop = {
+    const cairnDesktop = {
       menu: {
         subscribe: (listener: (command: string) => void) => {
           listeners.add(listener);
@@ -53,13 +55,14 @@ async function asDesktopApp(page: Page) {
         addRemote: async () => status,
         removeRemote: async () => status,
         switch: async (id: string) => {
-          shell.hostCalls.push(`switch ${id}`);
+          window.hostCalls.push(`switch ${id}`);
           return new Promise(() => {});
         },
         setResident: async () => status,
       },
     };
-    shell.sendMenu = (command) => {
+    Object.assign(window, { cairnDesktop });
+    window.sendMenu = (command) => {
       for (const listener of listeners) listener(command);
     };
   });
@@ -68,12 +71,12 @@ async function asDesktopApp(page: Page) {
 /** A desktop build whose shell has no menu bar (the Tauri app before 12-11): the page answers the app's chords itself. */
 async function asMenulessDesktopApp(page: Page) {
   await page.addInitScript(() => {
-    (window as unknown as { cairnDesktop: object }).cairnDesktop = {};
+    Object.assign(window, { cairnDesktop: {} });
   });
 }
 
 const sendMenu = (page: Page, command: string) =>
-  page.evaluate((sent) => (window as unknown as { sendMenu: (c: string) => void }).sendMenu(sent), command);
+  page.evaluate((sent) => window.sendMenu(sent), command);
 
 async function openHome(page: Page, url = HOME) {
   await page.goto(url);
@@ -327,7 +330,7 @@ test('host.change: 更换主机… in the desktop menu bar or tray opens the 更
   const dialog = page.getByTestId('host-change-dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId('host-change-target')).toHaveText([/Mac mini/, /新地址/]);
-  expect(await page.evaluate(() => (window as unknown as { hostCalls: string[] }).hostCalls)).toEqual([]);
+  expect(await page.evaluate(() => window.hostCalls)).toEqual([]);
 });
 
 test('artifact.zoomIn: ⌘= zooms the open image in', async ({ page }) => {
@@ -396,6 +399,26 @@ test('tasks.clearPicks: Escape clears the picked tasks', async ({ page }) => {
   await expect(bar).toContainText('已选 1 个');
   await page.keyboard.press('Escape');
   await expect(bar).toHaveCount(0);
+});
+
+test('sidebar.cancelDrag: Escape drops a lifted project back where it was', async ({ page }) => {
+  await openHome(page);
+  const projects = sidebar(page).locator('[data-sidebar-project-id]');
+  const order = () => projects.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-sidebar-project-id')));
+  const before = await order();
+  expect(before.length).toBeGreaterThan(1);
+  const first = await projects.nth(0).locator('[data-slot="sidebar-project-row"]').boundingBox();
+  const second = await projects.nth(1).boundingBox();
+  if (first === null || second === null) throw new Error('no project rows');
+  const x = first.x + first.width / 2;
+  await page.mouse.move(x, first.y + first.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, second.y + second.height, { steps: 8 });
+  await expect(projects.first()).toHaveAttribute('data-dragging', 'true');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(sidebar(page).locator('[data-dragging]')).toHaveCount(0);
+  expect(await order()).toEqual(before);
 });
 
 test('dialog.dismiss: Escape closes the confirmation and only the confirmation', async ({ page }) => {

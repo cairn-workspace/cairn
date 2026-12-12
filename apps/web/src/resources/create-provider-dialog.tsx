@@ -717,7 +717,6 @@ export function CreateProviderDialog({
                 </Select>
               </FormField>
               <div>
-                {/* biome-ignore lint/a11y/noLabelWithoutControl: Base UI Checkbox.Root renders its hidden native input inside this label at runtime; the static check cannot see through the component. */}
                 <label className="inline-flex w-fit cursor-pointer items-center gap-2">
                   <Checkbox
                     id="dlg-provider-authheader"

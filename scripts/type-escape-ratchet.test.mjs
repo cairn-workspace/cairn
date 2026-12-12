@@ -133,6 +133,32 @@ describe('type-escape-ratchet', () => {
     }
   });
 
+  it('counts casts in code, not the words in comments, strings and test titles', () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      'apps/web/e2e/prose.spec.ts',
+      [
+        "test('this runner draws the same frame as any runner', () => {});",
+        '// the same desktop frame as any',
+        '// other runner, typed as unknown as before',
+        'const said = `read as any reader would`;',
+        'const cast = value as any;',
+        'const twice = (value as unknown as { a: 1 }).a;',
+      ].join('\n'),
+    );
+    writeRepoFile(
+      repo,
+      'apps/web/src/view.tsx',
+      'export const v = <p>works as any user expects</p>;\n',
+    );
+    git(repo, ['add', '.']);
+
+    const res = runCli(['--root', repo, '--min-files', '2', '--update-baseline']);
+    assert.equal(res.status, 0);
+    assert.match(res.stdout, /asUnknownAs=1, asAny=1, biomeIgnore=0/);
+  });
+
   it('passes with exit code 0 when an escape is removed below baseline', () => {
     const repo = createTempRepo();
     writeRepoFile(

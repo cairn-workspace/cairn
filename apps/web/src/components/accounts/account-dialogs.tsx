@@ -159,7 +159,6 @@ function SwitchPromptDialog({
             />
           ))}
         </div>
-        {/* biome-ignore lint/a11y/noLabelWithoutControl: Base UI Checkbox.Root renders its hidden native input inside this label at runtime. */}
         <label className="inline-flex w-fit cursor-pointer items-center gap-2 text-ui text-foreground">
           <Checkbox
             data-testid="account-switch-dont-ask"
@@ -186,7 +185,6 @@ function SessionRow({
 }) {
   const disabled = onChange === undefined;
   return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: Base UI Checkbox.Root renders its hidden native input inside this label at runtime.
     <label
       data-testid="account-switch-session"
       data-session-id={session.sessionId}

@@ -39,6 +39,15 @@ interface HostTransition {
 // window.hostCalls, and window.shellSays(transition) sends the shell's progress event.
 const BRIDGE = resolve(import.meta.dirname, '..', '..', 'tauri', 'src-tauri', 'src', 'bridge.js');
 
+declare global {
+  interface Window {
+    hostCalls: string[];
+    shellTransition: unknown;
+    shellSays: (next: unknown) => void;
+    __TAURI__: unknown;
+  }
+}
+
 async function fakeShell(
   page: Page,
   { activeId = 'remote-ian', bootError = null, transition = null, switchAnswers = false }: ShellOptions = {},
@@ -46,16 +55,11 @@ async function fakeShell(
   await page.addInitScript(
     ({ link, mini, active, error, progress, answersSwitch }) => {
       const calls: string[] = [];
-      const shell = window as unknown as {
-        hostCalls: string[];
-        shellTransition: unknown;
-        shellSays: (next: unknown) => void;
-      };
-      shell.hostCalls = calls;
-      shell.shellTransition = progress;
+      window.hostCalls = calls;
+      window.shellTransition = progress;
       const listeners: Record<string, ((event: { payload: unknown }) => void)[]> = {};
-      shell.shellSays = (next) => {
-        shell.shellTransition = next;
+      window.shellSays = (next) => {
+        window.shellTransition = next;
         for (const listener of listeners['cairn:host-transition'] ?? []) listener({ payload: next });
       };
       const status = {
@@ -82,7 +86,7 @@ async function fakeShell(
           return answersSwitch ? status : new Promise(() => {});
         },
         host_set_resident: () => status,
-        host_transition: () => shell.shellTransition,
+        host_transition: () => window.shellTransition,
         retry_boot: () => {
           calls.push('retry');
           return new Promise(() => {});
@@ -102,7 +106,7 @@ async function fakeShell(
           seconds: '{n} 秒',
         }),
       };
-      (window as unknown as { __TAURI__: unknown }).__TAURI__ = {
+      window.__TAURI__ = {
         core: { invoke: async (cmd: string, args: Record<string, unknown> = {}) => (answers[cmd] ?? (() => null))(args) },
         event: {
           listen: async (name: string, listener: (event: { payload: unknown }) => void) => {
@@ -125,7 +129,7 @@ async function fakeShell(
 }
 
 const shellSays = (page: Page, transition: HostTransition) =>
-  page.evaluate((next) => (window as unknown as { shellSays: (t: unknown) => void }).shellSays(next), transition);
+  page.evaluate((next) => window.shellSays(next), transition);
 
 // The shell's steps from this computer to the owner's remote host, as locale.rs words them: the host is reached before
 // anything stops, then the choice is saved, this computer's service stops, and the host's page opens.
@@ -148,7 +152,7 @@ const toRemote = (startedAtMs: number, current: number, stepStartedAtMs: number)
 const secondsIn = async (text: Promise<string | null>) => Number(/(\d+) 秒/.exec((await text) ?? '')?.[1] ?? NaN);
 
 const hostCalls = (page: Page) =>
-  page.evaluate(() => (window as unknown as { hostCalls: string[] }).hostCalls);
+  page.evaluate(() => window.hostCalls);
 
 test('settings show a saved host by its origin, never the pairing link it was saved from', async ({
   page,
