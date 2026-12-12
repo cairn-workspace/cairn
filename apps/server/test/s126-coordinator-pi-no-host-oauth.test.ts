@@ -72,7 +72,7 @@ describe('s126: syncCoordinatorPiAgentDir does not carry over host Pi OAuth toke
   });
 
   it('writes clean auth.json and models.json strictly from Cairn DB providers without host OAuth carryover', () => {
-    server = bootServer({ authToken: 'owner-s126-pi-test' });
+    server = bootServer({ authToken: 'test-token' });
     const s = server;
     createProvider(
       { db: s.db, box: s.secretBox },
