@@ -708,11 +708,10 @@ export async function updateProject(
         `invalid body at repoKind: kind conversion only supports local→github or github→local, got "${body.repoKind}"`,
       );
     }
-  } else if (body.localPath !== undefined || body.localMachineId !== undefined) {
-    const field = body.localPath !== undefined ? 'localPath' : 'localMachineId';
+  } else if (body.localPath !== undefined) {
     throw new HttpError(
       400,
-      `invalid body at ${field}: only changeable via github→local kind conversion (carry repoKind)`,
+      'invalid body at localPath: only changeable via github→local kind conversion (carry repoKind)',
     );
   } else if (body.githubRepo !== undefined) {
     if (row.repoKind !== 'github') {

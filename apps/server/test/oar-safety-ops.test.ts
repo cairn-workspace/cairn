@@ -387,6 +387,7 @@ describe('OAR session safety guards', () => {
     const promise = updateProject({ db: s.db, box: s.secretBox }, projectId, {
       repoKind: 'local',
       localPath: localTarget,
+      localMachineId: 'runner',
     });
     queueMicrotask(() => {
       insertWorkerSession(s, { id: newRecordId(), status: 'active', todoId });
