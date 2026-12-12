@@ -268,7 +268,6 @@ function LoginDialog({
   const [target, setTarget] = useState<{ hostId: string; loginId: string } | null>(null);
   const [started, setStarted] = useState(false);
   const [startFailure, setStartFailure] = useState<unknown>(null);
-  const [opened, setOpened] = useState(false);
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const loginQ = useAccountLogin(target);
@@ -293,7 +292,6 @@ function LoginDialog({
     setStarted(true);
     setStartFailure(null);
     setTarget(null);
-    setOpened(false);
     setCode('');
     setSubmitting(false);
     calls.startLogin(host.id, vendor, body).then(
@@ -439,23 +437,21 @@ function LoginDialog({
           <p className="m-0 text-ui text-foreground">
             {t('在这台设备上打开这个页面并登录。账号保存在 {host} 上。', { host: hostName })}
           </p>
-          {login?.url !== undefined && <UrlBox url={login.url} onOpened={() => setOpened(true)} />}
+          {login?.url !== undefined && <UrlBox url={login.url} />}
           {login?.userCode !== undefined && (
             <div className="flex min-w-0 flex-col gap-1.5">
               <p className="m-0 text-ui text-foreground">{t('在那个页面输入这个代码：')}</p>
               <DeviceCode code={login.userCode} />
             </div>
           )}
-          <div className="min-h-8">
-            {opened && <Waiting text={t('等待你在浏览器里完成登录…')} />}
-          </div>
+          <Waiting text={t('等待你在浏览器里完成登录…')} />
         </div>
       );
       break;
     case 'enter-code':
       body = (
         <div className="flex min-w-0 flex-col gap-3">
-          {login?.url !== undefined && <UrlBox url={login.url} onOpened={() => setOpened(true)} />}
+          {login?.url !== undefined && <UrlBox url={login.url} />}
           <p className="m-0 text-ui text-foreground">
             {t('登录后页面会显示一段代码，粘贴到这里。')}
           </p>
@@ -599,7 +595,7 @@ function Waiting({ text }: { text: string }) {
   );
 }
 
-function UrlBox({ url, onOpened }: { url: string; onOpened: () => void }) {
+function UrlBox({ url }: { url: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   return (
@@ -621,10 +617,7 @@ function UrlBox({ url, onOpened }: { url: string; onOpened: () => void }) {
           onClick={() =>
             copyTextWithFeedback(
               url,
-              () => {
-                setCopied(true);
-                onOpened();
-              },
+              () => setCopied(true),
               (error) => toastError(t('复制失败，请重试。'), error),
             )
           }
@@ -637,10 +630,7 @@ function UrlBox({ url, onOpened }: { url: string; onOpened: () => void }) {
           size="sm"
           data-testid="account-login-open"
           className="pointer-coarse:h-11"
-          onClick={() => {
-            window.open(url, '_blank', 'noopener,noreferrer');
-            onOpened();
-          }}
+          onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
         >
           <ExternalLink aria-hidden data-icon="inline-start" />
           {t('打开')}

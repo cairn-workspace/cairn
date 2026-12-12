@@ -334,7 +334,7 @@ function AccountRow({ host, vendor, slot, account, automatic, onRemove, grip, bi
       )}
     >
       {grip}
-      <span className="flex min-w-48 flex-1 items-center gap-2">
+      <span className="flex min-w-36 flex-1 items-center gap-2">
         <span className="flex size-4 flex-none items-center justify-center text-foreground">
           {active && <Check aria-label={t('当前账号')} className="size-4" />}
         </span>
