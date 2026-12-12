@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { epochMs, recordId } from './common.js';
+import { oarSessionAccountSchema } from './runner-accounts.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
 
@@ -290,6 +291,8 @@ export const oarSessionSchema = z.object({
   runtime: harnessRuntimeSchema,
   runtimeSessionId: z.string().min(1).nullable(),
   machineId: recordId.nullable(),
+  /** The runner account the session runs on (s119); absent for runtimes without accounts. */
+  account: oarSessionAccountSchema.nullable().optional(),
   parentChiefThreadId: z.string().min(1).nullable().optional(),
   status: oarSessionStatusSchema,
   runEpoch: z.number().int().positive(),

@@ -71,7 +71,16 @@ import {
 } from '../api/hooks.js';
 import { MODEL_ROUTING_KEY, useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
+import { useAccountHosts } from '../api/runner-accounts.js';
+import { AccountDialogsHost } from '../components/accounts/account-dialogs.js';
 import { useClock, VENDORS } from '../components/accounts/account-parts.js';
+import { useResetClock } from '../components/accounts/account-usage.js';
+import { listedVendors } from '../components/accounts/account-vendors.js';
+import {
+  AccountSwitchSettings,
+  AccountVendorDetail,
+  accountVendorItem,
+} from '../components/accounts/accounts-vendor-panel.js';
 import { EmptyState } from '../components/empty-state.js';
 import { useFoundProviderImport } from '../components/providers/found-providers.js';
 import { type ProviderItem, ProviderPanel } from '../components/providers/provider-panel.js';
@@ -955,8 +964,17 @@ export function ProvidersSection() {
       : providersQ.isError
         ? 'providers'
         : null;
+  const accountHosts = useAccountHosts();
+  const resetClock = useResetClock();
+  const vendorEntries = listedVendors(accountHosts.hosts).map((vendor) => ({
+    item: accountVendorItem(vendor, accountHosts, t, (ts) => resetClock(ts, now)),
+    editor: <AccountVendorDetail vendor={vendor} accountHosts={accountHosts} />,
+  }));
+  const accountsSettled = !accountHosts.query.isPending && !accountHosts.query.isError;
   const itemParam = searchParams.get('item');
-  const selected = entries.find((e) => e.item.id === itemParam) ?? entries[0];
+  const selected =
+    [...(accountsSettled ? vendorEntries : []), ...entries].find((e) => e.item.id === itemParam) ??
+    (accountsSettled ? vendorEntries[0] : entries[0]);
   const selectedId = selected?.item.id;
   useEffect(() => {
     if (verifyAfterCreate === null) return;
@@ -997,7 +1015,13 @@ export function ProvidersSection() {
           </p>
         )}
         <ProviderPanel
-          items={entries.map((e) => e.item)}
+          items={accountsSettled ? entries.map((e) => e.item) : []}
+          {...(accountsSettled
+            ? {
+                lead: { caption: t('订阅'), items: vendorEntries.map((e) => e.item) },
+                caption: t('API key'),
+              }
+            : {})}
           selectedId={selected?.item.id ?? null}
           onSelect={(id) => {
             setVerifyAfterCreate(null);
@@ -1021,6 +1045,7 @@ export function ProvidersSection() {
               query={
                 live
                   ? mergeQueries(
+                      accountHosts.query,
                       providersQ,
                       subscriptionsQ,
                       devinSubscriptionsQ,
@@ -1051,7 +1076,9 @@ export function ProvidersSection() {
         >
           {selected?.editor}
         </ProviderPanel>
+        {accountsSettled && <AccountSwitchSettings />}
       </div>
+      <AccountDialogsHost />
       <AddProviderFlow
         teamId={teamId}
         live={live}

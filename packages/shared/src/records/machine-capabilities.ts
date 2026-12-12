@@ -220,6 +220,73 @@ export const machineWorkspaceDiskSchema = z.object({
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
 
+export const ACCOUNT_VENDORS = [
+  'claude',
+  'codex',
+  'devin',
+  'opencode',
+  'antigravity',
+  'xai',
+  'copilot',
+] as const;
+export type AccountVendor = (typeof ACCOUNT_VENDORS)[number];
+export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
+
+export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'expired', 'limited', 'unknown'] as const;
+export type AccountState = (typeof ACCOUNT_STATES)[number];
+export const accountStateSchema = z.enum(ACCOUNT_STATES);
+
+export const SYSTEM_ACCOUNT_ID = 'system';
+export const SYSTEM_ACCOUNT_LABEL = '系统默认';
+
+export const machineAccountUsageWindowSchema = z.object({
+  name: z.string().min(1).max(64),
+  usedPercent: z.number().min(0).max(100),
+  resetsAt: z.string().min(1).max(64).optional(),
+});
+export type MachineAccountUsageWindow = z.infer<typeof machineAccountUsageWindowSchema>;
+
+export const machineAccountUsageSchema = z.object({
+  windows: z.array(machineAccountUsageWindowSchema).max(16),
+  updatedAt: z.number().int().nonnegative(),
+});
+export type MachineAccountUsage = z.infer<typeof machineAccountUsageSchema>;
+
+export const machineAccountEntrySchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(120),
+  identity: z.string().min(1).max(200).optional(),
+  state: accountStateSchema,
+  plan: z.string().min(1).max(64).optional(),
+  usage: machineAccountUsageSchema.optional(),
+  paused: z.boolean(),
+  limitedUntil: z.number().int().nonnegative().optional(),
+  cooldownUntil: z.number().int().nonnegative().optional(),
+});
+export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
+
+export const machineVendorAccountsSchema = z.object({
+  activeAccountId: z.string().min(1).max(64),
+  accounts: z.array(machineAccountEntrySchema).max(32),
+});
+export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
+
+export const machineAccountsCapabilitiesSchema = z.object({
+  claude: machineVendorAccountsSchema.optional(),
+  codex: machineVendorAccountsSchema.optional(),
+  devin: machineVendorAccountsSchema.optional(),
+  opencode: machineVendorAccountsSchema.optional(),
+  antigravity: machineVendorAccountsSchema.optional(),
+  xai: machineVendorAccountsSchema.optional(),
+  copilot: machineVendorAccountsSchema.optional(),
+});
+export type MachineAccountsCapabilities = z.infer<typeof machineAccountsCapabilitiesSchema>;
+
+export const ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES = ['ask', 'restart', 'keep'] as const;
+export type AccountSwitchRunningSessionsMode =
+  (typeof ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES)[number];
+export const accountSwitchRunningSessionsSchema = z.enum(ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES);
+
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
   osDistribution: z
@@ -274,6 +341,7 @@ export const machineCapabilitiesSchema = z.object({
   confinement: legacyConfinementReportSchema.optional(),
   githubPush: githubPushReportSchema.optional(),
   workspaceDisk: machineWorkspaceDiskSchema.optional(),
+  accounts: machineAccountsCapabilitiesSchema.optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 
@@ -312,6 +380,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const confinement = legacyConfinementReportSchema.safeParse(rec.confinement);
   const githubPush = githubPushReportSchema.safeParse(rec.githubPush);
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
+  const accounts = machineAccountsCapabilitiesSchema.safeParse(rec.accounts);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -358,6 +427,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(confinement.success ? { confinement: confinement.data } : {}),
     ...(githubPush.success ? { githubPush: githubPush.data } : {}),
     ...(workspaceDisk.success ? { workspaceDisk: workspaceDisk.data } : {}),
+    ...(accounts.success && accounts.data !== undefined ? { accounts: accounts.data } : {}),
   };
 }
 

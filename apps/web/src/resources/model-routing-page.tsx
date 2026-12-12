@@ -19,6 +19,8 @@ import {
 } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { useRoutingSettings } from '../api/routing-settings.js';
+import { useAccountHosts } from '../api/runner-accounts.js';
+import { listedVendors } from '../components/accounts/account-vendors.js';
 import { AntigravityMark, ClaudeMark, DevinMark } from '../components/brand-marks.js';
 import { QueryBoundary } from '../components/query-state.js';
 import { RouteUseGlyph } from '../components/route-use-glyph.js';
@@ -93,7 +95,10 @@ function RoutingContent() {
   const providers = live
     ? (providersQ.data?.providers ?? [])
     : (fixture.resources?.providers ?? []);
+  const { hosts: accountHosts } = useAccountHosts();
+  const accountVendors = listedVendors(accountHosts).length;
   const providerCount =
+    accountVendors +
     subscriptions.length +
     devinSubscriptions.length +
     antigravitySubscriptions.length +

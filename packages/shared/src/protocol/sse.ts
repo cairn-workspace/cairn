@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { agentTodoSchema } from '../agent-todo.js';
 import { buildRecordSchema } from '../records/build.js';
 import { recordId } from '../records/common.js';
+import { accountVendorSchema } from '../records/machine-capabilities.js';
 import { transcriptRowSchema } from '../records/message.js';
 import { notificationRecordSchema } from '../records/notification.js';
 import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
@@ -160,6 +161,33 @@ export const streamConversationsBodySchema = z.object({
 
 export const streamFollowAckSchema = z.object({ revision: followRevisionSchema });
 
+export const accountLoginStateSchema = z.enum([
+  'starting',
+  'open-url',
+  'enter-code',
+  'completed',
+  'failed',
+  'cancelled',
+]);
+export type AccountLoginState = z.infer<typeof accountLoginStateSchema>;
+
+export const accountLoginPayloadSchema = z.object({
+  machineId: recordId,
+  vendor: accountVendorSchema,
+  loginId: z.string().min(1).max(64),
+  state: accountLoginStateSchema,
+  url: z.string().min(1).max(4096).optional(),
+  userCode: z.string().min(1).max(256).optional(),
+  accountId: z.string().min(1).max(64).optional(),
+  error: z.string().max(1000).optional(),
+});
+export type AccountLoginPayload = z.infer<typeof accountLoginPayloadSchema>;
+
+export const accountLoginEventSchema = accountLoginPayloadSchema.extend({
+  type: z.literal('account_login'),
+});
+export type AccountLoginEvent = z.infer<typeof accountLoginEventSchema>;
+
 export const teamStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
   machinePresenceEventSchema,
@@ -168,6 +196,7 @@ export const teamStreamEventSchema = z.discriminatedUnion('type', [
   notificationEventSchema,
   computerStateEventSchema,
   chiefUpdatedEventSchema,
+  accountLoginEventSchema,
   streamHelloEventSchema,
   conversationEnvelopeEventSchema,
 ]);

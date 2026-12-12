@@ -1,9 +1,11 @@
+import type { AccountSwitchRecord } from '@cairn/shared';
 import { ArrowLeft } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTaskModelControl } from '../api/conversation-model.js';
 import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useComposerModel } from '../chief/composer-model-chip.js';
+import { taskAccountLine, useTaskAccount } from '../components/accounts/task-account.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip, PANE_ICON_BTN, TOOLBAR_GLYPH_OPEN } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
@@ -75,6 +77,9 @@ export function TaskStreamView({
   const model = useTaskModelControl(sessionId === null ? null : todo.id);
   const headModel = useComposerModel(narrow ? null : model, narrow, { mark: true }).chip;
   const chip = statusChipOf(streamStatus);
+  const [accountSwitch, setAccountSwitch] = useState<AccountSwitchRecord | null>(null);
+  const account = useTaskAccount(sessionId, accountSwitch);
+  const accountLine = taskAccountLine(account, t);
   // The 详情 link opens the one global RunTrace dialog on this OAR session,
   // exactly as the Coordinator's run links do.
   const traceId = sessionId ?? todo.id;
@@ -141,11 +146,20 @@ export function TaskStreamView({
           data-session-id={sessionId}
           className="flex min-h-0 min-w-0 flex-1 flex-col"
         >
+          {/* 执行机 · 服务商 · 账号, in a line kept from the first frame so the conversation never shifts (C34). */}
+          <p
+            data-testid="task-account-line"
+            className="m-0 h-5 flex-none truncate px-4 text-caption leading-5 text-content-secondary"
+          >
+            {accountLine}
+          </p>
           <WorkerConversation
             key={sessionId}
             sessionId={sessionId}
             draftScope={`todo:${todo.id}`}
             onStreamStatus={setStreamStatus}
+            account={account}
+            onAccountSwitch={setAccountSwitch}
             model={model}
             changes={({ records, running }) => {
               const view = taskShipView({ ship: todo.ship, project, records });

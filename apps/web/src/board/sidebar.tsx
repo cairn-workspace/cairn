@@ -32,6 +32,7 @@ import { Link, type NavigateFunction, type To, useLocation, useNavigate } from '
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { CoordinatorGlyph } from '../chief/chief-status-mark.js';
+import { PlaceMenu, usePlacesNeedYou } from '../components/accounts/place-menu.js';
 import { useSidebarActiveFlip } from '../components/continuity-motion.js';
 import { Disclosure } from '../components/disclosure.js';
 import { FeedbackDialog } from '../components/feedback-dialog.js';
@@ -46,6 +47,7 @@ import {
 import { DelayedGate } from '../components/loading-frames.js';
 import { SidebarNavRow } from '../components/shell/sidebar-nav-row.js';
 import {
+  railMarkClass,
   SIDEBAR_ROW,
   SIDEBAR_ROW_ACTION,
   SIDEBAR_ROW_RAIL,
@@ -57,13 +59,7 @@ import {
   SidebarRowTip,
 } from '../components/shell/sidebar-project.js';
 import { Button } from '../components/ui/button.js';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '../components/ui/dropdown-menu.js';
+import { DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { Kbd } from '../components/ui/kbd.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
@@ -78,7 +74,7 @@ import {
   prefetchSettingsShell,
 } from '../lib/route-prefetch.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
-import { SETTINGS_HREF, settingsHref } from '../settings/settings-href.js';
+import { SETTINGS_HREF } from '../settings/settings-href.js';
 import { DesktopUpdateButton } from './desktop-update.js';
 import { DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { coordinatorSearch } from './open-composer.js';
@@ -869,6 +865,7 @@ export function BoardSidebar({
   const machinesQ = useMachines(teamId, live);
   const machines = machinesQ.data ?? [];
   const activePlace = machines.find((m) => m.online) ?? machines[0] ?? null;
+  const placesNeedYou = usePlacesNeedYou();
 
   const SIDEBAR_W_KEY = 'cairn.sidebar-width';
   const SIDEBAR_RAIL_W = 84;
@@ -1147,75 +1144,50 @@ export function BoardSidebar({
             <>
               {sidebarToggle}
               <span aria-hidden="true" className="h-full min-w-0 flex-1" />
-              <DropdownMenu>
-                <SidebarTip
-                  label={activePlace !== null ? activePlace.name : t('切换执行机')}
-                  side="bottom"
-                >
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        data-testid="sidebar-place-switcher"
-                        aria-label={t('切换执行机')}
-                        className={SIDEBAR_ICON_BTN}
-                      />
-                    }
+              <PlaceMenu
+                machines={machines}
+                search={plain}
+                trigger={
+                  <SidebarTip
+                    label={activePlace !== null ? activePlace.name : t('切换执行机')}
+                    side="bottom"
                   >
-                    {activePlace?.kind === 'local' ? (
-                      <Laptop {...TOOLBAR_GLYPH_OPEN} />
-                    ) : (
-                      <Server {...TOOLBAR_GLYPH_STACKED} />
-                    )}
-                  </DropdownMenuTrigger>
-                </SidebarTip>
-                <DropdownMenuContent
-                  align="start"
-                  sideOffset={8}
-                  data-testid="sidebar-place-menu"
-                  className="w-72"
-                >
-                  {machines.map((machine) => (
-                    <DropdownMenuItem
-                      key={machine.id ?? machine.name}
-                      data-testid={`place-option-${machine.id ?? machine.name}`}
-                      onClick={() => {
-                        navigate({ pathname: settingsHref('machines'), search: plain });
-                      }}
-                      className="h-auto min-h-11 cursor-pointer items-center justify-between gap-3 py-1.5"
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          data-testid="sidebar-place-switcher"
+                          aria-label={
+                            placesNeedYou ? t('切换执行机：有账号需要处理') : t('切换执行机')
+                          }
+                          className={SIDEBAR_ICON_BTN}
+                        />
+                      }
                     >
-                      <span className="flex min-w-0 items-center gap-3">
-                        {machine.kind === 'local' ? (
-                          <Laptop className="size-4 flex-none text-content-secondary" />
+                      <span className="relative flex">
+                        {activePlace?.kind === 'local' ? (
+                          <Laptop {...TOOLBAR_GLYPH_OPEN} />
                         ) : (
-                          <Server className="size-4 flex-none text-content-secondary" />
+                          <Server {...TOOLBAR_GLYPH_STACKED} />
                         )}
-                        <span className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate text-ui leading-4.5 font-medium text-foreground">
-                            {machine.name}
-                          </span>
-                          {machine.hostname && (
-                            <span className="truncate text-caption leading-4 text-content-secondary">
-                              {machine.hostname}
-                            </span>
-                          )}
-                        </span>
+                        {placesNeedYou && (
+                          <span
+                            aria-hidden
+                            data-slot="needs-you-dot"
+                            data-testid="place-needs-you"
+                            className={cn(
+                              railMarkClass(false),
+                              '-top-0.75 bottom-auto bg-(--card-button)',
+                            )}
+                          />
+                        )}
                       </span>
-                    </DropdownMenuItem>
-                  ))}
-                  {machines.length > 0 && <DropdownMenuSeparator />}
-                  <DropdownMenuItem
-                    data-testid="sidebar-connect-server"
-                    onClick={() => navigate({ pathname: settingsHref('machines'), search: plain })}
-                    className="h-auto min-h-11 cursor-pointer items-center gap-3 py-1.5 whitespace-nowrap"
-                  >
-                    <Plus className="size-4 flex-none text-content-secondary" />
-                    <span className="whitespace-nowrap text-ui">{t('连接电脑或服务器…')}</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                    </DropdownMenuTrigger>
+                  </SidebarTip>
+                }
+              />
               {searchButton}
               {newProjectButton}
             </>

@@ -20,7 +20,9 @@ import type {
   TodoRecord as WireTodo,
 } from '@cairn/shared';
 import {
+  ACCOUNT_VENDOR_NAMES,
   ASK_USER_QUESTION_KIND,
+  accountSwitchedContentSchema,
   askUserQuestionContentSchema,
   CHIEF_TURN_ERROR_KIND,
   COMPACTION_ROW_KIND,
@@ -1418,6 +1420,27 @@ function collectChiefStream(
             id: m.id,
           });
         }
+        continue;
+      }
+      const accountSwitch = accountSwitchedContentSchema.safeParse(parsed);
+      if (accountSwitch.success) {
+        const row = accountSwitch.data;
+        items.push({
+          kind: 'note',
+          text: row.automatic
+            ? '{host} 的 {vendor} {from} 额度用完，已自动切换到 {to}'
+            : row.moved > 0
+              ? '你把 {host} 的 {vendor} 切换到 {to}，{n} 个任务已在 {to} 上继续'
+              : '你把 {host} 的 {vendor} 切换到 {to}',
+          vars: {
+            host: row.machineName,
+            vendor: ACCOUNT_VENDOR_NAMES[row.vendor],
+            from: row.fromLabel,
+            to: row.toLabel,
+            n: String(row.moved),
+          },
+          id: m.id,
+        });
         continue;
       }
       const switched = chiefModelFallbackContentSchema.safeParse(parsed);

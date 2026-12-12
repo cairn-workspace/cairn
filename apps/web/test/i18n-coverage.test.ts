@@ -44,6 +44,7 @@ const ALLOWLIST: Record<string, string> = {
  *  name a format (owner/repo, a token shape, a URL), not a sentence. */
 const LATIN_ALLOWLIST: Record<string, string> = {
   'board/first-run-setup.tsx::Cairn': 'product name',
+  'components/accounts/accounts-vendor-panel.tsx::Beta': 'release-stage tag kept in English, as in the approved accounts design',
   'chief/memory-edit-composer.tsx::MEMORY.md': 'memory file name fallback',
   'chief/queue-tabs.tsx::Esc': 'keycap label inside <Kbd>',
   'components/thread/pr-card.tsx::PR #': 'PR is a kept term; the issue number follows',
@@ -76,6 +77,7 @@ const LATIN_ALLOWLIST: Record<string, string> = {
  *  kept terms identical in both locales, and pure-punctuation joins. */
 const LATIN_KEY_ALLOWLIST: Record<string, string> = {
   Coordinator: 'product name kept in English (CONTEXT.md)',
+  'API key': 'glossary term kept in English (CONTEXT.md)',
   PPT: 'file-type name',
   'PR #{n}': 'PR is a kept term; the issue number is the variable',
   '{n} tokens': 'technical unit suffix',

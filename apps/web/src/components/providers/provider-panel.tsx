@@ -535,11 +535,15 @@ function SortableRows({
   );
 }
 
+const LIST_CAPTION_CLS = 'm-0 px-2.5 pt-2 pb-1 text-caption font-medium text-content-secondary';
+
 export function ProviderPanel({
   items,
   selectedId,
   onSelect,
   onReorder,
+  lead,
+  caption,
   header,
   footer,
   empty,
@@ -549,12 +553,16 @@ export function ProviderPanel({
   selectedId: string | null;
   onSelect: (id: string) => void;
   onReorder?: (ids: string[]) => void;
+  /** Fixed rows above the sortable ones, under their own caption (the subscription vendors above the API keys). */
+  lead?: { caption: string; items: ProviderItem[] };
+  /** The sortable rows' caption, shown when there is a `lead`. */
+  caption?: string;
   header?: ReactNode;
   footer?: ReactNode;
   empty?: ReactNode;
   children: ReactNode;
 }) {
-  if (items.length === 0)
+  if (items.length === 0 && lead === undefined)
     return (
       <div data-testid="provider-editor" className="flex min-w-0 flex-col py-8">
         {empty}
@@ -564,6 +572,22 @@ export function ProviderPanel({
     <SettingsPanel header={header}>
       <div className="flex min-w-0 flex-col @3xl:grid @3xl:grid-cols-[22rem_minmax(0,1fr)]">
         <div data-testid="provider-list" className="flex flex-col p-1">
+          {lead !== undefined && (
+            <>
+              <p className={LIST_CAPTION_CLS}>{lead.caption}</p>
+              <div data-testid="provider-list-lead" className="flex flex-col gap-0.5">
+                {lead.items.map((item) => (
+                  <ProviderInstanceRow
+                    key={item.id}
+                    item={item}
+                    selected={item.id === selectedId}
+                    onSelect={() => onSelect(item.id)}
+                  />
+                ))}
+              </div>
+              {caption !== undefined && <p className={cn(LIST_CAPTION_CLS, 'pt-4')}>{caption}</p>}
+            </>
+          )}
           {onReorder === undefined ? (
             items.map((item) => (
               <ProviderInstanceRow

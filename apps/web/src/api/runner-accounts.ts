@@ -1,0 +1,302 @@
+import {
+  type AccountLoginPayload,
+  type AccountSwitchRunningSessionsMode,
+  type AccountVendor,
+  type MachineAccountEntry,
+  type MachineAccountsCapabilities,
+  type MachineRecord,
+  type MachineVendorAccounts,
+  oarSessionSchema,
+  type TeamRecord,
+} from '@cairn/shared';
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from './client.js';
+import { INSTANCE_QUERY_KEY, type InstanceEnvelope, useInstance, useMachines } from './hooks.js';
+import { useLiveData } from './provider.js';
+
+export const ACCOUNT_LOGIN_KEY = 'account-login';
+
+/** A task still on the previous account after a switch (s119 `listRunningVendorSessions`). */
+export interface AccountRunningSession {
+  sessionId: string;
+  title: string;
+  /** False only for `warm_idle`: an idle task restarts without losing a turn. */
+  busy: boolean;
+  movable: boolean;
+  reason?: string;
+}
+
+/** `PUT …/accounts/:vendor/active`; under the team's `restart` policy the server has already moved the movable ones. */
+export interface SetActiveAccountResponse {
+  ok: true;
+  runningSessions: AccountRunningSession[];
+}
+
+/** `POST …/accounts/:vendor/login` (s123): with `accountId`, signs that account in again in its own dir. */
+export interface StartAccountLoginBody {
+  label?: string;
+  accountId?: string;
+}
+
+/** A runner that reports its accounts (`capabilities.accounts`). */
+export interface AccountHost {
+  id: string;
+  name: string;
+  kind: MachineRecord['kind'];
+  online: boolean;
+  lastSeenAt: number | null;
+  accounts: MachineAccountsCapabilities;
+}
+
+const hostBase = (teamId: string, hostId: string) =>
+  `/api/teams/${teamId}/machines/${encodeURIComponent(hostId)}/accounts`;
+const base = (teamId: string, hostId: string, vendor: AccountVendor) =>
+  `${hostBase(teamId, hostId)}/${vendor}`;
+const loginPath = (teamId: string, hostId: string, loginId: string) =>
+  `${hostBase(teamId, hostId)}/logins/${encodeURIComponent(loginId)}`;
+
+/** An OAR session's record: which host it runs on, and its account. */
+export const oarSessionQuery = (sessionId: string | null) => ({
+  queryKey: ['oar-session', sessionId] as const,
+  queryFn: () =>
+    api.get<{ session?: unknown }>(`/api/oar/sessions/${encodeURIComponent(sessionId ?? '')}`),
+  select: (body: { session?: unknown }) => oarSessionSchema.safeParse(body.session).data ?? null,
+  staleTime: 30_000,
+});
+
+function hostOfMachine(machine: MachineRecord): AccountHost | null {
+  const accounts = machine.capabilities?.accounts;
+  if (accounts === undefined) return null;
+  return {
+    id: machine.id,
+    name: machine.name,
+    kind: machine.kind,
+    online: machine.online,
+    lastSeenAt: machine.lastSeenAt ?? null,
+    accounts,
+  };
+}
+
+export interface AccountHosts {
+  hosts: AccountHost[];
+  /** Runners registered with the team, whether or not they report accounts. */
+  runnerCount: number;
+  query: { isPending: boolean; isError: boolean; isFetching: boolean; refetch: () => unknown };
+}
+
+/** Every runner that reports accounts, in the team's order. */
+export function useAccountHosts(): AccountHosts {
+  const { live, teamId } = useLiveData();
+  const machinesQ = useMachines(teamId, live);
+  const machines = machinesQ.data ?? [];
+  return {
+    hosts: machines.flatMap((machine) => hostOfMachine(machine) ?? []),
+    runnerCount: machines.length,
+    query: {
+      isPending: live && machinesQ.isPending,
+      isError: live && machinesQ.isError,
+      isFetching: machinesQ.isFetching,
+      refetch: () => machinesQ.refetch(),
+    },
+  };
+}
+
+/** s125's team setting: read only once the team record carries it; until then the toggle stays out of the page. */
+function automaticSwitching(instance: TeamRecord | null): boolean | null {
+  const value: unknown = (instance as { automaticAccountSwitching?: unknown } | null)
+    ?.automaticAccountSwitching;
+  return typeof value === 'boolean' ? value : null;
+}
+
+export interface AccountSwitchSettings {
+  runningSessions: AccountSwitchRunningSessionsMode;
+  automatic: boolean | null;
+}
+
+/** The team's switch settings, on its record (`GET /api/instance`). */
+export function useAccountSwitchSettings(): AccountSwitchSettings {
+  const { live } = useLiveData();
+  const instance = useInstance(live).data?.instance ?? null;
+  return {
+    runningSessions: instance?.accountSwitchRunningSessions ?? 'ask',
+    automatic: automaticSwitching(instance),
+  };
+}
+
+/** Saves a switch setting on the team record, shown at once and put back if the save fails (C24). */
+export function patchAccountSwitchSettings(
+  client: QueryClient,
+  teamId: string,
+  body: {
+    accountSwitchRunningSessions?: AccountSwitchRunningSessionsMode;
+    automaticAccountSwitching?: boolean;
+  },
+): Promise<void> {
+  const before = client.getQueryData<InstanceEnvelope>(INSTANCE_QUERY_KEY);
+  if (before?.instance != null)
+    client.setQueryData<InstanceEnvelope>(INSTANCE_QUERY_KEY, {
+      ...before,
+      instance: { ...before.instance, ...body },
+    });
+  return api.patch<TeamRecord>(`/api/teams/${teamId}`, body).then(
+    (saved) => {
+      const current = client.getQueryData<InstanceEnvelope>(INSTANCE_QUERY_KEY);
+      if (current !== undefined)
+        client.setQueryData(INSTANCE_QUERY_KEY, { ...current, instance: saved });
+    },
+    (error: unknown) => {
+      client.setQueryData(INSTANCE_QUERY_KEY, before);
+      throw error;
+    },
+  );
+}
+
+type VendorEdit = (slot: MachineVendorAccounts) => MachineVendorAccounts;
+
+/** Rewrites one host's accounts for one vendor in the query cache, so a change shows in the same frame (C24). */
+function editCachedVendor(
+  client: QueryClient,
+  teamId: string,
+  hostId: string,
+  vendor: AccountVendor,
+  edit: VendorEdit,
+): () => void {
+  const key = ['machines', teamId] as const;
+  const before = client.getQueryData<MachineRecord[]>(key);
+  if (before === undefined) return () => {};
+  client.setQueryData<MachineRecord[]>(
+    key,
+    before.map((machine) => {
+      const slot = machine.capabilities?.accounts?.[vendor];
+      if (machine.id !== hostId || slot === undefined || machine.capabilities == null)
+        return machine;
+      return {
+        ...machine,
+        capabilities: {
+          ...machine.capabilities,
+          accounts: { ...machine.capabilities.accounts, [vendor]: edit(slot) },
+        },
+      };
+    }),
+  );
+  return () => client.setQueryData(key, before);
+}
+
+function refreshHosts(client: QueryClient, teamId: string) {
+  void client.invalidateQueries({
+    queryKey: ['machines', teamId],
+  });
+}
+
+function optimistic<T>(
+  client: QueryClient,
+  teamId: string,
+  hostId: string,
+  vendor: AccountVendor,
+  edit: VendorEdit,
+  call: () => Promise<T>,
+): Promise<T> {
+  const undo = editCachedVendor(client, teamId, hostId, vendor, edit);
+  return call().then(
+    (value) => {
+      refreshHosts(client, teamId);
+      return value;
+    },
+    (error: unknown) => {
+      undo();
+      refreshHosts(client, teamId);
+      throw error;
+    },
+  );
+}
+
+const editAccount =
+  (accountId: string, patch: Partial<MachineAccountEntry>): VendorEdit =>
+  (slot) => ({
+    ...slot,
+    accounts: slot.accounts.map((account) =>
+      account.id === accountId ? { ...account, ...patch } : account,
+    ),
+  });
+
+/** The account calls of one team; each one shows its change at once and puts it back when the call fails. */
+export function useAccountCalls() {
+  const client = useQueryClient();
+  const { teamId } = useLiveData();
+  const team = teamId ?? '';
+  return {
+    setActive: (hostId: string, vendor: AccountVendor, accountId: string) =>
+      optimistic(
+        client,
+        team,
+        hostId,
+        vendor,
+        (slot) => ({ ...slot, activeAccountId: accountId }),
+        () =>
+          api.put<SetActiveAccountResponse>(`${base(team, hostId, vendor)}/active`, { accountId }),
+      ),
+    moveSessions: (hostId: string, vendor: AccountVendor, sessionIds: string[]) =>
+      api.post<unknown>(`${base(team, hostId, vendor)}/move-sessions`, { sessionIds }),
+    patch: (
+      hostId: string,
+      vendor: AccountVendor,
+      accountId: string,
+      body: { label?: string; paused?: boolean },
+    ) =>
+      optimistic(client, team, hostId, vendor, editAccount(accountId, body), () =>
+        api.patch<unknown>(`${base(team, hostId, vendor)}/${encodeURIComponent(accountId)}`, body),
+      ),
+    reorder: (hostId: string, vendor: AccountVendor, accountIds: string[]) =>
+      optimistic(
+        client,
+        team,
+        hostId,
+        vendor,
+        (slot) => ({
+          ...slot,
+          accounts: accountIds.flatMap(
+            (id) => slot.accounts.find((account) => account.id === id) ?? [],
+          ),
+        }),
+        () => api.put<unknown>(`${base(team, hostId, vendor)}/order`, { accountIds }),
+      ),
+    remove: (hostId: string, vendor: AccountVendor, accountId: string) =>
+      optimistic(
+        client,
+        team,
+        hostId,
+        vendor,
+        (slot) => ({
+          ...slot,
+          accounts: slot.accounts.filter((account) => account.id !== accountId),
+        }),
+        () => api.del<unknown>(`${base(team, hostId, vendor)}/${encodeURIComponent(accountId)}`),
+      ),
+    startLogin: (hostId: string, vendor: AccountVendor, body: StartAccountLoginBody) =>
+      api.post<{ loginId: string }>(`${base(team, hostId, vendor)}/login`, body),
+    submitCode: (hostId: string, loginId: string, code: string) =>
+      api.post<unknown>(`${loginPath(team, hostId, loginId)}/code`, { code }),
+    cancelLogin: (hostId: string, loginId: string) =>
+      api.post<unknown>(`${loginPath(team, hostId, loginId)}/cancel`),
+  };
+}
+
+export type AccountCalls = ReturnType<typeof useAccountCalls>;
+
+/** A login in progress: read once, then kept current by the team stream's `account_login` events. */
+export function useAccountLogin(target: { hostId: string; loginId: string } | null) {
+  const { teamId } = useLiveData();
+  return useQuery({
+    queryKey: [ACCOUNT_LOGIN_KEY, target?.loginId ?? null] as const,
+    queryFn: () =>
+      target === null
+        ? null
+        : api.get<AccountLoginPayload>(loginPath(teamId ?? '', target.hostId, target.loginId)),
+    enabled: target !== null && teamId !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
+export function applyAccountLoginEvent(client: QueryClient, login: AccountLoginPayload) {
+  client.setQueryData<AccountLoginPayload | null>([ACCOUNT_LOGIN_KEY, login.loginId], login);
+}

@@ -1,4 +1,8 @@
-import { gitReceiptOfStreamPayload, type StreamRecord } from '@cairn/shared';
+import {
+  type AccountSwitchRecord,
+  gitReceiptOfStreamPayload,
+  type StreamRecord,
+} from '@cairn/shared';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { ModelControl } from '../api/conversation-model.js';
 import {
@@ -8,6 +12,13 @@ import {
 } from '../chief/chief-conversation.js';
 import type { ComposerFacts } from '../chief/composer-surface.js';
 import type { UnsentSends } from '../chief/outbox.js';
+import {
+  AccountLimitNotice,
+  accountKnown,
+  accountSwitchNotes,
+  latestAccountSwitch,
+  type TaskAccount,
+} from '../components/accounts/task-account.js';
 import { COMPOSER_NOTICE_WRAP_CLS } from '../components/chat/composer-notice.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
@@ -44,8 +55,9 @@ import {
 export function workerChiefStream(
   items: readonly OarStreamDisplayItem[],
   status: OarStreamBadgeStatus | null,
+  notes: readonly { at: number; row: ChiefStreamItem }[] = [],
 ): ChiefStreamItem[] {
-  return settleStreamToolItems(coalesceStreamDisplayItems(items), status).flatMap(
+  const rows = settleStreamToolItems(coalesceStreamDisplayItems(items), status).flatMap(
     (item): ChiefStreamItem[] => {
       const createdAt = item.at;
       switch (item.kind) {
@@ -70,6 +82,12 @@ export function workerChiefStream(
       }
     },
   );
+  // A marker row (an account switch) goes before the first row written after it.
+  for (const note of notes) {
+    const at = rows.findIndex((row) => 'createdAt' in row && (row.createdAt ?? 0) > note.at);
+    rows.splice(at === -1 ? rows.length : at, 0, note.row);
+  }
+  return rows;
 }
 
 /** The input 「合并」 relays carries the client message id `ship-<shipId>` (server `shipClientMessageId`). */
@@ -171,6 +189,10 @@ export interface WorkerConversationProps extends OarWorkerStreamDependencies {
   changes?:
     | ((stream: { records: readonly StreamRecord[]; running: boolean }) => ReactNode)
     | undefined;
+  /** The host and account the task runs on; its limit notice and switch markers name them. */
+  account?: TaskAccount | null | undefined;
+  /** Lets the task's head follow an account switch from the stream. */
+  onAccountSwitch?: ((record: AccountSwitchRecord | null) => void) | undefined;
 }
 
 /** A task's conversation: the Coordinator's own conversation component at the `steps` disclosure. */
@@ -183,6 +205,8 @@ export function WorkerConversation({
   onStreamStatus,
   model = null,
   changes,
+  account = null,
+  onAccountSwitch,
   createController,
   createClientMessageId,
 }: WorkerConversationProps) {
@@ -201,12 +225,18 @@ export function WorkerConversation({
   useEffect(() => {
     onStreamStatus?.(badge);
   }, [onStreamStatus, badge]);
+  const accountSwitch = useMemo(() => latestAccountSwitch(state.items), [state.items]);
+  useEffect(() => {
+    onAccountSwitch?.(accountSwitch);
+  }, [onAccountSwitch, accountSwitch]);
   return (
     <WorkerConversationView
       sessionId={sessionId}
       draftScope={draftScope}
       stream={stream}
       model={model}
+      account={account}
+      accountSwitch={accountSwitch}
       rateLimited={rateLimited || terminal === 'rate_limited'}
       changes={changes?.({ records: state.records, running: badge === 'running' })}
     />
@@ -218,6 +248,8 @@ export function WorkerConversationView({
   draftScope,
   stream: { state, sendInput, loadOlder },
   model = null,
+  account = null,
+  accountSwitch = null,
   rateLimited = false,
   changes = null,
 }: {
@@ -225,13 +257,19 @@ export function WorkerConversationView({
   draftScope: string;
   stream: OarWorkerStreamControllerHandle;
   model?: ModelControl | null;
+  account?: TaskAccount | null;
+  accountSwitch?: AccountSwitchRecord | null;
   rateLimited?: boolean;
   changes?: ReactNode;
 }) {
   const { t } = useI18n();
   const mentionGroups = useMentionGroups();
   const badge = streamBadgeStatusOf({ items: state.items, connection: state.status });
-  const recorded = useMemo(() => workerChiefStream(state.items, badge), [state.items, badge]);
+  const accountHost = account?.host ?? null;
+  const recorded = useMemo(
+    () => workerChiefStream(state.items, badge, accountSwitchNotes(state.items, accountHost, t)),
+    [state.items, badge, accountHost, t],
+  );
   const sends = useWorkerSends(sendInput, recorded);
   const stream = [...recorded, ...sends.rows];
   const context = useMemo(() => workerContextOf(state.records), [state.records]);
@@ -283,15 +321,26 @@ export function WorkerConversationView({
         detailTestId="oar-worker-status-error"
       />
     ),
-    rateLimited && (
-      <NoticeLine
-        key="rate-limited"
-        testId="oar-worker-rate-limited"
-        tone="waiting"
-        waiting
-        label={<span data-testid="oar-worker-rate-limited-label">{t('已限流，请稍后重试。')}</span>}
-      />
-    ),
+    account !== null && accountKnown(account)
+      ? (rateLimited || accountSwitch?.state === 'switching') && (
+          <AccountLimitNotice
+            key="rate-limited"
+            account={account}
+            record={accountSwitch}
+            rateLimited={rateLimited}
+          />
+        )
+      : rateLimited && (
+          <NoticeLine
+            key="rate-limited"
+            testId="oar-worker-rate-limited"
+            tone="waiting"
+            waiting
+            label={
+              <span data-testid="oar-worker-rate-limited-label">{t('已限流，请稍后重试。')}</span>
+            }
+          />
+        ),
     state.controlRejection != null && (
       <NoticeLine
         key="rejected"

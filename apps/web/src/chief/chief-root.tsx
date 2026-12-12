@@ -13,6 +13,7 @@ import { useLiveData } from '../api/provider.js';
 import { ArtifactHost } from '../board/artifact/artifact-host.js';
 import { coordinatorSearch, useOpenComposer } from '../board/open-composer.js';
 import { RemoteUpdateToasts } from '../board/remote-update-toast.js';
+import { AccountDialogsHost } from '../components/accounts/account-dialogs.js';
 import { DelayedDialogFallback, DelayedRouteFrame } from '../components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
@@ -194,6 +195,8 @@ export function ChiefRoot({
   return (
     <ChiefRootContext.Provider value={api}>
       <RemoteUpdateToasts />
+      {/* Settings hosts its own account dialogs so they nest inside it; over the app they open here. */}
+      {renderedSettingsSection === null && <AccountDialogsHost />}
       <ArtifactHost>
         <div className="contents" inert={settings.open}>
           <Suspense fallback={<DelayedRouteFrame />}>{page}</Suspense>

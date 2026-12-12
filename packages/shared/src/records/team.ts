@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { agentRecordSchema } from './agent.js';
 import { epochMs, recordId } from './common.js';
+import { accountSwitchRunningSessionsSchema } from './machine-capabilities.js';
 import { userRecordSchema } from './user.js';
 
 export const teamPlanSchema = z.string();
@@ -12,6 +13,7 @@ export const teamRecordSchema = z.object({
   plan: teamPlanSchema,
   avatarStyle: z.string().nullable(),
   defaultMachineId: recordId.nullable().optional(),
+  accountSwitchRunningSessions: accountSwitchRunningSessionsSchema.optional(),
 });
 export type TeamRecord = z.infer<typeof teamRecordSchema>;
 
