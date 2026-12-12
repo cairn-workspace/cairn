@@ -1237,6 +1237,14 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       if (existing !== undefined) return { row: existing, created: false };
 
       const projectId = body.projectId?.trim() ? body.projectId : null;
+      if (projectId !== null) {
+        const projectRow = deps.db
+          .select({ id: project.id })
+          .from(project)
+          .where(and(eq(project.id, projectId), eq(project.teamId, deps.teamId)))
+          .get();
+        if (projectRow === undefined) throw notFound(`project ${projectId}`);
+      }
       const route = resolveWorkerRoute(deps.db, deps.teamId, {
         explicitRuntime: body.runtime,
         overrideModel: body.routeOverrideModel ?? null,
@@ -1255,6 +1263,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         kind: 'worker',
         runtime: route.runtime,
         ...(runner !== null ? { machineId: runner.id } : {}),
+        projectId,
         ...(body.parentChiefThreadId !== undefined
           ? { parentChiefThreadId: body.parentChiefThreadId }
           : {}),

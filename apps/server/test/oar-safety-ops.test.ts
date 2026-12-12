@@ -21,7 +21,7 @@ import { assertDeliveredBuild } from '../src/services/build-delivery.js';
 import { recordBuildFeedback } from '../src/services/build-provenance.js';
 import { issueStepGitCredential, resolveGitAuth } from '../src/services/credentials.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { bootServer, req, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 const tempDirs: string[] = [];
@@ -237,6 +237,81 @@ describe('OAR session safety guards', () => {
       expect((await patch()).status).toBe(200);
     },
   );
+
+  test('github to local conversion is blocked by a direct project worker before any todo link exists', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const runnerId = insertMachine(s, { name: 'runner' });
+    const unsubscribe = s.machineHub.subscribeMachine(s.team.id, runnerId, () => {});
+    disposables.push(unsubscribe);
+    const { projectId } = insertTodo(s);
+    s.db
+      .update(project)
+      .set({ repoKind: 'github', githubRepo: 'octo/conv', localPath: null })
+      .where(eq(project.id, projectId))
+      .run();
+
+    const dispatch = await req(s.app, 'POST', '/api/oar/worker-sessions', {
+      projectId,
+      prompt: 'inspect the project',
+      clientMessageId: 'direct-project-worker-before-todo-link',
+    });
+    expect(dispatch.status).toBe(200);
+    const dispatched = (await dispatch.json()) as { workerSessionId: string };
+    expect(
+      s.db.select().from(todo).where(eq(todo.latestBuildId, dispatched.workerSessionId)).all(),
+    ).toHaveLength(0);
+
+    const patch = () =>
+      req(s.app, 'PATCH', `/api/projects/${projectId}`, {
+        repoKind: 'local',
+        localPath: '/tmp/project',
+        localMachineId: runnerId,
+      });
+    const blocked = await patch();
+    expect(blocked.status).toBe(409);
+    expect(await blocked.text()).toMatch(/running work/);
+
+    s.db
+      .update(session)
+      .set({ status: 'completed', closedAt: Date.now() })
+      .where(eq(session.id, dispatched.workerSessionId))
+      .run();
+    expect((await patch()).status).toBe(200);
+  });
+
+  test('deleting a project clears project ownership on terminal worker sessions', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const runnerId = insertMachine(s, { name: 'runner-delete-terminal' });
+    const unsubscribe = s.machineHub.subscribeMachine(s.team.id, runnerId, () => {});
+    disposables.push(unsubscribe);
+    const { projectId } = insertTodo(s);
+    s.db
+      .update(project)
+      .set({ repoKind: 'github', githubRepo: 'octo/conv', localPath: null })
+      .where(eq(project.id, projectId))
+      .run();
+    const dispatch = await req(s.app, 'POST', '/api/oar/worker-sessions', {
+      projectId,
+      prompt: 'inspect the project',
+      clientMessageId: 'terminal-project-worker-delete',
+    });
+    expect(dispatch.status).toBe(200);
+    const dispatched = (await dispatch.json()) as { workerSessionId: string };
+    s.db
+      .update(session)
+      .set({ status: 'completed', closedAt: Date.now() })
+      .where(eq(session.id, dispatched.workerSessionId))
+      .run();
+
+    const removed = await req(s.app, 'DELETE', `/api/projects/${projectId}`);
+    expect(removed.status).toBe(204);
+    expect(
+      s.db.select().from(session).where(eq(session.id, dispatched.workerSessionId)).get()
+        ?.projectId,
+    ).toBeNull();
+  });
 
   test('github to local conversion is blocked by active OAR worker sessions and allowed after they finish', async () => {
     const s = bootServer();

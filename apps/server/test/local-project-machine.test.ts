@@ -7,6 +7,7 @@ import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
   machine as machineTable,
   project as projectTable,
+  session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
@@ -332,6 +333,44 @@ describe('s121 local project records its machine', () => {
     const list = (await listRes.json()) as Array<{ id: string; localMachineId?: string | null }>;
     expect(list.find((p) => p.id === pWithHistory)?.localMachineId).toBe(twDevId);
     expect(list.find((p) => p.id === pWithoutHistory)?.localMachineId).toBeNull();
+  });
+
+  test('backfillWorkerSessionProjectIds restores project ownership from dispatch metadata', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const twDevId = insertMachine(s, { name: 'tw-dev' });
+    const store = oarStreamStoreOf(s.ctx);
+    const projectId = newRecordId();
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'existing-project',
+        repoKind: 'github',
+        githubRepo: 'octo/existing',
+      })
+      .run();
+    const ws = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId: twDevId,
+    });
+    store.writeSessionMetadata(ws.id, {
+      prompt: 'prior direct project work',
+      projectId,
+    });
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,
+    ).toBeNull();
+
+    const { backfillWorkerSessionProjectIds } = await import('../src/services/projects.js');
+    expect(backfillWorkerSessionProjectIds(s.db, store)).toBe(1);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,
+    ).toBe(projectId);
+    expect(backfillWorkerSessionProjectIds(s.db, store)).toBe(0);
   });
 
   test('github project converts to a remote runner local project with ship settings in one PATCH', async () => {

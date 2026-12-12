@@ -1,6 +1,6 @@
 import type { HarnessRuntime, StreamViewCheckpoint, TaskShip } from '@cairn/shared';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import { team } from './core.js';
+import { project, team } from './core.js';
 import { epochMs, json } from './helpers.js';
 import { machine } from './machines.js';
 
@@ -15,6 +15,7 @@ export const session = sqliteTable(
     runtime: text('runtime').$type<HarnessRuntime>().notNull(),
     runtimeSessionId: text('runtimeSessionId'),
     machineId: text('machineId').references(() => machine.id),
+    projectId: text('projectId').references(() => project.id, { onDelete: 'set null' }),
     parentChiefThreadId: text('parent_chief_thread_id'),
     dispatchClientMessageId: text('dispatchClientMessageId'),
     status: text('status')

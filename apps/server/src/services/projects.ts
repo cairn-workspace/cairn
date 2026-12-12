@@ -110,8 +110,8 @@ function projectRunningWork(db: ProjectReader, projectId: string): string[] {
       select 'oar-session ' || session.id || ' ' || session.status as line,
         4 as kind, session.id as sortKey
       from session
-      inner join todo on todo.latestBuildId = session.id
-      where todo.projectId = ${projectId}
+      left join todo on todo.latestBuildId = session.id
+      where (todo.projectId = ${projectId} or session.projectId = ${projectId})
         and session.kind = 'worker'
         and session.status in (
           'opening',
@@ -128,16 +128,16 @@ function projectRunningWork(db: ProjectReader, projectId: string): string[] {
       select 'oar-session ' || session.id || ' live-runner' as line,
         4 as kind, session.id as sortKey
       from session
-      inner join todo on todo.latestBuildId = session.id
+      left join todo on todo.latestBuildId = session.id
       inner join machine on machine.id = session.machineId
-      where todo.projectId = ${projectId}
+      where (todo.projectId = ${projectId} or session.projectId = ${projectId})
         and session.kind = 'worker'
         and session.status = 'disposed'
         and machine.online = 1
     )
     order by kind, sortKey
   `);
-  return rows.map((row) => row.line);
+  return [...new Set(rows.map((row) => row.line))];
 }
 
 function splitRepoRef(ref: string): { owner: string; repo: string } {
@@ -445,6 +445,42 @@ export function backfillLocalProjectMachineIds(
   return updated;
 }
 
+export function backfillWorkerSessionProjectIds(
+  db: Db,
+  store:
+    | Pick<OarStreamStore, 'readSessionMetadata'>
+    | (() => Pick<OarStreamStore, 'readSessionMetadata'>),
+): number {
+  const pending = db
+    .select({ id: session.id, teamId: session.teamId })
+    .from(session)
+    .where(and(eq(session.kind, 'worker'), isNull(session.projectId)))
+    .all();
+  if (pending.length === 0) return 0;
+
+  const resolvedStore = typeof store === 'function' ? store() : store;
+  const projects = new Set(
+    db
+      .select({ id: project.id, teamId: project.teamId })
+      .from(project)
+      .all()
+      .map((row) => `${row.teamId}\0${row.id}`),
+  );
+  let updated = 0;
+  for (const row of pending) {
+    const metadata = resolvedStore.readSessionMetadata(row.id);
+    const projectId = metadata?.projectId?.trim();
+    if (!projectId || !projects.has(`${row.teamId}\0${projectId}`)) continue;
+    const result = db
+      .update(session)
+      .set({ projectId })
+      .where(and(eq(session.id, row.id), isNull(session.projectId)))
+      .run();
+    updated += result.changes;
+  }
+  return updated;
+}
+
 export function researchProjectId(teamId: string): string {
   return `research-${teamId}`;
 }
@@ -658,7 +694,9 @@ export async function updateProject(
           skillsDir: deps.skillsDir,
           homeDir: deps.homeDir,
           dataDir: deps.dataDir,
-          workspacesDir: deps.resolveWorkspacesDir?.(),
+          get workspacesDir() {
+            return deps.resolveWorkspacesDir?.();
+          },
           reposDir: deps.reposDir,
           attachmentsDir: deps.attachmentsDir,
         },

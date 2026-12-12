@@ -305,6 +305,7 @@ export function dispatchOarWorkerSession(
         kind: 'worker',
         runtime,
         machineId: target.id,
+        projectId: input.projectId,
         dispatchClientMessageId,
         status: 'opening',
         runEpoch,
@@ -320,6 +321,7 @@ export function dispatchOarWorkerSession(
       .update(session)
       .set({
         machineId: target.id,
+        projectId: previous.projectId ?? input.projectId,
         dispatchClientMessageId,
         status: 'opening',
         runtimeSessionId: null,

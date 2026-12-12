@@ -348,6 +348,7 @@ export const oarSessionSchema = z.object({
   runtime: harnessRuntimeSchema,
   runtimeSessionId: z.string().min(1).nullable(),
   machineId: recordId.nullable(),
+  projectId: recordId.nullable().optional(),
   account: oarSessionAccountSchema.nullable().optional(),
   parentChiefThreadId: z.string().min(1).nullable().optional(),
   status: oarSessionStatusSchema,
