@@ -239,7 +239,9 @@ export function parseCuaPermissionsStatus(stdout: string): MacDesktopPermissions
       accessibility: false,
       screenRecording: false,
       ...(typeof rec.reason === 'string' && rec.reason.trim() !== '' ? { detail: rec.reason } : {}),
-      needsUpgrade: true,
+      ...(rec.status === 'unknown' && rec.daemon_running === undefined
+        ? { needsUpgrade: true }
+        : {}),
     };
   }
   return null;
@@ -383,6 +385,7 @@ export interface DesktopControllerOptions {
   readonly platform?: NodeJS.Platform;
   readonly arch?: string;
   readonly env?: NodeJS.ProcessEnv;
+  readonly autoInstall?: boolean;
   readonly hasBinary?: (name: string) => boolean;
   readonly cuaBinaryOverride?: string | null;
   readonly releaseOverride?: CuaReleaseAsset | null;
@@ -427,10 +430,41 @@ function findExtractedFile(dir: string, targetName: string): string | null {
   return null;
 }
 
+function runningUnderVitest(
+  env: NodeJS.ProcessEnv = process.env,
+  globals: Record<string, unknown> = globalThis as Record<string, unknown>,
+): boolean {
+  return (
+    env.VITEST !== undefined ||
+    env.VITEST_WORKER_ID !== undefined ||
+    env.VITEST_POOL_ID !== undefined ||
+    '__vitest_worker__' in globals
+  );
+}
+
+export function shouldAutoInstallLinuxCuaDriver(input: {
+  readonly autoInstall?: boolean;
+  readonly hasOverrides: boolean;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly inVitest?: boolean;
+}): boolean {
+  if (input.hasOverrides) return false;
+  if (input.autoInstall !== undefined) return input.autoInstall;
+  const env = input.env ?? process.env;
+  if (env.CAIRN_CUA_DRIVER_AUTO_INSTALL === '1') return true;
+  if (env.CAIRN_CUA_DRIVER_AUTO_INSTALL === '0') return false;
+  return !(input.inVitest ?? runningUnderVitest(env));
+}
+
 export function createDesktopController(options: DesktopControllerOptions): DesktopController {
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
   const env = options.env ?? process.env;
+  const autoInstallLinuxCua = shouldAutoInstallLinuxCuaDriver({
+    ...(options.autoInstall !== undefined ? { autoInstall: options.autoInstall } : {}),
+    hasOverrides: options.cuaBinaryOverride !== undefined || options.releaseOverride !== undefined,
+    env,
+  });
   const fetchImpl = options.fetchImpl ?? fetch;
   const mcpClient = new CuaDriverMcpClient();
   const execCmd =
@@ -501,6 +535,26 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       ? { passwordlessSudo: options.linuxDeps.passwordlessSudo }
       : {}),
   });
+
+  const maybeAutoProvisionLinuxCua = (): void => {
+    if (
+      platform !== 'linux' ||
+      !autoInstallLinuxCua ||
+      controllerClosed ||
+      installPhase !== 'idle' ||
+      installingPromise !== null
+    ) {
+      return;
+    }
+    if (!hasLinuxDisplay(env, linuxStreamDeps())) return;
+    if (resolveBinary() !== null) return;
+    const release =
+      options.releaseOverride !== undefined
+        ? options.releaseOverride
+        : cuaReleaseFor(platform, arch);
+    if (release === null) return;
+    void install();
+  };
 
   const linuxController: LinuxDesktopController | null =
     platform === 'linux'
@@ -751,6 +805,20 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       return current();
     }
 
+    if (platform === 'darwin') {
+      const existingBin = resolveBinary();
+      if (existingBin !== null) {
+        const ver = await execCmd(existingBin, ['--version']).catch(() => null);
+        if (ver?.stdout.includes(release.version)) {
+          installPhase = 'idle';
+          installDetail = undefined;
+          await refreshMacPerms(false);
+          options.onStateChange?.();
+          return current();
+        }
+      }
+    }
+
     installPhase = 'installing';
     installDetail = undefined;
     options.onStateChange?.();
@@ -929,6 +997,8 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       mcpClient,
     });
   };
+
+  maybeAutoProvisionLinuxCua();
 
   return {
     current,

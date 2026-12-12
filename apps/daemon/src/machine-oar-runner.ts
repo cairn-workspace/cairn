@@ -983,7 +983,11 @@ export async function connectOarMachineRunner(
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
     onDesktopInstall: async () => {
-      await desktop.install();
+      try {
+        await desktop.install();
+      } finally {
+        if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+      }
     },
     onDesktopPermissionSettings: async (event) => {
       await desktop.openPermissionSettings(event.permission);
