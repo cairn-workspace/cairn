@@ -33,6 +33,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { safeParseJson, safeParseJsonObject } from '../lib/safe-json.js';
 import {
   BROWSER_SECRET_AUTHORIZE_ACTION,
   browserSecretWakePrompt,
@@ -141,8 +142,8 @@ export const proposalCardId = (proposalId: string) => `${APPROVAL_CARD_ID_PREFIX
 const cardDigest = (questions: readonly AskUserQuestion[]) => hashInput(questions);
 
 function storedCardDigest(row: ProposalRow): string | null {
-  const stored = JSON.parse(row.inputJson) as { cardDigest?: unknown };
-  return typeof stored.cardDigest === 'string' ? stored.cardDigest : null;
+  const stored = safeParseJsonObject(row.inputJson);
+  return stored !== null && typeof stored.cardDigest === 'string' ? stored.cardDigest : null;
 }
 
 function requireIntactCard(tx: ProjectTx, row: ProposalRow, digest: string) {
@@ -489,8 +490,27 @@ export function proposeAction(
   );
 }
 
+function parseProposalInputOrThrow(row: ProposalRow): unknown {
+  const parsed = safeParseJson(row.inputJson);
+  if (!parsed.ok) {
+    throw new HttpError(409, `proposal ${row.id} has corrupted input payload`);
+  }
+  return parsed.value;
+}
+
 function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
-  const bound = JSON.parse(row.inputJson) as {
+  const raw = safeParseJsonObject(row.inputJson);
+  if (
+    raw === null ||
+    !Array.isArray(raw.todoIds) ||
+    !raw.todoIds.every((id) => typeof id === 'string') ||
+    typeof raw.versions !== 'object' ||
+    raw.versions === null ||
+    Array.isArray(raw.versions)
+  ) {
+    throw new HttpError(409, `proposal ${row.id} has corrupted input payload`);
+  }
+  const bound = raw as {
     todoIds: string[];
     versions: Record<string, number>;
   };
@@ -537,7 +557,7 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
 
 function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
   if (row.actionId === OAR_METERED_DISPATCH_ACTION) {
-    const plan = parseMeteredDispatchPlan(JSON.parse(row.inputJson));
+    const plan = parseMeteredDispatchPlan(parseProposalInputOrThrow(row));
     const current = tx
       .select({ status: session.status })
       .from(session)
@@ -549,7 +569,7 @@ function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: numb
     return;
   }
   if (row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION) {
-    validateBrowserSecretApproval(tx, row.teamId, JSON.parse(row.inputJson));
+    validateBrowserSecretApproval(tx, row.teamId, parseProposalInputOrThrow(row));
     return;
   }
   if (sendsOutside(deps, row.actionId)) return;
@@ -657,7 +677,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       if (row.actionId === OAR_METERED_DISPATCH_ACTION && deps.oarWorkers !== undefined) {
         // A send that fails throws out of the transaction: the approval rolls back, the
         // card stays pending, and the owner can retry once the runner is back.
-        const plan = parseMeteredDispatchPlan(JSON.parse(row.inputJson));
+        const plan = parseMeteredDispatchPlan(parseProposalInputOrThrow(row));
         redispatchMeteredWorker(deps.oarWorkers(), plan);
         releaseOarQuotaWaitForHandoff(
           { db: deps.db, hub: deps.hub, user: deps.user },
@@ -711,7 +731,9 @@ function markWake(db: Db, id: string, state: 'delivered' | 'undeliverable') {
 
 function approvedArguments(row: ProposalRow | undefined): unknown {
   if (row === undefined) return null;
-  const stored = JSON.parse(row.inputJson) as unknown;
+  const parsed = safeParseJson(row.inputJson);
+  if (!parsed.ok) return null;
+  const stored = parsed.value;
   if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return stored;
   const {
     cardDigest: _card,

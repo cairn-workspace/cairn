@@ -40,6 +40,7 @@ import {
 } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { safeParseJson } from '../lib/safe-json.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import {
   enabledClaudeSubscriptionModels,
@@ -575,8 +576,9 @@ function renameProviderReferences(db: Db, teamId: string, from: string, to: stri
     .where(eq(teamTopModels.teamId, teamId))
     .get();
   if (topModelsRow !== undefined) {
-    const parsed = topModelsSchema.safeParse(JSON.parse(topModelsRow.models));
-    if (parsed.success && parsed.data.some((m) => m.provider === from)) {
+    const rawModels = safeParseJson(topModelsRow.models);
+    const parsed = rawModels.ok ? topModelsSchema.safeParse(rawModels.value) : null;
+    if (parsed?.success && parsed.data.some((m) => m.provider === from)) {
       db.update(teamTopModels)
         .set({
           models: JSON.stringify(

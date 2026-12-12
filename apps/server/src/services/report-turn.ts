@@ -15,6 +15,7 @@ import type { Db } from '../db/client.js';
 import { actionProposal, build, chiefMessage, chiefThread, message, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { safeParseJsonObject } from '../lib/safe-json.js';
 import { safeDecodeURIComponent } from '../lib/safe-uri.js';
 import { resolveToolAttachmentId } from './attachments.js';
 import { insertChiefMessageOnce, isPersonTurn } from './chief-store.js';
@@ -78,7 +79,9 @@ function proposalFromUntrustedTurn(db: Db, proposalId: string): boolean {
     .where(eq(actionProposal.id, proposalId))
     .get();
   if (row === undefined) return false;
-  return (JSON.parse(row.inputJson) as { untrustedTurn?: unknown }).untrustedTurn === true;
+  const parsed = safeParseJsonObject(row.inputJson);
+  if (parsed === null) return true;
+  return parsed.untrustedTurn === true;
 }
 
 export function turnForcesOutboundApproval(db: Db, prompt: string | null): boolean {

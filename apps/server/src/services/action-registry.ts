@@ -24,6 +24,7 @@ import type { Db } from '../db/client.js';
 import { actionJournal, actionProposal, project, todo } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { safeParseJson } from '../lib/safe-json.js';
 import { proposeAction, settlePendingProposal } from './action-proposals.js';
 import { type MachineWakePort, stopProjectChiefTurns } from './chief-turns.js';
 import type { ConversationStreamHub } from './events.js';
@@ -386,7 +387,9 @@ function requireOwnedProject(db: Pick<Db, 'select'>, projectId: string, teamId: 
 type ProposalRow = typeof actionProposal.$inferSelect;
 
 function storedInputOf(row: ProposalRow): unknown {
-  const stored = JSON.parse(row.inputJson) as unknown;
+  const parsed = safeParseJson(row.inputJson);
+  if (!parsed.ok) return null;
+  const stored = parsed.value;
   if (stored !== null && typeof stored === 'object' && !Array.isArray(stored)) {
     const { cardDigest: _, untrustedTurn: __, ...rest } = stored as Record<string, unknown>;
     return rest;

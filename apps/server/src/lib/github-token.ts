@@ -1,5 +1,6 @@
 import type { GITHUB_REPOSITORY_RENAMED } from '@cairn/shared';
 import type { FetchLike } from './fetch-type.js';
+import { safeParseJsonObject } from './safe-json.js';
 import { safeDecodeURIComponent } from './safe-uri.js';
 
 export type AppToken = string & { readonly __githubTokenKind: 'app' };
@@ -85,9 +86,14 @@ export function githubTokenFetch(
       scoped ??
       (pathOwner !== null && pathRepo !== null ? { owner: pathOwner, repo: pathRepo } : undefined);
     if (repo === undefined && init?.body) {
-      const variables = (
-        JSON.parse(init.body) as { variables?: { owner?: unknown; name?: unknown } }
-      ).variables;
+      const parsedBody = safeParseJsonObject(init.body);
+      const variables =
+        parsedBody !== null &&
+        typeof parsedBody.variables === 'object' &&
+        parsedBody.variables !== null &&
+        !Array.isArray(parsedBody.variables)
+          ? (parsedBody.variables as { owner?: unknown; name?: unknown })
+          : undefined;
       if (typeof variables?.owner === 'string' && typeof variables.name === 'string')
         repo = { owner: variables.owner, repo: variables.name };
     }
