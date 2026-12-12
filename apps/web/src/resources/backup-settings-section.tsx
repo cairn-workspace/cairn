@@ -159,7 +159,7 @@ export function BackupSettingsSection() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
       toastSuccess(t('已开始下载全部数据'));
     } catch (error) {
       toastError(t('下载失败，请重试。'), error);
@@ -171,9 +171,9 @@ export function BackupSettingsSection() {
   const handleRestoreConfirm = () => {
     if (confirmSnapshot === null || isRestoring) return;
     const target = confirmSnapshot;
-    setConfirmSnapshot(null);
     mutations.restore.mutate(target.id, {
       onSuccess: (result) => {
+        setConfirmSnapshot(null);
         toastSuccess(
           result.restarting
             ? t('已保存当前状态并开始恢复，服务正在重启')
@@ -387,24 +387,31 @@ export function BackupSettingsSection() {
       {confirmSnapshot !== null && (
         <DialogShell
           stacked
+          busy={isRestoring}
           title={t('恢复到这份备份')}
           subtitle={t('将把全部对话、任务与设置回滚到 {time} 的状态。', {
             time: formatBackupTime(confirmSnapshot.createdAt, locale, t),
           })}
-          onClose={() => setConfirmSnapshot(null)}
+          onClose={() => {
+            if (!isRestoring) setConfirmSnapshot(null);
+          }}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setConfirmSnapshot(null)}>
+              <Button
+                variant="ghost"
+                disabled={isRestoring}
+                onClick={() => setConfirmSnapshot(null)}
+              >
                 {t('取消')}
               </Button>
               <Button
                 variant="outline"
                 className={DIALOG_PRIMARY_BUTTON}
-                disabled={mutations.restore.isPending}
+                disabled={isRestoring}
                 data-testid="backup-restore-confirm"
                 onClick={handleRestoreConfirm}
               >
-                {t('确认恢复')}
+                {isRestoring ? t('正在恢复…') : t('确认恢复')}
               </Button>
             </>
           }
@@ -420,6 +427,7 @@ export function BackupSettingsSection() {
       {pendingImportFile !== null && (
         <DialogShell
           stacked
+          busy={isImporting}
           title={t('确认导入数据')}
           onClose={() => {
             if (!isImporting) {

@@ -1430,6 +1430,7 @@ export const EN: Record<string, string> = {
   '将把全部对话、任务与设置回滚到 {time} 的状态。':
     'This rolls back all conversations, tasks, and settings to {time}.',
   确认恢复: 'Confirm restore',
+  '正在恢复…': 'Restoring…',
   '执行恢复前，系统会自动为当前数据留存一份快照。如果恢复后发现选错，随时可以从历史备份一键撤回。':
     'Before restoring, the system automatically saves a snapshot of your current data. You can revert from backup history at any time.',
   '已保存当前状态并开始恢复，服务正在重启':
