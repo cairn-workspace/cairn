@@ -170,8 +170,10 @@ export function DesktopLiveView({
         )}
       />
       {status !== 'live' && (
+        // The notice sits on the screen's dark letterbox in both themes, so its button takes the lightbox ink (C58).
         <div
           data-testid="desktop-live-notice"
+          data-slot="lightbox-controls"
           className="absolute inset-0 grid place-items-center px-6 text-center text-ui text-(--lightbox-ink)"
         >
           {status === 'connecting' ? (
@@ -186,7 +188,7 @@ export function DesktopLiveView({
                 variant="secondary"
                 size="sm"
                 data-testid="desktop-live-reconnect"
-                className="px-3 pointer-coarse:h-11"
+                className="bg-(--lightbox-hover) px-3 pointer-coarse:h-11"
                 onClick={reconnect}
               >
                 {t('重新连接')}
