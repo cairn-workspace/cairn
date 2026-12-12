@@ -25,12 +25,22 @@ describe('agent-browser-provisioner standalone lifecycle', () => {
     const profilesRoot = join(root, 'profiles');
     mkdirSync(profilesRoot, { recursive: true });
 
-    const stubRuntime = (binPath: string): ManagedRuntime => ({
-      current: () => ({ version: '1.0.0', binPath, dir: root }),
-      update: async () => ({ version: '1.0.0', binPath, dir: root }),
-      status: () => ({ phase: 'ready', version: '1.0.0' }),
-      lastError: () => null,
-    });
+    const stubRuntime = (binPath: string): ManagedRuntime => {
+      const install = {
+        version: '1.0.0',
+        command: binPath,
+        args: [],
+        binPath,
+        versionDir: root,
+        source: 'managed' as const,
+      };
+      return {
+        current: () => install,
+        update: async () => install,
+        status: () => ({ phase: 'idle', version: '1.0.0' }),
+        lastError: () => null,
+      };
+    };
 
     const provisioner = createAgentBrowserProvisioner({
       profilesRoot,
