@@ -23,6 +23,7 @@ import type { OarHandoffSummarize } from './services/oar-session-handoff.js';
 import type { OarStreamStore } from './services/oar-stream-store.js';
 import type { McpOAuthRelayFlow, OAuthClientConfig, OAuthStateEntry } from './services/oauth.js';
 import type { PageThumbnails } from './services/page-thumbnails.js';
+import type { PreviewTokenBook } from './services/preview-tokens.js';
 import type { ProviderCredentialStateMachine } from './services/provider-state-machine.js';
 import type { VapidKeys } from './services/push.js';
 import type { ReleaseWatcher } from './services/release-watcher.js';
@@ -65,6 +66,10 @@ export interface AppContext {
   pingIntervalMs: number;
   claimHoldMs: number;
   streamTickets: StreamTicketBook;
+  previewTokens?: PreviewTokenBook;
+  previewOrigin?: string;
+  previewTokens?: PreviewTokenBook;
+  previewOrigin?: string;
   enrollments: Map<string, EnrollmentEntry>;
   reposDir: string;
   workspacesDir?: string | undefined;

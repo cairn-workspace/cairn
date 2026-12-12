@@ -13292,11 +13292,16 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
-    "note": "02 §9.3 在册不设计；触发条件 = 04 册附录 B",
+    "note": "mints a short-lived preview token and strict-CSP preview URL (/preview/projects/{projectId}[/versions/{versionId}])",
     "path": "/api/projects/{id}/preview-token",
     "query": [
       "ref",
     ],
+  },
+  {
+    "method": "POST",
+    "note": "mints a short-lived preview token and strict-CSP preview URL (body: optional versionId, ref, ttlMs)",
+    "path": "/api/projects/{id}/preview-token",
   },
   {
     "method": "GET",

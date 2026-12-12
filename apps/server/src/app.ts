@@ -12,6 +12,7 @@ import { runWithLocale } from './lib/request-locale.js';
 import { registerTokenAuth } from './lib/token-auth.js';
 import { createRoutes } from './routes.js';
 import { createMachineRoutes, registerMachineAuth } from './routes-machine.js';
+import { createPreviewRoutes } from './routes-preview.js';
 import { createRemoteRoutes } from './routes-remote.js';
 import { createRunnerInstallRoutes } from './routes-runner-install.js';
 import { resolveBrowserSession } from './services/browser-session.js';
@@ -148,6 +149,7 @@ export function createApp(ctx: AppContext, logger?: Logger) {
   app.use('/api/*', limitApiRequestBody);
   app.route('/', createApiRoutes(ctx));
   app.route('/', createRunnerInstallRoutes(ctx));
+  app.route('/', createPreviewRoutes(ctx));
   if (ctx.webDir) registerStaticSpa(app, ctx.webDir);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

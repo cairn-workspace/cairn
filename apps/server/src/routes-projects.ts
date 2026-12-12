@@ -33,6 +33,7 @@ import { pickFolder } from './services/fs-pick.js';
 import { readBranches, readFiles, toProjectRecord } from './services/git.js';
 import { OarStreamStore } from './services/oar-stream-store.js';
 import { oarWorkerDispatchOf } from './services/oar-worker-dispatch-context.js';
+import { PREVIEW_CSP } from './services/preview-tokens.js';
 import {
   backfillLocalProjectMachineIds,
   createProject,
@@ -277,6 +278,75 @@ export function createProjectRoutes(ctx: AppContext) {
         },
       );
       return c.body(null, 204);
+    })
+    .post('/api/projects/:id/preview-token', async (c) => {
+      const row = requireProject(ctx, c.req.param('id'));
+      if (!ctx.previewTokens) {
+        throw new HttpError(503, 'Preview token service unavailable');
+      }
+      const raw = (await jsonBody(c).catch(() => null)) as Record<string, unknown> | null;
+      const versionId =
+        typeof raw?.versionId === 'string' && raw.versionId.trim() !== ''
+          ? raw.versionId.trim()
+          : undefined;
+      const ref =
+        typeof raw?.ref === 'string' && raw.ref.trim() !== '' ? raw.ref.trim() : undefined;
+      const ttlMs =
+        typeof raw?.ttlMs === 'number' && Number.isFinite(raw.ttlMs) && raw.ttlMs > 0
+          ? Math.min(raw.ttlMs, 15 * 60_000)
+          : undefined;
+      const minted = ctx.previewTokens.issue(
+        {
+          teamId: ctx.team.id,
+          projectId: row.id,
+          ...(versionId !== undefined ? { versionId } : {}),
+          ...(ref !== undefined ? { ref } : {}),
+        },
+        ttlMs !== undefined ? { ttlMs } : undefined,
+      );
+      const basePath =
+        versionId !== undefined
+          ? `/preview/projects/${encodeURIComponent(row.id)}/versions/${encodeURIComponent(versionId)}`
+          : `/preview/projects/${encodeURIComponent(row.id)}`;
+      const previewPath = `${basePath}?token=${encodeURIComponent(minted.token)}`;
+      const origin = requestOrigin(c);
+      return c.json(
+        {
+          token: minted.token,
+          expiresAt: minted.expiresAt,
+          previewPath,
+          previewUrl: origin ? `${origin}${previewPath}` : previewPath,
+          csp: PREVIEW_CSP,
+        },
+        201,
+      );
+    })
+    .get('/api/projects/:id/preview-token', (c) => {
+      const row = requireProject(ctx, c.req.param('id'));
+      if (!ctx.previewTokens) {
+        throw new HttpError(503, 'Preview token service unavailable');
+      }
+      const versionId = c.req.query('versionId')?.trim() || undefined;
+      const ref = c.req.query('ref')?.trim() || undefined;
+      const minted = ctx.previewTokens.issue({
+        teamId: ctx.team.id,
+        projectId: row.id,
+        ...(versionId !== undefined ? { versionId } : {}),
+        ...(ref !== undefined ? { ref } : {}),
+      });
+      const basePath =
+        versionId !== undefined
+          ? `/preview/projects/${encodeURIComponent(row.id)}/versions/${encodeURIComponent(versionId)}`
+          : `/preview/projects/${encodeURIComponent(row.id)}`;
+      const previewPath = `${basePath}?token=${encodeURIComponent(minted.token)}`;
+      const origin = requestOrigin(c);
+      return c.json({
+        token: minted.token,
+        expiresAt: minted.expiresAt,
+        previewPath,
+        previewUrl: origin ? `${origin}${previewPath}` : previewPath,
+        csp: PREVIEW_CSP,
+      });
     })
     .post('/api/actions/proposals/:id/answer', zodJson(answerProposalBodySchema), async (c) => {
       const raw = await jsonBody(c).catch(() => null);

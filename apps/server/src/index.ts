@@ -83,6 +83,7 @@ import { migrateRowMemoryToFiles } from './services/memory-migrate-files.js';
 import { registerNotificationDelivery } from './services/notification-router.js';
 import { seedOwnerCheckpoints } from './services/owner.js';
 import { capturePageOver, createPageThumbnails, parentPortOf } from './services/page-thumbnails.js';
+import { createPreviewTokenBook } from './services/preview-tokens.js';
 import { ProviderCredentialStateMachine } from './services/provider-state-machine.js';
 import { loadOrCreateVapidKeys } from './services/push.js';
 import { createReleaseWatcher } from './services/release-watcher.js';
@@ -324,6 +325,10 @@ const ctx: AppContext = {
   pingIntervalMs: config.pingIntervalMs,
   claimHoldMs: config.claimHoldMs,
   streamTickets: createStreamTicketBook(),
+  previewTokens: createPreviewTokenBook(),
+  ...(process.env.CAIRN_PREVIEW_ORIGIN?.trim()
+    ? { previewOrigin: process.env.CAIRN_PREVIEW_ORIGIN.trim().replace(/\/+$/, '') }
+    : {}),
   enrollments: new Map(),
   oauthStates: new Map(),
   mcpOAuthRelayFlows: new Map(),
