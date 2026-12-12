@@ -77,7 +77,11 @@ function readBundleShortVersion(execPath: string): string | null {
   }
 }
 
-const SERVER_PACKAGE_NAMES = new Set(['@xiechimon/cairn', '@cairn/server', 'cairn-server']);
+const SERVER_PACKAGE_NAMES: readonly string[] = [
+  '@xiechimon/cairn',
+  '@cairn/server',
+  'cairn-server',
+];
 const GIT_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
 let cachedPackageVersion: string | null | undefined;
@@ -95,7 +99,7 @@ export function findServerPackageVersionFrom(startDir: string): string | null {
       const version = typeof raw.version === 'string' ? raw.version.trim() : '';
       if (version !== '' && version !== '0.0.0') {
         const pkgName = typeof raw.name === 'string' ? raw.name.trim() : '';
-        if (SERVER_PACKAGE_NAMES.has(pkgName)) {
+        if (SERVER_PACKAGE_NAMES.includes(pkgName)) {
           return version;
         }
         fallbackVersion ??= version;

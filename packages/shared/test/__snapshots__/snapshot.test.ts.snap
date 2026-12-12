@@ -15121,9 +15121,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "type": "array",
                     },
                     "activeAccountId": {
-                      "maxLength": 64,
-                      "minLength": 1,
-                      "type": "string",
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
                     },
                   },
                   "required": [
@@ -15304,9 +15311,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "type": "array",
                     },
                     "activeAccountId": {
-                      "maxLength": 64,
-                      "minLength": 1,
-                      "type": "string",
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
                     },
                   },
                   "required": [
@@ -15487,9 +15501,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "type": "array",
                     },
                     "activeAccountId": {
-                      "maxLength": 64,
-                      "minLength": 1,
-                      "type": "string",
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
                     },
                   },
                   "required": [
@@ -15670,9 +15691,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "type": "array",
                     },
                     "activeAccountId": {
-                      "maxLength": 64,
-                      "minLength": 1,
-                      "type": "string",
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
                     },
                   },
                   "required": [
@@ -15853,9 +15881,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "type": "array",
                     },
                     "activeAccountId": {
-                      "maxLength": 64,
-                      "minLength": 1,
-                      "type": "string",
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
                     },
                   },
                   "required": [
@@ -16036,9 +16071,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "type": "array",
                     },
                     "activeAccountId": {
-                      "maxLength": 64,
-                      "minLength": 1,
-                      "type": "string",
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
                     },
                   },
                   "required": [
@@ -16219,9 +16261,16 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "type": "array",
                     },
                     "activeAccountId": {
-                      "maxLength": 64,
-                      "minLength": 1,
-                      "type": "string",
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
                     },
                   },
                   "required": [
