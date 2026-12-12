@@ -17,6 +17,7 @@ import {
   AccountLimitNotice,
   accountKnown,
   accountSwitchNotes,
+  limitResetsAt,
   type TaskAccount,
   taskAccountSwitch,
 } from '../components/accounts/task-account.js';
@@ -31,12 +32,12 @@ import { stopOarWorker } from './api.js';
 import { type OarWorkerControlCapabilities, terminalStatusOfRecords } from './stream-controller.js';
 import {
   coalesceStreamDisplayItems,
+  isUsageLimitPayload,
   type OarStreamBadgeStatus,
   type OarStreamDisplayItem,
   type OarWorkerTerminalStatus,
   settleStreamToolItems,
   streamBadgeStatusOf,
-  terminalStatusValue,
   workerContextOf,
 } from './stream-model.js';
 import {
@@ -76,7 +77,7 @@ export function workerChiefStream(
           return [{ kind: 'step', id: item.id, step: item, createdAt }];
         case 'error':
           // Out of quota is a wait, not a failure: the composer's limit notice says when it goes on and how to switch.
-          if (terminalStatusValue(item.code) === 'rate_limited') return [];
+          if (isUsageLimitPayload(item.payload)) return [];
           return [{ kind: 'error', id: item.id, text: item.text, createdAt }];
         default:
           return [];
@@ -333,6 +334,7 @@ export function WorkerConversationView({
             account={account}
             record={accountSwitch}
             rateLimited={rateLimited}
+            resetsAt={limitResetsAt(state.items)}
           />
         )
       : rateLimited && (

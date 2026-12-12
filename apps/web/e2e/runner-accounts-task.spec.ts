@@ -30,7 +30,13 @@ const BASE = [
   record(1, 'user', { text: '修复看板拖拽后计数不刷新' }),
   record(2, 'assistant', { text: '在看计数逻辑。', messageId: 'reply-1' }),
 ];
-const LIMITED = record(3, 'error', { code: 'rate_limited', message: 'usage limit reached' });
+// A usage limit as the runner writes it: OAR's failed `turn_ended`, mapped to an error record (oar-runtime stream-mapper).
+const LIMITED = record(3, 'error', {
+  event: 'turn_ended',
+  outcome: 'failed',
+  failure: 'quota',
+  reason: "You've hit your usage limit",
+});
 const sw = (globalSeq: number, over: Record<string, unknown>) =>
   record(globalSeq, 'lifecycle', {
     event: 'account_switch',
@@ -183,5 +189,21 @@ test('a session that does not name its account still shows the runner and vendor
   await openTask(page, accountsServer(), [...BASE, LIMITED], null);
   await expect(page.getByTestId('task-account-line')).toHaveText('omarchy · Claude');
   await expect(notice(page)).toContainText('Claude 额度用完，额度恢复后继续');
+  await expect(notice(page).getByTestId('account-limit-switch')).toBeVisible();
+});
+
+test('the notice says when the limit resets when the runtime reports it', async ({ page }) => {
+  const resetsAt = new Date(Date.now() + 90 * 60_000);
+  const limited = record(3, 'error', {
+    event: 'turn_ended',
+    outcome: 'failed',
+    failure: 'quota',
+    reason: "You've hit your usage limit",
+    resetsAt: resetsAt.toISOString(),
+  });
+  await openTask(page, accountsServer(), [...BASE, limited], null);
+  const hhmm = `${String(resetsAt.getHours()).padStart(2, '0')}:${String(resetsAt.getMinutes()).padStart(2, '0')}`;
+  await expect(notice(page)).toContainText('Claude 额度用完，');
+  await expect(notice(page)).toContainText(`${hhmm} 恢复后继续`);
   await expect(notice(page).getByTestId('account-limit-switch')).toBeVisible();
 });

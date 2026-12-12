@@ -662,6 +662,34 @@ function errorCodeOf(payload: unknown): string | null {
   return firstString(payload, ['type']);
 }
 
+const USAGE_LIMIT_TEXT = /quota|rate.?limit|usage limit|too many requests/i;
+
+/**
+ * True when an error record is a usage limit, by the server's own rule (`isQuotaOrRateLimitError` in the server's
+ * quota-classifier), so the page waits for quota on the same turns the server parks or switches: OAR writes a limit as
+ * a failed `turn_ended` with `failure: 'quota'` or `'rate_limited'`.
+ */
+export function isUsageLimitPayload(payload: unknown): boolean {
+  if (!isObject(payload)) return false;
+  const failure = safeGet(payload, 'failure');
+  const code = safeGet(payload, 'code');
+  if (failure === 'auth') return false;
+  if (
+    failure === 'quota' ||
+    failure === 'rate_limited' ||
+    safeGet(payload, 'outcome') === 'rate_limited' ||
+    code === 'quota' ||
+    code === 'rate_limited' ||
+    safeGet(payload, 'status') === 429
+  )
+    return true;
+  const text = ['reason', 'message', 'error', 'code']
+    .map((key) => safeGet(payload, key))
+    .filter((value): value is string => typeof value === 'string')
+    .join('\n');
+  return text !== '' && USAGE_LIMIT_TEXT.test(text);
+}
+
 /** Outcomes a worker page can honestly badge as settled. */
 export type OarWorkerTerminalStatus = 'completed' | 'failed' | 'rate_limited';
 
@@ -756,7 +784,7 @@ export function streamBadgeStatusOf(input: {
     if (found !== null && outlivesOutcome(entry, foundEpoch)) found = null;
     const kind = nonEmptyString(safeGet(entry, 'kind'));
     if (kind === 'error') {
-      found = terminalStatusValue(safeGet(entry, 'code')) === 'rate_limited' ? 'limited' : 'failed';
+      found = isUsageLimitPayload(safeGet(entry, 'payload')) ? 'limited' : 'failed';
       foundEpoch = entry.runEpoch;
     } else if (kind === 'lifecycle') {
       const status = badgeStatusOfLifecycle(entry);

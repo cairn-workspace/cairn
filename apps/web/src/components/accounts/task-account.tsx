@@ -13,7 +13,7 @@ import { type AccountHost, oarSessionQuery, useAccountHosts } from '../../api/ru
 import type { ChiefStreamItem } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
-import { type OarStreamDisplayItem, terminalStatusValue } from '../../oar/stream-model.js';
+import { isUsageLimitPayload, type OarStreamDisplayItem } from '../../oar/stream-model.js';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../chat/notice-line.js';
 import { Button } from '../ui/button.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../ui/dropdown-menu.js';
@@ -86,8 +86,7 @@ export function taskAccountSwitch(
     if (record !== null) {
       latest = record;
       settled = true;
-    } else if (item.kind === 'error' && terminalStatusValue(item.code) === 'rate_limited')
-      settled = false;
+    } else if (item.kind === 'error' && isUsageLimitPayload(item.payload)) settled = false;
   }
   if (live?.state !== 'switching' || settled) return latest;
   return {
@@ -97,6 +96,22 @@ export function taskAccountSwitch(
     fromAccountId: live.fromAccountId,
     automatic: live.automatic,
   };
+}
+
+/** When the task's latest usage limit resets, as the runtime reported it (OAR `resetsAt`); the server resumes it then. */
+export function limitResetsAt(items: readonly OarStreamDisplayItem[]): number | null {
+  let resetsAt: number | null = null;
+  for (const item of items) {
+    if (item.kind !== 'error' || !isUsageLimitPayload(item.payload)) continue;
+    const raw: unknown =
+      typeof item.payload === 'object' && item.payload !== null && 'resetsAt' in item.payload
+        ? item.payload.resetsAt
+        : undefined;
+    const at =
+      typeof raw === 'string' ? Date.parse(raw) : typeof raw === 'number' ? raw : Number.NaN;
+    resetsAt = Number.isFinite(at) ? at : null;
+  }
+  return resetsAt;
 }
 
 function labelIn(host: AccountHost | null, vendor: AccountVendor, id: string, t: TFunc) {
@@ -184,11 +199,14 @@ export function AccountLimitNotice({
   account,
   record,
   rateLimited,
+  resetsAt,
 }: {
   account: TaskAccount;
   /** The stream's latest account switch. */
   record: AccountSwitchRecord | null;
   rateLimited: boolean;
+  /** When the limit resets, from the limit record itself. */
+  resetsAt: number | null;
 }) {
   const { t } = useI18n();
   const clock = useResetClock();
@@ -211,9 +229,10 @@ export function AccountLimitNotice({
     );
   if (!rateLimited) return null;
   const until =
-    accountId === null
+    resetsAt ??
+    (accountId === null
       ? undefined
-      : host.accounts[vendor]?.accounts.find((row) => row.id === accountId)?.limitedUntil;
+      : host.accounts[vendor]?.accounts.find((row) => row.id === accountId)?.limitedUntil);
   const now = Date.now();
   const when =
     until === undefined || until <= now

@@ -33,6 +33,7 @@ import {
 } from './stream-client.js';
 import {
   displayItemOfStreamRecord,
+  isUsageLimitPayload,
   mergeStreamRecords,
   nextStreamAfterSeq,
   type OarStreamDisplayItem,
@@ -48,6 +49,7 @@ const TERMINAL_STATUS_KEYS = ['status', 'state', 'outcome', 'phase', 'failure', 
 function recordTerminalStatus(record: StreamRecord): OarWorkerTerminalStatus | null {
   if (record.kind !== 'error' && record.kind !== 'lifecycle') return null;
   const payload: unknown = record.payload;
+  if (record.kind === 'error' && isUsageLimitPayload(payload)) return 'rate_limited';
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return null;
   const object = payload as Record<string, unknown>;
   for (const key of TERMINAL_STATUS_KEYS) {
