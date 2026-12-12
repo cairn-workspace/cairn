@@ -34,7 +34,7 @@ import {
 } from './services/builds.js';
 import { requireCoordinatorRule } from './services/chief/helpers.js';
 import { setTaskModel, taskModel } from './services/conversation-model.js';
-import { harnessRuntimeForProvider } from './services/dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider } from './services/dispatch-eligibility.js';
 import { listNeedsYou } from './services/needs-you.js';
 import { oarStreamStoreOf } from './services/oar-worker-dispatch-context.js';
 import { orchestrateTodo } from './services/orchestrate.js';
@@ -118,7 +118,7 @@ export function createTodoRoutes(ctx: AppContext) {
       if (body.model !== null && prior.latestBuildId) {
         const store = oarStreamStoreOf(ctx);
         const meta = store.readSessionMetadata(prior.latestBuildId);
-        const runtime = harnessRuntimeForProvider(body.model.provider);
+        const runtime = harnessRuntimeForTeamProvider(ctx.db, ctx.team.id, body.model.provider);
         const model =
           runtime === 'pi' ? `${body.model.provider}/${body.model.modelId}` : body.model.modelId;
         store.writeSessionMetadata(prior.latestBuildId, {

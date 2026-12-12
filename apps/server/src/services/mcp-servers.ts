@@ -263,6 +263,7 @@ export function assertAllowedMcpConnectorUrl(
 function brokerConnectorFetch(deps: McpConnectorDeps): typeof fetch {
   return createBrokerFetch({
     fetchImpl: deps.fetch,
+    isDefaultPublicFetch: deps.fetch === publicOAuthFetch,
     allowPrivateMcpHosts: true,
     ...(deps.dnsLookupFn !== undefined ? { dnsLookupFn: deps.dnsLookupFn } : {}),
   });

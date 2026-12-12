@@ -45,7 +45,7 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { attachmentIdsInUserText, normalizeAttachmentIdRef } from './attachment-authorization.js';
 import { coalesceClientMessage } from './client-message.js';
-import { harnessRuntimeForProvider, missingCapabilityItems } from './dispatch-eligibility.js';
+import { harnessRuntimeForTeamProvider, missingCapabilityItems } from './dispatch-eligibility.js';
 import { projectRepoRef, readLocalCheckoutOriginUrl } from './git.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
@@ -258,13 +258,14 @@ export function resolveWorkerRoute(
       : explicitRuntimeOrOpts;
   const override = opts.overrideModel ?? null;
   if (override) {
-    const runtime = opts.explicitRuntime ?? harnessRuntimeForProvider(override.provider);
+    const runtime =
+      opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, override.provider);
     const model = runtime === 'pi' ? `${override.provider}/${override.modelId}` : override.modelId;
     return { runtime, model };
   }
   const route = sessionRouteModel(db, teamId);
   const routedRuntime: HarnessRuntime =
-    route === null ? 'antigravity' : harnessRuntimeForProvider(route.provider);
+    route === null ? 'antigravity' : harnessRuntimeForTeamProvider(db, teamId, route.provider);
   const runtime = opts.explicitRuntime ?? routedRuntime;
   const model =
     route !== null && runtime === routedRuntime

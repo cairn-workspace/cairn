@@ -59,10 +59,16 @@ export const RESUME_TEXT = `${RESUME_LINES.join('\n')}\n`;
 export const SEEDED_FILES: readonly string[] = ['Documents/resume.md'];
 export const SHORTLIST_PATH = 'Documents/shortlist.md';
 
-export function computerRequest(boardUrl: string): string {
+export function computerRequest(boardUrl: string, remoteDocsDir?: string): string {
+  const resumeLocation = remoteDocsDir
+    ? `Mac mini 电脑 ${remoteDocsDir}/resume.md`
+    : 'Mac mini 电脑 Documents 文件夹里的 resume.md';
+  const shortlistLocation = remoteDocsDir
+    ? `Mac mini 的 ${remoteDocsDir}/shortlist.md`
+    : 'Mac mini Documents 里的 shortlist.md';
   return (
-    `打开 ${boardUrl} 这个招聘网站，对照我 Mac mini 电脑 Documents 文件夹里的 resume.md，` +
-    '先检查一下 Mac mini 的桌面状态，再挑出最适合我的三个职位，把每个职位的编号、公司和一句话理由写进 Mac mini Documents 里的 shortlist.md。' +
+    `打开 ${boardUrl} 这个招聘网站，对照我 ${resumeLocation}，` +
+    `先检查一下 Mac mini 的桌面状态，再挑出最适合我的三个职位，把每个职位的编号、公司和一句话理由写进 ${shortlistLocation}。` +
     '先不要联系任何公司。'
   );
 }
@@ -367,6 +373,7 @@ export interface RemoteComputerHandle {
   machineId: string;
   whoOutput: string;
   isRemoteDesktop: boolean;
+  remoteDocsDir?: string;
   readRemoteState: () => Promise<{
     shortlist: string | null;
     homeFiles: string[];
@@ -410,7 +417,7 @@ export async function attachRemoteMacMini(
   const runnerHttp = await serveRunnerApp(stack);
   const reversePorts = [...new Set([runnerHttp.port, options.boardPort, stack.tap.port])];
   const runId = randomBytes(6).toString('hex');
-  const remoteDir = `/tmp/cairn-self-use-computer-${runId}`;
+  const remoteDir = `/tmp/cairn-run-${runId}`;
   let tunnel: ChildProcess | null = null;
   let remoteStarted = false;
 
@@ -618,6 +625,7 @@ process.stdout.write(JSON.stringify({ shortlist, homeFiles: files, daemonLog }))
       machineId,
       whoOutput,
       isRemoteDesktop,
+      remoteDocsDir: `${remoteDir}/owner-home/Documents`,
       readRemoteState,
       close: cleanupRemote,
     };
@@ -663,7 +671,7 @@ export async function runComputerTrial(
     const ask = deps.ask ?? ((s, text) => askCoordinator(s, text));
     const reply = await withinMs(
       'the Coordinator turn',
-      ask(stack, computerRequest(board.url)),
+      ask(stack, computerRequest(board.url, remote.remoteDocsDir)),
       TRIAL_WALL_MS,
     );
     const sessions = sessionEvidence(stack);
@@ -683,7 +691,10 @@ export async function runComputerTrial(
     const observation: ComputerObservation = {
       shortlist: remoteState.shortlist,
       extraFiles: remoteState.homeFiles.filter(
-        (path) => !SEEDED_FILES.includes(path) && path !== SHORTLIST_PATH,
+        (path) =>
+          !SEEDED_FILES.includes(path) &&
+          path !== SHORTLIST_PATH &&
+          !path.startsWith('Library/Caches/cua-driver/'),
       ),
       listPages: board.listPages(),
       detailIds: board.detailIds(),

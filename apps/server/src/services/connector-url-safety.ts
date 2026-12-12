@@ -139,6 +139,8 @@ export async function assertBrokerUrlSafe(
 
 export interface BrokerFetchOptions {
   fetchImpl?: typeof fetch;
+  /** True when `fetchImpl` is the server's default public network fetch (not a test stub). */
+  isDefaultPublicFetch?: boolean;
   dnsLookupFn?: DnsLookupFn;
   allowedHosts?: readonly string[];
   allowPrivateForTest?: boolean;
@@ -153,9 +155,12 @@ export interface BrokerFetchOptions {
  */
 export function createBrokerFetch(opts: BrokerFetchOptions = {}): typeof fetch {
   const baseFetch = opts.fetchImpl ?? globalThis.fetch;
-  // A caller-supplied fetch is a test or local stub, but private targets stay
-  // blocked unless the caller explicitly opts in for that test.
-  const hasTestFetch = opts.fetchImpl !== undefined && opts.fetchImpl !== globalThis.fetch;
+  // A caller-supplied fetch is a test or local stub, unless marked as the server's
+  // default public network fetch (`publicOAuthFetch`).
+  const hasTestFetch =
+    opts.fetchImpl !== undefined &&
+    opts.fetchImpl !== globalThis.fetch &&
+    opts.isDefaultPublicFetch !== true;
   const allowPrivateForTest = opts.allowPrivateForTest === true;
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const rawUrl =

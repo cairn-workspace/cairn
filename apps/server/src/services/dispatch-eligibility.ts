@@ -49,6 +49,36 @@ export function harnessRuntimeForProvider(
   return runtime === 'claude-code' ? 'claude' : runtime;
 }
 
+export function providerHasServerApiKey(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  agentProvider: string | null | undefined,
+): boolean {
+  if (!agentProvider) return false;
+  return (
+    db
+      .select({ id: provider.id })
+      .from(provider)
+      .where(
+        and(
+          eq(provider.teamId, teamId),
+          eq(provider.providerId, agentProvider),
+          isNotNull(provider.apiKeyCipher),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
+export function harnessRuntimeForTeamProvider(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  agentProvider: string | null | undefined,
+): HarnessRuntime {
+  if (providerHasServerApiKey(db, teamId, agentProvider)) return 'pi';
+  return harnessRuntimeForProvider(agentProvider);
+}
+
 export function machineRuntimeClaimable(
   machineRow: MachineRuntimeFacts,
   runtime: MachineRuntime,

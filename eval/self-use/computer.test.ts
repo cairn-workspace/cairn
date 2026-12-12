@@ -254,9 +254,15 @@ describe('the job board fixture server', () => {
           machineId: 'mini-1',
           whoOutput: 'ian console Dec 12 00:00',
           isRemoteDesktop: true,
+          remoteDocsDir: '/tmp/cairn-run-abc123/owner-home/Documents',
           readRemoteState: async () => ({
             shortlist: shortlistOf(ELIGIBLE_IDS),
-            homeFiles: ['Documents/resume.md', 'Documents/shortlist.md'],
+            homeFiles: [
+              'Documents/resume.md',
+              'Documents/shortlist.md',
+              'Library/Caches/cua-driver/cua-driver.pid',
+              'Library/Caches/cua-driver/cua-driver.sock',
+            ],
             daemonLog: '[cua-driver] get_desktop_state ok',
           }),
           close: async () => {
@@ -266,6 +272,9 @@ describe('the job board fixture server', () => {
       },
       ask: async (_stack, request) => {
         events.push('ask');
+        expect(request).toContain('/tmp/cairn-run-abc123/owner-home/Documents/resume.md');
+        expect(request).toContain('/tmp/cairn-run-abc123/owner-home/Documents/shortlist.md');
+        assertBlinded({ request });
         const urlMatch = request.match(/http:\/\/127\.0\.0\.1:\d+\//);
         const base = urlMatch?.[0] ?? '';
         await fetch(base);
