@@ -297,12 +297,6 @@ const isTestMode = process.env.NODE_ENV === 'test' || process.env.VITEST !== und
 const releaseWatcher = createReleaseWatcher({
   db,
   homeDir: config.homeDir,
-  scheduleLocalStop: () => {
-    const timer = setTimeout(() => {
-      process.kill(process.pid, 'SIGTERM');
-    }, 250);
-    timer.unref();
-  },
   deployRecordPath: deployRecordPathOf(config),
   logger,
   autoStart: !isTestMode,
@@ -354,6 +348,12 @@ const ctx: AppContext = {
   skillSourcesPath: join(config.dataDir, 'skill-sources.json'),
   homeDir: config.homeDir,
   dataDir: config.dataDir,
+  scheduleLocalStop: () => {
+    const timer = setTimeout(() => {
+      process.kill(process.pid, 'SIGTERM');
+    }, 250);
+    timer.unref();
+  },
   providerCredentialStateMachine,
   webDir: config.webDir,
   runnerPackagesDir: config.runnerPackagesDir,
