@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseSync } from '@swc/core';
 
 // Ensure @swc/core does not fail with ERR_SWC_NATIVE_CACHE when ~/.cache or TMPDIR
 // has a group-writable ancestor without the sticky bit.
