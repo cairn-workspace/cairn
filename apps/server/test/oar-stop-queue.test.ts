@@ -1305,7 +1305,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         `/api/teams/${s.team.id}/chief/threads/${cardRow?.threadId}/questions/${cardId}/answer`,
         {
           method: 'POST',
-          headers: { authorization: `Bearer ${s.authToken}`, 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             answers: [{ header: 'Sensitive approval', choices: ['Approve'] }],
           }),

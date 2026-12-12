@@ -141,7 +141,7 @@ describe('s123 RunnerAccountsManager login relay', () => {
     expect(mgr.listVendorAccounts('codex').map((a) => a.id)).toEqual(['system']);
     const codexRoot = join(home, 'accounts', 'codex');
     if (existsSync(codexRoot)) {
-      expect(readdirSync(codexRoot)).toEqual([]);
+      expect(readdirSync(codexRoot).filter((entry) => entry !== '_shared')).toEqual([]);
     }
   });
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type RemoteToolDef, remoteToolDefSchema } from '../agent-backend.js';
 import { SHOW_CHART_TOOL, SHOW_DIFF_TOOL } from '../records/chat-block.js';
 import { CHART_MAX_CATEGORIES, CHART_MAX_SERIES } from '../records/chat-chart.js';
 import { recordId } from '../records/common.js';
@@ -24,15 +25,7 @@ import {
   toolStringSchema as str,
 } from './tool-parameters.js';
 
-export const remoteToolDefSchema = z.object({
-  name: z.string(),
-  label: z.string().optional(),
-  description: z.string(),
-  parameters: z.unknown().optional(),
-  replaySafe: z.boolean().optional(),
-  deferred: z.boolean().optional(),
-});
-export type RemoteToolDef = z.infer<typeof remoteToolDefSchema>;
+export { type RemoteToolDef, remoteToolDefSchema };
 
 export const CORE_COORDINATOR_TOOLS: ReadonlySet<string> = new Set([
   'subagent',

@@ -1130,8 +1130,8 @@ describe('OAR worker session lifecycle wiring', () => {
     // Re-entry adopted the dispatched epoch and streamed the reopened session there.
     for (const append of harness.appends) expect(append.runEpoch).toBe(3);
     expect(reopened[0]?.promptCalls).toEqual(['Inspect the repository']);
-    // The throwaway cold-open session is torn down; the resumed one is disposed at settle.
-    expect(harness.session.disposed).toBe(true);
+    // Direct resume skips opening a throwaway cold session; the resumed one is disposed at settle.
+    expect(harness.session.disposed).toBe(false);
     expect(reopened[0]?.disposed).toBe(true);
     // resume() itself persisted an active epoch-3 snapshot before the run continued.
     const resumedSnapshot = snapshots.find(

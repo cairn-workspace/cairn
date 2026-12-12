@@ -458,3 +458,17 @@ export const projectBranchesResponseSchema = z.object({
   ),
 });
 export type ProjectBranchesResponse = z.infer<typeof projectBranchesResponseSchema>;
+
+export function githubIssueSourceRef(owner: string, repo: string, issueNumber: number): string {
+  return `github:${owner}/${repo}#${issueNumber}`;
+}
+
+export function parseGithubIssueSourceRef(
+  ref: string,
+): { owner: string; repo: string; issueNumber: number } | null {
+  const m = /^github:([^/#]+\/[^/#]+)#(\d+)$/.exec(ref);
+  if (m === null) return null;
+  const repoRef = parseGithubRepoRef(m[1] as string);
+  if (repoRef === null) return null;
+  return { ...repoRef, issueNumber: Number(m[2]) };
+}

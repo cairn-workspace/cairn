@@ -115,6 +115,7 @@ describe('s114 agent-browser-computer activity lease lifecycle', () => {
     vi.setSystemTime(new Date('2026-12-12T00:00:00Z'));
     const s = bootServer({ authToken: 'test-token' });
     servers.push(s);
+    const baseTimers = vi.getTimerCount();
     const m1 = insertMachine(s, { name: 'runner-1' });
     const m2 = insertMachine(s, { name: 'runner-2' });
     const chiefId = chiefIdFormat(s.user.id, s.team.id);
@@ -139,10 +140,10 @@ describe('s114 agent-browser-computer activity lease lifecycle', () => {
       threadId: 'th_1',
     });
     end();
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(baseTimers + 1);
 
     pinAgentBrowserComputer(s.db, s.team.id, chiefId, m2, hub);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(baseTimers);
     expect(readAgentBrowserActivity(s.db, scopeKey, m1)).toBeNull();
     expect(readAgentBrowserActivity(s.db, scopeKey, m2)).toBeNull();
 
@@ -156,6 +157,7 @@ describe('s114 agent-browser-computer activity lease lifecycle', () => {
     const prng = mulberry32(0x51142026);
     const s = bootServer({ authToken: 'tok-s114-tla' });
     servers.push(s);
+    const baseTimers = vi.getTimerCount();
     const m1 = insertMachine(s, { name: 'tla-m1' });
     const m2 = insertMachine(s, { name: 'tla-m2' });
     const chiefId = chiefIdFormat(s.user.id, s.team.id);
@@ -215,11 +217,11 @@ describe('s114 agent-browser-computer activity lease lifecycle', () => {
           expect(cur.title !== null).toBe(cur.todoId !== null);
         }
         if (cur === null || !cur.inUse) {
-          expect(vi.getTimerCount()).toBe(0);
+          expect(vi.getTimerCount()).toBe(baseTimers);
         }
       }
       clearAgentBrowserActivity(s.db, scopeKey, hub);
-      expect(vi.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(baseTimers);
     }
   });
 });

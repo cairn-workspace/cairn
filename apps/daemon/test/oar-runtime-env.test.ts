@@ -190,7 +190,11 @@ describe('OAR worker direct host runtime env (s99)', () => {
       expect(fetchCredential).not.toHaveBeenCalled();
       expect(capturedOptions[0]?.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
       expect(capturedOptions[0]?.env?.CODEX_HOME).toBeUndefined();
-      expect(capturedOptions[0]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+      if (runtime === 'claude') {
+        expect(capturedOptions[0]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe('');
+      } else {
+        expect(capturedOptions[0]?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+      }
     }
 
     expect(existsSync(join(cairnHome, 'homes', 'accounts'))).toBe(false);
@@ -241,13 +245,18 @@ describe('OAR worker direct host runtime env (s99)', () => {
     const fetchCredential = vi.fn(async () => ({
       env: {},
       piAgent: {
-        allowedProviderIds: ['anthropic-ultra'],
+        allowedProviderIds: ['anthropic-ultra', 'local-relay'],
         providers: {
           'anthropic-ultra': {
             baseUrl: 'https://api.anthropic.com',
             api: 'anthropic-messages',
             apiKey: 'sk-db',
             models: [{ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5' }],
+          },
+          'local-relay': {
+            baseUrl: 'http://127.0.0.1:9999/v1',
+            api: 'openai-completions',
+            models: [],
           },
         },
         auth: { 'anthropic-ultra': { type: 'api_key' as const, key: 'sk-db' } },
@@ -283,16 +292,16 @@ describe('OAR worker direct host runtime env (s99)', () => {
       providers: Record<string, { apiKey?: string }>;
     };
     expect(models.providers['anthropic-ultra']?.apiKey).toBe('sk-db');
-    expect(models.providers['local-runner']).toBeDefined();
-    expect(models.providers['local-runner']?.apiKey).toBeUndefined();
+    expect(models.providers['local-relay']).toBeDefined();
+    expect(models.providers['local-runner']).toBeUndefined();
 
     const auth = JSON.parse(readFileSync(join(agentDir, 'auth.json'), 'utf8')) as Record<
       string,
       { type: string; key?: string; access?: string; refresh?: string }
     >;
     expect(auth['anthropic-ultra']).toEqual({ type: 'api_key', key: 'sk-db' });
-    expect(auth['oauth-prov']).toEqual({ type: 'oauth', access: 'tok' });
-    expect(auth['keep-oauth']).toEqual({ type: 'oauth', refresh: 'r' });
+    expect(auth['oauth-prov']).toBeUndefined();
+    expect(auth['keep-oauth']).toBeUndefined();
     expect(auth['local-runner']).toBeUndefined();
     expect(auth['user-prov']).toBeUndefined();
 

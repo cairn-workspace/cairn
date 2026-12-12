@@ -3,7 +3,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseSync } from '@swc/core';
+
+// Ensure @swc/core does not fail with ERR_SWC_NATIVE_CACHE when ~/.cache or TMPDIR
+// has a group-writable ancestor without the sticky bit.
+if (!process.env.SWC_NATIVE_BINDING_CACHE && process.platform !== 'win32' && existsSync('/tmp')) {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 'user';
+  process.env.SWC_NATIVE_BINDING_CACHE = `/tmp/cairn-swc-cache-${uid}`;
+}
+const { parseSync } = await import('@swc/core');
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '..');
 const DEFAULT_BASELINE_REL = 'scripts/type-escape-baseline.json';
