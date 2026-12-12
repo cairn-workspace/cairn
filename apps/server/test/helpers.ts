@@ -734,7 +734,7 @@ export function insertAntigravitySubscription(
           providerId: 'google',
           label: opts.label ?? 'Gemini Key',
           baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-          api: 'google-generative-ai',
+          api: 'openai-completions',
           authHeader: false,
           models: [{ id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro' }],
           apiKey: opts.token,

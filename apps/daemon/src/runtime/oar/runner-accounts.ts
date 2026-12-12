@@ -784,8 +784,8 @@ export class RunnerAccountsManager {
           ).then((res) => {
             if (vendor !== 'devin') return res;
             const unwrapped =
-              res && typeof res === 'object' && 'kind' in res && res.kind === 'ok'
-                ? (res as { value: unknown }).value
+              res && typeof res === 'object' && 'kind' in res && res.kind === 'ok' && 'value' in res
+                ? res.value
                 : res;
             if (
               unwrapped &&

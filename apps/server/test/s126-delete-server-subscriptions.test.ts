@@ -177,7 +177,6 @@ describe('s126: delete server-side subscription tables, routes, and credential l
       capabilities: {
         mcpServers: [],
         skills: [],
-        runnerProtocol: 6,
         accounts: {
           claude: {
             activeAccountId: 'acct_1',

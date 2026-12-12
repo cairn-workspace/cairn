@@ -539,7 +539,7 @@ describe('rules store provider ids, with a read-time default for Session', () =>
 
   test('a Runner with Claude Code logged out is no Session or Coordinator default, while a signed-in Runner is', () => {
     const s = bare();
-    claudeRunner(s, true, { state: 'logged-out' });
+    claudeRunner(s, true, { state: 'not-logged-in' });
     const settings = () => listRoutingSettings(s.db, s.team.id, true);
     expect(settings().sessionDefault).toEqual({ reason: 'none', provider: null, modelId: null });
     expect(settings().coordinatorDefault).toEqual({

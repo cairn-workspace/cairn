@@ -46,7 +46,7 @@ import {
   withOarPresenceProbeGrace,
 } from './runtime/oar/presence-capabilities.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
-import { createAgySessionlessOperations } from './runtime/oar/sessionless.js';
+import type { createAgySessionlessOperations } from './runtime/oar/sessionless.js';
 import {
   type OarWorkerAdapterOptions,
   type OarWorkerRunInput,
@@ -794,7 +794,6 @@ export async function connectOarMachineRunner(
     keyPath: join(options.paths.home, 'workspace-file.key'),
     log: (line) => options.logger.machine(line),
   });
-  const agyOps = options.agyOps ?? createAgySessionlessOperations();
   const provisionAbort = new AbortController();
   const provisionSignal = AbortSignal.any([options.signal, provisionAbort.signal]);
   options.machineTools.setOwnerControlProbe(() => activeControlRelays > 0);
@@ -982,66 +981,6 @@ export async function connectOarMachineRunner(
         await opened.stream.cancel().catch(() => {});
         throw error;
       }
-    },
-    onAntigravityUsage: async (event) => {
-      const connectionId = activeConnectionId;
-      if (connectionId === undefined) return;
-      await authenticated.client.claimAntigravityUsageProbe(
-        event.requestId,
-        { connectionId },
-        options.signal,
-      );
-      const usage = await agyOps.accountUsage();
-      if (usage.kind === 'ok' && usage.value.kind === 'available') {
-        const observedAt = Date.now();
-        await authenticated.client.reportAntigravityUsageProbe(
-          event.requestId,
-          {
-            connectionId,
-            result: {
-              status: 'ok',
-              windows: usage.value.windows.map((w) => ({
-                name: w.label,
-                utilization: Math.max(0, Math.min(1, w.usedRatio)),
-                resetsAt: w.resetsAt !== undefined ? Date.parse(w.resetsAt) || null : null,
-                observedAt,
-              })),
-            },
-          },
-          options.signal,
-        );
-        return;
-      }
-      await authenticated.client.reportAntigravityUsageProbe(
-        event.requestId,
-        {
-          connectionId,
-          result: {
-            status: 'failed',
-            failure:
-              usage.kind === 'ok' && usage.value.kind === 'reauth_required' ? 'auth' : 'upstream',
-          },
-        },
-        options.signal,
-      );
-    },
-    onAntigravityVerify: async (event) => {
-      const started = Date.now();
-      const [install, auth] = await Promise.all([agyOps.installation(), agyOps.authStatus()]);
-      const installed = install.kind === 'ok' && install.value.kind === 'available';
-      const authenticatedOk = auth.kind === 'ok' && auth.value.kind === 'logged_in';
-      await authenticated.client.reportAntigravityVerify(
-        {
-          checkId: event.checkId,
-          installed,
-          authenticated: authenticatedOk,
-          ...(install.kind === 'ok' && install.value.version !== undefined
-            ? { version: install.value.version }
-            : {}),
-          durationMs: Math.max(0, Date.now() - started),
-        },
-        options.signal,
-      );
     },
     onAccountLoginStart: async (event) => {
       if (!isRunnerAccountVendor(event.vendor)) {

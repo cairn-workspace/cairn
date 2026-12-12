@@ -133,7 +133,10 @@ export function runnerVendorSignedIn(
   }
   if (vendor === 'claude') {
     if (machineRow.claudeCodeReport?.login !== undefined) {
-      return machineRow.claudeCodeReport.login.loggedIn === true;
+      return (
+        machineRow.claudeCodeReport.login.state === 'ok' ||
+        machineRow.claudeCodeReport.login.state === 'expiring'
+      );
     }
     if (machineRow.claudeCodeReport?.auth !== undefined) {
       return machineRow.claudeCodeReport.auth.state === 'logged-in';
