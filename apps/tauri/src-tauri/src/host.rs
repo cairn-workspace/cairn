@@ -71,6 +71,37 @@ impl PersistedHosts {
         }
         Ok(was_active)
     }
+
+    pub fn sanitize(&mut self) -> bool {
+        let mut changed = false;
+        for remote in &mut self.remotes {
+            if let Ok(clean) = normalize_origin(&remote.url) {
+                if remote.url != clean {
+                    remote.url = clean;
+                    changed = true;
+                }
+            }
+        }
+        let mut seen_urls: BTreeMap<String, String> = BTreeMap::new();
+        let mut deduped = Vec::with_capacity(self.remotes.len());
+        for remote in self.remotes.drain(..) {
+            if let Some(kept_id) = seen_urls.get(&remote.url) {
+                if self.active_id == remote.id {
+                    self.active_id = kept_id.clone();
+                }
+                changed = true;
+            } else {
+                seen_urls.insert(remote.url.clone(), remote.id.clone());
+                deduped.push(remote);
+            }
+        }
+        self.remotes = deduped;
+        if self.active_id != LOCAL_ID && !self.remotes.iter().any(|r| r.id == self.active_id) {
+            self.active_id = LOCAL_ID.to_string();
+            changed = true;
+        }
+        changed
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -135,8 +166,7 @@ pub fn validate_device_token(raw: &str) -> Result<String, String> {
 }
 
 pub fn normalize_origin(raw: &str) -> Result<String, String> {
-    let parsed = validate_remote_url(raw)?;
-    Ok(parsed.to_string().trim_end_matches('/').to_string())
+    origin_key(raw)
 }
 
 fn slug_for_remote(url: &str, existing: &[RemoteHost]) -> String {
@@ -172,10 +202,8 @@ pub fn load_persisted(app: &AppHandle) -> PersistedHosts {
         .get(HOSTS_KEY)
         .and_then(|val| serde_json::from_value::<PersistedHosts>(val).ok())
         .unwrap_or_default();
-    if persisted.active_id != LOCAL_ID
-        && !persisted.remotes.iter().any(|r| r.id == persisted.active_id)
-    {
-        persisted.active_id = LOCAL_ID.to_string();
+    if persisted.sanitize() {
+        let _ = save_persisted(app, &persisted);
     }
     persisted
 }
@@ -446,5 +474,60 @@ mod tests {
                 .unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn normalize_origin_strips_pair_fragment_query_and_path() {
+        assert_eq!(
+            normalize_origin("https://cairn.example.com:8443/app/chat?foo=1#pair=secret-code")
+                .unwrap(),
+            "https://cairn.example.com:8443"
+        );
+        assert_eq!(
+            normalize_origin("http://127.0.0.1:4173/#pair=abc123&env=e1").unwrap(),
+            "http://127.0.0.1:4173"
+        );
+        assert_eq!(
+            normalize_origin("https://cairn.example.com/").unwrap(),
+            "https://cairn.example.com"
+        );
+    }
+
+    #[test]
+    fn sanitize_strips_persisted_pair_fragment_and_preserves_tokens() {
+        let mut device_tokens = BTreeMap::new();
+        device_tokens.insert(
+            "https://cairn.example.com".to_string(),
+            "cairn_dev_token_123".to_string(),
+        );
+        let mut persisted = PersistedHosts {
+            active_id: "remote-dup".to_string(),
+            remotes: vec![
+                RemoteHost {
+                    id: "remote-1".to_string(),
+                    name: "Primary".to_string(),
+                    url: "https://cairn.example.com/#pair=old-code".to_string(),
+                },
+                RemoteHost {
+                    id: "remote-dup".to_string(),
+                    name: "Duplicate".to_string(),
+                    url: "https://cairn.example.com/chat?tab=1#pair=other-code".to_string(),
+                },
+            ],
+            device_tokens,
+        };
+        assert!(persisted.sanitize());
+        assert_eq!(persisted.remotes.len(), 1);
+        assert_eq!(persisted.remotes[0].id, "remote-1");
+        assert_eq!(persisted.remotes[0].url, "https://cairn.example.com");
+        assert_eq!(persisted.active_id, "remote-1");
+        assert_eq!(
+            persisted
+                .device_tokens
+                .get("https://cairn.example.com")
+                .map(String::as_str),
+            Some("cairn_dev_token_123")
+        );
+        assert!(!persisted.sanitize());
     }
 }

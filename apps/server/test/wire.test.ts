@@ -144,6 +144,7 @@ const INFERRED_ROUTES = [
   'POST /api/feedback',
   'GET /api/auth/session',
   'POST /api/auth/password',
+  'POST /api/auth/device-token',
   'GET /api/remote/sign-in-password',
   'PUT /api/remote/sign-in-password',
   'POST /api/auth/access',

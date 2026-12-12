@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import {
   BROWSER_AUTH_HEADER,
   type ClerkAuthConfigResponse,
+  DEVICE_TOKEN_PATH,
   DEVICE_TOKEN_PREFIX,
   dailyUsageQuerySchema,
   hostMigrationDeleteBodySchema,
   hostMigrationMoveBodySchema,
   isBrowserAuthExempt,
+  mintDeviceTokenBodySchema,
   OWNER_PASSWORD_PATH,
   OWNER_PASSWORD_SETTING_PATH,
   type OwnerPasswordState,
@@ -80,7 +82,9 @@ import {
 } from './services/notifications.js';
 import { createPasswordAttempts } from './services/owner-password.js';
 import {
+  createPairedDevice,
   deviceStreamsOf,
+  hasRoomForDevice,
   pairedDeviceExists,
   pairedDeviceIdOfToken,
 } from './services/paired-devices.js';
@@ -242,6 +246,54 @@ export function createCoreRoutes(ctx: AppContext) {
         session.expiresAt,
       );
       return c.body(null, 204);
+    })
+    .post(DEVICE_TOKEN_PATH, async (c) => {
+      c.header('cache-control', 'no-store');
+      const site = c.req.header('sec-fetch-site');
+      const origin = c.req.header('origin');
+      const expectedOrigin = requestOrigin(c, ctx.webOrigin, ctx.trustedProxies);
+      if (
+        c.req.header(BROWSER_AUTH_HEADER) !== '1' ||
+        (site !== undefined && site !== 'same-origin' && site !== 'none') ||
+        (origin !== undefined && origin !== expectedOrigin)
+      ) {
+        return c.json({ error: 'same-origin proof required' }, 403);
+      }
+      if (ctx.authToken === null) {
+        return c.json({ error: 'pairing needs token auth, which is turned off' }, 409);
+      }
+      if (!hasRoomForDevice(ctx.db)) {
+        return c.json({ error: 'paired device limit reached' }, 409);
+      }
+      let parsedName: string | undefined;
+      const rawText = await c.req.text();
+      if (rawText.trim().length > 0) {
+        let raw: unknown;
+        try {
+          raw = JSON.parse(rawText);
+        } catch {
+          return c.json({ error: 'invalid JSON body' }, 400);
+        }
+        const parsed = mintDeviceTokenBodySchema.safeParse(raw);
+        if (!parsed.success) {
+          return c.json({ error: parsed.error.issues[0]?.message ?? 'invalid request body' }, 400);
+        }
+        parsedName = parsed.data.name;
+      }
+      const name = parsedName ?? 'Cairn Desktop';
+      const created = createPairedDevice(ctx.db, { teamId: ctx.team.id, name });
+      const session = issueBrowserSession(ctx.db, 'device', created.device.id);
+      setAuthCookie(
+        c,
+        session.token,
+        requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
+        session.expiresAt,
+      );
+      ctx.logger?.info(
+        { outcome: 'minted', deviceId: created.device.id, status: 201 },
+        'device token mint',
+      );
+      return c.json({ token: created.token, deviceId: created.device.id }, 201);
     })
     .get(OWNER_PASSWORD_SETTING_PATH, (c) => {
       c.header('cache-control', 'no-store');
