@@ -31,6 +31,9 @@ export function createPreviewRoutes(ctx: AppContext): Hono {
         return c.json({ error: 'Invalid or expired preview token' }, 401);
       }
       const version = requireDesignVersion(ctx.db, ctx.team.id, versionId);
+      if (version.todoId === null) {
+        return c.json({ error: 'Design version does not belong to project' }, 404);
+      }
       const todoRow = ctx.db
         .select({ projectId: todo.projectId })
         .from(todo)

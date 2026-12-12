@@ -34,88 +34,104 @@ describe('s132: PtySessionManager input hygiene & TLA+ lifecycle invariants', ()
       return seed;
     };
 
+    type ModelState = {
+      tokenState: TokenState;
+      wsState: WsState;
+      ptyState: PtyState;
+      shellGeneration: number;
+      treeAlive: boolean;
+      idleTimerActive: boolean;
+    };
+    const createInitialState = (): ModelState => ({
+      tokenState: 'none',
+      wsState: 'closed',
+      ptyState: 'absent',
+      shellGeneration: 0,
+      treeAlive: false,
+      idleTimerActive: false,
+    });
+
     for (let run = 0; run < 50; run += 1) {
-      let tokenState: TokenState = 'none';
-      let wsState: WsState = 'closed';
-      let ptyState: PtyState = 'absent';
-      let shellGeneration = 0;
-      let treeAlive = false;
-      let idleTimerActive = false;
+      const state = createInitialState();
 
       const checkInvariants = () => {
-        expect(ptyState === 'absent').toBe(!treeAlive);
-        expect(ptyState === 'warm_idle').toBe(idleTimerActive);
-        if (wsState === 'connected') {
-          expect(ptyState).toBe('attached');
-          expect(treeAlive).toBe(true);
-          expect(idleTimerActive).toBe(false);
+        expect(state.ptyState === 'absent').toBe(!state.treeAlive);
+        expect(state.ptyState === 'warm_idle').toBe(state.idleTimerActive);
+        if (state.wsState === 'connected') {
+          expect(state.ptyState).toBe('attached');
+          expect(state.treeAlive).toBe(true);
+          expect(state.idleTimerActive).toBe(false);
         }
       };
 
       checkInvariants();
       for (let step = 0; step < 30; step += 1) {
         const actions: Array<() => void> = [];
-        if (wsState === 'closed') {
+        if (state.wsState === 'closed') {
           actions.push(() => {
-            tokenState = 'valid';
+            state.tokenState = 'valid';
           });
         }
-        if (tokenState === 'valid') {
+        if (state.tokenState === 'valid') {
           actions.push(() => {
-            tokenState = 'expired';
-          });
-        }
-        if (tokenState === 'valid' && wsState === 'closed' && ptyState === 'absent') {
-          actions.push(() => {
-            tokenState = 'used';
-            wsState = 'connected';
-            ptyState = 'attached';
-            shellGeneration += 1;
-            treeAlive = true;
-            idleTimerActive = false;
+            state.tokenState = 'expired';
           });
         }
         if (
-          tokenState === 'valid' &&
-          wsState === 'closed' &&
-          ptyState === 'warm_idle' &&
-          treeAlive
+          state.tokenState === 'valid' &&
+          state.wsState === 'closed' &&
+          state.ptyState === 'absent'
         ) {
-          const genBefore = shellGeneration;
           actions.push(() => {
-            tokenState = 'used';
-            wsState = 'connected';
-            ptyState = 'attached';
-            idleTimerActive = false;
-            expect(shellGeneration).toBe(genBefore);
+            state.tokenState = 'used';
+            state.wsState = 'connected';
+            state.ptyState = 'attached';
+            state.shellGeneration += 1;
+            state.treeAlive = true;
+            state.idleTimerActive = false;
           });
         }
-        if (wsState === 'connected' && ptyState === 'attached') {
+        if (
+          state.tokenState === 'valid' &&
+          state.wsState === 'closed' &&
+          state.ptyState === 'warm_idle' &&
+          state.treeAlive
+        ) {
+          const genBefore = state.shellGeneration;
           actions.push(() => {
-            wsState = 'closed';
-            ptyState = 'warm_idle';
-            idleTimerActive = true;
-          });
-          actions.push(() => {
-            wsState = 'closed';
-            ptyState = 'absent';
-            treeAlive = false;
-            idleTimerActive = false;
-          });
-        }
-        if (ptyState === 'warm_idle' && idleTimerActive) {
-          actions.push(() => {
-            ptyState = 'absent';
-            treeAlive = false;
-            idleTimerActive = false;
+            state.tokenState = 'used';
+            state.wsState = 'connected';
+            state.ptyState = 'attached';
+            state.idleTimerActive = false;
+            expect(state.shellGeneration).toBe(genBefore);
           });
         }
-        if (ptyState === 'attached' || ptyState === 'warm_idle') {
+        if (state.wsState === 'connected' && state.ptyState === 'attached') {
           actions.push(() => {
-            wsState = 'closed';
-            ptyState = 'absent';
-            treeAlive = false;
-            idleTimerActive = false;
+            state.wsState = 'closed';
+            state.ptyState = 'warm_idle';
+            state.idleTimerActive = true;
+          });
+          actions.push(() => {
+            state.wsState = 'closed';
+            state.ptyState = 'absent';
+            state.treeAlive = false;
+            state.idleTimerActive = false;
+          });
+        }
+        if (state.ptyState === 'warm_idle' && state.idleTimerActive) {
+          actions.push(() => {
+            state.ptyState = 'absent';
+            state.treeAlive = false;
+            state.idleTimerActive = false;
+          });
+        }
+        if (state.ptyState === 'attached' || state.ptyState === 'warm_idle') {
+          actions.push(() => {
+            state.wsState = 'closed';
+            state.ptyState = 'absent';
+            state.treeAlive = false;
+            state.idleTimerActive = false;
           });
         }
         const pick = actions[nextRand() % actions.length];

@@ -443,7 +443,7 @@ function runningUnderVitest(
 }
 
 export function cuaInstallStagingParent(platform: NodeJS.Platform, cairnHome?: string): string {
-  if (platform === 'darwin') return tmpdir();
+  if (platform === 'darwin' || !cairnHome) return tmpdir();
   const root = toolInstallRoot(cairnHome, 'cua-driver');
   ensurePrivateDir(root);
   return root;
