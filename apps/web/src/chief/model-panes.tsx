@@ -127,7 +127,7 @@ function ProviderRow({
   );
 }
 
-function EmptyFavorites() {
+function EmptyFavorites({ onLeave }: { onLeave: () => void }) {
   const { t } = useI18n();
   return (
     <div
@@ -138,7 +138,13 @@ function EmptyFavorites() {
       <Button
         variant="secondary"
         size="sm"
-        render={<Link to={FREQUENT_MODELS_HREF} data-testid="composer-model-add-favorites" />}
+        render={
+          <Link
+            to={FREQUENT_MODELS_HREF}
+            data-testid="composer-model-add-favorites"
+            onClick={onLeave}
+          />
+        }
       >
         {t('添加常用模型')}
         <ChevronRight aria-hidden />
@@ -193,6 +199,7 @@ export function ModelPanes({
   column,
   onColumnChange,
   onChoose,
+  onLeave,
   sheet,
 }: {
   model: ConversationModel;
@@ -202,6 +209,8 @@ export function ModelPanes({
   column: PaneColumn;
   onColumnChange: (column: PaneColumn) => void;
   onChoose: (choice: TopModel | null) => void;
+  /** Following a link out of the picker (to Settings) closes it. */
+  onLeave: () => void;
   sheet: boolean;
 }) {
   const { t } = useI18n();
@@ -379,7 +388,7 @@ export function ModelPanes({
         loading ? (
           <PanesLoading sheet={sheet} />
         ) : (
-          <EmptyFavorites />
+          <EmptyFavorites onLeave={onLeave} />
         )
       ) : sheet ? (
         <>
@@ -396,8 +405,8 @@ export function ModelPanes({
   );
 }
 
-/** The picker's foot: what a choice changes. */
-export function PaneFooter() {
+/** The picker's foot: what a choice changes, and the way to Settings (which closes the picker). */
+export function PaneFooter({ onLeave }: { onLeave: () => void }) {
   const { t } = useI18n();
   return (
     <div className="flex flex-none items-center justify-between gap-2 border-t border-border px-3 py-2 text-caption text-content-secondary">
@@ -406,6 +415,7 @@ export function PaneFooter() {
         to={FREQUENT_MODELS_HREF}
         data-testid="composer-model-edit-favorites"
         className={LINK_CLS}
+        onClick={onLeave}
       >
         {t('编辑常用模型')}
         <ChevronRight aria-hidden className="size-4" />

@@ -243,6 +243,18 @@ test('at desktop width the task head picks the task model through the task route
   await expect(chip).toHaveAccessibleName('这个对话的模型：Claude Opus 5');
 });
 
+test('editing favourite models from the task head picker leaves the picker for Settings', async ({
+  page,
+}) => {
+  await mount(page);
+  await openTask(page);
+  await page.getByTestId('task-stream-view').getByTestId('composer-model-chip').click();
+  const picker = page.getByTestId('composer-model-picker');
+  await picker.getByTestId('composer-model-edit-favorites').click();
+  await expect(page).toHaveURL(/\/app\/settings\/routing#frequent-models$/);
+  await expect(picker).toHaveCount(0);
+});
+
 test('Esc stops the task turn through the stop route, and the turn settles on the server record', async ({ page }) => {
   const server = await mount(page);
   await openTask(page);

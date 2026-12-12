@@ -67,8 +67,9 @@ function ModelPicker({
           control.choose(choice);
           change(false);
         }}
+        onLeave={() => change(false)}
       />
-      <PaneFooter />
+      <PaneFooter onLeave={() => change(false)} />
     </>
   );
   const value = (
