@@ -114,7 +114,7 @@ export class OarStreamRecordPump {
   }
 
   enqueue(parts: readonly OarStreamRecordPart[]): void {
-    if (parts.length === 0) return;
+    if (parts.length === 0 || this.terminalError !== undefined) return;
     const records = parts.map((part) => ({ ...part, oarSeq: this.nextOarSeq++ }));
     this.pending.push(...records);
     this.scheduleKick();

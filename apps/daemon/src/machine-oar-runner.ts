@@ -653,6 +653,10 @@ export async function connectOarMachineRunner(
             cwd: prepared.cwd,
             prompt: nextPrompt,
             appendSystemPrompt: nextAppendSystemPrompt,
+            worktreeBoundary: {
+              worktreeCwd: prepared.cwd,
+              forbiddenRoots: [workspace.localPath],
+            },
           };
         } catch (error) {
           const detail = messageOf(error);

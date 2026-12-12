@@ -226,6 +226,10 @@ describe('OAR worker worktree boundary & shell env isolation', () => {
       expect(capturedEvent!.prompt).toMatch(/off limits|never cd|only working copy/i);
       expect(capturedEvent!.appendSystemPrompt).toContain(worktreeCwd);
       expect(capturedEvent!.appendSystemPrompt).toMatch(/off limits|never cd|only working copy/i);
+      expect(capturedEvent!.worktreeBoundary).toEqual({
+        worktreeCwd,
+        forbiddenRoots: [localRepoDir],
+      });
 
       const sessionOpts = oarWorkerSessionOptions(
         {

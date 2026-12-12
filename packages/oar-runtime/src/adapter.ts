@@ -55,6 +55,11 @@ import {
   startStdioMcpProxy,
 } from './stdio-mcp-proxy.js';
 import { mapOarRawEvent, type OarStreamRecordPart } from './stream-mapper.js';
+import {
+  detectOutOfWorktreeAccess,
+  formatWorktreeBoundarySteer,
+  type OarWorktreeBoundary,
+} from './worktree-boundary.js';
 
 export const CAIRN_WORKER_DELIVERY_INSTRUCTIONS = [
   'Before finishing, lightly verify what you produced using whatever check is already handy in this environment (run a focused check/test, open or render the page, or export key slides/pages as preview images to check layout); if no check exists or unrelated errors predate your work, do not get stuck—state honestly what you verified.',
@@ -432,6 +437,7 @@ export function createOarWorkerLifecycle(
 export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'> & {
   readonly runtime?: HarnessRuntime;
   readonly cwd?: string;
+  readonly worktreeBoundary?: OarWorktreeBoundary;
 };
 
 export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Promise<unknown>;
@@ -760,6 +766,9 @@ export async function runOarWorkerSession(
   const openDropParts: OarStreamRecordPart[] = [];
 
   const enqueueParts = (parts: readonly OarStreamRecordPart[]): void => {
+    // Once the pump hits a terminal append error (e.g. 409/404), the epoch is closed and must not
+    // accept further records or advance sequence numbers.
+    if (pump?.failure !== undefined) return;
     // The lifecycle stamps epoch/globalSeq while active; records that trail a disposal still
     // go straight to the pump so nothing accepted by the server is dropped.
     if (lifecycle?.phase === 'active') lifecycle.enqueue(parts);
@@ -1182,11 +1191,37 @@ export async function runOarWorkerSession(
     }
     if (openDropParts.length > 0) enqueueParts(openDropParts);
 
+    const steeredBoundaryPaths = new Set<string>();
+    const enforceWorktreeBoundary = (parts: readonly OarStreamRecordPart[]): void => {
+      if (input.worktreeBoundary === undefined || runtimeTerminal !== undefined) return;
+      for (const part of parts) {
+        const violation = detectOutOfWorktreeAccess(part, input.worktreeBoundary);
+        if (violation === null || steeredBoundaryPaths.has(violation.path)) continue;
+        steeredBoundaryPaths.add(violation.path);
+        enqueueParts([
+          {
+            at: Date.now(),
+            kind: 'lifecycle',
+            payload: {
+              event: 'worktree_boundary_violation',
+              tool: violation.tool,
+              path: violation.path,
+              worktreeCwd: violation.worktreeCwd,
+            },
+          },
+        ]);
+        void session
+          .deliver(formatWorktreeBoundarySteer(violation), { mode: 'now' })
+          .catch(() => {});
+      }
+    };
+
     unsubscribe =
       session.streamParts !== undefined
         ? session.streamParts((parts, terminal) => {
             try {
               enqueueParts(parts);
+              enforceWorktreeBoundary(parts);
               const controlTerminal = options.control?.terminalState;
               if (controlTerminal !== undefined) signalRuntimeTerminal(controlTerminal);
               else if (terminal !== undefined) signalRuntimeTerminal(terminal);
@@ -1197,7 +1232,9 @@ export async function runOarWorkerSession(
         : session.rawEvents(
             (record) => {
               try {
-                enqueueParts(mapOarRawEvent(record));
+                const mapped = mapOarRawEvent(record);
+                enqueueParts(mapped);
+                enforceWorktreeBoundary(mapped);
                 observeTerminal(record);
               } catch (error) {
                 pump?.fail(error);
@@ -1311,12 +1348,8 @@ export async function runOarWorkerSession(
           typeof (r.payload as { reason?: unknown })?.reason === 'string' &&
           (r.payload as { reason: string }).reason === redacted,
       ) ?? false;
-    const isSequenceConflict =
-      (typeof error === 'object' &&
-        error !== null &&
-        (error as { status?: unknown }).status === 409) ||
-      /stream_sequence_gap|\b409\b/i.test(message);
-    if (!alreadyEmitted && !isSequenceConflict) {
+    const streamTerminated = pump?.failure !== undefined || isTerminalOarAppendError(error);
+    if (!alreadyEmitted && !streamTerminated) {
       const errorRecord = {
         at: Date.now(),
         kind: 'error' as const,
