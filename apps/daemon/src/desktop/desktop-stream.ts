@@ -442,6 +442,13 @@ function runningUnderVitest(
   );
 }
 
+export function cuaInstallStagingParent(platform: NodeJS.Platform, cairnHome?: string): string {
+  if (platform === 'darwin') return tmpdir();
+  const root = toolInstallRoot(cairnHome, 'cua-driver');
+  ensurePrivateDir(root);
+  return root;
+}
+
 export function shouldAutoInstallLinuxCuaDriver(input: {
   readonly autoInstall?: boolean;
   readonly hasOverrides: boolean;
@@ -823,7 +830,9 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     installDetail = undefined;
     options.onStateChange?.();
 
-    const staging = mkdtempSync(join(tmpdir(), 'cairn-cua-install-'));
+    const staging = mkdtempSync(
+      join(cuaInstallStagingParent(platform, options.cairnHome), '.cairn-cua-install-'),
+    );
     try {
       const parsedUrl = new URL(release.url);
       const allowLoopbackHttp =

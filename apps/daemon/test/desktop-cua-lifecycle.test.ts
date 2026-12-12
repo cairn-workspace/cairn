@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   CUA_DRIVER_VERSION,
   createDesktopController,
+  cuaInstallStagingParent,
   parseCuaPermissionsStatus,
   shouldAutoInstallLinuxCuaDriver,
 } from '../src/desktop/desktop-stream.js';
@@ -224,6 +225,18 @@ describe('s112 cua-driver lifecycle, macOS TCC preservation & Linux auto-provisi
           if (platform === 'linux') expect(displayLive).toBe(true);
         }
       }
+    }
+  });
+
+  test('stages Linux cua-driver unpack inside cairnHome/tools/cua-driver to avoid cross-device EXDEV rename from /tmp', () => {
+    const fakeHome = mkdtempSync(join(tmpdir(), 'cairn-s112-exdev-'));
+    try {
+      const linuxParent = cuaInstallStagingParent('linux', fakeHome);
+      expect(linuxParent).toBe(join(fakeHome, 'tools', 'cua-driver'));
+      expect(existsSync(linuxParent)).toBe(true);
+      expect(cuaInstallStagingParent('darwin', fakeHome)).toBe(tmpdir());
+    } finally {
+      rmSync(fakeHome, { recursive: true, force: true });
     }
   });
 });
