@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { machine, project, session, todo } from '../src/db/schema.js';
+import { machine, oarSessionFollowup, project, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
 import { bootServer } from './helpers.js';
@@ -527,6 +527,117 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       expect(workerEvent?.runEpoch).toBe(2);
       expect(workerEvent?.ship?.shipId).toBe(shipId);
       expect(workerEvent?.ship?.targetBranch).toBe('main');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('keeps ship queued behind an ordinary follow-up until the ship prompt starts its own epoch', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_queued_ship');
+    const sessionId = 'sess_queued_ship_00001';
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_queued_ship',
+        todoId: 'todo_queued_ship',
+        sessionId,
+        machineId,
+        status: 'warm_idle',
+      });
+      const at = nowMs();
+      srv.db
+        .insert(oarSessionFollowup)
+        .values({
+          id: 'ofu_before_ship',
+          sessionId,
+          teamId: srv.team.id,
+          machineId,
+          clientMessageId: 'cm-before-ship',
+          text: 'ordinary queued follow-up',
+          state: 'queued_offline',
+          targetEpoch: null,
+          userRecordEmitted: 1,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+
+      const shipRes = await srv.app.request(`/api/oar/sessions/${sessionId}/ship`, {
+        method: 'POST',
+      });
+      expect(shipRes.status).toBe(202);
+      const { shipId } = (await shipRes.json()) as { shipId: string };
+      expect(
+        sent.some(
+          (ev) =>
+            (ev as { type?: string }).type === 'oar.worker.dispose' &&
+            (ev as { runEpoch?: number }).runEpoch === 1,
+        ),
+      ).toBe(true);
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const postStatus = async (runEpoch: number, status: string) => {
+        const res = await srv.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: authHeader,
+          },
+          body: JSON.stringify({
+            sessionId,
+            runEpoch,
+            status,
+            runtimeSessionId: `rt_${sessionId}`,
+          }),
+        });
+        expect(res.status).toBe(200);
+      };
+
+      await postStatus(1, 'disposed');
+      const ordinaryStart = sent.find(
+        (ev) =>
+          (ev as { type?: string }).type === 'oar.worker' &&
+          (ev as { runEpoch?: number }).runEpoch === 2,
+      ) as { prompt?: string; ship?: unknown } | undefined;
+      expect(ordinaryStart?.prompt).toBe('ordinary queued follow-up');
+      expect(ordinaryStart?.ship).toBeUndefined();
+
+      await postStatus(2, 'active');
+      expect(
+        sent.some(
+          (ev) =>
+            (ev as { type?: string }).type === 'oar.worker.input' &&
+            (ev as { clientMessageId?: string }).clientMessageId === `ship-${shipId}`,
+        ),
+        'ship must not be relayed into the ordinary follow-up epoch',
+      ).toBe(false);
+
+      await postStatus(2, 'completed');
+      const sessAfterOrdinaryJson = (await (
+        await srv.app.request(`/api/oar/sessions/${sessionId}`)
+      ).json()) as { session: { ship?: { state: string } } };
+      expect(sessAfterOrdinaryJson.session.ship?.state).toBe('shipping');
+
+      const shipStart = sent.find(
+        (ev) =>
+          (ev as { type?: string }).type === 'oar.worker' &&
+          (ev as { runEpoch?: number }).runEpoch === 3,
+      ) as
+        | {
+            prompt?: string;
+            ship?: { shipId?: string; targetBranch?: string };
+          }
+        | undefined;
+      expect(shipStart?.ship?.shipId).toBe(shipId);
+      expect(shipStart?.ship?.targetBranch).toBe('main');
+      expect(
+        sent.some(
+          (ev) =>
+            (ev as { type?: string }).type === 'oar.worker.input' &&
+            (ev as { clientMessageId?: string }).clientMessageId === `ship-${shipId}`,
+        ),
+        'ship must start with oar.worker, never oar.worker.input',
+      ).toBe(false);
     } finally {
       unsubscribe();
     }

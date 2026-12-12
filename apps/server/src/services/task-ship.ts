@@ -257,7 +257,7 @@ export async function startOarSessionShip(
     .run();
   deps.store.writeSessionMetadata(sessionId, {
     ...(metadata ?? {}),
-    pendingShip: { ...shipSpec, startedAt: at, startRunEpoch: row.runEpoch },
+    pendingShip: { ...shipSpec, startedAt: at },
   });
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
 
@@ -301,9 +301,23 @@ export function settleOarSessionShipIfPending(input: {
 
   const metadata = input.store.readSessionMetadata(input.sessionId);
   const pendingShip = metadata?.pendingShip ?? null;
-  if (pendingShip?.startRunEpoch !== undefined && input.runEpoch <= pendingShip.startRunEpoch) {
-    return null;
-  }
+  if (pendingShip === null) return null;
+  const shipFollowup = input.db
+    .select({ state: oarSessionFollowup.state, targetEpoch: oarSessionFollowup.targetEpoch })
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, input.sessionId),
+        eq(oarSessionFollowup.clientMessageId, shipClientMessageId(pendingShip.shipId)),
+      ),
+    )
+    .get();
+  const shipRunEpoch =
+    (shipFollowup?.state === 'resuming' || shipFollowup?.state === 'delivered') &&
+    shipFollowup.targetEpoch !== null
+      ? shipFollowup.targetEpoch
+      : null;
+  if (shipRunEpoch === null || input.runEpoch !== shipRunEpoch) return null;
   const records = input.store.readAll(input.sessionId);
   const receipt = latestEpochReceipt(records, input.runEpoch);
   const assistantText = latestAssistantTextForEpoch(records, input.runEpoch);

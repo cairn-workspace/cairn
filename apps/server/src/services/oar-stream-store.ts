@@ -509,7 +509,6 @@ export const oarSessionStreamMetadataSchema = z.object({
   pendingShip: oarWorkerShipSpecSchema
     .extend({
       startedAt: z.number().int().nonnegative(),
-      startRunEpoch: z.number().int().nonnegative().optional(),
     })
     .nullable()
     .optional(),

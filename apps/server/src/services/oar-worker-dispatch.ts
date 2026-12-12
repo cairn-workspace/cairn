@@ -2130,20 +2130,11 @@ function pendingShipForFollowup(
   deps: Pick<OarWorkerDispatchDeps, 'store'>,
   sessionId: string,
   clientMessageId: string,
-): { startRunEpoch?: number | undefined } | null {
+): { shipId: string } | null {
   const pendingShip = deps.store.readSessionMetadata(sessionId)?.pendingShip;
   return pendingShip != null && clientMessageId === `ship-${pendingShip.shipId}`
     ? pendingShip
     : null;
-}
-
-function isPreShipLiveEpoch(
-  pendingShip: { startRunEpoch?: number | undefined },
-  runEpoch: number,
-  followup?: { state: string; targetEpoch: number | null },
-): boolean {
-  if (pendingShip.startRunEpoch !== undefined) return runEpoch <= pendingShip.startRunEpoch;
-  return !(followup?.state === 'resuming' && followup.targetEpoch === runEpoch);
 }
 
 function disposeWarmIdleForShip(
@@ -2570,27 +2561,25 @@ async function relayFollowupToLiveSession(
   if (machineId === null || !deps.machineHub.isConnected(machineId)) {
     return queueFollowupOffline(deps, row, followup);
   }
+  const meta = deps.store.readSessionMetadata(row.id);
+  const isShipFollowup =
+    meta?.pendingShip != null && followup.clientMessageId === `ship-${meta.pendingShip.shipId}`;
+  if (isShipFollowup) {
+    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+    if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
+    return { ok: true, queued: true };
+  }
   updateFollowup(deps.db, followup.id, {
     state: 'relayed',
     targetEpoch: row.runEpoch,
     machineId,
   });
-  const meta = deps.store.readSessionMetadata(row.id);
-  const pendingShip =
-    meta?.pendingShip != null && followup.clientMessageId === `ship-${meta.pendingShip.shipId}`
-      ? {
-          shipId: meta.pendingShip.shipId,
-          targetBranch: meta.pendingShip.targetBranch,
-          customInstruction: meta.pendingShip.customInstruction,
-        }
-      : undefined;
   const event = machineOarWorkerInputEventSchema.parse({
     type: 'oar.worker.input',
     sessionId: row.id,
     runEpoch: row.runEpoch,
     text: followup.text,
     clientMessageId: followup.clientMessageId,
-    ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
   });
   if (!deps.machineHub.sendToMachine(machineId, event)) {
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
@@ -2634,7 +2623,10 @@ export async function drainOarSessionFollowups(
     }
     if (isLiveOarInputStatus(row.status)) {
       const shipFollowup = pendingShipForFollowup(deps, sessionId, followup.clientMessageId);
-      if (shipFollowup !== null && isPreShipLiveEpoch(shipFollowup, row.runEpoch, followup)) {
+      if (
+        shipFollowup !== null &&
+        !(followup.state === 'resuming' && followup.targetEpoch === row.runEpoch)
+      ) {
         updateFollowup(deps.db, followup.id, {
           state: 'queued_offline',
           targetEpoch: null,
@@ -2902,7 +2894,7 @@ export async function relayOarWorkerInput(
   }
 
   const shipFollowup = pendingShipForFollowup(deps, sessionId, clientMessageId);
-  if (shipFollowup !== null && isPreShipLiveEpoch(shipFollowup, row.runEpoch)) {
+  if (shipFollowup !== null) {
     insertFollowup(deps.db, {
       sessionId,
       teamId: row.teamId,
